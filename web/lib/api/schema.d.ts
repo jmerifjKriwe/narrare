@@ -33,9 +33,12 @@ export interface paths {
         };
         /**
          * List Sessions
-         * @description The novel's interviews for this user, open first then closed, newest first per state.
+         * @description The novel's sessions for this user, open first then closed, newest first per state.
          *
-         *     Up to ``SESSION_LIST_LIMIT`` per state.
+         *     Up to ``SESSION_LIST_LIMIT`` per state. ``mode`` narrows the list to one
+         *     mode's rows (``knowledge.entity`` for the interview, ``chat.free`` for the
+         *     conversations); no mode lists every mode's rows, and an unknown mode
+         *     answers the coded 422.
          */
         get: operations["list_sessions_api_chat_sessions_get"];
         put?: never;
@@ -104,6 +107,26 @@ export interface paths {
          * @description Take one turn; the refusal names why nothing (or only the marks) moved.
          */
         post: operations["take_turn_api_chat_sessions__session_id__turns_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/chat/sessions/{session_id}/turns/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stream Free Turn
+         * @description Stream one free-chat turn; the refusals before the stream opens stay JSON.
+         */
+        post: operations["stream_free_turn_api_chat_sessions__session_id__turns_stream_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -200,6 +223,29 @@ export interface paths {
          *     Raise HTTP 404 for an absent or unowned document.
          */
         delete: operations["delete_document_api_knowledge_documents__document_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/knowledge/documents/{document_id}/chunks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Document Chunks
+         * @description List one owned document's passages in position order, for picking
+         *     passages to attach to a scene. The read carries no embedding.
+         *
+         *     Raise HTTP 404 for an absent or unowned document.
+         */
+        get: operations["list_document_chunks_api_knowledge_documents__document_id__chunks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -649,9 +695,10 @@ export interface paths {
          * Read Scenes
          * @description Read the chapter's scenes in position order, with the version stamp.
          *
-         *     No auto-create: a chapter without plans answers with an empty list.
-         *     Raise HTTP 404 for an absent or unowned chapter — a foreign novel reads
-         *     as missing, never as an oracle.
+         *     No auto-create: a chapter without plans still lists its written scenes
+         *     in `manuscript_scenes`, with an empty `scenes` list. Raise HTTP 404 for
+         *     an absent or unowned chapter — a foreign novel reads as missing, never
+         *     as an oracle.
          */
         get: operations["read_scenes_api_planning_novels__novel_id__chapters__chapter_id__scenes_get"];
         /**
@@ -660,10 +707,14 @@ export interface paths {
          *
          *     A known id updates, an id from another chapter is a 422, a doubled id is
          *     a 422 before any write, an absent id deletes, and positions renumber 1..N
-         *     by payload order. A carried `expected_version` makes the save a
-         *     compare-and-swap: a moved stamp answers 409 with the server's current
-         *     aggregate, and no row is written. Raise HTTP 404 for an absent or unowned
-         *     chapter, or HTTP 409 when setup has not created the owning user.
+         *     by payload order. A plan's scene link is refused as a 422 before any
+         *     write when one payload doubles a link, when its `scene_id` names no
+         *     written scene of this chapter and user, or when another plan already
+         *     links that written scene ("scene already planned"). A carried
+         *     `expected_version` makes the save a compare-and-swap: a moved stamp
+         *     answers 409 with the server's current aggregate, and no row is written.
+         *     Raise HTTP 404 for an absent or unowned chapter, or HTTP 409 when setup
+         *     has not created the owning user.
          */
         put: operations["save_scenes_api_planning_novels__novel_id__chapters__chapter_id__scenes_put"];
         post?: never;
@@ -1992,6 +2043,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/writing/scenes/{scene_id}/passages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Scene Passages
+         * @description Return an owned scene's attached passages in attach order, each with
+         *     its budget verdict; respond with HTTP 404 when the scene is not found.
+         */
+        get: operations["list_scene_passages_api_writing_scenes__scene_id__passages_get"];
+        put?: never;
+        /**
+         * Attach Scene Passage
+         * @description Attach one owned library passage to an owned scene.
+         *
+         *     Respond with HTTP 404 ``scene not found`` for an absent or unowned
+         *     scene, HTTP 404 ``passage not found`` for an absent or unowned chunk,
+         *     or HTTP 409 when the chunk is already attached to this scene.
+         */
+        post: operations["attach_scene_passage_api_writing_scenes__scene_id__passages_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/writing/scenes/{scene_id}/passages/{passage_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Detach Scene Passage
+         * @description Detach one passage from an owned scene: only the link is removed,
+         *     the passage stays in the library.
+         *
+         *     Respond with HTTP 404 ``scene not found`` for an absent or unowned
+         *     scene, or HTTP 404 ``passage not found`` for a link that is absent,
+         *     foreign, or belongs to another scene.
+         */
+        delete: operations["detach_scene_passage_api_writing_scenes__scene_id__passages__passage_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/writing/scenes/{scene_id}/split": {
         parameters: {
             query?: never;
@@ -2090,6 +2195,24 @@ export interface components {
             skipped_relations: components["schemas"]["SkippedRelationRead"][];
         };
         /**
+         * ActivityNovel
+         * @description One book's series over the same window as ``ActivityRead.points``.
+         *
+         *     Dense and oldest-first, zero-days included, negative nets honest. On
+         *     every day the books' words sum to the atelier point of that day.
+         */
+        ActivityNovel: {
+            /**
+             * Novel Id
+             * Format: uuid
+             */
+            novel_id: string;
+            /** Points */
+            points: components["schemas"]["ActivityPoint"][];
+            /** Title */
+            title: string;
+        };
+        /**
          * ActivityPoint
          * @description One day of the activity window: the date and the atelier's net words.
          *
@@ -2122,6 +2245,8 @@ export interface components {
          *     reaches it; ``goal_remaining`` is what the day still owes,
          *     ``max(0, goal - today_words)`` — a negative day owes the goal plus
          *     the removal — and 0 when no goal is stored or the day is done.
+         *     ``novels`` carries one dense series per book with a row inside the
+         *     window, archived books included, ordered by ``novel_id``.
          */
         ActivityRead: {
             /** Daily Goal Words */
@@ -2130,6 +2255,8 @@ export interface components {
             goal_met: boolean;
             /** Goal Remaining */
             goal_remaining: number;
+            /** Novels */
+            novels: components["schemas"]["ActivityNovel"][];
             /** Points */
             points: components["schemas"]["ActivityPoint"][];
             /** Streak Days */
@@ -2366,6 +2493,35 @@ export interface components {
             limit: number;
             /** Question */
             question: string;
+        };
+        /**
+         * ChunkRead
+         * @description One passage of a document, for browsing its chunks in order.
+         *
+         *     The read carries no embedding: the vector stays in the store, and
+         *     the picker needs the text, the place in the document and the id an
+         *     attach names.
+         */
+        ChunkRead: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Position */
+            position: number;
+            /** Text */
+            text: string;
         };
         /**
          * CodedSentenceDetail
@@ -2801,6 +2957,29 @@ export interface components {
             detail: components["schemas"]["EmbeddingMismatchDetail"];
         };
         /**
+         * EmbeddingNotConfiguredBody
+         * @description The re-embed lane's missing-model wire body: the facts nested under
+         *     ``detail``, as every ``HTTPException`` body is.
+         */
+        EmbeddingNotConfiguredBody: {
+            detail: components["schemas"]["EmbeddingNotConfiguredDetail"];
+        };
+        /**
+         * EmbeddingNotConfiguredDetail
+         * @description The re-embed lane's missing-model facts: the code and, when the
+         *     refusal carries one, its sentence — the not-configured payload and
+         *     the user's own AI switch.
+         */
+        EmbeddingNotConfiguredDetail: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "embedding-not-configured" | "ai-disabled";
+            /** Detail */
+            detail?: string | null;
+        };
+        /**
          * EmbeddingNotReadyBody
          * @description The activation refusal's wire body: the facts nested under
          *     ``detail``, as every ``HTTPException`` body is.
@@ -2931,6 +3110,25 @@ export interface components {
             name: string;
             /** Normalisation */
             normalisation: string;
+        };
+        /**
+         * EmbeddingProfileSnapshotBody
+         * @description The snapshot refusal's wire body: the facts nested under ``detail``,
+         *     as every ``HTTPException`` body is.
+         */
+        EmbeddingProfileSnapshotBody: {
+            detail: components["schemas"]["EmbeddingProfileSnapshotDetail"];
+        };
+        /**
+         * EmbeddingProfileSnapshotDetail
+         * @description The snapshot refusal's facts: the sentence and the hashed column
+         *     the patch carried.
+         */
+        EmbeddingProfileSnapshotDetail: {
+            /** Detail */
+            detail: string;
+            /** Field */
+            field: string;
         };
         /**
          * EmbeddingProfileUpdate
@@ -3252,6 +3450,25 @@ export interface components {
             /** Summary */
             summary: string;
         };
+        /**
+         * FreeTurnCreate
+         * @description One free-chat turn: what the writer sent, or a regenerate of the last answer.
+         *
+         *     ``text`` may be empty only when ``regenerate`` asks for a second answer to
+         *     the stored question; the two shapes never mix.
+         */
+        FreeTurnCreate: {
+            /**
+             * Regenerate
+             * @default false
+             */
+            regenerate: boolean;
+            /**
+             * Text
+             * @default
+             */
+            text: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -3325,6 +3542,28 @@ export interface components {
             code: "llm-not-configured" | "ai-disabled";
             /** Detail */
             detail?: string | null;
+        };
+        /**
+         * InterviewOpenRefusalBody
+         * @description The open-session refusal's wire body: the facts nested under
+         *     ``detail``, as every ``HTTPException`` body is.
+         */
+        InterviewOpenRefusalBody: {
+            detail: components["schemas"]["InterviewOpenRefusalDetail"];
+        };
+        /**
+         * InterviewOpenRefusalDetail
+         * @description The open-session refusal's facts: the code naming the refused
+         *     mode or entity type, and its sentence.
+         */
+        InterviewOpenRefusalDetail: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "mode-unknown" | "entity-type-required" | "entity-type-unknown";
+            /** Detail */
+            detail: string;
         };
         /**
          * InterviewValidationBody
@@ -3460,6 +3699,25 @@ export interface components {
             code: "llm-not-configured" | "ai-disabled";
             /** Detail */
             detail?: string | null;
+        };
+        /**
+         * ManuscriptSceneRead
+         * @description One written scene of the chapter, as the planning views list it: the
+         *     manuscript's own order and title, with its derived word count. Planning
+         *     reads this row; it never writes it.
+         */
+        ManuscriptSceneRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Position */
+            position: number;
+            /** Title */
+            title: string;
+            /** Word Count */
+            word_count: number;
         };
         /**
          * ModelCreate
@@ -3614,6 +3872,28 @@ export interface components {
             target_words?: number | null;
             /** Title */
             title: string;
+        };
+        /**
+         * NovelNotFoundBody
+         * @description The absent-novel wire body: the facts nested under ``detail``,
+         *     as every ``HTTPException`` body is.
+         */
+        NovelNotFoundBody: {
+            detail: components["schemas"]["NovelNotFoundDetail"];
+        };
+        /**
+         * NovelNotFoundDetail
+         * @description The absent-novel refusal's facts on entity create: the code and its
+         *     sentence.
+         */
+        NovelNotFoundDetail: {
+            /**
+             * Code
+             * @constant
+             */
+            code: "not-found";
+            /** Detail */
+            detail: string;
         };
         /** NovelRead */
         NovelRead: {
@@ -4443,6 +4723,11 @@ export interface components {
          * @description The chapter's scenes in position order, with the version the dock
          *     compares its snapshot against: the chapter's own stamp, touched by
          *     every aggregate write.
+         *
+         *     Two sources, one shape: ``manuscript_scenes`` lists the written scenes
+         *     in manuscript order and ``scenes`` the plans (a linked one carries its
+         *     ``scene_id``; an unlinked one is planned-only). ``counts`` names both
+         *     sources so the views never derive them.
          */
         SceneAggregateRead: {
             /**
@@ -4450,6 +4735,9 @@ export interface components {
              * Format: uuid
              */
             chapter_id: string;
+            counts: components["schemas"]["SceneCountsRead"];
+            /** Manuscript Scenes */
+            manuscript_scenes: components["schemas"]["ManuscriptSceneRead"][];
             /** Scenes */
             scenes: components["schemas"]["app__capabilities__planning__schemas__SceneRead"][];
             /**
@@ -4506,6 +4794,27 @@ export interface components {
             /** Prompt */
             prompt?: string | null;
         };
+        /**
+         * SceneCountsRead
+         * @description The aggregate's counts, so the views never derive them.
+         *
+         *     ``written`` is the manuscript's scenes; ``planned`` the plans that link
+         *     one; ``unplanned`` the written scenes no plan links; ``planned_only``
+         *     the plans without a link; ``backfill`` the links the one-time migration
+         *     paired and the writer has not confirmed.
+         */
+        SceneCountsRead: {
+            /** Backfill */
+            backfill: number;
+            /** Planned */
+            planned: number;
+            /** Planned Only */
+            planned_only: number;
+            /** Unplanned */
+            unplanned: number;
+            /** Written */
+            written: number;
+        };
         /** SceneCreate */
         SceneCreate: {
             /**
@@ -4550,6 +4859,56 @@ export interface components {
         SceneOrderUpdate: {
             /** Ids */
             ids: string[];
+        };
+        /**
+         * ScenePassageCreate
+         * @description The attach body: the library passage to link to the scene.
+         */
+        ScenePassageCreate: {
+            /**
+             * Chunk Id
+             * Format: uuid
+             */
+            chunk_id: string;
+        };
+        /**
+         * ScenePassageRead
+         * @description One attached passage as the dock lists it: the link, the chunk's
+         *     text and place in its document, the document's title, and the budget
+         *     verdict — ``included`` is the packing helper's say-so over the scene's
+         *     ordered texts, the same verdict the continuation packs by.
+         */
+        ScenePassageRead: {
+            /**
+             * Chunk Id
+             * Format: uuid
+             */
+            chunk_id: string;
+            /** Chunk Position */
+            chunk_position: number;
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
+            /** Document Title */
+            document_title: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Included */
+            included: boolean;
+            /** Position */
+            position: number;
+            /**
+             * Scene Id
+             * Format: uuid
+             */
+            scene_id: string;
+            /** Text */
+            text: string;
         };
         /**
          * SceneSplitCreate
@@ -4649,6 +5008,11 @@ export interface components {
             /** Beats */
             beats?: string[];
             /**
+             * Confirm Link
+             * @default false
+             */
+            confirm_link: boolean;
+            /**
              * Conflict
              * @default
              */
@@ -4668,6 +5032,8 @@ export interface components {
              * @default
              */
             resolution: string;
+            /** Scene Id */
+            scene_id?: string | null;
             /**
              * Status
              * @default planned
@@ -5229,7 +5595,7 @@ export interface components {
          *     ``assignment_source`` is ``assigned`` when the writer set the stage by
          *     hand, ``suggested`` when the column is the position-ratio suggestion —
          *     a suggestion is computed, never persisted. ``sync_status`` is one of
-         *     ``empty | planned | deviated | completed | on_track``.
+         *     ``empty | planned | unplanned | deviated | completed | on_track``.
          */
         StoryboardChapterRead: {
             /** Assignment Source */
@@ -5657,12 +6023,16 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Link Source */
+            link_source: string;
             /** Position */
             position: number;
             /** Purpose */
             purpose: string;
             /** Resolution */
             resolution: string;
+            /** Scene Id */
+            scene_id: string | null;
             /** Status */
             status: string;
             /** Title */
@@ -5820,6 +6190,7 @@ export interface operations {
         parameters: {
             query: {
                 novel_id: string;
+                mode?: string | null;
             };
             header?: never;
             path?: never;
@@ -5836,13 +6207,22 @@ export interface operations {
                     "application/json": components["schemas"]["SessionList"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Novel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionNotFoundBody"];
+                };
+            };
+            /** @description A framework field list, or a coded mode refusal */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["InterviewOpenRefusalBody"] | components["schemas"]["InterviewValidationBody"];
                 };
             };
         };
@@ -5878,13 +6258,13 @@ export interface operations {
                     "application/json": components["schemas"]["SessionNotFoundBody"];
                 };
             };
-            /** @description Validation Error */
+            /** @description A framework field list, or a coded mode/type refusal */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["InterviewOpenRefusalBody"] | components["schemas"]["InterviewValidationBody"];
                 };
             };
         };
@@ -6038,6 +6418,60 @@ export interface operations {
             };
         };
     };
+    stream_free_turn_api_chat_sessions__session_id__turns_stream_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FreeTurnCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /** @description Server-sent events: the sources prelude, the answer deltas, then one terminal event: done or error. */
+                    "text/event-stream": string;
+                };
+            };
+            /** @description Session not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionNotFoundBody"];
+                };
+            };
+            /** @description Incompatible source embeddings, or the session ended */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmbeddingMismatchRead"] | components["schemas"]["SessionClosedBody"];
+                };
+            };
+            /** @description A framework field list, or a coded mode/context refusal */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewValidationBody"];
+                };
+            };
+        };
+    };
     get_job_api_jobs__job_id__get: {
         parameters: {
             query?: never;
@@ -6103,6 +6537,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConsistencyAccepted"];
+                };
+            };
+            /** @description Novel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
                 };
             };
             /** @description Setup required, no model serves, or the lane already holds a job */
@@ -6237,6 +6680,62 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Document not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description A server fault answers 500, with no body the client reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    list_document_chunks_api_knowledge_documents__document_id__chunks_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChunkRead"][];
+                };
+            };
+            /** @description Document not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -6304,6 +6803,15 @@ export interface operations {
                     "application/json": components["schemas"]["EntityRead"];
                 };
             };
+            /** @description Novel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NovelNotFoundBody"];
+                };
+            };
             /** @description A framework field list, or a coded refusal naming its row or field */
             422: {
                 headers: {
@@ -6339,6 +6847,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Entity not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -6382,13 +6899,22 @@ export interface operations {
                     "application/json": components["schemas"]["EntityRead"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Entity not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
+            /** @description A framework field list or a refusal sentence */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["KnowledgeValidationBody"] | components["schemas"]["KnowledgeErrorRead"];
                 };
             };
             /** @description A server fault answers 500, with no body the client reads */
@@ -6424,13 +6950,22 @@ export interface operations {
                     "application/json": components["schemas"]["EntityRead"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Entity not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
+            /** @description A framework field list or a merge refusal sentence */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["KnowledgeValidationBody"] | components["schemas"]["KnowledgeErrorRead"];
                 };
             };
             /** @description A server fault answers 500, with no body the client reads */
@@ -6460,6 +6995,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RelationRead"][];
+                };
+            };
+            /** @description Entity not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
                 };
             };
             /** @description Validation Error */
@@ -6497,6 +7041,15 @@ export interface operations {
                     "application/json": components["schemas"]["RelationRead"];
                 };
             };
+            /** @description Entity not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
             /** @description This relation exists already */
             409: {
                 headers: {
@@ -6506,13 +7059,13 @@ export interface operations {
                     "application/json": components["schemas"]["KnowledgeErrorRead"];
                 };
             };
-            /** @description Validation Error */
+            /** @description A framework field list or a coded relation-type refusal */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["KnowledgeValidationBody"] | components["schemas"]["EntityInvalidRefusalBody"];
                 };
             };
         };
@@ -6541,6 +7094,15 @@ export interface operations {
                     "application/json": components["schemas"]["ExtractionAccepted"];
                 };
             };
+            /** @description Novel or chapter not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
             /** @description Setup required, no model serves, or the lane already holds a job */
             409: {
                 headers: {
@@ -6557,6 +7119,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The serving profile's key cannot be produced */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeyUnavailableBody"];
                 };
             };
         };
@@ -6579,6 +7150,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FindingRead"];
+                };
+            };
+            /** @description Finding not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
                 };
             };
             /** @description Finding already reviewed */
@@ -6619,6 +7199,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FindingRead"];
+                };
+            };
+            /** @description Finding not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
                 };
             };
             /** @description Finding already reviewed */
@@ -6665,6 +7254,15 @@ export interface operations {
                     "application/json": components["schemas"]["EntityRead"][];
                 };
             };
+            /** @description Novel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -6705,6 +7303,15 @@ export interface operations {
                     "application/json": components["schemas"]["FindingRead"][];
                 };
             };
+            /** @description Novel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -6741,6 +7348,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RelationRead"][];
+                };
+            };
+            /** @description Novel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
                 };
             };
             /** @description Validation Error */
@@ -6783,6 +7399,15 @@ export interface operations {
                     "application/json": components["schemas"]["SuggestionRead"][];
                 };
             };
+            /** @description Novel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -6819,13 +7444,22 @@ export interface operations {
                     "application/json": components["schemas"]["ReembedAccepted"];
                 };
             };
-            /** @description A re-embed already holds the lane, naming its job */
+            /** @description No embedding model serves, setup required, nothing is stale, or the lane is busy */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["app__capabilities__knowledge__schemas__JobLaneBusyBody"];
+                    "application/json": components["schemas"]["app__capabilities__knowledge__schemas__JobLaneBusyBody"] | components["schemas"]["EmbeddingNotConfiguredBody"] | components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
+            /** @description The active profile's key cannot be produced */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeyUnavailableBody"];
                 };
             };
         };
@@ -6847,6 +7481,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Relation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -6883,6 +7526,15 @@ export interface operations {
                     "application/json": components["schemas"]["RelationRead"];
                 };
             };
+            /** @description Relation not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
             /** @description This relation exists already */
             409: {
                 headers: {
@@ -6892,13 +7544,13 @@ export interface operations {
                     "application/json": components["schemas"]["KnowledgeErrorRead"];
                 };
             };
-            /** @description Validation Error */
+            /** @description A framework field list or a coded relation-type refusal */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["KnowledgeValidationBody"] | components["schemas"]["EntityInvalidRefusalBody"];
                 };
             };
         };
@@ -6981,6 +7633,15 @@ export interface operations {
                     "application/json": components["schemas"]["AcceptRead"];
                 };
             };
+            /** @description Suggestion not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
             /** @description Suggestion already reviewed, or a relation that exists already */
             409: {
                 headers: {
@@ -7019,6 +7680,24 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SuggestionRead"];
+                };
+            };
+            /** @description Suggestion not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
+            /** @description Suggestion already reviewed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
                 };
             };
             /** @description Validation Error */
@@ -7951,6 +8630,15 @@ export interface operations {
                     "application/json": components["schemas"]["AssignmentRead"];
                 };
             };
+            /** @description Profile not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
+                };
+            };
             /** @description A refused field list, or the coded output-profile conflict naming the model's known limit */
             422: {
                 headers: {
@@ -8102,6 +8790,15 @@ export interface operations {
                     "application/json": components["schemas"]["app__capabilities__settings__schemas__DownloadAccepted"];
                 };
             };
+            /** @description The catalog carries no such entry */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
+                };
+            };
             /** @description A download of the same entry already holds the lane */
             409: {
                 headers: {
@@ -8111,13 +8808,13 @@ export interface operations {
                     "application/json": components["schemas"]["app__capabilities__settings__schemas__JobLaneBusyBody"];
                 };
             };
-            /** @description Validation Error */
+            /** @description A framework field list, or an unaccepted licence or unpinned entry */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["SettingsValidationBody"] | components["schemas"]["SettingsErrorRead"];
                 };
             };
         };
@@ -8171,6 +8868,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The key store cannot take or produce a key */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
                 };
             };
         };
@@ -8306,13 +9012,40 @@ export interface operations {
                     "application/json": components["schemas"]["EmbeddingProfileRead"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Profile not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
+                };
+            };
+            /** @description Documents still embed with this profile */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmbeddingDeleteGuardBody"];
+                };
+            };
+            /** @description A framework field list or a refused snapshot column */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["SettingsValidationBody"] | components["schemas"]["EmbeddingProfileSnapshotBody"];
+                };
+            };
+            /** @description The key store cannot take or produce a key */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
                 };
             };
         };
@@ -8406,6 +9139,15 @@ export interface operations {
                     "application/json": components["schemas"]["ModelRead"];
                 };
             };
+            /** @description The default create lost its race */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DefaultProfileBody"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -8434,6 +9176,24 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Profile not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
+                };
+            };
+            /** @description The default model cannot be deleted */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DefaultProfileBody"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -8477,6 +9237,15 @@ export interface operations {
                     "application/json": components["schemas"]["ModelRead"];
                 };
             };
+            /** @description Profile not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
+                };
+            };
             /** @description The default handover lost its race */
             409: {
                 headers: {
@@ -8515,6 +9284,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ModelTestResult"];
+                };
+            };
+            /** @description Profile not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
                 };
             };
             /** @description Validation Error */
@@ -8606,6 +9384,15 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
+            /** @description The key store cannot take or produce a key */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
+                };
+            };
         };
     };
     probe_provider_endpoint_api_settings_providers_probe_post: {
@@ -8666,6 +9453,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Provider not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
+                };
+            };
             /** @description Models still point at the provider — guard or FK backstop refused */
             409: {
                 headers: {
@@ -8719,6 +9515,15 @@ export interface operations {
                     "application/json": components["schemas"]["ProviderRead"];
                 };
             };
+            /** @description Provider not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -8726,6 +9531,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The key store cannot take or produce a key */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
                 };
             };
         };
@@ -8748,6 +9562,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": string[];
+                };
+            };
+            /** @description Provider not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
                 };
             };
             /** @description The provider has no endpoint to discover on */
@@ -8795,6 +9618,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TaskEffectiveRead"][];
+                };
+            };
+            /** @description A provider key its tier cannot produce fails the read by name */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
                 };
             };
         };
@@ -10114,6 +10946,159 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    list_scene_passages_api_writing_scenes__scene_id__passages_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScenePassageRead"][];
+                };
+            };
+            /** @description Scene not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description A server fault answers 500, with no body the client reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    attach_scene_passage_api_writing_scenes__scene_id__passages_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScenePassageCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScenePassageRead"];
+                };
+            };
+            /** @description Scene or passage not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description This passage is already attached to this scene */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description A server fault answers 500, with no body the client reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    detach_scene_passage_api_writing_scenes__scene_id__passages__passage_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+                passage_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Scene or passage not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description A server fault answers 500, with no body the client reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

@@ -7,15 +7,29 @@ connections alive past the event loop, which surfaces as an intermittent
 """
 
 import contextlib
+from typing import TYPE_CHECKING
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.kernel.db.url import resolve
 
+if TYPE_CHECKING:
+    from asyncio import Runner
 
-async def test_the_root_conftest_disposes_the_shared_engine_at_session_end() -> None:
-    """The safety net disposes the shared engine, not just decorates it."""
+
+def test_the_root_conftest_disposes_the_shared_engine_at_session_end(
+    _session_scoped_runner: Runner,
+) -> None:
+    """The safety net disposes the shared engine, not just decorates it.
+
+    Driven on the real session runner, idle between phases: the fixture's
+    teardown disposes from a worker thread onto that loop (#1296), which
+    is the state at real session teardown — driving it from inside a
+    running loop would exercise a shape pytest never produces, and
+    disposing on any other loop would foreign-close the pooled
+    connections the suite itself opened on this one.
+    """
     import app.conftest as root_conftest
     from app.kernel.db.session import engine
 
@@ -24,16 +38,18 @@ async def test_the_root_conftest_disposes_the_shared_engine_at_session_end() -> 
     assert marker.scope == "session"
     assert marker.autouse is True
 
-    dispose = fixture._fixture_function()  # pyright: ignore[reportPrivateUsage]
+    async def connect_and_count() -> int:
+        async with engine.connect() as connection:
+            await connection.execute(text("SELECT 1"))
+        return engine.pool.checkedin()  # pyright: ignore[reportUnknownMemberType,reportAttributeAccessIssue,reportUnknownVariableType]
 
-    await anext(dispose)
-    async with engine.connect() as connection:
-        await connection.execute(text("SELECT 1"))
-    checkedin: int = engine.pool.checkedin()  # pyright: ignore[reportUnknownMemberType,reportAttributeAccessIssue,reportAssignmentType,reportUnknownVariableType]
-    assert checkedin >= 1
-
-    with contextlib.suppress(StopAsyncIteration):
-        await anext(dispose)
+    dispose = fixture._fixture_function(_session_scoped_runner)  # pyright: ignore[reportPrivateUsage]
+    next(dispose)
+    try:
+        assert _session_scoped_runner.run(connect_and_count()) >= 1
+    finally:
+        with contextlib.suppress(StopIteration):
+            next(dispose)
 
     checkedin_after: int = engine.pool.checkedin()  # pyright: ignore[reportUnknownMemberType,reportAttributeAccessIssue,reportAssignmentType,reportUnknownVariableType]
     assert checkedin_after == 0

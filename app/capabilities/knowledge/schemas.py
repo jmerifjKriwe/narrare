@@ -124,6 +124,20 @@ class SearchHit(BaseModel):
     score: float
 
 
+class ChunkRead(BaseModel):
+    """One passage of a document, for browsing its chunks in order.
+
+    The read carries no embedding: the vector stays in the store, and
+    the picker needs the text, the place in the document and the id an
+    attach names."""
+
+    id: UUID
+    document_id: UUID
+    position: int
+    text: str
+    created_at: datetime
+
+
 class ReembedAccepted(BaseModel):
     """The re-embed enqueue's whole answer: what to poll."""
 
@@ -205,6 +219,37 @@ class LlmNotConfiguredBody(BaseModel):
     ``detail``, as every ``HTTPException`` body is."""
 
     detail: LlmNotConfiguredDetail
+
+
+class EmbeddingNotConfiguredDetail(BaseModel):
+    """The re-embed lane's missing-model facts: the code and, when the
+    refusal carries one, its sentence — the not-configured payload and
+    the user's own AI switch."""
+
+    code: Literal["embedding-not-configured", "ai-disabled"]
+    detail: str | None = None
+
+
+class EmbeddingNotConfiguredBody(BaseModel):
+    """The re-embed lane's missing-model wire body: the facts nested under
+    ``detail``, as every ``HTTPException`` body is."""
+
+    detail: EmbeddingNotConfiguredDetail
+
+
+class NovelNotFoundDetail(BaseModel):
+    """The absent-novel refusal's facts on entity create: the code and its
+    sentence."""
+
+    code: Literal["not-found"]
+    detail: str
+
+
+class NovelNotFoundBody(BaseModel):
+    """The absent-novel wire body: the facts nested under ``detail``,
+    as every ``HTTPException`` body is."""
+
+    detail: NovelNotFoundDetail
 
 
 class KeyUnavailableDetail(BaseModel):

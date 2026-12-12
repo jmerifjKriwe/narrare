@@ -22,6 +22,21 @@ export function formatDate(
   return new Intl.DateTimeFormat(formattingLocale(), options).format(new Date(value));
 }
 
+/** A calendar date (`YYYY-MM-DD`) in the reader's regional format.
+ *  The string names a day, not an instant: it is built as UTC midnight
+ *  and formatted in UTC, so the day never shifts with the reader's
+ *  timezone the way a bare `Date` parse would west of Greenwich. */
+export function formatDay(
+  value: string,
+  options?: Intl.DateTimeFormatOptions,
+): string {
+  const [year, month, day] = value.split("-").map(Number);
+  return new Intl.DateTimeFormat(formattingLocale(), {
+    ...options,
+    timeZone: "UTC",
+  }).format(new Date(Date.UTC(year, month - 1, day)));
+}
+
 /** A number in the reader's regional format. */
 export function formatNumber(
   value: number | bigint,

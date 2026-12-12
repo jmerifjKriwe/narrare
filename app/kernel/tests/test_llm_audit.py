@@ -287,6 +287,10 @@ class _ScriptedProvider:
         for event in self.events:
             yield event
 
+    async def list_models(self) -> list[str]:
+        """No test exercises discovery through a double."""
+        return []
+
 
 async def _audited_row() -> Any:
     """The single audit row every test in this group expects to find."""

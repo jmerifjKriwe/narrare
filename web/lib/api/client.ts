@@ -13,6 +13,7 @@ export type NovelChanges = components["schemas"]["NovelUpdate"];
 export type Series = components["schemas"]["SeriesRead"];
 export type Activity = components["schemas"]["ActivityRead"];
 export type ActivityPoint = components["schemas"]["ActivityPoint"];
+export type ActivityNovel = components["schemas"]["ActivityNovel"];
 export type SetupResult = components["schemas"]["SetupResult"];
 export type Chapter = components["schemas"]["ChapterRead"];
 /** Writing's prose scene (W4 §5). The generated schema prefixes both
@@ -36,6 +37,8 @@ export type RemapRead = components["schemas"]["RemapRead"];
 export type SceneUpsert = components["schemas"]["SceneUpsert"];
 export type KnowledgeDocument = components["schemas"]["DocumentRead"];
 export type Hit = components["schemas"]["SearchHit"];
+export type ScenePassage = components["schemas"]["ScenePassageRead"];
+export type Chunk = components["schemas"]["ChunkRead"];
 export type Job = components["schemas"]["JobRead"];
 /** One task's effective tier (the settings page's task face reads it):
  *  `kind` names the serving adapter — `fake` is the local driver, `audit`

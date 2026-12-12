@@ -13,6 +13,7 @@ import them from there.
 """
 
 from collections.abc import Iterator  # noqa: TC003
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -21,9 +22,12 @@ from app.kernel.testing.db_rows import reset
 from app.kernel.testing.stack import Stack, acquire_stack, stop_capability_stacks, stop_shared_web
 from e2e.shell.helpers import DATABASE, complete_setup, delete_novel
 
+if TYPE_CHECKING:
+    from asyncio import Runner
+
 
 @pytest.fixture(scope="session", autouse=True)
-def _stop_the_shared_web() -> Iterator[None]:
+def _stop_the_shared_web(_session_scoped_runner: Runner) -> Iterator[None]:
     """End this process's stacks once, at session teardown.
 
     ``app/conftest.py`` carries this fixture for the capability trees; this
@@ -38,6 +42,15 @@ def _stop_the_shared_web() -> Iterator[None]:
     database behind. ``drop_run_databases`` drops only the names
     ``test_database`` recorded this run, so an attached instance's database
     (never recorded) is untouched.
+
+    Holding the session runner is ordering, not use (#1296): it must be
+    set up before Playwright's session fixture starts its sync dispatcher
+    loop — marked running in this thread for the whole session — so that
+    it is torn down after Playwright stops; ``Runner.run``/close in this
+    thread refuse while that mark stands. Autouse session fixtures run
+    before the non-autouse playwright fixture at the first shell test; a
+    mixed run's app tree holds the same runner through its own autouse
+    fixture.
     """
     yield
     stop_capability_stacks()

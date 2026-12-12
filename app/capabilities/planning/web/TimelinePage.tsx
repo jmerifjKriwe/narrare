@@ -29,8 +29,10 @@
  *   ledger pattern).
  * - The scene-status counters derive from the per-chapter fan-out
  *   (`useNovelScenes`): every real status counted (verfasst, in Arbeit,
- *   geplant) plus the events' own honest „ohne Datum" count. A failed
- *   fan-out invents no numbers — the counters simply do not stand.
+ *   geplant), the written scenes without a plan counted from the
+ *   aggregate's own `unplanned`, plus the events' own honest „ohne
+ *   Datum" count. A failed fan-out invents no numbers — the counters
+ *   simply do not stand.
  * - The subbar with the sub-nav sibling doors (the drafts' mechanism:
  *   Chronologie / Storyboard / Kausalitätsleiste) stands in EVERY state —
  *   pending, outage, empty, populated (W5 #923's rule); only the body
@@ -171,15 +173,19 @@ export function TimelinePage() {
     let complete = 0;
     let inProgress = 0;
     let planned = 0;
+    let unplanned = 0;
     for (const aggregate of scenes.data) {
       for (const scene of aggregate.scenes) {
         if (scene.status === "complete") complete += 1;
         else if (scene.status === "in_progress") inProgress += 1;
         else planned += 1;
       }
+      // A written scene no plan links has no lifecycle status of its own;
+      // it is counted as unplanned, never folded into the plans' statuses.
+      unplanned += aggregate.counts.unplanned;
     }
     const withoutDate = eventList.filter((event) => event.date_label === "").length;
-    return { complete, inProgress, planned, withoutDate };
+    return { complete, inProgress, planned, unplanned, withoutDate };
   }, [events.isSuccess, chapters.isSuccess, scenes.isSuccess, scenes.data, eventList]);
 
   const pending = events.isPending;
@@ -473,6 +479,10 @@ export function TimelinePage() {
                   <span className="flex items-center gap-1">
                     <span aria-hidden="true" className="h-2 w-2 rounded-full bg-primary" />
                     {t("planning.timeline.scenesPlanned", { count: counters.planned })}
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <span aria-hidden="true" className="h-2 w-2 rounded-full bg-outline" />
+                    {t("planning.timeline.scenesUnplanned", { count: counters.unplanned })}
                   </span>
                   <span className="flex items-center gap-1">
                     <span aria-hidden="true" className="h-2 w-2 rounded-full bg-outline" />

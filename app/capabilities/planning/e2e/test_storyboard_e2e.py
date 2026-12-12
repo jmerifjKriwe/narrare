@@ -92,7 +92,8 @@ def test_the_board_reads_the_three_act_default(page: Page, installed: Stack) -> 
     ankunft = page.get_by_test_id("storyboard-card").filter(has_text="Ankunft")
     expect(ankunft).to_contain_text("Kapitel 1")
     expect(ankunft).to_contain_text("0 Wörter")
-    expect(ankunft).to_contain_text("1 Szene")
+    expect(ankunft).to_contain_text("0 Szenen")
+    expect(ankunft).to_contain_text("1 Plan ohne Szene")
     expect(ankunft).to_contain_text("Geplant · Vorschlag")
     nebel = page.get_by_test_id("storyboard-card").filter(has_text="Der Nebel")
     expect(nebel).to_contain_text(t("planning.sync.empty"))
@@ -111,7 +112,7 @@ def test_the_board_reads_the_three_act_default(page: Page, installed: Stack) -> 
     expect(progress).to_contain_text("0 / 65.000 Wörter")
     expect(progress).to_contain_text("0 % erreicht")
     expect(progress).to_contain_text("3 Kapitel")
-    expect(progress).to_contain_text("2 Szenen gesamt")
+    expect(progress).to_contain_text("0 Szenen gesamt")
 
     # The dock waits honestly beside the board — no chapter stands selected.
     expect(page.get_by_test_id("drill-in")).to_contain_text(t("planning.storyboard.drillInNone"))

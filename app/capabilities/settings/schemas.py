@@ -200,6 +200,21 @@ class EmbeddingDeleteGuardBody(BaseModel):
     detail: EmbeddingDeleteGuardDetail
 
 
+class EmbeddingProfileSnapshotDetail(BaseModel):
+    """The snapshot refusal's facts: the sentence and the hashed column
+    the patch carried."""
+
+    detail: str
+    field: str
+
+
+class EmbeddingProfileSnapshotBody(BaseModel):
+    """The snapshot refusal's wire body: the facts nested under ``detail``,
+    as every ``HTTPException`` body is."""
+
+    detail: EmbeddingProfileSnapshotDetail
+
+
 class EmbeddingDeleteBackstopDetail(BaseModel):
     """The FK backstop's facts: the sentence alone — the refusal the
     count could not see names no count."""

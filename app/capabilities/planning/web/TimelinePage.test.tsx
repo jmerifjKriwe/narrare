@@ -129,22 +129,33 @@ const SEKTOR = eventRow({
 });
 
 function sceneAggregate(chapterId: string, statuses: string[]) {
+  const scenes = statuses.map((status, at) => ({
+    id: `s-${chapterId}-${at}`,
+    chapter_id: chapterId,
+    scene_id: null,
+    link_source: "user",
+    position: at + 1,
+    title: `Szene ${at + 1}`,
+    purpose: "",
+    conflict: "",
+    resolution: "",
+    beats: [],
+    status,
+    created_at: "2026-11-18T10:00:00Z",
+    updated_at: "2026-11-18T10:00:00Z",
+  }));
   return {
     chapter_id: chapterId,
+    manuscript_scenes: [],
+    scenes,
+    counts: {
+      written: 0,
+      planned: 0,
+      unplanned: 0,
+      planned_only: scenes.length,
+      backfill: 0,
+    },
     version_updated_at: "2026-11-18T10:00:00Z",
-    scenes: statuses.map((status, at) => ({
-      id: `s-${chapterId}-${at}`,
-      chapter_id: chapterId,
-      position: at + 1,
-      title: `Szene ${at + 1}`,
-      purpose: "",
-      conflict: "",
-      resolution: "",
-      beats: [],
-      status,
-      created_at: "2026-11-18T10:00:00Z",
-      updated_at: "2026-11-18T10:00:00Z",
-    })),
   };
 }
 
@@ -407,6 +418,43 @@ describe("the scene-status counters", () => {
     expect(within(counters).getByText("1 geplante Szene")).toBeTruthy();
     // The events' own honest count: one carries no free-text date.
     expect(within(counters).getByText("1 Ereignis ohne Datum")).toBeTruthy();
+  });
+
+  it("counts scenes without a plan — written work never reads as planned", async () => {
+    api.GET.mockImplementation((path: string, init?: { params?: { path?: { chapter_id?: string } } }) => {
+      if (path === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes") {
+        const chapterId = init?.params?.path?.chapter_id ?? "";
+        const written = chapterId === "c1" ? 2 : 0;
+        return Promise.resolve(
+          reply.get("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 200, {
+            chapter_id: chapterId,
+            manuscript_scenes: Array.from({ length: written }, (_, at) => ({
+              id: `m-${chapterId}-${at + 1}`,
+              position: at + 1,
+              title: `Geschrieben ${at + 1}`,
+              word_count: 40,
+            })),
+            scenes: [],
+            counts: {
+              written,
+              planned: 0,
+              unplanned: written,
+              planned_only: 0,
+              backfill: 0,
+            },
+            version_updated_at: "2026-11-18T10:00:00Z",
+          }),
+        );
+      }
+      return baseGet(path, init);
+    });
+    await renderTimeline();
+    const counters = await screen.findByTestId("timeline-counters");
+    // Two written scenes and no plan behind either: the unplanned bucket
+    // stands, and nothing is dressed up as planned.
+    expect(within(counters).getByText("2 Szenen ohne Plan")).toBeTruthy();
+    expect(within(counters).getByText("0 verfasste Szenen")).toBeTruthy();
+    expect(within(counters).getByText("0 geplante Szenen")).toBeTruthy();
   });
 
   it("a failed fan-out invents no numbers — the outage says so and recovers in place", async () => {

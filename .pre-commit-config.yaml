@@ -13,7 +13,7 @@ repos:
     hooks:
       - id: secrets
         name: Secrets (gitleaks)
-        entry: python3 scripts/check_secrets.py --staged
+        entry: python3 scripts/check_secrets.py --staged --timeout=90
         language: system
         pass_filenames: false
         always_run: true

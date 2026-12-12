@@ -823,3 +823,60 @@ def test_the_interview_ends_in_an_entity_with_relations(page: Page, installed: S
     expect(listing).to_contain_text(t("knowledge.interview.closedTitle"))
     expect(listing).to_contain_text(NAME)
     assert_accessible(page)
+
+
+FREE_QUESTION = "Welche Station misst den Puls im dritten Kapitel?"
+
+
+def _seed_free_chat(novel_id: str) -> str:
+    """One free conversation through the API with one streamed turn landed —
+    this file's own httpx seeding pattern (_add_alias/_accept_suggestion):
+    open chat.free, stream one turn to its done frame. Returns the id."""
+    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+        opened = client.post("/api/chat/sessions", json={"mode": "chat.free", "novel_id": novel_id})
+        opened.raise_for_status()
+        session_id = str(opened.json()["id"])
+        streamed = client.post(
+            f"/api/chat/sessions/{session_id}/turns/stream",
+            json={"text": FREE_QUESTION},
+        )
+    assert streamed.status_code == 200, streamed.text
+    assert '"sources"' in streamed.text, streamed.text
+    assert "event: done" in streamed.text, streamed.text
+    return session_id
+
+
+def test_a_free_chat_stays_out_of_the_door_count_and_the_list(page: Page, installed: Stack) -> None:
+    """Mode isolation (§8.12 item 10, knowledge side): with an entity
+    interview open and a newer free conversation streamed in behind the
+    panel, the lore graph's door counts the interview alone, resumes the
+    interview — never the newer chat — and the interview list holds no
+    chat row. A reload asks the list anew, so the count is the server's
+    filtered answer, not this tab's cache."""
+    novel_id = _seed_canon()
+    _open_interview(page, novel_id)
+    _start(page)
+    _say(page, f"Name: {NAME}")
+    expect(page.get_by_test_id("entity-interview-proposal")).to_contain_text(NAME)
+
+    free_id = _seed_free_chat(novel_id)
+    assert free_id
+
+    page.reload()
+    expect(page.get_by_test_id("entity-interview")).to_be_visible()
+    expect(page.get_by_test_id("entity-interview-proposal")).to_contain_text(NAME)
+
+    page.get_by_test_id("entity-interview-close").click()
+    expect(page.get_by_test_id("entity-interview")).not_to_be_visible()
+    expect(page.get_by_test_id("graph-new-entity-count")).to_have_text("1")
+
+    page.get_by_test_id("graph-new-entity").click()
+    expect(page.get_by_test_id("entity-interview-proposal")).to_contain_text(NAME)
+    expect(page.get_by_test_id("entity-interview-transcript")).not_to_contain_text(FREE_QUESTION)
+
+    page.get_by_test_id("entity-interview-sessions").click()
+    listing = page.get_by_test_id("entity-interview-list")
+    expect(listing).not_to_contain_text(FREE_QUESTION)
+    expect(listing).to_contain_text(NAME)
+    expect(listing.get_by_role("button", name=t("knowledge.interview.resume"))).to_have_count(1)
+    assert_accessible(page)

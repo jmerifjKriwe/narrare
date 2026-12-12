@@ -20,12 +20,14 @@ from app.api.main import app
 from app.capabilities.planning.models import ScenePlan
 from app.capabilities.planning.repository import ScenePlanRepository
 from app.kernel.auth import LOCAL_USER_ID
-from app.kernel.contracts.models import Chapter, Novel, User
+from app.kernel.contracts.models import Chapter, Novel, Scene, User
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+
+    from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.timeout(60)
 
@@ -62,6 +64,44 @@ def _scene(scene_id: UUID, title: str, **overrides: object) -> dict[str, object]
 
 def _path(novel_id: str, chapter_id: str) -> str:
     return f"/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes"
+
+
+async def _write_scene(
+    client: AsyncClient, chapter_id: str, title: str = "", body: str = ""
+) -> dict[str, str]:
+    response = await client.post(
+        f"/api/writing/chapters/{chapter_id}/scenes",
+        json={"title": title, "body": body},
+    )
+    assert response.status_code == 201
+    return response.json()
+
+
+def _linked(
+    scene_id: UUID, title: str, written_scene_id: str | None, **overrides: object
+) -> dict[str, object]:
+    """A scene-plan payload row carrying its written-scene link."""
+    scene = _scene(scene_id, title, **overrides)
+    scene["scene_id"] = written_scene_id
+    return scene
+
+
+async def _backfill_plan(chapter_id: str, scene_id: str, plan_id: UUID) -> None:
+    """Seed a plan the way the one-time backfill leaves it: linked, not yet
+    confirmed."""
+    async with Session() as session:
+        session.add(
+            ScenePlan(
+                id=plan_id,
+                user_id=LOCAL_USER_ID,
+                chapter_id=UUID(chapter_id),
+                position=1,
+                title="Ankunft",
+                scene_id=UUID(scene_id),
+                link_source="backfill",
+            )
+        )
+        await session.commit()
 
 
 async def _wait_for_a_lock_waiter(timeout: float = 10.0) -> None:
@@ -456,6 +496,107 @@ async def test_an_overwrite_and_a_guarded_save_do_not_deadlock(
         assert guarded_response.json()["aggregate"] == overwrite_response.json()
 
 
+async def _lock_the_chapter(session: AsyncSession, chapter_id: str) -> None:
+    """Take the chapter row planning's save takes first, no scene touched."""
+    await session.execute(
+        select(Chapter.id).where(Chapter.id == UUID(chapter_id)).with_for_update()
+    )
+
+
+async def _link_a_plan_under_the_lock(
+    session: AsyncSession, chapter_id: str, scene_id: str, plan_id: UUID
+) -> None:
+    """Planning's write under its chapter lock: the INSERT's FK check takes
+    the written scene's KEY SHARE, the row a delete or undo removes."""
+    session.add(
+        ScenePlan(
+            id=plan_id,
+            user_id=LOCAL_USER_ID,
+            chapter_id=UUID(chapter_id),
+            position=1,
+            title="Hafen",
+            scene_id=UUID(scene_id),
+        )
+    )
+    await session.flush()
+
+
+async def test_a_planning_write_racing_a_split_undo_does_not_deadlock() -> None:
+    """Planning takes the chapter row before the written scene its link names;
+    the undo stamps the chapter, so it must take that same row before deleting
+    the split's successor. The old order (scene first, chapter at commit) let
+    each writer hold the row the other needed and earn a PostgreSQL 40P01;
+    now the undo waits at the chapter, the save commits, and the undo proceeds
+    to delete the successor, whose FK unlinks the plan."""
+    async with _client() as client:
+        novel_id, chapter_id = await _novel_and_chapter(client)
+        original = "Der Nebel kam von See.\n\nDer Hafen lag still."
+        written = await _write_scene(client, chapter_id, title="Ankunft", body=original)
+        split = await client.post(
+            f"/api/writing/scenes/{written['id']}/split",
+            json={
+                "title": "Hafen",
+                "before": "Der Nebel kam von See.",
+                "after": "Der Hafen lag still.",
+            },
+        )
+        assert split.status_code == 201
+        successor = split.json()["created"]
+
+        async with Session() as blocker:
+            await _lock_the_chapter(blocker, chapter_id)
+            undo = asyncio.create_task(
+                client.post(
+                    f"/api/writing/scenes/{written['id']}/split/undo",
+                    json={"body": original, "next_scene_id": successor["id"]},
+                )
+            )
+            # The undo cannot pass the chapter row the save holds.
+            await _wait_for_a_lock_waiter()
+            blocked: BaseException | None = None
+            try:
+                await _link_a_plan_under_the_lock(blocker, chapter_id, successor["id"], uuid4())
+                await blocker.commit()
+            except BaseException as error:  # the 40P01 the old order earned
+                blocked = error
+                await blocker.rollback()
+            undone = await undo
+
+        assert blocked is None, blocked
+        assert undone.status_code == 200
+        body = (await client.get(_path(novel_id, chapter_id))).json()
+        assert body["scenes"][0]["scene_id"] is None
+        assert body["counts"]["planned_only"] == 1
+
+
+async def test_a_planning_write_racing_a_scene_delete_does_not_deadlock() -> None:
+    """The delete stamps the chapter too, so it takes the chapter lock before
+    the scene row: the save inverts no order against it and the delete lands
+    after the save commits, the FK leaving the plan planned-only."""
+    async with _client() as client:
+        novel_id, chapter_id = await _novel_and_chapter(client)
+        written = await _write_scene(client, chapter_id, title="Ankunft")
+
+        async with Session() as blocker:
+            await _lock_the_chapter(blocker, chapter_id)
+            deleted = asyncio.create_task(client.delete(f"/api/writing/scenes/{written['id']}"))
+            await _wait_for_a_lock_waiter()
+            blocked: BaseException | None = None
+            try:
+                await _link_a_plan_under_the_lock(blocker, chapter_id, written["id"], uuid4())
+                await blocker.commit()
+            except BaseException as error:  # the 40P01 the old order earned
+                blocked = error
+                await blocker.rollback()
+            response = await deleted
+
+        assert blocked is None, blocked
+        assert response.status_code == 204
+        body = (await client.get(_path(novel_id, chapter_id))).json()
+        assert body["scenes"][0]["scene_id"] is None
+        assert body["counts"]["planned_only"] == 1
+
+
 async def test_an_absent_expected_version_is_the_named_overwrite() -> None:
     """No `expected_version` is the writer naming last-writer-wins: the save
     lands even though the stamp moved since the seed. The explicit overwrite
@@ -539,3 +680,477 @@ async def test_put_empty_clears_the_chapter() -> None:
         assert cleared.status_code == 200
         assert cleared.json()["scenes"] == []
         assert (await client.get(_path(novel_id, chapter_id))).json()["scenes"] == []
+
+
+async def test_the_aggregate_lists_written_scenes_without_plans() -> None:
+    """Written scenes reach the aggregate on their own: the manuscript is
+    not empty just because nobody planned it."""
+    async with _client() as client:
+        novel_id, chapter_id = await _novel_and_chapter(client)
+        await _write_scene(client, chapter_id, title="Ankunft im Nebel")
+        await _write_scene(client, chapter_id, title="Die Sonde erwacht")
+
+        body = (await client.get(_path(novel_id, chapter_id))).json()
+
+        assert [scene["title"] for scene in body["manuscript_scenes"]] == [
+            "Ankunft im Nebel",
+            "Die Sonde erwacht",
+        ]
+        assert [scene["position"] for scene in body["manuscript_scenes"]] == [1, 2]
+        assert body["scenes"] == []
+        assert body["counts"] == {
+            "written": 2,
+            "planned": 0,
+            "unplanned": 2,
+            "planned_only": 0,
+            "backfill": 0,
+        }
+
+
+async def test_the_aggregate_appends_planned_only_plans() -> None:
+    """A plan without a link is the other source: the written scene leads,
+    the plan follows in `scenes`, and the counts name both."""
+    async with _client() as client:
+        novel_id, chapter_id = await _novel_and_chapter(client)
+        written = await _write_scene(client, chapter_id, title="Ankunft im Nebel")
+        plan_id = uuid4()
+        saved = await client.put(
+            _path(novel_id, chapter_id),
+            json={"scenes": [_scene(plan_id, "Nur geplant")]},
+        )
+        assert saved.status_code == 200
+
+        body = (await client.get(_path(novel_id, chapter_id))).json()
+
+        assert [scene["id"] for scene in body["manuscript_scenes"]] == [written["id"]]
+        assert [scene["id"] for scene in body["scenes"]] == [str(plan_id)]
+        assert body["counts"]["planned_only"] == 1
+        assert body["counts"]["unplanned"] == 1
+        assert body["counts"]["written"] == 1
+
+
+async def test_put_links_a_plan_to_a_written_scene() -> None:
+    """The payload's scene_id is the link: it echoes back, the source is the
+    writer's own choice, and the scene stops counting as unplanned."""
+    async with _client() as client:
+        novel_id, chapter_id = await _novel_and_chapter(client)
+        written = await _write_scene(
+            client, chapter_id, title="Ankunft im Nebel", body="zwei Wörter"
+        )
+        plan_id = uuid4()
+
+        saved = await client.put(
+            _path(novel_id, chapter_id),
+            json={"scenes": [_linked(plan_id, "Ankunft", written["id"])]},
+        )
+        assert saved.status_code == 200
+
+        body = (await client.get(_path(novel_id, chapter_id))).json()
+        assert body["scenes"][0]["scene_id"] == written["id"]
+        assert body["scenes"][0]["link_source"] == "user"
+        assert body["counts"]["planned"] == 1
+        assert body["counts"]["unplanned"] == 0
+        assert body["manuscript_scenes"][0]["word_count"] == 2
+
+
+async def test_put_refuses_a_scene_from_another_chapter() -> None:
+    """A scene another chapter owns is not this chapter's to plan: 422, and
+    the aggregate stays exactly as the refetch found it."""
+    async with _client() as client:
+        novel_id, chapter_id = await _novel_and_chapter(client)
+        other_chapter = (
+            await client.post(f"/api/writing/novels/{novel_id}/chapters", json={"title": "Abreise"})
+        ).json()["id"]
+        foreign_scene = await _write_scene(client, other_chapter, title="Fremde Szene")
+        before = (await client.get(_path(novel_id, chapter_id))).json()
+
+        refused = await client.put(
+            _path(novel_id, chapter_id),
+            json={"scenes": [_linked(uuid4(), "Eingeschmuggelt", foreign_scene["id"])]},
+        )
+
+        assert refused.status_code == 422
+        assert "unknown written scene id" in refused.json()["detail"]
+        assert (await client.get(_path(novel_id, chapter_id))).json() == before
+
+
+async def test_put_refuses_a_duplicate_scene_link_in_the_payload() -> None:
+    """One scene, one plan: a payload that links the same scene twice is
+    refused before any write."""
+    async with _client() as client:
+        novel_id, chapter_id = await _novel_and_chapter(client)
+        written = await _write_scene(client, chapter_id, title="Ankunft im Nebel")
+        before = (await client.get(_path(novel_id, chapter_id))).json()
+
+        refused = await client.put(
+            _path(novel_id, chapter_id),
+            json={
+                "scenes": [
+                    _linked(uuid4(), "Eins", written["id"]),
+                    _linked(uuid4(), "Zwei", written["id"]),
+                ]
+            },
+        )
+
+        assert refused.status_code == 422
+        assert "duplicate scene link" in refused.json()["detail"]
+        assert (await client.get(_path(novel_id, chapter_id))).json() == before
+
+
+async def test_put_refuses_a_scene_linked_by_a_plan_in_another_chapter() -> None:
+    """The partial unique index spans chapters: a scene already planned
+    elsewhere is a 422, never a second live link."""
+    async with _client() as client:
+        novel_id, chapter_id = await _novel_and_chapter(client)
+        written = await _write_scene(client, chapter_id, title="Ankunft im Nebel")
+        other_chapter = (
+            await client.post(f"/api/writing/novels/{novel_id}/chapters", json={"title": "Abreise"})
+        ).json()["id"]
+        async with Session() as session:
+            session.add(
+                ScenePlan(
+                    user_id=LOCAL_USER_ID,
+                    chapter_id=UUID(other_chapter),
+                    position=1,
+                    title="Anderswo geplant",
+                    scene_id=UUID(written["id"]),
+                    link_source="user",
+                )
+            )
+            await session.commit()
+        before = (await client.get(_path(novel_id, chapter_id))).json()
+
+        refused = await client.put(
+            _path(novel_id, chapter_id),
+            json={"scenes": [_linked(uuid4(), "Ankunft", written["id"])]},
+        )
+
+        assert refused.status_code == 422
+        assert "scene already planned" in refused.json()["detail"]
+        assert (await client.get(_path(novel_id, chapter_id))).json() == before
+
+
+async def test_put_unlinks_and_returns_the_plan_to_planned_only() -> None:
+    """A carried null clears the link: the plan survives as planned-only."""
+    async with _client() as client:
+        novel_id, chapter_id = await _novel_and_chapter(client)
+        written = await _write_scene(client, chapter_id, title="Ankunft im Nebel")
+        plan_id = uuid4()
+        linked = await client.put(
+            _path(novel_id, chapter_id),
+            json={"scenes": [_linked(plan_id, "Ankunft", written["id"])]},
+        )
+        assert linked.status_code == 200
+
+        unlinked = await client.put(
+            _path(novel_id, chapter_id),
+            json={"scenes": [_linked(plan_id, "Ankunft", None)]},
+        )
+        assert unlinked.status_code == 200
+
+        body = (await client.get(_path(novel_id, chapter_id))).json()
+        assert body["scenes"][0]["scene_id"] is None
+        assert body["counts"]["planned_only"] == 1
+        assert body["counts"]["planned"] == 0
+
+
+async def test_put_confirming_a_backfill_link_marks_it_user() -> None:
+    """Confirming an automatic link is the writer reviewing it: the source
+    becomes the writer's own and leaves the backfill count."""
+    async with _client() as client:
+        novel_id, chapter_id = await _novel_and_chapter(client)
+        written = await _write_scene(client, chapter_id, title="Ankunft")
+        plan_id = uuid4()
+        await _backfill_plan(chapter_id, written["id"], plan_id)
+
+        confirmed = await client.put(
+            _path(novel_id, chapter_id),
+            json={"scenes": [_linked(plan_id, "Ankunft", written["id"], confirm_link=True)]},
+        )
+        assert confirmed.status_code == 200
+
+        body = (await client.get(_path(novel_id, chapter_id))).json()
+        assert body["scenes"][0]["link_source"] == "user"
+        assert body["counts"]["backfill"] == 0
+
+
+async def test_put_without_confirm_keeps_a_backfill_link() -> None:
+    """An ordinary save of an untouched automatic link leaves it as the
+    backfill left it — only a confirm claims the writer's word."""
+    async with _client() as client:
+        novel_id, chapter_id = await _novel_and_chapter(client)
+        written = await _write_scene(client, chapter_id, title="Ankunft")
+        plan_id = uuid4()
+        await _backfill_plan(chapter_id, written["id"], plan_id)
+
+        saved = await client.put(
+            _path(novel_id, chapter_id),
+            json={"scenes": [_linked(plan_id, "Ankunft", written["id"])]},
+        )
+        assert saved.status_code == 200
+
+        body = (await client.get(_path(novel_id, chapter_id))).json()
+        assert body["scenes"][0]["link_source"] == "backfill"
+        assert body["counts"]["backfill"] == 1
+
+
+async def test_deleting_a_written_scene_leaves_a_planned_only_plan() -> None:
+    """SET NULL unlinks the plan; it survives as planned-only and is never
+    reported as a live automatic link."""
+    async with _client() as client:
+        novel_id, chapter_id = await _novel_and_chapter(client)
+        written = await _write_scene(client, chapter_id, title="Ankunft im Nebel")
+        plan_id = uuid4()
+        linked = await client.put(
+            _path(novel_id, chapter_id),
+            json={"scenes": [_linked(plan_id, "Ankunft", written["id"])]},
+        )
+        assert linked.status_code == 200
+
+        deleted = await client.delete(f"/api/writing/scenes/{written['id']}")
+        assert deleted.status_code == 204
+
+        body = (await client.get(_path(novel_id, chapter_id))).json()
+        assert body["scenes"][0]["scene_id"] is None
+        assert body["counts"]["planned_only"] == 1
+        assert body["counts"]["backfill"] == 0
+
+
+async def test_deleting_a_written_scene_advances_the_stamp_so_a_stale_save_conflicts() -> None:
+    """The delete nulls the plan's link through the FK and must also advance
+    the chapter stamp the aggregate save compares: an open draft carrying the
+    deleted scene meets a 409 with the server's fresh (unlinked) aggregate,
+    not a repeating 422 for an id the plan no longer owns."""
+    async with _client() as client:
+        novel_id, chapter_id = await _novel_and_chapter(client)
+        written = await _write_scene(client, chapter_id, title="Ankunft im Nebel")
+        plan_id = uuid4()
+        linked = await client.put(
+            _path(novel_id, chapter_id),
+            json={"scenes": [_linked(plan_id, "Ankunft", written["id"])]},
+        )
+        assert linked.status_code == 200
+        stale_stamp = linked.json()["version_updated_at"]
+
+        deleted = await client.delete(f"/api/writing/scenes/{written['id']}")
+        assert deleted.status_code == 204
+
+        refused = await client.put(
+            _path(novel_id, chapter_id),
+            json={
+                "scenes": [_linked(plan_id, "Ankunft", written["id"])],
+                "expected_version": stale_stamp,
+            },
+        )
+
+        assert refused.status_code == 409
+        fresh = refused.json()["aggregate"]
+        assert fresh["scenes"][0]["scene_id"] is None
+        assert fresh["counts"]["planned_only"] == 1
+        assert (await client.get(_path(novel_id, chapter_id))).json() == fresh
+
+
+async def test_undoing_a_scene_split_advances_the_stamp_so_a_stale_save_conflicts() -> None:
+    """Undoing a split deletes the successor, which nulls the plan's link
+    through the FK. The chapter stamp must move too: an open draft still
+    carrying the successor meets a 409 with the server's fresh (unlinked)
+    aggregate, not a repeating 422 for an id the plan no longer owns."""
+    async with _client() as client:
+        novel_id, chapter_id = await _novel_and_chapter(client)
+        original = "Der Nebel kam von See.\n\nDer Hafen lag still."
+        written = await _write_scene(client, chapter_id, title="Ankunft", body=original)
+        split = await client.post(
+            f"/api/writing/scenes/{written['id']}/split",
+            json={
+                "title": "Hafen",
+                "before": "Der Nebel kam von See.",
+                "after": "Der Hafen lag still.",
+            },
+        )
+        assert split.status_code == 201
+        successor = split.json()["created"]
+        plan_id = uuid4()
+        linked = await client.put(
+            _path(novel_id, chapter_id),
+            json={"scenes": [_linked(plan_id, "Hafen", successor["id"])]},
+        )
+        assert linked.status_code == 200
+        # The dock's pre-read: the stamp an open draft would carry into its save.
+        fresh = await client.get(_path(novel_id, chapter_id))
+        assert fresh.status_code == 200
+        stale_stamp = fresh.json()["version_updated_at"]
+
+        undone = await client.post(
+            f"/api/writing/scenes/{written['id']}/split/undo",
+            json={"body": original, "next_scene_id": successor["id"]},
+        )
+        assert undone.status_code == 200
+
+        refused = await client.put(
+            _path(novel_id, chapter_id),
+            json={
+                "scenes": [_linked(plan_id, "Hafen", successor["id"])],
+                "expected_version": stale_stamp,
+            },
+        )
+
+        assert refused.status_code == 409
+        aggregate = refused.json()["aggregate"]
+        assert aggregate["scenes"][0]["scene_id"] is None
+        assert aggregate["counts"]["planned_only"] == 1
+        assert (await client.get(_path(novel_id, chapter_id))).json() == aggregate
+
+
+async def test_renaming_the_written_scene_keeps_the_link() -> None:
+    """Identity is the id, never the title: a rename keeps the link and the
+    new title is what the manuscript list shows."""
+    async with _client() as client:
+        novel_id, chapter_id = await _novel_and_chapter(client)
+        written = await _write_scene(client, chapter_id, title="Ankunft im Nebel")
+        plan_id = uuid4()
+        linked = await client.put(
+            _path(novel_id, chapter_id),
+            json={"scenes": [_linked(plan_id, "Ankunft", written["id"])]},
+        )
+        assert linked.status_code == 200
+
+        renamed = await client.put(
+            f"/api/writing/scenes/{written['id']}", json={"title": "Ankunft, neu"}
+        )
+        assert renamed.status_code == 200
+
+        body = (await client.get(_path(novel_id, chapter_id))).json()
+        assert body["scenes"][0]["scene_id"] == written["id"]
+        assert [scene["title"] for scene in body["manuscript_scenes"]] == ["Ankunft, neu"]
+
+
+async def test_put_hands_a_scene_link_over_regardless_of_list_order() -> None:
+    """The whole-list PUT is a set diff, not a script: moving a link from one
+    plan to another must land the same way whatever the payload order. The
+    additions follow the removals, so the single-plan-per-scene index is free
+    before the new link is written."""
+    async with _client() as client:
+        novel_id, chapter_id = await _novel_and_chapter(client)
+        written = await _write_scene(client, chapter_id, title="Ankunft im Nebel")
+        first, second = uuid4(), uuid4()
+        seeded = await client.put(
+            _path(novel_id, chapter_id),
+            json={"scenes": [_linked(first, "Alt", written["id"]), _scene(second, "Neu")]},
+        )
+        assert seeded.status_code == 200
+
+        # The new link is listed before the old one's removal: without the
+        # removals-first phase the index refuses this order.
+        moved = await client.put(
+            _path(novel_id, chapter_id),
+            json={"scenes": [_linked(second, "Neu", written["id"]), _scene(first, "Alt")]},
+        )
+
+        assert moved.status_code == 200
+        body = (await client.get(_path(novel_id, chapter_id))).json()
+        scenes = {scene["id"]: scene for scene in body["scenes"]}
+        assert scenes[str(second)]["scene_id"] == written["id"]
+        assert scenes[str(second)]["link_source"] == "user"
+        # The explicit unlink is the writer's own edit, as before.
+        assert scenes[str(first)]["scene_id"] is None
+        assert scenes[str(first)]["link_source"] == "user"
+        assert body["counts"]["planned"] == 1
+        assert body["counts"]["planned_only"] == 1
+        assert body["counts"]["unplanned"] == 0
+
+
+async def test_put_hands_a_scene_link_over_when_the_old_plan_is_dropped() -> None:
+    """Dropping the formerly linked plan from the payload is the same edit:
+    the scene is freed before the new link is written, and the dropped plan
+    is gone from the stored list."""
+    async with _client() as client:
+        novel_id, chapter_id = await _novel_and_chapter(client)
+        written = await _write_scene(client, chapter_id, title="Ankunft im Nebel")
+        first, second = uuid4(), uuid4()
+        seeded = await client.put(
+            _path(novel_id, chapter_id),
+            json={"scenes": [_linked(first, "Alt", written["id"]), _scene(second, "Neu")]},
+        )
+        assert seeded.status_code == 200
+
+        moved = await client.put(
+            _path(novel_id, chapter_id),
+            json={"scenes": [_linked(second, "Neu", written["id"])]},
+        )
+
+        assert moved.status_code == 200
+        body = (await client.get(_path(novel_id, chapter_id))).json()
+        assert [scene["id"] for scene in body["scenes"]] == [str(second)]
+        assert body["scenes"][0]["scene_id"] == written["id"]
+        assert body["counts"]["planned"] == 1
+        assert body["counts"]["planned_only"] == 0
+        assert body["counts"]["unplanned"] == 0
+
+
+async def test_put_refuses_a_written_scene_owned_by_another_user() -> None:
+    """The scene link is scoped like every planning write: another user's
+    scene under this chapter id is not ours to plan, so it is a 422 and the
+    aggregate stays exactly as the refetch found it. The row is seeded
+    directly — the writing API would refuse to file a foreign-owned scene
+    under this chapter."""
+    await seed_user(OTHER_USER)
+    async with _client() as client:
+        novel_id, chapter_id = await _novel_and_chapter(client)
+        foreign_scene = uuid4()
+        async with Session() as session:
+            session.add(
+                Scene(
+                    id=foreign_scene,
+                    user_id=OTHER_USER,
+                    chapter_id=UUID(chapter_id),
+                    position=1,
+                    title="Fremde Szene",
+                )
+            )
+            await session.commit()
+        before = (await client.get(_path(novel_id, chapter_id))).json()
+
+        refused = await client.put(
+            _path(novel_id, chapter_id),
+            json={"scenes": [_linked(uuid4(), "Fremd", str(foreign_scene))]},
+        )
+
+        assert refused.status_code == 422
+        assert "unknown written scene id" in refused.json()["detail"]
+        assert (await client.get(_path(novel_id, chapter_id))).json() == before
+
+
+async def test_put_refuses_a_scene_linked_by_another_users_plan() -> None:
+    """The elsewhere read is user-scoped: another user's plan is not ours to
+    see, so the pre-check passes and the partial unique index refuses the
+    link. The save maps that database refusal to the same 422 the typed
+    pre-check answers with, and the aggregate stays exactly as it stood."""
+    await seed_user(OTHER_USER)
+    async with _client() as client:
+        novel_id, chapter_id = await _novel_and_chapter(client)
+        written = await _write_scene(client, chapter_id, title="Ankunft im Nebel")
+        other_chapter = (
+            await client.post(f"/api/writing/novels/{novel_id}/chapters", json={"title": "Abreise"})
+        ).json()["id"]
+        async with Session() as session:
+            session.add(
+                ScenePlan(
+                    user_id=OTHER_USER,
+                    chapter_id=UUID(other_chapter),
+                    position=1,
+                    title="Fremder Plan",
+                    scene_id=UUID(written["id"]),
+                    link_source="user",
+                )
+            )
+            await session.commit()
+        before = (await client.get(_path(novel_id, chapter_id))).json()
+
+        refused = await client.put(
+            _path(novel_id, chapter_id),
+            json={"scenes": [_linked(uuid4(), "Kollision", written["id"])]},
+        )
+
+        assert refused.status_code == 422
+        assert "scene already planned" in refused.json()["detail"]
+        assert (await client.get(_path(novel_id, chapter_id))).json() == before

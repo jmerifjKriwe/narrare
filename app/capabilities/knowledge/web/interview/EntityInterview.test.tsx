@@ -398,7 +398,9 @@ describe("the list counts its interviews", () => {
     // an empty one — and the failure face may not claim there is nothing.
     fail = true;
     await act(async () => {
-      await queryClient.refetchQueries({ queryKey: ["chat", "sessions", NOVEL_ID] });
+      await queryClient.refetchQueries({
+        queryKey: ["chat", "sessions", NOVEL_ID, "knowledge.entity"],
+      });
     });
     // The observer's notification is scheduled, not rendered inside the
     // refetch's own promise: give that turn its flush before reading the list.

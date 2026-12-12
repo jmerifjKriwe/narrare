@@ -30,7 +30,7 @@ vi.mock("@shell/lib/api/client", () => ({
   client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
 }));
 
-import type { Chapter } from "@shell/lib/api/client";
+import type { Chapter, SceneAggregate } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { t, type MessageKey } from "@shell/lib/i18n";
 import { queryClient } from "@shell/lib/query";
@@ -41,12 +41,12 @@ import { CausalityPage } from "./CausalityPage";
 
 const api = apiMock();
 
-// The footnote claims only what the strip does; the old build-out promise
+// The footnote names the strip's two sources; the old build-out promise
 // made unbuilt copy the point of the frame (#979).
 const LATER_NOTE = {
-  en: "The causality strip mirrors only your real scene entries.",
-  de: "Die Kausalitätsleiste spiegelt ausschließlich deine realen Szeneneinträge wider.",
-  fr: "La barre de causalité ne reflète que tes scènes réelles.",
+  en: "The strip joins your written scenes to the conflict and resolution fields of your plans. A scene without a plan stays visible, without a causality finding.",
+  de: "Die Leiste verbindet deine geschriebenen Szenen mit den Konflikt- und Auflösungsfeldern deiner Pläne. Eine Szene ohne Plan bleibt sichtbar, ohne Kausalitätsbefund.",
+  fr: "La barre relie tes scènes rédigées aux champs conflit et résolution de tes plans. Une scène sans plan reste visible, sans constat de causalité.",
 } as const;
 
 describe("the causality footnote speaks to the reader", () => {
@@ -91,7 +91,16 @@ const CH1 = chapterRow({ id: "c1", title: "Ankunft", position: 0 });
 const CH2 = chapterRow({ id: "c2", title: "Notfall-Code", position: 1 });
 const CHAPTERS = [CH1, CH2];
 
+type ManuscriptRow = SceneAggregate["manuscript_scenes"][number];
+type PlanRow = SceneAggregate["scenes"][number];
+
+function manuscriptRow(id: string, position: number, title: string, wordCount = 0): ManuscriptRow {
+  return { id, position, title, word_count: wordCount };
+}
+
 function sceneRow(chapterId: string, overrides: { id: string; position: number } & Partial<{
+  scene_id: string | null;
+  link_source: string;
   title: string;
   purpose: string;
   conflict: string;
@@ -101,6 +110,8 @@ function sceneRow(chapterId: string, overrides: { id: string; position: number }
 }>) {
   return {
     chapter_id: chapterId,
+    scene_id: null,
+    link_source: "user",
     title: "",
     purpose: "",
     conflict: "",
@@ -113,10 +124,66 @@ function sceneRow(chapterId: string, overrides: { id: string; position: number }
   };
 }
 
-/** Chapter 1: two chained scenes with real answers; chapter 2: one scene
- *  whose conflict and resolution are both missing (the honest „—“). */
+/** The counts as the server derives them, so the fixtures never invent a
+ *  number the API would not answer. */
+function countsOf(manuscript: ManuscriptRow[], scenes: PlanRow[]): SceneAggregate["counts"] {
+  const linked = new Set(
+    scenes.filter((scene) => scene.scene_id !== null).map((scene) => scene.scene_id),
+  );
+  return {
+    written: manuscript.length,
+    planned: linked.size,
+    unplanned: manuscript.filter((scene) => !linked.has(scene.id)).length,
+    planned_only: scenes.filter((scene) => scene.scene_id === null).length,
+    backfill: scenes.filter((scene) => scene.scene_id !== null && scene.link_source === "backfill")
+      .length,
+  };
+}
+
+function aggregateOf(
+  chapterId: string,
+  manuscript: ManuscriptRow[],
+  scenes: PlanRow[],
+): SceneAggregate {
+  return {
+    chapter_id: chapterId,
+    manuscript_scenes: manuscript,
+    scenes,
+    counts: countsOf(manuscript, scenes),
+    version_updated_at: "2026-11-18T10:00:00Z",
+  };
+}
+
+/** One written scene with its linked plan — the fixture the chain tests
+ *  reuse where only the shape (one entry per chapter) matters. */
+function writtenAggregate(chapterId: string, count: number): SceneAggregate {
+  const manuscript = Array.from({ length: count }, (_, at) =>
+    manuscriptRow(`m-${chapterId}-${at + 1}`, at + 1, `Szene ${chapterId} ${at + 1}`),
+  );
+  const scenes = manuscript.map((row, at) =>
+    sceneRow(chapterId, {
+      id: `s-${chapterId}-${at + 1}`,
+      scene_id: row.id,
+      position: at + 1,
+      title: row.title,
+      conflict: `Konflikt ${chapterId}`,
+      resolution: `Auflösung ${chapterId}`,
+      status: "complete",
+    }),
+  );
+  return aggregateOf(chapterId, manuscript, scenes);
+}
+
+/** Chapter 1: two written scenes, each with its plan — the second missing
+ *  its conflict and resolution (the honest „—“ and the one gap). Chapter 2:
+ *  one written scene no plan links (an unplanned, gapless entry). */
+const M11 = manuscriptRow("m11", 1, "Kalibrierung der Messsonde", 120);
+const M12 = manuscriptRow("m12", 2, "Das Artefakt im Schacht", 90);
+const M21 = manuscriptRow("m21", 1, "Unbenanntes Fragment", 0);
+
 const S11 = sceneRow("c1", {
   id: "s11",
+  scene_id: "m11",
   position: 1,
   title: "Kalibrierung der Messsonde",
   conflict: "Die Sensoren empfangen Rauschmuster ohne Entsprechung in den Tabellen.",
@@ -125,23 +192,16 @@ const S11 = sceneRow("c1", {
 });
 const S12 = sceneRow("c1", {
   id: "s12",
+  scene_id: "m12",
   position: 2,
   title: "Das Artefakt im Schacht",
-  conflict: "Der Schacht ist durch Vereisung blockiert; das Direktsignal überhitzt die Relais.",
-  resolution: "Maya bricht das Siegel der Notdruckkammer auf.",
   status: "in_progress",
   beats: ["Erster Auftritt des Artefakts"],
 });
-const S21 = sceneRow("c2", {
-  id: "s21",
-  position: 1,
-  title: "Unbenanntes Fragment",
-  status: "planned",
-});
 
 const AGGREGATES = new Map([
-  ["c1", { chapter_id: "c1", version_updated_at: "2026-11-18T10:00:00Z", scenes: [S11, S12] }],
-  ["c2", { chapter_id: "c2", version_updated_at: "2026-11-18T10:00:00Z", scenes: [S21] }],
+  ["c1", aggregateOf("c1", [M11, M12], [S11, S12])],
+  ["c2", aggregateOf("c2", [M21], [])],
 ]);
 
 let chapters: Chapter[];
@@ -163,6 +223,19 @@ function baseGet(path: string, init?: { params?: { path?: { chapter_id?: string 
     return Promise.resolve(reply.get("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 200, aggregate));
   }
   throw new Error(`unexpected GET: ${path}`);
+}
+
+/** One chapter's aggregate, served for any chapter id — the fixture the
+ *  two-source tests build on. */
+function serveAggregate(aggregate: SceneAggregate) {
+  api.GET.mockImplementation((path: string, init?: { params?: { path?: { chapter_id?: string } } }) => {
+    if (path === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes") {
+      return Promise.resolve(
+        reply.get("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 200, aggregate),
+      );
+    }
+    return baseGet(path, init);
+  });
 }
 
 /** The page on a harness route whose id is the real causality path, beside
@@ -239,6 +312,10 @@ describe("the chain renders the novel's real scenes", () => {
     expect(within(groups[0]).getByText(de["planning.storyboard.chapterCard"].replace("{position}", "1"))).toBeTruthy();
     expect(within(groups[0]).getByText("Ankunft")).toBeTruthy();
     expect(within(groups[1]).getByText("Notfall-Code")).toBeTruthy();
+    // The label counts entries (written scenes plus planned-only plans),
+    // not written scenes alone.
+    expect(within(groups[0]).getByText(format("planning.causality.entriesCount", { count: 2 }))).toBeTruthy();
+    expect(within(groups[1]).getByText(format("planning.causality.entriesCount", { count: 1 }))).toBeTruthy();
 
     // The fan-out asked each chapter once.
     const asks = api.GET.mock.calls.filter(
@@ -283,8 +360,9 @@ describe("the chain renders the novel's real scenes", () => {
   it("missing conflict and resolution render the honest „—“, never invented content", async () => {
     await renderCausality();
     const groups = await screen.findAllByTestId("causality-chapter");
-    const second = groups[1];
-    const scene = within(second).getByTestId("causality-scene");
+    // Chapter 1's second written scene carries a plan whose conflict and
+    // resolution are both still empty.
+    const scene = within(groups[0]).getAllByTestId("causality-scene")[1];
     const dashes = within(scene).getAllByText("—");
     expect(dashes.length).toBeGreaterThanOrEqual(2);
     // The Konflikt and Auflösung labels still name the slots (each label
@@ -308,11 +386,11 @@ describe("the chain renders the novel's real scenes", () => {
     api.GET.mockImplementation((path: string, init?: { params?: { path?: { chapter_id?: string } } }) => {
       if (path === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes") {
         return Promise.resolve(
-          reply.get("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 200, {
-            chapter_id: "c3",
-            version_updated_at: "2026-11-18T10:00:00Z",
-            scenes: [sceneRow("c3", { id: "s31", position: 1, status: "planned" })],
-          }),
+          reply.get(
+            "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes",
+            200,
+            aggregateOf("c3", [], [sceneRow("c3", { id: "s31", position: 1, status: "planned" })]),
+          ),
         );
       }
       return baseGet(path, init);
@@ -341,22 +419,11 @@ describe("the chain renders the novel's real scenes", () => {
       if (path === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes") {
         const id = init?.params?.path?.chapter_id ?? "";
         return Promise.resolve(
-          reply.get("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 200, {
-            chapter_id: id,
-            version_updated_at: "2026-11-18T10:00:00Z",
-            scenes:
-              id === "c2"
-                ? []
-                : [
-                    sceneRow(id, {
-                      id: `s-${id}`,
-                      position: 1,
-                      conflict: `Konflikt ${id}`,
-                      resolution: `Auflösung ${id}`,
-                      status: "complete",
-                    }),
-                  ],
-          }),
+          reply.get(
+            "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes",
+            200,
+            id === "c2" ? aggregateOf(id, [], []) : writtenAggregate(id, 1),
+          ),
         );
       }
       return baseGet(path, init);
@@ -387,22 +454,11 @@ describe("the chain renders the novel's real scenes", () => {
       if (path === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes") {
         const id = init?.params?.path?.chapter_id ?? "";
         return Promise.resolve(
-          reply.get("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 200, {
-            chapter_id: id,
-            version_updated_at: "2026-11-18T10:00:00Z",
-            scenes:
-              id === "c1"
-                ? []
-                : [
-                    sceneRow(id, {
-                      id: `s-${id}`,
-                      position: 1,
-                      conflict: `Konflikt ${id}`,
-                      resolution: `Auflösung ${id}`,
-                      status: "complete",
-                    }),
-                  ],
-          }),
+          reply.get(
+            "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes",
+            200,
+            id === "c1" ? aggregateOf(id, [], []) : writtenAggregate(id, 1),
+          ),
         );
       }
       return baseGet(path, init);
@@ -425,22 +481,11 @@ describe("the chain renders the novel's real scenes", () => {
       if (path === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes") {
         const id = init?.params?.path?.chapter_id ?? "";
         return Promise.resolve(
-          reply.get("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 200, {
-            chapter_id: id,
-            version_updated_at: "2026-11-18T10:00:00Z",
-            scenes:
-              id === "c2"
-                ? []
-                : [
-                    sceneRow(id, {
-                      id: `s-${id}`,
-                      position: 1,
-                      conflict: `Konflikt ${id}`,
-                      resolution: `Auflösung ${id}`,
-                      status: "complete",
-                    }),
-                  ],
-          }),
+          reply.get(
+            "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes",
+            200,
+            id === "c2" ? aggregateOf(id, [], []) : writtenAggregate(id, 1),
+          ),
         );
       }
       return baseGet(path, init);
@@ -508,11 +553,11 @@ describe("the chain renders the novel's real scenes", () => {
       }
       if (path === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes") {
         return Promise.resolve(
-          reply.get("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 200, {
-            chapter_id: "c9",
-            version_updated_at: "2026-11-18T10:00:00Z",
-            scenes: [sceneRow("c9", { id: "s91", position: 1, conflict: "A", resolution: "B", status: "complete" })],
-          }),
+          reply.get(
+            "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes",
+            200,
+            writtenAggregate("c9", 1),
+          ),
         );
       }
       throw new Error(`unexpected GET: ${path}`);
@@ -545,6 +590,118 @@ describe("the chain renders the novel's real scenes", () => {
   });
 });
 
+describe("the chain reads both sources", () => {
+  it("an unplanned written scene stands in the chain without a gap", async () => {
+    chapters = [chapterRow({ id: "c4", title: "Ohne Plan", position: 0 })];
+    serveAggregate(aggregateOf("c4", [manuscriptRow("m41", 1, "Die Ankunft", 80)], []));
+    await renderCausality();
+    const track = await screen.findByTestId("causality-track");
+    const card = within(track).getByTestId("causality-scene");
+    expect(card.textContent).toContain("Die Ankunft");
+    expect(within(card).getByText(de["planning.causality.unplanned"])).toBeTruthy();
+    expect(within(card).getByText(de["planning.causality.unplannedNote"])).toBeTruthy();
+    // No plan means no conflict/resolution slots and no causality finding.
+    expect(within(card).queryByText(de["planning.storyboard.conflict"], { exact: false })).toBeNull();
+    expect(within(card).queryByText(de["planning.storyboard.resolutionField"], { exact: false })).toBeNull();
+    const chain = screen.getByTestId("causality-chain");
+    expect(within(chain).getByText(de["planning.causality.chainWhole"])).toBeTruthy();
+    const counts = screen.getByTestId("causality-counts");
+    expect(within(counts).getByText(format("planning.storyboard.scenesTotal", { count: 1 }))).toBeTruthy();
+  });
+
+  it("a planned-only plan is marked and stands after the written scenes", async () => {
+    chapters = [chapterRow({ id: "c5", title: "Zwei Quellen", position: 0 })];
+    const manuscript = manuscriptRow("m51", 1, "Die geschriebene Szene", 100);
+    const linked = sceneRow("c5", {
+      id: "s51",
+      scene_id: "m51",
+      position: 1,
+      title: "Die geschriebene Szene",
+      conflict: "Konflikt",
+      resolution: "Auflösung",
+      status: "complete",
+    });
+    const plannedOnly = sceneRow("c5", {
+      id: "s52",
+      scene_id: null,
+      position: 2,
+      title: "Der Plan ohne Szene",
+      conflict: "Plan-Konflikt",
+      resolution: "Plan-Auflösung",
+      status: "planned",
+    });
+    serveAggregate(aggregateOf("c5", [manuscript], [linked, plannedOnly]));
+    await renderCausality();
+    const track = await screen.findByTestId("causality-track");
+    const cards = within(track).getAllByTestId("causality-scene");
+    expect(cards).toHaveLength(2);
+    expect(cards[0].textContent).toContain("Die geschriebene Szene");
+    expect(cards[0].textContent).not.toContain(de["planning.storyboard.plannedOnly"]);
+    expect(cards[1].textContent).toContain("Der Plan ohne Szene");
+    expect(within(cards[1]).getByText(de["planning.storyboard.plannedOnly"])).toBeTruthy();
+    expect(
+      cards[0].compareDocumentPosition(cards[1]) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("the chain counts written scenes and names planned-only entries separately", async () => {
+    chapters = [chapterRow({ id: "c5", title: "Zwei Quellen", position: 0 })];
+    const manuscript = manuscriptRow("m51", 1, "Die geschriebene Szene", 100);
+    const linked = sceneRow("c5", {
+      id: "s51",
+      scene_id: "m51",
+      position: 1,
+      title: "Die geschriebene Szene",
+      conflict: "Konflikt",
+      resolution: "Auflösung",
+      status: "complete",
+    });
+    const plannedOnly = sceneRow("c5", {
+      id: "s52",
+      scene_id: null,
+      position: 2,
+      title: "Der Plan ohne Szene",
+      conflict: "Plan-Konflikt",
+      resolution: "Plan-Auflösung",
+      status: "planned",
+    });
+    serveAggregate(aggregateOf("c5", [manuscript], [linked, plannedOnly]));
+    await renderCausality();
+    const counts = await screen.findByTestId("causality-counts");
+    expect(within(counts).getByText(format("planning.storyboard.scenesTotal", { count: 1 }))).toBeTruthy();
+    expect(
+      within(counts).getByText(format("planning.storyboard.plannedOnlyCount", { count: 1 })),
+    ).toBeTruthy();
+    expect(within(counts).queryByText(format("planning.storyboard.scenesTotal", { count: 2 }))).toBeNull();
+  });
+
+  it("the empty state needs neither written scenes nor plans — a planned-only plan keeps it populated", async () => {
+    chapters = [chapterRow({ id: "c6", title: "Leer", position: 0 })];
+    serveAggregate(aggregateOf("c6", [], []));
+    await renderCausality();
+    expect(await screen.findByTestId("causality-empty")).toBeTruthy();
+    expect(screen.queryByTestId("causality-track")).toBeNull();
+
+    cleanup();
+    queryClient.clear();
+    serveAggregate(
+      aggregateOf("c6", [], [
+        sceneRow("c6", {
+          id: "s61",
+          position: 1,
+          title: "Nur ein Plan",
+          conflict: "K",
+          resolution: "A",
+          status: "planned",
+        }),
+      ]),
+    );
+    await renderCausality();
+    expect(await screen.findByTestId("causality-track")).toBeTruthy();
+    expect(screen.queryByTestId("causality-empty")).toBeNull();
+  });
+});
+
 describe("the empty novel doors to the storyboard", () => {
   it("a novel without chapters shows the honest banner, not a zero chain", async () => {
     chapters = [];
@@ -565,11 +722,11 @@ describe("the empty novel doors to the storyboard", () => {
     api.GET.mockImplementation((path: string, init?: { params?: { path?: { chapter_id?: string } } }) => {
       if (path === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes") {
         return Promise.resolve(
-          reply.get("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 200, {
-            chapter_id: init?.params?.path?.chapter_id ?? "",
-            version_updated_at: "2026-11-18T10:00:00Z",
-            scenes: [],
-          }),
+          reply.get(
+            "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes",
+            200,
+            aggregateOf(init?.params?.path?.chapter_id ?? "", [], []),
+          ),
         );
       }
       return baseGet(path, init);

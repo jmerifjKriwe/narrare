@@ -27,6 +27,8 @@
  * path standing in for the capability face (the face itself is pinned
  * in its own capability's tests).
  */
+import { useEffect, useState } from "react";
+
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
@@ -46,7 +48,7 @@ vi.mock("@shell/lib/api/client", () => ({
   client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
 }));
 
-import type { Finding, Novel } from "@shell/lib/api/client";
+import type { Chapter, Finding, Novel, Scene } from "@shell/lib/api/client";
 import { docks } from "@shell/lib/generated/docks";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
@@ -54,6 +56,7 @@ import { apiMock, reply } from "@shell/lib/test/api";
 import { de, en, fr, merged } from "@shell/lib/test/catalogs";
 
 import { InspectorDock } from "./InspectorDock";
+import type { SceneEntry } from "./workspace";
 
 const api = apiMock();
 
@@ -71,10 +74,7 @@ const FUTURE_PROMISE =
 describe("the dock status notes speak to the reader", () => {
   it("are status-only in every catalog, never a future promise", () => {
     for (const locale of ["en", "de", "fr"] as const) {
-      for (const key of [
-        "writing.workspace.dock.soon",
-        "writing.workspace.dock.layoutNote",
-      ] as const) {
+      for (const key of ["writing.workspace.dock.layoutNote"] as const) {
         const note = merged[locale][key];
         expect(note).toBe(STATUS_NOTE[locale]);
         expect(note).not.toMatch(FUTURE_PROMISE);
@@ -120,6 +120,41 @@ function findingRow(overrides: Partial<Finding> = {}): Finding {
   };
 }
 
+function chapterRow(overrides: Partial<Chapter> = {}): Chapter {
+  return {
+    id: "c1",
+    novel_id: novelRow().id,
+    title: "Kapitel",
+    position: 0,
+    scene_count: 0,
+    target_words: null,
+    word_count: 0,
+    created_at: "2026-11-01T10:00:00Z",
+    updated_at: "2026-11-10T10:00:00Z",
+    ...overrides,
+  };
+}
+
+function sceneRow(overrides: Partial<Scene> = {}): Scene {
+  return {
+    id: "s2",
+    chapter_id: "c1",
+    title: "Szene",
+    body: "Prosa",
+    setting: null,
+    story_time: null,
+    position: 2,
+    word_count: 1,
+    body_version: "v-default",
+    created_at: "2026-11-01T10:00:00Z",
+    updated_at: "2026-11-10T10:00:00Z",
+    ...overrides,
+  };
+}
+
+/** Chapter 1, scene 2 — the draft context line's own seat (K1·S2). */
+const K1S2: SceneEntry = { chapter: chapterRow(), scene: sceneRow() };
+
 /** The findings answer the badge reads; the tests mutate it to model the
  *  queue the check filed. */
 let findingQueue: Finding[];
@@ -132,11 +167,32 @@ let findingQueue: Finding[];
  *  badge's findings read (the shell's seam, the workspace's own). */
 const harnessRoot = createRootRoute({ component: () => <Outlet /> });
 
-async function renderDock(novel: Novel = novelRow(), entry?: string) {
+/** A holder the entry-change test drives: mutate current, then rerender. */
+type EntryHolder = {
+  current: SceneEntry | undefined;
+  rerender: (() => void) | undefined;
+};
+
+async function renderDock(
+  novel: Novel = novelRow(),
+  entry?: string,
+  sceneEntry?: SceneEntry,
+  entryHolder?: EntryHolder,
+) {
   const workspace = createRoute({
     getParentRoute: () => harnessRoot,
     path: "/novels/$novelId",
-    component: () => <InspectorDock novel={novel} />,
+    component: () => {
+      const [liveEntry, setLiveEntry] = useState(entryHolder?.current ?? sceneEntry);
+      useEffect(() => {
+        if (entryHolder !== undefined) {
+          entryHolder.rerender = () => setLiveEntry(entryHolder.current);
+        }
+      });
+      return (
+        <InspectorDock novel={novel} entry={entryHolder !== undefined ? liveEntry : sceneEntry} />
+      );
+    },
   });
   const dockChildren = docks.map((dock) =>
     createRoute({
@@ -144,6 +200,16 @@ async function renderDock(novel: Novel = novelRow(), entry?: string) {
       // The registry's path is the full route id under the root; the
       // child's own segment is its last piece.
       path: dock.path.split("/").pop() as string,
+      // The lore child's own search (entity + scene), mirrored tolerantly
+      // the way the production route validates it.
+      validateSearch: (search: Record<string, unknown>): { entity?: string; scene?: string } => {
+        const entity = search.entity;
+        const scene = search.scene;
+        return {
+          ...(typeof entity === "string" && entity !== "" ? { entity } : {}),
+          ...(typeof scene === "string" && scene !== "" ? { scene } : {}),
+        };
+      },
       component: () => <div data-testid="dock-face-marker">{dock.id} face</div>,
     }),
   );
@@ -210,12 +276,26 @@ describe("the dock's geometry after the knowledge retirement", () => {
     expect(screen.queryByText("Permafrost Station 7")).toBeNull();
   });
 
-  it("the foot's assistant chip and layout tune stay disabled with their marks (#869, #881)", async () => {
-    await renderDock();
+  it("the foot's assistant chip is the real door; the layout tune stays disabled (#869, #881)", async () => {
+    const router = await renderDock();
     const foot = screen.getByTestId("dock-foot");
-    const assistant = within(foot).getByText(de["writing.workspace.dock.assistant"]);
-    expect(assistant.closest("[aria-disabled='true']")).not.toBeNull();
-    expect(within(foot).getByText(de["writing.workspace.dock.soon"])).toBeTruthy();
+    const chip = within(foot).getByRole("button", { name: /KI-Assistent/ });
+    expect(chip.hasAttribute("aria-disabled")).toBe(false);
+    expect(chip.hasAttribute("disabled")).toBe(false);
+    expect(screen.queryByTestId("dock-soon-badge")).toBeNull();
+    expect(chip.getAttribute("aria-keyshortcuts")).toBe("Control+J");
+    // The door navigates through the registry's narratrix row, found by
+    // its title key — never a literal path or the bare capability id.
+    const narratrixDock = docks.find(
+      (dock) => dock.titleKey === "writing.narratrixDockTitle",
+    );
+    expect(narratrixDock).toBeTruthy();
+    fireEvent.click(chip);
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe(
+        `/novels/${novelRow().id}/${narratrixDock?.path.split("/").pop() as string}`,
+      ),
+    );
     const layout = within(foot).getByRole("button", { name: de["writing.workspace.dock.layout"] });
     expect(layout.hasAttribute("disabled")).toBe(true);
     expect(layout.getAttribute("title")).toContain(de["writing.workspace.dock.layoutNote"]);
@@ -302,11 +382,12 @@ describe("the remaining interims speak their child issue's own language", () => 
     expect(layout.getAttribute("title")).toBe("Workspace-Layout (Noch nicht verfügbar.)");
   });
 
-  it("the assistant chip carries the status mark and the platform's real shortcut (#869, #1023)", async () => {
+  it("the assistant chip is the door and carries the platform's real shortcut (#869, #1023)", async () => {
     await renderDock();
     const foot = screen.getByTestId("dock-foot");
-    expect(within(foot).getByText("Noch nicht verfügbar.")).toBeTruthy();
+    expect(screen.queryByTestId("dock-soon-badge")).toBeNull();
     expect(within(foot).getByText("KI-Assistent")).toBeTruthy();
+    expect(within(foot).getByRole("button", { name: /KI-Assistent/ }).getAttribute("aria-keyshortcuts")).toBe("Control+J");
     // Off Apple platforms the cap names the Ctrl key it means — the visible
     // ink and the accessible name agree, and no U+2318 is rendered.
     const keycap = within(foot).getByRole("img", { name: "Ctrl+J" });
@@ -327,6 +408,7 @@ describe("the remaining interims speak their child issue's own language", () => 
     // The keycap's accessible name keeps the command modifier; the visible
     // ink is the app's SVG plus the bundled mono J, and no U+2318 text.
     const keycap = within(foot).getByRole("img", { name: "⌘J" });
+    expect(within(foot).getByRole("button", { name: /KI-Assistent/ }).getAttribute("aria-keyshortcuts")).toBe("Meta+J");
     expect(keycap.tagName).toBe("KBD");
     const command = keycap.querySelector("svg");
     expect(command).toBeTruthy();
@@ -437,6 +519,130 @@ describe("the dock registry composition (W5 Task 1)", () => {
   });
 });
 
+describe("the Lore & Graph tab — the registry's second row (#870)", () => {
+  it("all three registry tabs stand — Wissen named, Lore & Graph and Narratrix beside it, unpressed", async () => {
+    await renderDock();
+    const lore = docks.find((dock) => dock.id === "writing.lore");
+    expect(lore).toBeTruthy();
+    expect(lore?.path).toBe(`/novels/$novelId/lore`);
+    const group = screen.getByRole("group", { name: de["writing.workspace.dock.tabs"] });
+    expect(within(group).getAllByRole("button")).toHaveLength(3);
+    const tab = within(group).getByRole("button", { name: de["writing.loreDockTitle"] });
+    expect(tab.getAttribute("aria-pressed")).toBe("false");
+    const narratrix = within(group).getByRole("button", {
+      name: de["writing.narratrixDockTitle"],
+    });
+    expect(narratrix.getAttribute("aria-pressed")).toBe("false");
+    // No chip count rides the lore tab — no source data exists to count
+    // (the checker's warning circle is the knowledge tab's alone).
+    expect(within(tab).queryByTestId("dock-tab-badge")).toBeNull();
+  });
+
+  it("opening the Lore & Graph tab navigates to its route — the URL is the open state", async () => {
+    const router = await renderDock();
+    const group = screen.getByRole("group", { name: de["writing.workspace.dock.tabs"] });
+    fireEvent.click(within(group).getByRole("button", { name: de["writing.loreDockTitle"] }));
+    expect(await screen.findByText("writing.lore face")).toBeTruthy();
+    expect(router.state.location.pathname).toBe(`/novels/${novelRow().id}/lore`);
+    expect(
+      within(group).getByRole("button", { name: de["writing.loreDockTitle"] }).getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(
+      within(group).getByRole("button", { name: de["knowledge.dockTitle"] }).getAttribute("aria-pressed"),
+    ).toBe("false");
+    // The writing-owned slots stand behind either tab's face.
+    expect(screen.getByTestId("dock-atmosphere")).toBeTruthy();
+    expect(screen.getByTestId("dock-cover")).toBeTruthy();
+    expect(screen.getByTestId("dock-foot")).toBeTruthy();
+  });
+
+  it("the pressed Lore & Graph tab closes its dock again", async () => {
+    const router = await renderDock(novelRow(), `/novels/${novelRow().id}/lore`);
+    const group = screen.getByRole("group", { name: de["writing.workspace.dock.tabs"] });
+    const tab = within(group).getByRole("button", { name: de["writing.loreDockTitle"] });
+    expect(tab.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(tab);
+    await waitFor(() => expect(screen.queryByText("writing.lore face")).toBeNull());
+    expect(router.state.location.pathname).toBe(`/novels/${novelRow().id}`);
+    expect(tab.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("opening the Lore & Graph tab carries the active entry's scene in the search param", async () => {
+    const router = await renderDock(novelRow(), undefined, K1S2);
+    const group = screen.getByRole("group", { name: de["writing.workspace.dock.tabs"] });
+    fireEvent.click(within(group).getByRole("button", { name: de["writing.loreDockTitle"] }));
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe(`/novels/${novelRow().id}/lore`),
+    );
+    await waitFor(() => expect(router.state.location.search).toEqual({ scene: K1S2.scene.id }));
+  });
+
+  it("changing the active entry while lore is open rewrites the scene param, preserving entity", async () => {
+    const other: SceneEntry = { chapter: chapterRow(), scene: sceneRow({ id: "s3", position: 3 }) };
+    const holder: EntryHolder = { current: K1S2, rerender: undefined };
+    const router = await renderDock(
+      novelRow(),
+      `/novels/${novelRow().id}/lore?entity=e-station&scene=${K1S2.scene.id}`,
+      undefined,
+      holder,
+    );
+    expect(await screen.findByText("writing.lore face")).toBeTruthy();
+    holder.current = other;
+    holder.rerender?.();
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ entity: "e-station", scene: other.scene.id }),
+    );
+  });
+  it("on the lore route with no active entry a stale scene param is stripped, and a resolving entry sets it again — entity preserved", async () => {
+    const holder: EntryHolder = { current: undefined, rerender: undefined };
+    const router = await renderDock(
+      novelRow(),
+      `/novels/${novelRow().id}/lore?entity=e-station&scene=${K1S2.scene.id}`,
+      undefined,
+      holder,
+    );
+    expect(await screen.findByText("writing.lore face")).toBeTruthy();
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ entity: "e-station" }),
+    );
+    holder.current = K1S2;
+    holder.rerender?.();
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({
+        entity: "e-station",
+        scene: K1S2.scene.id,
+      }),
+    );
+  });
+
+  it("the shared context line names the active scene above the tabs — K1-S2 written out", async () => {
+    await renderDock(novelRow(), undefined, K1S2);
+    const line = screen.getByTestId("dock-context-line");
+    expect(line.textContent).toContain("K1-S2");
+    expect(line.textContent).toContain("Kapitel 1, Szene 2");
+  });
+
+  it("without an active scene the context line stands down — never an invented scene", async () => {
+    await renderDock();
+    expect(screen.queryByTestId("dock-context-line")).toBeNull();
+  });
+
+  it("the lore catalog family stands in parity, each language its own words", () => {
+    const keys = [
+      "writing.loreDockTitle",
+      ...Object.keys(de).filter((key) => key.startsWith("writing.loreDock.")),
+    ];
+    expect(keys.length).toBeGreaterThan(1);
+    for (const key of keys) {
+      for (const locale of ["en", "fr"] as const) {
+        expect(merged[locale][key as keyof typeof en], `${locale}/${key}`).toBeTruthy();
+      }
+    }
+    expect(en["writing.loreDock.title"]).not.toBe(de["writing.loreDock.title"]);
+    expect(en["writing.loreDock.openGraph"]).not.toBe(de["writing.loreDock.openGraph"]);
+  });
+});
+
 describe("the dock speaks du-tone in every catalog — no German fallback", () => {
   it("the English face speaks the English catalog's own copy", async () => {
     applyLocale("en");
@@ -446,7 +652,8 @@ describe("the dock speaks du-tone in every catalog — no German fallback", () =
     const badge = await screen.findByTestId("dock-findings-badge");
     await waitFor(() => expect(badge.getAttribute("aria-label")).toBe("1 open finding"));
     const foot = screen.getByTestId("dock-foot");
-    expect(within(foot).getByText(en["writing.workspace.dock.soon"])).toBeTruthy();
+    expect(screen.queryByTestId("dock-soon-badge")).toBeNull();
+    expect(within(foot).getByRole("button", { name: /AI Assistant/ })).toBeTruthy();
     expect(within(foot).getByRole("button", { name: "Workspace layout" }).getAttribute("title")).toBe(
       "Workspace layout (Not available yet.)",
     );
@@ -468,7 +675,8 @@ describe("the dock speaks du-tone in every catalog — no German fallback", () =
     const badge = await screen.findByTestId("dock-findings-badge");
     await waitFor(() => expect(badge.getAttribute("aria-label")).toBe("1 constat ouvert"));
     const foot = screen.getByTestId("dock-foot");
-    expect(within(foot).getByText("Pas encore disponible.")).toBeTruthy();
+    expect(screen.queryByTestId("dock-soon-badge")).toBeNull();
+    expect(within(foot).getByRole("button", { name: /Assistant IA/ })).toBeTruthy();
     expect(
       within(foot).getByRole("button", { name: "Disposition de l'espace" }).getAttribute("title"),
     ).toBe("Disposition de l'espace (Pas encore disponible.)");

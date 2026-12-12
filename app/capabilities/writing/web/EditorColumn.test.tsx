@@ -544,7 +544,7 @@ describe("the prompt bar and the ghost (Task 16)", () => {
     expect(onBodyChange.mock.calls[0][0]).toContain("X");
   });
 
-  it("the streaming ghost renders at the tail with the ARIA chip", async () => {
+  it("the streaming ghost renders at the tail with the Narratrix chip", async () => {
     renderColumn({
       continuation: continuationOf({ phase: "streaming", text: "Der Nebel hob sich " }),
     });

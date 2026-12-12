@@ -33,6 +33,7 @@ import {
   sameNovelPlaceholder,
   useActivityQuery,
   useArchiveNovel,
+  useAssistantSessionsQuery,
   useChaptersQuery,
   useCreateTimelineEvent,
   useDeleteDocument,
@@ -42,6 +43,7 @@ import {
   useNovelScenes,
   useNovelsQuery,
   usePassageSearch,
+  useScenePassagesQuery,
   useSettings,
   useSettingsQuery,
   useSourceSearch,
@@ -225,6 +227,7 @@ describe("useActivityQuery — the atelier's aggregate, the banner's read", () =
     daily_goal_words: 750,
     goal_met: false,
     goal_remaining: 338,
+    novels: [],
   };
 
   it("the default ask keeps its bare shape and caches under the days key", async () => {
@@ -278,6 +281,7 @@ describe("the shelf's invalidation family — the list and the aggregate move to
           daily_goal_words: null,
           goal_met: false,
           goal_remaining: 0,
+          novels: [],
         });
       }
       return reply.get("/api/writing/novels", 200, []);
@@ -337,12 +341,22 @@ describe("the shared [\"knowledge\", \"passages\"] family — one cache, one ref
 describe("the document mutations' invalidation family — the archive and the corpus move together", () => {
   it("a settled delete refetches a standing passage query — a deleted document must not survive a same-string resubmit", async () => {
     api.POST.mockResolvedValue(reply.post("/api/knowledge/search", 200, []));
-    api.GET.mockResolvedValue(reply.get("/api/knowledge/documents", 200, []));
+    api.GET.mockImplementation((path: string) =>
+      path === "/api/writing/scenes/{scene_id}/passages"
+        ? Promise.resolve(reply.get("/api/writing/scenes/{scene_id}/passages", 200, []))
+        : Promise.resolve(reply.get("/api/knowledge/documents", 200, [])),
+    );
     api.DELETE.mockResolvedValue(reply.delete("/api/knowledge/documents/{document_id}", 204, undefined));
     const passages = renderHook(() => useSourceSearch("Echo"), { wrapper });
     await waitFor(() => expect(passages.result.current.isSuccess).toBe(true));
     const asks = () => api.POST.mock.calls.filter(([path]) => path === "/api/knowledge/search").length;
     expect(asks()).toBe(1);
+    // A dock's scene-passages list stands in the same cache: the chunk
+    // cascade empties it server-side, so the settle must invalidate it
+    // too — unmounted, the entry holds the invalidated state.
+    const scenePassages = renderHook(() => useScenePassagesQuery("s1"), { wrapper });
+    await waitFor(() => expect(scenePassages.result.current.isSuccess).toBe(true));
+    scenePassages.unmount();
 
     const del = renderHook(() => useDeleteDocument(), { wrapper });
     await del.result.current.mutateAsync("d1");
@@ -350,6 +364,7 @@ describe("the document mutations' invalidation family — the archive and the co
     // query asks the corpus again, so a just-deleted document's chunks are
     // not replayed from the cache.
     await waitFor(() => expect(asks()).toBeGreaterThan(1));
+    expect(queryClient.getQueryState(["writing", "scene-passages", "s1"])?.isInvalidated).toBe(true);
   });
 
   it("a settled upload invalidates the passages family beside the documents list", async () => {
@@ -407,12 +422,16 @@ describe("the planning reads", () => {
   const SECOND_CHAPTER = { ...CHAPTERS[0], id: "c2", position: 1 };
   const AGGREGATE_C1 = {
     chapter_id: CHAPTERS[0].id,
+    manuscript_scenes: [],
     scenes: [],
+    counts: { written: 0, planned: 0, unplanned: 0, planned_only: 0, backfill: 0 },
     version_updated_at: "2026-11-19T10:00:00Z",
   };
   const AGGREGATE_C2 = {
     chapter_id: SECOND_CHAPTER.id,
+    manuscript_scenes: [],
     scenes: [],
+    counts: { written: 0, planned: 0, unplanned: 0, planned_only: 0, backfill: 0 },
     version_updated_at: "2026-11-19T10:00:00Z",
   };
 
@@ -764,6 +783,7 @@ describe("useUpdateSettings — the preference write, the novel-update rule", ()
           daily_goal_words: null,
           goal_met: false,
           goal_remaining: 0,
+          novels: [],
         });
       }
       throw new Error(`unexpected request: ${path}`);
@@ -841,5 +861,58 @@ describe("useTheme — the one theme write, the rail's and the page's seam", () 
     expect(document.documentElement.dataset.theme).toBe("light");
     // A refused write asks nothing: no invalidation follows a refusal.
     expect(api.GET.mock.calls.length).toBe(0);
+  });
+});
+
+describe("useAssistantSessionsQuery — the mode rides the key and the wire", () => {
+  const SESSION_ROW = {
+    id: "71bfa163-2c8f-4a6f-9e07-6f5f2c8d1b63",
+    novel_id: NOVEL_ID,
+    mode: "knowledge.entity",
+    entity_type: "object",
+    target_id: null,
+    name: "Mira",
+    closed_at: null,
+    created_at: "2026-11-24T14:00:00Z",
+    updated_at: "2026-11-24T14:00:00Z",
+  };
+
+  it("sends the mode and caches under [\"chat\", \"sessions\", novel, mode]", async () => {
+    api.GET.mockResolvedValue(reply.get("/api/chat/sessions", 200, { items: [SESSION_ROW] }));
+    const hook = renderHook(() => useAssistantSessionsQuery(NOVEL_ID, "knowledge.entity"), {
+      wrapper,
+    });
+
+    await waitFor(() => expect(hook.result.current.isSuccess).toBe(true));
+    expect(hook.result.current.data).toEqual([SESSION_ROW]);
+    // The mode is part of the key and of the wire alike: one consumer's rows
+    // never stand in another's cache, and the server filters, not the face.
+    expect(api.GET).toHaveBeenCalledWith("/api/chat/sessions", {
+      params: { query: { novel_id: NOVEL_ID, mode: "knowledge.entity" } },
+    });
+    expect(
+      queryClient.getQueryState(["chat", "sessions", NOVEL_ID, "knowledge.entity"])?.status,
+    ).toBe("success");
+    expect(queryClient.getQueryData(["chat", "sessions", NOVEL_ID])).toBeUndefined();
+  });
+
+  it("a second mode asks its own mode and caches apart", async () => {
+    api.GET.mockResolvedValue(reply.get("/api/chat/sessions", 200, { items: [SESSION_ROW] }));
+    const interviews = renderHook(() => useAssistantSessionsQuery(NOVEL_ID, "knowledge.entity"), {
+      wrapper,
+    });
+    const chats = renderHook(() => useAssistantSessionsQuery(NOVEL_ID, "chat.free"), { wrapper });
+
+    await waitFor(() => expect(interviews.result.current.isSuccess).toBe(true));
+    await waitFor(() => expect(chats.result.current.isSuccess).toBe(true));
+    expect(api.GET).toHaveBeenCalledWith("/api/chat/sessions", {
+      params: { query: { novel_id: NOVEL_ID, mode: "chat.free" } },
+    });
+    expect(queryClient.getQueryState(["chat", "sessions", NOVEL_ID, "chat.free"])?.status).toBe(
+      "success",
+    );
+    expect(
+      queryClient.getQueryState(["chat", "sessions", NOVEL_ID, "knowledge.entity"])?.status,
+    ).toBe("success");
   });
 });

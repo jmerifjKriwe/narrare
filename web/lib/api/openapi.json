@@ -22,6 +22,34 @@
         "title": "AcceptRead",
         "type": "object"
       },
+      "ActivityNovel": {
+        "description": "One book's series over the same window as ``ActivityRead.points``.\n\nDense and oldest-first, zero-days included, negative nets honest. On\nevery day the books' words sum to the atelier point of that day.",
+        "properties": {
+          "novel_id": {
+            "format": "uuid",
+            "title": "Novel Id",
+            "type": "string"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/ActivityPoint"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "novel_id",
+          "title",
+          "points"
+        ],
+        "title": "ActivityNovel",
+        "type": "object"
+      },
       "ActivityPoint": {
         "description": "One day of the activity window: the date and the atelier's net words.\n\nThe net is honest — a day that removed more text than it added carries\na negative count, and a day without a row carries zero.",
         "properties": {
@@ -43,7 +71,7 @@
         "type": "object"
       },
       "ActivityRead": {
-        "description": "The atelier's activity across all the user's novels (W3).\n\n``points`` cover the requested window oldest-first, zero-days\nincluded; ``streak_days`` counts consecutive days with a nonzero net\nending today — or yesterday, which keeps the streak alive until the\nday after tomorrow without writing; ``weekly_average`` is the mean\nnet words per day over ALL days of the window (zero-days in the\nbasis), one decimal; ``today_words`` is today's net across novels.\n\nThe daily goal (W4 row 25) is the user's own ``daily_goal_words`` —\natelier scope, never a book target; ``None`` is the honest unset.\n``goal_met`` is true exactly when a goal is stored and today's net\nreaches it; ``goal_remaining`` is what the day still owes,\n``max(0, goal - today_words)`` — a negative day owes the goal plus\nthe removal — and 0 when no goal is stored or the day is done.",
+        "description": "The atelier's activity across all the user's novels (W3).\n\n``points`` cover the requested window oldest-first, zero-days\nincluded; ``streak_days`` counts consecutive days with a nonzero net\nending today — or yesterday, which keeps the streak alive until the\nday after tomorrow without writing; ``weekly_average`` is the mean\nnet words per day over ALL days of the window (zero-days in the\nbasis), one decimal; ``today_words`` is today's net across novels.\n\nThe daily goal (W4 row 25) is the user's own ``daily_goal_words`` —\natelier scope, never a book target; ``None`` is the honest unset.\n``goal_met`` is true exactly when a goal is stored and today's net\nreaches it; ``goal_remaining`` is what the day still owes,\n``max(0, goal - today_words)`` — a negative day owes the goal plus\nthe removal — and 0 when no goal is stored or the day is done.\n``novels`` carries one dense series per book with a row inside the\nwindow, archived books included, ordered by ``novel_id``.",
         "properties": {
           "daily_goal_words": {
             "anyOf": [
@@ -63,6 +91,13 @@
           "goal_remaining": {
             "title": "Goal Remaining",
             "type": "integer"
+          },
+          "novels": {
+            "items": {
+              "$ref": "#/components/schemas/ActivityNovel"
+            },
+            "title": "Novels",
+            "type": "array"
           },
           "points": {
             "items": {
@@ -91,7 +126,8 @@
           "today_words",
           "daily_goal_words",
           "goal_met",
-          "goal_remaining"
+          "goal_remaining",
+          "novels"
         ],
         "title": "ActivityRead",
         "type": "object"
@@ -627,6 +663,43 @@
           "question"
         ],
         "title": "ChatRequest",
+        "type": "object"
+      },
+      "ChunkRead": {
+        "description": "One passage of a document, for browsing its chunks in order.\n\nThe read carries no embedding: the vector stays in the store, and\nthe picker needs the text, the place in the document and the id an\nattach names.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "document_id": {
+            "format": "uuid",
+            "title": "Document Id",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "document_id",
+          "position",
+          "text",
+          "created_at"
+        ],
+        "title": "ChunkRead",
         "type": "object"
       },
       "CodedSentenceDetail": {
@@ -1432,6 +1505,48 @@
         "title": "EmbeddingMismatchRead",
         "type": "object"
       },
+      "EmbeddingNotConfiguredBody": {
+        "description": "The re-embed lane's missing-model wire body: the facts nested under\n``detail``, as every ``HTTPException`` body is.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/EmbeddingNotConfiguredDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "EmbeddingNotConfiguredBody",
+        "type": "object"
+      },
+      "EmbeddingNotConfiguredDetail": {
+        "description": "The re-embed lane's missing-model facts: the code and, when the\nrefusal carries one, its sentence — the not-configured payload and\nthe user's own AI switch.",
+        "properties": {
+          "code": {
+            "enum": [
+              "embedding-not-configured",
+              "ai-disabled"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "EmbeddingNotConfiguredDetail",
+        "type": "object"
+      },
       "EmbeddingNotReadyBody": {
         "description": "The activation refusal's wire body: the facts nested under\n``detail``, as every ``HTTPException`` body is.",
         "properties": {
@@ -1727,6 +1842,38 @@
           "api_key_hint"
         ],
         "title": "EmbeddingProfileRead",
+        "type": "object"
+      },
+      "EmbeddingProfileSnapshotBody": {
+        "description": "The snapshot refusal's wire body: the facts nested under ``detail``,\nas every ``HTTPException`` body is.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/EmbeddingProfileSnapshotDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "EmbeddingProfileSnapshotBody",
+        "type": "object"
+      },
+      "EmbeddingProfileSnapshotDetail": {
+        "description": "The snapshot refusal's facts: the sentence and the hashed column\nthe patch carried.",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "field": {
+            "title": "Field",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail",
+          "field"
+        ],
+        "title": "EmbeddingProfileSnapshotDetail",
         "type": "object"
       },
       "EmbeddingProfileUpdate": {
@@ -2423,6 +2570,24 @@
         "title": "FindingRead",
         "type": "object"
       },
+      "FreeTurnCreate": {
+        "description": "One free-chat turn: what the writer sent, or a regenerate of the last answer.\n\n``text`` may be empty only when ``regenerate`` asks for a second answer to\nthe stored question; the two shapes never mix.",
+        "properties": {
+          "regenerate": {
+            "default": false,
+            "title": "Regenerate",
+            "type": "boolean"
+          },
+          "text": {
+            "default": "",
+            "maxLength": 4000,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "title": "FreeTurnCreate",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -2584,6 +2749,43 @@
           "code"
         ],
         "title": "InterviewNotConfiguredDetail",
+        "type": "object"
+      },
+      "InterviewOpenRefusalBody": {
+        "description": "The open-session refusal's wire body: the facts nested under\n``detail``, as every ``HTTPException`` body is.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/InterviewOpenRefusalDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "InterviewOpenRefusalBody",
+        "type": "object"
+      },
+      "InterviewOpenRefusalDetail": {
+        "description": "The open-session refusal's facts: the code naming the refused\nmode or entity type, and its sentence.",
+        "properties": {
+          "code": {
+            "enum": [
+              "mode-unknown",
+              "entity-type-required",
+              "entity-type-unknown"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "detail"
+        ],
+        "title": "InterviewOpenRefusalDetail",
         "type": "object"
       },
       "InterviewValidationBody": {
@@ -2851,6 +3053,36 @@
           "code"
         ],
         "title": "LlmNotConfiguredDetail",
+        "type": "object"
+      },
+      "ManuscriptSceneRead": {
+        "description": "One written scene of the chapter, as the planning views list it: the\nmanuscript's own order and title, with its derived word count. Planning\nreads this row; it never writes it.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "word_count": {
+            "title": "Word Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "position",
+          "word_count"
+        ],
+        "title": "ManuscriptSceneRead",
         "type": "object"
       },
       "ModelCreate": {
@@ -3288,6 +3520,39 @@
           "title"
         ],
         "title": "NovelCreate",
+        "type": "object"
+      },
+      "NovelNotFoundBody": {
+        "description": "The absent-novel wire body: the facts nested under ``detail``,\nas every ``HTTPException`` body is.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/NovelNotFoundDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "NovelNotFoundBody",
+        "type": "object"
+      },
+      "NovelNotFoundDetail": {
+        "description": "The absent-novel refusal's facts on entity create: the code and its\nsentence.",
+        "properties": {
+          "code": {
+            "const": "not-found",
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "detail"
+        ],
+        "title": "NovelNotFoundDetail",
         "type": "object"
       },
       "NovelRead": {
@@ -5104,12 +5369,22 @@
         "type": "object"
       },
       "SceneAggregateRead": {
-        "description": "The chapter's scenes in position order, with the version the dock\ncompares its snapshot against: the chapter's own stamp, touched by\nevery aggregate write.",
+        "description": "The chapter's scenes in position order, with the version the dock\ncompares its snapshot against: the chapter's own stamp, touched by\nevery aggregate write.\n\nTwo sources, one shape: ``manuscript_scenes`` lists the written scenes\nin manuscript order and ``scenes`` the plans (a linked one carries its\n``scene_id``; an unlinked one is planned-only). ``counts`` names both\nsources so the views never derive them.",
         "properties": {
           "chapter_id": {
             "format": "uuid",
             "title": "Chapter Id",
             "type": "string"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/SceneCountsRead"
+          },
+          "manuscript_scenes": {
+            "items": {
+              "$ref": "#/components/schemas/ManuscriptSceneRead"
+            },
+            "title": "Manuscript Scenes",
+            "type": "array"
           },
           "scenes": {
             "items": {
@@ -5126,7 +5401,9 @@
         },
         "required": [
           "chapter_id",
+          "manuscript_scenes",
           "scenes",
+          "counts",
           "version_updated_at"
         ],
         "title": "SceneAggregateRead",
@@ -5205,6 +5482,40 @@
           }
         },
         "title": "SceneContinue",
+        "type": "object"
+      },
+      "SceneCountsRead": {
+        "description": "The aggregate's counts, so the views never derive them.\n\n``written`` is the manuscript's scenes; ``planned`` the plans that link\none; ``unplanned`` the written scenes no plan links; ``planned_only``\nthe plans without a link; ``backfill`` the links the one-time migration\npaired and the writer has not confirmed.",
+        "properties": {
+          "backfill": {
+            "title": "Backfill",
+            "type": "integer"
+          },
+          "planned": {
+            "title": "Planned",
+            "type": "integer"
+          },
+          "planned_only": {
+            "title": "Planned Only",
+            "type": "integer"
+          },
+          "unplanned": {
+            "title": "Unplanned",
+            "type": "integer"
+          },
+          "written": {
+            "title": "Written",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "written",
+          "planned",
+          "unplanned",
+          "planned_only",
+          "backfill"
+        ],
+        "title": "SceneCountsRead",
         "type": "object"
       },
       "SceneCreate": {
@@ -5298,6 +5609,79 @@
           "ids"
         ],
         "title": "SceneOrderUpdate",
+        "type": "object"
+      },
+      "ScenePassageCreate": {
+        "description": "The attach body: the library passage to link to the scene.",
+        "properties": {
+          "chunk_id": {
+            "format": "uuid",
+            "title": "Chunk Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "chunk_id"
+        ],
+        "title": "ScenePassageCreate",
+        "type": "object"
+      },
+      "ScenePassageRead": {
+        "description": "One attached passage as the dock lists it: the link, the chunk's\ntext and place in its document, the document's title, and the budget\nverdict — ``included`` is the packing helper's say-so over the scene's\nordered texts, the same verdict the continuation packs by.",
+        "properties": {
+          "chunk_id": {
+            "format": "uuid",
+            "title": "Chunk Id",
+            "type": "string"
+          },
+          "chunk_position": {
+            "title": "Chunk Position",
+            "type": "integer"
+          },
+          "document_id": {
+            "format": "uuid",
+            "title": "Document Id",
+            "type": "string"
+          },
+          "document_title": {
+            "title": "Document Title",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "included": {
+            "title": "Included",
+            "type": "boolean"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "scene_id": {
+            "format": "uuid",
+            "title": "Scene Id",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "scene_id",
+          "chunk_id",
+          "document_id",
+          "document_title",
+          "text",
+          "chunk_position",
+          "position",
+          "included"
+        ],
+        "title": "ScenePassageRead",
         "type": "object"
       },
       "SceneSplitCreate": {
@@ -5472,6 +5856,11 @@
             "title": "Beats",
             "type": "array"
           },
+          "confirm_link": {
+            "default": false,
+            "title": "Confirm Link",
+            "type": "boolean"
+          },
           "conflict": {
             "default": "",
             "title": "Conflict",
@@ -5491,6 +5880,18 @@
             "default": "",
             "title": "Resolution",
             "type": "string"
+          },
+          "scene_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scene Id"
           },
           "status": {
             "default": "planned",
@@ -6869,7 +7270,7 @@
         "type": "object"
       },
       "StoryboardChapterRead": {
-        "description": "One chapter in its storyboard column: the effective stage, where the\nstage came from, and how closely the writing follows the plan.\n\n``assignment_source`` is ``assigned`` when the writer set the stage by\nhand, ``suggested`` when the column is the position-ratio suggestion —\na suggestion is computed, never persisted. ``sync_status`` is one of\n``empty | planned | deviated | completed | on_track``.",
+        "description": "One chapter in its storyboard column: the effective stage, where the\nstage came from, and how closely the writing follows the plan.\n\n``assignment_source`` is ``assigned`` when the writer set the stage by\nhand, ``suggested`` when the column is the position-ratio suggestion —\na suggestion is computed, never persisted. ``sync_status`` is one of\n``empty | planned | unplanned | deviated | completed | on_track``.",
         "properties": {
           "assignment_source": {
             "title": "Assignment Source",
@@ -7778,6 +8179,10 @@
             "title": "Id",
             "type": "string"
           },
+          "link_source": {
+            "title": "Link Source",
+            "type": "string"
+          },
           "position": {
             "title": "Position",
             "type": "integer"
@@ -7789,6 +8194,18 @@
           "resolution": {
             "title": "Resolution",
             "type": "string"
+          },
+          "scene_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scene Id"
           },
           "status": {
             "title": "Status",
@@ -7807,6 +8224,8 @@
         "required": [
           "id",
           "chapter_id",
+          "scene_id",
+          "link_source",
           "position",
           "title",
           "purpose",
@@ -8028,7 +8447,7 @@
     },
     "/api/chat/sessions": {
       "get": {
-        "description": "The novel's interviews for this user, open first then closed, newest first per state.\n\nUp to ``SESSION_LIST_LIMIT`` per state.",
+        "description": "The novel's sessions for this user, open first then closed, newest first per state.\n\nUp to ``SESSION_LIST_LIMIT`` per state. ``mode`` narrows the list to one\nmode's rows (``knowledge.entity`` for the interview, ``chat.free`` for the\nconversations); no mode lists every mode's rows, and an unknown mode\nanswers the coded 422.",
         "operationId": "list_sessions_api_chat_sessions_get",
         "parameters": [
           {
@@ -8039,6 +8458,22 @@
               "format": "uuid",
               "title": "Novel Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mode",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mode"
             }
           }
         ],
@@ -8053,15 +8488,33 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionNotFoundBody"
+                }
+              }
+            },
+            "description": "Novel not found"
+          },
           "422": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InterviewOpenRefusalBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InterviewValidationBody"
+                    }
+                  ],
+                  "title": "Response 422 List Sessions Api Chat Sessions Get"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "A framework field list, or a coded mode refusal"
           }
         },
         "summary": "List Sessions",
@@ -8107,11 +8560,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InterviewOpenRefusalBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InterviewValidationBody"
+                    }
+                  ],
+                  "title": "Response 422 Open Session Api Chat Sessions Post"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "A framework field list, or a coded mode/type refusal"
           }
         },
         "summary": "Open Session",
@@ -8331,6 +8792,89 @@
         ]
       }
     },
+    "/api/chat/sessions/{session_id}/turns/stream": {
+      "post": {
+        "description": "Stream one free-chat turn; the refusals before the stream opens stay JSON.",
+        "operationId": "stream_free_turn_api_chat_sessions__session_id__turns_stream_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FreeTurnCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "description": "Server-sent events: the sources prelude, the answer deltas, then one terminal event: done or error.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionNotFoundBody"
+                }
+              }
+            },
+            "description": "Session not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/EmbeddingMismatchRead"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SessionClosedBody"
+                    }
+                  ],
+                  "title": "Response 409 Stream Free Turn Api Chat Sessions  Session Id  Turns Stream Post"
+                }
+              }
+            },
+            "description": "Incompatible source embeddings, or the session ended"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterviewValidationBody"
+                }
+              }
+            },
+            "description": "A framework field list, or a coded mode/context refusal"
+          }
+        },
+        "summary": "Stream Free Turn",
+        "tags": [
+          "chat"
+        ]
+      }
+    },
     "/api/jobs/{job_id}": {
       "get": {
         "description": "Return an owned job's state; absent and other users' jobs both raise HTTP 404.",
@@ -8414,6 +8958,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Novel not found"
           },
           "409": {
             "content": {
@@ -8593,6 +9147,16 @@
           "204": {
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Document not found"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -8608,6 +9172,67 @@
           }
         },
         "summary": "Delete Document",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
+    "/api/knowledge/documents/{document_id}/chunks": {
+      "get": {
+        "description": "List one owned document's passages in position order, for picking\npassages to attach to a scene. The read carries no embedding.\n\nRaise HTTP 404 for an absent or unowned document.",
+        "operationId": "list_document_chunks_api_knowledge_documents__document_id__chunks_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ChunkRead"
+                  },
+                  "title": "Response List Document Chunks Api Knowledge Documents  Document Id  Chunks Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Document not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
+          }
+        },
+        "summary": "List Document Chunks",
         "tags": [
           "knowledge"
         ]
@@ -8663,6 +9288,16 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NovelNotFoundBody"
+                }
+              }
+            },
+            "description": "Novel not found"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -8713,6 +9348,16 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Entity not found"
           },
           "422": {
             "content": {
@@ -8769,15 +9414,33 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Entity not found"
+          },
           "422": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/KnowledgeValidationBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/KnowledgeErrorRead"
+                    }
+                  ],
+                  "title": "Response 422 Update Entity Api Knowledge Entities  Entity Id  Patch"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "A framework field list or a refusal sentence"
           },
           "500": {
             "description": "A server fault answers 500, with no body the client reads"
@@ -8826,15 +9489,33 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Entity not found"
+          },
           "422": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/KnowledgeValidationBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/KnowledgeErrorRead"
+                    }
+                  ],
+                  "title": "Response 422 Merge Entity Api Knowledge Entities  Entity Id  Merge Post"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "A framework field list or a merge refusal sentence"
           },
           "500": {
             "description": "A server fault answers 500, with no body the client reads"
@@ -8876,6 +9557,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Entity not found"
           },
           "422": {
             "content": {
@@ -8929,6 +9620,16 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Entity not found"
+          },
           "409": {
             "content": {
               "application/json": {
@@ -8943,11 +9644,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/KnowledgeValidationBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EntityInvalidRefusalBody"
+                    }
+                  ],
+                  "title": "Response 422 Add Relation Api Knowledge Entities  Entity Id  Relations Post"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "A framework field list or a coded relation-type refusal"
           }
         },
         "summary": "Add Relation",
@@ -8993,6 +9702,16 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Novel or chapter not found"
+          },
           "409": {
             "content": {
               "application/json": {
@@ -9023,6 +9742,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeyUnavailableBody"
+                }
+              }
+            },
+            "description": "The serving profile's key cannot be produced"
           }
         },
         "summary": "Start Extraction",
@@ -9057,6 +9786,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Finding not found"
           },
           "409": {
             "content": {
@@ -9111,6 +9850,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Finding not found"
           },
           "409": {
             "content": {
@@ -9218,6 +9967,16 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Novel not found"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -9284,6 +10043,16 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Novel not found"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -9334,6 +10103,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Novel not found"
           },
           "422": {
             "content": {
@@ -9401,6 +10180,16 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Novel not found"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -9440,11 +10229,32 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/app__capabilities__knowledge__schemas__JobLaneBusyBody"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/app__capabilities__knowledge__schemas__JobLaneBusyBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EmbeddingNotConfiguredBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/KnowledgeErrorRead"
+                    }
+                  ],
+                  "title": "Response 409 Reembed Api Knowledge Reembed Post"
                 }
               }
             },
-            "description": "A re-embed already holds the lane, naming its job"
+            "description": "No embedding model serves, setup required, nothing is stale, or the lane is busy"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeyUnavailableBody"
+                }
+              }
+            },
+            "description": "The active profile's key cannot be produced"
           }
         },
         "summary": "Reembed",
@@ -9472,6 +10282,16 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Relation not found"
           },
           "422": {
             "content": {
@@ -9525,6 +10345,16 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Relation not found"
+          },
           "409": {
             "content": {
               "application/json": {
@@ -9539,11 +10369,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/KnowledgeValidationBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EntityInvalidRefusalBody"
+                    }
+                  ],
+                  "title": "Response 422 Update Relation Api Knowledge Relations  Relation Id  Patch"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "A framework field list or a coded relation-type refusal"
           }
         },
         "summary": "Update Relation",
@@ -9647,6 +10485,16 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Suggestion not found"
+          },
           "409": {
             "content": {
               "application/json": {
@@ -9701,6 +10549,26 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Suggestion not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Suggestion already reviewed"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -9720,7 +10588,7 @@
     },
     "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes": {
       "get": {
-        "description": "Read the chapter's scenes in position order, with the version stamp.\n\nNo auto-create: a chapter without plans answers with an empty list.\nRaise HTTP 404 for an absent or unowned chapter — a foreign novel reads\nas missing, never as an oracle.",
+        "description": "Read the chapter's scenes in position order, with the version stamp.\n\nNo auto-create: a chapter without plans still lists its written scenes\nin `manuscript_scenes`, with an empty `scenes` list. Raise HTTP 404 for\nan absent or unowned chapter — a foreign novel reads as missing, never\nas an oracle.",
         "operationId": "read_scenes_api_planning_novels__novel_id__chapters__chapter_id__scenes_get",
         "parameters": [
           {
@@ -9782,7 +10650,7 @@
         ]
       },
       "put": {
-        "description": "Diff the chapter's whole scene list by stable id and return the result.\n\nA known id updates, an id from another chapter is a 422, a doubled id is\na 422 before any write, an absent id deletes, and positions renumber 1..N\nby payload order. A carried `expected_version` makes the save a\ncompare-and-swap: a moved stamp answers 409 with the server's current\naggregate, and no row is written. Raise HTTP 404 for an absent or unowned\nchapter, or HTTP 409 when setup has not created the owning user.",
+        "description": "Diff the chapter's whole scene list by stable id and return the result.\n\nA known id updates, an id from another chapter is a 422, a doubled id is\na 422 before any write, an absent id deletes, and positions renumber 1..N\nby payload order. A plan's scene link is refused as a 422 before any\nwrite when one payload doubles a link, when its `scene_id` names no\nwritten scene of this chapter and user, or when another plan already\nlinks that written scene (\"scene already planned\"). A carried\n`expected_version` makes the save a compare-and-swap: a moved stamp\nanswers 409 with the server's current aggregate, and no row is written.\nRaise HTTP 404 for an absent or unowned chapter, or HTTP 409 when setup\nhas not created the owning user.",
         "operationId": "save_scenes_api_planning_novels__novel_id__chapters__chapter_id__scenes_put",
         "parameters": [
           {
@@ -11139,6 +12007,16 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "Profile not found"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -11342,6 +12220,16 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "The catalog carries no such entry"
+          },
           "409": {
             "content": {
               "application/json": {
@@ -11356,11 +12244,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SettingsValidationBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SettingsErrorRead"
+                    }
+                  ],
+                  "title": "Response 422 Download Embedding Model Api Settings Embedding Catalog  Entry Id  Download Post"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "A framework field list, or an unaccepted licence or unpinned entry"
           }
         },
         "summary": "Download Embedding Model",
@@ -11427,6 +12323,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "The key store cannot take or produce a key"
           }
         },
         "summary": "Create Embedding Profile",
@@ -11629,15 +12535,53 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "Profile not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmbeddingDeleteGuardBody"
+                }
+              }
+            },
+            "description": "Documents still embed with this profile"
+          },
           "422": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SettingsValidationBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EmbeddingProfileSnapshotBody"
+                    }
+                  ],
+                  "title": "Response 422 Update Embedding Profile Api Settings Embedding Profiles  Profile Id  Patch"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "A framework field list or a refused snapshot column"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "The key store cannot take or produce a key"
           }
         },
         "summary": "Update Embedding Profile",
@@ -11752,6 +12696,16 @@
             },
             "description": "Successful Response"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DefaultProfileBody"
+                }
+              }
+            },
+            "description": "The default create lost its race"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -11788,6 +12742,26 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "Profile not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DefaultProfileBody"
+                }
+              }
+            },
+            "description": "The default model cannot be deleted"
           },
           "422": {
             "content": {
@@ -11844,6 +12818,16 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "Profile not found"
+          },
           "409": {
             "content": {
               "application/json": {
@@ -11897,6 +12881,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "Profile not found"
           },
           "422": {
             "content": {
@@ -12002,6 +12996,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "The key store cannot take or produce a key"
           }
         },
         "summary": "Create Provider",
@@ -12074,6 +13078,16 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "Provider not found"
           },
           "409": {
             "content": {
@@ -12155,6 +13169,16 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "Provider not found"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -12164,6 +13188,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "The key store cannot take or produce a key"
           }
         },
         "summary": "Update Provider",
@@ -12202,6 +13236,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "Provider not found"
           },
           "409": {
             "content": {
@@ -12258,6 +13302,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "A provider key its tier cannot produce fails the read by name"
           }
         },
         "summary": "List Tasks",
@@ -14002,6 +15056,202 @@
           }
         },
         "summary": "Continue Scene",
+        "tags": [
+          "writing"
+        ]
+      }
+    },
+    "/api/writing/scenes/{scene_id}/passages": {
+      "get": {
+        "description": "Return an owned scene's attached passages in attach order, each with\nits budget verdict; respond with HTTP 404 when the scene is not found.",
+        "operationId": "list_scene_passages_api_writing_scenes__scene_id__passages_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ScenePassageRead"
+                  },
+                  "title": "Response List Scene Passages Api Writing Scenes  Scene Id  Passages Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Scene not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
+          }
+        },
+        "summary": "List Scene Passages",
+        "tags": [
+          "writing"
+        ]
+      },
+      "post": {
+        "description": "Attach one owned library passage to an owned scene.\n\nRespond with HTTP 404 ``scene not found`` for an absent or unowned\nscene, HTTP 404 ``passage not found`` for an absent or unowned chunk,\nor HTTP 409 when the chunk is already attached to this scene.",
+        "operationId": "attach_scene_passage_api_writing_scenes__scene_id__passages_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScenePassageCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScenePassageRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Scene or passage not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "This passage is already attached to this scene"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
+          }
+        },
+        "summary": "Attach Scene Passage",
+        "tags": [
+          "writing"
+        ]
+      }
+    },
+    "/api/writing/scenes/{scene_id}/passages/{passage_id}": {
+      "delete": {
+        "description": "Detach one passage from an owned scene: only the link is removed,\nthe passage stays in the library.\n\nRespond with HTTP 404 ``scene not found`` for an absent or unowned\nscene, or HTTP 404 ``passage not found`` for a link that is absent,\nforeign, or belongs to another scene.",
+        "operationId": "detach_scene_passage_api_writing_scenes__scene_id__passages__passage_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "passage_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Passage Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Scene or passage not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
+          }
+        },
+        "summary": "Detach Scene Passage",
         "tags": [
           "writing"
         ]

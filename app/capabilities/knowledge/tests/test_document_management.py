@@ -167,3 +167,42 @@ async def test_upload_answer_carries_the_real_chunk_count() -> None:
         status, body = await _post_document(client, TEXT, "Notizen")
         assert status == 201
         assert body["chunk_count"] == 3
+
+
+async def test_chunk_list_returns_the_ingested_chunks_in_position_order() -> None:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        status, body = await _post_document(client, TEXT, "Notizen")
+        assert status == 201
+        document_id = body["id"]
+
+        listed = await client.get(f"/api/knowledge/documents/{document_id}/chunks")
+
+    assert listed.status_code == 200
+    chunks = listed.json()
+    assert [chunk["position"] for chunk in chunks] == [0, 1, 2]
+    assert [chunk["document_id"] for chunk in chunks] == [document_id] * 3
+    assert [chunk["text"] for chunk in chunks] == [
+        paragraph.strip() for paragraph in TEXT.split("\n\n")
+    ]
+    assert all(chunk["id"] and chunk["created_at"] for chunk in chunks)
+    # The read carries no embedding: the vector stays in the store.
+    assert all("embedding" not in chunk for chunk in chunks)
+
+
+async def test_chunk_list_answers_404_for_a_foreign_document() -> None:
+    await seed_user(OTHER_USER)
+    async with Session() as session:
+        theirs = await KnowledgeService(session, OTHER_USER, FakeEmbeddingProvider()).ingest(
+            "Fremd", "Leuchtturm am Horizont, ganz allein."
+        )
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        refused = await client.get(f"/api/knowledge/documents/{theirs.id}/chunks")
+        unknown = await client.get(
+            "/api/knowledge/documents/00000000-0000-0000-0000-0000000000ff/chunks"
+        )
+
+    assert refused.status_code == 404
+    assert refused.json() == {"detail": "document not found"}
+    assert unknown.status_code == 404
+    assert unknown.json() == {"detail": "document not found"}

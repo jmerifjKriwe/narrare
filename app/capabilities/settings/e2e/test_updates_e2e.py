@@ -27,6 +27,7 @@ from app.capabilities.settings.e2e.helpers import (
     goto_settings,
     seed_settings,
 )
+from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.texts import t
 from app.kernel.version import __version__
 
@@ -38,11 +39,19 @@ pytestmark = [pytest.mark.e2e, pytest.mark.timeout(240)]
 
 RELEASE_TAG = "v999.0.0"
 RELEASE_URL = f"https://example.test/narrare/{RELEASE_TAG}"
+# Plain entries without links so the dialog's max-h-[80vh] body actually
+# overflows and axe-core evaluates ``scrollable-region-focusable`` on it.
+_OVERFLOW_ITEMS = "\n".join(
+    f"- Hinweis {index}: Tastaturfokus und Scrollbereich für längere Versionshinweise."
+    for index in range(1, 31)
+)
 RELEASE_NOTES = (
     f"## Was ist neu\n\n"
     f"- Narrare {RELEASE_TAG} nennt seinen Namen im Banner.\n\n"
     f"### Fehler behoben\n\n"
-    f"- Nichts, was dich beim Schreiben stört."
+    f"- Nichts, was dich beim Schreiben stört.\n\n"
+    f"### Weitere Hinweise\n\n"
+    f"{_OVERFLOW_ITEMS}"
 )
 
 # The catalog's own words, pinned where the leg leans on them (de-DE context).
@@ -52,6 +61,7 @@ NOTES_HEADING = "Was ist neu"
 OPEN_RELEASE = t("shell.update.openRelease")
 NOTES_BUTTON = t("shell.update.notes")
 IGNORE = t("shell.update.ignore")
+CLOSE = t("shell.update.close")
 INTERVAL_LABEL = t("settings.update.label")
 SAVE_INTERVAL = t("settings.update.save")
 
@@ -84,6 +94,24 @@ def test_the_newer_release_is_announced_read_and_dismissed(
         expect(dialog.get_by_role("heading", name=HEADING_DE)).to_be_visible()
         expect(dialog.get_by_role("heading", name=NOTES_HEADING)).to_be_visible()
         expect(dialog.get_by_role("link", name=OPEN_RELEASE)).to_have_attribute("href", RELEASE_URL)
+
+        # The scroll region overflows and stays keyboard-reachable even when
+        # the notes hold no links: initial focus lands on the header close
+        # button and Tab moves it straight onto the scroll body.
+        header_close = dialog.get_by_role("button", name=CLOSE, exact=True).first
+        expect(header_close).to_be_focused()
+        scroll_region = dialog.get_by_test_id("release-notes-body")
+        expect(scroll_region).to_have_attribute("tabindex", "0")
+        measured = scroll_region.evaluate(
+            """(element) => ({
+                scrollHeight: element.scrollHeight,
+                clientHeight: element.clientHeight,
+            })"""
+        )
+        assert measured["scrollHeight"] > measured["clientHeight"], measured
+        page.keyboard.press("Tab")
+        expect(scroll_region).to_be_focused()
+        assert_accessible(page)
 
         # Ignore this version: the dialog closes, the strip goes at once, and
         # the write lands on the user row.

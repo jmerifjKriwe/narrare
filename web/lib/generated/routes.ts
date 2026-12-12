@@ -18,9 +18,10 @@ import { routes as planning } from "../../../app/capabilities/planning/web/route
 import { routes as prompts } from "../../../app/capabilities/prompts/web/routes";
 import { routes as settings } from "../../../app/capabilities/settings/web/routes";
 import { routes as setup } from "../../../app/capabilities/setup/web/routes";
-import { routes as writing, workspaceRoute } from "../../../app/capabilities/writing/web/routes";
+import { routes as writing, dockRoutes as writingDocks, workspaceRoute } from "../../../app/capabilities/writing/web/routes";
 
 const knowledgeDockRoutes = knowledgeDocks.map((dock) => dock(workspaceRoute));
+const writingDockRoutes = writingDocks.map((dock) => dock(workspaceRoute));
 
 export const capabilityRoutes = [
   ...knowledge,
@@ -34,4 +35,5 @@ export const capabilityRoutes = [
   // initializes a route from its parent, so the workspace route must be
   // in the table before the dock routes parented at it.
   ...knowledgeDockRoutes,
+  ...writingDockRoutes,
 ] as const;

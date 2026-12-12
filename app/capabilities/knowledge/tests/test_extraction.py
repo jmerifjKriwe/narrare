@@ -112,6 +112,10 @@ class _GarbageProvider:
         yield Delta(text="Der Nebel hob sich — aber kein JSON.")
         yield DONE
 
+    async def list_models(self) -> list[str]:
+        """No test exercises discovery through a double."""
+        return []
+
 
 class _NoEntitiesProvider:
     """A provider whose answer is the empty array: a chapter without entities.
@@ -132,6 +136,10 @@ class _NoEntitiesProvider:
         """Yield a valid empty entity array followed by DONE."""
         yield Delta(text='{"items": []}')
         yield DONE
+
+    async def list_models(self) -> list[str]:
+        """No test exercises discovery through a double."""
+        return []
 
 
 class _RecordingProvider:
@@ -154,6 +162,10 @@ class _RecordingProvider:
         self.requests.append(request)
         yield Delta(text=self.answer)
         yield DONE
+
+    async def list_models(self) -> list[str]:
+        """No test exercises discovery through a double."""
+        return []
 
 
 async def _write_body(client: AsyncClient, chapter_id: str, body: str) -> None:

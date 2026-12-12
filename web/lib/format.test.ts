@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { formatDate, formatNumber, formattingLocale } from "./format";
+import { formatDate, formatDay, formatNumber, formattingLocale } from "./format";
 import { applyLocale } from "./locale";
 
 /** A stubbed browser makes the regional choice testable on any machine. */
@@ -52,5 +52,24 @@ describe("formatting", () => {
     applyLocale("de");
 
     expect(formatNumber(1234.5)).toBe(new Intl.NumberFormat("de-AT").format(1234.5));
+  });
+});
+describe("formatDay", () => {
+  const originalTz = process.env.TZ;
+  beforeAll(() => {
+    process.env.TZ = "America/Los_Angeles";
+  });
+  afterAll(() => {
+    if (originalTz === undefined) delete process.env.TZ;
+    else process.env.TZ = originalTz;
+  });
+
+  it("renders a calendar date as that day, west of Greenwich", () => {
+    // The precondition that makes this test mean something: a bare parse
+    // reads the string as UTC midnight and lands on the day before.
+    expect(new Date("2026-12-11").getDate()).toBe(10);
+    applyLocale("en");
+    expect(formatDay("2026-12-11", { day: "numeric", month: "short" })).toBe("Dec 11");
+    expect(formatDay("2026-01-01", { day: "numeric", month: "short" })).toBe("Jan 1");
   });
 });

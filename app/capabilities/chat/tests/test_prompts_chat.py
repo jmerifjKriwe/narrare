@@ -302,3 +302,186 @@ def test_roster_block_keeps_an_entry_with_line_breaks_on_one_line() -> None:
 
     assert block == "Mira die Wanderin (character; Die Wanderin, Herrin des Sees)"
     assert len(block.splitlines()) == 1
+
+
+FREE_GOLDEN = (
+    "PURPOSE: free-chat\n"
+    "\n"
+    'You are in a free conversation with the writer about the novel "The Fog"'
+    " in the genre Mystery.\n"
+    "Answer from the sources below when they carry the answer: quote the passage that "
+    "carries it verbatim and do not add knowledge from outside them. When the sources "
+    "carry no answer, answer conversationally from the conversation so far.\n"
+    "\n"
+    "TURNS:\n"
+    f"USER: {QUESTION}\n"
+    "ASSISTANT: On the horizon, past the point.\n"
+    "Sources:\n"
+    f"{SOURCE_PREFIX}{FIRST_PASSAGE}\n"
+    f"Question: {QUESTION}\n"
+)
+
+
+def test_the_free_key_is_registered_on_chat_ask_with_novel_scope() -> None:
+    """The sixth key rides the chat.ask task and may carry a novel override."""
+    from app.capabilities.chat.prompts import (
+        FREE_CHAT_KEY,
+        FREE_CHAT_TEMPLATE,
+        free_chat_contract,
+    )
+
+    spec = get_registry().spec(FREE_CHAT_KEY)
+    assert spec.template == FREE_CHAT_TEMPLATE
+    assert spec.novel_scopable is True
+    assert spec.task_key == "chat.ask"
+    assert spec.contract is free_chat_contract
+    assert spec.assemble is not None
+
+
+def test_the_bundled_free_template_is_pinned_byte_for_byte() -> None:
+    """The golden: the free frame around one turn pair, pinned byte for byte."""
+    from app.capabilities.chat.prompts import FREE_CHAT_TEMPLATE
+
+    rendered = render_source(
+        FREE_CHAT_TEMPLATE,
+        {
+            "novel_title": "The Fog",
+            "novel_genre": "Mystery",
+            "transcript": f"USER: {QUESTION}\nASSISTANT: On the horizon, past the point.",
+            "sources": f"{SOURCE_PREFIX}{FIRST_PASSAGE}",
+            "question": QUESTION,
+        },
+        include=no_includes,
+    )
+    assert rendered == FREE_GOLDEN
+
+
+def test_the_free_sample_renders_through_its_contract() -> None:
+    """The sample the editor's legend renders carries purpose and sources whole."""
+    from app.capabilities.chat.prompts import (
+        FREE_CHAT_TEMPLATE,
+        free_chat_contract,
+        free_chat_sample_variables,
+    )
+
+    variables = free_chat_sample_variables()
+    assert set(variables) >= {"question", "sources", "transcript", "novel_title", "novel_genre"}
+    rendered = render_source(FREE_CHAT_TEMPLATE, variables, include=no_includes)
+    assert rendered.startswith("PURPOSE: free-chat\n")
+    assert rendered == FREE_GOLDEN
+    assert free_chat_contract(rendered) is True
+
+
+def test_the_free_contract_refuses_a_dropped_sources_line() -> None:
+    """A render that lost the sample's marked sources line fails the contract."""
+    from app.capabilities.chat.prompts import free_chat_contract
+
+    dropped = render_source(
+        "PURPOSE: free-chat\n\nQuestion: {{ question }}\n",
+        {"question": QUESTION},
+        include=no_includes,
+    )
+    assert free_chat_contract(dropped) is False
+
+
+def test_the_free_contract_refuses_a_dropped_purpose_line() -> None:
+    """Sources whole but no purpose line: the fake could not dispatch — refused."""
+    from app.capabilities.chat.prompts import free_chat_contract
+
+    dropped = f"Sources:\n{SOURCE_PREFIX}{FIRST_PASSAGE}\nQuestion: {QUESTION}\n"
+    assert free_chat_contract(dropped) is False
+
+
+async def test_the_free_live_test_embeds_the_sample_question_as_a_query(
+    recording_embeddings: RecordingEmbeddings,
+) -> None:
+    """The free key's live assembly resolves on chat.ask with real retrieval."""
+    from app.capabilities.chat.prompts import FREE_CHAT_KEY
+
+    resolved = ResolvedProvider(
+        provider=FakeProvider(),
+        profile_id=None,
+        kind="fake",
+        model="fake",
+        context_window=None,
+        max_output_tokens=None,
+        temperature=None,
+        request_timeout=None,
+        base_url=None,
+        api_key=None,
+    )
+    async with Session() as session:
+        context = LiveTestContext(
+            session=session,
+            user_id=LOCAL_USER_ID,
+            novel_id=None,
+            source=None,
+            resolved=resolved,
+            embeddings=recording_embeddings,
+        )
+        assemble = get_registry().spec(FREE_CHAT_KEY).assemble
+        assert assemble is not None
+        assembled = await assemble(context)
+    assert recording_embeddings.roles == ["query"]
+    assert assembled.prompt.startswith("PURPOSE: free-chat")
+    assert assembled.facts == {"question": QUESTION, "passages": "0", "turns": "2"}
+
+
+async def test_the_free_live_test_at_a_novel_scope_rides_that_novels_heading(
+    recording_embeddings: RecordingEmbeddings,
+) -> None:
+    """The free live assembly at a novel scope replaces the sample heading
+    with that novel own -- genre when it has one, no genre clause when it
+    does not -- while the sample question still drives retrieval."""
+    from uuid import UUID
+
+    from app.capabilities.chat.prompts import FREE_CHAT_KEY
+    from app.kernel.contracts.models import Novel
+
+    resolved = ResolvedProvider(
+        provider=FakeProvider(),
+        profile_id=None,
+        kind="fake",
+        model="fake",
+        context_window=None,
+        max_output_tokens=None,
+        temperature=None,
+        request_timeout=None,
+        base_url=None,
+        api_key=None,
+    )
+
+    async def assemble_at(novel_id: UUID) -> str:
+        async with Session() as session:
+            context = LiveTestContext(
+                session=session,
+                user_id=LOCAL_USER_ID,
+                novel_id=novel_id,
+                source=None,
+                resolved=resolved,
+                embeddings=recording_embeddings,
+            )
+            assemble = get_registry().spec(FREE_CHAT_KEY).assemble
+            assert assemble is not None
+            assembled = await assemble(context)
+        assert assembled.facts == {"question": QUESTION, "passages": "0", "turns": "2"}
+        return assembled.prompt
+
+    async with Session() as session:
+        with_genre = Novel(user_id=LOCAL_USER_ID, title="Sea of Glass", genre="Adventure")
+        without_genre = Novel(user_id=LOCAL_USER_ID, title="Second Title", genre=None)
+        session.add_all([with_genre, without_genre])
+        await session.commit()
+        with_id, without_id = with_genre.id, without_genre.id
+
+    prompt = await assemble_at(with_id)
+    assert 'about the novel "Sea of Glass" in the genre Adventure.' in prompt
+    assert '"The Fog"' not in prompt
+
+    prompt = await assemble_at(without_id)
+    assert 'about the novel "Second Title".' in prompt
+    assert "in the genre" not in prompt
+
+    # An absent novel keeps the sample heading rather than inventing one.
+    prompt = await assemble_at(uuid4())
+    assert 'about the novel "The Fog" in the genre Mystery.' in prompt

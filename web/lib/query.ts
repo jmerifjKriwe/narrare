@@ -20,6 +20,7 @@ import {
   type AssistantTurnCreate,
   type AssistantTurnReadback,
   type Chapter,
+  type Chunk,
   type Entity,
   type EntityCreate,
   type Finding,
@@ -31,6 +32,7 @@ import {
   type Relation,
   type RemapRead,
   type SceneAggregate,
+  type ScenePassage,
   type SceneUpsert,
   type Storyboard,
   type StoryboardChapter,
@@ -1022,6 +1024,116 @@ export function useDocumentsQuery(): UseQueryResult<KnowledgeDocument[]> {
 }
 
 /**
+ * A scene's attached passages (the lore dock's context-sources card,
+ * #1312), cached under ["writing", "scene-passages", sceneId] — the key
+ * the attach and detach writes below invalidate on settling, so the card
+ * refetches the server's truth after every write. Enabled only with a
+ * scene id: a lore deep link without the scene param fires no query and
+ * the card stands in its target-unavailable state instead.
+ */
+export function useScenePassagesQuery(
+  sceneId: string | undefined,
+): UseQueryResult<ScenePassage[]> {
+  return useQuery({
+    queryKey: ["writing", "scene-passages", sceneId],
+    enabled: sceneId !== undefined,
+    queryFn: async () => {
+      const { data, error, response } = await client.GET(
+        "/api/writing/scenes/{scene_id}/passages",
+        { params: { path: { scene_id: sceneId as string } } },
+      );
+      if (!response.ok) throw refused("scene passages unavailable", response, error);
+      return data ?? [];
+    },
+  });
+}
+
+/**
+ * Attaching one library passage to a scene: the write that lands a chip
+ * in the lore dock's card. The refusal carries its status — a 409 names
+ * the duplicate (the passage is already attached) so the picker can mark
+ * the row instead of crying outage. The scene-passages key invalidates
+ * on settling, the delete family's discipline, so the card follows the
+ * server's rows either way.
+ */
+export function useAttachScenePassage(
+  sceneId: string,
+): UseMutationResult<ScenePassage, Error, { chunkId: string }> {
+  return useMutation({
+    mutationFn: async (input: { chunkId: string }) => {
+      const { data, error, response } = await client.POST(
+        "/api/writing/scenes/{scene_id}/passages",
+        {
+          params: { path: { scene_id: sceneId } },
+          body: { chunk_id: input.chunkId },
+        },
+      );
+      if (!response.ok || !data) {
+        throw refused("passage attach refused", response, error);
+      }
+      return data;
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({
+        queryKey: ["writing", "scene-passages", sceneId],
+      });
+    },
+  });
+}
+
+/**
+ * Detaching one passage link from a scene: only the link row goes, the
+ * passage stays in the library. The scene-passages key invalidates on
+ * settling so the chip list refetches the server's truth.
+ */
+export function useDetachScenePassage(
+  sceneId: string,
+): UseMutationResult<void, Error, { passageId: string }> {
+  return useMutation({
+    mutationFn: async (input: { passageId: string }) => {
+      const { error, response } = await client.DELETE(
+        "/api/writing/scenes/{scene_id}/passages/{passage_id}",
+        {
+          params: {
+            path: { scene_id: sceneId, passage_id: input.passageId },
+          },
+        },
+      );
+      if (!response.ok) throw refused("passage detach refused", response, error);
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({
+        queryKey: ["writing", "scene-passages", sceneId],
+      });
+    },
+  });
+}
+
+/**
+ * One document's passages in position order (the picker dialog's browse
+ * column), cached under ["knowledge", "document-chunks", documentId]. A
+ * null document asks nothing — the column stands empty until a document
+ * is chosen. An answer that is not ok throws, so the cache holds either
+ * the chunks or the failure.
+ */
+export function useDocumentChunksQuery(
+  documentId: string | null,
+): UseQueryResult<Chunk[]> {
+  return useQuery({
+    queryKey: ["knowledge", "document-chunks", documentId],
+    enabled: documentId !== null,
+    queryFn: async () => {
+      const { data, error, response } = await client.GET(
+        "/api/knowledge/documents/{document_id}/chunks",
+        { params: { path: { document_id: documentId as string } } },
+      );
+      if (!response.ok) throw refused("document chunks unavailable", response, error);
+      return data ?? [];
+    },
+  });
+}
+
+/**
  * Uploading a document (W5 Task 6): the real multipart endpoint, the file
  * in the API's own `file` field. The schema types the multipart body's
  * file as a string; the wire carries FormData — one cast at the boundary
@@ -1064,10 +1176,13 @@ export function useUploadDocument(): UseMutationResult<KnowledgeDocument, Error,
  * already gone (another tab's delete won the race), and the refetch is
  * what removes the row a second delete would have acted on. The passages
  * family rides the same settle — a just-deleted document's chunks must
- * not survive in a same-string resubmitted search. The sources archive's
- * `useDocumentsQuery` reads that same key, so the invalidation IS the
- * list's refetch. Documents are the library's, never canon (D8), so no
- * novel key may go stale on their account.
+ * not survive in a same-string resubmitted search. The writing
+ * scene-passages family settles beside them: the chunk cascade empties
+ * every dock list naming the document's passages, and a cached list
+ * would keep showing chips for rows the delete just took. The sources
+ * archive's `useDocumentsQuery` reads that same key, so the
+ * invalidation IS the list's refetch. Documents are the library's, never
+ * canon (D8), so no novel key may go stale on their account.
  */
 export function useDeleteDocument(): UseMutationResult<void, Error, string> {
   return useMutation({
@@ -1081,6 +1196,7 @@ export function useDeleteDocument(): UseMutationResult<void, Error, string> {
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: ["knowledge", "documents"] });
       void queryClient.invalidateQueries({ queryKey: ["knowledge", "passages"] });
+      void queryClient.invalidateQueries({ queryKey: ["writing", "scene-passages"] });
     },
   });
 }
@@ -1526,6 +1642,26 @@ export function invalidateChapterScenes(chapterId: string): void {
 }
 
 /**
+ * Invalidate the planning reads a manuscript edit moves: the touched
+ * chapter's scene aggregate and the novel's storyboard. Writing's workspace
+ * owns its own `["scenes", chapterId]` keys; the planning aggregate and the
+ * board live under the shell's planning keys (`["planning", "scenes",
+ * chapterId]`, `["planning", "storyboard", novelId]`), so this seam is the
+ * one place a capability may name them (rule 1: the key is the coordination,
+ * never an import). Every manuscript write that adds, removes, reorders or
+ * retitles a chapter or scene calls it, so returning to planning never serves
+ * an aggregate from before the edit. A chapter the write did not name (a new
+ * chapter, a chapter order move) refreshes the board alone.
+ */
+export function invalidateManuscriptPlanningReads(
+  novelId: string,
+  chapterId?: string,
+): void {
+  if (chapterId !== undefined) invalidateChapterScenes(chapterId);
+  void queryClient.invalidateQueries({ queryKey: ["planning", "storyboard", novelId] });
+}
+
+/**
  * The novel's scenes, one chapter at a time (W6's fan-out ruling): there
  * is no bulk endpoint and none is built, so the hook reads each chapter's
  * aggregate through the query seam — parallel `useQueries`, each cached
@@ -1700,8 +1836,9 @@ export type SceneDraft = Omit<SceneUpsert, "beats"> & { beats: string[] };
  * plan's named seam), the board (the sync statuses derive from the scenes)
  * and the chapters list (the save advances the chapter's stamp, and the
  * workspace's last-edited rule reads it). A refusal carries status and
- * detail — a 422 names the doubled id, the id owned elsewhere or the
- * status outside the lifecycle.
+ * detail — a 422 names the doubled id, the doubled scene link, the id owned
+ * elsewhere, the unknown written scene id, the scene already planned in
+ * another chapter, or the status outside the lifecycle.
  */
 export function useSaveChapterScenes(
   novelId: string,
@@ -1802,7 +1939,7 @@ function invalidateNovelShelf(): void {
 //
 // The knowledge graph page hosts the first assistant session; chat owns the
 // wire. The key prefix is `["chat", …]`, so every read and every write of the
-// substrate shares one family: the list (`["chat", "sessions", novelId]`), one
+// substrate shares one family: the list (`["chat", "sessions", novelId, mode]`), one
 // session's transcript and draft (`["chat", "session", sessionId]`), and the
 // three mutations, each invalidating both on settle so a panel that was hidden
 // while the model answered reads the reply when it returns.
@@ -1833,19 +1970,24 @@ function invalidateAssistantSessions(): void {
 }
 
 /**
- * The novel's interviews: open first, then closed, newest first in each state.
- * A row carries the draft's name, never the proposal — opening a session reads
- * the transcript and the draft. The graph's door counts the open rows here,
- * and the panel's list groups them by the same `closed_at`.
+ * The novel's sessions of one mode: open first, then closed, newest first in
+ * each state. The mode is required and rides the key and the wire alike, so
+ * the interview's consumers (`knowledge.entity`) and the conversations list
+ * (`chat.free`) never share a cache entry — the server filters, not the
+ * face. A row carries the draft's name, never the proposal — opening a
+ * session reads the transcript and the draft; a free conversation's row
+ * carries its first question instead. The graph's door counts the open rows
+ * here, and the panel's list groups them by the same `closed_at`.
  */
 export function useAssistantSessionsQuery(
   novelId: string,
+  mode: string,
 ): UseQueryResult<AssistantSessionSummary[]> {
   return useQuery({
-    queryKey: ["chat", "sessions", novelId],
+    queryKey: ["chat", "sessions", novelId, mode],
     queryFn: async () => {
       const { data, error, response } = await client.GET("/api/chat/sessions", {
-        params: { query: { novel_id: novelId } },
+        params: { query: { novel_id: novelId, mode } },
       });
       if (!response.ok || !data) throw assistantFailure({ response, error });
       return data.items;

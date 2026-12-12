@@ -35,6 +35,14 @@ The template declares it, the interview's contract requires it, and the fake
 dispatches on it — the one line that tells an interview from any other prompt.
 """
 
+PURPOSE_FREE_CHAT = "free-chat"
+"""The free chat's purpose: a conversational answer from the sources and the transcript.
+
+Like the interview's, the template declares it on its first line, the free
+chat's contract requires it, and the fake dispatches on it — onto the prose
+path, never a structured shape.
+"""
+
 TYPE_PREFIX = "TYPE: "
 SLOTS_PREFIX = "SLOTS: "
 RELATIONS_PREFIX = "RELATIONS: "
@@ -174,6 +182,14 @@ class ProviderAuthError(RuntimeError):
     """
 
 
+class ModelDiscoveryError(RuntimeError):
+    """The endpoint did not answer with a usable model list."""
+
+
+class NoEndpointError(RuntimeError):
+    """This provider has no endpoint to list models from."""
+
+
 def error_code(failure: BaseException) -> ErrorCode:
     """The wire code a stream failure becomes: a member of the closed list, never prose.
 
@@ -202,4 +218,8 @@ class TextProvider(Protocol):
 
     def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
         """Yield the completion's events: Delta pieces in order, one Usage, then DONE."""
+        ...
+
+    async def list_models(self) -> list[str]:
+        """List the models the configured endpoint offers."""
         ...

@@ -116,7 +116,6 @@ export function ShelfPage() {
   // subscribes to the same key, so one ask serves both surfaces.
   const activity = useActivityQuery();
   const doorsNoteId = useId();
-  const bannerNoteId = useId();
   const emptyNoteId = useId();
   usePageTitle(t("writing.shelf.title"));
 
@@ -366,7 +365,7 @@ export function ShelfPage() {
 
         {/* The activity banner — Task 10's surface, live on the aggregate;
             the goal line reads the atelier's daily goal (W4 row 25). */}
-        <ShelfBanner noteId={bannerNoteId} />
+        <ShelfBanner />
       </div>
 
       {/* The new-book dialog — mounted only while open, so its answers are

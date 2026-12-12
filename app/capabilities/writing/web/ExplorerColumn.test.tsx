@@ -148,6 +148,7 @@ function activityRow(overrides: Partial<Activity> = {}): Activity {
     daily_goal_words: 500,
     goal_met: false,
     goal_remaining: 88,
+    novels: [],
     ...overrides,
   };
 }

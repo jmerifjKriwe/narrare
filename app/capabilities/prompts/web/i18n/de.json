@@ -37,6 +37,8 @@
   "prompts.heading": "Prompts",
   "prompts.key.chat.ask": "Chat",
   "prompts.key.chat.ask.desc": "Dialogische Befragung der Lore und Manuskript-Zusammenhänge.",
+  "prompts.key.chat.free-chat": "Freier Chat",
+  "prompts.key.chat.free-chat.desc": "Freie Unterhaltung über deinen Roman auf Grundlage deiner Quellen.",
   "prompts.key.knowledge.check-consistency": "Konsistenz prüfen",
   "prompts.key.knowledge.check-consistency.desc": "Kausalitäts-Audit gegen verankerte Figurenbiografien und Chronologie.",
   "prompts.key.knowledge.entity-interview": "Entität-Interview",

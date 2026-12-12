@@ -199,6 +199,10 @@ export function IconRail({
   // The Einstellungen door's active face: the settings area is matched — the
   // hub and its two subpages (#981) are one location (the route ids, never a
   // parsed pathname — the chrome's own discipline). One area, three surfaces.
+  // The statistics page (#1037): writing's second shelf surface. The shelf
+  // door marks the writing area there by its path, as the shelf door itself
+  // is exact — the top bar's statistics face reads the same path.
+  const statisticsActive = pathname === "/statistics";
   const settingsActive = useRouterState({
     select: (state) =>
       state.matches.some(
@@ -703,9 +707,14 @@ export function IconRail({
               );
             }
             // The settings entry marks the settings area on every settings
-            // route (#981); every other plain door is exact.
+            // route (#981), and the shelf entry marks the writing area on
+            // the statistics page (#1037); every other plain door is exact.
             const isCurrent =
-              entry.to === "/settings" ? settingsActive : pathname === entry.to;
+              entry.to === "/settings"
+                ? settingsActive
+                : entry.to === "/"
+                  ? statisticsActive || pathname === entry.to
+                  : pathname === entry.to;
             return entry.to !== undefined ? (
               <Link
                 key={entry.label}

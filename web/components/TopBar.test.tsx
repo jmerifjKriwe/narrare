@@ -167,6 +167,18 @@ const promptsRoute = createRoute({
   ),
 });
 
+/** The statistics page (#1037): the crumb names it, never the shelf. */
+const statisticsRoute = createRoute({
+  getParentRoute: () => testRoot,
+  path: "/statistics",
+  component: () => (
+    <>
+      <p>statistics</p>
+      <TopBar />
+    </>
+  ),
+});
+
 function renderTopBar(path = "/") {
   const router = createRouter({
     routeTree: testRoot.addChildren([
@@ -175,6 +187,7 @@ function renderTopBar(path = "/") {
       settingsRoute,
       aiRulesRoute,
       promptsRoute,
+      statisticsRoute,
     ]),
     history: createMemoryHistory({ initialEntries: [path] }),
   });
@@ -408,6 +421,13 @@ describe("the topbar — the settings face (W7)", () => {
     renderTopBar("/");
     await screen.findByRole("link", { name: de["shell.topbar.atelier"] });
     expect(screen.getByText(de["shell.topbar.shelf"])).toBeTruthy();
+  });
+
+  it("reads Atelier / Statistiken on the statistics page (#1037)", async () => {
+    renderTopBar("/statistics");
+    await screen.findByText("statistics");
+    expect(screen.getByText(de["shell.topbar.statistics"])).toBeTruthy();
+    expect(screen.queryByText(de["shell.topbar.shelf"])).toBeNull();
   });
 
   it("keeps the settings crumb while the bar folds for phone widths (#911)", async () => {

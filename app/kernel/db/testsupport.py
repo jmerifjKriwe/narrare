@@ -21,13 +21,18 @@ the room behind it.
 import asyncio
 import re
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from hashlib import blake2s
 from os import environ, getpid, kill
 from pathlib import Path
 from secrets import token_hex
 from socket import gethostname
+from typing import TYPE_CHECKING, Any
 from uuid import UUID  # noqa: TC003
+
+if TYPE_CHECKING:
+    from collections.abc import Coroutine
 
 from sqlalchemy import text
 from sqlalchemy.dialects.postgresql import insert
@@ -179,6 +184,25 @@ def test_database(prefix: str = "narrare_v2_test") -> str:
     return name
 
 
+def _run[T](coroutine: Coroutine[Any, Any, T]) -> T:
+    """Run `coroutine` on a fresh loop, in this thread or a worker thread.
+
+    ``asyncio.run`` refuses to start a second loop in a thread that already
+    has one running — pytest-asyncio's session loop is still alive at
+    session teardown (#1294), which is exactly when ``drop_database``
+    runs. A worker thread has no loop of its own, so ``asyncio.run`` there
+    is both legal and isolated: the coroutine builds its own engine on
+    that loop and the blocked calling loop is never asked to drive
+    anything. Same shape as ``db_rows._off_loop``.
+    """
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(coroutine)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(asyncio.run, coroutine).result()
+
+
 def sweep(prefix: str = "narrare_v2_test") -> None:
     """Drop the prefix's per-run databases whose owner is gone, proven gone.
 
@@ -193,7 +217,7 @@ def sweep(prefix: str = "narrare_v2_test") -> None:
     server or another box's run would be this run reaching where it has no
     right (finding 1 in the #611 review).
     """
-    asyncio.run(_sweep(prefix))
+    _run(_sweep(prefix))
 
 
 async def _sweep(prefix: str) -> None:
@@ -229,7 +253,7 @@ async def _sweep(prefix: str) -> None:
 
 def drop_database(name: str) -> None:
     """Drop one database, terminating connections still using it."""
-    asyncio.run(_drop(name))
+    _run(_drop(name))
 
 
 async def _drop(name: str) -> None:
@@ -248,13 +272,14 @@ def drop_run_databases() -> None:
     ``app/conftest.py``'s ``pytest_sessionfinish`` calls it once the last test
     is done; a drop failing here must not bury pytest's real result under an
     INTERNALERROR, so each name is tried on its own and a failure is reported
-    to stderr instead of raised. Each run drops only the names it recorded, so
-    a concurrent run's database is not ours to touch.
+    to stderr instead of raised — the running-loop error included, as that
+    is the teardown shape #1294 hit. Each run drops only the names it
+    recorded, so a concurrent run's database is not ours to touch.
     """
     for name in _RUN_DATABASES:
         try:
             drop_database(name)
-        except (OSError, SQLAlchemyError) as error:
+        except (OSError, RuntimeError, SQLAlchemyError) as error:
             print(f"{name}: {error}", file=sys.stderr)
 
 
@@ -328,4 +353,4 @@ async def _ensure(database: str) -> None:
 
 
 def ensure_database(database: str) -> None:
-    asyncio.run(_ensure(database))
+    _run(_ensure(database))

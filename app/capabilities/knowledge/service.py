@@ -45,6 +45,7 @@ from app.kernel.contracts.models import (
     ENTITY_TYPES,
     MAX_RELATIONS,
     Chapter,
+    Chunk,
     ConsistencyFinding,
     Document,
     Entity,
@@ -342,6 +343,18 @@ class KnowledgeService:
             raise NotFoundError
         await self.documents.delete(document)
         await self.session.commit()
+
+    async def list_document_chunks(self, document_id: UUID) -> Sequence[Chunk]:
+        """One owned document's passages in position (reading) order.
+
+        The ownership gate is the document read itself: a foreign or
+        unknown document answers NotFoundError, never an empty list
+        another user's passages could hide behind. Raise NotFoundError
+        for an absent or unowned document.
+        """
+        if await self.documents.get(document_id) is None:
+            raise NotFoundError
+        return await self.chunks.of_document(document_id)
 
     async def search(self, query: str, limit: int) -> Sequence[Passage]:
         embeddings = require_embedding_provider(self.embeddings)

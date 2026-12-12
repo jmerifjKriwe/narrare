@@ -9,29 +9,29 @@ web server in production, and the reason the catch-all is guarded: an unknown
 turning into HTML the browser parses as JavaScript.
 """
 
+import importlib.util
 import json
 import logging
 from collections.abc import AsyncGenerator  # noqa: TC003
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
-from email.utils import parsedate
 from importlib import import_module
+from inspect import iscoroutinefunction
 from logging import INFO, Formatter, basicConfig, getLogger
-from os import environ
-from os.path import isfile, realpath, sep
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, Response
+from fastapi import FastAPI
 
+from app.api import static_delivery
 from app.api.origin_guard import OriginGuard
 from app.generated.capabilities import CAPABILITIES as REGISTERED
 from app.kernel.configuration import allowed_origins, validate_configuration
 from app.kernel.db.migrate import prepare_database
-from app.kernel.db.session import CONFIG, DATABASE_URL
+from app.kernel.db.session import CONFIG, DATABASE_URL, Session
 from app.kernel.jobs.router import router as jobs_router
 from app.kernel.jobs.runtime import start_worker, stop_worker
+from app.kernel.startup import StartupContext, StartupHook, start_hooks, stop_hooks
 from app.kernel.updates.router import router as updates_router
 from app.kernel.version import __version__
 
@@ -39,7 +39,6 @@ if TYPE_CHECKING:
     from app.kernel.jobs.worker import JobHandler
 
 CAPABILITIES = Path(__file__).resolve().parent.parent / "capabilities"
-DEFAULT_DIST = Path(__file__).resolve().parents[2] / "web" / "dist"
 
 
 # Uvicorn configures its own loggers, not the root one, so the kernel's startup
@@ -112,6 +111,41 @@ def _job_handlers() -> dict[str, JobHandler]:
     return handlers
 
 
+def _startup_hooks() -> list[StartupHook]:
+    """Every capability's declared start-up hooks, in registry order.
+
+    A capability that wants work at boot writes ``startup.py`` exporting
+    async ``start(ctx)`` and/or async ``stop(ctx)``; at least one must be
+    present (spec §12.1's convention, beside ``_job_handlers``). Presence
+    is probed with ``find_spec`` so an absent module is no import and no
+    side effect, and the walk follows the generated registry's order —
+    ``REGISTERED``, the ``CAPABILITIES`` of ``app.generated.capabilities``
+    — not the filesystem. A module defining neither function, or a
+    present symbol that is not a coroutine function, is an assembly bug:
+    collection refuses it by capability name before any hook has started,
+    the same fail-fast as the registry cross-check below.
+    """
+    hooks: list[StartupHook] = []
+    for capability in REGISTERED:
+        if importlib.util.find_spec(f"app.capabilities.{capability.id}.startup") is None:
+            continue
+        # nosemgrep
+        module = importlib.import_module(f"app.capabilities.{capability.id}.startup")
+        start = getattr(module, "start", None)
+        stop = getattr(module, "stop", None)
+        if start is None and stop is None:
+            raise RuntimeError(
+                f"capability {capability.id} startup.py defines neither start nor stop"
+            )
+        for name, fn in (("start", start), ("stop", stop)):
+            if fn is not None and not iscoroutinefunction(fn):
+                raise RuntimeError(
+                    f"capability {capability.id} startup {name} is not a coroutine function"
+                )
+        hooks.append(StartupHook(capability.id, start, stop))
+    return hooks
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     """Bring the database to the history's head, then validate configuration
@@ -119,117 +153,39 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
 
     The migration runs first: a configuration check against an older schema
     reports the wrong problem — a missing column reads as bad configuration
-    when the real answer is an upgrade that has not run yet. Startup errors
-    (a refused database, bad configuration, a handler collision) propagate;
-    after a successful startup, exiting the context stops the worker.
+    when the real answer is an upgrade that has not run yet. Capability
+    start-up hooks then run in registry order, before the worker starts;
+    they stop in reverse after the worker drains, so jobs may still use
+    hooked resources while they finish. Startup errors (a refused
+    database, bad configuration, a handler collision, a failed hook)
+    propagate; after a successful startup, exiting the context stops the
+    worker and then the hooks.
     """
     # Before the migration: when it fails, this line is how the operator learns
     # which database the app tried — the default included.
     getLogger("narrare").info("database %s", CONFIG.source)
-    await prepare_database(DATABASE_URL)
-    validate_configuration()
-    await start_worker(app, _job_handlers())
+    # The try opens before the hooks start, and ctx stays None until the
+    # context exists: a failure in the migration, the validation or the
+    # handler collection then stops nothing, while a failure after the
+    # hooks started stops exactly the hooks start_hooks returned. When
+    # start_hooks itself raises it has already unwound internally and
+    # started is still empty, so nothing is stopped twice.
+    started: list[StartupHook] = []
+    ctx: StartupContext | None = None
     try:
+        await prepare_database(DATABASE_URL)
+        validate_configuration()
+        handlers = _job_handlers()
+        ctx = StartupContext(session_factory=Session)
+        started = await start_hooks(_startup_hooks(), ctx)
+        await start_worker(app, handlers)
         yield
     finally:
-        await stop_worker(app)
-
-
-def _not_modified(request: Request, response: Response) -> bool:
-    """Whether the client's copy still matches the file's validators.
-
-    The build-root files carry no content hash, so they are cached but
-    revalidated: an unchanged file answers 304, a release that changes it
-    answers 200 with the new bytes.
-    """
-    if_none_match = request.headers.get("if-none-match")
-    if if_none_match is not None:
-        etag = response.headers["etag"]
-        if if_none_match.strip() == "*":
-            return True
-        return etag in [tag.strip().removeprefix("W/") for tag in if_none_match.split(",")]
-    if_modified_since = request.headers.get("if-modified-since")
-    if if_modified_since is not None:
-        since = parsedate(if_modified_since)
-        last = parsedate(response.headers["last-modified"])
-        return since is not None and last is not None and since >= last
-    return False
-
-
-def _serve_shell(app: FastAPI, dist: Path) -> None:
-    """Mount the built app: immutable assets, revalidated root files, uncached shell."""
-    root = dist.resolve()
-    inside_root = f"{root}{sep}"
-    assets = root / "assets"
-    inside_assets = f"{assets}{sep}"
-
-    @app.get("/assets/{path:path}", include_in_schema=False)
-    async def asset(path: str) -> FileResponse:
-        # The request path arrives from the client, so it is attacker-controlled.
-        # A NUL byte cannot name a file and makes realpath raise, so it is a
-        # 404 before the resolve rather than a 500. Resolve it first (symlinks
-        # included), then require the result to stay inside assets/. realpath
-        # plus a prefix check, not resolve() plus is_relative_to(): the same
-        # test in the shape static analysis can verify, so a later regression
-        # reaches a reviewer as a finding instead of staying silent.
-        if "\x00" in path:
-            raise HTTPException(status_code=404)
-        file = realpath(assets / path)
-        if not file.startswith(inside_assets) or not isfile(file):
-            raise HTTPException(status_code=404)
-        return FileResponse(file, headers={"Cache-Control": "public, max-age=31536000, immutable"})
-
-    @app.get("/THIRD-PARTY-NOTICES.txt", include_in_schema=False)
-    async def notices() -> FileResponse:
-        # The bundle inlines third-party code whose license comments the
-        # minifier strips; this file is where those licenses reach the
-        # recipient. Uncached like the shell: it changes with every build.
-        file = root / "THIRD-PARTY-NOTICES.txt"
-        if not file.is_file():
-            raise HTTPException(status_code=404)
-        return FileResponse(file, headers={"Cache-Control": "no-store"})
-
-    @app.get("/{full_path:path}", include_in_schema=False)
-    async def shell(full_path: str, request: Request) -> Response:
-        # Not a route of its own: the API keeps answering, JSON included.
-        if full_path == "api" or full_path.startswith("api/"):
-            raise HTTPException(status_code=404, detail="not found")
-        # A dot segment never names a page and a NUL byte cannot name a file;
-        # the latter also makes realpath raise. Both are attacker-controlled
-        # shapes, so refuse them before the filesystem check: a traversal is a
-        # 404, never the shell, and a NUL byte is a 404, never a 500.
-        if "\x00" in full_path or ".." in Path(full_path).parts:
-            raise HTTPException(status_code=404)
-        # Vite copies web/public/ to the build root, and the shell asks for
-        # those files by absolute URL (fonts from the stylesheet, favicons from
-        # index.html). The request path is attacker-controlled: resolve it,
-        # symlinks included, and require the result to stay inside the build
-        # root — the same realpath-prefix check as the assets route. Their
-        # names carry no content hash: no-cache lets the browser keep the bytes
-        # but revalidate, so an unchanged file costs a 304 and a release
-        # replaces a changed one.
-        file = realpath(root / full_path)
-        if file.startswith(inside_root) and isfile(file):
-            response = FileResponse(
-                file,
-                headers={"Cache-Control": "no-cache"},
-                stat_result=Path(file).stat(),
-            )
-            if _not_modified(request, response):
-                return Response(
-                    status_code=304,
-                    headers={
-                        "Cache-Control": "no-cache",
-                        "ETag": response.headers["etag"],
-                        "Last-Modified": response.headers["last-modified"],
-                    },
-                )
-            return response
-        # A path with a suffix names a file. Serving the shell instead would
-        # report a missing bundle as a 200 page and turn it into a syntax error.
-        if Path(full_path).suffix:
-            raise HTTPException(status_code=404)
-        return FileResponse(root / "index.html", headers={"Cache-Control": "no-store"})
+        try:
+            await stop_worker(app)
+        finally:
+            if ctx is not None:
+                await stop_hooks(started, ctx)
 
 
 def create_app(dist: Path | None = None) -> FastAPI:
@@ -258,9 +214,7 @@ def create_app(dist: Path | None = None) -> FastAPI:
     async def health() -> dict[str, str]:
         return {"status": "ok", "version": __version__}
 
-    shell = dist if dist is not None else Path(environ.get("NARRE_WEB_DIST", str(DEFAULT_DIST)))
-    if (shell / "index.html").is_file():
-        _serve_shell(app, shell)
+    static_delivery.mount(app, dist)
     return app
 
 

@@ -351,6 +351,9 @@ export function TopBar({
   // subpages (#981): /settings/ai-regeln and /settings/prompts are the same
   // place, not the shelf.
   const settingsFace = !bookFace && pathname.startsWith("/settings");
+  // The statistics face (#1037): writing's second shelf surface — a global
+  // page, so the shelf's face would name the wrong place, as on settings.
+  const statisticsFace = !bookFace && pathname === "/statistics";
   const rows = (novels.data ?? []).filter((novel) => novel.archived_at == null);
   const totalWords = rows.reduce((sum, novel) => sum + novel.word_count, 0);
 
@@ -418,6 +421,16 @@ export function TopBar({
               /
             </span>
             <span className="truncate font-semibold text-foreground">{t("shell.nav.settings")}</span>
+          </>
+        ) : statisticsFace ? (
+          <>
+            <Link to="/" className={`shrink-0 text-muted transition-colors hover:text-foreground ${FOCUS}`}>
+              {t("shell.topbar.atelier")}
+            </Link>
+            <span aria-hidden="true" className="text-outline-variant">
+              /
+            </span>
+            <span className="truncate font-semibold text-foreground">{t("shell.topbar.statistics")}</span>
           </>
         ) : (
           <>

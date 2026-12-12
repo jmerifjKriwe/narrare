@@ -120,6 +120,10 @@ class _StubProvider:
         yield Usage(input_tokens=1, output_tokens=1)
         yield DONE
 
+    async def list_models(self) -> list[str]:
+        """No test exercises discovery through a double."""
+        return []
+
 
 class _FailingProvider:
     """A provider that dies on the scripted failure: the provider-error path."""
@@ -144,6 +148,10 @@ class _FailingProvider:
             await asyncio.sleep(self.delay)
         raise self.failure
         yield Delta("")  # pragma: no cover — the raise above makes this unreachable
+
+    async def list_models(self) -> list[str]:
+        """No test exercises discovery through a double."""
+        return []
 
 
 class _RacingProvider:
@@ -196,6 +204,10 @@ class _RacingProvider:
         yield Usage(input_tokens=1, output_tokens=1)
         yield DONE
 
+    async def list_models(self) -> list[str]:
+        """No test exercises discovery through a double."""
+        return []
+
 
 class _AliasRacingProvider:
     """Two calls, both adding an alias to one list slot from the same start.
@@ -247,6 +259,10 @@ class _AliasRacingProvider:
         yield Usage(input_tokens=1, output_tokens=1)
         yield DONE
 
+    async def list_models(self) -> list[str]:
+        """No test exercises discovery through a double."""
+        return []
+
 
 class _ClosingProvider:
     """Answers once, but closes the interview from a second session first.
@@ -283,6 +299,10 @@ class _ClosingProvider:
         )
         yield Usage(input_tokens=1, output_tokens=1)
         yield DONE
+
+    async def list_models(self) -> list[str]:
+        """No test exercises discovery through a double."""
+        return []
 
 
 class _NewSuggestionProvider:
@@ -331,6 +351,10 @@ class _NewSuggestionProvider:
         yield Usage(input_tokens=1, output_tokens=1)
         yield DONE
 
+    async def list_models(self) -> list[str]:
+        """No test exercises discovery through a double."""
+        return []
+
 
 class _ConcurrentSaveProvider:
     """Answers once, but saves a proposal from a second session first.
@@ -377,6 +401,10 @@ class _ConcurrentSaveProvider:
         )
         yield Usage(input_tokens=1, output_tokens=1)
         yield DONE
+
+    async def list_models(self) -> list[str]:
+        """No test exercises discovery through a double."""
+        return []
 
 
 class _ConcurrentTurnProvider:
@@ -429,6 +457,10 @@ class _ConcurrentTurnProvider:
         yield Usage(input_tokens=1, output_tokens=1)
         yield DONE
 
+    async def list_models(self) -> list[str]:
+        """No test exercises discovery through a double."""
+        return []
+
 
 class _MalformedThenFailingProvider:
     """First answer is prose; the retry raises before a single event.
@@ -458,6 +490,10 @@ class _MalformedThenFailingProvider:
             yield DONE
             return
         raise self.failure
+
+    async def list_models(self) -> list[str]:
+        """No test exercises discovery through a double."""
+        return []
 
 
 def _prompt_json(prompt: str, prefix: str, default: object) -> object:

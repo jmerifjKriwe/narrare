@@ -1,5 +1,5 @@
-"""`just --list` for the three recipes #472 names: `db-init`, `test-e2e` and
-`verify`. Each shows only its last comment line, so that line has to read as a
+"""`just --list` for the recipes #472 names (`db-init`, `test-e2e`, `verify`)
+and for `test`. Each shows only its last comment line, so that line has to read as a
 complete description — not the tail of a wrapped paragraph, and not a claim
 narrower than the recipe. The other fragment lines (`db-reset`,
 `test-e2e-file`) are out of #472's scope and stay untouched."""
@@ -30,7 +30,7 @@ def _last_comment_line(recipe: str) -> str:
     return comments[0]
 
 
-@pytest.mark.parametrize("recipe", ["db-init", "test-e2e", "verify"])
+@pytest.mark.parametrize("recipe", ["db-init", "test", "test-e2e", "verify"])
 def test_the_just_list_line_is_a_complete_description(recipe: str) -> None:
     line = _last_comment_line(recipe)
     assert line[:1].isupper(), f"{recipe}: {line!r} starts mid-sentence"

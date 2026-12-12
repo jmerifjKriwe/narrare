@@ -37,6 +37,8 @@
   "prompts.heading": "Prompts",
   "prompts.key.chat.ask": "Chat",
   "prompts.key.chat.ask.desc": "Dialog-based questioning of the lore and manuscript connections.",
+  "prompts.key.chat.free-chat": "Free chat",
+  "prompts.key.chat.free-chat.desc": "Open conversation about your novel, grounded in your sources.",
   "prompts.key.knowledge.check-consistency": "Check consistency",
   "prompts.key.knowledge.check-consistency.desc": "Causality audit against anchored character biographies and chronology.",
   "prompts.key.knowledge.entity-interview": "Entity interview",

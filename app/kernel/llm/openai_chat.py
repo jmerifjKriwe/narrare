@@ -36,6 +36,7 @@ from app.kernel.llm.contract import (
     ProviderAuthError,
     Usage,
 )
+from app.kernel.llm.discovery import fetch_model_ids
 from app.kernel.vendor import needs_api_key
 
 if TYPE_CHECKING:
@@ -99,17 +100,21 @@ class OpenAIChatProvider:
         api_key: str,
         request_timeout: float | None = None,
         temperature_default: float | None = None,
+        models_url: str | None = None,
     ) -> None:
         """Use the supplied endpoint, model, and API key for subsequent completions.
 
         ``request_timeout`` is the SDK timeout for every call; ``temperature_default``
-        applies only to requests that set no temperature of their own.
+        applies only to requests that set no temperature of their own;
+        ``models_url`` names the discovery list URL, the conventional
+        ``{base_url}/models`` when unset.
         """
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.api_key = api_key
         self.request_timeout = request_timeout
         self.temperature_default = temperature_default
+        self.models_url = models_url
 
     @classmethod
     def from_environment(cls) -> OpenAIChatProvider:
@@ -218,3 +223,20 @@ class OpenAIChatProvider:
         # Exactly one terminal event, whether or not the server sent its own
         # [DONE] line — local servers close the stream without one.
         yield DONE
+
+    async def list_models(self) -> list[str]:
+        """List the models the configured endpoint offers.
+
+        The fetch and its credential gate are the shared helper's
+        (:func:`app.kernel.llm.discovery.fetch_model_ids`); this adapter
+        contributes only the bearer credential its wire speaks.
+        """
+        return await fetch_model_ids(
+            endpoint=self.base_url,
+            models_url=self.models_url,
+            api_key=self.api_key,
+            credential_headers=(
+                {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
+            ),
+            protocol_headers={},
+        )

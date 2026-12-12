@@ -33,8 +33,11 @@ committed:
 * ``web/lib/generated/workspace.ts`` — the shell's workspace-route id, a leaf
   module so chrome imports no route table;
 * ``web/lib/generated/docks.ts`` — the dock registry the workspace renders its
-  dock tabs from, one row per capability exporting ``dockRoutes``: a new dock
-  appears by existing, with zero generator changes;
+  dock tabs from, one row per dock factory a capability exports in its
+  ``dockRoutes``: a new dock appears by existing, with zero generator changes.
+  The workspace's host capability may itself be among those rows (#870:
+  writing's lore dock stands beside knowledge's, both parented at writing's
+  workspace route);
 * ``web/lib/generated/settingsPages.ts`` — the settings registry the settings
   hub renders its cluster list from, one row per capability exporting
   ``settingsRoutes``: a new cluster appears by existing, with zero generator
@@ -136,10 +139,13 @@ class Facts:
 
 @dataclass(frozen=True)
 class Dock:
-    """One row of the dock registry: a capability's dock as the workspace
-    sees it — identity, route and catalog key, nothing else."""
+    """One row of the dock registry: one dock factory as the workspace
+    sees it — identity, owning capability, route and catalog key, nothing
+    else. A capability exporting several factories contributes several
+    rows; ``capability`` is the folder every row of that export shares."""
 
     id: str
+    capability: str
     path: str
     title_key: str
 
@@ -761,21 +767,20 @@ def _workspace_path(source: str, capability: str) -> str:
     return literal.group(1)
 
 
-def _dock_path(source: str, capability: str) -> str:
-    """The one path literal inside the dockRoutes export.
+def _dock_paths(source: str, capability: str) -> list[str]:
+    """Every path literal inside the dockRoutes export, in source order.
 
-    Raise SystemExit unless exactly one path is found before ``] as const;``.
+    Raise SystemExit unless at least one path is found before ``] as const;``.
     """
     block = re.search(r"export const dockRoutes\b.*?\] as const;", source, re.DOTALL)
     literals = re.findall(r'path: "([^"]+)"', block.group(0)) if block else []
-    if len(literals) != 1:
+    if not literals:
         raise SystemExit(
             f"app/capabilities/{capability}/web/routes.tsx: the dock registry"
-            f" reads exactly one path literal from the dockRoutes export, found"
-            f" {len(literals)} — one dock per capability; extend the registry"
-            " contract before exporting several"
+            f" reads the path literals from the dockRoutes export, found"
+            f" {len(literals)} — a dock export carries at least one factory"
         )
-    return literals[0]
+    return literals
 
 
 def _settings_route_path(source: str, capability: str) -> str:
@@ -828,11 +833,19 @@ def scan_docks(sources: dict[str, str]) -> DockScan:
     honest: a capability counts as a dock when its routes.tsx contains
     ``export const dockRoutes`` and as the host when it contains ``export
     const workspaceRoute``. The host export must alias a createRoute
-    declaration with a readable path; each dock export must contain exactly
-    one path literal before ``] as const;``. No host and no docks returns
-    an empty scan. Raise SystemExit for multiple hosts, docks without a host,
-    unreadable paths, or duplicate full dock paths. Other source drift may
-    still require inspection of the generated output.
+    declaration with a readable path; each dock export must contain at least
+    one path literal before ``] as const;``. A capability exporting several
+    factories contributes one row per factory, in source order: a single
+    factory keeps the capability's own id and ``<capability>.dockTitle``,
+    several derive ``<capability>.<segment>`` and
+    ``<capability>.<segment>DockTitle`` from the path literal. The host may
+    also export dockRoutes itself: the two counts are independent scans, so
+    a host that contributes docks contributes rows in its own registry, in
+    source order beside the other capabilities' rows (#870's lore dock, and
+    beside it the free chat's narratrix dock). No host and
+    no docks returns an empty scan. Raise SystemExit for multiple hosts, docks
+    without a host, unreadable paths, or duplicate full dock paths. Other
+    source drift may still require inspection of the generated output.
     """
     docks = [
         capability for capability, text in sources.items() if "export const dockRoutes" in text
@@ -853,14 +866,24 @@ def scan_docks(sources: dict[str, str]) -> DockScan:
     if not hosts:
         return DockScan(docks=(), host=None)
     workspace = _workspace_path(sources[hosts[0]], hosts[0])
-    rows = tuple(
-        Dock(
-            id=capability,
-            path=f"{workspace}/{_dock_path(sources[capability], capability)}",
-            title_key=f"{capability}.dockTitle",
-        )
-        for capability in docks
-    )
+    row_list: list[Dock] = []
+    for capability in docks:
+        segments = _dock_paths(sources[capability], capability)
+        for segment in segments:
+            if len(segments) == 1:
+                dock_id, title_key = capability, f"{capability}.dockTitle"
+            else:
+                dock_id = f"{capability}.{segment}"
+                title_key = f"{capability}.{segment}DockTitle"
+            row_list.append(
+                Dock(
+                    id=dock_id,
+                    capability=capability,
+                    path=f"{workspace}/{segment}",
+                    title_key=title_key,
+                )
+            )
+    rows = tuple(row_list)
     # Two capabilities' docks resolving to the same full path would render two
     # registry rows behind one route: both tabs navigate identically. The
     # guard names every capability at the path, so the message alone points
@@ -1414,7 +1437,7 @@ def typescript_routes(root: Path) -> str:
     # exports ``workspaceRoute``. No facts file is involved — the export is
     # the whole contract, and this table is the one place the two sides meet.
     scan = scan_docks(sources)
-    docks = tuple(dock.id for dock in scan.docks)
+    docks = tuple(dict.fromkeys(dock.capability for dock in scan.docks))
     hosts = [scan.host] if scan.host is not None else []
     # The settings convention, discovered by the same scan the registry view
     # reads: a capability exports ``settingsRoutes`` (factories that parent
@@ -1528,10 +1551,10 @@ def typescript_docks(root: Path) -> str:
     return (
         "// Generated by scripts/generate_capabilities.py from"
         " app/capabilities/*/web/routes.tsx — DO NOT EDIT.\n"
-        "// The dock registry: one row per capability that exports dockRoutes,\n"
-        "// sorted — the workspace renders one tab per row and navigates to the\n"
-        "// row's path. A new dock appears here by adding its dockRoutes, with\n"
-        "// zero generator changes.\n"
+        "// The dock registry: one row per dock factory in a capability's\n"
+        "// dockRoutes, sorted — the workspace renders one tab per row and\n"
+        "// navigates to the row's path. A new dock appears here by adding its\n"
+        "// dockRoutes, with zero generator changes.\n"
         "//\n"
         "// as const, no annotation: the literal path carries each row's route\n"
         "// into the tab's `to=` (a drifted row is a build error), and the\n"

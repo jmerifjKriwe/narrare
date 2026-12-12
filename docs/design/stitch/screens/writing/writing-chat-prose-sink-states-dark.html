@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="de"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Prosenken — Textübernahme aus Narratrix | Narrare Atelier</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;0,600;1,400&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "on-tertiary-fixed": "#2f1500",
+            "rule-dark": "#302D28",
+            "text-muted-light": "#6E6B65",
+            "cover-ink": "#24211C",
+            "border-light": "#E0DEDA",
+            "secondary-fixed": "#ffdbce",
+            "border-dark": "#35332D",
+            "outline-variant": "#3D372E",
+            "error": "#F27474",
+            "tertiary": "#522900",
+            "outline": "#564E43",
+            "on-tertiary": "#ffffff",
+            "surface-dim": "#100E0A",
+            "amber-focus-dark": "#F2AD73",
+            "secondary-fixed-dim": "#e3bfb2",
+            "primary-fixed": "#47291D",
+            "area-planning": "#834D7E",
+            "surface-variant": "#2E2A23",
+            "surface": "#16140F",
+            "on-primary-container": "#1D140D",
+            "bg-canvas-light": "#F6F3ED",
+            "area-chat": "#6E9BB5",
+            "on-secondary-container": "#FED8CA",
+            "primary-fixed-dim": "#ffb695",
+            "primary": "#D39562",
+            "tertiary-fixed": "#ffdcc3",
+            "amber-focus": "#F2AD73",
+            "tertiary-container": "#6e3f14",
+            "rule-light": "#EEEBE5",
+            "surface-bright": "#3A352C",
+            "background": "#16140F",
+            "on-surface": "#DFDEDA",
+            "secondary-container": "#47291D",
+            "inverse-on-surface": "#211F1A",
+            "bg-panel-light": "#FDFCF9",
+            "on-secondary-fixed-variant": "#5a4137",
+            "bg-soft-dark": "#2C2922",
+            "on-primary-fixed": "#FED8CA",
+            "bg-card-light": "#FFFFFF",
+            "bg-card-dark": "#211F1A",
+            "surface-tint": "#D39562",
+            "on-secondary-fixed": "#2a170f",
+            "on-primary-fixed-variant": "#6f371c",
+            "on-secondary": "#3B1C10",
+            "on-error": "#ffffff",
+            "surface-container-high": "#2E2A23",
+            "bg-panel-dark": "#1C1914",
+            "on-background": "#DFDEDA",
+            "state-danger": "#F27474",
+            "area-writing": "#D88D68",
+            "on-error-container": "#F27474",
+            "error-container": "#331515",
+            "secondary": "#D7A892",
+            "state-warning": "#E5A84B",
+            "text-foreground-dark": "#DFDEDA",
+            "primary-container": "#D39562",
+            "surface-container-highest": "#3A352C",
+            "state-success": "#52D47E",
+            "on-tertiary-fixed-variant": "#693c10",
+            "on-surface-variant": "#89867F",
+            "surface-container": "#211F1A",
+            "area-settings": "#5A5549",
+            "on-primary": "#1D140D",
+            "bg-soft-light": "#EFEBE2",
+            "on-tertiary-container": "#eead78",
+            "inverse-primary": "#ffb695",
+            "inverse-surface": "#EDE0D4",
+            "tertiary-fixed-dim": "#fcb882",
+            "bg-canvas-dark": "#16140F",
+            "cover-pale": "#EEEBE5",
+            "text-muted-dark": "#89867F",
+            "cover-sepia": "#743B1F",
+            "area-knowledge": "#606127",
+            "surface-container-low": "#191611",
+            "surface-container-lowest": "#100E0A"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "space-xl": "2rem",
+            "margin": "1.5rem",
+            "dock-width": "21rem",
+            "prose-max-width": "34rem",
+            "space-xs": "0.25rem",
+            "rail-collapsed": "3rem",
+            "rail-expanded": "10.5rem",
+            "space-md": "1rem",
+            "space-lg": "1.5rem",
+            "gutter": "1rem",
+            "container-max": "75rem",
+            "space-sm": "0.5rem"
+          },
+          "fontFamily": {
+            "prose-heading-1": ["EB Garamond"],
+            "meta-default": ["Plus Jakarta Sans"],
+            "headline-hero": ["Plus Jakarta Sans"],
+            "prose-heading-2": ["EB Garamond"],
+            "headline-title": ["Plus Jakarta Sans"],
+            "prose-editorial": ["EB Garamond"],
+            "headline-emph": ["Plus Jakarta Sans"],
+            "eyebrow-tracked": ["Plus Jakarta Sans"],
+            "label-default": ["Plus Jakarta Sans"],
+            "body-default": ["Plus Jakarta Sans"]
+          },
+          "fontSize": {
+            "prose-heading-1": ["26px", { "lineHeight": "34px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+            "meta-default": ["12px", { "lineHeight": "17px", "fontWeight": "400" }],
+            "headline-hero": ["28px", { "lineHeight": "32px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "prose-heading-2": ["21px", { "lineHeight": "28px", "fontWeight": "600" }],
+            "headline-title": ["20px", { "lineHeight": "26px", "letterSpacing": "-0.015em", "fontWeight": "600" }],
+            "prose-editorial": ["18px", { "lineHeight": "31.5px", "letterSpacing": "0.01em", "fontWeight": "400" }],
+            "headline-emph": ["15px", { "lineHeight": "22px", "fontWeight": "600" }],
+            "eyebrow-tracked": ["11px", { "lineHeight": "16px", "letterSpacing": "0.08em", "fontWeight": "600" }],
+            "label-default": ["13px", { "lineHeight": "18px", "fontWeight": "500" }],
+            "body-default": ["14px", { "lineHeight": "22px", "fontWeight": "400" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+    }
+    .card-elevation {
+      box-shadow: 0 2px 6px 0 rgba(0, 0, 0, 0.35), 0 1px 2px -1px rgba(0, 0, 0, 0.25);
+    }
+    @keyframes cursor-blink {
+      0%, 49% { opacity: 1; }
+      50%, 100% { opacity: 0; }
+    }
+    .editor-cursor {
+      display: inline-block;
+      width: 2px;
+      height: 1.15em;
+      vertical-align: text-bottom;
+      animation: cursor-blink 1.1s infinite;
+    }
+  </style>
+</head>
+<body class="bg-bg-canvas-dark text-text-foreground-dark font-body-default text-body-default antialiased min-h-screen flex">
+<!-- Linke vertikale Symbolleiste (Icon-Rail) -->
+<aside aria-label="Workspace-Navigation" class="w-14 shrink-0 bg-bg-panel-dark border-r border-border-dark flex flex-col items-center justify-between py-space-md sticky top-0 h-screen z-30">
+<div class="flex flex-col items-center gap-space-lg">
+<a aria-label="Narrare" class="w-8 h-8 rounded-lg bg-primary text-on-primary font-headline-emph text-headline-emph flex items-center justify-center hover:bg-area-writing transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-focus-dark" href="#">N</a>
+<nav aria-label="Werkzeuge" class="flex flex-col items-center gap-space-sm">
+<button aria-label="Bibliothek" class="w-9 h-9 rounded-lg flex items-center justify-center text-text-muted-dark hover:bg-bg-soft-dark hover:text-text-foreground-dark transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-focus-dark" title="Bibliothek" type="button">
+<span class="material-symbols-outlined text-[20px]">menu_book</span>
+</button>
+<button aria-current="page" aria-label="Manuskript" class="w-9 h-9 rounded-lg flex items-center justify-center bg-secondary-container text-on-secondary-container transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-focus-dark" title="Manuskript" type="button">
+<span class="material-symbols-outlined text-[20px]">edit_note</span>
+</button>
+<button aria-label="Lore-Graph" class="w-9 h-9 rounded-lg flex items-center justify-center text-text-muted-dark hover:bg-bg-soft-dark hover:text-text-foreground-dark transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-focus-dark" title="Lore-Graph" type="button">
+<span class="material-symbols-outlined text-[20px]">hub</span>
+</button>
+<button aria-label="Konsistenz" class="w-9 h-9 rounded-lg flex items-center justify-center text-text-muted-dark hover:bg-bg-soft-dark hover:text-text-foreground-dark transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-focus-dark" title="Konsistenz" type="button">
+<span class="material-symbols-outlined text-[20px]">fact_check</span>
+</button>
+<button aria-label="Narratrix" class="w-9 h-9 rounded-lg flex items-center justify-center text-text-muted-dark hover:bg-bg-soft-dark hover:text-text-foreground-dark transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-focus-dark" title="Narratrix" type="button">
+<span class="material-symbols-outlined text-[20px]">forum</span>
+</button>
+</nav>
+</div>
+<div class="flex flex-col items-center gap-space-sm">
+<button aria-label="Hilfe" class="w-9 h-9 rounded-lg flex items-center justify-center text-text-muted-dark hover:bg-bg-soft-dark hover:text-text-foreground-dark transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-focus-dark" title="Hilfe" type="button">
+<span class="material-symbols-outlined text-[20px]">help</span>
+</button>
+<button aria-label="Einstellungen" class="w-9 h-9 rounded-lg flex items-center justify-center text-text-muted-dark hover:bg-bg-soft-dark hover:text-text-foreground-dark transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-focus-dark" title="Einstellungen" type="button">
+<span class="material-symbols-outlined text-[20px]">settings</span>
+</button>
+</div>
+</aside>
+<!-- Rechter Arbeitsbereich -->
+<div class="flex-1 flex flex-col min-w-0">
+<!-- Topbar -->
+<header class="bg-bg-panel-dark border-b border-border-dark sticky top-0 z-20 h-14 px-space-lg flex items-center justify-between gap-space-md">
+<!-- Links: Breadcrumb + Speicherstand -->
+<div class="flex items-center gap-space-md min-w-0">
+<nav aria-label="Breadcrumb" class="flex items-center gap-1.5 font-label-default text-label-default truncate">
+<a class="text-text-muted-dark hover:text-text-foreground-dark transition-colors" href="#">Manuskripte</a>
+<span class="text-text-muted-dark">/</span>
+<span class="text-text-foreground-dark font-semibold truncate">Dead Signal</span>
+</nav>
+<span class="inline-flex items-center gap-1.5 font-meta-default text-meta-default text-state-success bg-[#172D1E] border border-[#274830] px-2 py-0.5 rounded-full shrink-0">
+<span class="w-1.5 h-1.5 rounded-full bg-state-success"></span>
+<span>Gespeichert</span>
+</span>
+</div>
+<!-- Rechts: Suche, Wortzahl, Sprachschalter, Theme-Umschalter -->
+<div class="flex items-center gap-space-md shrink-0">
+<button class="hidden sm:inline-flex items-center justify-between gap-space-lg h-8 px-2.5 rounded-lg bg-bg-card-dark border border-border-dark text-text-muted-dark hover:border-outline transition-colors font-meta-default text-meta-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-focus-dark" type="button">
+<span class="inline-flex items-center gap-1.5">
+<span class="material-symbols-outlined text-[16px]">search</span>
+<span>Suchen im Manuskript …</span>
+</span>
+<kbd class="font-meta-default text-[11px] bg-bg-soft-dark text-text-muted-dark px-1.5 py-0.5 rounded leading-none">⌘K</kbd>
+</button>
+<span class="hidden md:inline-block font-meta-default text-meta-default text-text-muted-dark">3.384 Wörter</span>
+<div aria-label="Sprache wählen" class="hidden sm:inline-flex items-center bg-bg-soft-dark rounded-lg p-0.5 border border-border-dark" role="group">
+<button class="px-2 py-0.5 rounded text-[11px] font-semibold bg-bg-card-dark text-text-foreground-dark shadow-sm" type="button">DE</button>
+<button class="px-2 py-0.5 rounded text-[11px] font-medium text-text-muted-dark hover:text-text-foreground-dark transition-colors" type="button">EN</button>
+<button class="px-2 py-0.5 rounded text-[11px] font-medium text-text-muted-dark hover:text-text-foreground-dark transition-colors" type="button">FR</button>
+</div>
+<button aria-label="Theme umschalten" class="w-8 h-8 rounded-lg flex items-center justify-center bg-bg-card-dark border border-border-dark text-text-muted-dark hover:bg-bg-soft-dark hover:text-text-foreground-dark transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-focus-dark" title="Theme umschalten" type="button">
+<span class="material-symbols-outlined text-[18px]">light_mode</span>
+</button>
+</div>
+</header>
+<!-- Main Content -->
+<main class="max-w-container-max mx-auto w-full px-space-lg py-space-xl">
+<!-- Schlichter Kopfbereich -->
+<div class="mb-space-xl pb-space-lg border-b border-rule-dark">
+<p class="font-eyebrow-tracked text-eyebrow-tracked text-text-muted-dark mb-space-xs">NARRARE ATELIER · ZUSTANDSÜBERSICHT</p>
+<h1 class="font-headline-hero text-headline-hero text-text-foreground-dark">Prosenken — Textübernahme aus Narratrix</h1>
+</div>
+<!-- Fünf Kacheln untereinander -->
+<div class="flex flex-col gap-12">
+<!-- KACHEL 1: 1 Am Cursor einfügen -->
+<section aria-labelledby="state-1-title">
+<div class="flex items-center gap-space-sm mb-space-sm">
+<span class="font-eyebrow-tracked text-eyebrow-tracked text-on-secondary-container bg-secondary-container px-2 py-0.5 rounded">1</span>
+<h2 class="font-label-default text-label-default text-text-foreground-dark" id="state-1-title">1 Am Cursor einfügen</h2>
+</div>
+<div class="bg-bg-card-dark border border-border-dark rounded-xl overflow-hidden card-elevation flex flex-col lg:flex-row">
+<!-- Linke Editor-Spalte -->
+<div class="flex-1 bg-bg-card-dark p-space-xl flex flex-col justify-center">
+<div class="max-w-prose-max-width mx-auto w-full">
+<p class="font-prose-editorial text-prose-editorial text-text-foreground-dark">
+                Der Regen hatte gegen Mittag aufgehört, doch über den Dächern der alten Hafenstadt hing noch immer ein schwerer, salziger Dunst. Auf dem Schreibtisch lag die Seekarte ausgebreitet, ihre Ränder von der Feuchtigkeit leicht gewellt.<span class="editor-cursor bg-amber-focus-dark mx-0.5"></span><span class="text-primary/55 transition-opacity"> Ein einzelner Lichtstrahl brach durch die Wolkendecke und fiel genau auf die verblasste Tinte der Küstenlinie, als wolle er den vergessenen Kurs noch einmal nachzeichnen.</span>
+</p>
+<!-- Aktionsleiste direkt unter/neben dem Geist-Text -->
+<div class="mt-space-md flex items-center gap-space-sm">
+<button class="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg bg-primary text-on-primary font-label-default text-label-default hover:bg-area-writing transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-focus-dark focus-visible:ring-offset-1 focus-visible:ring-offset-bg-card-dark" type="button">
+<span>Übernehmen</span>
+<kbd class="font-meta-default text-meta-default opacity-85 bg-on-primary/15 px-1.5 py-0.5 rounded text-[11px] leading-none">Tab</kbd>
+</button>
+<button class="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg bg-bg-card-dark border border-border-dark text-text-foreground-dark font-label-default text-label-default hover:bg-bg-soft-dark transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-focus-dark" type="button">
+<span>Verwerfen</span>
+<kbd class="font-meta-default text-meta-default text-text-muted-dark bg-bg-soft-dark px-1.5 py-0.5 rounded text-[11px] leading-none">Esc</kbd>
+</button>
+</div>
+<p class="font-prose-editorial text-prose-editorial text-text-foreground-dark mt-space-md">
+                Draußen auf dem Kai knarrten die Taue der vertäuten Schiffe im Takt der trägen Dünung.
+              </p>
+</div>
+</div>
+<!-- Rechtes Dock (336px) -->
+<aside class="w-full lg:w-dock-width shrink-0 bg-bg-panel-dark border-t lg:border-t-0 lg:border-l border-border-dark p-space-md flex flex-col justify-between">
+<div>
+<div class="flex items-center gap-space-xs pb-space-sm mb-space-md border-b border-rule-dark">
+<span class="material-symbols-outlined text-area-chat text-[18px]">forum</span>
+<span class="font-headline-emph text-headline-emph text-text-foreground-dark">Narratrix</span>
+</div>
+<!-- Antwortbubble -->
+<div class="bg-bg-card-dark border border-border-dark rounded-xl p-space-md">
+<p class="font-body-default text-body-default text-text-foreground-dark mb-space-md">
+                  Ein einzelner Lichtstrahl brach durch die Wolkendecke und fiel genau auf die verblasste Tinte der Küstenlinie, als wolle er den vergessenen Kurs noch einmal nachzeichnen.
+                </p>
+<!-- Quellenblock -->
+<div class="pt-space-sm border-t border-rule-dark">
+<p class="font-meta-default text-meta-default text-text-muted-dark mb-space-xs">Quellen (5)</p>
+<div class="flex flex-wrap gap-1.5">
+<span class="font-meta-default text-meta-default text-text-foreground-dark/80 bg-bg-soft-dark px-2 py-0.5 rounded">Kapitel 3</span>
+<span class="font-meta-default text-meta-default text-text-foreground-dark/80 bg-bg-soft-dark px-2 py-0.5 rounded">Notizbuch</span>
+<span class="font-meta-default text-meta-default text-text-foreground-dark/80 bg-bg-soft-dark px-2 py-0.5 rounded">Briefwechsel</span>
+<span class="font-meta-default text-meta-default text-text-foreground-dark/80 bg-bg-soft-dark px-2 py-0.5 rounded">Kartenwerk</span>
+<span class="font-meta-default text-meta-default text-text-foreground-dark/80 bg-bg-soft-dark px-2 py-0.5 rounded">Logbuch</span>
+</div>
+</div>
+</div>
+</div>
+</aside>
+</div>
+</section>
+<!-- KACHEL 2: 2 Auswahl ersetzen -->
+<section aria-labelledby="state-2-title">
+<div class="flex items-center gap-space-sm mb-space-sm">
+<span class="font-eyebrow-tracked text-eyebrow-tracked text-on-secondary-container bg-secondary-container px-2 py-0.5 rounded">2</span>
+<h2 class="font-label-default text-label-default text-text-foreground-dark" id="state-2-title">2 Auswahl ersetzen</h2>
+</div>
+<div class="bg-bg-card-dark border border-border-dark rounded-xl overflow-hidden card-elevation flex flex-col lg:flex-row">
+<!-- Linke Editor-Spalte -->
+<div class="flex-1 bg-bg-card-dark p-space-xl flex flex-col justify-center">
+<div class="max-w-prose-max-width mx-auto w-full">
+<p class="font-prose-editorial text-prose-editorial text-text-foreground-dark">
+                Der Regen hatte gegen Mittag aufgehört, doch über den Dächern der alten Hafenstadt hing noch immer ein schwerer, salziger Dunst. Auf dem Schreibtisch lag die Seekarte ausgebreitet, ihre Ränder von der Feuchtigkeit leicht gewellt.
+              </p>
+<!-- Ersetzter Bereich: Geist-Text + durchgestrichener Originaltext -->
+<div class="my-space-sm pl-space-md border-l-2 border-amber-focus-dark/40">
+<p class="font-prose-editorial text-prose-editorial text-primary/55">
+                  Ein einzelner Lichtstrahl brach durch die Wolkendecke und fiel genau auf die verblasste Tinte der Küstenlinie, als wolle er den vergessenen Kurs noch einmal nachzeichnen.
+                </p>
+<p class="font-meta-default text-meta-default text-text-muted-dark line-through mt-space-xs">
+                  Zwischen den beiden Tintenfässern stand die kleine Messinglampe, deren Docht längst heruntergebrannt war.
+                </p>
+<!-- Aktionsleiste -->
+<div class="mt-space-md flex items-center gap-space-sm">
+<button class="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg bg-primary text-on-primary font-label-default text-label-default hover:bg-area-writing transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-focus-dark focus-visible:ring-offset-1 focus-visible:ring-offset-bg-card-dark" type="button">
+<span>Übernehmen</span>
+<kbd class="font-meta-default text-meta-default opacity-85 bg-on-primary/15 px-1.5 py-0.5 rounded text-[11px] leading-none">Tab</kbd>
+</button>
+<button class="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg bg-bg-card-dark border border-border-dark text-text-foreground-dark font-label-default text-label-default hover:bg-bg-soft-dark transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-focus-dark" type="button">
+<span>Verwerfen</span>
+<kbd class="font-meta-default text-meta-default text-text-muted-dark bg-bg-soft-dark px-1.5 py-0.5 rounded text-[11px] leading-none">Esc</kbd>
+</button>
+</div>
+</div>
+<p class="font-prose-editorial text-prose-editorial text-text-foreground-dark">
+                Draußen auf dem Kai knarrten die Taue der vertäuten Schiffe im Takt der trägen Dünung.
+              </p>
+</div>
+</div>
+<!-- Rechtes Dock (336px) -->
+<aside class="w-full lg:w-dock-width shrink-0 bg-bg-panel-dark border-t lg:border-t-0 lg:border-l border-border-dark p-space-md flex flex-col justify-between">
+<div>
+<div class="flex items-center gap-space-xs pb-space-sm mb-space-md border-b border-rule-dark">
+<span class="material-symbols-outlined text-area-chat text-[18px]">forum</span>
+<span class="font-headline-emph text-headline-emph text-text-foreground-dark">Narratrix</span>
+</div>
+<!-- Antwortbubble -->
+<div class="bg-bg-card-dark border border-border-dark rounded-xl p-space-md">
+<p class="font-body-default text-body-default text-text-foreground-dark mb-space-md">
+                  Ein einzelner Lichtstrahl brach durch die Wolkendecke und fiel genau auf die verblasste Tinte der Küstenlinie, als wolle er den vergessenen Kurs noch einmal nachzeichnen.
+                </p>
+<!-- Quellenblock -->
+<div class="pt-space-sm border-t border-rule-dark">
+<p class="font-meta-default text-meta-default text-text-muted-dark mb-space-xs">Quellen (5)</p>
+<div class="flex flex-wrap gap-1.5">
+<span class="font-meta-default text-meta-default text-text-foreground-dark/80 bg-bg-soft-dark px-2 py-0.5 rounded">Kapitel 3</span>
+<span class="font-meta-default text-meta-default text-text-foreground-dark/80 bg-bg-soft-dark px-2 py-0.5 rounded">Notizbuch</span>
+<span class="font-meta-default text-meta-default text-text-foreground-dark/80 bg-bg-soft-dark px-2 py-0.5 rounded">Briefwechsel</span>
+<span class="font-meta-default text-meta-default text-text-foreground-dark/80 bg-bg-soft-dark px-2 py-0.5 rounded">Kartenwerk</span>
+<span class="font-meta-default text-meta-default text-text-foreground-dark/80 bg-bg-soft-dark px-2 py-0.5 rounded">Logbuch</span>
+</div>
+</div>
+</div>
+</div>
+</aside>
+</div>
+</section>
+<!-- KACHEL 3: 3 Übernommen -->
+<section aria-labelledby="state-3-title">
+<div class="flex items-center gap-space-sm mb-space-sm">
+<span class="font-eyebrow-tracked text-eyebrow-tracked text-on-secondary-container bg-secondary-container px-2 py-0.5 rounded">3</span>
+<h2 class="font-label-default text-label-default text-text-foreground-dark" id="state-3-title">3 Übernommen</h2>
+</div>
+<div class="bg-bg-card-dark border border-border-dark rounded-xl overflow-hidden card-elevation flex flex-col lg:flex-row">
+<!-- Linke Editor-Spalte -->
+<div class="flex-1 bg-bg-card-dark p-space-xl flex flex-col justify-center">
+<div class="max-w-prose-max-width mx-auto w-full">
+<p class="font-prose-editorial text-prose-editorial text-text-foreground-dark">
+                Der Regen hatte gegen Mittag aufgehört, doch über den Dächern der alten Hafenstadt hing noch immer ein schwerer, salziger Dunst. Auf dem Schreibtisch lag die Seekarte ausgebreitet, ihre Ränder von der Feuchtigkeit leicht gewellt. Ein einzelner Lichtstrahl brach durch die Wolkendecke und fiel genau auf die verblasste Tinte der Küstenlinie, als wolle er den vergessenen Kurs noch einmal nachzeichnen.<span class="editor-cursor bg-amber-focus-dark mx-0.5"></span>
+</p>
+<p class="font-prose-editorial text-prose-editorial text-text-foreground-dark mt-space-md">
+                Draußen auf dem Kai knarrten die Taue der vertäuten Schiffe im Takt der trägen Dünung.
+              </p>
+</div>
+</div>
+<!-- Rechtes Dock (336px) -->
+<aside class="w-full lg:w-dock-width shrink-0 bg-bg-panel-dark border-t lg:border-t-0 lg:border-l border-border-dark p-space-md flex flex-col justify-between">
+<div>
+<div class="flex items-center gap-space-xs pb-space-sm mb-space-md border-b border-rule-dark">
+<span class="material-symbols-outlined text-area-chat text-[18px]">forum</span>
+<span class="font-headline-emph text-headline-emph text-text-foreground-dark">Narratrix</span>
+</div>
+<!-- Antwortbubble -->
+<div class="bg-bg-card-dark border border-border-dark rounded-xl p-space-md">
+<p class="font-body-default text-body-default text-text-foreground-dark mb-space-md">
+                  Ein einzelner Lichtstrahl brach durch die Wolkendecke und fiel genau auf die verblasste Tinte der Küstenlinie, als wolle er den vergessenen Kurs noch einmal nachzeichnen.
+                </p>
+<!-- Quellenblock -->
+<div class="pt-space-sm border-t border-rule-dark mb-space-md">
+<p class="font-meta-default text-meta-default text-text-muted-dark mb-space-xs">Quellen (5)</p>
+<div class="flex flex-wrap gap-1.5">
+<span class="font-meta-default text-meta-default text-text-foreground-dark/80 bg-bg-soft-dark px-2 py-0.5 rounded">Kapitel 3</span>
+<span class="font-meta-default text-meta-default text-text-foreground-dark/80 bg-bg-soft-dark px-2 py-0.5 rounded">Notizbuch</span>
+<span class="font-meta-default text-meta-default text-text-foreground-dark/80 bg-bg-soft-dark px-2 py-0.5 rounded">Briefwechsel</span>
+<span class="font-meta-default text-meta-default text-text-foreground-dark/80 bg-bg-soft-dark px-2 py-0.5 rounded">Kartenwerk</span>
+<span class="font-meta-default text-meta-default text-text-foreground-dark/80 bg-bg-soft-dark px-2 py-0.5 rounded">Logbuch</span>
+</div>
+</div>
+<!-- Aktionen -->
+<div class="flex flex-wrap gap-1.5 pt-space-sm border-t border-rule-dark">
+<button class="h-7 px-2.5 rounded-lg bg-primary text-on-primary font-label-default text-label-default hover:bg-area-writing transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-focus-dark" type="button">Am Cursor einfügen</button>
+<button class="h-7 px-2.5 rounded-lg bg-bg-card-dark border border-border-dark text-text-foreground-dark font-label-default text-label-default hover:bg-bg-soft-dark transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-focus-dark" type="button">Auswahl ersetzen</button>
+<button class="h-7 px-2.5 rounded-lg text-text-muted-dark hover:bg-bg-soft-dark hover:text-text-foreground-dark font-label-default text-label-default transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-focus-dark" type="button">Neu generieren</button>
+</div>
+</div>
+</div>
+</aside>
+</div>
+</section>
+<!-- KACHEL 4: 4 Verworfen -->
+<section aria-labelledby="state-4-title">
+<div class="flex items-center gap-space-sm mb-space-sm">
+<span class="font-eyebrow-tracked text-eyebrow-tracked text-on-secondary-container bg-secondary-container px-2 py-0.5 rounded">4</span>
+<h2 class="font-label-default text-label-default text-text-foreground-dark" id="state-4-title">4 Verworfen</h2>
+</div>
+<div class="bg-bg-card-dark border border-border-dark rounded-xl overflow-hidden card-elevation flex flex-col lg:flex-row">
+<!-- Linke Editor-Spalte -->
+<div class="flex-1 bg-bg-card-dark p-space-xl flex flex-col justify-center">
+<div class="max-w-prose-max-width mx-auto w-full">
+<p class="font-prose-editorial text-prose-editorial text-text-foreground-dark">
+                Der Regen hatte gegen Mittag aufgehört, doch über den Dächern der alten Hafenstadt hing noch immer ein schwerer, salziger Dunst. Auf dem Schreibtisch lag die Seekarte ausgebreitet, ihre Ränder von der Feuchtigkeit leicht gewellt.<span class="editor-cursor bg-amber-focus-dark mx-0.5"></span>
+</p>
+<p class="font-prose-editorial text-prose-editorial text-text-foreground-dark mt-space-md">
+                Draußen auf dem Kai knarrten die Taue der vertäuten Schiffe im Takt der trägen Dünung.
+              </p>
+</div>
+</div>
+<!-- Rechtes Dock (336px) -->
+<aside class="w-full lg:w-dock-width shrink-0 bg-bg-panel-dark border-t lg:border-t-0 lg:border-l border-border-dark p-space-md flex flex-col justify-between">
+<div>
+<div class="flex items-center gap-space-xs pb-space-sm mb-space-md border-b border-rule-dark">
+<span class="material-symbols-outlined text-area-chat text-[18px]">forum</span>
+<span class="font-headline-emph text-headline-emph text-text-foreground-dark">Narratrix</span>
+</div>
+<!-- Antwortbubble -->
+<div class="bg-bg-card-dark border border-border-dark rounded-xl p-space-md">
+<p class="font-body-default text-body-default text-text-foreground-dark mb-space-md">
+                  Ein einzelner Lichtstrahl brach durch die Wolkendecke und fiel genau auf die verblasste Tinte der Küstenlinie, als wolle er den vergessenen Kurs noch einmal nachzeichnen.
+                </p>
+<!-- Quellenblock -->
+<div class="pt-space-sm border-t border-rule-dark mb-space-md">
+<p class="font-meta-default text-meta-default text-text-muted-dark mb-space-xs">Quellen (5)</p>
+<div class="flex flex-wrap gap-1.5">
+<span class="font-meta-default text-meta-default text-text-foreground-dark/80 bg-bg-soft-dark px-2 py-0.5 rounded">Kapitel 3</span>
+<span class="font-meta-default text-meta-default text-text-foreground-dark/80 bg-bg-soft-dark px-2 py-0.5 rounded">Notizbuch</span>
+<span class="font-meta-default text-meta-default text-text-foreground-dark/80 bg-bg-soft-dark px-2 py-0.5 rounded">Briefwechsel</span>
+<span class="font-meta-default text-meta-default text-text-foreground-dark/80 bg-bg-soft-dark px-2 py-0.5 rounded">Kartenwerk</span>
+<span class="font-meta-default text-meta-default text-text-foreground-dark/80 bg-bg-soft-dark px-2 py-0.5 rounded">Logbuch</span>
+</div>
+</div>
+<!-- Aktionen -->
+<div class="flex flex-wrap gap-1.5 pt-space-sm border-t border-rule-dark">
+<button class="h-7 px-2.5 rounded-lg bg-primary text-on-primary font-label-default text-label-default hover:bg-area-writing transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-focus-dark" type="button">Am Cursor einfügen</button>
+<button class="h-7 px-2.5 rounded-lg bg-bg-card-dark border border-border-dark text-text-foreground-dark font-label-default text-label-default hover:bg-bg-soft-dark transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-focus-dark" type="button">Auswahl ersetzen</button>
+<button class="h-7 px-2.5 rounded-lg text-text-muted-dark hover:bg-bg-soft-dark hover:text-text-foreground-dark font-label-default text-label-default transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-focus-dark" type="button">Neu generieren</button>
+</div>
+</div>
+</div>
+</aside>
+</div>
+</section>
+<!-- KACHEL 5: 5 Kein Ziel -->
+<section aria-labelledby="state-5-title">
+<div class="flex items-center gap-space-sm mb-space-sm">
+<span class="font-eyebrow-tracked text-eyebrow-tracked text-on-secondary-container bg-secondary-container px-2 py-0.5 rounded">5</span>
+<h2 class="font-label-default text-label-default text-text-foreground-dark" id="state-5-title">5 Kein Ziel</h2>
+</div>
+<div class="bg-bg-card-dark border border-border-dark rounded-xl overflow-hidden card-elevation flex flex-col lg:flex-row">
+<!-- Linke Editor-Spalte -->
+<div class="flex-1 bg-bg-card-dark p-space-xl flex flex-col justify-center">
+<div class="max-w-prose-max-width mx-auto w-full">
+<p class="font-prose-editorial text-prose-editorial text-text-foreground-dark">
+                Der Regen hatte gegen Mittag aufgehört, doch über den Dächern der alten Hafenstadt hing noch immer ein schwerer, salziger Dunst. Auf dem Schreibtisch lag die Seekarte ausgebreitet, ihre Ränder von der Feuchtigkeit leicht gewellt.<span class="editor-cursor bg-amber-focus-dark mx-0.5"></span>
+</p>
+<p class="font-prose-editorial text-prose-editorial text-text-foreground-dark mt-space-md">
+                Draußen auf dem Kai knarrten die Taue der vertäuten Schiffe im Takt der trägen Dünung.
+              </p>
+</div>
+</div>
+<!-- Rechtes Dock (336px) -->
+<aside class="w-full lg:w-dock-width shrink-0 bg-bg-panel-dark border-t lg:border-t-0 lg:border-l border-border-dark p-space-md flex flex-col justify-between">
+<div>
+<div class="flex items-center gap-space-xs pb-space-sm mb-space-md border-b border-rule-dark">
+<span class="material-symbols-outlined text-area-chat text-[18px]">forum</span>
+<span class="font-headline-emph text-headline-emph text-text-foreground-dark">Narratrix</span>
+</div>
+<!-- Antwortbubble -->
+<div class="bg-bg-card-dark border border-border-dark rounded-xl p-space-md">
+<p class="font-body-default text-body-default text-text-foreground-dark mb-space-md">
+                  Ein einzelner Lichtstrahl brach durch die Wolkendecke und fiel genau auf die verblasste Tinte der Küstenlinie, als wolle er den vergessenen Kurs noch einmal nachzeichnen.
+                </p>
+<!-- Quellenblock -->
+<div class="pt-space-sm border-t border-rule-dark mb-space-md">
+<p class="font-meta-default text-meta-default text-text-muted-dark mb-space-xs">Quellen (5)</p>
+<div class="flex flex-wrap gap-1.5">
+<span class="font-meta-default text-meta-default text-text-foreground-dark/80 bg-bg-soft-dark px-2 py-0.5 rounded">Kapitel 3</span>
+<span class="font-meta-default text-meta-default text-text-foreground-dark/80 bg-bg-soft-dark px-2 py-0.5 rounded">Notizbuch</span>
+<span class="font-meta-default text-meta-default text-text-foreground-dark/80 bg-bg-soft-dark px-2 py-0.5 rounded">Briefwechsel</span>
+<span class="font-meta-default text-meta-default text-text-foreground-dark/80 bg-bg-soft-dark px-2 py-0.5 rounded">Kartenwerk</span>
+<span class="font-meta-default text-meta-default text-text-foreground-dark/80 bg-bg-soft-dark px-2 py-0.5 rounded">Logbuch</span>
+</div>
+</div>
+<!-- Aktionen: "Auswahl ersetzen" deaktiviert -->
+<div class="flex flex-wrap gap-1.5 pt-space-sm border-t border-rule-dark">
+<button class="h-7 px-2.5 rounded-lg bg-primary text-on-primary font-label-default text-label-default hover:bg-area-writing transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-focus-dark" type="button">Am Cursor einfügen</button>
+<button aria-disabled="true" class="h-7 px-2.5 rounded-lg bg-bg-soft-dark border border-border-dark text-text-muted-dark font-label-default text-label-default opacity-40 cursor-not-allowed" disabled="" type="button">Auswahl ersetzen</button>
+<button class="h-7 px-2.5 rounded-lg text-text-muted-dark hover:bg-bg-soft-dark hover:text-text-foreground-dark font-label-default text-label-default transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-focus-dark" type="button">Neu generieren</button>
+</div>
+</div>
+</div>
+</aside>
+</div>
+</section>
+</div>
+</main>
+</div>
+</body></html>

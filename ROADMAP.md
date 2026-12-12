@@ -81,8 +81,9 @@ the app is usable without touching an API or a `.env` file.
 - **Assistant sessions — the entity interview is done (W9).** Two waves on
   one substrate: the interview (session tables, the `knowledge.entity-interview`
   prompt key, `POST /api/knowledge/entities`, the panel on the graph page, the
-  handover into the create dialog) landed in W9; the free chat with streaming
-  and the prose sink in the workspace dock is next. The design is
+  handover into the create dialog) landed in W9; the free chat's conversation
+  is live in the workspace dock (stage 1), and the prose sink is the next
+  stage (stage 2). The design is
   [`2026-11-20-assistant-sessions-design.md`](docs/superpowers/specs/2026-11-20-assistant-sessions-design.md).
 - **The rebuild's two loose doors.** The third one is closed: the re-embed
   action the embedding-mismatch face owed became the embedding profile itself —
@@ -101,8 +102,11 @@ registry. It is contract 2.9 below. The help centre has a content contract and n
 renderer; it waits for the content.
 
 **Design first:** the entity panel is ported (the Stitch round of 2026-11-24,
-six approved screens); the free chat and the prose sink still have no draft of
-their own. Each round is a task in its wave.
+six approved screens); the free chat's conversation is live in the dock
+(stage 1, from the Stitch round of 2026-12-11, six screens under
+`docs/design/stitch/screens/writing/`, ledger
+`docs/design/stitch/gaps/2026-12-11-free-chat.md`), and the prose sink is
+stage 2 next. Each round is a task in its wave.
 
 **Exit:** configure a model, run an interview that creates an entity, and edit
 the interview's prompt — all in the UI. That is reachable since W9; the phase's
@@ -208,7 +212,6 @@ What the roadmap waits for, and why it blocks.
 
 | Area | Missing | Blocks |
 |---|---|---|
-| Chat | A draft for the free chat and the prose sink | Cut 2 |
 | Analysis | A hub draft and seven families (emotional curve, readability, POV, coreference, author voice, character voice, drift) | Wave 3.2 |
 | Editing | A harmonization round: real fields instead of mock ones, plus states | Wave 3.5 |
 | Production | A verdict, then a harmonization round for the screens v1 never built | Wave 3.7 |
