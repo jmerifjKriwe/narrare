@@ -438,6 +438,18 @@ export function WorkspacePage() {
     },
     dismiss: sink.dismiss,
   };
+  // Active-only derivation (stage 2, spec 8.5): the desk editor receives
+  // the sink only while the standing proposal's identity matches the live
+  // document — a fresh instance after any remount therefore receives a
+  // matching proposal or none, never decorations at stale anchors in the
+  // render before the hook's dismissal effect runs.
+  const activeSink: SinkController | undefined =
+    sink.proposal !== null &&
+    sink.proposal.sceneId === (activeEntry?.scene.id ?? null) &&
+    sink.proposal.epoch === String(sceneEpoch) &&
+    sink.proposal.novelId === novelId
+      ? sink
+      : undefined;
   // The blocker reads the live autosave through a ref, so its callbacks stay
   // stable (a fresh closure per render would re-register the history block).
   const autosaveRef = useRef(autosave);
@@ -1038,6 +1050,9 @@ export function WorkspacePage() {
   // the workspace's editor feed the same door.
   function handleBodyChange(body: string) {
     continuation.dismiss();
+    // The writer's own words win over a standing sink proposal too (§8.5.2
+    // — the plugin's docChanged auto-clear is the synchronous half).
+    sink.dismiss();
     // The writer's own words end the split's offer: an undo after fresh
     // typing would restore a body that no longer matches what they wrote.
     setSplitUndo(null);
@@ -1224,6 +1239,7 @@ export function WorkspacePage() {
                 if (instance === null) setSplitLocked(false);
               }}
               onSplitPanel={setSplitLocked}
+              sink={activeSink}
             />
             <div
               id="workspace-dock-panel"

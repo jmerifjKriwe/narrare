@@ -56,7 +56,7 @@ import { PromptBar } from "./PromptBar";
 import { SceneEditor } from "./SceneEditor";
 import type { SceneSplitRequest } from "./SceneSplit";
 import { Spinner } from "./TreeDialogs";
-import type { Continuation, SceneEntry } from "./workspace";
+import type { Continuation, SceneEntry, SinkController } from "./workspace";
 import { sceneCodeNumbers, sceneTitle, takeDeskFocus } from "./workspace";
 
 /** The brand serif, the BookCover pattern: one stack, read from the token. */
@@ -308,6 +308,7 @@ function ScenePaper({
   splitRequest,
   onReady,
   onSplitPanel,
+  sink,
 }: {
   novel: Novel;
   entry: SceneEntry;
@@ -323,6 +324,10 @@ function ScenePaper({
   splitRequest?: { token: number; sceneId: string };
   onReady?: (editor: Editor | null) => void;
   onSplitPanel?: (open: boolean) => void;
+  /** The desk's active-only sink (stage 2, spec 8.5): the page derives
+   *  it — a proposal whose identity stopped matching the live document
+   *  never reaches this editor. Absent, no preview stands. */
+  sink?: SinkController;
 }) {
   const t = useTranslation();
   const code = sceneCodeNumbers(entry);
@@ -385,6 +390,7 @@ function ScenePaper({
             splitRequest={splitRequest}
             onReady={onReady}
             onSplitPanel={onSplitPanel}
+            sink={sink}
             onChange={(body) => {
               setWords(countWords(body));
               onBodyChange(body);
@@ -439,6 +445,7 @@ export function EditorColumn({
   splitRequest,
   onReady,
   onSplitPanel,
+  sink,
 }: {
   novel: Novel;
   /** The active scene — null on the empty faces. */
@@ -490,6 +497,9 @@ export function EditorColumn({
   onReady?: (editor: Editor | null) => void;
   /** The split panel's open report up to the page (stage 2, spec 8.7). */
   onSplitPanel?: (open: boolean) => void;
+  /** The desk's active-only sink controller (stage 2, spec 8.5) —
+   *  forwarded to the scene paper; zen receives none. */
+  sink?: SinkController;
 }) {
   const t = useTranslation();
   // An absent door stays inert rather than falling back to a retry that
@@ -530,6 +540,7 @@ export function EditorColumn({
             splitRequest={splitRequest}
             onReady={onReady}
             onSplitPanel={onSplitPanel}
+            sink={sink}
           />
         ) : emptyChapter ? (
           /* Kachel 4 — the empty chapter: the scene explained, the

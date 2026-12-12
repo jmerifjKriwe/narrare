@@ -380,6 +380,8 @@ export function ZenMode({
               onChange={handleBodyChange}
               onSplit={onSplit}
               splitRequest={splitRequest}
+              // Deliberately no sink prop (stage 2, spec 8.3/8.7): the
+              // proposal is desk-only and never rides the zen swap.
             />
           </div>
           {/* The draft's end mark is muted/45 (zen-focus-2.html:265, 1.8:1) —

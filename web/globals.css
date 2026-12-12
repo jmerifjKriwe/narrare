@@ -586,6 +586,15 @@ p.zen-dim-block:hover {
   transition: opacity 300ms;
 }
 
+/* The sink proposal's struck original (stage 2, spec 8.3 tile 2): the range
+ * a replace would consume stays readable under its strike — muted ink,
+ * never removed text, so a reader still hears what would be replaced
+ * (spec 8.6). */
+.sink-struck {
+  text-decoration-line: line-through;
+  color: var(--muted);
+}
+
 /* The idle focus preset's ink (W4 Task 21's fidelity gate). The draft draws
  * full muted on the soft/80 track (zen-focus-2.html:281/284). The light half
  * clears AA there (4.6:1), but the dark token's muted on the same blended

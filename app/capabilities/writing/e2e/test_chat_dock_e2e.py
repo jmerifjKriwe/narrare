@@ -11,15 +11,16 @@ face clears the axe WCAG A/AA floor, light and dark.
 """
 
 import re
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 import httpx
 import pytest
-from playwright.sync_api import Locator, Page, expect
+from playwright.sync_api import Locator, Page, Request, expect
 
 from app.capabilities.writing.e2e.helpers import (
     DATABASE,
+    await_stored_body,
     create_chapter,
     create_novel,
     set_ai_disabled,
@@ -559,3 +560,183 @@ def test_the_finished_answer_offers_the_sink_doors(page: Page, installed: Stack)
     expect(page.get_by_test_id("chat-insert-at-cursor")).to_be_visible(timeout=15_000)
     expect(page.get_by_test_id("chat-replace-selection")).to_be_visible()
     assert_accessible(page)
+
+
+def _seeded_scene(body: str) -> tuple[str, str]:
+    """One book with one scene of known prose; return (novel id, scene id)."""
+    novel = create_novel("Das Sink-Buch")
+    chapter = create_chapter(str(novel["id"]), "Ankunft")
+    scene = write_scene(str(chapter["id"]), body, title="Die Szene")
+    return str(novel["id"]), str(scene["id"])
+
+
+def _scene_body(scene_id: str) -> str:
+    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+        response = client.get(f"/api/writing/scenes/{scene_id}")
+    response.raise_for_status()
+    return str(response.json()["body"])
+
+
+def _watch_scene_puts(page: Page) -> list[dict[str, Any]]:
+    """Every scene PUT the page sends, payloads included — the zero-PUT
+    oracle of spec 8.3 (an identical-body PUT would advance body_version).
+    Callers clear the list only after seeding/typing PUTs have settled, or
+    the negative assertions below are vacuous (spec 8.11)."""
+    writes: list[dict[str, Any]] = []
+
+    def record(request: Request) -> None:
+        if request.method == "PUT" and "/api/writing/scenes/" in request.url:
+            try:
+                payload = request.post_data_json
+            except Exception:
+                payload = None
+            writes.append({"url": request.url, "payload": payload})
+
+    page.on("request", record)
+    return writes
+
+
+def _caret_after(page: Page, steps: int) -> None:
+    """Place the caret inside the prose: click in, document start, walk
+    right. (Line-start Home lands a character past the drop cap's first
+    letter in this editor — doc-start is the deterministic door.)"""
+    page.get_by_role("textbox", name=PROSE).click()
+    page.keyboard.press("Control+Home")
+    for _ in range(steps):
+        page.keyboard.press("ArrowRight")
+
+
+def test_the_sink_preview_ghosts_and_rejects_exactly(page: Page, installed: Stack) -> None:
+    """Stage 2, Task 2 leg (spec 8.3/8.5.1-2/8.6, 8.11 items 2/3/5/7):
+    an insert proposal ghosts inline at the caret and a replace ghosts over
+    the struck original — with ZERO scene PUTs while either stands (past
+    the 800 ms debounce) and the DB body byte-identical. Esc and the
+    Verwerfen button each reject exactly: no PUT, body untouched, selection
+    restored (replace: the original range; insert: the collapsed caret) and
+    — the button path's refocus pin — DOM focus back in the prose. Typing
+    dismisses the ghost and lands only the typed character. Light and dark
+    clear axe with the proposal standing. Acceptance is Task 3's leg."""
+    body = "Der Nebel kam von See."
+    novel_id, scene_id = _seeded_scene(body)
+    token = uuid4().hex[:8]
+    passage = _passage(token)
+    upload_passage(f"Quelle-{token}.md", passage)
+    question = _question(token)
+
+    _open_workspace(page, novel_id)
+    writes = _watch_scene_puts(page)
+    _open_chat(page)
+    _send(page, question)
+    expect(page.get_by_test_id("chat-regenerate")).to_be_visible(timeout=30_000)
+    prose = page.get_by_role("textbox", name=PROSE)
+    ghost_words = _first_words(passage)
+
+    def _prose_focused() -> None:
+        page.wait_for_function(
+            "() => document.activeElement?.getAttribute('role') === 'textbox'",
+            timeout=15_000,
+        )
+
+    def _selection_text() -> str | None:
+        return page.evaluate("() => window.getSelection()?.toString() ?? null")
+
+    # --- Insert preview: ghost inline at the caret, zero PUTs. ---
+    _caret_after(page, 4)
+    writes.clear()
+    assert _scene_body(scene_id) == body
+    page.get_by_test_id("chat-insert-at-cursor").click()
+    ghost = prose.get_by_test_id("sink-ghost")
+    expect(ghost).to_be_visible(timeout=15_000)
+    expect(ghost).to_contain_text(ghost_words)
+    expect(page.get_by_test_id("sink-accept")).to_be_visible()
+    expect(page.get_by_test_id("sink-accept")).to_contain_text(t("writing.chat.acceptProposal"))
+    expect(page.get_by_test_id("sink-reject")).to_contain_text(t("writing.workspace.ghost.discard"))
+    # The whole dock actions row stands down while the proposal stands.
+    expect(page.get_by_test_id("chat-regenerate")).to_have_count(0)
+    _prose_focused()
+    page.wait_for_timeout(1200)
+    assert writes == []
+    assert _scene_body(scene_id) == body
+    assert_accessible(page)
+
+    # --- Esc reject (insert): exact body, collapsed caret restored. ---
+    page.keyboard.press("Escape")
+    expect(page.get_by_test_id("sink-ghost")).to_have_count(0)
+    expect(page.get_by_test_id("sink-accept")).to_have_count(0)
+    expect(page.get_by_test_id("chat-regenerate")).to_be_visible(timeout=15_000)
+    collapsed_in_prose = page.evaluate(
+        "() => { const s = window.getSelection();"
+        " const box = document.querySelector('[role=\"textbox\"]');"
+        " return !!(s && s.isCollapsed && s.anchorNode && box && box.contains(s.anchorNode)); }"
+    )
+    assert collapsed_in_prose
+    page.wait_for_timeout(1200)
+    assert writes == []
+    assert _scene_body(scene_id) == body
+
+    # --- Replace preview: ghost over struck, zero PUTs. ---
+    _caret_after(page, 4)
+    for _ in range(5):
+        page.keyboard.press("Shift+ArrowRight")
+    # The selection the door will freeze is exactly the word under strike.
+    page.wait_for_function("() => window.getSelection()?.toString() === 'Nebel'", timeout=15_000)
+    expect(page.get_by_test_id("chat-replace-selection")).to_be_enabled(timeout=15_000)
+    writes.clear()
+    page.get_by_test_id("chat-replace-selection").click()
+    ghost = prose.get_by_test_id("sink-ghost")
+    expect(ghost).to_be_visible(timeout=15_000)
+    expect(ghost).to_contain_text(ghost_words)
+    struck = prose.locator(".sink-struck")
+    expect(struck).to_be_visible()
+    expect(struck).to_have_text("Nebel")
+    _prose_focused()
+    page.wait_for_timeout(1200)
+    assert writes == []
+    assert _scene_body(scene_id) == body
+    assert_accessible(page)
+
+    # --- Button reject (replace): selection + focus restored exactly. ---
+    page.get_by_test_id("sink-reject").click()
+    expect(page.get_by_test_id("sink-ghost")).to_have_count(0)
+    expect(page.get_by_test_id("sink-bar")).to_have_count(0)
+    page.wait_for_function("() => window.getSelection()?.toString() === 'Nebel'", timeout=15_000)
+    assert _selection_text() == "Nebel"
+    _prose_focused()
+    page.wait_for_timeout(1200)
+    assert writes == []
+    assert _scene_body(scene_id) == body
+    expect(page.get_by_test_id("chat-regenerate")).to_be_visible(timeout=15_000)
+
+    # --- Typing dismisses: only the typed character lands. ---
+    page.get_by_test_id("chat-insert-at-cursor").click()
+    expect(prose.get_by_test_id("sink-ghost")).to_be_visible(timeout=15_000)
+    _prose_focused()
+    page.keyboard.type("!")
+    expect(page.get_by_test_id("sink-ghost")).to_have_count(0, timeout=15_000)
+    expect(page.get_by_test_id("sink-accept")).to_have_count(0)
+    # The insert anchor was the selection head (after "Nebel"): the typed
+    # character splices there and the autosave lands exactly that body.
+    await_stored_body(scene_id, "Der Nebel! kam von See.")
+    expect(page.get_by_test_id("chat-regenerate")).to_be_visible(timeout=15_000)
+
+    # --- Dark: the standing proposal clears the same floor. ---
+    typed_body = _scene_body(scene_id)
+    set_theme("dark")
+    page.reload()
+    expect(page.locator("html")).to_have_attribute("data-theme", "dark", timeout=15_000)
+    if page.get_by_test_id(LOG).count() == 0:
+        _open_chat(page)
+    expect(page.get_by_test_id("chat-insert-at-cursor")).to_be_visible(timeout=15_000)
+    _caret_after(page, 4)
+    writes.clear()
+    page.get_by_test_id("chat-insert-at-cursor").click()
+    expect(prose.get_by_test_id("sink-ghost")).to_be_visible(timeout=15_000)
+    expect(page.get_by_test_id("sink-accept")).to_be_visible()
+    page.wait_for_timeout(1200)
+    assert writes == []
+    assert _scene_body(scene_id) == typed_body
+    assert_accessible(page)
+    _prose_focused()
+    page.keyboard.press("Escape")
+    expect(page.get_by_test_id("sink-ghost")).to_have_count(0)
+    assert _scene_body(scene_id) == typed_body

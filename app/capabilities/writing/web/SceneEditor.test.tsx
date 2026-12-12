@@ -41,12 +41,13 @@ import { applyLocale } from "@shell/lib/locale";
 import { apiMock, reply } from "@shell/lib/test/api";
 import { de, merged } from "@shell/lib/test/catalogs";
 
-import { ghostTabAccepts, SceneEditor } from "./SceneEditor";
-import { isSplitAcceleratorInput, splitDraftFromEditor, splitShortcutLabel } from "./SceneSplit";
+import { ghostTabAccepts, SceneEditor, sinkCreationFocusBlocked } from "./SceneEditor";
+import { isSplitAcceleratorInput, modShortcutKey, splitDraftFromEditor, splitShortcutLabel } from "./SceneSplit";
 import { sceneDocFromText, sceneTextFromDoc } from "./sceneDoc";
 import { LeaveGuardDialog } from "./WorkspaceStates";
 import { useAutosave, AUTOSAVE_DELAY_MS } from "./useAutosave";
-import type { Continuation, ContinuationPhase } from "./workspace";
+import type { SinkProposal } from "./chat/chatSinkState";
+import type { Continuation, ContinuationPhase, SinkController } from "./workspace";
 
 vi.mock("@shell/lib/api/client", () => ({
   client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
@@ -2474,5 +2475,446 @@ describe("the confirmed split — the draft at the caret, the panel, the shortcu
     fireEvent.paste(box, { clipboardData: paste("## Titel") });
     await waitFor(() => expect(box.textContent).toContain("Titel"));
     expect(screen.queryByTestId("scene-split-panel")).toBeNull();
+  });
+});
+
+/** The prose sink (stage 2, Task 2 — spec 8.3/8.5.1-2/8.6 reject half):
+ *  the doc-untouched widget preview, the React bar beneath the ghost,
+ *  exact rejection by Esc and by button, the typing auto-clear, the
+ *  locked accept face, the floating bar's stand-down, and the desktop-only
+ *  focus-on-create guard. Acceptance itself is Task 3 — the accept button's
+ *  inert stub is pinned here so the seam stays visible, never silent. */
+const SINK_BODY = "Der Nebel kam von See.";
+const SINK_TEXT = "Die Sonne hob sich über den See.";
+
+function sinkProposal(
+  from: number,
+  to: number,
+  kind: "insert" | "replace",
+  text = SINK_TEXT,
+): SinkProposal {
+  return { sceneId: "scene-1", epoch: "1", novelId: "novel-1", from, to, kind, text };
+}
+
+/** The sink as a stateful stand-in (GhostHarness's shape): dismiss rests
+ *  the proposal at null exactly as the page hook does, so the keyboard and
+ *  button legs see the real precedence. onStand hands the test the setter
+ *  — the null→standing transition drives the focus choreography. */
+function SinkHarness({
+  body = SINK_BODY,
+  initialProposal = null,
+  onChange = () => {},
+  onDismiss,
+  onStand,
+  editable = true,
+  overlayOpen = false,
+  inertWrap = false,
+  onReady,
+}: {
+  body?: string;
+  initialProposal?: SinkProposal | null;
+  onChange?: (body: string) => void;
+  onDismiss?: () => void;
+  onStand?: (set: (proposal: SinkProposal | null) => void) => void;
+  editable?: boolean;
+  overlayOpen?: boolean;
+  inertWrap?: boolean;
+  onReady?: (editor: Editor | null) => void;
+}) {
+  const [proposal, setProposal] = useState<SinkProposal | null>(initialProposal);
+  useEffect(() => {
+    onStand?.(setProposal);
+  }, [onStand]);
+  const sink: SinkController = {
+    proposal,
+    canInsert: proposal === null,
+    canReplace: proposal?.kind === "replace",
+    propose: () => {},
+    dismiss: () => {
+      onDismiss?.();
+      setProposal(null);
+    },
+  };
+  const face = (
+    <SceneEditor
+      body={body}
+      onChange={onChange}
+      label="Szenenprosa"
+      sink={sink}
+      editable={editable}
+      overlayOpen={overlayOpen}
+      onReady={onReady}
+    />
+  );
+  if (!inertWrap) return face;
+  return (
+    <div
+      ref={(node) => {
+        node?.setAttribute("inert", "");
+      }}
+    >
+      {face}
+    </div>
+  );
+}
+
+describe("the sink proposal preview — doc-untouched ghost, exact reject (stage 2, spec 8.3/8.6)", () => {
+  it("an insert proposal ghosts inline at the caret and leaves the document byte-identical", async () => {
+    const onChange = vi.fn();
+    let instance: Editor | null = null;
+    let stand: ((proposal: SinkProposal | null) => void) | undefined;
+    render(
+      <SinkHarness
+        onChange={onChange}
+        onStand={(set) => {
+          stand = set;
+        }}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    const box = await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    const caret = textPosition(editor, "Nebel") - 1;
+    act(() => {
+      editor.commands.setTextSelection({ from: caret, to: caret });
+    });
+    const before = sceneTextFromDoc(editor.getJSON());
+    act(() => {
+      stand?.(sinkProposal(caret, caret, "insert"));
+    });
+    const ghost = await screen.findByTestId("sink-ghost");
+    expect(ghost.textContent).toContain("Die Sonne");
+    expect(box.contains(ghost)).toBe(true);
+    expect(sceneTextFromDoc(editor.getJSON())).toBe(before);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("a replace proposal ghosts over the struck original and leaves the document byte-identical", async () => {
+    const onChange = vi.fn();
+    let instance: Editor | null = null;
+    let stand: ((proposal: SinkProposal | null) => void) | undefined;
+    render(
+      <SinkHarness
+        onChange={onChange}
+        onStand={(set) => {
+          stand = set;
+        }}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    const box = await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    const from = textPosition(editor, "Nebel") - 1;
+    const to = from + "Nebel".length;
+    act(() => {
+      editor.commands.setTextSelection({ from, to });
+    });
+    act(() => {
+      stand?.(sinkProposal(from, to, "replace"));
+    });
+    const ghost = await screen.findByTestId("sink-ghost");
+    expect(ghost.textContent).toContain("Die Sonne");
+    const struck = box.querySelector(".sink-struck");
+    expect(struck?.textContent).toBe("Nebel");
+    // Tile 2's order: the ghost stands before the struck original.
+    expect(ghost.compareDocumentPosition(struck as Node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(sceneTextFromDoc(editor.getJSON())).toBe(SINK_BODY);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("block content at an insert caret renders as blocks in the ghost, still doc-untouched", async () => {
+    let instance: Editor | null = null;
+    let stand: ((proposal: SinkProposal | null) => void) | undefined;
+    render(
+      <SinkHarness
+        onStand={(set) => {
+          stand = set;
+        }}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    const caret = textPosition(editor, "Nebel") - 1;
+    act(() => {
+      stand?.(sinkProposal(caret, caret, "insert", "- eins\n- zwei"));
+    });
+    const ghost = await screen.findByTestId("sink-ghost");
+    expect(ghost.textContent).toContain("eins");
+    expect(ghost.textContent).toContain("zwei");
+    expect(sceneTextFromDoc(editor.getJSON())).toBe(SINK_BODY);
+  });
+
+  it("the bar renders both buttons with labels, keycaps and the accept aria-keyshortcuts", async () => {
+    let instance: Editor | null = null;
+    let stand: ((proposal: SinkProposal | null) => void) | undefined;
+    render(
+      <SinkHarness
+        onStand={(set) => {
+          stand = set;
+        }}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    const caret = textPosition(editor, "Nebel") - 1;
+    act(() => {
+      stand?.(sinkProposal(caret, caret, "insert"));
+    });
+    const accept = await screen.findByTestId("sink-accept");
+    const reject = screen.getByTestId("sink-reject");
+    expect(accept.textContent).toContain(de["writing.chat.acceptProposal"]);
+    expect(accept.textContent).toContain("Tab");
+    expect(accept.getAttribute("aria-keyshortcuts")).toBe(`Tab ${modShortcutKey()}+Enter`);
+    expect((accept as HTMLButtonElement).disabled).toBe(false);
+    expect(reject.textContent).toContain(de["writing.workspace.ghost.discard"]);
+    expect(reject.textContent).toContain("Esc");
+  });
+
+  it("typing clears the ghost decorations synchronously — no page round-trip owed", async () => {
+    let instance: Editor | null = null;
+    let stand: ((proposal: SinkProposal | null) => void) | undefined;
+    render(
+      <SinkHarness
+        onStand={(set) => {
+          stand = set;
+        }}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    const caret = textPosition(editor, "Nebel") - 1;
+    act(() => {
+      stand?.(sinkProposal(caret, caret, "insert"));
+    });
+    await screen.findByTestId("sink-ghost");
+    // The harness proposal still stands (no dismiss wired to typing here):
+    // the clear below is the plugin's own docChanged auto-clear (spec 8.5.2).
+    act(() => {
+      editor.chain().focus().insertContent("!").run();
+    });
+    await waitFor(() => expect(screen.queryByTestId("sink-ghost")).toBeNull());
+    expect(sceneTextFromDoc(editor.getJSON())).toContain("!");
+  });
+
+  it("Esc dismisses and restores the captured selection exactly", async () => {
+    const onDismiss = vi.fn();
+    let instance: Editor | null = null;
+    let stand: ((proposal: SinkProposal | null) => void) | undefined;
+    render(
+      <SinkHarness
+        onDismiss={onDismiss}
+        onStand={(set) => {
+          stand = set;
+        }}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    const box = await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    const from = textPosition(editor, "Nebel") - 1;
+    const to = from + "Nebel".length;
+    act(() => {
+      editor.commands.setTextSelection({ from, to });
+    });
+    act(() => {
+      stand?.(sinkProposal(from, to, "replace"));
+    });
+    await screen.findByTestId("sink-ghost");
+    // The writer's caret wandered off the anchor while the proposal stood.
+    act(() => {
+      editor.commands.setTextSelection({ from: 1, to: 1 });
+    });
+    fireEvent.keyDown(box, { key: "Escape" });
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+    expect(editor.state.selection.from).toBe(from);
+    expect(editor.state.selection.to).toBe(to);
+    expect(screen.queryByTestId("sink-ghost")).toBeNull();
+    expect(screen.queryByTestId("sink-accept")).toBeNull();
+  });
+
+  it("the reject button dismisses and restores the captured selection exactly", async () => {
+    const onDismiss = vi.fn();
+    let instance: Editor | null = null;
+    let stand: ((proposal: SinkProposal | null) => void) | undefined;
+    render(
+      <SinkHarness
+        onDismiss={onDismiss}
+        onStand={(set) => {
+          stand = set;
+        }}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    const from = textPosition(editor, "Nebel") - 1;
+    const to = from + "Nebel".length;
+    act(() => {
+      stand?.(sinkProposal(from, to, "replace"));
+    });
+    await screen.findByTestId("sink-ghost");
+    act(() => {
+      editor.commands.setTextSelection({ from: 1, to: 1 });
+    });
+    fireEvent.click(screen.getByTestId("sink-reject"));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+    expect(editor.state.selection.from).toBe(from);
+    expect(editor.state.selection.to).toBe(to);
+    expect(screen.queryByTestId("sink-ghost")).toBeNull();
+  });
+
+  it("a locked editor disables accept while the proposal stands", async () => {
+    render(
+      <SinkHarness editable={false} initialProposal={sinkProposal(5, 5, "insert")} />,
+    );
+    const accept = await screen.findByTestId("sink-accept");
+    expect((accept as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("the floating formatting bar stands down while a proposal stands", async () => {
+    let instance: Editor | null = null;
+    let stand: ((proposal: SinkProposal | null) => void) | undefined;
+    render(
+      <SinkHarness
+        onStand={(set) => {
+          stand = set;
+        }}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    const from = textPosition(editor, "Nebel") - 1;
+    const to = from + "Nebel".length;
+    act(() => {
+      editor.commands.setTextSelection({ from, to });
+    });
+    await waitFor(() => expect(screen.getByTestId("floating-format-bar")).toBeTruthy());
+    act(() => {
+      stand?.(sinkProposal(from, to, "replace"));
+    });
+    await screen.findByTestId("sink-ghost");
+    await waitFor(() => expect(screen.queryByTestId("floating-format-bar")).toBeNull());
+    expect(screen.getByTestId("sink-accept")).toBeTruthy();
+  });
+
+  it("creation focuses the prose at the anchor on the desktop face", async () => {
+    let instance: Editor | null = null;
+    let stand: ((proposal: SinkProposal | null) => void) | undefined;
+    render(
+      <SinkHarness
+        onStand={(set) => {
+          stand = set;
+        }}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    const box = await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    act(() => {
+      editor.commands.focus("end");
+    });
+    expect(sinkCreationFocusBlocked(editor)).toBe(false);
+    const caret = textPosition(editor, "Nebel") - 1;
+    act(() => {
+      stand?.(sinkProposal(caret, caret, "insert"));
+    });
+    await waitFor(() => {
+      expect(editor.state.selection.from).toBe(caret);
+      expect(editor.state.selection.empty).toBe(true);
+    });
+    await waitFor(() => expect(document.activeElement).toBe(box));
+  });
+
+  it("creation never steals focus while the mobile drawer stands (inert editor)", async () => {
+    let instance: Editor | null = null;
+    let stand: ((proposal: SinkProposal | null) => void) | undefined;
+    const { container } = render(
+      <>
+        <button type="button" data-testid="drawer-door">
+          Tür
+        </button>
+        <SinkHarness
+          inertWrap
+          onStand={(set) => {
+            stand = set;
+          }}
+          onReady={(editor) => {
+            instance = editor;
+          }}
+        />
+      </>,
+    );
+    const box = container.querySelector('[role="textbox"]') as HTMLElement;
+    expect(box).not.toBeNull();
+    const editor = await editorOf(() => instance);
+    act(() => {
+      editor.commands.setTextSelection({ from: 1, to: 1 });
+    });
+    const door = screen.getByTestId("drawer-door") as HTMLButtonElement;
+    door.focus();
+    expect(document.activeElement).toBe(door);
+    expect(sinkCreationFocusBlocked(editor)).toBe(true);
+    const caret = textPosition(editor, "Nebel") - 1;
+    act(() => {
+      stand?.(sinkProposal(caret, caret, "insert"));
+    });
+    // The ghost still previews (decorations are not focus), but the focus
+    // guard holds: the drawer keeps the floor and the selection stays put.
+    await screen.findByTestId("sink-ghost");
+    expect(document.activeElement).toBe(door);
+    expect(editor.state.selection.from).toBe(1);
+  });
+
+  it("TASK3-STUB: the accept button performs no transaction yet — pinned inert until the accept lands", async () => {
+    const onChange = vi.fn();
+    const onDismiss = vi.fn();
+    let instance: Editor | null = null;
+    let stand: ((proposal: SinkProposal | null) => void) | undefined;
+    render(
+      <SinkHarness
+        onChange={onChange}
+        onDismiss={onDismiss}
+        onStand={(set) => {
+          stand = set;
+        }}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    const caret = textPosition(editor, "Nebel") - 1;
+    act(() => {
+      stand?.(sinkProposal(caret, caret, "insert"));
+    });
+    const accept = await screen.findByTestId("sink-accept");
+    fireEvent.click(accept);
+    expect(onDismiss).not.toHaveBeenCalled();
+    expect(onChange).not.toHaveBeenCalled();
+    expect(sceneTextFromDoc(editor.getJSON())).toBe(SINK_BODY);
+    expect(screen.getByTestId("sink-ghost")).toBeTruthy();
   });
 });
