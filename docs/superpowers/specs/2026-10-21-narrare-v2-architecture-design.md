@@ -556,10 +556,10 @@ dependency that cannot answer is removed.
 
 ---
 
-## 14. As built, 2026-10-25 (updated 2026-11-09)
+## 14. As built, 2026-10-25 (updated 2026-12-12)
 
-The six capabilities — writing, knowledge, chat, setup, settings, prompts —
-are built.
+The seven capabilities — writing, knowledge, chat, setup, settings, prompts,
+planning — are built.
 These are the places the code is simpler than §3–§6 describe, recorded here so
 the authority and the tree cannot disagree silently. Each entry names the
 trigger that would build the missing piece.
@@ -593,12 +593,15 @@ trigger that would build the missing piece.
   `PURPOSE_PREFIX` markers stay in the provider contract.
 - **Prove-it outcomes:** pydantic-ai removed (a streaming completion over a
   fixed prompt needs one async method), mem0 removed (pgvector plus
-  `kernel/retrieval.py` covers the ground), pgvector kept, Alembic removed
-  (§6). TanStack Query entered with the frontend foundation: multi-surface
+  `kernel/retrieval.py` covers the ground), pgvector kept, Alembic kept
+  (§9: 35 revisions under `app/kernel/db/migrations/versions/`,
+  `prepare_database` before workers and requests). TanStack Query entered
+  with the frontend foundation: multi-surface
   invalidation and job polling were the hand cache the generated client alone
   could not replace.
 - **CI runs the E2E of the affected capabilities on each PR, in parallel per
-  capability behind one `e2e` check; a push to `main` owes nothing; all of them
+  capability behind the `ci-required` aggregator (the standalone `e2e`
+  check is retired); a push to `main` owes no E2E; all of them
   nightly (§6):** a `changes` job narrows a PR to the capabilities
   it touched — everything when a shared surface moved (`SHARED` in
   `scripts/affected.py` names the set); the `settings` smoke for a CI-only

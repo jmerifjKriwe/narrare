@@ -162,7 +162,7 @@ test-docs:
 # container gate) runs serially on one database. Issue #776 records the OOM
 # that made the default conservative on a shared host.
 # Run the capability E2E suites in a real browser, real API and real Postgres, for the affected capabilities by default.
-# The per-test timeout is each module's own marker (31 modules at 240 s, 3 at 120 s); the CLI value is the floor for a module without one.
+# The per-test timeout is each module's own marker (35 modules at 240 s, 3 at 120 s, 1 at 180 s); the CLI value is the floor for a module without one.
 # Tracing and screenshots keep every failure in test-results/ — CI-only: _e2e.yml sets NARRE_E2E_TRACE=1; a local run opts in by exporting it.
 test-e2e scope="affected" workers="":
     #!/usr/bin/env bash
@@ -193,7 +193,7 @@ test-e2e scope="affected" workers="":
 # One E2E file, node or `-k` selection with the suite's own marker and timeout
 # (no affected resolver): just test-e2e-file <file> --lf — setup's suite is
 # back; more return with each rebuilt wave.
-# The per-test timeout is each module's own marker (31 modules at 240 s, 3 at 120 s); the CLI value is the floor for a module without one.
+# The per-test timeout is each module's own marker (35 modules at 240 s, 3 at 120 s, 1 at 180 s); the CLI value is the floor for a module without one.
 # Tracing and screenshots keep every failure in test-results/ — CI-only: _e2e.yml sets NARRE_E2E_TRACE=1; a local run opts in by exporting it.
 [positional-arguments]
 test-e2e-file *args:
