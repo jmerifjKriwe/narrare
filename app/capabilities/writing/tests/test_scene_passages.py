@@ -20,6 +20,7 @@ from sqlalchemy import text as sa_text
 from sqlalchemy.exc import IntegrityError
 
 from app.api.main import app
+from app.capabilities.writing.models import ScenePassage
 from app.capabilities.writing.repository import ScenePassageRepository
 from app.capabilities.writing.service import WritingService
 from app.kernel.auth import LOCAL_USER_ID
@@ -222,20 +223,36 @@ async def test_a_race_past_the_check_is_the_same_named_409(
 ) -> None:
     """#1325: the check-then-insert window is closed by the unique key.
 
-    The pre-check is held to a stale "none" while the first attach has
-    already committed the link; the insert trips the unique index and the
-    service maps that ``IntegrityError`` to the same named 409 the
-    sequential duplicate answers — not a bare 500.
+    The real pre-check runs and finds no link, then a competing attach
+    commits the same link in a separate session before the tested insert
+    flushes; the insert trips the unique index and the service maps that
+    ``IntegrityError`` to the same named 409 the sequential duplicate
+    answers — not a bare 500.
     """
     _, chunk_ids = await _ingest("Leuchtturm am Horizont.", "Recherche")
     async with _client() as client:
         scene = await _scene(client)
-        assert (await _attach(client, scene["id"], chunk_ids[0])).status_code == 201
+        original_find = ScenePassageRepository.find
 
-        async def stale_none(self: ScenePassageRepository, scene_id: UUID, chunk_id: UUID) -> None:
-            return None
+        async def find_raced(
+            repository: ScenePassageRepository, scene_id: UUID, chunk_id: UUID
+        ) -> ScenePassage | None:
+            result = await original_find(repository, scene_id, chunk_id)
+            # The real read ran and found no link yet — the race is the seam.
+            assert result is None
+            async with Session() as other:
+                other.add(
+                    ScenePassage(
+                        user_id=LOCAL_USER_ID,
+                        scene_id=scene_id,
+                        chunk_id=chunk_id,
+                        position=0,
+                    )
+                )
+                await other.commit()
+            return result
 
-        monkeypatch.setattr(ScenePassageRepository, "find", stale_none)
+        monkeypatch.setattr(ScenePassageRepository, "find", find_raced)
         duplicate = await _attach(client, scene["id"], chunk_ids[0])
         rows = await _passages(client, scene["id"])
 
@@ -249,21 +266,29 @@ async def test_a_vanished_chunk_surfaces_its_integrity_error_not_the_duplicate(
 ) -> None:
     """#1325: the insert's backstop maps only the unique violation.
 
-    A chunk deleted between the ownership read and the flush is a
-    foreign-key failure (23503), not a duplicate; it must surface as itself
+    The real pre-check runs and finds no link, then the chunk is deleted in
+    a separate session between the ownership read and the flush: a
+    foreign-key failure (23503), not a duplicate, so it surfaces as itself
     instead of the named 409 a broad catch would report.
     """
     _, chunk_ids = await _ingest("Leuchtturm am Horizont.", "Recherche")
     async with _client() as client:
         scene = await _scene(client)
 
-    async def chunk_vanishes(self: ScenePassageRepository, scene_id: UUID, chunk_id: UUID) -> None:
+    original_find = ScenePassageRepository.find
+
+    async def find_vanishing(
+        repository: ScenePassageRepository, scene_id: UUID, chunk_id: UUID
+    ) -> ScenePassage | None:
+        result = await original_find(repository, scene_id, chunk_id)
+        # The real read ran and found no link yet — the race is the seam.
+        assert result is None
         async with Session() as other:
             await other.execute(delete(Chunk).where(Chunk.id == chunk_id))
             await other.commit()
-        return None
+        return result
 
-    monkeypatch.setattr(ScenePassageRepository, "find", chunk_vanishes)
+    monkeypatch.setattr(ScenePassageRepository, "find", find_vanishing)
 
     async with Session() as session:
         service = WritingService(session, LOCAL_USER_ID)
