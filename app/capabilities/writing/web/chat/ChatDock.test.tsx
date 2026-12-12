@@ -74,6 +74,8 @@ function controller(overrides: Partial<ChatController> = {}): ChatController {
     failure: null,
     finishedAnswer: null,
     composer: "",
+    entryPending: false,
+    busyElsewhere: false,
     creating: false,
     setComposer: vi.fn(),
     send: vi.fn(),
@@ -372,6 +374,114 @@ describe("failure faces per code", () => {
   }
 });
 
+describe("entry pending and busy elsewhere (T1/T2)", () => {
+  it("entryPending disables the textarea and the send button", () => {
+    render(<ChatDockView controller={controller({ entryPending: true, composer: "Entwurf" })} onHide={() => {}} />);
+    expect(screen.getByLabelText("Frag, diskutier, teste …")).toHaveProperty("disabled", true);
+    expect(screen.getByTestId("chat-send")).toHaveProperty("disabled", true);
+  });
+
+  it("busyElsewhere disables send (no Stop for the other session) but typing stays enabled", () => {
+    render(
+      <ChatDockView
+        controller={controller({
+          busyElsewhere: true,
+          composer: "Entwurf in dieser Sitzung",
+          turns: [
+            turn({ seq: 1, role: "user", text: "Frage?" }),
+            turn({ seq: 2, role: "assistant", text: "Gespeicherte Antwort" }),
+          ],
+        })}
+        onHide={() => {}}
+      />,
+    );
+    expect(screen.getByTestId("chat-send")).toHaveProperty("disabled", true);
+    expect(screen.queryByTestId("chat-stop")).toBeNull();
+    expect(screen.getByLabelText("Frag, diskutier, teste …")).toHaveProperty("disabled", false);
+    expect(screen.queryByTestId("chat-regenerate")).toBeNull();
+  });
+
+  it("busyElsewhere disables the failure retry visibly", () => {
+    render(
+      <ChatDockView
+        controller={controller({
+          busyElsewhere: true,
+          failure: { sessionId: "s1", code: "provider-error", question: "Frage?", regenerate: false },
+          composer: "Frage?",
+        })}
+        onHide={() => {}}
+      />,
+    );
+    expect(screen.getByTestId("chat-retry")).toHaveProperty("disabled", true);
+  });
+});
+
+describe("line breaks stand in every bubble (T4)", () => {
+  function exactTextDiv(text: string): HTMLElement {
+    return screen.getByText((_content, element) => element?.tagName === "DIV" && element.textContent === text) as HTMLElement;
+  }
+
+  it("stored user and assistant turns keep their line breaks under whitespace-pre-wrap", () => {
+    render(
+      <ChatDockView
+        controller={controller({
+          turns: [
+            turn({ seq: 1, role: "user", text: "Frage Zeile eins\nFrage Zeile zwei" }),
+            turn({ seq: 2, role: "assistant", text: "Antwort Zeile eins\nAntwort Zeile zwei" }),
+          ],
+        })}
+        onHide={() => {}}
+      />,
+    );
+    const user = exactTextDiv("Frage Zeile eins\nFrage Zeile zwei");
+    expect(user.className).toContain("whitespace-pre-wrap");
+    expect(user.textContent).toBe("Frage Zeile eins\nFrage Zeile zwei");
+    const assistant = exactTextDiv("Antwort Zeile eins\nAntwort Zeile zwei");
+    expect(assistant.className).toContain("whitespace-pre-wrap");
+    expect(assistant.textContent).toBe("Antwort Zeile eins\nAntwort Zeile zwei");
+  });
+
+  it("a streaming question and answer keep their line breaks under whitespace-pre-wrap", () => {
+    render(
+      <ChatDockView
+        controller={controller({
+          stream: {
+            sessionId: "s1",
+            phase: "streaming",
+            sources: null,
+            text: "Streaming Antwort\nzweite Zeile",
+            question: "Streaming Frage\nzweite Zeile",
+            regenerate: false,
+          },
+        })}
+        onHide={() => {}}
+      />,
+    );
+    const question = exactTextDiv("Streaming Frage\nzweite Zeile");
+    expect(question.className).toContain("whitespace-pre-wrap");
+    const answer = exactTextDiv("Streaming Antwort\nzweite Zeile");
+    expect(answer.className).toContain("whitespace-pre-wrap");
+    expect(answer.textContent).toBe("Streaming Antwort\nzweite Zeile");
+  });
+
+  it("a stopped partial keeps its line breaks under whitespace-pre-wrap", () => {
+    render(
+      <ChatDockView
+        controller={controller({
+          stopped: { sessionId: "s1", text: "Teil eins\nTeil zwei", question: "Frage?", regenerate: false },
+          composer: "Frage?",
+        })}
+        onHide={() => {}}
+      />,
+    );
+    const partial = screen.getByText((_content, element) =>
+      element?.tagName === "DIV" && (element.textContent ?? "").startsWith("Teil eins\nTeil zwei"),
+    ) as HTMLElement;
+    expect(partial.className).toContain("whitespace-pre-wrap");
+    expect(partial.textContent).toContain("Teil eins\nTeil zwei");
+  });
+});
+
 describe("the composer", () => {
   it("typing reaches the controller; Enter sends, Shift+Enter and repeat do not", () => {
     const c = controller({ composer: "Entwurf" });
@@ -395,6 +505,16 @@ describe("the composer", () => {
     fireEvent.keyDown(field, { key: "Enter" });
     expect(c.send).not.toHaveBeenCalled();
     expect(screen.getByTestId("chat-send")).toHaveProperty("disabled", true);
+  });
+
+  it("a composition-confirming Enter is text input, not a send (T5)", () => {
+    const c = controller({ composer: "Entwurf" });
+    render(<ChatDockView controller={c} onHide={() => {}} />);
+    const field = screen.getByLabelText("Frag, diskutier, teste …");
+    fireEvent.keyDown(field, { key: "Enter", isComposing: true });
+    expect(c.send).not.toHaveBeenCalled();
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(c.send).toHaveBeenCalledTimes(1);
   });
 
   it("the stop button reaches the controller while streaming", () => {

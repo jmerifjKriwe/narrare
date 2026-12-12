@@ -58,6 +58,14 @@ export interface ChatController {
    *  sources, so the finished block stands from this memory. */
   finishedAnswer: { text: string; sources: ChatSource[] } | null;
   composer: string;
+  /** Entry resume has not settled (sessions query neither success nor
+   *  error, or the pointer read pending) while no session is shown and
+   *  resume is not suppressed: composer and send stand down, so typing
+   *  cannot land in the new slot and strand when adoption switches. */
+  entryPending: boolean;
+  /** A stream is active for a different session than the shown slot:
+   *  send/regenerate/retry stand down visibly (typing stays, per slot). */
+  busyElsewhere: boolean;
   /** A first send's create is in flight: send/composer stand down until
    *  it settles (the creation race's guard). */
   creating: boolean;

@@ -89,7 +89,7 @@ function UserBubble({ text, createdAt }: { text: string; createdAt?: string }) {
         <span className="text-[11px] font-semibold text-foreground">{t("writing.chat.you")}</span>
         {createdAt !== undefined && <span className="text-[10px] text-muted">· {timeOf(createdAt)}</span>}
       </div>
-      <div className="max-w-[92%] rounded border border-primary/20 bg-secondary-container/30 p-2 text-body leading-relaxed text-foreground">
+      <div className="max-w-[92%] whitespace-pre-wrap rounded border border-primary/20 bg-secondary-container/30 p-2 text-body leading-relaxed text-foreground">
         {text}
       </div>
     </div>
@@ -134,7 +134,7 @@ function StoredTurn({
         <span className="text-[10px] text-muted">· {timeOf(turn.created_at)}</span>
       </div>
       <div>
-        <div role="status" className="rounded border border-rule bg-surface-container-low p-2 text-body leading-relaxed text-foreground">
+        <div role="status" className="whitespace-pre-wrap rounded border border-rule bg-surface-container-low p-2 text-body leading-relaxed text-foreground">
           {turn.text}
         </div>
         {showSources && finishedSources !== null && (
@@ -181,6 +181,7 @@ function FailureFace({ controller }: { controller: ChatController }) {
           <button
             type="button"
             data-testid="chat-retry"
+            disabled={controller.busyElsewhere}
             onClick={controller.retry}
             className={"rounded border border-rule bg-card px-2 py-1 text-[10px] font-semibold text-primary transition-colors hover:bg-surface-container-low " + FOCUS}
           >
@@ -211,7 +212,7 @@ export function ChatDockView({ controller, onHide }: { controller: ChatControlle
     for (const turn of controller.turns) if (turn.role === "assistant") seq = turn.seq;
     return seq;
   })();
-  const showActions = !controller.ended && !streaming;
+  const showActions = !controller.ended && !streaming && !controller.busyElsewhere;
   const showFinishedSources =
     controller.finishedAnswer !== null &&
     lastAssistantSeq !== null &&
@@ -289,7 +290,7 @@ export function ChatDockView({ controller, onHide }: { controller: ChatControlle
 
             {stream !== null && stream.phase === "streaming" && (
               <AssistantBubble>
-                <div role="status" className="rounded border border-rule bg-surface-container-low p-2 text-body leading-relaxed text-foreground">
+                <div role="status" className="whitespace-pre-wrap rounded border border-rule bg-surface-container-low p-2 text-body leading-relaxed text-foreground">
                   {stream.text}
                 </div>
               </AssistantBubble>
@@ -297,7 +298,7 @@ export function ChatDockView({ controller, onHide }: { controller: ChatControlle
 
             {controller.stopped !== null && (
               <AssistantBubble>
-                <div role="status" className="rounded border border-rule bg-surface-container-low p-2 text-body leading-relaxed text-foreground">
+                <div role="status" className="whitespace-pre-wrap rounded border border-rule bg-surface-container-low p-2 text-body leading-relaxed text-foreground">
                   {controller.stopped.text}
                   <span data-testid="chat-stopped-mark" className="mt-1 block text-[11px] font-semibold text-danger">
                     {t("writing.chat.stoppedMark")}
@@ -319,13 +320,14 @@ export function ChatDockView({ controller, onHide }: { controller: ChatControlle
                 placeholder={t("writing.chat.placeholder")}
                 rows={2}
                 maxLength={CHAT_TEXT_MAX}
-                disabled={streaming || controller.ended || controller.creating}
+                disabled={streaming || controller.ended || controller.creating || controller.entryPending}
                 value={controller.composer}
                 onChange={(event) => controller.setComposer(event.target.value)}
                 onKeyDown={(event) => {
+                  if (event.nativeEvent.isComposing) return;
                   if (event.key !== "Enter" || event.shiftKey || event.repeat) return;
                   event.preventDefault();
-                  if (!streaming && !controller.ended && !controller.creating && controller.composer.trim() !== "") controller.send();
+                  if (!streaming && !controller.ended && !controller.creating && !controller.entryPending && !controller.busyElsewhere && controller.composer.trim() !== "") controller.send();
                 }}
                 className="min-h-8 flex-1 resize-none bg-transparent px-1 py-1 text-body text-foreground placeholder:text-muted focus:outline-none disabled:cursor-not-allowed disabled:text-muted"
               />
@@ -343,7 +345,7 @@ export function ChatDockView({ controller, onHide }: { controller: ChatControlle
                 <button
                   type="button"
                   data-testid="chat-send"
-                  disabled={controller.ended || controller.creating || controller.composer.trim() === ""}
+                  disabled={controller.ended || controller.creating || controller.entryPending || controller.busyElsewhere || controller.composer.trim() === ""}
                   onClick={controller.send}
                   className={"flex h-7 shrink-0 items-center gap-1 rounded-[var(--radius-control)] bg-primary px-2 text-label font-semibold text-primary-foreground transition-colors hover:opacity-95 disabled:cursor-not-allowed disabled:bg-surface-container disabled:text-muted " + FOCUS}
                 >

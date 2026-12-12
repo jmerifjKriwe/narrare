@@ -20,6 +20,9 @@ const mocks = vi.hoisted(() => ({
   invalidate: vi.fn(),
   sessionsRefetch: vi.fn(),
   sessionRefetch: vi.fn(),
+  sessionsPending: false,
+  sessionsIsSuccess: true,
+  sessionsIsError: false,
   sessions: [] as Array<Record<string, unknown>>,
 // Session reads by id: the entry tests script the pointer's row, the
   // adopted row and the listed rows through this one map.
@@ -29,10 +32,10 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@shell/lib/query", () => ({
   queryClient: { invalidateQueries: mocks.invalidate },
   useAssistantSessionsQuery: () => ({
-    data: mocks.sessions,
-    isSuccess: true,
-    isPending: false,
-    isError: false,
+    data: mocks.sessionsPending || mocks.sessionsIsError ? undefined : mocks.sessions,
+    isSuccess: mocks.sessionsPending ? false : mocks.sessionsIsSuccess,
+    isPending: mocks.sessionsPending,
+    isError: mocks.sessionsIsError,
     refetch: mocks.sessionsRefetch,
   }),
   useAssistantSessionQuery: (id: string | null) => ({
@@ -58,6 +61,9 @@ function deferred<T>() {
 
 beforeEach(() => {
   sessionStorage.clear();
+  mocks.sessionsPending = false;
+  mocks.sessionsIsSuccess = true;
+  mocks.sessionsIsError = false;
   mocks.sessions = [];
   mocks.sessionById = {};
   mocks.invalidate.mockResolvedValue(undefined);
@@ -252,6 +258,138 @@ describe("entry adoption (spec §8.8 tile 1)", () => {
     mocks.sessionById["ptr"] = sessionData();
     rerender();
     expect(result.current.sessionId).toBe("listed");
+  });
+});
+
+describe("entry pending (T1)", () => {
+  it("a deferred sessions query reports pending; after it resolves the entry adopts with its draft", () => {
+    mocks.sessionsPending = true;
+    mocks.sessions = [row("listed")];
+    mocks.sessionById["listed"] = sessionData();
+    saveChatDraft("listed", "Entwurf aus der SessionStorage");
+    const { result, rerender } = renderHook(() => useFreeChat("novel-1"));
+    expect(result.current.entryPending).toBe(true);
+    expect(result.current.sessionId).toBeNull();
+    act(() => result.current.setComposer("Verirrte Eingabe"));
+    act(() => result.current.send());
+    expect(mocks.open).not.toHaveBeenCalled();
+    expect(mocks.fetchFn).not.toHaveBeenCalled();
+
+    mocks.sessionsPending = false;
+    mocks.sessionsIsSuccess = true;
+    rerender();
+    expect(result.current.entryPending).toBe(false);
+    expect(result.current.sessionId).toBe("listed");
+    expect(result.current.composer).toBe("Entwurf aus der SessionStorage");
+  });
+
+  it("entry settles on a sessions error so the empty face stays reachable", () => {
+    mocks.sessionsPending = false;
+    mocks.sessionsIsSuccess = false;
+    mocks.sessionsIsError = true;
+    const { result } = renderHook(() => useFreeChat("novel-1"));
+    expect(result.current.entryPending).toBe(false);
+    expect(result.current.sessionId).toBeNull();
+    expect(result.current.sessionsFailed).toBe(true);
+  });
+
+  it("a pending pointer read also reports entry pending until it answers", () => {
+    saveChatSessionPointer("novel-1", "ptr");
+    mocks.sessions = [row("listed")];
+    mocks.sessionById["listed"] = sessionData();
+    const { result, rerender } = renderHook(() => useFreeChat("novel-1"));
+    expect(result.current.entryPending).toBe(true);
+    expect(result.current.sessionId).toBeNull();
+    mocks.sessionById["ptr"] = sessionData();
+    rerender();
+    expect(result.current.entryPending).toBe(false);
+    expect(result.current.sessionId).toBe("listed");
+  });
+});
+
+describe("busy elsewhere (T2)", () => {
+  it("switching away mid-stream reports busy, blocks send, and clears on done", async () => {
+    const { result } = renderAdopted("s1");
+    const wire = controlledStream();
+    mocks.fetchFn.mockResolvedValue({ ok: true, status: 200, body: wire.stream, json: async () => null });
+    act(() => result.current.setComposer("Frage in s1?"));
+    act(() => result.current.send());
+    await waitFor(() => expect(result.current.stream?.question).toBe("Frage in s1?"));
+    expect(result.current.busyElsewhere).toBe(false);
+    mocks.sessionById["s2"] = sessionData();
+    act(() => result.current.openConversation("s2"));
+    expect(result.current.sessionId).toBe("s2");
+    expect(result.current.stream).toBeNull();
+    expect(result.current.busyElsewhere).toBe(true);
+    // Typing stays in the shown slot; send is a no-op while busy elsewhere.
+    act(() => result.current.setComposer("Frage in s2?"));
+    expect(result.current.composer).toBe("Frage in s2?");
+    act(() => result.current.send());
+    expect(mocks.fetchFn).toHaveBeenCalledTimes(1);
+    act(() => result.current.regenerate());
+    act(() => result.current.retry());
+    expect(mocks.fetchFn).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      wire.push(deltaFrame("Antwort."));
+      wire.push(doneFrame);
+      wire.close();
+    });
+    await waitFor(() => expect(result.current.busyElsewhere).toBe(false));
+    expect(result.current.stream).toBeNull();
+    act(() => result.current.openConversation("s1"));
+    expect(result.current.finishedAnswer?.text).toBe("Antwort.");
+  });
+
+  it("busy elsewhere clears on stop, and the stopped partial waits on its own slot", async () => {
+    const { result } = renderAdopted("s1");
+    const wire = controlledStream();
+    mocks.fetchFn.mockResolvedValue({ ok: true, status: 200, body: wire.stream, json: async () => null });
+    act(() => result.current.setComposer("Frage?"));
+    act(() => result.current.send());
+    act(() => wire.push(deltaFrame("Teilantwort")));
+    await waitFor(() => expect(result.current.stream?.text).toBe("Teilantwort"));
+    mocks.sessionById["s2"] = sessionData();
+    act(() => result.current.openConversation("s2"));
+    expect(result.current.busyElsewhere).toBe(true);
+    act(() => result.current.stop());
+    expect(result.current.busyElsewhere).toBe(false);
+    expect(result.current.stopped).toBeNull();
+    act(() => result.current.openConversation("s1"));
+    expect(result.current.stopped?.text).toBe("Teilantwort");
+    act(() => {
+      wire.push(doneFrame);
+      wire.close();
+    });
+  });
+});
+
+describe("a cleared composer (T3)", () => {
+  it("stop saves the draft, but an explicit clear stays cleared across switches", async () => {
+    const { result } = renderAdopted("s1");
+    const wire = controlledStream();
+    mocks.fetchFn.mockResolvedValue({ ok: true, status: 200, body: wire.stream, json: async () => null });
+    act(() => result.current.setComposer("Gestoppte Frage?"));
+    act(() => result.current.send());
+    act(() => wire.push(deltaFrame("Teilantwort")));
+    await waitFor(() => expect(result.current.stream?.text).toBe("Teilantwort"));
+    act(() => result.current.stop());
+    expect(loadChatDraft("s1")).toBe("Gestoppte Frage?");
+    expect(result.current.composer).toBe("Gestoppte Frage?");
+
+    act(() => result.current.setComposer(""));
+    expect(result.current.composer).toBe("");
+    expect(loadChatDraft("s1")).toBeNull();
+
+    mocks.sessionById["s2"] = sessionData();
+    act(() => result.current.openConversation("s2"));
+    expect(result.current.composer).toBe("");
+    act(() => result.current.openConversation("s1"));
+    expect(result.current.composer).toBe("");
+    act(() => {
+      wire.push(doneFrame);
+      wire.close();
+    });
   });
 });
 

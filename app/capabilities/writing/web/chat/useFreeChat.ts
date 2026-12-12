@@ -104,6 +104,14 @@ export function useFreeChat(novelId: string): ChatController {
   const pointerVerifiedOpen = pointerSession.data?.closed_at === null;
   const pointerPending =
     pointerId !== null && pointerSession.data === undefined && !pointerSession.isError;
+  // Entry has not settled: the sessions query is neither success nor
+  // error, or the pointer read is still pending, while no session is
+  // shown and resume is not suppressed. It settles on error too (either
+  // query), so the empty/failed faces stay reachable.
+  const entryPending =
+    sessionId === null &&
+    !suppressResume &&
+    ((!sessions.isSuccess && !sessions.isError) || pointerPending);
 
   const abortRef = useRef<AbortController | null>(null);
   const activeRef = useRef<ActiveStream | null>(null);
@@ -305,7 +313,7 @@ export function useFreeChat(novelId: string): ChatController {
   }, [updateSlot]);
 
   const send = useCallback(() => {
-    if (activeRef.current !== null || creatingRef.current) return;
+    if (entryPending || activeRef.current !== null || creatingRef.current) return;
     const question = (slots[slotKey] ?? EMPTY_SLOT).composer;
     if (question.trim() === "" || [...question].length > CHAT_TEXT_MAX) return;
     const run = (key: string) => runStream(key, question, false);
@@ -343,7 +351,7 @@ export function useFreeChat(novelId: string): ChatController {
         fail(NEW_SLOT, "network", question, false);
       }
     })();
-  }, [fail, novelId, open, runStream, session.data?.closed_at, sessionId, slotKey, slots]);
+  }, [entryPending, fail, novelId, open, runStream, session.data?.closed_at, sessionId, slotKey, slots]);
 
   const regenerate = useCallback(() => {
     if (sessionId === null || activeRef.current !== null || creatingRef.current) return;
@@ -440,6 +448,10 @@ export function useFreeChat(novelId: string): ChatController {
   const setComposer = useCallback(
     (value: string) => {
       updateSlot(slotKey, (s) => ({ ...s, composer: value }));
+      // An explicitly cleared question stays cleared: drop the persisted
+      // draft composerFor() would otherwise resurrect on switch/reload.
+      // An untouched slot (never set to "") still restores its draft.
+      if (value === "" && slotKey !== NEW_SLOT) clearChatDraft(slotKey);
     },
     [slotKey, updateSlot],
   );
@@ -448,6 +460,7 @@ export function useFreeChat(novelId: string): ChatController {
   const showChat = useCallback(() => setView("chat"), []);
   const retrySessions = useCallback(() => void sessions.refetch(), [sessions]);
   const shownStream = stream !== null && stream.sessionId === slotKey ? stream : null;
+  const busyElsewhere = stream !== null && stream.sessionId !== slotKey;
   const ended = session.data?.closed_at != null;
 
   const controller_value: ChatController = {
@@ -460,6 +473,8 @@ export function useFreeChat(novelId: string): ChatController {
     failure: slot.failure,
     finishedAnswer: slot.finishedAnswer,
     composer: slot.composer,
+    entryPending,
+    busyElsewhere,
     creating,
     setComposer,
     send,
