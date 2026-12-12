@@ -157,6 +157,13 @@ def test_the_door_streams_sources_above_then_lands_them_below(page: Page, instal
     _above(sources, _bubble(page, _first_words(passage)))
     assert_accessible(page)
 
+    # Item 8 (stage 2): no sink doors — and no regenerate — ride the
+    # streaming bubble; the actions row exists only on the finished,
+    # stored last answer.
+    expect(page.get_by_test_id("chat-insert-at-cursor")).to_have_count(0)
+    expect(page.get_by_test_id("chat-replace-selection")).to_have_count(0)
+    expect(page.get_by_test_id("chat-regenerate")).to_have_count(0)
+
     expect(page.get_by_test_id("chat-regenerate")).to_be_visible(timeout=30_000)
     _below(sources, _bubble(page, passage))
     assert_accessible(page)
@@ -207,6 +214,11 @@ def test_stop_keeps_the_partial_and_the_reload_restores_only_the_question(
     page.get_by_role("button", name=re.compile(t("writing.chat.stop"))).click()
     expect(page.get_by_test_id("chat-stopped-mark")).to_contain_text(t("writing.chat.stoppedMark"))
     expect(composer).to_have_value(question)
+    # Item 8 (stage 2): the stopped partial carries no sink doors (and no
+    # regenerate) — there is no finished answer to sink from.
+    expect(page.get_by_test_id("chat-insert-at-cursor")).to_have_count(0)
+    expect(page.get_by_test_id("chat-replace-selection")).to_have_count(0)
+    expect(page.get_by_test_id("chat-regenerate")).to_have_count(0)
     assert_accessible(page)
     assert rows(DATABASE, "SELECT count(*) FROM assistant_turns") == [(0,)]
 
@@ -994,6 +1006,33 @@ def test_the_sink_undo_reverts_only_the_accept(page: Page, installed: Stack) -> 
     _single_scene_put(writes, body)
     expect(prose).to_have_text(body)
 
+    # Replace-kind receipt (spec 8.11 item 6's literal shape): selecting
+    # prose, accepting «Auswahl ersetzen» by Tab, then one undo reverts
+    # the replace wholly — original back, autosave lands the reverted
+    # body in exactly one PUT.
+    _caret_after(page, 4)
+    for _ in range(5):
+        page.keyboard.press("Shift+ArrowRight")
+    page.wait_for_function("() => window.getSelection()?.toString() === 'Nebel'", timeout=15_000)
+    expect(page.get_by_test_id("chat-replace-selection")).to_be_enabled(timeout=15_000)
+    writes.clear()
+    page.get_by_test_id("chat-replace-selection").click()
+    expect(prose.get_by_test_id("sink-ghost")).to_be_visible(timeout=15_000)
+    replace_answer = _standing_answer(page)
+    replaced = "Der " + replace_answer + " kam von See."
+    _prose_focused(page)
+    page.keyboard.press("Tab")
+    await_stored_body(scene_id, replaced)
+    page.wait_for_timeout(1200)
+    _single_scene_put(writes, replaced)
+
+    writes.clear()
+    page.keyboard.press("Control+z")
+    await_stored_body(scene_id, body)
+    page.wait_for_timeout(1200)
+    _single_scene_put(writes, body)
+    expect(prose).to_have_text(body)
+
 
 def test_the_sink_retires_when_zen_stands(page: Page, installed: Stack) -> None:
     """Stage 2, Task 3 leg (spec 8.5.4): a standing proposal is retired
@@ -1141,3 +1180,62 @@ def test_the_sink_and_the_continuation_never_share_the_floor(page: Page, install
     prose.click()
     page.keyboard.press("Escape")
     expect(prose.get_by_test_id("sink-ghost")).to_have_count(0)
+
+
+def test_the_sink_dismisses_on_scene_switch(page: Page, installed: Stack) -> None:
+    """Stage 2 spec 8.11 item 7 (scene-switch half): a proposal standing
+    in scene A dies at the switch — scene B renders no ghost or bar and
+    its body is untouched; back in A the proposal is gone (dismissed, not
+    restored), A's body is byte-identical to before the door click, and
+    zero scene PUTs came from the proposal in either scene."""
+    novel = create_novel("Das Wechsel-Buch")
+    chapter = create_chapter(str(novel["id"]), "Ankunft")
+    body_b = "Die Sonne stand über dem See."
+    body_a = "Der Nebel kam von See."
+    beta = write_scene(str(chapter["id"]), body_b, title="Beta Szene")
+    alpha = write_scene(str(chapter["id"]), body_a, title="Alpha Szene")
+    scene_a_id, scene_b_id = str(alpha["id"]), str(beta["id"])
+    token = uuid4().hex[:8]
+    passage = _passage(token)
+    upload_passage(f"Quelle-{token}.md", passage)
+    question = _question(token)
+
+    _open_workspace(page, str(novel["id"]))
+    # The last-created scene leads — "Alpha Szene".
+    expect(page.get_by_role("heading", name="Alpha Szene", exact=True)).to_be_visible()
+    prose = page.get_by_role("textbox", name=PROSE)
+    expect(prose).to_have_text(body_a)
+    writes = _watch_scene_puts(page)
+    _open_chat(page)
+    _send(page, question)
+    expect(page.get_by_test_id("chat-regenerate")).to_be_visible(timeout=30_000)
+
+    _caret_after(page, 4)
+    writes.clear()
+    page.get_by_test_id("chat-insert-at-cursor").click()
+    expect(prose.get_by_test_id("sink-ghost")).to_be_visible(timeout=15_000)
+
+    # Switch to Beta through the real tree row: no ghost, no bar, Beta's
+    # own words stand, and the proposal wrote nothing anywhere.
+    page.get_by_role("button", name=re.compile("Szene 1 · Beta Szene")).click()
+    expect(page.get_by_role("heading", name="Beta Szene", exact=True)).to_be_visible()
+    expect(prose).to_have_text(body_b)
+    expect(page.get_by_test_id("sink-ghost")).to_have_count(0)
+    expect(page.get_by_test_id("sink-accept")).to_have_count(0)
+    expect(page.get_by_test_id("sink-bar")).to_have_count(0)
+    page.wait_for_timeout(1200)
+    assert writes == []
+    assert _scene_body(scene_b_id) == body_b
+    assert _scene_body(scene_a_id) == body_a
+
+    # Back in Alpha the proposal is gone — dismissed by the switch, not
+    # restored — the doors are back and Alpha's bytes never moved.
+    page.get_by_role("button", name=re.compile("Szene 2 · Alpha Szene")).click()
+    expect(page.get_by_role("heading", name="Alpha Szene", exact=True)).to_be_visible()
+    expect(prose).to_have_text(body_a)
+    expect(page.get_by_test_id("sink-ghost")).to_have_count(0)
+    expect(page.get_by_test_id("sink-accept")).to_have_count(0)
+    expect(page.get_by_test_id("chat-regenerate")).to_be_visible(timeout=15_000)
+    page.wait_for_timeout(1200)
+    assert writes == []
+    assert _scene_body(scene_a_id) == body_a
