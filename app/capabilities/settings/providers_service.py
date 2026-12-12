@@ -353,6 +353,9 @@ class ProviderService:
                 models_url=provider.models_url,
             )
             return await adapter.list_models()
+        except ModelDiscoveryError:
+            logger.exception("model discovery failed for provider %s", provider_id)
+            raise
         except DomainError:
             raise
         except Exception as failure:
