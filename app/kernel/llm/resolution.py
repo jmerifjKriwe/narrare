@@ -37,7 +37,10 @@ from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 from app.kernel.contracts.user import User
 from app.kernel.errors import ErrorCode, NotConfiguredError
 from app.kernel.llm.catalog import ModelInfo, effective_info
-from app.kernel.llm.contract import TextProvider  # noqa: TC001  the dataclass field names it
+from app.kernel.llm.contract import (  # the dataclass field names the provider type
+    TextProvider,
+    UnknownProviderKindError,
+)
 from app.kernel.llm.fake import FakeProvider
 from app.kernel.llm.models import (
     CUSTOM_OUTPUT_PROFILE,
@@ -383,7 +386,7 @@ def from_profile(
         kind, model = "fake", profile.model or "fake"
         base_url, api_key = "", ""
     else:
-        raise ValueError(
+        raise UnknownProviderKindError(
             f"provider {provider.id} carries unknown kind {provider.kind!r};"
             f" known: {'|'.join(PROVIDER_KINDS)}"
         )

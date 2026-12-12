@@ -31,6 +31,7 @@ from uuid import UUID  # noqa: TC003  the dataclass fields evaluate
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002  the context's field evaluates
 
 from app.kernel.embeddings.contract import EmbeddingProvider  # noqa: TC001  the context's field
+from app.kernel.errors import CodedError, ErrorCode, coded
 from app.kernel.llm.resolution import AiDisabled, ResolvedProvider  # noqa: TC001  the context's field
 
 REASONS: tuple[str, ...] = (
@@ -50,7 +51,7 @@ caller can frame the failure the way it frames a budget refusal today.
 """
 
 
-class LiveContextMissingError(RuntimeError):
+class LiveContextMissingError(CodedError, RuntimeError):
     """The live test's real assembly found no manuscript data to assemble.
 
     The live test rides the capability's real context — the scene the writer
@@ -59,6 +60,12 @@ class LiveContextMissingError(RuntimeError):
     the assembly refuses by this name instead; the caller frames it as its
     no-context face.
     """
+
+    status = 409
+    code = ErrorCode.NO_CONTEXT
+
+    def payload(self) -> dict[str, object]:
+        return coded(self.code)
 
 
 @dataclass(frozen=True)
