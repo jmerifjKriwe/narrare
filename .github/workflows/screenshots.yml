@@ -146,7 +146,9 @@ jobs:
           git commit -m "chore(screenshots): regenerate README images"
           # The token reaches git through the credential helper's environment
           # (checkout runs with persist-credentials: false), never the URL
-          # or argv.
+          # or argv. Single quotes are the point: the helper's own shell
+          # expands the token when git asks, not this script.
+          # shellcheck disable=SC2016
           git config credential.helper '!f() { echo username=x-access-token; echo password="$GITHUB_TOKEN"; }; f'
           git push "https://github.com/${REPOSITORY}.git" "HEAD:refs/heads/${branch}"
           gh pr create \
