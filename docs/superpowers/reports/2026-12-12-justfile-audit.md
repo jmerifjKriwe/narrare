@@ -209,6 +209,473 @@ is no count-delta candidate, and both live probes exited 0.
 
 ## 2. Per-recipe verdicts
 
+One row per public recipe (38 at the audited commit), built from live
+data, not from the preliminary inventory: names from `just --summary`
+at BASE `914446831406350f997c7a752724a4857552989a` (38 names, verified
+in Task 1 section 1 and re-run here), line numbers from
+`grep -n "^<name>" justfile` at execution time. The justfile is
+byte-identical between the audited commit `02f125276` named in the
+report header and BASE (`git diff 02f125276 91444683 -- justfile` is
+empty; the only BASE delta is this report), so every `justfile:<line>`
+below is evidence at both commits. Static audit only: no recipe was
+executed for this section; `just --show <recipe>` (read-only) was used
+to confirm bodies alongside the source.
+
+Verdicts use the closed enum (`keep`, `fix`, `merge`, `delete`,
+`privatise`, `extract-script`, `document-only`). Finding IDs are assigned in order of first appearance scanning
+the table top to bottom (setup/dev, gates, tests, E2E/fuzz, DB,
+generate/misc; justfile order within each group) and are defined
+after the reference counts. A row lists every finding that touches
+it; the verdict names the primary action. In particular a
+document-only finding cited on a row whose verdict is stronger
+(`privatise`, `merge`, `extract-script`, `fix`) means the doc
+defect is real but rides along with the primary fix; the five rows
+whose only defect is the doc comment carry verdict
+`document-only`. `keep` rows carry no finding.
+
+Public-count effect of this section's verdicts, for Task 7's
+arithmetic: `privatise` hides 5 recipes, `delete` removes 4, `merge`
+folds one pair into one (−1), total 38 → 28 public recipes. That is
+still above the spec budget of 24 and its recorded-deviation cap of
+27, so Task 7 must close a further gap of 1–4 (the privatisation
+rejections recorded in the findings below are the obvious
+candidates, each with a stated cost) or record a larger deviation. Remaining defences of the status
+quo are per-row below.
+
+### Cross-cutting checklist results (no per-row verdict change)
+
+- (b) Composition style. No recipe uses recipe dependencies: every
+  header in `justfile` ends at the colon with no dependency list and
+  no `&&` anywhere. Composition is body `just …` calls (check,
+  verify, dev, dev-setup, db-reset, check-generated). Where
+  conversion to dependencies is behaviour-preserving it is the
+  body-call finding below; where body calls are load-bearing (parallel backgrounding in `dev`,
+  post-step sequencing in `dev-setup`/`db-reset`) the row stays
+  `keep` and the body-call finding below records why.
+- (c) Failure semantics. All six shebang recipes carry
+  `set -euo pipefail` as their second line (`dev-api` justfile:28,
+  `dev` :41, `test` :127, `test-e2e` :169, `test-e2e-file` :201,
+  `check-generated` :302), read from `just --show` bodies. The other
+  multi-line recipes rely on just's per-line abort (first failing
+  line stops the recipe), which is sound for sequential legs. Two
+  qualifications, neither verdict-changing here (deepened in
+  section 4): `dev-setup`'s first logical line (justfile:50-58) is
+  one shell invocation chained with `;` — informational Node-version
+  probing whose failures are swallowed by design (`|| true` guards,
+  lines 50, 52); `db-reset` runs DROP and CREATE as separate logical
+  lines (justfile:273-276), so a failure between them leaves no dev
+  database until the next `db-init`.
+- (d) Doc comments. `just --list` shows only the last comment line
+  above a recipe. Nine descriptions are sentence fragments and two
+  are complete but misleading summaries (they describe tracing, not
+  purpose). All eleven are covered by the doc-fragment finding
+  below.
+- (e) Naming/grouping. The 38 recipes are one flat list with no
+  `[group]` attribute (Task 1 section 1 inventory), and the header
+  promise at justfile:2 ("private helpers start with `_`") has no
+  `_` recipe to its name. Prefix families (`check-*`, `test-*`,
+  `dev-*`, `db-*`) are the de facto grouping. Recorded here as an
+  observation against Task 1's evidence; no row verdict changes,
+  and the `[group]` remedy belongs to section 7 (it does not change
+  the public count).
+
+### Setup/dev
+
+| Recipe | Line | Params | Delegates to | Verdict | Findings |
+| --- | --- | --- | --- | --- | --- |
+| `dev-services` | 9 | — | leaf: docker compose up | privatise | F-01 |
+| `dev-services-stop` | 13 | — | leaf: docker compose down | delete | F-02 |
+| `dev-api` | 26 | — | leaf: uvicorn via uv run | privatise | F-01 |
+| `dev-web` | 35 | — | leaf: pnpm dev | privatise | F-01, F-03 |
+| `dev` | 39 | — | just dev-services, dev-api &, dev-web & (body) | keep | — |
+| `dev-setup` | 49 | — | just dev-services:62, db-init:63 after sync/install/hooks | keep | — |
+
+### Gates
+
+| Recipe | Line | Params | Delegates to | Verdict | Findings |
+| --- | --- | --- | --- | --- | --- |
+| `check` | 66 | — | just lint, typecheck, check-brand, check-design-tokens (body) | fix | F-04 |
+| `check-brand` | 73 | — | scripts.brand_assets --check | privatise | F-01 |
+| `check-design-tokens` | 81 | — | scripts.export_design_tokens --check | privatise | F-01 |
+| `verify` | 87 | scope="affected" | just check, test, test-frontend, build, test-e2e (body) | fix | F-04, F-05 |
+| `lint` | 95 | — | leaf: ruff check, ruff format --check, biome lint | keep | — |
+| `typecheck` | 101 | — | leaf: pyright, web typecheck | keep | — |
+| `check-generated` | 300 | — | just generate (body call in shebang), then git compare | fix | F-04 |
+
+### Tests
+
+| Recipe | Line | Params | Delegates to | Verdict | Findings |
+| --- | --- | --- | --- | --- | --- |
+| `embed-eval` | 107 | *args, [positional-arguments] | scripts.embedding_eval "$@" | keep | — |
+| `test` | 125 | workers="" | leaf: pytest with xdist worker sizing | keep | — |
+| `test-file` | 146 | file (required) | leaf: pytest with {{file}} | fix | F-05 |
+| `test-cov` | 151 | — | leaf: pytest --cov --cov-branch (serial) | document-only | F-03 |
+| `test-docs` | 157 | — | leaf: pytest --noconftest (3 files) | document-only | F-03 |
+| `test-frontend` | 217 | — | leaf: pnpm test | keep | — |
+| `test-frontend-cov` | 227 | — | pnpm test:coverage, then python3 scripts/sonar_lcov.py | merge | F-03, F-06, F-07 |
+| `test-frontend-changed` | 233 | — | leaf: vitest run --changed HEAD | document-only | F-03 |
+| `video-check` | 249 | — | leaf: pyright, biome, tsc, vitest (video/) | keep | — |
+| `test-video-cov` | 260 | — | pnpm test:coverage, then python3 scripts/sonar_lcov.py video | merge | F-03, F-06, F-07 |
+
+### E2E/fuzz
+
+| Recipe | Line | Params | Delegates to | Verdict | Findings |
+| --- | --- | --- | --- | --- | --- |
+| `test-e2e` | 167 | scope="affected" workers="" | scripts.affected, then pytest -m e2e | extract-script | F-03, F-08 |
+| `test-e2e-file` | 199 | *args, [positional-arguments] | exec pytest "$@" | extract-script | F-03, F-08 |
+| `fuzz` | 212 | seconds="300" | scripts.fuzz_archive with -max_total_time={{seconds}} | document-only | F-03, F-05 |
+
+### DB
+
+| Recipe | Line | Params | Delegates to | Verdict | Findings |
+| --- | --- | --- | --- | --- | --- |
+| `db-init` | 265 | — | leaf: app.kernel.db.init | keep | — |
+| `db-reset` | 270 | — | drop/create, then just db-init:277 | fix | F-03, F-09 |
+| `db-revision` | 283 | message (required), [positional-arguments] | alembic revision -m "$1" | document-only | F-03 |
+| `db-shell` | 288 | — | leaf: psql via compose exec | delete | F-02 |
+
+### Generate/misc
+
+| Recipe | Line | Params | Delegates to | Verdict | Findings |
+| --- | --- | --- | --- | --- | --- |
+| `design-tokens` | 77 | — | scripts.export_design_tokens | keep | — |
+| `format` | 111 | — | leaf: ruff check --fix, ruff format | delete | F-02 |
+| `build` | 237 | — | leaf: pnpm build | keep | — |
+| `screenshots` | 241 | *args | scripts.screenshots with {{args}} | fix | F-10 |
+| `demo-video` | 245 | *args | scripts.demo_video_cli with {{args}} | fix | F-10 |
+| `generate` | 292 | — | scripts.generate_capabilities, export_openapi, web generate | keep | — |
+| `new-capability` | 314 | name (required) | scripts.new_capability with {{name}} | fix | F-05 |
+| `sonar` | 319 | *args, [positional-arguments] | scripts.sonar "$@" | delete | F-02 |
+
+### Reference counts (checklist g)
+
+Method, reusable by Tasks 3 and 5. Whole-tree line counts of the
+`just <name>` form at BASE (tree identical to the audited commit
+except this report, see above), excluding `.git`, `node_modules`,
+`.venv`, `.pytest_cache`, `.superpowers`, `.hypothesis` and
+`justfile` itself, counted with ripgrep (`rg --hidden` plus explicit
+`--glob` exclusions; ripgrep additionally respects `.gitignore`,
+which on a clean checkout subsumes `node_modules/`, `.venv/`,
+`.pytest_cache/` and `.hypothesis/` — `.superpowers/` is locally
+ignored only, hence the explicit glob). One further exclusion:
+`docs/superpowers/reports/2026-12-12-justfile-audit.md` itself.
+Task 1 added that file after the audited commit and its Appendix A
+quotes the justfile verbatim, so counting it would manufacture
+references (under the brief's exclusion list alone, `sonar` reads 2,
+both lines inside Appendix A; excluding the report it reads the
+true 0). Counts are lines containing a match, not occurrences.
+
+Two patterns per recipe: the brief's `\b` form
+(`rg -e 'just <name>\b'`) and an exact-token form
+(`rg --pcre2 -e 'just <name>(?!\w|-)'`, next character neither word
+character nor hyphen). They differ only where one recipe name is a
+hyphenated prefix of another: `test` absorbs every `test-*`
+reference under `\b` (980 vs 101 exact), `check` absorbs `check-*`
+(528 vs 447), `dev` absorbs `dev-*` (33 vs 11), `test-e2e` absorbs
+`test-e2e-file` (292 vs 210) and `test-frontend` absorbs
+`test-frontend-*` (111 vs 101). The `\b` prefix-inflation caveat
+therefore applies to those five names; the exact-token column is
+the one cited in findings. All other recipes read identically under
+both patterns. Per-recipe form (re-run at BASE):
+
+```bash
+rg -n --hidden --glob '!.git/**' --glob '!node_modules/**' \
+  --glob '!.venv/**' --glob '!.pytest_cache/**' \
+  --glob '!.superpowers/**' --glob '!.hypothesis/**' \
+  --glob '!justfile' \
+  --glob '!docs/superpowers/reports/2026-12-12-justfile-audit.md' \
+  -e 'just <name>\b' . | wc -l
+rg -n --pcre2 --hidden --glob '!.git/**' --glob '!node_modules/**' \
+  --glob '!.venv/**' --glob '!.pytest_cache/**' \
+  --glob '!.superpowers/**' --glob '!.hypothesis/**' \
+  --glob '!justfile' \
+  --glob '!docs/superpowers/reports/2026-12-12-justfile-audit.md' \
+  -e 'just <name>(?!\w|-)' . | wc -l
+```
+
+| Recipe | Exact-token lines | `\b` lines |
+| --- | ---: | ---: |
+| `build` | 55 | 55 |
+| `check` | 447 | 528 |
+| `check-brand` | 4 | 4 |
+| `check-design-tokens` | 4 | 4 |
+| `check-generated` | 125 | 125 |
+| `db-init` | 10 | 10 |
+| `db-reset` | 29 | 29 |
+| `db-revision` | 44 | 44 |
+| `db-shell` | 0 | 0 |
+| `demo-video` | 38 | 38 |
+| `design-tokens` | 3 | 3 |
+| `dev` | 11 | 33 |
+| `dev-api` | 2 | 2 |
+| `dev-services` | 10 | 10 |
+| `dev-services-stop` | 1 | 1 |
+| `dev-setup` | 9 | 9 |
+| `dev-web` | 4 | 4 |
+| `embed-eval` | 21 | 21 |
+| `format` | 0 | 0 |
+| `fuzz` | 7 | 7 |
+| `generate` | 277 | 277 |
+| `lint` | 13 | 13 |
+| `new-capability` | 3 | 3 |
+| `screenshots` | 9 | 9 |
+| `sonar` | 0 | 0 |
+| `test` | 101 | 980 |
+| `test-cov` | 18 | 18 |
+| `test-docs` | 34 | 34 |
+| `test-e2e` | 210 | 292 |
+| `test-e2e-file` | 88 | 88 |
+| `test-file` | 522 | 522 |
+| `test-frontend` | 101 | 111 |
+| `test-frontend-changed` | 4 | 4 |
+| `test-frontend-cov` | 6 | 6 |
+| `test-video-cov` | 5 | 5 |
+| `typecheck` | 36 | 36 |
+| `verify` | 229 | 229 |
+| `video-check` | 43 | 43 |
+
+Zero-reference hypotheses from the brief, re-run: `format` 0 and
+`db-shell` 0 confirmed under both patterns; `sonar` 0 confirmed once
+the audit report's self-quotation is excluded (2 before exclusion,
+both Appendix A lines quoting justfile:317/320 — the preliminary
+"zero" claim in the design spec is correct for the audited tree);
+`dev-services-stop` 1 confirmed (the single historical usage at
+`docs/superpowers/plans/2026-11-05-github-followups.md:271`).
+
+### Findings
+
+**F-01 — Internal composition legs belong behind `[private]`
+(`dev-services`, `dev-api`, `dev-web`, `check-brand`,
+`check-design-tokens`).** Internal call sites (body calls, this
+justfile): `dev-services` ← `dev` (justfile:42) and `dev-setup`
+(:62); `dev-api` ← `dev` (:43); `dev-web` ← `dev` (:44);
+`check-brand` ← `check` (:69); `check-design-tokens` ← `check`
+(:70). No `[private]` attribute exists anywhere (Task 1 section 1),
+so all five spend public-budget slots. External exact-token
+references are thin and mostly non-instructional: `dev-services` 10
+(plans plus `docs/demos/README.md:42`, which does instruct running
+it before a demo capture — the one genuine discoverability cost,
+paid by rewording that line and the `screenshots` comment at
+justfile:240 to the compose command); `dev-api` 2
+(`.env.example:141` comment describing behaviour, one historical
+plan); `dev-web` 4 (behaviour comments at `web/vite.config.ts:29`
+and `app/kernel/testing/stack.py:510`, historical plans);
+`check-brand` 4 and `check-design-tokens` 4, each including one
+direct CI invocation (`.github/workflows/_lint.yml:84` and `:88`
+`run: just check-brand` / `run: just check-design-tokens`).
+Caveat: this is a static audit and `[private]` name-invocation
+semantics were not probed (only read-only probes were allowed), so
+Task 7 must confirm at implementation time that an explicitly named
+private recipe still runs — if it does not, the two CI legs must be
+repointed (direct script commands or a `just check` leg split)
+before privatising. Discoverability cost if confirmed: the five
+names leave `--list`/`--summary`; the documented entry points
+become `just dev`, `just dev-setup` and `just check`, which already
+compose them. Considered and rejected for the other four Step-3
+candidates, each `keep` above: `db-init` (named walked step at
+`docs/dev/QUICKSTART.md:49`, manual scratch-database instruction at
+`CONTRIBUTING.md:161`, 10 external references); `lint` (13
+references including direct CI run `.github/workflows/_lint.yml:75`
+and contract assertions at `app/kernel/tests/test_ci_contracts.py:419`);
+`typecheck` (36 references including CI run `_lint.yml:77`, called
+a standing gate at `scripts/tests/test_coverage_scope.py:32`);
+`generate` (277 references; instruction text `just generate` is
+embedded in generator output and error messages, e.g.
+`scripts/generate_capabilities.py:409,545,1386`, so hiding it would
+falsify live user-facing instructions). Privatising any of those
+four remains available to Task 7 as budget arithmetic, at the costs
+stated here.
+
+**F-02 — Zero/near-zero-reference wrappers to delete (`format`,
+`db-shell`, `sonar`, `dev-services-stop`).** Evidence is the
+reference table above: `format` 0, `db-shell` 0, `sonar` 0
+exact-token and `\b` lines outside `justfile` (and outside this
+report's self-quotation); `dev-services-stop` 1, the historical
+plan line `docs/superpowers/plans/2026-11-05-github-followups.md:271`
+(its only other mentions are inventory lists, e.g. the v2 spec at
+`docs/superpowers/specs/2026-10-21-narrare-v2-architecture-design.md:287,290`,
+which a deletion proposal must update). All four bodies are
+one/two-line wrappers whose targets survive deletion:
+`format` (justfile:112-113) wraps `ruff check --fix` + `ruff format`
+over `app scripts e2e` — note it has no Biome fix leg, asymmetric
+with `lint` (justfile:95-98) — replacement is the two `uv run ruff`
+commands verbatim; `db-shell` (:289) wraps one
+`docker compose … exec postgres psql -U narrare -d narrare_v2_dev`
+line; `sonar` (:320) wraps `scripts.sonar`, which stays runnable as
+`uv run python -m scripts.sonar …` (the wrapper's own
+`[positional-arguments]`/`"$@"` pattern at :318-320 is correct —
+deletion grounds are disuse, not defect); `dev-services-stop`
+(:14) wraps `docker compose … down`, the stop half of the
+`dev-services` pair whose start half is privatised under F-01 —
+deleting the stop wrapper makes the pair asymmetric in `--list`,
+but with one historical reference in the tree the symmetry is
+theoretical; Task 7 may keep it as a deliberate exception and
+record why. `format`'s deletion also removes the only fix-mode
+entry point; if the owner wants one kept, that is a `keep` +
+asymmetry decision for section 7, not a silent default.
+
+**F-03 — `just --list` descriptions are fragments or misleading
+summaries (11 recipes).** Only the last comment line above a recipe
+is shown, and in these eleven the last line is not a summary:
+`dev-web` (comment justfile:33-34, list shows "NARRE_E2E_WEB_PORT
+itself, no flag needed here."); `test-cov` (:149-150, "Both roots,
+like `test`." — elliptical rather than broken, included for
+uniformity); `test-docs` (:154-156, "app/kernel/tests/
+conftest.py out — these file-only tests need no fixtures.");
+`test-frontend-cov` (:220-226, "web/x), the form sonar-scanner
+documents; …"); `test-frontend-changed` (:231-232, "frontend work,
+mirroring the pre-commit hook. …"); `test-video-cov` (:255-259,
+"`test-frontend-cov` produces for web/."); `fuzz` (:209-211,
+"fuzz/workdir/ and fuzz/crash-*."); `db-reset` (:268-269,
+"db-init ends in."); `db-revision` (:279-281, "NARRE_DATABASE_URL
+or NARRE_DEV_DB_PORT reaches alembic unchanged."). Two further
+recipes show complete sentences that summarise the wrong thing:
+`test-e2e` (:160-166, list line is the tracing sentence at :166,
+purpose at :164) and `test-e2e-file` (:193-197, list line :197,
+purpose at :193-195). Remedy sketch for section 7: reorder each
+comment block so the summary sentence is last (zero-behaviour
+`document-only` change), or adopt the `[doc("…")]` attribute
+(absent today, Task 1 section 1) where reordering would bury
+load-bearing detail; either way `--list` must show purpose first.
+
+**F-04 — Composition by body `just …` calls instead of recipe
+dependencies (`check`, `verify`, `check-generated`).** No recipe
+uses `:` dependency lists or `&&` (see cross-cutting (b)). The
+convertible sites: `check` body-calls its four legs
+(justfile:67-70), `verify` body-calls five legs including
+`test-e2e {{scope}}` (:88-92), `check-generated` body-calls
+`just generate` mid-shebang before its git comparison (:303).
+Sequencing is currently shell sequencing inside nested `just`
+processes: order holds (a failing leg aborts its own recipe and the
+parent line), but the dependency graph is invisible to just-level
+tooling (`--summary`/`--list` consumers, completion, any future
+grouping), failure attribution names the inner recipe rather than
+the parent's leg list, and a parent `--dry-run` prints composition
+lines (`just lint`, …) rather than the expanded leg commands in
+one place (Task 1 section 1 dry-ran only leaf recipes `lint` and
+`typecheck`). Conversion to dependency syntax (`check: lint
+typecheck check-brand check-design-tokens`, …, and
+`check-generated: generate` with the comparison staying in the
+body) preserves sequential order and failure abort while restoring
+graph visibility and single-place dry-run expansion. Explicit
+exceptions, not part of this finding: `dev` (justfile:42-44) needs
+`&` backgrounding plus trap/wait, which dependencies cannot
+express; `dev-setup` (:62-63) needs services/schema after
+sync/install/hooks (dependencies run before the body, and
+`db-init` needs the synced environment); `db-reset` (:277) needs
+`db-init` after drop/create. Gate-equivalence consequences
+(`check` vs `verify` vs CI replication) are Task 3's; this finding
+decides only the intra-justfile mechanism.
+
+**F-05 — Single-value parameters interpolated unquoted (`verify`
+scope, `test-file` file, `fuzz` seconds, `new-capability` name).**
+Just substitutes `{{…}}` textually, so an unquoted value containing
+whitespace is re-split by the shell into several words. Sites:
+`verify` justfile:92 (`just test-e2e {{scope}}`, contrast the
+quoted `"{{scope}}"` inside `test-e2e` at :176); `test-file` :147
+(`uv run pytest {{file}} -v`); `fuzz` :214
+(`-max_total_time={{seconds}}` embedded in a flag token);
+`new-capability` :315 (`scripts.new_capability {{name}}`).
+Tier 1, proven: `test-file` — Task 1 section 1 dry-ran
+`just --dry-run test-file "app/x.py::test a"` and the printed
+command was `uv run pytest app/x.py::test a -v` (two shell words),
+so a parametrised node id with a space cannot be addressed today;
+`test-file` is a named inner-loop gate (`AGENTS.md:28`). Tier 2,
+latent: the other three have single-token valid domains (scope is
+`affected`/`all`/a capability name, seconds is numeric, name is a
+capability slug — `db-revision`'s message shows the intended
+handling at justfile:283-285 via `[positional-arguments]` and
+`"$1"`), so breakage needs out-of-domain input; flagged because
+the fix is one pair of quotes each and the pattern should not
+depend on callers staying in-domain. Correct quoted exemplars
+inside shebangs: `test` workers `"{{workers}}"` (justfile:128),
+`test-e2e` workers/scope (:175-176). Remedy sketch: quote each
+site (`just test-e2e "{{scope}}"`, `pytest "{{file}}"`,
+`-max_total_time="{{seconds}}"`, `scripts.new_capability "{{name}}"`);
+no parameter or name changes.
+
+**F-06 — Frontend/video coverage pair duplicates one body
+(`test-frontend-cov`, `test-video-cov`).** Bodies differ only in
+project directory and the lcov path/prefix argument:
+`test-frontend-cov` (justfile:227-229) runs
+`pnpm --dir web test:coverage` then the normaliser with default
+prefix `web`; `test-video-cov` (:260-262) runs the `video/`
+twin with explicit prefix `video` (normaliser contract at
+`scripts/sonar_lcov.py:21-22`). Both are CI-invoked by name
+(`.github/workflows/ci.yml:497` and `:619`), so merging into one
+parametrised recipe (e.g. a target argument defaulting to today's
+frontend behaviour) touches those two call sites and trades a
+`-1` public slot plus a single fix site for F-07 against a
+parameter branch in a two-line body. The merge is proposed, not
+assumed free: if Task 7 judges the branch worse than the
+duplication, both rows fall back to `keep` with F-07 fixed in
+place and the public count rises by one against the arithmetic
+above. Backend `test-cov` (justfile:151-152, pytest-cov, serial by
+design per :121-122) is not part of this pair despite the shared
+name stem.
+
+**F-07 — Bare `python3` in the coverage recipes
+(`test-frontend-cov`, `test-video-cov`).** justfile:229 and :262
+invoke `python3 scripts/sonar_lcov.py …` while every other Python
+invocation in the file goes through `uv run` (e.g. :74, :78, :82,
+:152). The script is stdlib-only (`scripts/sonar_lcov.py:28-29`
+imports `sys`/`pathlib`), so the bare call works today; the defect
+is determinism/consistency — an unpinned system `python3`
+(including its absence or store-stub behaviour on some platforms)
+instead of the project environment. Remedy sketch:
+`uv run python scripts/sonar_lcov.py …` at both sites (one site if
+F-06 merges).
+
+**F-08 — Duplicated E2E preamble in `test-e2e` and
+`test-e2e-file`.** The tracing/cleanup preamble is verbatim in
+both shebangs: `rm -rf test-results`, `trace_flags=()`, the
+`NARRE_E2E_TRACE=1` conditional (justfile:170-174 ≡ :202-206), and
+both final pytest lines carry `-m e2e --timeout=240
+"${trace_flags[@]}"` (:191, :207). The recipes themselves must
+both stay public and distinct — `test-e2e` resolves affected
+paths and sizes workers (:176-190), `test-e2e-file` execs
+caller-supplied pytest arguments under `[positional-arguments]`
+(:198-207) and is named as a gate in `AGENTS.md:28` — so merging
+the recipes would break a documented entry point. The duplication
+is five lines of shell state, which just recipe dependencies
+cannot share (each recipe body is its own shell process); the
+extraction target is a small sourced preamble script (both bodies
+are bash shebangs with `set -euo pipefail`, so sourcing composes),
+owned by section 7's proposal. `rm -rf test-results` at :170/:202
+is noted for section 4's safety pass; its duplication is this
+finding.
+
+**F-09 — `db-reset` is destructive behind an echo and a sleep,
+with no confirmation attribute.** Body (justfile:270-277): echoes
+"This drops narrare_v2_dev. Ctrl+C to cancel.", sleeps 3 (:272),
+then `DROP DATABASE IF EXISTS narrare_v2_dev WITH (FORCE)` (:274)
+and `CREATE DATABASE` (:276) before `just db-init` (:277). No
+`[confirm]` attribute exists anywhere in the file (Task 1
+section 1), and the sleep is a speed bump, not a confirmation: it
+fires identically inattentively, gives no typed-target check, and
+cannot be answered programmatically. External references (29) show
+it is a walked manual step, so the fix must preserve one-command
+ergonomics for the intentional case while making the accidental
+case hard: just's `[confirm]` prompt, or an explicit
+environment-variable/typed-name gate, is section 7's choice;
+section 4 owns the deeper safety analysis (FORCE drop semantics,
+recreate-window failure states). This row also carries F-03 (its
+`--list` line is the fragment "db-init ends in.").
+
+**F-10 — Variadic parameters interpolated unquoted (`screenshots`,
+`demo-video`).** Bodies join `{{args}}` with spaces and let the
+shell re-split (justfile:242, :246), so any single argument
+containing whitespace (a demo recipe path with a space, a filter
+expression) arrives as several arguments. Both recipes omit
+`[positional-arguments]`. The correct pattern already exists
+twice-plus in this file: `embed-eval` (:106-108), `test-e2e-file`
+(:198-207) and `sonar` (:318-320) declare the attribute and pass
+`"$@"` (the last deleted under F-02 for disuse, pattern retained
+here as evidence). Remedy sketch: add `[positional-arguments]` to
+both recipes and pass `"$@"`, copying `embed-eval` exactly; no
+parameter changes. `test-file` is the single-value sibling,
+decided in F-05.
+
 ## 3. Gate equivalence and spec conformance
 
 ## 4. Safety, portability and determinism
