@@ -2090,6 +2090,24 @@ export interface components {
             skipped_relations: components["schemas"]["SkippedRelationRead"][];
         };
         /**
+         * ActivityNovel
+         * @description One book's series over the same window as ``ActivityRead.points``.
+         *
+         *     Dense and oldest-first, zero-days included, negative nets honest. On
+         *     every day the books' words sum to the atelier point of that day.
+         */
+        ActivityNovel: {
+            /**
+             * Novel Id
+             * Format: uuid
+             */
+            novel_id: string;
+            /** Points */
+            points: components["schemas"]["ActivityPoint"][];
+            /** Title */
+            title: string;
+        };
+        /**
          * ActivityPoint
          * @description One day of the activity window: the date and the atelier's net words.
          *
@@ -2122,6 +2140,8 @@ export interface components {
          *     reaches it; ``goal_remaining`` is what the day still owes,
          *     ``max(0, goal - today_words)`` — a negative day owes the goal plus
          *     the removal — and 0 when no goal is stored or the day is done.
+         *     ``novels`` carries one dense series per book with a row inside the
+         *     window, archived books included, ordered by ``novel_id``.
          */
         ActivityRead: {
             /** Daily Goal Words */
@@ -2130,6 +2150,8 @@ export interface components {
             goal_met: boolean;
             /** Goal Remaining */
             goal_remaining: number;
+            /** Novels */
+            novels: components["schemas"]["ActivityNovel"][];
             /** Points */
             points: components["schemas"]["ActivityPoint"][];
             /** Streak Days */

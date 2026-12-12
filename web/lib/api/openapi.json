@@ -22,6 +22,34 @@
         "title": "AcceptRead",
         "type": "object"
       },
+      "ActivityNovel": {
+        "description": "One book's series over the same window as ``ActivityRead.points``.\n\nDense and oldest-first, zero-days included, negative nets honest. On\nevery day the books' words sum to the atelier point of that day.",
+        "properties": {
+          "novel_id": {
+            "format": "uuid",
+            "title": "Novel Id",
+            "type": "string"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/ActivityPoint"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "novel_id",
+          "title",
+          "points"
+        ],
+        "title": "ActivityNovel",
+        "type": "object"
+      },
       "ActivityPoint": {
         "description": "One day of the activity window: the date and the atelier's net words.\n\nThe net is honest — a day that removed more text than it added carries\na negative count, and a day without a row carries zero.",
         "properties": {
@@ -43,7 +71,7 @@
         "type": "object"
       },
       "ActivityRead": {
-        "description": "The atelier's activity across all the user's novels (W3).\n\n``points`` cover the requested window oldest-first, zero-days\nincluded; ``streak_days`` counts consecutive days with a nonzero net\nending today — or yesterday, which keeps the streak alive until the\nday after tomorrow without writing; ``weekly_average`` is the mean\nnet words per day over ALL days of the window (zero-days in the\nbasis), one decimal; ``today_words`` is today's net across novels.\n\nThe daily goal (W4 row 25) is the user's own ``daily_goal_words`` —\natelier scope, never a book target; ``None`` is the honest unset.\n``goal_met`` is true exactly when a goal is stored and today's net\nreaches it; ``goal_remaining`` is what the day still owes,\n``max(0, goal - today_words)`` — a negative day owes the goal plus\nthe removal — and 0 when no goal is stored or the day is done.",
+        "description": "The atelier's activity across all the user's novels (W3).\n\n``points`` cover the requested window oldest-first, zero-days\nincluded; ``streak_days`` counts consecutive days with a nonzero net\nending today — or yesterday, which keeps the streak alive until the\nday after tomorrow without writing; ``weekly_average`` is the mean\nnet words per day over ALL days of the window (zero-days in the\nbasis), one decimal; ``today_words`` is today's net across novels.\n\nThe daily goal (W4 row 25) is the user's own ``daily_goal_words`` —\natelier scope, never a book target; ``None`` is the honest unset.\n``goal_met`` is true exactly when a goal is stored and today's net\nreaches it; ``goal_remaining`` is what the day still owes,\n``max(0, goal - today_words)`` — a negative day owes the goal plus\nthe removal — and 0 when no goal is stored or the day is done.\n``novels`` carries one dense series per book with a row inside the\nwindow, archived books included, ordered by ``novel_id``.",
         "properties": {
           "daily_goal_words": {
             "anyOf": [
@@ -63,6 +91,13 @@
           "goal_remaining": {
             "title": "Goal Remaining",
             "type": "integer"
+          },
+          "novels": {
+            "items": {
+              "$ref": "#/components/schemas/ActivityNovel"
+            },
+            "title": "Novels",
+            "type": "array"
           },
           "points": {
             "items": {
@@ -91,7 +126,8 @@
           "today_words",
           "daily_goal_words",
           "goal_met",
-          "goal_remaining"
+          "goal_remaining",
+          "novels"
         ],
         "title": "ActivityRead",
         "type": "object"

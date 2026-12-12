@@ -135,6 +135,7 @@
   "shell.topbar.search": "Search",
   "shell.topbar.search.note": "Command palette comes later",
   "shell.topbar.shelf": "The Bookshelf",
+  "shell.topbar.statistics": "Statistics",
   "shell.topbar.volume": "Vol. {volume}",
   "shell.topbar.words": "{count, number} words",
   "shell.topbar.wordsTotal": "{count, number} words total",

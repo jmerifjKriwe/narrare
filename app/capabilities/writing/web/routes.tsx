@@ -15,6 +15,10 @@ const WorkspacePage = lazy(async () => {
   const page = await import("./WorkspacePage");
   return { default: page.WorkspacePage };
 });
+const StatisticsPage = lazy(async () => {
+  const page = await import("./StatisticsPage");
+  return { default: page.StatisticsPage };
+});
 const LoreGraphDock = lazy(async () => {
   const panel = await import("./LoreGraphDock");
   return { default: panel.LoreGraphDock };
@@ -66,6 +70,24 @@ const novelRoute = createRoute({
   component: WorkspacePage,
 });
 
+/**
+ * The writing statistics page (#1037): the shelf banner's door opens here.
+ * The same setup gate as the shelf and the workspace — an unconfigured
+ * instance is handed to `/setup` before the page ever mounts; the page's
+ * own read (the activity aggregate) answers inside the page. A plain
+ * route under the root, never the workspace leaf: the chrome resolves no
+ * book from it.
+ */
+const statisticsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/statistics",
+  beforeLoad: async () => {
+    const complete = await queryClient.ensureQueryData(setupStatusQueryOptions);
+    if (!complete) throw redirect({ to: "/setup" });
+  },
+  component: StatisticsPage,
+});
+
 // The dock convention (scripts/generate_capabilities.py): the host
 // capability may itself export a dock — factories, never an import of the
 // workspace route (rule 1); the generated table passes the workspace route
@@ -95,7 +117,7 @@ export const dockRoutes = [
 // The route consts stand on their own on purpose: a contextual type here
 // (a `Route[]` annotation or satisfies) degrades createRoute's inference to
 // `any` paths, and with it the router's checked `to=` props.
-export const routes = [homeRoute, novelRoute] as const;
+export const routes = [homeRoute, novelRoute, statisticsRoute] as const;
 
 // The workspace convention (scripts/generate_capabilities.py): the shell's
 // chrome reads the route id from the generated leaf (web/lib/generated/
