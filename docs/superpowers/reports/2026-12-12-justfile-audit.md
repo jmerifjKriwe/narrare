@@ -2314,6 +2314,1512 @@ Task 7 as stated.
 
 ## 7. Prioritised proposals
 
+This section implements nothing; it is the audit's deliverable of
+prioritised, fully-specified proposals for later implementation work.
+It consumes sections 1-6 and branches on the section 6 recommendation
+as the plan requires: **stay on just, better used (250/300; mise tasks
+210, go-task 200, poe 185, GNU make 65 — section 6.2)**. The
+fully-specified proposals below are therefore just-hardening
+proposals. A runner switch is not proposed at equal weight: it appears
+only in brief form at the end of this section, as the named trigger
+and alternative recorded in section 6.4.
+
+Priority semantics (plan Task 7 Step 1): **P0** = can lose data,
+silently pass a gate, or block a contributor class; **P1** =
+correctness/maintainability defects with a workaround; **P2** =
+polish. Every finding F-01...F-32 from sections 2-5 maps to at least
+one proposal below or to an explicit accept (A-01...A-04); the
+finding-to-proposal mapping table after the accepts mechanically
+closes the loop, and the QC record at the end of this section re-runs
+the brief Step 3 completeness checks.
+
+Every proposal carries the fields the brief and spec section 8
+require: finding IDs, evidence file:line, the exact proposed change,
+the three governance-budget statements ((1) the concrete failure it
+prevents, (2) the effort it creates for **every** future change,
+(3) the cheaper alternative), effort S/M/L, lane with routing reason,
+public-recipe-count delta, proof gate for the later implementation,
+and owner-decision flag.
+
+**Lane convention for this section.** AGENTS.md's Lane B test speaks
+of "one capability folder"; justfile, workflow and hook changes live
+at the repo root, not inside a capability folder, so no such proposal
+could literally meet that clause. The routing below adapts it
+conservatively and the coordinator's routing call remains final
+(AGENTS.md: in doubt, Lane A): **Lane B** only where the change is
+confined to at most three files in one tooling surface, at most 400
+changed lines, no public-recipe-count change, no new module or
+workflow definition, and an existing named gate proves it. **Lane A**
+where the public surface/count changes, a new script module or pin
+mechanism is introduced, a CI gate definition or the spec budget
+changes, or doubt remains. A runner switch and a spec-budget change
+are Lane A per the routing assumed throughout.
+
+### Public-count arithmetic (closes F-15's gap; P-19 records it)
+
+Starting count 38 (section 1, live just --summary at the audited
+commit). Section 2's verdicts and this section's count-changing
+proposals, in the order their arithmetic is presented:
+
+| Step | Proposal | Delta | Running total |
+| --- | --- | ---: | ---: |
+| Live count at the audited commit | section 1 | — | 38 |
+| Privatise five composition legs | P-07 (F-01) | -5 | 33 |
+| Delete four dead wrappers | P-08 (F-02) | -4 | 29 |
+| Merge the coverage pair | P-11 (F-06) | -1 | 28 |
+| Add the brand-assets writer | P-16 (F-31) | +1 | 29 |
+| Privatise lint and typecheck legs | P-19 (F-15) | -2 | 27 |
+
+Cross-check: the first three steps reproduce section 2's published
+arithmetic exactly (38 - 5 - 4 - 1 = 28, section 2 public-count
+paragraph). Every other proposal in this section is count-neutral
+(delta 0, stated per proposal), including P-21, which explicitly
+chooses document over wrap for F-29/F-30 (wrapping either would cost
++1 each). **End count: 27** = the 24 target plus the recorded
+deviation of 3, provided P-19's deviation-recording edit lands with
+it. The residual gap to the 24 target is therefore 3, recorded in
+the spec by P-19, not silent. Two stated forks reopen the closure
+and are priced where they belong: if the coverage merge (P-11) is
+rejected in favour of fixing F-07 in place on both recipes, the end
+count is 28 and P-19 must either record a deviation to 28 (owner
+decision) or drop the P-16 writer to its document fallback (-1,
+back to 27); if the 1.58.0 private-invocation verification in P-07
+fails, the privatisation deltas in P-07/P-19 shrink and the closure
+must be re-struck before any of those proposals merges (see P-07
+for the decision tree). No other remainder is left implicit.
+
+### P-01 — [P0] Put db-reset behind a real confirmation
+
+- **Findings:** F-09 (section 2; deepened section 4.2).
+- **Evidence:** justfile:270-277 — echo at :271, `sleep 3` at :272,
+  `DROP DATABASE IF EXISTS narrare_v2_dev WITH (FORCE)` at :274,
+  `CREATE DATABASE` at :276, `just db-init` at :277; no `[confirm]`
+  anywhere in the file (section 1 inventory); walked manual step at
+  `docs/dev/QUICKSTART.md:52`; 29 external references (section 2).
+- **Exact change:** add the `[confirm]` attribute with an explicit
+  prompt naming the target, `[confirm("Drop narrare_v2_dev and recreate it?")]`,
+  immediately above `db-reset` (justfile:270), and delete the
+  `sleep 3` line (:272); the echo may stay or go with the sleep —
+  the attribute replaces it as the guard. No other body line changes:
+  the hardcoded literal target (section 4.2) bounds the blast radius
+  to the one development database, and `[private]` is rejected
+  because db-reset is a documented manual step, not a composition
+  leg. The recreate window (failure between :274 and :276 leaves no
+  database until the next `just db-init`, section 2 (c)) is accepted
+  as-is: `just db-init` is the documented recovery and one command
+  away.
+- **Spec section 8 statements:** (1) *Failure prevented:* a stray
+  invocation, a habit-typed Enter, or a misremembered recipe name
+  destroying the development database behind nothing but a 3-second
+  speed bump that fires identically when nobody is attending — with
+  `WITH (FORCE)` (justfile:274) a running dev stack does not even
+  resist the drop. (2) *Effort for every future change:* every
+  intentional reset now costs one confirmation keystroke, and every
+  future change to the recipe must keep the attribute (removing it
+  re-opens the finding); scripted callers must pass `--yes`
+  (feature since 1.17.0/1.23.0 prompt form, section 6.1), and no
+  caller in the tree scripts db-reset (section 4.2 grep: defined at
+  :270, called nowhere else in the justfile). (3) *Cheaper
+  alternative:* a typed database-name gate or an environment-variable
+  opt-in (`NARRE_CONFIRM_DB_RESET=1`) — both are more code than the
+  attribute, and the typed form is friction the intentional user
+  pays on every legitimate reset; keeping echo+sleep is cheaper
+  still and prevents nothing, which is the defect.
+- **Effort:** S (one attribute line added, one line deleted).
+- **Lane:** B — one file (justfile), count-neutral, no new surface,
+  no CI definition change; proved by the existing manual step itself.
+- **Public count:** delta 0.
+- **Proof gate (later implementation):** `just --dump` shows the
+  confirmation attribute on db-reset and the recipe refuses on a
+  declined prompt in a scratch run with piped input (the section
+  6.3 probe form), and proceeds on `--yes`; `just check` stays
+  green. db-reset itself is never run against a real database for
+  this proof.
+- **Owner decision:** No.
+
+### P-02 — [P0] Single-source the fast gate in CI instead of replicating it
+
+- **Findings:** F-11.
+- **Evidence:** `.github/workflows/_lint.yml:75,77,84,88` restate
+  check's four body calls (justfile:67-70) by hand; drift already
+  recorded at `_lint.yml:79-81` (issue #1259: a PR landed stale brand
+  assets/tokens because CI ran only two legs); the header list at
+  `_lint.yml:1-3` already omits the conditional `test-docs` step at
+  `_lint.yml:91`; reusable-workflow callers at `ci.yml:52` and
+  `nightly.yml:143` move together with any edit here.
+- **Exact change:** in `_lint.yml`, replace only the three
+  `!docs_only`-gated code-path leg steps (`:75` lint, `:77`
+  typecheck, `:84` check-brand) with one step `run: just check`
+  carrying the same `if: ${{ !inputs.docs_only }}` guard. Keep the
+  token step at `:88` as a separate step — it deliberately has **no**
+  `docs_only` guard today (comment at `:85-86`: the portable tokens
+  live under `docs/`, which a docs-only PR changes) — and gate it
+  `if: ${{ inputs.docs_only }}` (updating that comment), so the token
+  leg runs exactly once per path: inside `just check` on code PRs,
+  standalone on docs-only PRs, which still skip
+  lint/typecheck/brand because they never run the `just check` step;
+  `just test-docs` (`:91`), `just check-generated` (`:93`) and
+  gitleaks (`:94`) are unchanged. (Replacing `:88` along with the
+  other three would either drop the token check on docs-only PRs
+  under a `!docs_only` guard — the #1259 class on that path — or run
+  lint/typecheck/brand on docs-only PRs if ungated; the split above
+  is what makes the stated preserved behaviour producible.) Update
+  the header comment (`:1-3`) to list the conditional test-docs step
+  it currently omits. Update the contract assertions that pin the
+  old run strings (`app/kernel/tests/test_ci_contracts.py:419`
+  expects `just lint` / `just typecheck` run lines under
+  `!inputs.docs_only`) to the new form in the same change: assert
+  the `just check` run carries `!inputs.docs_only`, and the
+  `just check-design-tokens` run carries `inputs.docs_only` without
+  the negation.
+  **Consciously sacrificed:** per-leg step reporting inside the
+  `lint-types` job (one step now reports all four legs; a failure
+  names the leg in the log body, not the step title). **Preserved:**
+  docs-only leg selection, and the parallel job split above the
+  workflow (`ci.yml:52,210,244,474,558,584` — `lint-types`, `tests`,
+  `frontend`, `build`, `video-check`, per-capability E2E are separate
+  jobs and stay so; a single `just check` inside one job never
+  reproduced that parallelism, per section 3's trade-off analysis).
+- **Spec section 8 statements:** (1) *Failure prevented:* a recurrence
+  of #1259 — `just check` gaining or changing a leg locally while CI
+  silently runs the old list to green, so a PR proves less than the
+  fast gate claims (and the TESTING.md:101 misdescription in F-12
+  becomes structurally impossible to reintroduce for this gate).
+  (2) *Effort for every future change:* every future change to
+  `check`'s leg list now edits exactly one place (the justfile) and
+  takes effect in CI with no workflow edit (the docs-only token
+  step names the `check-design-tokens` recipe directly and is the
+  one deliberate second call site, kept so docs-only PRs skip the
+  other three legs); the cost paid on every
+  red run is coarser step attribution inside one job, and any future
+  per-leg CI reporting need must be bought back deliberately
+  (e.g. --dump-driven step generation), not by re-copying the list.
+  (3) *Cheaper alternative:* keep the replication and extend the
+  existing contract test to assert step-list equality with `check`'s
+  legs — cheaper (no workflow behaviour change, reporting kept) but
+  it preserves two definitions and only catches drift at PR time;
+  this proposal chooses single-sourcing over detection, and the
+  contract-test update above is still required either way.
+- **Effort:** M (workflow edit in one reusable definition, header
+  comment, contract-test update, two caller workflows verified).
+- **Lane:** A — it redefines a CI gate (the definition every PR and
+  the nightly share) and consciously sacrifices per-leg reporting;
+  in doubt, Lane A.
+- **Public count:** delta 0.
+- **Proof gate:** a PR run exercising both paths — code PR shows the
+  single `just check` step green with all four legs in its log and
+  the standalone token step skipped (token leg runs exactly once);
+  docs-only PR shows no `just check` step, the standalone
+  token step running, plus test-docs + check-generated — i.e. tokens
+  present, lint/typecheck/brand absent; `just test-file
+  app/kernel/tests/test_ci_contracts.py` green; nightly's `_lint`
+  call (`nightly.yml:143`) unaffected.
+- **Owner decision:** Yes — the per-leg-reporting sacrifice is a CI
+  reporting decision for the owner, stated here rather than buried.
+
+### P-03 — [P0] Extract portable worker sizing from test and test-e2e
+
+- **Findings:** F-17, F-18; F-26 (threshold unification half); F-19
+  (the test recipe's shebang, removed by the one-line form below).
+- **Evidence:** justfile:133-134 (`/proc/meminfo` with fallback,
+  `nproc` with fallback in `test`), :185 (`/proc/meminfo` with **no**
+  fallback in `test-e2e`, under `set -euo pipefail` at :169, so a
+  non-Linux host aborts before pytest); thresholds differ between
+  siblings (`test` 4 GB->4 / 2 GB->2 / else 1 at :135-138; `test-e2e`
+  6 GB->2 / else 1 at :186); explicit-argument bypass at :140-142 and
+  attached-serial at :129 and :181-183.
+- **Exact change:** add a stdlib-only module `scripts/worker_count.py`
+  exposing the sizing decision for both modes, preserving today's
+  Linux numbers verbatim: mode `test` — 4 workers at >= 4 GB
+  available, 2 at >= 2 GB, else 1, capped at `os.cpu_count()`;
+  mode `e2e` — 2 at >= 6 GB, else 1; an explicit non-empty
+  `--workers` argument wins unchanged; `NARRE_E2E_ATTACH` present
+  forces 0 (serial) unchanged, with the existing echo strings kept.
+  Available memory is read portably, in order: `os.sysconf`
+  (`os.sysconf("SC_AVPHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")`)
+  where those names are present in `os.sysconf_names` (the available-
+  pages key is `SC_AVPHYS_PAGES` — verified against Python 3.14.4's
+  `os.sysconf_names`, which has no `SC_AVAIL_PHYS`); the current
+  `/proc/meminfo` `MemAvailable` parse as the Linux branch; a Windows
+  branch via stdlib `ctypes` (`GlobalMemoryStatusEx` available
+  physical memory); otherwise `None`, which thresholds as
+  below-lowest (1 worker) — never an abort, on any platform.
+  CLI form: `uv run python -m scripts.worker_count --mode test|e2e
+  --workers "{{workers}}"` prints the count on stdout (human echoes
+  to stderr). `test` (justfile:125-143) becomes one logical sh line —
+  no shebang — `uv run pytest app scripts/tests -v -n "$(uv run
+  python -m scripts.worker_count --mode test --workers
+  "{{workers}}")"`, so the explicit/attached decisions live in the
+  helper, not the recipe. `test-e2e` consumes the same helper
+  through P-04's entry module (import, not CLI). Add table-driven
+  unit tests (`scripts/tests/test_worker_count.py`) monkeypatching
+  the memory/core probes: both threshold tables, explicit override,
+  attached override, the `None`-memory fallback for both modes, and
+  one unmocked test exercising the real memory probe: it asserts
+  every `os.sysconf` key name the probe uses is present in
+  `os.sysconf_names`, and that the real probe returns a non-negative
+  int or the documented `None` fallback without raising on the host
+  platform — the test that makes a wrong constant name fail loudly
+  instead of silently degrading off-Linux sizing to one worker.
+- **Spec section 8 statements:** (1) *Failure prevented:* a macOS or
+  Windows contributor running `just test-e2e` today aborts before
+  pytest (F-18) and running `just test` silently degrades to one
+  worker (F-17) — two failure modes for one missing abstraction; the
+  extraction also ends two divergent shell copies of one decision.
+  (2) *Effort for every future change:* every future threshold or
+  platform change edits one tested Python function instead of two
+  bash blocks, at the cost of a new module every contributor's test
+  run now imports (stdlib-only, no new dependency) and a subprocess
+  hop inside the recipe line whose failure must stay loud
+  (a failing helper fails the recipe line).
+  (3) *Cheaper alternative:* patch the two shell probes in place
+  (add fallback branches and a sysctl/vm_stat branch per OS) —
+  less code today, but it keeps the duplication, the bash
+  dependency, and untestable shell logic; a sourced shared bash
+  preamble (section 2 F-08's sketch) fixes duplication without
+  fixing portability, which is F-18's whole point.
+- **Effort:** M (one module, unit tests, two recipe lines).
+- **Lane:** A — introduces a new script module consumed by two gate
+  recipes; crosses the justfile/scripts boundary.
+- **Public count:** delta 0.
+- **Proof gate:** `just test-file scripts/tests/test_worker_count.py`
+  green (including the fallback cases that today abort or degrade);
+  `just --dry-run test 2` and `just --dry-run test` print the new
+  one-line forms; a Linux run of `just test` on one file shows the
+  same worker count the old thresholds produced.
+- **Owner decision:** No (thresholds and bypass semantics are
+  preserved verbatim; only the missing-memory behaviour changes,
+  from abort/degrade to a defined conservative 1).
+
+### P-04 — [P0] Extract the E2E entry logic; stop deleting previous failures' traces
+
+- **Findings:** F-08, F-19 (test-e2e/test-e2e-file part), F-20;
+  F-25 (E2E part).
+- **Evidence:** preamble duplicated verbatim at justfile:170-174 and
+  :202-206 (`rm -rf test-results`, `trace_flags` array, the
+  `NARRE_E2E_TRACE=1` conditional); final lines :191 and :207 carry
+  `-m e2e --timeout=240 "${trace_flags[@]}"`; the recipes' own
+  comments state test-results/ holds every failure's traces
+  (:166, :197); `test-results/` is gitignored (`.gitignore:70`).
+- **Exact change:** add `scripts/e2e_run.py`, a Python entry both
+  recipes exec, preserving each public recipe's distinct contract:
+  `test-e2e` keeps affected-resolution (`scripts.affected --paths
+  "{{scope}}" --worktree` exactly as :176, empty result still exits
+  0 with the same message), P-03 worker sizing (imported), attached
+  serial, and the pytest line `-v -m e2e --timeout=240` plus trace
+  flags plus `-n workers`; `test-e2e-file` keeps
+  `[positional-arguments]`, caller-args passthrough first, then the
+  same flags with no `-n`, and `exec` semantics via exit-code
+  propagation. Recipe forms become one line each:
+  `uv run python -m scripts.e2e_run --scope "{{scope}}" --workers
+  "{{workers}}"` and, for the file recipe,
+  `exec uv run python -m scripts.e2e_run --passthrough "$@"`.
+  Shared logic moves once: trace-flag assembly from
+  `NARRE_E2E_TRACE`, and the results-directory handling — **replace
+  both `rm -rf test-results` lines with rename-aside**: if
+  `test-results/` exists, `shutil.move` it to
+  `test-results.prev-<timestamp>` (same parent) and
+  start fresh. The same change adds `test-results.prev-*/` to
+  `.gitignore` beside the exact `test-results/` line at
+  `.gitignore:70` — the sibling directory is **not** matched by that
+  line (`git check-ignore` confirms), so without the new pattern
+  every rename-aside would leave an untracked directory behind.
+  Nothing is recursively deleted by the recipes
+  anymore, so a second run no longer destroys the first failure's
+  evidence (F-20) and the F-08 duplication is gone with the arrays.
+  Add unit tests (`scripts/tests/test_e2e_run.py`) for trace-flag
+  assembly, rename-aside on a tmp directory (previous contents
+  survive), attached/explicit worker passthrough, and
+  passthrough-argument fidelity, with subprocess mocked.
+- **Spec section 8 statements:** (1) *Failure prevented:* off-Linux
+  the E2E recipes cannot start at all (bash arrays + the F-18 probe,
+  fixed here and in P-03); on every platform, any second E2E run
+  erases the traces of the previous failure before producing new
+  ones, and the two copies of the preamble drift independently.
+  (2) *Effort for every future change:* E2E entry changes edit one
+  tested module instead of two shebangs, at the cost of one more
+  module in the test path and rename-aside litter
+  (`test-results.prev-*` directories a developer occasionally cleans
+  by hand — untracked via the companion `.gitignore` edit above,
+  never tracked work). (3) *Cheaper
+  alternative:* a sourced shared bash preamble (section 2's F-08
+  sketch) removes the duplication in fewer lines but keeps bash,
+  the arrays, and the `rm -rf` — it fixes F-08 and neither F-19 nor
+  F-20; keeping `rm -rf` but echoing first is cheaper still and
+  prevents nothing.
+- **Effort:** M (one module, unit tests, two recipe bodies, one
+  `.gitignore` line).
+- **Lane:** A — new module behind two public gate recipes, including
+  the container-gate caller (`release-gates.yml:210-214` runs
+  `just test-e2e chat`, name unchanged).
+- **Public count:** delta 0 (both recipe names and contracts kept).
+- **Proof gate:** `just test-file scripts/tests/test_e2e_run.py`
+  green; `just test-e2e settings` (one capability suite, the smoke
+  suite) green locally or in CI; `just test-e2e-file` on one node
+  green; a deliberate second run leaves `test-results.prev-*` with
+  the first run's traces intact, `git check-ignore` matches a
+  `test-results.prev-*/` path, and `git status` stays clean of them;
+  CI `_e2e.yml:126` invocation form
+  unchanged.
+- **Owner decision:** No.
+
+### P-05 — [P0] Extract dev supervision to a portable script
+
+- **Findings:** F-19 (dev and dev-api parts).
+- **Evidence:** six bash shebangs at justfile:27,40,126,168,200,301
+  with `set -euo pipefail` second lines; `dev`'s job control at
+  :43-46 (`just dev-api &`, `api=$!`, trap kill on EXIT, `wait`);
+  `dev-api`'s whole body is the three-line shebang at :27-31.
+  Section 6.3 verified just can select a shell per OS; that does not
+  make these bodies portable — they still presuppose bash.
+- **Exact change:** add `scripts/dev_stack.py` (stdlib `subprocess`):
+  run `just dev-services` to completion; start `just dev-api` and
+  `just dev-web` as child processes; on SIGINT/SIGTERM (and on
+  either child exiting) terminate both children, wait for them, and
+  exit with the first child's code. `dev` (justfile:39-46) becomes
+  the one line `uv run python -m scripts.dev_stack`. Convert
+  `dev-api` itself from a bash shebang to a single logical sh recipe
+  line with the same expansions and defaults:
+  `NARRE_ALLOWED_ORIGINS="${NARRE_ALLOWED_ORIGINS:-http://127.0.0.1:${NARRE_E2E_WEB_PORT:-3100},http://localhost:${NARRE_E2E_WEB_PORT:-3100}}"
+  uv run uvicorn app.api.main:app --reload --port
+  "${NARRE_E2E_API_PORT:-8000}"` (just's default shell performs the
+  expansions in the one line; no arrays, no pipefail needed for a
+  single command). `dev-web` already is a plain one-liner and is
+  untouched. Add a unit test for the supervisor's terminate-on-exit
+  logic with fake children.
+- **Spec section 8 statements:** (1) *Failure prevented:* a
+  contributor without bash (native Windows above all) cannot start
+  `just dev` at all today — the trap/backgrounding body is bash or
+  nothing — and a bash-only supervisor is the kind of body that
+  silently leaves an orphaned uvicorn holding :8000 when its trap
+  misfires. (2) *Effort for every future change:* dev-stack process
+  supervision now changes in tested Python instead of shell job
+  control, at the cost of `dev` gaining a `uv run` hop before any
+  output (already true of every child) and one more module to keep
+  signal handling correct on each OS. (3) *Cheaper alternative:*
+  keep the bash body and declare `dev`/`dev-api` Linux-plus-Git-Bash
+  by documentation — cheapest, and it formally accepts the blocked
+  contributor class this audit scores heaviest (cross-platform
+  30/100, section 6.1); an OS-conditional just layer ([windows] on
+  set shell, section 6.3) would still need a PowerShell twin of the
+  trap logic maintained forever.
+- **Effort:** M.
+- **Lane:** A — new module behind the primary developer entry point.
+- **Public count:** delta 0 (`dev` public; `dev-api`/`dev-web`
+  privatised under P-07, names unchanged for composition).
+- **Proof gate:** `just dev` smoke in the implementation change —
+  stack comes up on the default ports, Ctrl+C stops both children
+  (no listener remains on :8000/:3100), `just check` green, and the
+  supervisor unit test green.
+- **Owner decision:** No.
+
+### P-06 — [P1] Make check-generated a guarded Python entry, not a mutating shebang
+
+- **Findings:** F-21; F-19 (check-generated part); F-04
+  (check-generated part, superseded here — see P-10).
+- **Evidence:** justfile:300-311 — shebang gate that runs
+  `just generate` at :303 *before* the `git status --porcelain`
+  comparison scoped to the six generated paths at :304-306; section
+  3 judged its omission from `verify` deliberate and documented
+  (network via `pnpm dlx`, TESTING.md:73-75), so this proposal
+  changes only the write-first shape, not the omission.
+- **Exact change:** add `scripts/check_generated.py` (stdlib
+  `subprocess`): (1) pre-flight — run the identical scoped
+  `git status --porcelain --untracked-files=all -- <six paths>`
+  (path list copied verbatim from justfile:304-306); if non-empty,
+  print the paths and exit 1 with "generated paths are dirty:
+  commit or stash them first" — the user's own uncommitted
+  regeneration is never again indistinguishable from the check's
+  output; (2) run `just generate` as a subprocess list (no shell);
+  (3) re-run the scoped status; non-empty prints and exits 1 with
+  the current message at :308-310, empty exits 0. `check-generated`
+  becomes `uv run python -m scripts.check_generated`. Add unit
+  tests with subprocess/git mocked for all three branches.
+- **Spec section 8 statements:** (1) *Failure prevented:* a local
+  run of a recipe named like a check silently rewriting the
+  generated tree, where dirt from an interrupted generation is
+  afterwards attributed by `git status` to the developer rather
+  than to the check (F-21) — and a pre-existing dirty generated
+  tree can no longer produce a false stale/fresh verdict.
+  (2) *Effort for every future change:* the generated-path list now
+  lives in one Python constant (it already lived in exactly one
+  place — the recipe body), at the cost of a module whose subprocess
+  calls must stay shell-free and whose pre-flight adds one git
+  status on CI's clean trees (negligible). (3) *Cheaper alternative:*
+  keep the shebang and add only the pre-flight status lines in bash
+  — removes the attribution hazard for less code but keeps the bash
+  shebang (F-19's mildest case is still a case) and untested shell.
+  Generating into a temp worktree instead was considered and
+  rejected in-section: `pnpm dlx` network cost per run is the very
+  reason this gate is CI-only (issue #622, `.pre-commit-config.yaml:48-51`).
+- **Effort:** M (small module plus tests; the logic is ~40 lines).
+- **Lane:** A — new module behind a CI gate recipe.
+- **Public count:** delta 0.
+- **Proof gate:** `just test-file scripts/tests/test_check_generated.py`
+  green (three branches); `just check-generated` on a clean tree
+  exits 0 and on a deliberately dirtied generated path exits 1
+  *without* regenerating (tree untouched, verified by status before
+  and after); `_lint.yml:93` and `release-gates.yml:86` invocations
+  unchanged.
+- **Owner decision:** No.
+
+### P-07 — [P1] Privatise the five internal composition legs — after verifying [private] on the CI-pinned just
+
+- **Findings:** F-01 (primary); F-28 (the verification half).
+- **Evidence:** internal call sites — `dev-services` <- `dev`
+  (justfile:42) and `dev-setup` (:62); `dev-api` <- `dev` (:43);
+  `dev-web` <- `dev` (:44); `check-brand` <- `check` (:69);
+  `check-design-tokens` <- `check` (:70); no `[private]` exists
+  anywhere (section 1); direct CI invocations at
+  `_lint.yml:84` (`just check-brand`) and `:88`
+  (`just check-design-tokens`); one genuine discoverability cost at
+  `docs/demos/README.md:42` (instructs running `just dev-services`
+  before a demo capture) and the `screenshots` comment at
+  justfile:240.
+- **Verification step (must run first, on the CI-pinned binary):**
+  before any attribute lands, obtain **just 1.58.0** (the CI pin,
+  `_lint.yml`/`ci.yml:58` — e.g. via the setup action's download or
+  P-15's pin once it exists) and probe three invocation forms on a
+  scratch justfile: (1) direct CLI by name (`just check-brand`),
+  (2) prior-dependency use (`check: check-brand`), (3) body shell
+  call (`just <name>` inside another recipe's body — the form
+  `dev`/`dev-setup`/`check` actually use today at justfile:42-44,
+  :62, :69-70). Section 6.3 probed forms (1) and (2) at local
+  1.51.0 only (hidden from `--list`/`--summary`, runs by name and as
+  a dependency) and found no blocking changelog entry for
+  1.52.0-1.58.0; that is sourcing, not a 1.58.0 probe, so (1)-(3)
+  must be re-probed on the pinned binary and the output recorded in
+  the implementation PR.
+- **Exact change:** (confirmed path) add `[private]` above
+  `dev-services` (justfile:9), `dev-api` (:26), `dev-web` (:35),
+  `check-brand` (:73) and `check-design-tokens` (:81). Reword the
+  two discoverability sites to the entry points that compose them:
+  `docs/demos/README.md:42` and justfile:240 name the compose
+  command / `just dev-services` replacement per section 2 F-01.
+  Behaviour comments that merely describe wiring (`.env.example:141`,
+  `web/vite.config.ts:29`, `app/kernel/testing/stack.py:510`) need
+  no edit — they describe, they do not instruct.
+- **If the verification differs (decision tree, priced now):** if
+  1.58.0 refuses direct-by-name invocation, then (a) the two CI legs
+  (`_lint.yml:84,88`) and the `docs/demos/README.md:42` instruction
+  break loudly (red CI / broken doc) unless repointed first — the
+  fallback is to repoint CI to the direct script commands
+  (`uv run python -m scripts.brand_assets --check`,
+  `...export_design_tokens --check`) and drop `dev-*` privatisation
+  entirely, because `dev` (backgrounding, justfile:43-44) and
+  `dev-setup` (post-step sequencing, :62-63) cannot express those
+  legs as prior dependencies (F-04 exceptions), so their body calls
+  cannot be converted; the check legs could still privatise behind
+  script-command CI with the composition converted to dependencies
+  under P-10; (b) scoring consequence — section 6 scored just's
+  recipe semantics 3 (weight 20) on the sourced + 1.51.0-probed
+  `[private]` behaviour; a blocking 1.58.0 semantics removes one
+  point there (3->2, total 250->230), which does **not** flip the
+  recommendation (mise tasks hold 210 with direct-runnable
+  `hide = true`, section 6.1) but reopens the semantics cell and
+  must be recorded as a dated correction to section 6 before any
+  privatisation merges; (c) count consequence — the -5 delta below
+  is void in whole or part, and P-19's closure arithmetic must be
+  re-struck. The expected outcome is confirmation (feature since
+  1.10.0, no blocking changelog entry), but no attribute merges on
+  expectation alone.
+- **Spec section 8 statements:** (1) *Failure prevented:* five
+  internal legs spending public-budget slots and presenting as
+  supported entry points in `--list` when every real caller reaches
+  them through `dev`, `dev-setup` or `check` — a contributor running
+  `just dev-api` alone gets a half-stack with no warning. (2)
+  *Effort for every future change:* each future composition leg
+  added privately costs nothing in budget, at the cost of the five
+  names leaving `--list`/`--summary` permanently (discoverability
+  is paid once, at the two reworded sites above, and for every
+  future leg a maintainer must choose public-vs-private
+  deliberately). (3) *Cheaper alternative:* keep all five public and
+  close the budget gap only through P-19's deviation recording —
+  zero behaviour risk, but it spends owner-approved deviation
+  headroom on recipes section 2 already judged internal, and leaves
+  the half-stack entry points advertised.
+- **Effort:** S (five attribute lines, two doc rewords) plus the
+  verification probe (scratch, minutes).
+- **Lane:** A — changes the public command surface (reachability in
+  `--list`/`--summary`) and touches CI-called names.
+- **Public count:** delta -5 (38 -> 33 in the arithmetic table; the
+  names remain runnable by name exactly as far as the verification
+  probe confirms).
+- **Proof gate:** the recorded 1.58.0 probe output (forms 1-3);
+  `just --summary` no longer lists the five; `just --dry-run check`
+  and `just --dry-run dev-setup` still compose; `just check` green;
+  the two `_lint.yml` legs either run unchanged (confirmed path) or
+  are repointed in the same change (fallback path).
+- **Owner decision:** No on the confirmed path; Yes only if the
+  verification fails and the fallback tree above is chosen instead.
+
+### P-08 — [P1] Delete the four dead wrappers
+
+- **Findings:** F-02.
+- **Evidence:** exact-token reference counts (section 2): `format`
+  0, `db-shell` 0, `sonar` 0 (`just` + name lines outside justfile
+  and outside this report's Appendix A self-quotation);
+  `dev-services-stop` 1, the historical plan line
+  `docs/superpowers/plans/2026-11-05-github-followups.md:271`.
+  Bodies: `format` justfile:112-113 (and note: no Biome fix leg —
+  asymmetric with `lint` at :95-98), `db-shell` :289, `sonar`
+  :318-320, `dev-services-stop` :14.
+- **Exact change:** delete all four recipes. The knowledge each
+  carried survives in this proposal and in the obvious direct
+  commands, which the implementation PR description must state:
+  `format` -> `uv run ruff check --fix app scripts e2e` and
+  `uv run ruff format app scripts e2e` (the deleted body verbatim,
+  justfile:112-113); `db-shell` -> `docker compose -f
+  docker-compose.dev.yml exec postgres psql -U narrare -d
+  narrare_v2_dev` (the deleted body, :289); `sonar` ->
+  `uv run python -m scripts.sonar ...` (`scripts/sonar.py` stays;
+  section 5 verdicts it `leave` via this deletion); `dev-services-stop`
+  -> `docker compose -f docker-compose.dev.yml down` (the stop half
+  of the pair whose start half P-07 privatises). The v2 spec's §6
+  list mentions `dev-services-stop` and `db-shell` (:287-292); P-19
+  removes that list, so no separate spec edit rides here — sequence
+  P-19's list removal with or before this deletion.
+- **Spec section 8 statements:** (1) *Failure prevented:* four
+  advertised entry points nothing references — `format` above all,
+  which looks like the fix-mode twin of `lint` but silently omits
+  the Biome fix half, inviting "I formatted it" claims the gate
+  never checked. (2) *Effort for every future change:* deletion is
+  a one-time cost (the direct commands above are the permanent
+  replacements whoever needs them); keeping the wrappers would cost
+  every future reader a `--list` slot and a is-it-alive check.
+  (3) *Cheaper alternative:* keep them as manual-only conveniences
+  (`db-shell` and `sonar` have a plausible manual use despite zero
+  references — section 2's recorded blind spot) — that is exactly
+  the judgement being reversed: a manual-only command nobody has
+  typed does not earn a public slot against a 24-recipe budget, and
+  `format`'s owner-visible loss (the only fix-mode entry point) is
+  flagged below rather than assumed away.
+- **Effort:** S (four deletions).
+- **Lane:** A — removes public surface, including names the spec's
+  §6 list still carries.
+- **Public count:** delta -4 (33 -> 29 in the table).
+- **Proof gate:** re-run section 2's exact-token counts for the four
+  names (still zero outside history/docs this change updates);
+  `just --summary | wc -w` drops by four; `just check` green.
+- **Owner decision:** Yes for `format` only (deleting the sole
+  fix-mode entry point is an owner-visible convenience loss its
+  zero references argue for but do not settle); No for the other
+  three.
+### P-09 — [P1] Quote the interpolated parameters; positional-arguments for the variadic pair
+
+- **Findings:** F-05, F-10.
+- **Evidence:** section 1 dry-run proof — `just --dry-run test-file
+  "app/x.py::test a"` printed `uv run pytest app/x.py::test a -v`
+  (two shell words, justfile:147); sites at justfile:92 (`just
+  test-e2e {{scope}}`), :147 (`pytest {{file}}`), :214
+  (`-max_total_time={{seconds}}`), :315 (`scripts.new_capability
+  {{name}}`); variadic sites :242 and :246 (`{{args}}` unquoted, no
+  `[positional-arguments]`), against the correct pattern at :106-108
+  (`embed-eval`), :198-207 (`test-e2e-file`), :318-320 (`sonar`, deleted
+  under P-08 but retained as evidence of the pattern).
+- **Exact change:** quote each single-value site — `just test-e2e
+  "{{scope}}"` (:92), `pytest "{{file}}" -v` (:147),
+  `-max_total_time="{{seconds}}"` (:214, quoting inside the one flag
+  token), `scripts.new_capability "{{name}}"` (:315). Add
+  `[positional-arguments]` above `screenshots` (:241) and
+  `demo-video` (:245) and pass `"$@"` in both bodies, copying
+  `embed-eval` (:106-108) exactly. No parameter names, defaults or
+  recipe names change. Sequence note: land this before P-04/P-11 so
+  their new bodies are written quoted from the start rather than
+  fixed twice.
+- **Spec section 8 statements:** (1) *Failure prevented:* the inner-loop
+  gate `just test-file` (AGENTS.md:28, 522 references) cannot address
+  a parametrised node id containing a space today — the argument is
+  re-split into bogus extra paths — and a screenshots/demo-video
+  argument with whitespace (a recipe path, a filter expression)
+  silently arrives as several arguments. (2) *Effort for every
+  future change:* every future interpolated parameter must be
+  quoted by habit; the pair of quotes each costs nothing per change
+  and removes a class of caller-must-stay-in-domain assumptions
+  (scope/seconds/name are single-token today only by convention).
+  (3) *Cheaper alternative:* document "no spaces in arguments" at
+  each recipe — cheaper in lines, and it formalises the broken
+  `test-file` behaviour instead of fixing the named inner-loop gate.
+- **Effort:** S (six sites, two attribute lines).
+- **Lane:** B — justfile only, count-neutral, no surface change,
+  proved by dry-run below.
+- **Public count:** delta 0.
+- **Proof gate:** `just --dry-run test-file "app/x.py::test a"` prints
+  the argument as one quoted word; `just --dry-run screenshots
+  "a b"` and `just --dry-run demo-video "a b"` print `"$@"`-form
+  commands; `just --dry-run verify all` shows the quoted scope;
+  `just test-file` on one real file green.
+- **Owner decision:** No.
+
+### P-10 — [P1] Express check and verify composition as recipe dependencies
+
+- **Findings:** F-04 (check-generated half superseded by P-06).
+- **Evidence:** no recipe uses `:` dependency lists or `&&`
+  composition anywhere in the file (section 2 (b)); `check`
+  body-calls four legs at justfile:67-70, `verify` body-calls five
+  at :88-92 including `just test-e2e {{scope}}` at :92;
+  `check-generated` body-calls `just generate` mid-shebang at :303
+  (handled by P-06 instead, whose script invokes the recipe by name
+  as a subprocess — converting that call to a dependency would
+  fight the script extraction, so it is excluded here deliberately).
+  Section 6.1 sourced prior dependencies (run before the recipe,
+  identical-argument dedup) and `--dry-run` expansion over
+  dependencies (section 6.3 probe).
+- **Exact change:** `check: lint typecheck check-brand
+  check-design-tokens` with an empty body; `verify scope="affected"`
+  becomes a dependency composition passing the scope as a dependency
+  argument — `verify scope="affected": check test test-frontend build
+  (test-e2e scope)` — with no body lines retained (if P-09's quoting
+  lands first it applies to the dependency argument form as just
+  specifies it, not to a shell interpolation). Explicit non-changes,
+  per section 2 F-04's exceptions: `dev` keeps backgrounding/trap
+  (P-05 replaces the body wholesale), `dev-setup` keeps its
+  after-sync sequencing at :62-63, `db-reset` keeps `just db-init`
+  after drop/create at :277 — dependencies run *before* a body and
+  cannot express any of the three.
+- **Spec section 8 statements:** (1) *Failure prevented:* the
+  dependency graph being invisible to every just-level consumer
+  (`--list`, completion, dry-run fidelity): today a parent dry-run
+  prints `just lint` lines instead of the leg commands in one place,
+  and failure attribution names an inner recipe, not the parent's
+  leg list. (2) *Effort for every future change:* adding or
+  reordering a leg becomes a one-line header edit visible in the
+  recipe signature, at the cost of the leg list moving from body to
+  header (readers must look at the colon line — which is the same
+  place `--show` displays) and prior-dependency dedup semantics to
+  remember if a leg ever appears twice. (3) *Cheaper alternative:*
+  keep body calls and document the composition in comments — the
+  status quo, cheaper only in diff size; it leaves the graph
+  invisible, which is the finding.
+- **Effort:** S (two headers, body deletions).
+- **Lane:** B — justfile only, count-neutral, no names or parameters
+  change; ordering and abort semantics are preserved by
+  construction and proved by dry-run.
+- **Public count:** delta 0.
+- **Proof gate:** `just --dry-run check` expands all four leg
+  commands in one place in order (brand/tokens legs included per
+  their post-P-07 form); `just --dry-run verify all` expands with
+  `all` reaching the E2E leg; `just check` green; one deliberately
+  failing leg aborts `just check` at that leg.
+- **Owner decision:** No.
+
+### P-11 — [P1] Merge the two coverage recipes into one parametrised recipe
+
+- **Findings:** F-06, F-07.
+- **Evidence:** bodies differ only in project directory and the
+  lcov prefix — justfile:227-229 (`web`, default prefix) and :260-262
+  (`video`, explicit prefix; normaliser contract at
+  `scripts/sonar_lcov.py:16-22`, prefix defaults to `web`); bare
+  `python3` at :229 and :262 against `uv run` at every neighbouring
+  Python site (:74, :78, :82, :152); CI calls both names at
+  `ci.yml:497` and `ci.yml:619`.
+- **Exact change:** delete `test-frontend-cov` and `test-video-cov`;
+  add one recipe `test-package-cov project="web"` with body (quoted
+  per P-09, `uv run` per F-07):
+  `pnpm --dir "{{project}}" test:coverage` then
+  `uv run python scripts/sonar_lcov.py "{{project}}/coverage/lcov.info" "{{project}}"`.
+  Passing the prefix explicitly for `web` is equivalent to today's
+  default (normaliser contract, `scripts/sonar_lcov.py:21-22`).
+  Update the two CI call sites in the same change: `ci.yml:497` ->
+  `just test-package-cov web`, `ci.yml:619` -> `just test-package-cov
+  video`. Backend `test-cov` (justfile:151-152, pytest-cov) is not
+  part of this pair and is untouched. **Fallback fork (priced in
+  the arithmetic section):** if the parameter branch is judged
+  worse than the duplication, both recipes stay, F-07 is fixed in
+  place at both sites (`uv run python ...`), and the end count
+  becomes 28 — P-19 then records a deviation to 28 or drops P-16's
+  writer to its document fallback.
+- **Spec section 8 statements:** (1) *Failure prevented:* one fix
+  site instead of two for the F-07 interpreter defect — today the
+  two coverage recipes are the only justfile sites resolving a bare
+  system `python3` (absence/store-stub risk on some platforms,
+  section 4.4), and a fix applied to one copy silently misses the
+  other. (2) *Effort for every future change:* coverage-recipe
+  changes edit one two-line body and both CI projects inherit them,
+  at the cost of a `project` parameter branch (a typo'd project name
+  fails at pnpm, loudly) and two renamed public entry points every
+  future reader must learn. (3) *Cheaper alternative:* keep both
+  recipes and fix F-07 in place (two line edits, zero renames) —
+  genuinely cheaper today; this proposal pays the rename to buy
+  the single fix site and the -1 budget slot, and the fallback fork
+  above keeps the cheaper path available at a stated count price.
+- **Effort:** S (one recipe replaces two; two CI lines).
+- **Lane:** A — removes two public names and adds one, touching CI
+  call sites; public surface changes.
+- **Public count:** delta -1 (29 -> 28 in the table).
+- **Proof gate:** the `frontend` and `video-check` CI jobs run the
+  new invocation green and produce `web/coverage/lcov.info` /
+  `video/coverage/lcov.info` with repo-root-relative SF paths (the
+  normaliser asserts no duplicate SF, `scripts/sonar_lcov.py:53-55`);
+  `just --dry-run test-package-cov video` prints the `uv run` form.
+- **Owner decision:** No.
+
+### P-12 — [P1] Single-source the pre-commit web hook's vitest command in the recipe
+
+- **Findings:** F-14.
+- **Evidence:** `.pre-commit-config.yaml:54` runs
+  `pnpm --dir web exec vitest run --changed HEAD` inside the `web`
+  hook's `bash -c` entry; `justfile:234` carries the identical
+  string as `test-frontend-changed`'s body, and the recipe comment
+  (:231-232) acknowledges the mirror ("mirroring the pre-commit
+  hook"). The hook's purpose (typecheck-first, files filter at
+  `:57`, issue #446 at `:43-47`) is justified in section 3; only the
+  duplicated command is the defect.
+- **Exact change:** change the hook entry's second half to invoke
+  the recipe behind its existing files filter:
+  `bash -c 'pnpm --dir web typecheck && just test-frontend-changed'`,
+  keeping `language: system`, `pass_filenames: false`, the `files:`
+  regex at `:57` and the typecheck-first order exactly. The
+  typecheck half is deliberately **not** consolidated into
+  `just typecheck` (justfile:102-103 also runs backend pyright,
+  which the hook's files filter exists to skip for backend-only
+  commits, issue #446) — that half remains a tool invocation shared
+  with a recipe, the justified class section 3 records for the
+  neighbouring hooks.
+- **Spec section 8 statements:** (1) *Failure prevented:* changing
+  the recipe's vitest invocation silently leaving the commit hook
+  running the old command (and vice versa) — a drift class that
+  produces typecheck-green, tests-stale commits. (2) *Effort for
+  every future change:* every future vitest-invocation change now
+  edits the recipe only and reaches hook and manual runs together,
+  at the cost of the hook gaining a hard `just` PATH dependency
+  (just is already a documented prerequisite, `QUICKSTART.md:22`)
+  and one nested-process hop per commit. (3) *Cheaper alternative:*
+  leave both copies and accept the mirror comment as the warning —
+  the status quo; it is the cheapest option and the one that
+  already failed to prevent the duplication this finding records.
+- **Effort:** S (one entry line).
+- **Lane:** B — one file, count-neutral, no surface change, the
+  existing hook run proves it.
+- **Public count:** delta 0.
+- **Proof gate:** `pre-commit run web` (or a staged web change
+  commit) runs typecheck then the recipe's vitest; a temporary
+  recipe-body change is picked up by the hook without editing the
+  hook config (verified in the implementation change, then reverted).
+- **Owner decision:** No.
+
+### P-13 — [P1] Seed .env in dev-setup instead of trusting the copy step
+
+- **Findings:** F-22 (F-23/F-24 residuals: A-01/A-02).
+- **Evidence:** justfile:6 is the file's only setting
+  (`set dotenv-load := true`); header at :3-5 makes `.env` "the
+  whole configuration surface: copy .env.example to .env before
+  `just dev`"; knobs with `:-` fallbacks at :29 and :31 silently
+  bind defaults 8000/3100 when `.env` is absent or predates a knob
+  (section 4.3, F-22) — a wrong-but-plausible stack, not a refusal.
+  `dev-setup` (justfile:49-63) is the first-run recipe and never
+  creates `.env` today.
+- **Exact change:** add one recipe line to `dev-setup`, before the
+  `uv sync` line: `test -f .env || cp .env.example .env`. Nothing
+  else changes: an existing `.env` (however stale) is never
+  overwritten, and recipes run outside `dev-setup` keep today's
+  fallback behaviour (the port/env defaults are documented
+  behaviour at `.env.example:138-159`, not defects per se).
+- **Spec section 8 statements:** (1) *Failure prevented:* the
+  first-run contributor who skips the header's copy instruction
+  getting a silently default-configured stack (and, on a
+  differently-configured machine, origins/ports that do not match
+  their checkout) with no error anywhere. (2) *Effort for every
+  future change:* every future knob added to `.env.example` reaches
+  new setups automatically, at the cost of `dev-setup` now writing
+  a configuration file (visible in `git status` as the untracked
+  `.env`, which is the intended, gitignored state) — and stale
+  pre-existing `.env` files remain the reader's problem, now
+  narrowed to upgrades rather than first runs. (3) *Cheaper
+  alternative:* `set dotenv-required` (sibling setting sourced in
+  section 6.1) would make a missing `.env` a hard error — cheaper
+  in lines but it breaks every CI invocation, which runs recipes
+  with no `.env` at all; documenting the copy step louder is the
+  status quo that produced F-22.
+- **Effort:** S (one line).
+- **Lane:** B — justfile only, count-neutral, no surface change.
+- **Public count:** delta 0.
+- **Proof gate:** `just --dry-run dev-setup` shows the seed line
+  before `uv sync`; in a scratch copy without `.env`, the line
+  creates `.env` identical to `.env.example`, and with `.env`
+  present it leaves it byte-identical.
+- **Owner decision:** No.
+
+### P-14 — [P1] Fix the stale Biome schema declaration (not a justfile pin)
+
+- **Findings:** F-27 (corrected diagnosis, section 4.4 fix round:
+  lockfile-pinned Biome, stale `biome.json` schema — **not** proposed
+  here as a justfile pin, and no justfile change is made).
+- **Evidence:** `package.json:7` pins `"@biomejs/biome": "2.6.8"`
+  and `pnpm-lock.yaml:149` carries `@biomejs/biome@2.6.8`, so the
+  CLI in section 1's probe output *is* the pin; `biome.json:2`
+  declares schema `2.6.6`; the `lint` leg (justfile:98,
+  `pnpm exec biome lint --error-on-warnings`) exited 0 carrying the
+  mismatch as info-level plus an internal diagnostic on the
+  generated `web/lib/api/schema.d.ts`, closing `Found 1 info.`
+  (section 1 verbatim segment).
+- **Exact change:** update `biome.json:2`'s `$schema` declaration
+  from `2.6.6` to the pinned CLI's `2.6.8` (run the pinned binary's
+  `pnpm exec biome migrate` and review its diff, keeping it minimal
+  to the schema declaration unless migrate proves a further key
+  must move). Then re-run `just lint`: if the internal
+  `schema.d.ts` diagnostic persists, exclude that one generated
+  file from Biome via the `!!` negation the diagnostic itself
+  suggests (`web/lib/api/schema.d.ts` is generated by
+  `just generate`, justfile:295 — generated files are not
+  hand-linted), and prove a seeded lint error in a non-generated web
+  file still fails the leg. No justfile, workflow or lockfile change.
+- **Spec section 8 statements:** (1) *Failure prevented:* the fast
+  gate reporting success while carrying a stale schema declaration
+  as an info warning nobody can act on — the exact invisibility
+  that lets declarations and pinned tools drift apart until a real
+  schema rejection arrives as a surprise. (2) *Effort for every
+  future change:* every future Biome bump now also touches the
+  `$schema` line (the lockfile bump PR already touches
+  `package.json`/`pnpm-lock.yaml`; one more reviewed line), at the
+  cost of keeping the generated-file exclusion current if
+  `just generate` ever emits differently named outputs. (3)
+  *Cheaper alternative:* make the warning fatal by parsing Biome's
+  stderr in the `lint` leg — more machinery in the gate to catch a
+  one-line declaration fix, and it would also fatal the unrelated
+  internal diagnostic; pinning Biome in the justfile (the
+  pre-correction diagnosis) is not cheaper, it is wrong: the tool
+  is already pinned by the lockfile.
+- **Effort:** S.
+- **Lane:** B — one config file (plus its generation neighbour if
+  the conditional exclusion proves needed), count-neutral.
+- **Public count:** delta 0.
+- **Proof gate:** `just lint` (hence `just check`) exits 0 with no
+  schema-mismatch segment in Biome's output; `git diff` on
+  `biome.json` is the declaration line (and at most the one
+  exclusion); the seeded-error check above fails as expected.
+- **Owner decision:** No.
+
+### P-15 — [P1] Pin local just to the CI version; single-source the CI copies
+
+- **Findings:** F-28; enables P-07's verification binary.
+- **Evidence:** local `just 1.51.0` (section 1 header) vs CI pin
+  `1.58.0` at `ci.yml:58`, repeated at `nightly.yml:149`, with the
+  setup action's default a third copy at
+  `.github/actions/setup/action.yml:21` — three files agreeing by
+  hand; no `.mise.toml`, `.tool-versions` or `.devcontainer`
+  (section 4.5 ls errors); Dependabot has no just updater
+  (`dependabot.yml:6` is the English word); `scripts/check_pins.py`
+  tracks seven pins (`:81-146`), none of them just, despite its
+  stated purpose (`:1-10`); `QUICKSTART.md:22` names just with no
+  version or install command. Version floors actually required by
+  used features are low ([positional-arguments] 1.29.0 is the
+  maximum, section 6.3) — the defect is the absence of any mechanism
+  that would catch a larger skew, not a current breakage.
+- **Exact change:** (1) Add `.mise.toml` containing only
+  `[tools]` with `just = "1.58.0" # just-version-pin` — a pin-only
+  use of mise as a tool manager, explicitly **not** adopting mise
+  tasks as the runner (section 6.1: the pinning decision is
+  separable from the runner decision, and section 6.4's rescore
+  trigger below is recorded, not acted on). (2) Single-source CI:
+  delete the `just-version` pass-through copies at `ci.yml:58`,
+  `nightly.yml:149` and `_lint.yml:24-27,74` (the `_lint` input and
+  its forwarding line), leaving the setup action's default
+  (`action.yml:21`, amended to `default: "1.58.0" # just-version-pin`)
+  as the sole CI copy — every other setup-action caller already
+  relies on that default today (section 4.5 grep: many `uses:`
+  lines pass no just-version). (3) Add a `just` entry to
+  `scripts/check_pins.py`'s `PINS` covering exactly the two marked
+  lines — `Pin(name="just", files=((".github/actions/setup/action.yml", 1),
+  (".mise.toml", 1)), pattern=r'^[ \t]*(?:just[ \t]*=|default:)[ \t]+"(\d+\.\d+\.\d+)"[ \t]+# just-version-pin$',
+  upstream=("github", "casey/just"))` — so the monthly Tool-pins
+  workflow (`pins.yml:52`) surfaces upstream bumps and a one-sided
+  edit raises `PinError` by the module's existing design
+  (`scripts/check_pins.py:159-175`). (4) `QUICKSTART.md:22` gains
+  the version and the install path (`mise install`, or the 1.58.0
+  release binary for non-mise contributors). No justfile floor
+  assertion is added: equality is enforced by the pin, not by a
+  runtime version check that would block newer-than-CI binaries.
+- **Spec section 8 statements:** (1) *Failure prevented:* a
+  contributor on an arbitrary PATH `just` hitting feature behaviour
+  CI never sees (the audit itself probed 1.51.0 while CI runs
+  1.58.0 — P-07's whole verification caveat exists because of this
+  skew), and the three hand-kept CI copies drifting apart
+  silently. (2) *Effort for every future change:* every future just
+  bump edits the two marked lines (a missed one fails the pins
+  check loudly, by design) and contributors gain `mise install` as
+  a setup step — or keep the documented binary path; adopting
+  `.mise.toml` for pinning also creates the section 6.4 rescore
+  obligation below, a real recurring cost if the runner question
+  is ever reopened. (3) *Cheaper alternative:* documentation only —
+  name 1.58.0 and its install command in QUICKSTART (step 4 alone):
+  zero mechanism, zero enforcement, and the three-copy drift
+  remains; a justfile runtime floor check (parse `just --version`
+  in `check`) was considered and rejected as the primary mechanism
+  because it blocks newer binaries and duplicates the pin in a
+  third form.
+- **Effort:** M (new pin file, three workflow deletions, one Pin
+  entry with its test surface, QUICKSTART line).
+- **Lane:** A — introduces a pin mechanism/file and edits the CI
+  setup definition; owner approval required by spec section 8 for
+  the new pin coverage.
+- **Public count:** delta 0.
+- **Proof gate:** `mise install` in a scratch environment yields
+  `just --version` = 1.58.0 matching CI; `just check` green;
+  `scripts/check_pins.py` read path agrees on both marked lines
+  (its existing tests, plus a one-sided-edit `PinError` check);
+  a CI run (any job using the setup action without just-version)
+  installs 1.58.0 from the sole remaining copy.
+- **Owner decision:** Yes — pin mechanism choice (mise.toml vs
+  `.tool-versions` vs docs-only) is the owner's, and per section
+  6.4, adopting mise tool-pinning means mise's migration and
+  familiarity scores must be re-scored before any future runner
+  switch is costed; this proposal adopts pinning only and does not
+  reopen the runner recommendation.
+
+### P-16 — [P1] Give the brand-asset writer its recipe
+
+- **Findings:** F-31.
+- **Evidence:** `check-brand` runs the check only (justfile:73-74);
+  nothing runs the writer (`scripts/brand_assets.py` main dispatches
+  on `--check` at `:594`); the writer's only instruction in the
+  tracked tree is its module docstring (`:21`); the check's own
+  failure text tells the maintainer to regenerate (`:531`, `:554`)
+  but no recipe reaches the generator; the sibling pair is fully
+  wrapped (`design-tokens` writer justfile:77-78 beside
+  `check-design-tokens` :81-82).
+- **Exact change:** add a public recipe `brand-assets` whose body is
+  `uv run python -m scripts.brand_assets` (writer mode, no
+  `--check`), with a purpose-first doc comment (per P-20's form),
+  placed beside `check-brand`. Paired with P-07 this mirrors the
+  design pair exactly: public writer (`brand-assets`,
+  `design-tokens`) + private check leg (`check-brand`,
+  `check-design-tokens`).
+- **Spec section 8 statements:** (1) *Failure prevented:* a red
+  `check-brand` whose prescribed remedy ("rerun it",
+  `scripts/brand_assets.py:531,554`) names a command no recipe and
+  no maintainer-facing document reaches — the recurring
+  regeneration half of a standing gate existing only as a docstring.
+  (2) *Effort for every future change:* the pair asymmetry the
+  finding names disappears; the cost is +1 public slot against the
+  tightest budget in the spec (priced in the arithmetic table and
+  closed by P-19) and one more writer to keep symmetric with its
+  check. (3) *Cheaper alternative:* the document fallback section 5
+  priced — name `uv run python -m scripts.brand_assets` beside
+  `check-brand` or in its failure path, delta 0. It is genuinely
+  cheaper; this proposal chooses the wrap because the writer is the
+  recurring half of a standing gate (unlike section 5's one-time
+  tools, all verdicted `leave`), and records the fallback's count
+  price in the arithmetic forks if the owner prefers it.
+- **Effort:** S (one recipe).
+- **Lane:** A — a new public recipe is a new user-visible surface.
+- **Public count:** delta +1 (28 -> 29 in the table).
+- **Proof gate:** `just brand-assets` on a clean tree exits 0 and
+  leaves `git status` clean for the brand paths (regenerate-and-
+  compare agrees with the committed assets); `just check-brand`
+  (by name, per P-07's verification) still passes; `just check` green.
+- **Owner decision:** No (the document fallback above is the
+  owner's to choose instead, at the stated count price).
+
+### P-17 — [P1] Run the screenshots recipe in its workflow, as the docs already claim
+
+- **Findings:** F-32.
+- **Evidence:** the recipe is `uv run python -m scripts.screenshots
+  {{args}}` (justfile:241-242); the workflow runs the same script
+  directly at `screenshots.yml:97` with explicit arguments equal to
+  the script defaults today (`scripts/screenshots.py:1266,1272`),
+  so behaviour is identical at BASE but the recipe is bypassed; the
+  false claims stand at `README.md:207` and `CONTRIBUTING.md:216`;
+  the job already installs just via the setup action
+  (`screenshots.yml:84-87`).
+- **Exact change:** replace `screenshots.yml:97` with
+  `just screenshots --out assets/screenshots --index
+  docs/screenshots/README.md` (the two argument tokens contain no
+  spaces, so F-10's re-split caveat does not bite them; after P-09
+  the recipe passes `"$@"` regardless). No document edits: both
+  sentences become true as written. Fallback if the owner prefers
+  zero workflow change (recorded, not proposed): correct both
+  sentences to "same script, bypassing the recipe" per section 5.
+- **Spec section 8 statements:** (1) *Failure prevented:* everything
+  a recipe would add around that one line (pre-steps, environment,
+  argument translation) silently never reaching CI, and the
+  converse — workflow-explicit arguments diverging from script
+  defaults or from the recipe's `{{args}}` surface (so P-09's fix
+  would leave this second call site untouched); plus two documents
+  currently asserting a falsehood. (2) *Effort for every future
+  change:* screenshots invocation changes now edit the recipe once
+  and reach local and CI runs together, at the cost of the workflow
+  depending on the recipe name staying stable (it is a documented
+  surface, `justfile:241`). (3) *Cheaper alternative:* the document
+  fallback above (two sentence edits, zero workflow risk) — cheaper
+  and honest, but it enshrines the bypass; this proposal chooses
+  making the existing documentation true over rewriting it.
+- **Effort:** S (one workflow line).
+- **Lane:** B — one workflow line, count-neutral, no new surface;
+  the existing screenshots workflow run proves it.
+- **Public count:** delta 0 (reuses `screenshots`, section 5).
+- **Proof gate:** a manual dispatch (or PR run) of the Screenshots
+  workflow produces the captures at the same paths with no diff
+  beyond expected asset changes; `README.md:207` and
+  `CONTRIBUTING.md:216` verified true against the workflow text.
+- **Owner decision:** No.
+
+### P-18 — [P1] Correct TESTING.md's gate descriptions
+
+- **Findings:** F-12, F-13.
+- **Evidence:** `TESTING.md:72` defines `just check` as "lint and
+  types (ruff, Biome, pyright, tsc)" — two of the four legs the
+  justfile composes (justfile:65-70, doc comment :65 correct;
+  `AGENTS.md:167-168` confirms the token leg); `TESTING.md:101`
+  claims "CI runs `just check`, `just check-generated`, `just test`
+  and `just test-frontend` on every PR", while CI never invokes
+  `just check` (F-11), runs coverage variants on code PRs
+  (`_test.yml:91` with `ci.yml:214`; `ci.yml:497`) and skips suite
+  jobs on docs-only PRs (`ci.yml:207-209`); `test-docs` is named by
+  no gate surface (grep zero hits in AGENTS.md and TESTING.md,
+  section 3 F-13) though its omission from `verify` is sound
+  (collected by the `test` leg via testpaths, `pyproject.toml:148`;
+  CI substitute on docs-only PRs at `_lint.yml:89-91`). The same
+  stale phrase "lint and types" appears at
+  `docs/dev/QUICKSTART.md:62` beside `just check`; correcting that
+  one comment rides here as the same defect class, not a new finding.
+- **Exact change:** edit `TESTING.md` only (plus the one QUICKSTART
+  comment): (1) `:72` lists all four legs — "lint, types, the brand
+  invariants and the portable design tokens"; (2) `:101` is
+  rewritten to the section 3 position: CI replicates `check`'s legs
+  in `_lint.yml` (or, once P-02 lands, runs `just check` — the
+  sentence must match whichever form is live when this lands, and
+  is sequenced after P-02 for exactly this reason), runs coverage
+  variants of the backend/frontend suites on code PRs, skips suite
+  jobs on docs-only PRs where the lint job substitutes `test-docs`,
+  and runs `check-generated` on every lint run; (3) add a
+  `just test-docs` bullet stating the duplication-avoidance
+  reasoning of F-13 (covered inside `verify`'s `test` leg via
+  testpaths; the recipe exists for the docs-only path and for
+  running the three files without the DB conftest), mirroring how
+  `check-generated` (:95-97) and `fuzz` (:93-94) document their
+  `verify` exclusions; (4) `QUICKSTART.md:62` comment corrected to
+  match (1).
+- **Spec section 8 statements:** (1) *Failure prevented:* a reader
+  trusting TESTING.md both under-running `check` locally (two legs
+  unaccounted) and misjudging what a green PR proves (F-12), and a
+  `verify`-only contributor unable to tell whether docs regressions
+  are covered or merely unrun (F-13). (2) *Effort for every future
+  change:* gate-list edits in TESTING.md must now stay in step with
+  the justfile composition (they should already have been; the
+  effort is the recurrence of the finding, made visible), at zero
+  runtime cost. (3) *Cheaper alternative:* delete the `:101` CI
+  paragraph instead of correcting it — fewer words to keep true,
+  but it removes the only prose map of local-vs-CI equivalence a
+  contributor has; silence was not among section 3's verdicts for
+  the omission rows it judged deliberate-and-documented.
+- **Effort:** S (three TESTING.md edits, one comment).
+- **Lane:** B — documentation only, count-neutral.
+- **Public count:** delta 0.
+- **Proof gate:** `just test-docs` green (links/trees intact); every
+  claim in the rewritten lines greps to its cited workflow/justfile
+  line at implementation time.
+- **Owner decision:** No.
+
+### P-19 — [P1] Close the recipe budget at 27 and record the deviation in the spec
+
+- **Findings:** F-15 (budget), F-16 (spec §6 list); spends F-01's
+  remaining candidates.
+- **Evidence:** budget 24 at spec `:281` (§6) with recorded deviation
+  to 27 naming three recipes (`:96,104-106`); live count 38 (section
+  1) — 14 over target, 11 over the recorded cap, with no deviation
+  covering 38 (section 3's search record); the §6 list
+  (`:287-292`) contains the phantom `callers` (`:288`, the lone
+  `comm -13` output) and omits 15 live recipes (the `comm -23` list,
+  section 3), so list-based arithmetic holds only 23 live names even
+  before the breach; section 2 F-01 recorded the four rejected
+  privatisation candidates with costs and left them explicitly to
+  Task 7: `lint` (13 references, CI run `_lint.yml:75`, contract
+  assertions `test_ci_contracts.py:419`), `typecheck` (36 references,
+  CI run `_lint.yml:77`, standing gate per
+  `scripts/tests/test_coverage_scope.py:32`), `db-init` (walked step
+  `QUICKSTART.md:49`, scratch instruction `CONTRIBUTING.md:161`),
+  `generate` (277 references, instruction text embedded in generator
+  output at `scripts/generate_capabilities.py:409,545,1386`).
+- **Exact change:** (1) Privatise `lint` (justfile:95) and
+  `typecheck` (:101) with `[private]`, completing the pattern P-07
+  establishes — all four of `check`'s legs private, `check` the sole
+  public fast gate — subject to the **same 1.58.0 verification as
+  P-07** (direct-by-name forms for `_lint.yml:75,77` while they
+  exist; if P-02 lands first the code-path calls are gone and only
+  the docs-only/token path remains, which does not call either leg —
+  sequence P-19 after P-02 where possible to shrink the verification
+  surface, without depending on it). The contract test at
+  `test_ci_contracts.py:419` asserts run *strings*, which privatising
+  does not change; P-02's edit to that test is the one that rewrites
+  it. Rejected candidates stay public with stated reasons:
+  `db-init` (documented manual/scratch step — hiding it breaks
+  `CONTRIBUTING.md:161`'s instruction for no composition gain;
+  `dev-setup` calls it at :63 only as one step of a walked first
+  run) and `generate` (hiding it would falsify live user-facing
+  instructions embedded in generator output). This lands the -2 in
+  the arithmetic table. (2) Spec edits, in the same change: in §2's
+  governance-counters entry (`:104-106`), replace the deviation
+  composition ("the three names are check-generated,
+  test-frontend-changed and fuzz") with a dated recording that the
+  count stands at 27 by recorded deviation from the 24 target
+  (the deviation figure is unchanged; its composition is not
+  nameable anymore — after P-07/P-08/P-11/P-16/P-19 the "extra
+  three" framing no longer denotes a meaningful set, which is the
+  honest reason the names go); in §6 (`:281-292`), remove the
+  24-name list block including the phantom `callers`, keeping the
+  budget sentence and the "`just --list` is the count" authority
+  (`:281`, `:610-612`, §14) — a snapshot list is what produced
+  F-16, and §14 already records why no snapshot is kept. (3) No
+  other spec text changes; the 24 target stays as written.
+- **Spec section 8 statements:** (1) *Failure prevented:* an
+  unrecorded 11-over-cap budget breach whose only paper trail is a
+  stale list holding a nonexistent recipe — every future recipe
+  addition currently argues against a budget nobody can state
+  truthfully. (2) *Effort for every future change:* adding recipe
+  28 now requires amending a dated deviation (deliberate friction,
+  paid rarely); `lint`/`typecheck` discoverability is paid once
+  (both remain one filename away by direct invocation per P-07's
+  verification, and TESTING.md's `check` bullet names the legs) —
+  the standing inner-loop users of `just lint`/`just typecheck`
+  alone lose `--list` visibility, which is the recorded F-01 cost
+  of these two candidates and the reason this is an owner decision.
+  (3) *Cheaper alternative:* record a larger deviation at 29 (skip
+  step 1, keep lint/typecheck public) — one spec edit, no
+  discoverability cost, but it spends deviation headroom the
+  project capped at 27 in 2026-11-09 and leaves F-15 closed only on
+  paper at a number chosen for convenience; or reach 24 outright
+  by additionally privatising `db-init`, `test-frontend-changed`
+  and `test-docs` (three more: 27 - 3 = 24) — rejected here as costing
+  walked manual steps and hidden gates (AGENTS.md:32's yardstick)
+  to hit a target whose recorded deviation already accommodates 27.
+- **Effort:** M (two attributes, two spec edits, sequencing with
+  P-02/P-07 verifications).
+- **Lane:** A — a spec-budget change and a public-surface change;
+  the coordinator's routing assumed throughout classes both as Lane A.
+- **Public count:** delta -2 (29 -> 27 in the table; end count 27,
+  residual gap to the 24 target = 3, recorded by this proposal).
+- **Proof gate:** `just --summary | wc -w` = 27 after P-07/P-08/P-11/
+  P-16/P-19 all land; `comm` both ways between the live summary and
+  any list the spec still contains is empty (vacuously, once the
+  list is removed — the phantom `callers` greps to zero in §6);
+  `just check` green; the spec diff touches only §2's counters
+  entry and §6's list block.
+- **Owner decision:** Yes — recording the deviation composition and
+  hiding two standing gate legs are owner decisions, flagged here
+  rather than taken.
+
+### P-20 — [P2] Purpose-first --list descriptions and [group] headings
+
+- **Findings:** F-03; grouping observation section 2 (e).
+- **Evidence:** eleven recipes whose last comment line is a fragment
+  or a wrong-summary (section 2 F-03 enumerates each with justfile
+  lines: `dev-web` :33-34, `test-cov` :149-150, `test-docs`
+  :154-156, `test-frontend-cov` :220-226, `test-frontend-changed`
+  :231-232, `test-video-cov` :255-259, `fuzz` :209-211, `db-reset`
+  :268-269, `db-revision` :279-281, and the two misleading complete
+  sentences `test-e2e` :160-166 / `test-e2e-file` :193-197); no
+  `[group]` or `[doc]` anywhere (section 1); `[group]`/`[doc]` since
+  1.27.0, below every floor in play (section 6.3).
+- **Exact change:** for each affected recipe still public after
+  P-07/P-08/P-11/P-16/P-19 (sequence this proposal after the
+  count-changing ones so no comment is polished on a deleted or
+  hidden recipe — `dev-web`, `test-frontend-cov`, `test-video-cov`
+  comments retire with their recipes), reorder the comment block so
+  the purpose sentence is **last** (the line `just --list` shows),
+  keeping all load-bearing detail above it; where reordering would
+  bury detail a reader needs adjacent to the body, use
+  `[doc("...")]` with the purpose text instead. Add `[group(...)]`
+  headings mirroring section 2's families — setup/dev, gates, tests,
+  E2E/fuzz, DB, generate/misc — so `--list` groups instead of
+  presenting one flat 27-name list. No body, parameter or name
+  changes.
+- **Spec section 8 statements:** (1) *Failure prevented:* the
+  command surface's only catalogue misdescribing eleven entries
+  (for `test-e2e`/`test-e2e-file` it describes tracing flags, not
+  purpose) — the doc a contributor scans before choosing a recipe.
+  (2) *Effort for every future change:* every future recipe comment
+  must end with its purpose sentence (a one-line habit, made
+  visible by every `--list` glance), at the cost of comment blocks
+  reorganised once. (3) *Cheaper alternative:* leave the comments
+  and accept fragments in `--list` — zero diff; or `[doc(...)]`
+  everywhere without reordering — viable and cut from the same
+  cloth, but it duplicates the summary in a second place to keep
+  the first wrong; reordering is the cheaper half of the pair
+  where it does not bury detail.
+- **Effort:** S (comment moves and attributes, justfile only).
+- **Lane:** B — one file, count-neutral, no behaviour change.
+- **Public count:** delta 0.
+- **Proof gate:** `just --list` shows a purpose sentence for every
+  listed recipe (the eleven named in F-03 spot-checked) under group
+  headings; `just --dump` shows no body diff beyond comments/
+  attributes; `just check` green.
+- **Owner decision:** No.
+
+### P-21 — [P2] Document the two unwrapped package entry points
+
+- **Findings:** F-29, F-30.
+- **Evidence:** web `start` (`web/package.json:9`, `vite preview
+  --port 3100`) reached by no recipe and named by no live document
+  (section 5.1 grep record); video `dev` (`video/package.json:7`,
+  `remotion studio`) absent from the demos runbook's Run-it block
+  (`docs/demos/README.md:41-50`, which already lists direct pnpm
+  commands at :44); wrapping either costs +1 public recipe against
+  F-15 (section 5).
+- **Exact change:** (1) F-29: add one sentence to
+  `docs/dev/QUICKSTART.md` beside the run instructions (after the
+  `just dev` paragraph, ~:49-50): after `just build`, `pnpm --dir
+  web start` serves the production build on :3100 for a manual
+  smoke check. (2) F-30: add `pnpm --dir video dev` (Remotion
+  Studio, the interactive composition editor) to the Run-it block
+  at `docs/demos/README.md:41-50`, beside the existing direct
+  `pnpm --dir video install` line (:44). No recipes added.
+- **Spec section 8 statements:** (1) *Failure prevented:* two
+  conventional entry points (production preview, Studio) being
+  undiscoverable except by reading package.json — discoverability
+  gaps, not hidden gates (AGENTS.md:32 governs gates; section 5
+  verdicts both `document`). (2) *Effort for every future change:*
+  two document lines to keep beside their package.json scripts,
+  at zero recipe-budget cost. (3) *Cheaper alternative:* wrap both
+  as recipes (+2 public, reopening the P-19 closure) or leave them
+  undocumented (the status quo) — the wrap is the honest
+  alternative and is rejected on budget arithmetic stated in the
+  table, not on merit.
+- **Effort:** S (two doc lines).
+- **Lane:** B — documentation only, count-neutral.
+- **Public count:** delta 0 (explicitly not +2; see cheaper
+  alternative).
+- **Proof gate:** `just test-docs` green; both commands greppable
+  in their documents; `pnpm --dir web start` and `pnpm --dir video
+  dev` each start from a clean checkout per their package scripts
+  (spot-checked in the implementation change).
+- **Owner decision:** No.
+
+### Accepts (findings closed without a change, with reasons)
+
+- **A-01 — F-23 accepted.** Default-port collisions for a second
+  checkout are a documented assumption with a documented mitigation
+  (`.env.example:145-146,158-159`; `docs/dev/QUICKSTART.md:54-57`
+  "set ... to disjoint values") and a loud failure at bind time;
+  automatic port allocation or collision detection inside the
+  recipes would be new machinery (a probe-and-remap dance across
+  compose, vite and uvicorn) disproportionate to a manual step the
+  docs already walk. Reopen if a second-stack contributor flow
+  becomes routine rather than occasional.
+- **A-02 — F-24 accepted (resolved by section 6.3, no proposal).**
+  The audit's open dependency closed: by documented default (and
+  twice probed at 1.51.0 from a subdirectory, section 6.3) recipes
+  run with cwd = the justfile's directory, so the relative paths
+  (`test-results`, `.nvmrc`, compose file, `fuzz/workdir`, coverage
+  paths) are anchored at the repo root and no pin is missing.
+  Standing constraint recorded for P-04/P-05/P-06: no proposal may
+  introduce `--no-cd` semantics by accident; extraction scripts run
+  via `uv run python -m` from recipe cwd inherit the anchor.
+- **A-03 — F-25 residual accepted (E2E part fixed by P-04).** The
+  remaining shared paths — `fuzz/workdir` (justfile:213-214),
+  the single `coverage.xml` (consumed at fixed path by
+  `_test.yml:104-110`), same-recipe coverage concurrency, and two
+  concurrent E2E runs still able to rename each other's live
+  `test-results/` (P-04's rename-aside preserves evidence, it is not
+  a lock)
+  (in-place lcov rewrite, `scripts/sonar_lcov.py:52`) — are
+  single-operator local tooling plus CI-fixed artifact paths;
+  per-run directories for coverage would break the CI upload
+  contract, and concurrent same-recipe invocations are operator
+  error with loud, recoverable symptoms (gitignored artifacts).
+  Reopen if parallel local coverage/fuzz runs become a workflow.
+- **A-04 — F-26 residual accepted (threshold half fixed by P-03).**
+  Two concurrent *manual* runs can still each size workers from the
+  same free-memory snapshot and over-subscribe (the #776 OOM shape,
+  justfile:160-163); P-03 unifies the thresholds and the probe but
+  a run-vs-run lease/lock is new machinery disproportionate to a
+  default path that is already conservative for E2E (2 workers at
+  6 GB) and exempt when attached (`NARRE_E2E_ATTACH`, serial by
+  design). Reopen if concurrent local suite runs become routine.
+
+### Finding-to-proposal mapping (mechanical closure, F-01...F-32)
+
+| Finding | Disposition |
+| --- | --- |
+| F-01 | P-07 (five legs; lint/typecheck extension P-19) |
+| F-02 | P-08 |
+| F-03 | P-20 |
+| F-04 | P-10 (check/verify); check-generated half P-06 |
+| F-05 | P-09 |
+| F-06 | P-11 |
+| F-07 | P-11 |
+| F-08 | P-04 |
+| F-09 | P-01 |
+| F-10 | P-09 |
+| F-11 | P-02 |
+| F-12 | P-18 |
+| F-13 | P-18 |
+| F-14 | P-12 |
+| F-15 | P-19 (arithmetic across P-07, P-08, P-11, P-16, P-19) |
+| F-16 | P-19 |
+| F-17 | P-03 |
+| F-18 | P-03 |
+| F-19 | P-03 (test), P-04 (E2E pair), P-05 (dev, dev-api), P-06 (check-generated) |
+| F-20 | P-04 |
+| F-21 | P-06 |
+| F-22 | P-13 |
+| F-23 | A-01 (accept) |
+| F-24 | A-02 (accept, resolved section 6.3) |
+| F-25 | P-04 (E2E part); A-03 (residual) |
+| F-26 | P-03 (threshold unification); A-04 (residual) |
+| F-27 | P-14 |
+| F-28 | P-15; verification half P-07 |
+| F-29 | P-21 |
+| F-30 | P-21 |
+| F-31 | P-16 |
+| F-32 | P-17 |
+
+Count check: 32 distinct findings assigned in sections 2-5 (F-01 to
+F-10 in section 2, F-11 to F-16 in section 3, F-17 to F-28 in
+section 4, F-29 to F-32 in section 5); every row above maps to a
+proposal or an accept; section 6 opened no new finding.
+
+### Not proposed: a runner switch (trigger only, brief form)
+
+Per the stay-branch ruling, no switch proposal is specified. The
+named alternative and its trigger, carried from section 6.4
+verbatim in substance: **mise tasks** is the standing alternative
+(210/300; semantics equal to just, pinning stronger). The switch
+earns a fresh, fully-specified Lane A proposal — per-candidate file
+mapping, CI setup change, doc sweep, owner approval required — only
+if a trigger fires: (a) the owner shifts weight so install/pinning
+dominance outweighs the migration bill (section 6.4's arithmetic:
+moving 14 points from migration cost to install/CI flips
+mise 238 to just 236), or (b) the repo adopts `.mise.toml`
+tool-pinning (P-15) and a re-score of mise's migration/familiarity
+scores on that adoption still favours switching, or (c) a
+Windows-native contributor makes gates-without-WSL/Git-Bash a hard
+requirement, which re-runs the evaluation with go-task (cross-
+platform 3) ahead of just and mise (2) and costs F-19's extraction
+(P-03/P-04/P-05/P-06) as a precondition under any runner. Absent a
+trigger, the proposals above are the complete stay-on-just
+programme: [group]/[private]/[confirm]/[doc] adoption (P-01, P-07,
+P-19, P-20), real recipe dependencies where they earn it (P-10),
+portable Python extraction for test/test-e2e/dev/check-generated
+worker and entry logic (P-03 to P-06), local version pinning
+(P-15), and the recorded recipe-budget deviation with its
+arithmetic (P-19). No proposal in this section requires a runner
+change, and none is a prerequisite for another runner being
+choosable later — the extractions are runner-portable by design
+(section 4's classification, carried unchanged).
+
+### QC record (brief Step 3, run on the completed report)
+
+Commands run on the completed report at BASE
+`15495a022315227a418a6e748d249c3c2faec372` (branch
+`docs/justfile-audit`, HEAD still at BASE — this section is
+uncommitted when the QC ran). Static checks only: no recipe was
+executed (greps, the verdict-row loop and read-only
+`just --summary`-class probes only).
+
+Completeness loop (brief Step 3 verbatim, re-run):
+
+```bash
+missing=0
+for r in $(just --summary); do
+  grep -q "| \`$r\` |" docs/superpowers/reports/2026-12-12-justfile-audit.md || { echo "MISSING $r"; missing=1; }
+done
+test "$missing" = 0
+```
+
+Output: no `MISSING` lines; `missing_flag=0` (all 38 live recipe
+names from `just --summary` at HEAD carry a section 2 verdict row).
+
+Finding coverage:
+
+```bash
+grep -o "F-[0-9][0-9]" docs/superpowers/reports/2026-12-12-justfile-audit.md | sort -u | wc -l
+```
+
+Output: `32`, listing F-01 through F-32 with no gaps. Hand recount
+against the section headings: section 2 assigns F-01...F-10 (10),
+section 3 F-11...F-16 (6), section 4 F-17...F-28 (12), section 5
+F-29...F-32 (4) — 32 assigned, 32 distinct in the whole report, and
+the mapping table above gives every one a proposal (P-01...P-21) or
+an accept (A-01...A-04; F-25/F-26 carry both a proposal part and an
+accept residual). Proposal field check (scripted over the 21
+proposal blocks): every block contains Findings, Evidence, Exact
+change, the three spec-section-8 statements, Effort, Lane, Public
+count, Proof gate and Owner decision lines.
+
+Diff scope (the brief's literal `main...HEAD` check, plus the
+branch-equivalents for the uncommitted state — the brief's premise
+that the spec and plan landed on `main` before this branch holds on
+this branch, so the literal command is reported as run, not forced):
+
+```bash
+git status --porcelain
+git diff --stat main...HEAD
+git diff --name-only 15495a022315227a418a6e748d249c3c2faec372..HEAD
+git diff --name-only 02f125276^..HEAD
+git diff -U0 -- docs/superpowers/reports/2026-12-12-justfile-audit.md | grep '^@@'
+```
+
+Outputs, verbatim in substance:
+
+- `git status --porcelain`, final state -> the single line
+  `MM docs/superpowers/reports/2026-12-12-justfile-audit.md`
+  (only the report). The two letters distinguish the rounds: the
+  first `M` is the pre-fix section 7 snapshot staged by the
+  controller, the second `M` is the fix-round-1 corrections sitting
+  unstaged on top of it. (At the pre-fix handoff, before the
+  controller staged it, the line was ` M` — the report only,
+  nothing staged.)
+- `git diff --stat main...HEAD` -> one file,
+  `docs/superpowers/reports/2026-12-12-justfile-audit.md`,
+  insertions only (the committed Tasks 1-6 report). This is the
+  brief's expected result: on this branch `main` already contains
+  the spec and plan commit (`02f125276`), so the committed range
+  beyond it is the report alone.
+- BASE-to-HEAD name-only diff -> empty: no commit exists after
+  BASE because Task 7 is delivered for review without an
+  implementer commit. The Task 7 delta in the working tree is the
+  same single report file in all three views below: (a) pre-fix
+  handoff snapshot — `git diff --stat` (working tree vs HEAD, pre-fix)
+  1 file changed, 1450 insertions, 0 deletions, nothing staged;
+  (b) fix-rounds vs that snapshot (r1 findings; r2 this QC fix),
+  now unstaged on top of the controller's staging — `git diff --stat`
+  1 file changed, 93 insertions, 37 deletions in 14 hunks; (c) net
+  final diff vs HEAD/BASE (staged + unstaged, `git diff HEAD --stat`)
+  — 1 file changed, 1506 insertions, 0 deletions.
+- `git diff --name-only 02f125276^..HEAD` -> exactly three files:
+  the plan, the spec design, and this report — i.e. since the
+  plan/spec commit's parent, only report + plan + spec changed,
+  and since the plan/spec commit itself only the report.
+- Hunks, by view (`git diff -U0 | grep -c '^@@'`): (a) pre-fix
+  handoff — **1 hunk**, an insertion-only hunk beginning immediately
+  after line 2316 (the section 7 heading line); (b) fix rounds vs the
+  staged snapshot — **14 hunks** (93 insertions, 37 deletions: 10 in
+  P-02/P-03/P-04/P-19 from round 1, 4 in this QC record from round 2;
+  no proposal text changed in round 2, and none outside section 7);
+  (c) net vs HEAD/BASE — again **1 hunk** (`@@ -2316,0 +2317,1506 @@`),
+  because every fix-round edit lands inside the section 7 region
+  that is wholly new vs HEAD, so against HEAD the whole of section 7
+  (as finally corrected) is still one insertion. In all three views:
+  no line of sections 1-6 or Appendix A was modified by this task.
+  Earlier-section edits in this task: **none**. (Deferred minors
+  from the Tasks 1-6 ledger were deliberately not touched; the
+  net-vs-HEAD insertions-only diff is the mechanical proof for the
+  earlier sections. The Step 4 read-through found no new substantive
+  error in sections 1-6 requiring correction — see the note below.)
+
+Step 4 read-through (top to bottom, this task): metadata cited in
+section 7 (audited commit `02f125276`, local just 1.51.0, CI just
+1.58.0 at `ci.yml:58`) matches section 1's header; section 6
+weights re-summed (30+20+20+15+15 = 100) and totals recomputed
+(just 250, mise 210, go-task 200, poe 185, GNU make 65 — all as
+printed in section 6.2); section 2's arithmetic (38 - 5 - 4 - 1 =
+28) matches the table at the head of this section and the
+per-proposal deltas; no section 7 claim contradicts a quoted probe
+output (the two load-bearing runtime claims restated here — the
+section 1 unquoted-interpolation dry-run and the section 6.3
+1.51.0 [private] probe — are cited as probes at their own versions,
+with P-07 carrying the 1.58.0 re-verification rather than asserting
+it); F-27 is proposed in its corrected lockfile-pinned diagnosis
+(P-14, no justfile pin). Two in-section corrections were made
+during the read-through and are confined to section 7: P-07's
+change bullet relabelled to the standard field name, and A-03
+extended to name the concurrent-E2E rename residual explicitly.
+No new finding was added at this stage.
+
+
+
+
 ## Appendix A. Probe outputs
 
 Verbatim outputs of the six read-only inventory probes, in the order
