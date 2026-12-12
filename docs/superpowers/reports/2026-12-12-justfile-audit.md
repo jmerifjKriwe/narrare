@@ -307,7 +307,7 @@ quo are per-row below.
 | Recipe | Line | Params | Delegates to | Verdict | Findings |
 | --- | --- | --- | --- | --- | --- |
 | `embed-eval` | 107 | *args, [positional-arguments] | scripts.embedding_eval "$@" | keep | — |
-| `test` | 125 | workers="" | leaf: pytest with xdist worker sizing | keep | — |
+| `test` | 125 | workers="" | leaf: pytest with xdist worker sizing | keep | — (portability: F-17, §4) |
 | `test-file` | 146 | file (required) | leaf: pytest with {{file}} | fix | F-05 |
 | `test-cov` | 151 | — | leaf: pytest --cov --cov-branch (serial) | document-only | F-03 |
 | `test-docs` | 157 | — | leaf: pytest --noconftest (3 files) | document-only | F-03 |
@@ -1055,6 +1055,584 @@ corrected to the live names or explicitly demoted to a target sketch
 with the phantom removed — Task 7's proposal, not an audit edit.
 
 ## 4. Safety, portability and determinism
+
+Static audit only: no recipe was executed for this section, and no
+dry-run beyond section 1's recorded probes was made. `db-reset` was
+inspected by body reading and section 1's `just --show db-reset` only.
+This section consumes section 1's inventory and probe log (including
+the verbatim `just check` Biome warnings, cited where invocation
+consistency is judged below and not re-run) and section 2's verdicts.
+Every claim is backed by a grep or body-read line quoted here at this
+task's BASE (`25a4a6c74ddae4ca41ea926465ae74903d1f33b5`, branch
+`docs/justfile-audit`); the justfile is byte-identical at the audited
+commit named in the header, as sections 2 and 3 establish. Finding
+IDs continue sections 2–3 (`F-01`…`F-16`) in order of first appearance
+in this section: F-17…F-28 below. Where this section deepens an
+existing finding rather than opening a new one (`db-reset` F-09,
+bare `python3` F-07, E2E duplication F-08) the existing ID is cited
+and not renumbered.
+
+### 4.1 OS-specific constructs
+
+The three inventory patterns from the brief, run verbatim over
+`justfile`:
+
+```bash
+$ grep -n "/proc/meminfo\|nproc\|trap\|kill \$" justfile
+45:    trap 'kill $api $web 2>/dev/null || true' EXIT
+133:      available_mb=$(awk '/^MemAvailable:/ {printf "%d", $2 / 1024}' /proc/meminfo || echo 0)
+134:      cores=$(nproc 2>/dev/null || echo 4)
+185:      available_mb=$(awk '/^MemAvailable:/ {printf "%d", $2 / 1024}' /proc/meminfo)
+
+$ grep -n "^#!/usr/bin/env bash" justfile
+(no output, exit 1)
+
+$ grep -n "sed -e\|==\|=~" justfile
+50:    @nvmrc_major=$(sed -e 's/^v//' -e 's/[[:space:]]//g' .nvmrc 2>/dev/null || true); \
+```
+
+The anchored shebang pattern returns zero hits because recipe bodies
+are indented four spaces in the justfile. The unanchored form the
+bodies actually match, run as the correction:
+
+```bash
+$ grep -n "#!/usr/bin/env bash" justfile
+27:    #!/usr/bin/env bash
+40:    #!/usr/bin/env bash
+126:    #!/usr/bin/env bash
+168:    #!/usr/bin/env bash
+200:    #!/usr/bin/env bash
+301:    #!/usr/bin/env bash
+
+$ grep -n "pipefail" justfile
+28:    set -euo pipefail
+41:    set -euo pipefail
+127:    set -euo pipefail
+169:    set -euo pipefail
+201:    set -euo pipefail
+302:    set -euo pipefail
+
+$ grep -n "trace_flags" justfile
+171:    trace_flags=()
+173:      trace_flags=(--tracing=retain-on-failure --screenshot=only-on-failure)
+191:    uv run pytest $paths -v -m e2e --timeout=240 "${trace_flags[@]}" -n "$workers"
+203:    trace_flags=()
+205:      trace_flags=(--tracing=retain-on-failure --screenshot=only-on-failure)
+207:    exec uv run pytest "$@" -v -m e2e --timeout=240 "${trace_flags[@]}"
+
+$ grep -n "sed -i\|sed -E\|sed -r" justfile
+(no output, exit 1)
+```
+
+There is no `==` or `=~` anywhere in the justfile (third pattern
+above: only the `sed -e` line matches); the E2E bodies compare with
+single `=` inside `[ … ]` (`justfile:172`, `:204`). Each construct
+found is classified `portable-as-is`, `extract-to-script`, or
+`needs-runner-feature`. The last label records a dependency on Task 6
+verifying the availability and semantics of OS-conditional recipes /
+`windows-shell` from primary sources; nothing here pre-judges that
+verification. The shebang line itself and the substantive body logic
+under it are classified separately: interpreter selection is the
+runner's, logic is the script's.
+
+| Hit (`justfile`) | Construct | Classification | Finding |
+| --- | --- | --- | --- |
+| `:133` (`test`) | `/proc/meminfo` read, with `\|\| echo 0` fallback | `extract-to-script` | F-17 |
+| `:134` (`test`) | `nproc`, with `\|\| echo 4` fallback | `extract-to-script` | F-17 |
+| `:185` (`test-e2e`) | `/proc/meminfo` read, **no fallback** | `extract-to-script` | F-18 |
+| `:27` (`dev-api`), `:40` (`dev`), `:126` (`test`), `:168` (`test-e2e`), `:200` (`test-e2e-file`), `:301` (`check-generated`) | `#!/usr/bin/env bash` interpreter pin, six recipes | `needs-runner-feature` (Task 6 dependency) | F-19 |
+| `:28,41,127,169,201,302` | `set -euo pipefail` as second line of every shebang recipe | `needs-runner-feature` (same dependency) | F-19 |
+| `:43-46` (`dev`) | backgrounding `&`, `$!` capture, `trap … EXIT`, `wait` | `extract-to-script` | F-19 |
+| `:171,173,191,203,205,207` (`test-e2e`, `test-e2e-file`) | bash arrays `trace_flags=(…)`, `"${trace_flags[@]}"` under `set -u` (`:169`, `:201`) | `extract-to-script` | F-19 |
+| `:50` (`dev-setup`) | `sed -e 's/^v//' -e 's/[[:space:]]//g'` | `portable-as-is` | — |
+
+**Reading of the two memory probes.** `test` (`justfile:132-139`)
+fails soft: with no argument and no `NARRE_E2E_ATTACH`, a failed
+`/proc/meminfo` read yields `available_mb=0` (`|| echo 0`, `:133`),
+which takes the `else workers=1` branch (`:135-137`); a missing
+`nproc` yields the cap `4` (`:134`), irrelevant on that path because
+the worker count is already 1. An explicit argument (`just test 2`)
+bypasses probing entirely (`:140-142`). `test-e2e` (`justfile:184-187`)
+fails closed on the same machine class: the read at `:185` has no
+fallback, inside a `set -euo pipefail` shebang (`:169`), so a missing
+`/proc/meminfo` aborts the recipe before pytest is reached rather
+than degrading to one worker. Same thresholds problem, opposite
+failure mode, in sibling recipes. `awk` itself is not the blocker
+(the pattern quoted at `:133`/`:185` is ordinary awk); the
+`/proc/meminfo` path is.
+
+**The sed line.** `dev-setup`'s first logical line
+(`justfile:50-58`) is one shell invocation ending in `\` continuations
+(quoted in section 2, cross-cutting (c)). The `sed` expression it
+contains uses only BRE substitution and the POSIX character class
+`[[:space:]]`; the supplementary grep above shows no `sed -i`, `-E`
+or `-r` (GNU/BSD-divergent) anywhere in the file. Classified
+`portable-as-is` as an expression. The parameter expansions around
+it on `:50-58` (`${var%%.*}`, `${var#v}`, `[ … != … ]`) are POSIX-sh
+syntax whose interpreter on a non-unix host is the F-19 dependency,
+not a property of the sed line.
+
+**F-17 — `test` worker sizing reads Linux-only `/proc/meminfo` and
+`nproc` (`extract-script` for §4, section 2 verdict `keep` stands for
+semantics).** Evidence: `justfile:133-134` quoted above, thresholds
+at `:135-138`, bypass at `:140-142`, header comment `:115-124`
+("Memory is read as test-e2e reads it (MemAvailable)… capped at 4
+workers and at the core count"). Per the carried ruling from Task 2,
+section 2's `test` row stays `keep` for semantics; the portability
+classification is this section's, and it is `extract-to-script`:
+the sizing decision (available memory, core count, thresholds
+4 GB→4 / 2 GB→1) is small, pure logic that a Python helper using
+stdlib OS queries can own portably, shared with `test-e2e` (F-18)
+instead of two divergent shell copies. A one-line cross-reference
+has been added to the section 2 `test` row pointing here (the single
+permitted edit outside this section). The explicit-argument bypass
+means no contributor is blocked today — the cost lands on the
+default path on macOS/Windows, which silently runs 1 worker (or,
+for `test-e2e`, does not run at all: F-18).
+
+**F-18 — `test-e2e` memory probe has no fallback and fails closed
+off Linux (`extract-script`).** Evidence: `justfile:185` quoted
+above, no `|| echo …` (contrast `:133`), under `set -euo pipefail`
+at `:169`; thresholds differ from `test` (6 GB→2 workers else 1,
+`:186`). This deepens section 2's F-08: F-08's extraction target was
+a sourced bash preamble (the two bodies are both bash shebangs, so
+sourcing composes). That repairs duplication but not portability —
+a sourced bash preamble still needs bash and still reads
+`/proc/meminfo`. For the portability dimension owned here, the
+extraction target should be a portable entry (the sizing and
+preamble logic of F-17/F-19), with F-08's de-duplication preserved.
+Section 7 owns reconciling the two sketches; the `extract-script`
+verdict itself is unchanged from section 2.
+
+**F-19 — Bash is load-bearing in six recipes: interpreter pin,
+`pipefail`, `dev` job control, and E2E arrays.** Evidence: shebangs
+`:27,40,126,168,200,301` and their `set -euo pipefail` second lines
+`:28,41,127,169,201,302` (grep output above); `dev`'s
+`just dev-api & api=$!` / `just dev-web & web=$!` /
+`trap 'kill $api $web 2>/dev/null || true' EXIT` / `wait`
+(`justfile:43-46`); E2E `trace_flags` arrays (`:171,173,191` ≡
+`:203,205,207`). Classification split, per the table: the
+interpreter pin (`#!/usr/bin/env bash` + `pipefail`) is
+`needs-runner-feature` — whether the runner can select a shell per
+OS, or declare OS-conditional variants, is Task 6's verification and
+is recorded here as an open dependency, not a claim. The body logic
+under the pin is `extract-to-script`: `dev`'s supervision (start
+two children, kill both on exit) and the E2E trace-flag assembly
+are process/argument logic a portable script can own, and
+`test`/`test-e2e`/`test-e2e-file` are already `extract-script`/
+`keep`-with-F-17 in sections 2 and above. `check-generated`
+(`:301-311`) is the mildest case — its logic is `just generate`
+plus a `git status` comparison (`:303-306`) — but it still cannot
+start without bash on a host that has none. No body here was
+executed; the classification is from the constructs quoted.
+
+### 4.2 Destructive and mutating recipes
+
+```bash
+$ grep -n "rm -rf\|DROP DATABASE\|CREATE DATABASE" justfile
+170:    rm -rf test-results
+202:    rm -rf test-results
+274:        psql -U narrare -d postgres -c "DROP DATABASE IF EXISTS narrare_v2_dev WITH (FORCE)"
+276:        psql -U narrare -d postgres -c "CREATE DATABASE narrare_v2_dev"
+```
+
+| Recipe (body) | What runs | Guard today | `[confirm]` / `[private]` fit |
+| --- | --- | --- | --- |
+| `db-reset` (`justfile:270-277`) | echo (`:271`), `sleep 3` (`:272`), `DROP DATABASE IF EXISTS narrare_v2_dev WITH (FORCE)` (`:273-274`), `CREATE DATABASE narrare_v2_dev` (`:275-276`), `just db-init` (`:277`) | echo + sleep only; target is a hardcoded literal (`narrare_v2_dev`, user `narrare`, maintenance db `postgres` — no env variable in `:273-276` retargets it) | `[confirm]` fits (manual entry point: grep shows `db-reset` defined at `:270` and called nowhere else in the justfile; `docs/dev/QUICKSTART.md:52` walks it as a manual step). `[private]` does not fit — it would hide a documented manual step. Confirm semantics pending Task 6 verification; see F-09 deepening below |
+| `test-e2e` (`:170`), `test-e2e-file` (`:202`) | `rm -rf test-results` as the first body line of each shebang, before trace setup (`:171-174` ≡ `:203-206`) | none — no echo, no sleep, no prompt | Neither fits: `[confirm]` would interrupt every E2E run including the automation paths of §3 (`_e2e.yml:126` and the release container gate); `[private]` does not fit because both recipes are public gates (§2 F-08). The fitting guard is by construction (per-run directory), Task 7's proposal |
+| `check-generated` (`:300-311`) | `just generate` (`:303`) — writes the generated tree — then `git status --porcelain` scoped to the generated paths (`:304-306`) and `exit 1` if non-empty (`:307-311`) | presents as a check; mutates first, compares second (its own comment `:297-299` says "Regenerate and fail when the committed generated files differ") | Neither fits (it is a CI gate, `_lint.yml:93` per §3). The hazard is not prompting but the write-then-compare shape: F-21 |
+
+`db-reset`, deepening **F-09** (no new ID): the `WITH (FORCE)`
+qualifier at `justfile:274` is the form that drops the database
+even with active connections, so a running `just dev` stack does
+not block the drop — habit, not resistance, is the only thing
+between a stray invocation and a destroyed development database.
+The drop and recreate are separate logical lines (`:274`, `:276`),
+so interruption or failure between them leaves no `narrare_v2_dev`
+until the next `db-init` (the recreate-window section 2 (c)
+recorded). The bounding fact in the other direction: the recipe
+cannot be retargeted by environment — every name in `:273-276` is
+a literal — so the blast radius is exactly the one development
+database in the compose `postgres` service, never a production or
+test-server target via `NARRE_DATABASE_URL`. Whether `[confirm]`
+or a typed/env gate is the fix remains section 7's choice (F-09);
+this section's judgement is only that `[confirm]` fits the shape
+(manual, non-composed, immediately destructive) and `[private]`
+does not.
+
+Working-tree-writing recipes beyond the destructive grep. Honest
+writers (named for what they do): `format` (`justfile:112-113`,
+`ruff check --fix` + `ruff format`), `generate` (`:293-295`),
+`design-tokens` (`:78`, no `--check`), `db-init` (`:266`, schema
+mutation via `app.kernel.db.init`), `dev-setup` (`:59-61`,
+`uv sync` / `pnpm install` / `pre-commit install`),
+`new-capability` (`:315`, scaffolds files), `screenshots` /
+`demo-video` (`:242`, `:246`, write captures/renders), `fuzz`
+(`:213-214`, `mkdir -p fuzz/workdir` + workdir outputs).
+Read-only checks by their flags: `lint` (`:96-98` — `ruff check`,
+`ruff format --check`, `biome lint`, no fix flag; §2's dry-run
+evidence in §1 confirms), `check-brand` (`:74`) and
+`check-design-tokens` (`:82`), whose comments claim
+regenerate-and-compare with no writes (`:72`, `:80`). The outlier
+that presents as a check but writes is `check-generated` (table
+above). Coverage recipes write artifacts as their purpose:
+`test-cov` (`:152`, `--cov-report=xml`), `test-frontend-cov`
+(`:228-229`) and `test-video-cov` (`:261-262`) write
+`web/coverage/` / `video/coverage/` via the package test command,
+after which `scripts/sonar_lcov.py` rewrites the lcov file in
+place (`path.write_text`, `scripts/sonar_lcov.py:52`, read here —
+not executed).
+
+**F-20 — `rm -rf test-results` is unguarded and destroys the
+previous failure's evidence.** Evidence: `justfile:170` and `:202`
+(quoted above), first body line of both E2E shebangs; the recipes'
+own comments state the directory's purpose — "Tracing and
+screenshots keep every failure in test-results/" (`:166`, `:197`).
+Every run therefore deletes the traces of the previous failure
+before producing new ones, with no echo naming what is being
+removed. `test-results/` is gitignored (`.gitignore:70`), so the
+loss is artifacts, not tracked work — but those artifacts are the
+diagnostic record a developer opens after a red run, and a second
+run (or the other E2E recipe) erases it casually. Concurrency is
+F-25's/shared-path analysis below; the safety point here is the
+absence of any guard and that neither `[confirm]` nor `[private]`
+fits the shape (table above).
+
+**F-21 — `check-generated` mutates the working tree, then judges
+it.** Evidence: `justfile:303` (`just generate` inside the shebang)
+before the comparison at `:304-306`; path-scoped so unrelated dirt
+does not matter (`:297-298`), but dirt *in the generated paths*
+created or left by an interrupted/failed generation is
+indistinguishable afterwards from the user's own uncommitted
+regeneration. It is the only recipe in the file that presents as
+a check while writing as its mechanism (`lint`, `check-brand`,
+`check-design-tokens` compare without writing, per flags/comments
+above). §3 judged its omission from `verify` deliberate and
+documented; this finding is narrower — the write-first shape means
+a local run is never a pure observation, and a crashed generation
+leaves the tree modified in ways `git status` attributes to the
+developer, not the check.
+
+### 4.3 Environment, working-directory and parallelism assumptions
+
+```bash
+$ grep -n "set dotenv-load" justfile
+6:set dotenv-load := true
+
+$ just --dump | grep -n "working-directory\|no-cd"
+(no output, exit 1)
+
+$ grep -n "NARRE_E2E_API_PORT\|NARRE_E2E_WEB_PORT\|NARRE_DEV_DB_PORT\|NARRE_TEST_DB_PORT" .env.example justfile docker-compose.dev.yml
+.env.example:10:# A full URL wins over NARRE_DEV_DB_PORT and keeps its own port; leave it
+.env.example:142:# default (http://127.0.0.1:$NARRE_E2E_WEB_PORT and
+.env.example:143:# http://localhost:$NARRE_E2E_WEB_PORT, or port 3100 when unset); an explicit
+.env.example:145:# NARRE_E2E_API_PORT=8001
+.env.example:146:# NARRE_E2E_WEB_PORT=3101
+.env.example:152:# keeps its own port; with it left unset, NARRE_DEV_DB_PORT moves the compose
+.env.example:154:# NARRE_TEST_DB_PORT moves the test server.
+.env.example:158:# NARRE_DEV_DB_PORT=5442
+.env.example:159:# NARRE_TEST_DB_PORT=5443
+justfile:6:set dotenv-load := true
+justfile:17:# NARRE_E2E_API_PORT / NARRE_E2E_WEB_PORT configures `just dev` and the E2E
+justfile:21:# spellings (http://127.0.0.1:$NARRE_E2E_WEB_PORT and
+justfile:22:# http://localhost:$NARRE_E2E_WEB_PORT, default port 3100) unless
+justfile:29:    web_port="${NARRE_E2E_WEB_PORT:-3100}"
+justfile:31:    uv run uvicorn app.api.main:app --reload --port "${NARRE_E2E_API_PORT:-8000}"
+justfile:34:# NARRE_E2E_WEB_PORT itself, no flag needed here.
+justfile:281:# NARRE_DATABASE_URL or NARRE_DEV_DB_PORT reaches alembic unchanged.
+docker-compose.dev.yml:11:      - "127.0.0.1:${NARRE_DEV_DB_PORT:-5432}:5432"
+docker-compose.dev.yml:32:      - "127.0.0.1:${NARRE_TEST_DB_PORT:-5433}:5432"
+```
+
+Port knobs and defaults, from the quoted lines: `NARRE_E2E_API_PORT`
+default 8000 (`justfile:31`; `.env.example:138` "Unset means
+8000/3100"), `NARRE_E2E_WEB_PORT` default 3100 (`justfile:29`),
+`NARRE_DEV_DB_PORT` default 5432 (`docker-compose.dev.yml:11`;
+`.env.example:151`), `NARRE_TEST_DB_PORT` default 5433
+(`docker-compose.dev.yml:32`). A full `NARRE_DATABASE_URL` /
+`NARRE_TEST_DATABASE_URL` wins over the port knobs
+(`.env.example:151-157`, `justfile:281`).
+
+| Assumption | Evidence | Finding |
+| --- | --- | --- |
+| `.env` is load-bearing via the file's only setting; absent keys fall back silently where `:-` defaults exist | `justfile:6` `set dotenv-load := true` (the one setting, §1); header `:3-5` "`.env` is the whole configuration surface: copy .env.example to .env before `just dev`"; fallbacks `:29`, `:31` | F-22 |
+| Identical default ports on every checkout/machine | defaults table above; `docker-compose.dev.yml:11,32` host binds; mitigation documented at `.env.example:145-146,158-159` and `docs/dev/QUICKSTART.md:54-57` | F-23 |
+| No recipe pins its working directory; all paths relative | `just --dump` grep exit 1 above; relative paths e.g. `test-results` (`justfile:170`), `.nvmrc` (`:50`), `docker-compose.dev.yml` (`:10,14`), `fuzz/workdir` (`:213`), `web/coverage/lcov.info` (`:229`) | F-24 |
+| Shared mutable paths across recipes/runs | `test-results/` (§4.2, F-20); `fuzz/workdir` (`:213-214`, `.gitignore:35`); `coverage.xml` from `test-cov` (`:152`; `.github/workflows/_test.yml:104-110` "coverage.xml is always produced by test-cov", upload path `coverage.xml`); `web/coverage/` (`:220,229`), `video/coverage/` (`:255,262`) with in-place rewrite (`scripts/sonar_lcov.py:52`) | F-25 |
+| Worker count sampled once from free memory at start | `test` `:133-138`; `test-e2e` `:185-186`; OOM history at `:160-163` (issue #776) | F-26 |
+
+**F-22 — `dotenv-load` makes `.env` the silent configuration
+surface.** Evidence: `justfile:6` (sole setting, §1) and header
+`:3-5`. A developer who never copies `.env.example` to `.env` (or
+whose `.env` predates a new knob) gets no error from the recipes
+that read knobs with `:-` fallbacks — `dev-api` silently binds
+8000/3100 with the loopback origins derived from the fallback
+(`:29-31`). The failure mode on a differently-configured machine
+is therefore a wrong-but-plausible stack, not a refusal. (Knobs
+without `:-` fallbacks in the justfile — the database URL/port
+resolution behind `db-init`/`db-revision` — are application code
+outside this audit's body reading; `justfile:281` documents only
+that the resolved URL reaches alembic unchanged.)
+
+**F-23 — Default ports collide for a second checkout/stack on one
+machine.** Evidence: defaults table above;
+`docker-compose.dev.yml:11` and `:32` bind host ports
+`127.0.0.1:${NARRE_DEV_DB_PORT:-5432}` / `${NARRE_TEST_DB_PORT:-5433}`;
+`justfile:29,31` default the dev stack to 3100/8000. Two checkouts
+that both keep the defaults cannot both bind the same host ports.
+The mitigation exists and is documented (`.env.example:145-146`
+example 8001/3101, `:158-159` example 5442/5443;
+`docs/dev/QUICKSTART.md:54-57` "set … to disjoint values"), so
+this is a documented assumption, not a hidden one — but the
+protection is a manual copy-and-edit step taken before the first
+`just dev-services`, and nothing in the recipes detects the
+collision before the bind fails.
+
+**F-24 — No recipe pins its working directory.** Evidence:
+`just --dump | grep -n "working-directory\|no-cd"` → no output,
+exit 1 (above); every path in the table's evidence column is
+relative. Correctness of `test-results`, `.nvmrc`, the compose
+file, `fuzz/workdir` and the coverage paths therefore depends
+entirely on the working directory the runner supplies its recipe
+shells — a behaviour this audit did not probe (no execution) and
+whose documentation verification is Task 6's dependency, recorded
+here without pre-judging it. What the static evidence does settle:
+no recipe statement in the file pins, changes, or even mentions
+its directory, so a proposal that needs a guaranteed cwd must add
+that pin explicitly rather than assume one.
+
+**F-25 — Shared mutable paths make concurrent runs interfere.**
+Evidence in the table: both E2E recipes `rm -rf test-results`
+(`justfile:170,202` — F-20's data-loss point is also a race: one
+run deletes the other's traces mid-flight); `fuzz` shares
+`fuzz/workdir` (`:213-214`, gitignored at `.gitignore:35`, crash
+artifacts `fuzz/crash-*` at `.gitignore:32-34`); `test-cov`
+produces the single `coverage.xml` (`:152`, `.gitignore:23`,
+consumed at `_test.yml:104-110`); the coverage recipes each own
+one tree (`web/coverage/` `:229`, `video/coverage/` `:262`) but
+the normaliser rewrites its input in place
+(`scripts/sonar_lcov.py:52`), so two runs of the same coverage
+recipe race on read-modify-write of the same lcov file. The
+frontend/video pair does not collide with each other (disjoint
+trees); same-recipe concurrency and E2E-vs-E2E concurrency do.
+The one deliberate exception inside a run: `test`'s xdist workers
+each mint a per-run test database (`justfile:121` comment), so
+intra-run parallelism is safe by design — the finding is about
+concurrent *invocations*, not workers.
+
+**F-26 — Free-memory worker sizing races concurrent runs and
+differs between siblings.** Evidence: `test` samples
+`MemAvailable` once (`justfile:133`) and sizes 4/2/1 workers
+(`:135-138`); `test-e2e` samples once (`:185`) and sizes 2/1
+(`:186`) — different thresholds on the same machine, and each
+invocation sizes from the same snapshot independently, so two
+concurrent runs can each grant themselves the machine's full
+worker budget (the OOM shape recorded at `:160-163`, issue #776,
+which is why `test-e2e`'s default is conservative). Attached runs
+are exempt by design (`NARRE_E2E_ATTACH` forces serial at `:129`
+and `:181-183`) — the race is specifically run-vs-run on the
+default path.
+
+### 4.4 Invocation consistency
+
+```bash
+$ grep -n "python3\|uv run" justfile
+31:    uv run uvicorn app.api.main:app --reload --port "${NARRE_E2E_API_PORT:-8000}"
+74:    uv run python -m scripts.brand_assets --check
+78:    uv run python -m scripts.export_design_tokens
+82:    uv run python -m scripts.export_design_tokens --check
+96:    uv run ruff check app scripts e2e
+97:    uv run ruff format --check app scripts e2e
+102:    uv run pyright
+108:    uv run python -m scripts.embedding_eval "$@"
+112:    uv run ruff check --fix app scripts e2e
+113:    uv run ruff format app scripts e2e
+143:    uv run pytest app scripts/tests -v -n "$workers"
+147:    uv run pytest {{file}} -v
+152:    uv run pytest app scripts/tests --cov --cov-branch --cov-report=xml
+158:    uv run pytest --noconftest scripts/tests/test_doc_paths.py app/kernel/tests/test_screenshot_assets.py app/kernel/tests/test_feature_inventory.py -q
+176:    paths=$(uv run python -m scripts.affected --paths "{{scope}}" --worktree)
+191:    uv run pytest $paths -v -m e2e --timeout=240 "${trace_flags[@]}" -n "$workers"
+207:    exec uv run pytest "$@" -v -m e2e --timeout=240 "${trace_flags[@]}"
+214:    uv run --group fuzz python -m scripts.fuzz_archive fuzz/workdir fuzz/corpus -max_total_time={{seconds}} -artifact_prefix=fuzz/
+229:    python3 scripts/sonar_lcov.py web/coverage/lcov.info
+242:    uv run python -m scripts.screenshots {{args}}
+246:    uv run python -m scripts.demo_video_cli {{args}}
+250:    uv run pyright scripts/demo_video_cli.py scripts/demo_video_manifest.py scripts/demo_video
+262:    python3 scripts/sonar_lcov.py video/coverage/lcov.info video
+266:    uv run python -m app.kernel.db.init
+284:    NARRE_DATABASE_URL="$(uv run python -c 'from app.kernel.db.session import DATABASE_URL; print(DATABASE_URL)')" \
+285:        uv run alembic revision --autogenerate -m "$1"
+293:    uv run python -m scripts.generate_capabilities
+294:    uv run python -m scripts.export_openapi
+315:    uv run python -m scripts.new_capability {{name}}
+320:    uv run python -m scripts.sonar "$@"
+```
+
+Verdict per site class:
+
+- **Justfile `uv run` sites (28 lines above): justified.** Every
+  Python entry point except the two below goes through the project
+  environment (`uv run python -m …`, `uv run pytest`, `uv run
+  ruff`/`pyright`), including inside shebangs (`:143,176,191,207`).
+- **Justfile bare `python3` sites (`:229`, `:262`): silent-stale-
+  interpreter risk — this deepens F-07, no new ID.** The two
+  coverage recipes are the only justfile sites that bypass `uv`.
+  §2 F-07 records the stdlib-only script and the remedy sketch
+  (`uv run python scripts/sonar_lcov.py …`); §4 adds only the
+  invocation-consistency framing: these two lines resolve
+  `python3` from PATH at recipe time, so their interpreter is
+  whatever the host has, unlike every neighbouring line.
+- **Pre-commit direct `python3 scripts/check_*.py` (`:16`, `:66`):
+  justified, on evidence.** Both hooks declare `language: system`
+  (`.pre-commit-config.yaml:17,67`) — a system-interpreter hook by
+  construction — and both scripts are stdlib-only by their import
+  lists (`scripts/check_secrets.py:41-51`, `scripts/check_commit_msg.py:24-26`,
+  no third-party imports). The justification is the import lists
+  plus the hook type, not an assumed interpreter guarantee.
+- **CI direct `python3` before any `uv sync`: justified, on
+  explicit evidence.** `.github/workflows/pins.yml:47-52` ("The
+  runner's python3, no uv sync: the script is stdlib only"),
+  `.github/workflows/ci.yml:148-149` and
+  `.github/workflows/nightly.yml:80-86` state the same reasoning
+  in-tree for `scripts/check_pins.py` and `scripts/affected.py`.
+  These sites earn the bare call from a stated stdlib-only
+  contract; the justfile's two coverage sites carry no such
+  statement at the call site, which is the asymmetry F-07 names.
+
+Determinism evidence from section 1 (not re-run here): the local
+`just check` probe exited 0 in 41s, but its `lint` leg's Biome
+output carried `biome.json:2:14` "configuration schema version does
+not match the CLI version 2.6.8" (declared `2.6.6`), an internal
+diagnostic on `web/lib/api/schema.d.ts` ("reached the limit of
+200,000 … Potential bug"), and a closing `Found 1 info.` after
+`Checked 300 files in 3s.` (§1 probe log, verbatim segment). The
+leg that produced it is `justfile:98` (`pnpm exec biome lint
+--error-on-warnings`).
+
+**F-27 — The `lint` gate passes with an info-level
+schema-mismatch warning, so the stale declaration is invisible.**
+The Biome CLI is pinned: `package.json:7`
+(`"@biomejs/biome": "2.6.8"`) and `pnpm-lock.yaml:149`
+(`'@biomejs/biome@2.6.8'`), so the `2.6.8` in §1's probe output
+is exactly that pin, not an unpinned local tool. The skew is the
+stale schema declaration instead: `biome.json:2` declares schema
+`2.6.6` against the pinned `2.6.8` CLI. Evidence: `justfile:98`
+above plus §1's verbatim warnings (schema 2.6.6 declared vs CLI
+2.6.8 found; internal `schema.d.ts` diagnostic; exit 0, `Found 1
+info.`). The defect is not invocation resolution — `pnpm exec`
+resolves the workspace-local binary, falling back to a global one
+only when `node_modules` is absent — but that the gate reports
+success while carrying the mismatch as an info-level warning,
+leaving the stale `biome.json:2` declaration invisible in a green
+run (next to an internal-tool diagnostic a reader likewise cannot
+act on). §3 cited the same warnings under F-11 (the replicated CI
+leg); the determinism defect — a pinned CLI drifting from its
+declared schema while the gate passes — is this section's finding.
+Whether CI prints the same warnings was not probed and is not
+asserted; the fix this frames is updating the schema declaration
+or making the warning fatal, not pinning Biome in the justfile.
+
+### 4.5 Tool pinning gap
+
+```bash
+$ grep -rn "just-version" .github/
+.github/actions/setup/action.yml:18:  just-version:
+.github/actions/setup/action.yml:77:        key: just-${{ runner.os }}-${{ runner.arch }}-${{ inputs.just-version }}
+.github/actions/setup/action.yml:83:        JUST_VERSION: ${{ inputs.just-version }}
+.github/workflows/nightly.yml:149:      just-version: "1.58.0"
+.github/workflows/ci.yml:58:      just-version: "1.58.0"
+.github/workflows/_lint.yml:24:      just-version:
+.github/workflows/_lint.yml:74:          just-version: ${{ inputs.just-version }}
+
+$ grep -rn "1\.58\.0" .github/ justfile
+.github/actions/setup/action.yml:21:    default: "1.58.0"
+.github/workflows/nightly.yml:149:      just-version: "1.58.0"
+.github/workflows/ci.yml:58:      just-version: "1.58.0"
+
+$ ls -la .mise.toml .tool-versions .devcontainer
+ls: cannot access '.mise.toml': No such file or directory
+ls: cannot access '.tool-versions': No such file or directory
+ls: cannot access '.devcontainer': No such file or directory
+
+$ grep -rn "just" .github/dependabot.yml
+6:# whole file — which stops every updater, not just this one. Actions run weekly
+
+$ grep -n "just" scripts/check_pins.py
+(no output, exit 1)
+
+$ grep -n "name=" scripts/check_pins.py
+81:        name="actionlint",
+87:        name="actionlint-digest",
+93:        name="zizmor",
+99:        name="pip-audit",
+105:        name="pgvector",
+133:        name="pgvector-pg18",
+146:        name="postgres",
+
+$ grep -n "just --version\|1\.51\|1\.58" justfile
+(no output, exit 1)
+```
+
+CI pins `just-version: "1.58.0"` at `ci.yml:58`, passed through
+`_lint.yml:24-27,74` (required input, forwarded verbatim) and
+repeated at `nightly.yml:149`; the setup action defaults the same
+value (`action.yml:21`) and carries the manual machinery the
+brief cites: cache-the-binary steps and a retrying download
+(`action.yml:67-104`, cache key at `:77`, `JUST_VERSION` env at
+`:83`), PATH wiring (`:106-114`) and a `just --version` verify
+(`:116-118`). Three files must therefore agree on `1.58.0` by
+hand. Locally there is no pin at all: no `.mise.toml`,
+`.tool-versions` or `.devcontainer` (ls errors above).
+Dependabot has no just updater (the sole `just` hit in
+`dependabot.yml` is the English word at `:6`), and
+`scripts/check_pins.py` does not track just — its seven `PINS`
+(`:81-146`, quoted above) are actionlint (×2), zizmor, pip-audit,
+pgvector (×2) and postgres, none a just version, despite the
+module's stated purpose of catching pins Dependabot cannot see
+(`scripts/check_pins.py:1-10`). `docs/dev/QUICKSTART.md:16-27`
+names just as a requirement (`:22`, link text `just`, no version,
+no install command in the block). The justfile itself contains
+no version assertion (grep exit 1 above), while using the
+version-sensitive features the brief names: `[positional-arguments]`
+at `justfile:106,198,282,318` and parameter defaults at `:87`
+(`scope="affected"`), `:125` (`workers=""`), `:167`, `:212`
+(`seconds="300"`). (When each feature was introduced is Task 6's
+documentation verification; this section asserts only that the
+file uses them and asserts no floor.)
+
+**F-28 — Local/CI `just` version skew (1.51.0 vs 1.58.0) with no
+local pin and no minimum-version assertion.** Evidence: local
+`just 1.51.0` (§1 header, Appendix A `just --version`) against the
+CI pin `1.58.0` quoted above; no local pin file, no Dependabot or
+`check_pins.py` coverage, no floor in the justfile. A contributor
+installing any `just` (QUICKSTART `:22` gives no version or
+install command) runs the audit's constructs — `[positional-arguments]`,
+parameter defaults — at whatever version happens to be on PATH,
+while CI runs 1.58.0 through hand-kept manual machinery. The
+observed skew is 1.51.0↔1.58.0; the defect is the absence of any
+mechanism that would catch a larger one. Remedy shapes (pin file,
+`check_pins.py` entry, justfile floor check) are Task 7's, under
+the governance budget; Task 6 owns which floors the used features
+actually require.
+
+### Classification summary
+
+| Class | Constructs (lines) |
+| --- | --- |
+| `portable-as-is` | `dev-setup` `sed -e` line (`justfile:50`) — expression only |
+| `extract-to-script` | `test` `/proc/meminfo`+`nproc` (`:133-134`, F-17); `test-e2e` `/proc/meminfo` (`:185`, F-18); `dev` job control (`:43-46`, F-19); E2E `trace_flags` arrays (`:171-207`, F-19) |
+| `needs-runner-feature` | six bash shebangs + `pipefail` (`:27-28,40-41,126-127,168-169,200-201,301-302`, F-19) — availability/semantics to be verified in Task 6, not pre-judged here |
+
+New findings in this section: F-17 (`test` sizing), F-18
+(`test-e2e` no-fallback probe), F-19 (bash family), F-20
+(`rm -rf test-results`), F-21 (`check-generated` writes),
+F-22 (`dotenv-load` surface), F-23 (default-port collisions),
+F-24 (no cwd pin), F-25 (shared mutable paths), F-26 (worker-size
+race), F-27 (Biome resolution skew), F-28 (just version skew).
+Deepened without renumbering: F-07 (bare `python3` framing, §4.4),
+F-08 (`test-e2e` extraction target, F-18), F-09 (`db-reset` FORCE
+and recreate window, §4.2).
 
 ## 5. Completeness: unwrapped and unreferenced entry points
 
