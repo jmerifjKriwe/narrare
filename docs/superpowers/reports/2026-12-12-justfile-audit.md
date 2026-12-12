@@ -678,6 +678,382 @@ decided in F-05.
 
 ## 3. Gate equivalence and spec conformance
 
+Static audit only: no recipe was executed for this section. It consumes
+section 1's inventory and probes (live `just check` and `just test-docs`,
+both exit 0) and section 2's verdicts for the gate recipes (`check` fix,
+`verify` fix, `lint`/`typecheck`/`video-check` keep,
+`check-brand`/`check-design-tokens` privatise, `check-generated` fix,
+`test-docs` document-only). Every file cited below (`justfile`,
+`AGENTS.md`, `TESTING.md`, `.github/workflows/_lint.yml`, `_test.yml`,
+`_e2e.yml`, `ci.yml`, `release-gates.yml`, `.pre-commit-config.yaml`, the
+v2 architecture spec) is byte-identical between the audited commit named
+in the report header (`02f125276`) and this task's BASE
+(`125064e025933eebcaf77e36dc883373c1bd7988`): `git diff 02f125276 HEAD`
+over those paths is empty, so every `file:line` below is evidence at
+both commits. Finding IDs continue section 2 (`F-01`…`F-10`) in order
+of first appearance in this section: matrix rows top to bottom, then
+the spec-conformance subsection for the budget findings (the budget is
+not a gate row). Where the `check` leg is judged, section 1's recorded
+`just check` Biome warnings are cited as evidence and were not re-run:
+exit 0, but `biome.json:2` schema mismatch (declared 2.6.6, CLI 2.6.8),
+an internal Biome diagnostic on `web/lib/api/schema.d.ts` ("reached the
+limit of 200,000 … Potential bug"), closing `Found 1 info.` after
+`Checked 300 files in 3s.` (section 1, probe log).
+
+### Gate matrix
+
+One row per gate named in `AGENTS.md:28-29`, plus every leg the justfile
+or CI treats as a gate that `AGENTS.md` does not name (`test-docs`,
+`check-generated`, `video-check`, the coverage recipes,
+`test-frontend-changed`). Sources per column: `AGENTS.md:28-32` (also
+`:109` and `:167-168` where they bear on a row), `justfile:66-70,87-92`
+and the leg bodies, `TESTING.md:72-105`, the workflow lines cited, and
+`.pre-commit-config.yaml`. "—" means the surface does not name the gate
+(grep-verified where absence is the evidence).
+
+| Gate | AGENTS.md | justfile composition | TESTING.md | CI workflow:line | pre-commit:line | Verdict |
+| --- | --- | --- | --- | --- | --- | --- |
+| `just check` | `:28` named (fast); `:167-168` design tokens "checked by `just check`"; `:109` UI stack adds no gate to it | `justfile:66-70`: `lint`, `typecheck`, `check-brand`, `check-design-tokens`; doc comment `:65` lists all four | `:72` "lint and types" only; `:101` claims CI runs it | Never runs `just check` (grep: no invocation in `.github/workflows/`); `_lint.yml:75,77,84,88` replicate the four legs, called from `ci.yml:52` and `nightly.yml:143` | Partial only: `:24` ruff format, `:31` ruff check, `:38` pyright, `:54` web typecheck. No biome/brand/token hook | Locally conforming four-leg gate (section 1 probe exit 0, with the Biome warnings cited above in the lint leg). CI equivalence is by replication, never invocation — a drift surface: F-11. TESTING.md description stale: F-12 |
+| `just verify` | `:28-29` named ("the suites the change touches") | `justfile:87-92`: `check`, `test`, `test-frontend`, `build`, `test-e2e {{scope}}` (default `affected`) | `:95-97` lists the same legs and states the `check-generated` omission | Never runs `just verify` (grep zero hits in `.github/workflows/`); equivalent split across jobs: lint-types `ci.yml:52`, tests `ci.yml:210` (coverage variant, `_test.yml:91`), frontend `ci.yml:497` (coverage variant), build `ci.yml:575`, E2E matrix `ci.yml:244` via `_e2e.yml:126` | None (`:91-94`: full suites moved to CI) | Conforming composition (section 2: `fix`, F-04/F-05). Omissions judged in their own rows: `check-generated` deliberate-and-documented, `test-docs` deliberate-but-undocumented (F-13), `video-check` deliberate-and-documented |
+| `just verify all` | `:29` named ("everything") | Same body `justfile:87-92`; `all` forwards only to `test-e2e` at `:92`, resolved at `:176` | `:84` (`all`, or a capability name, for more) via the `test-e2e` bullet | No direct invocation. Closest analogue is the nightly: all capabilities `_e2e.yml` matrix at `nightly.yml:229` (gate `--all` resolution, `nightly.yml:211-213`). PR CI never runs `all` (`ci.yml:238` capabilities non-empty affected set) | None | Conforming. Differs from `verify` only in E2E breadth, as a user expects; locally serial scopes, in CI one parallel runner per capability |
+| `just test-file` | `:28` named (inner loop) | `justfile:146-147`: leaf `pytest {{file}} -v` | No bullet (grep zero hits in `TESTING.md`) | None by name (grep zero hits); CI runs whole suites instead (`_test.yml:88,91`) | None | Conforming named local inner-loop gate. Section 2 quoting defect F-05 stands (`justfile:147`). TESTING.md silence noted; no new finding — `AGENTS.md:28` and `justfile:145-147` agree on the entry point |
+| `just test-e2e-file` | `:28-29` named (one browser test) | `justfile:198-207`: `[positional-arguments]`, `exec pytest "$@" -m e2e` | `:90-92` accurate, including the unquoted-join caveat for `-k` selections | None by name (grep zero hits); CI runs per-capability `test-e2e` (`_e2e.yml:126`) | None | Conforming named local inner-loop gate; TESTING caveat matches the body and section 2 F-05/F-08 |
+| Capability E2E leg (`just test-e2e <capability>`) | `:29` "the capability's E2E"; `:122,139` existing leg must run green (Lane B) | `justfile:167-191`: resolver `scripts.affected --paths "{{scope}}"` at `:176`, then pytest `-m e2e` | `:84-89`, suite discovery `:107-115` | `_e2e.yml:126` `just test-e2e "$CAPABILITY" 2`; PR matrix `ci.yml:233-248`, nightly matrix `nightly.yml:222-233`; attached container leg `release-gates.yml:210-214` | None | Conforming — strongest equivalence row: the same recipe local, in PR CI, nightly and the release container gate |
+| `just test-docs` | — not named (`:28-32`) | `justfile:157-158`: leaf, three files under `--noconftest`; comment `:154-156` calls them "Documentation gates" | No bullet (grep zero hits) | `_lint.yml:91` on the docs-only path only (`:89-91`); on code PRs the same files are collected by the coverage suite (`_test.yml:91`; roots `justfile:143`, `pyproject.toml:148`) | None | Deliberate-but-undocumented omission from `verify`: F-13. The three files already run inside `verify`'s `test` leg, so the omission avoids duplication rather than dropping coverage — but no gate surface states that |
+| `just check-generated` | — not named (`:28-32`) | `justfile:300-311`: shebang, `just generate` (`:303`) then git compare; comment `:297-299` CI on every PR and nightly | `:73-75` CI-only (`pnpm dlx` needs network); `:95-97` `verify` "deliberately omits" it | `_lint.yml:93` every run; `release-gates.yml:86` in the version-bump job (`:71-73`) | Deliberately avoided, `:48-51` (`pnpm dlx` needs network, not sub-second, issue #622) | Deliberate-and-documented omission from `check`/`verify`. A locally green `verify` can coexist with stale generated files until CI — the documented trade-off. No finding |
+| `just video-check` | — not named (`:28-32`) | `justfile:249-253`: pyright (scripts), Biome (`biome.video.json`), `tsc`, vitest for `video/`; comment `:248` "(not part of verify)" | No bullet (grep zero hits) | Required job `ci.yml:584-619`: frozen install `:610`, `just video-check` `:611`, coverage `:619`; skipped on docs-only/release events (`:586-588`) | None (standalone `video/` workspace, `docs/demos/README.md:53-60`) | Deliberate-and-documented omission from `verify` (explicit at `justfile:248`; `docs/demos/README.md:50` "optional locally, required on normal CI events"). No finding |
+| `just test-cov` | — not named (only via `verify`'s unnamed "suites") | `justfile:151-152`: `pytest --cov --cov-branch --cov-report=xml`, serial by design (`:121-122`) | No bullet | `_test.yml:91` when `coverage=true`; `ci.yml:210-214` passes true on every code PR (not docs-only or release PRs; job conditions `ci.yml:207-209`); nightly passes false (`nightly.yml:166-170`, plain `just test` `_test.yml:88`) | None | Deliberate CI instrumentation, not a distinct gate: same suite as `verify`'s `test` leg plus coverage flags and the SonarCloud artifact (`_test.yml:83-85,99-111`). No finding |
+| `just test-frontend-cov` | — not named | `justfile:227-229`: `pnpm --dir web test:coverage`, then lcov normaliser; rationale `:220-226` | No bullet | `ci.yml:497` in the `frontend` job on every code PR (not docs-only or release PRs; job conditions `:476-478`), artifact `:498-504` for SonarCloud | None by this name (the `:54` hook runs the plain changed-files vitest, below) | Deliberate CI instrumentation of the `test-frontend` suite for SonarCloud. Section 2 owns its defects (F-06 merge, F-07 bare `python3` at `justfile:229`). No new finding |
+| `just test-video-cov` | — not named | `justfile:260-262`: `pnpm --dir video test:coverage`, then normaliser with prefix `video`; rationale `:255-259` | No bullet | `ci.yml:619` in the `video-check` job, after `just video-check` (`:611`) | None | Deliberate CI instrumentation paired with `video-check` for the SonarCloud scan. Section 2 owns F-06/F-07 for this body too. No new finding |
+| `just test-frontend-changed` | — not named (`:28-32`) | `justfile:233-234`: `vitest run --changed HEAD`; comment `:231-232` "mirroring the pre-commit hook" | `:98-99` bullet (inner loop; full suite via `test-frontend`) | None by name; PR CI runs the full coverage suite instead (`ci.yml:497`) | `:54` repeats the identical vitest command behind a files filter (`:57`) | Conforming inner-loop recipe. Its command string is duplicated verbatim in the pre-commit hook — drift-prone: F-14 |
+
+Two matrix-level observations. First, the local/CI equivalence claim in
+`TESTING.md:101-105` ("CI runs `just check`, `just check-generated`,
+`just test` and `just test-frontend` on every PR") is literally true of
+only `just check-generated` (`_lint.yml:93` on normal PRs,
+`release-gates.yml:86` on release PRs); the other three are replicated
+or run as coverage variants: CI never invokes `just check` (replicated
+in `_lint.yml`), runs the coverage variants `just test-cov` /
+`just test-frontend-cov` in place of the plain suites (`_test.yml:91`,
+`ci.yml:497`) on code PRs only, and skips the suite jobs entirely on
+docs-only PRs (`ci.yml:207-209`). The suites are the same; the commands
+and triggers are not. Second, `AGENTS.md:32` ("`just --list` is the whole command
+surface, no hidden gates") holds for the justfile surface itself — every
+gate above is a public recipe — but the CI-only surfaces beside them
+(the `gitleaks` action at `_lint.yml:94`, the workflow-lint and
+dependency-review jobs in `ci.yml`) are gates no `just` invocation
+reaches. They are outside this section's recipe rows; section 5 owns
+the unwrapped-entry-point direction.
+
+### CI against `just check`, leg by leg
+
+`_lint.yml` is the single CI definition of the lint/types gate (header
+`_lint.yml:1-9`), called as job `lint-types` from `ci.yml:52` and
+`nightly.yml:143`. It never runs `just check`. Beside `check`'s four
+body calls (`justfile:67-70`) its steps are:
+
+| Leg | `just check` | `_lint.yml`, code path (`docs_only=false`) | `_lint.yml`, docs-only path |
+| --- | --- | --- | --- |
+| lint | `justfile:67` → `:96-98` | `:75` `just lint` | skipped (`:76`) |
+| typecheck | `justfile:68` → `:102-103` | `:77` `just typecheck` | skipped (`:78`) |
+| check-brand | `justfile:69` → `:74` | `:84` `just check-brand` | skipped (`:83`) |
+| check-design-tokens | `justfile:70` → `:82` | `:88` `just check-design-tokens` | runs, unguarded (`:88`; comment `:85-86`) |
+| test-docs | — | — | `:91` `just test-docs` (`:89-91`) |
+| check-generated | — | `:93` `just check-generated` | runs (`:93`) |
+| gitleaks | — | `:94` gitleaks action | runs (`:94`) |
+
+So on the code path the four `check` legs match today (plus
+`check-generated` and gitleaks, which are in neither `check` nor
+`verify`), and on the docs-only path the gate is deliberately redefined:
+code lint/typecheck/brand are replaced by the documentation gate
+(`_lint.yml:6-9,28-32`), while the token check stays because the
+portable tokens live under `docs/` (`:8-9,85-86`). The replication has
+drifted before; the record is in the workflow itself:
+
+> Issue #1259: `just check` runs the brand and token invariants; CI ran
+> only its first two steps, so a PR could land a stale brand asset or
+> stale portable tokens. (`_lint.yml:79-81`)
+
+The header at `_lint.yml:1-3` still lists the job as lint + typecheck +
+brand + tokens + generated + gitleaks and omits the conditional
+`test-docs` step at `:91` — small, but the same list-maintenance burden
+that produced #1259. This is F-11: two definitions of the fast gate,
+kept equal by vigilance rather than by construction. Section 1's probe
+adds the local side of the evidence: the same `lint` leg that CI
+replicates (`justfile:98` `biome lint --error-on-warnings`) emitted the
+`biome.json:2` schema-mismatch and `schema.d.ts` internal-diagnostic
+warnings under exit 0 locally; whatever CI's pinned tool versions print,
+the leg definition that both sides share is this recipe body, and the
+replication is in the step list around it.
+
+The trade-off any Task 7 proposal must state before suggesting "just
+run `just check`": `_lint.yml` is one job (`lint-types`) with sequential
+steps, so within it the split buys per-leg step attribution and the
+docs-only leg selection above, not parallelism. The parallelism is one
+level up: `ci.yml` runs `lint-types`, `tests`, `frontend`, `build`,
+`video-check` and the per-capability `e2e-suites` matrix as separate
+jobs side by side (`ci.yml:52,210,244` and the `frontend`/`build`/
+`video-check` jobs at `:474,558,584`), which no single `just check` or
+`just verify` invocation reproduces — locally `verify` runs its legs
+serially (`justfile:88-92`). A consolidation proposal must therefore
+preserve or consciously sacrifice three things: docs-only leg selection,
+per-leg step reporting inside `lint-types`, and the parallel job split
+across the workflow. The nightly shows the same reuse with the plain
+suite variants (`nightly.yml:143,166,190,207,229`), so any change to
+`_lint.yml`'s definition moves both workflows at once — the one
+structural advantage replication in a reusable workflow already has.
+
+### Verify omissions and TESTING.md gate descriptions
+
+`verify` composes `check`, `test`, `test-frontend`, `build` and
+`test-e2e {{scope}}` (`justfile:88-92`). Three CI gates beside it are
+judged here individually, plus TESTING.md's description of `check`.
+
+- **`check-generated` — deliberate-and-documented.** `TESTING.md:95-97`:
+  "`just verify` — … it deliberately omits the CI-only `check-generated`";
+  the reason is at `TESTING.md:73-75` (regeneration needs the network via
+  `pnpm dlx`) and independently at `.pre-commit-config.yaml:48-51`
+  (issue #622). CI runs it on every `_lint.yml` run (`_lint.yml:93`) and
+  on release PRs (`release-gates.yml:86`). No finding.
+- **`test-docs` — deliberate-but-undocumented (F-13).** The omission
+  itself is sound: the recipe's three files (`justfile:158`) sit under
+  the `testpaths` roots `app` and `scripts/tests` (`pyproject.toml:148`),
+  so `verify`'s `just test` leg (`justfile:143`) already collects them —
+  with the DB-bearing conftest that `--noconftest` skips, i.e. slower,
+  but covered. On docs-only PRs, where the `tests` job is skipped
+  (`ci.yml:207-209`), `_lint.yml:89-91` runs `just test-docs` as the
+  substitute gate. What is missing is any statement of this reasoning on
+  a gate surface: `AGENTS.md:28-32` does not name `test-docs`,
+  `TESTING.md` has no bullet for it (grep zero hits), and the recipe
+  comment (`justfile:154-156`) calls the files "Documentation gates"
+  without addressing `verify`. Contrast `fuzz`, whose exclusion TESTING
+  does document (`TESTING.md:93-94`, "advisory; weekly in CI … not part
+  of `verify`").
+- **`video-check` — deliberate-and-documented.** The exclusion is stated
+  at the recipe (`justfile:248`, "(not part of verify)") and the
+  local/CI split at `docs/demos/README.md:50` and `:53-60` (standalone
+  lockfile, CI installs it, `ci.yml:602-611`). `TESTING.md` is silent,
+  but unlike `test-docs` the exclusion itself is written down where a
+  reader of the recipe lands. No finding.
+- **TESTING.md's `check` description — stale (F-12).** `TESTING.md:72`
+  calls `just check` "lint and types (ruff, Biome, pyright, tsc)" — two
+  of the four legs. The justfile composes four (`justfile:65-70`, doc
+  comment `:65` correct), and `AGENTS.md:167-168` independently confirms
+  the token leg is checked by `just check`. The same staleness appears
+  at `TESTING.md:101` ("CI runs `just check` …"), corrected in the
+  matrix notes above: CI replicates the legs, runs coverage variants of
+  the suites on PRs, and redefines the gate on docs-only PRs.
+
+### Spec conformance: the 24-recipe budget
+
+The v2 architecture spec budgets 24 public recipes (`2026-10-21-…md:281`,
+§6) with a recorded deviation to 27 (`:96,104-106`; the three names are
+`check-generated`, `test-frontend-changed` and `fuzz`). Section 1
+counted 38 live public recipes. The brief's measurement was run
+verbatim: the 24 names in the §6 list (`:287-292`, including the
+nonexistent `callers`) were transcribed to `/tmp/opencode/spec6-recipes.txt`
+outside the repo (24 lines), then diffed both ways against
+`just --summary` (38 names):
+
+```bash
+comm -23 <(just --summary | tr ' ' '\n' | sort) <(sort /tmp/opencode/spec6-recipes.txt)
+comm -13 <(just --summary | tr ' ' '\n' | sort) <(sort /tmp/opencode/spec6-recipes.txt)
+```
+
+First command — live recipes the spec list omits (15):
+
+```text
+check-brand
+check-design-tokens
+check-generated
+demo-video
+design-tokens
+embed-eval
+fuzz
+screenshots
+sonar
+test-docs
+test-e2e-file
+test-frontend-changed
+test-frontend-cov
+test-video-cov
+video-check
+```
+
+Second command — spec names that do not exist (1):
+
+```text
+callers
+```
+
+Deviation search over the spec (`grep -n "Recipes 27\|deviation"`, plus
+`grep -n '38\|recipes 27\|Recipes 27'`): the recipes deviation is recorded
+only at `:96` and `:104-106` ("Recipes 27 is the one remaining deviation
+from the 24 target … the deviation stays recorded here") — the only
+recorded deviation for the v2. The second grep's actual output is four
+lines: `:7` (`ADR-038`), `:52` (`1,389` — the line count of
+`docs/_shared/CONSTRAINTS.md` in the §2 baseline table), and `:96`/`:104`
+(the two `recipes 27` hits above). None covers 38. §2's baseline table
+also records 95 public recipes (`:59`, repeated at `:30`), but that is
+the 2026-10-21 measured-baseline figure for the pre-rewrite tree (§2,
+"Measured baseline", `:44-49`), not a recorded deviation for the v2.
+The §6 text at `:282-284` acknowledges the first three additions beyond
+budget and that "later gates added more" without recording a number,
+and `:610-612` points the reader to §2 as the deviation record.
+Arithmetic: 38 live is 14 over the
+24 target and 11 over the recorded deviation of 27. Section 2's
+privatise/delete/merge verdicts reach 28 public recipes — still above
+27 — so even the already-agreed reductions do not close this gap
+(section 2, public-count paragraph). That is F-15: budget exceeded
+without a recorded deviation.
+
+The §6 list itself (F-16) has diverged from the live surface in both
+directions, per the comm output above: `callers` (`:288`) names no
+recipe at the audited commit, and 15 live recipes are absent. The list
+is framed as "the 24 the architecture targets" (`:284`), so omission
+alone is the budget breach of F-15 rather than a second breach; the
+phantom name is separate evidence of staleness, because a 24-name
+target list containing a nonexistent recipe holds only 23 live names,
+and any budget arithmetic done from the list (as opposed to
+`just --list`, which `:281` and `:610-612` correctly name as the
+authority) undercounts by one. Intersection check: 23 names are in
+both = 24 − 1 phantom = 38 − 15 omitted.
+
+### Pre-commit duplication as a gate surface
+
+Each hook in `.pre-commit-config.yaml` (entry lines per the brief) maps
+to the recipe leg it duplicates, avoids, or has no recipe for. "Just
+cannot" below means the pre-commit stage/file-filtering mechanism has
+no recipe equivalent: recipes run whole roots unconditionally
+(`justfile:96-98,102-103`), hooks receive staged files and stage
+restrictions (`:20,27,34,41,58,68,81,89`).
+
+| Hook (entry) | Duplicates / avoids | Verdict |
+| --- | --- | --- |
+| `secrets` (`:16`, pre-commit stage `:20`) | Same purpose as CI gitleaks (`_lint.yml:94`), different mechanism: `scripts/check_secrets.py --staged` with a 90s timeout. No recipe wraps a secrets scan (grep: no `gitleaks`/`check_secrets` in `justfile`) | Justified — runs at commit time on staged content where no recipe can |
+| `ruff-format` (`:24`) | Lint's format leg (`justfile:97`), scoped to staged Python files (`types: [python]`, `:26`) | Justified — staged scoping; the leg is identical, the scope is the hook's contribution |
+| `ruff-check` (`:31`) | Lint's check leg (`justfile:96`), staged Python (`:33`) | Justified, same reasoning |
+| `pyright-changed` (`:38`) | Typecheck's backend half (`justfile:102`), staged Python (`:40`) | Justified, same reasoning |
+| `web` (`:54`) | Typecheck's web half (`justfile:103`, identical `pnpm --dir web typecheck`) and `test-frontend-changed`'s vitest command (`justfile:234`, identical string), gated by files filter `:57`. Deliberately avoids `check-generated` (`:48-51`) | Justified purpose (changed-files inner loop, typecheck-first, issue #446 at `:43-44`) but the vitest command is a drift-prone duplicate of the recipe body: F-14 |
+| `commit-message` (`:66`, commit-msg stage `:68`) | No recipe leg; grammar enforced by `scripts/check_commit_msg.py` | Justified — only a commit-msg hook can run at that stage |
+| `uv-lock` (`:77`, pre-push `:81`) | No recipe leg; staged-lock guard plus `uv lock --check` (`:70-74`) | Justified — push-stage guard with no recipe equivalent |
+| `pyright-full` (`:85`, pre-push `:89`) | Typecheck's backend half (`justfile:102`) and the `pyright-changed` hook — identical entry string, differing stage and files filter (`:88`, includes `pyproject.toml`/`uv.lock`) | Justified stage split: commit checks staged files, push checks the pushed tree (header `:6-8`, `:91-94`). Identical entry is the intended shared leg, not drift |
+
+Avoided legs, stated for completeness: `check-generated` is avoided
+deliberately and documented (`:48-51`, network via `pnpm dlx`, not
+sub-second, issue #622); the full `test`/`test-frontend` suites are
+deliberately not run at push (`:91-94`: moved to CI, "Local push keeps
+typecheck + lock only", header `:8`); and no hook duplicates the Biome,
+`check-brand` or `check-design-tokens` legs of `lint`/`check` — those
+remain reachable only via `just check` locally and the `_lint.yml`
+replication (F-11) in CI. The ruff/pyright hooks duplicate two of
+`lint`'s three lines and one of `typecheck`'s two; the duplication is
+partial by design (staged scope), which is precisely why the web hook's
+verbatim command copy (F-14) is the exception worth recording: it
+duplicates a whole recipe body, not a tool invocation shared with a
+recipe.
+
+### Findings
+
+**F-11 — CI replicates `just check` instead of running it (`_lint.yml`
+drift surface).** `_lint.yml` never invokes `just check`; its steps
+(`_lint.yml:75,77,84,88`) restate `check`'s four body calls
+(`justfile:67-70`) by hand, plus `check-generated` (`:93`) and gitleaks
+(`:94`), and redefine the gate on docs-only runs (`:76,78,83` skipped;
+`:88` tokens kept; `:91` `test-docs` substituted). The drift this
+permits is not hypothetical: `_lint.yml:79-81` records issue #1259 —
+"`just check` runs the brand and token invariants; CI ran only its
+first two steps, so a PR could land a stale brand asset or stale
+portable tokens" — and the header list at `_lint.yml:1-3` already omits
+the conditional `test-docs` step. The reusable-workflow shape is sound
+(one definition called from `ci.yml:52` and `nightly.yml:143`, parallel
+jobs above it at `ci.yml:52,210,244,474,558,584`); the defect is the
+second, hand-kept copy of the leg list. Any Task 7 proposal must
+preserve docs-only leg selection, per-leg step reporting, and the
+parallel job split (see the trade-off above), or say explicitly what it
+sacrifices. Section 1's Biome warnings in the local `lint` leg
+(`biome.json:2` schema 2.6.6 vs CLI 2.6.8; `schema.d.ts` diagnostic)
+are the same leg's current local evidence and were not re-run here.
+
+**F-12 — TESTING.md misdescribes `just check` and CI's use of it.**
+`TESTING.md:72` defines `check` as "lint and types (ruff, Biome,
+pyright, tsc)", omitting the `check-brand` and `check-design-tokens`
+legs the justfile composes (`justfile:65-70`; `AGENTS.md:167-168`
+confirms the token leg belongs to `check`). `TESTING.md:101` then
+claims "CI runs `just check`, `just check-generated`, `just test` and
+`just test-frontend` on every PR" — CI runs no `just check` at all
+(F-11), runs the coverage variants on PRs (`_test.yml:91` with
+`ci.yml:214`; `ci.yml:497`), and skips the suite jobs on docs-only PRs
+(`ci.yml:207-209`). A reader trusting TESTING.md would both under-run
+`check` locally (two legs unaccounted) and misjudge what a green PR
+proves.
+
+**F-13 — `test-docs` omission from `verify` is deliberate but
+undocumented.** Judged deliberate: the recipe's three files
+(`justfile:158`) are collected by `verify`'s `test` leg via the
+`testpaths` roots (`justfile:143`; `pyproject.toml:148`), and CI runs
+`just test-docs` exactly where that coverage would otherwise be absent
+— docs-only PRs (`_lint.yml:89-91`, with `ci.yml:207-209` skipping the
+`tests` job). Undocumented: neither `AGENTS.md:28-32` nor `TESTING.md`
+names `test-docs` (grep zero hits in both), no surface states the
+duplication-avoidance reasoning, and the recipe comment
+(`justfile:154-156`) asserts gate status without addressing `verify` —
+unlike `check-generated` (`TESTING.md:95-97`) and `fuzz`
+(`TESTING.md:93-94`), whose exclusions TESTING.md does document. A
+`verify`-only contributor cannot tell whether docs regressions are
+covered or merely unrun.
+
+**F-14 — Pre-commit `web` hook duplicates `test-frontend-changed`'s
+command verbatim.** `.pre-commit-config.yaml:54` runs
+`pnpm --dir web exec vitest run --changed HEAD`; `justfile:234` runs
+the identical string as the recipe body, and the recipe comment
+(`justfile:231-232`) acknowledges the mirror ("mirroring the
+pre-commit hook"). The hook's purpose is justified (typecheck-first,
+files-gated at `:57`, changed-files scope per `:43-47`), but the
+command now lives in two places: changing the recipe's vitest
+invocation silently leaves the commit hook running the old one, and
+vice versa. The neighbouring hooks duplicate tool invocations shared
+with recipes (`:24,31,38,85`) under staged-file scoping recipes cannot
+express; this one duplicates a recipe. Consolidation candidate for
+Task 7 (hook invoking the recipe behind its existing files filter).
+
+**F-15 — Recipe budget exceeded without a recorded deviation (38 vs
+24, deviation recorded only to 27).** Budget: 24 public recipes
+(`docs/superpowers/specs/2026-10-21-narrare-v2-architecture-design.md:281`).
+Recorded deviation: 27, naming `check-generated`,
+`test-frontend-changed` and `fuzz` (`:96,104-106`, dated 2026-11-09).
+Live count at the audited commit: 38 (section 1, `just --summary`).
+The spec acknowledges growth beyond the three (`:282-284`, "later gates
+added more") and delegates the count to `just --list` (`:610-612`,
+"§2 records the deviation") — but the only recorded deviation for the
+v2 is 27 (`:96,104-106`): §2's 95 recipes (`:59`, repeated `:30`) is the
+2026-10-21 pre-rewrite measured baseline (§2, `:44-49`), not a v2
+deviation, and the `38` grep's `:52` hit is a 1,389-line count, not a
+recipe count. A full-text search finds no deviation covering 38 (see
+the search result above).
+Conformance verdict: budget exceeded without recorded deviation — 14
+over target, 11 over the recorded cap. Section 2's agreed
+privatise/delete/merge reductions reach 28, still above 27, so closing
+this finding needs either further count reduction or a recorded
+deviation past 27; Task 7 owns the arithmetic and the choice.
+
+**F-16 — Spec §6 recipe list diverged from the live surface (phantom
+`callers`, 15 omitted).** The §6 list (`:287-292`) contains `callers`
+(`:288`), which is not a live recipe at the audited commit (the
+`comm -13` output above lists it alone), and omits 15 live recipes
+(the `comm -23` list above: `check-brand`, `check-design-tokens`,
+`check-generated`, `demo-video`, `design-tokens`, `embed-eval`, `fuzz`,
+`screenshots`, `sonar`, `test-docs`, `test-e2e-file`,
+`test-frontend-changed`, `test-frontend-cov`, `test-video-cov`,
+`video-check`). The omission side is F-15's budget breach; the phantom
+name is its own defect: the 24-name list holds only 23 live recipes, so
+list-based budget arithmetic is off by one even before the breach, and
+a reader cannot tell whether `callers` is a recipe to implement, a
+renamed one, or debris. The spec's own authority note (`:281`,
+`:610-612`) makes `just --list` the count; the list should either be
+corrected to the live names or explicitly demoted to a target sketch
+with the phantom removed — Task 7's proposal, not an audit edit.
+
 ## 4. Safety, portability and determinism
 
 ## 5. Completeness: unwrapped and unreferenced entry points
