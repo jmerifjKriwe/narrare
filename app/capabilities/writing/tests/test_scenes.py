@@ -960,6 +960,33 @@ async def test_undo_restores_the_original_body_and_removes_the_new_scene() -> No
     assert novel.json()["word_count"] == 9
 
 
+async def test_undo_advances_the_chapter_timestamp() -> None:
+    """The chapter stamp is also planning's compare-and-swap: the undo deletes
+    the split's successor, nulling any plan's scene_id through the FK, so the
+    stamp the dock holds must move and the next save meets a conflict, not a
+    422 for the lost id."""
+    async with _client() as client:
+        novel_id = await _create_novel(client)
+        chapter_id = await _create_chapter(client, novel_id)
+        old_scene, created = await _split_for_undo(client, chapter_id)
+        before = datetime.fromisoformat(
+            (await client.get(f"/api/writing/chapters/{chapter_id}")).json()["updated_at"]
+        )
+        undone = await _undo_split(
+            client,
+            old_scene["id"],
+            body="Der Nebel kam von See.\n\nDer Hafen lag still.",
+            next_scene_id=created["id"],
+            expected_version=old_scene["body_version"],
+            next_expected_version=created["body_version"],
+        )
+        after = datetime.fromisoformat(
+            (await client.get(f"/api/writing/chapters/{chapter_id}")).json()["updated_at"]
+        )
+    assert undone.status_code == 200
+    assert after > before
+
+
 async def test_undo_refuses_when_the_next_scene_moved() -> None:
     async with _client() as client:
         chapter_id = await _create_chapter(client, await _create_novel(client))

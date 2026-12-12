@@ -847,6 +847,57 @@ async def test_deleting_a_written_scene_advances_the_stamp_so_a_stale_save_confl
         assert (await client.get(_path(novel_id, chapter_id))).json() == fresh
 
 
+async def test_undoing_a_scene_split_advances_the_stamp_so_a_stale_save_conflicts() -> None:
+    """Undoing a split deletes the successor, which nulls the plan's link
+    through the FK. The chapter stamp must move too: an open draft still
+    carrying the successor meets a 409 with the server's fresh (unlinked)
+    aggregate, not a repeating 422 for an id the plan no longer owns."""
+    async with _client() as client:
+        novel_id, chapter_id = await _novel_and_chapter(client)
+        original = "Der Nebel kam von See.\n\nDer Hafen lag still."
+        written = await _write_scene(client, chapter_id, title="Ankunft", body=original)
+        split = await client.post(
+            f"/api/writing/scenes/{written['id']}/split",
+            json={
+                "title": "Hafen",
+                "before": "Der Nebel kam von See.",
+                "after": "Der Hafen lag still.",
+            },
+        )
+        assert split.status_code == 201
+        successor = split.json()["created"]
+        plan_id = uuid4()
+        linked = await client.put(
+            _path(novel_id, chapter_id),
+            json={"scenes": [_linked(plan_id, "Hafen", successor["id"])]},
+        )
+        assert linked.status_code == 200
+        # The dock's pre-read: the stamp an open draft would carry into its save.
+        fresh = await client.get(_path(novel_id, chapter_id))
+        assert fresh.status_code == 200
+        stale_stamp = fresh.json()["version_updated_at"]
+
+        undone = await client.post(
+            f"/api/writing/scenes/{written['id']}/split/undo",
+            json={"body": original, "next_scene_id": successor["id"]},
+        )
+        assert undone.status_code == 200
+
+        refused = await client.put(
+            _path(novel_id, chapter_id),
+            json={
+                "scenes": [_linked(plan_id, "Hafen", successor["id"])],
+                "expected_version": stale_stamp,
+            },
+        )
+
+        assert refused.status_code == 409
+        aggregate = refused.json()["aggregate"]
+        assert aggregate["scenes"][0]["scene_id"] is None
+        assert aggregate["counts"]["planned_only"] == 1
+        assert (await client.get(_path(novel_id, chapter_id))).json() == aggregate
+
+
 async def test_renaming_the_written_scene_keeps_the_link() -> None:
     """Identity is the id, never the title: a rename keeps the link and the
     new title is what the manuscript list shows."""

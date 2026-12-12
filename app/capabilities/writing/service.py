@@ -1098,6 +1098,14 @@ class WritingService:
         await self.session.flush()
         survivors = await self.scenes.list_for_chapter(chapter.id)
         await self.scenes.renumber(chapter.id, [row.id for row in survivors])
+        # The chapter stamp is planning's compare-and-swap: the successor the
+        # delete above removed just lost its FK link from any plan, so an open
+        # planning draft still carrying that id must meet a moved stamp and
+        # reload (409), not the 422 an unchanged stamp would earn for a scene
+        # it no longer owns (delete_scene's contract). The restored save
+        # above already advanced the novel's row; the chapter is the row
+        # planning reads.
+        chapter.updated_at = datetime.now(UTC)
         delta = restored_words - old_words - next_words
         if delta:
             await self.daily_words.add_words(novel_id, datetime.now(UTC).date(), delta)
