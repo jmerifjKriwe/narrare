@@ -228,6 +228,27 @@ unless a UI path changed too. Footers are read from the pushed commits, never
 from a merge commit's generated body, so a pull request title cannot trigger a
 capture.
 
+**The demo films.** `just demo-video` captures and renders one recipe from
+`docs/demos/` into `assets/video/`; it boots the same real stack as the
+screenshots and needs system `ffmpeg` 5 or newer for alignment and the
+review sheets. The same recipe
+set runs as the `Demo videos` workflow, advisory like `Screenshots` and never
+a required check. Every push to `main` starts its short `decide` job
+(`scripts/demo_video_decide.py`), which names the affected recipes: a change
+under `web/`, `app/capabilities/*/web/`, `i18n/`, the capture/render core
+(`scripts/demo_video_cli.py`, `scripts/demo_video_manifest.py`,
+`scripts/demo_video/*.py`) or the `video/` renderer selects every film; a capture package
+or a recipe file selects only the recipes that use it. Manual dispatch and
+the Sunday schedule (`0 7 * * 0`) always render every shipped film. Each recipe
+renders in its own matrix job; the publish job collects the films, opens a
+pull request when one changed, and defers to an already-open demo-video
+update PR instead of opening a duplicate. Review the films against the
+`demo-sheets-<recipe>` artifacts (and the timing tables in the render logs)
+before merging. The footer `Demo videos: regenerate` forces every film;
+`Demo videos: skip` suppresses a run unless a film path changed too.
+Footers are read from the pushed commits, never from a merge commit's
+generated body.
+
 **What runs on every commit:** The secret scan (`scripts/check_secrets.py
 --staged`) checks the staged blobs against `.gitleaks.toml` and blocks the
 commit. CI scans the push and PR range (`gitleaks-action` in `_lint.yml`), and

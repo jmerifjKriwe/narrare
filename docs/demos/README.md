@@ -62,6 +62,23 @@ release PRs legitimately skip it). Both CI and the nightly refuse to run when
 the workspace file pnpm resolves the root workspace and would check the wrong
 lock.
 
+## When to re-record
+
+The `Demo videos` workflow keeps the committed films current: on every push
+to `main` its decide job (`scripts/demo_video_decide.py`) names the affected
+recipes — every film for a `web/`, capability-web, `i18n/`, capture-core or
+renderer change, only the using recipes for a package or recipe-file change —
+and the run opens an advisory pull request with the re-rendered films when
+they differ; when an update PR is already open the run defers to it instead
+of opening a duplicate. Re-record by hand with `just demo-video` when you are iterating
+on a package locally, or force every film with a `Demo videos: regenerate`
+commit footer (a `Demo videos: skip` footer suppresses the workflow unless a
+film path changed). Review a regeneration by watching the film and reading
+its review sheets: the run uploads one `demo-sheets-<recipe>` artifact per
+film, and the render log prints the sheet directory and the timing table.
+The workflow is advisory and never a required check; the renderer stays
+gated by `video-check`.
+
 ## Renderer licence
 
 Remotion 4.0.540 is used under the Free License, and the product owner confirmed on
@@ -203,7 +220,8 @@ Remotion props and staging files are temporary and are not committed.
 ## Review sheets
 
 Review sheets are an optional reading aid for the film and need the system
-`ffmpeg`: Remotion's bundled binary lacks the `select`, `tile` and `fps` filters
+`ffmpeg` (version 5 or newer): Remotion's bundled binary lacks the `select`,
+`tile` and `fps` filters
 the sheets use. `just demo-video` prints the review-sheets directory when a render
 ends. Without a system `ffmpeg` it prints a notice and skips the sheets; that never
 blocks the render or publishing the MP4. A **marked** capture (`first-start`, and
