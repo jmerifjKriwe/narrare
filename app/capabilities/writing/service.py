@@ -616,13 +616,13 @@ class WritingService:
             for chapter in chapters
         ]
 
-    async def get_chapter(self, chapter_id: UUID) -> Chapter:
+    async def get_chapter(self, chapter_id: UUID, message: str = "chapter not found") -> Chapter:
         """The chapter row, scoped — the internal getter the write paths and
         the continuation build on. The router's read door is ``read_chapter``,
         which carries the scene-derived figures the raw row has no column for."""
         chapter = await self.chapters.get(chapter_id)
         if chapter is None:
-            raise NotFoundError("chapter not found")
+            raise NotFoundError(message)
         return chapter
 
     async def read_chapter(self, chapter_id: UUID) -> ChapterRead:
@@ -695,7 +695,7 @@ class WritingService:
             context_window=context_window, max_output_tokens=max_output_tokens, model=model
         )
         scene = await self.get_scene(scene_id)
-        chapter = await self.get_chapter(scene.chapter_id)
+        chapter = await self.get_chapter(scene.chapter_id, message="scene not found")
         novel = await self.novels.get(chapter.novel_id)
         # Only the characters that survive into the rendered tail can name an
         # entity: the fixed scaffolding (header, Text-so-far, instruction) is
@@ -1035,7 +1035,7 @@ class WritingService:
         NotFoundError if it is absent or another user's.
         """
         scene = await self.get_scene(scene_id)
-        chapter = await self.get_chapter(scene.chapter_id)
+        chapter = await self.get_chapter(scene.chapter_id, message="scene not found")
         novel_id = chapter.novel_id
         await lock_novel(self.session, user_id=self.user_id, novel_id=novel_id)
         # The OLD body is re-read under the lock: the get above may have
@@ -1108,7 +1108,7 @@ class WritingService:
         Raise NotFoundError for an absent or unowned scene.
         """
         scene = await self.get_scene(scene_id)
-        chapter = await self.get_chapter(scene.chapter_id)
+        chapter = await self.get_chapter(scene.chapter_id, message="scene not found")
         novel_id = chapter.novel_id
         await lock_novel(self.session, user_id=self.user_id, novel_id=novel_id)
         # The old body is re-read under the lock: the get above may predate a
@@ -1192,7 +1192,7 @@ class WritingService:
         and stamp; raise NotFoundError for an absent or unowned scene.
         """
         scene = await self.get_scene(scene_id)
-        chapter = await self.get_chapter(scene.chapter_id)
+        chapter = await self.get_chapter(scene.chapter_id, message="scene not found")
         novel_id = chapter.novel_id
         await lock_novel(self.session, user_id=self.user_id, novel_id=novel_id)
         # Planning's aggregate save locks this chapter row before it touches a
@@ -1291,7 +1291,7 @@ class WritingService:
         subtraction. Raise NotFoundError for an absent or unowned scene.
         """
         scene = await self.get_scene(scene_id)
-        chapter = await self.get_chapter(scene.chapter_id)
+        chapter = await self.get_chapter(scene.chapter_id, message="scene not found")
         chapter_id, novel_id = chapter.id, chapter.novel_id
         await lock_novel(self.session, user_id=self.user_id, novel_id=novel_id)
         # The chapter row before the scene row, planning's order: its save
@@ -1347,7 +1347,7 @@ class WritingService:
         scene = await self.get_scene(scene_id)
         if await self.passages.owned_chunk(chunk_id) is None:
             raise PassageNotFoundError("passage not found")
-        chapter = await self.get_chapter(scene.chapter_id)
+        chapter = await self.get_chapter(scene.chapter_id, message="scene not found")
         await lock_novel(self.session, user_id=self.user_id, novel_id=chapter.novel_id)
         # The get above may predate a split undo queued on this same lock
         # (undo_scene_split's first lock is the book's too). Re-read the
