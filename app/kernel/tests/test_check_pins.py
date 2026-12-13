@@ -35,12 +35,14 @@ def test_reads_every_pin_from_the_tree() -> None:
         "pgvector",
         "pgvector-pg18",
         "postgres",
+        "just",
     }
     assert re.fullmatch(r"\d+\.\d+\.\d+", states["actionlint"].current)
     assert states["actionlint-digest"].current.startswith("sha256:")
     assert re.fullmatch(r"\d+\.\d+\.\d+", states["zizmor"].current)
     assert re.fullmatch(r"\d+\.\d+\.\d+", states["pip-audit"].current)
     assert re.fullmatch(r"v\d+\.\d+\.\d+", states["syft"].current)
+    assert re.fullmatch(r"\d+\.\d+\.\d+", states["just"].current)
     # Eleven blocks across nine files, one digest: read_pins raises otherwise.
     assert states["pgvector"].current.startswith("sha256:")
     assert states["postgres"].current.startswith("sha256:")
@@ -56,6 +58,10 @@ def _pg18_pin() -> check_pins.Pin:
 
 def _postgres_pin() -> check_pins.Pin:
     return next(pin for pin in check_pins.PINS if pin.name == "postgres")
+
+
+def _just_pin() -> check_pins.Pin:
+    return next(pin for pin in check_pins.PINS if pin.name == "just")
 
 
 # Fail closed: every sha256 digest token in the carrier surface is a carrier
@@ -306,6 +312,23 @@ def test_the_postgres_pattern_also_reads_the_image_form(tmp_path: Path) -> None:
     pin = replace(_postgres_pin(), files=(("a.yml", 1),))
 
     assert check_pins.read_pins(tmp_path, pins=(pin,))[0].current == digest
+
+
+def test_a_one_sided_edit_of_the_just_pin_is_an_error(tmp_path: Path) -> None:
+    """Bumping only one marked line disagrees with the other copy."""
+    pin = _just_pin()
+    _copy_pin_files(pin, tmp_path)
+    carrier = tmp_path / ".mise.toml"
+    current = check_pins.read_pins(ROOT, pins=(pin,))[0].current
+    parts = current.split(".")
+    drifted = f"{parts[0]}.{parts[1]}.{int(parts[2]) + 1}"
+    text = carrier.read_text(encoding="utf-8")
+    rewritten = text.replace(f'"{current}"', f'"{drifted}"', 1)
+    assert rewritten != text, f"fixture did not find {current!r} in .mise.toml"
+    carrier.write_text(rewritten, encoding="utf-8")
+
+    with pytest.raises(check_pins.PinError, match="disagreeing"):
+        check_pins.read_pins(tmp_path, pins=(pin,))
 
 
 @pytest.mark.parametrize("quote", ['"', "'"])

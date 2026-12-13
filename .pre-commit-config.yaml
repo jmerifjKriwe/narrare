@@ -50,7 +50,7 @@ repos:
       # sub-second (issue #622).
       - id: web
         name: Web typecheck and tests (changed)
-        entry: bash -c 'pnpm --dir web typecheck && pnpm --dir web exec vitest run --changed HEAD'
+        entry: bash -c 'pnpm --dir web typecheck && just test-frontend-changed'
         language: system
         pass_filenames: false
         files: (^web/|^app/capabilities/.*/web/|^i18n/)

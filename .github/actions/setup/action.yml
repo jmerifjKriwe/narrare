@@ -18,7 +18,7 @@ inputs:
   just-version:
     description: just version for extractions/setup-just.
     required: false
-    default: "1.58.0"
+    default: "1.58.0" # just-version-pin
   node:
     description: >-
       Install the JavaScript toolchain too. Set "false" for jobs that run
