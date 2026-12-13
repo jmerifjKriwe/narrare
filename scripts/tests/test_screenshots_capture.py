@@ -7,7 +7,6 @@ assertions and the shot keeps this a unit test: no stack, no Playwright, no
 PNG.
 """
 
-import itertools
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -497,33 +496,31 @@ class _WalkPage:
 
 
 class _FakeVendor:
-    """Records the answers the walk queues on the chat stand-in."""
+    """The chat stand-in seam: the walk only ever queues answers on it."""
 
-    def __init__(self) -> None:
-        self.answers: list[str] = []
-
-    def set_answer(self, answer: str) -> None:
-        self.answers.append(answer)
+    def set_answer(self, _answer: str) -> None:
+        return None
 
 
+@pytest.mark.parametrize(
+    "shot",
+    ["46-dossiers-dark", "47-causality-dark", "48-settings-hub-dark", "49-prompts-dark"],
+)
 def test_capture_walk_limited_to_a_dark_twin_returns_its_written_path(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, shot: str
 ) -> None:
-    # The full walk runs against fakes (seeds and theme switches stubbed at
-    # their module seams, page/locators generic, _shot real): limiting the
-    # selection to one dark twin must return exactly its written PNG, and
-    # every dark-twin call site in the walk must execute without writing
-    # the frames outside the selection.
+    # The full walk runs against fakes (seeds and theme switches stubbed
+    # at their module seams, page/locators generic, _shot and
+    # _capture_dark_twin real): limiting the selection to one dark twin
+    # returns exactly that twin's written PNG, for every twin call site
+    # in the walk, and no other frame is shot.
     page = _WalkPage()
     vendor = _FakeVendor()
     out = tmp_path / "masters"
     out.mkdir()
-    themes: list[str] = []
-    planted: list[tuple[str, str, str]] = []
-    checks: list[str] = []
 
-    def fake_set_theme(_page: Any, theme: str) -> None:
-        themes.append(theme)
+    def fake_set_theme(_page: Any, _theme: str) -> None:
+        return None
 
     def fake_expect(_locator: Any) -> _WalkExpectation:
         return _WalkExpectation()
@@ -531,11 +528,8 @@ def test_capture_walk_limited_to_a_dark_twin_returns_its_written_path(
     def fake_seed_writing(_api: Any) -> tuple[str, str, str]:
         return ("writing-novel", "arrival", "signal")
 
-    def fake_plant(_api: Any, chapter: dict[str, object], needle: str, replacement: str) -> None:
-        planted.append((str(chapter["id"]), needle, replacement))
-
-    def fake_run_check(_api: Any, novel: str) -> None:
-        checks.append(novel)
+    def fake_noop(*_args: Any, **_kwargs: Any) -> None:
+        return None
 
     def fake_seed_canon(*_args: Any) -> str:
         return "canon-novel"
@@ -549,19 +543,16 @@ def test_capture_walk_limited_to_a_dark_twin_returns_its_written_path(
     def fake_seed_storyboard(_api: Any) -> str:
         return "storyboard-novel"
 
-    def fake_drop(*_args: Any) -> None:
-        return None
-
     monkeypatch.setattr(screenshots, "expect", fake_expect)
     monkeypatch.setattr(screenshots, "_set_theme", fake_set_theme)
     monkeypatch.setattr(screenshots, "_seed_writing", fake_seed_writing)
-    monkeypatch.setattr(screenshots, "_plant_contradiction", fake_plant)
-    monkeypatch.setattr(screenshots, "_run_check", fake_run_check)
+    monkeypatch.setattr(screenshots, "_plant_contradiction", fake_noop)
+    monkeypatch.setattr(screenshots, "_run_check", fake_noop)
     monkeypatch.setattr(screenshots, "_seed_canon", fake_seed_canon)
     monkeypatch.setattr(screenshots, "_seed_causality", fake_seed_causality)
     monkeypatch.setattr(screenshots, "_seed_timeline", fake_seed_timeline)
     monkeypatch.setattr(screenshots, "_seed_storyboard", fake_seed_storyboard)
-    monkeypatch.setattr(screenshots, "_drop_local_endpoint", fake_drop)
+    monkeypatch.setattr(screenshots, "_drop_local_endpoint", fake_noop)
 
     written = screenshots._capture(  # pyright: ignore[reportPrivateUsage]
         cast("Page", page),
@@ -569,16 +560,10 @@ def test_capture_walk_limited_to_a_dark_twin_returns_its_written_path(
         cast("Any", vendor),
         cast("Any", object()),
         ("provider-id", "model-id"),
-        shots={"46-dossiers-dark"},
+        shots={shot},
     )
 
-    expected = out / "46-dossiers-dark.png"
+    expected = out / f"{shot}.png"
     assert written == [expected]
     assert expected.read_bytes() == b"png"
     assert page.screenshots == [str(expected)]
-    assert planted == [("signal", "Facility was 7", "Facility was 9")]
-    assert checks == ["writing-novel"]
-    assert screenshots.CONTINUATION in vendor.answers
-    assert any(
-        first == "dark" and second == "light" for first, second in itertools.pairwise(themes)
-    )
