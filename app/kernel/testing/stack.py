@@ -280,13 +280,18 @@ def _run_identity() -> tuple[str, int] | None:
     A run identity is present only under the E2E runner; screenshots and
     direct pytest runs carry none, and then nothing is recorded.
     """
-    run_id = environ.get(RUN_ID_ENV)
+    run_id_raw = environ.get(RUN_ID_ENV)
+    if run_id_raw is None:
+        return None
+    run_id = run_id_raw.strip()
     owner_raw = environ.get(RUN_OWNER_ENV)
     if not run_id or owner_raw is None:
         return None
     try:
         owner_pid = int(owner_raw)
     except ValueError:
+        return None
+    if owner_pid <= 0:
         return None
     return (run_id, owner_pid)
 

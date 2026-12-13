@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import tempfile
 from datetime import datetime
 from typing import TYPE_CHECKING, cast
 
@@ -76,9 +77,16 @@ def _isolated_guard_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
     against live records and probe live ports — racing under xdist and
     failing while a real E2E suite holds the lock. Tests that need attach
     or their own guard dir override both locally, after this fixture.
+
+    Explicit host API/web ports are cleared so allocation starts from the
+    historical candidates. Live bind probes still run against those
+    candidate ports unless a test stubs ``allocate_port_pair``; that is
+    accurate isolation of the guard directory, not of the host port space.
     """
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path / "xdg-runtime"))
     monkeypatch.delenv("NARRE_E2E_ATTACH", raising=False)
+    monkeypatch.delenv("NARRE_E2E_API_PORT", raising=False)
+    monkeypatch.delenv("NARRE_E2E_WEB_PORT", raising=False)
 
 
 # --- trace flags -----------------------------------------------------------
@@ -516,6 +524,13 @@ def test_attach_mode_bypasses_guard(monkeypatch: pytest.MonkeyPatch, tmp_path: P
         (["-k", "x"], 1),
         (["-n", "bad"], 1),
         (["-n"], 1),
+        (["-n", "2", "some_test.py"], 2),
+        (["-n", "auto"], os.cpu_count() or 1),
+        (["-n", "logical"], os.cpu_count() or 1),
+        (["--numprocesses=auto"], os.cpu_count() or 1),
+        (["-nauto"], os.cpu_count() or 1),
+        (["-n", "2", "-n", "3"], 3),
+        (["--numprocesses=2", "-n", "4"], 4),
     ],
 )
 def test_passthrough_workers(args: list[str], expected: int) -> None:
@@ -546,6 +561,50 @@ def test_passthrough_run_exports_guard_env(monkeypatch: pytest.MonkeyPatch, tmp_
     assert runner.env["NARRE_E2E_WEB_PORT"] == "3200"
     assert runner.env["NARRE_E2E_RUN_OWNER_PID"] == str(os.getpid())
     assert runner.env["NARRE_E2E_RUN_ID"].startswith(str(os.getpid()) + "-")
+
+
+def test_passthrough_run_allocates_two_workers_for_dash_n_two(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.delenv("NARRE_E2E_ATTACH", raising=False)
+    seen: dict[str, object] = {}
+
+    def _allocate(workers: int, environ: object = None) -> tuple[int, int]:
+        seen["workers"] = workers
+        return (8100, 3200)
+
+    monkeypatch.setattr(e2e_run, "allocate_port_pair", _allocate)
+    runner = FakeRunner()
+    code = e2e_run.run_passthrough(
+        ["-n", "2", "some_test.py"],
+        results_dir=tmp_path / "test-results",
+        runner=runner,
+    )
+    assert code == 0
+    assert seen["workers"] == 2
+
+
+def test_run_guard_explicit_empty_environ_does_not_leak_host_env(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    host_xdg = tmp_path / "host-xdg"
+    fallback_temp = tmp_path / "fallback-temp"
+    fallback_temp.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(host_xdg))
+    monkeypatch.setenv("HOST_ONLY_MARKER", "host-value")
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(fallback_temp))
+
+    def _allocate(workers: int, environ: object = None) -> tuple[int, int]:
+        return (8100, 3200)
+
+    monkeypatch.setattr(e2e_run, "allocate_port_pair", _allocate)
+    with e2e_run._run_guard(1, environ={}) as env:  # pyright: ignore[reportPrivateUsage]
+        assert "HOST_ONLY_MARKER" not in env
+        assert "XDG_RUNTIME_DIR" not in env
+        assert env["NARRE_E2E_API_PORT"] == "8100"
+    with e2e_run._run_guard(1) as env:  # pyright: ignore[reportPrivateUsage]
+        assert env["HOST_ONLY_MARKER"] == "host-value"
 
 
 @pytest.mark.parametrize(

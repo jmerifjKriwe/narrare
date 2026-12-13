@@ -16,6 +16,7 @@ from unittest import mock
 import pytest
 
 from app.kernel.testing import stack
+from app.kernel.testing.e2e_guard import read_records
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -112,6 +113,9 @@ class _FakeProcess:
 
     def poll(self) -> None:
         return None
+
+    def wait(self, timeout: float | None = None) -> int:
+        return 0
 
 
 def _install_fake_popen(monkeypatch: pytest.MonkeyPatch, pid: int) -> None:
@@ -301,3 +305,91 @@ def test_stop_forgets_record(monkeypatch: pytest.MonkeyPatch) -> None:
         assert _wait_dead(child_pid), "teardown left the exited leader's child running"
     finally:
         stack._stop(leader)  # pyright: ignore[reportPrivateUsage]
+
+
+def test_run_identity_strips_run_id(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("NARRE_E2E_RUN_ID", "  4242-1  ")
+    monkeypatch.setenv("NARRE_E2E_RUN_OWNER_PID", "4242")
+    assert stack._run_identity() == ("4242-1", 4242)  # pyright: ignore[reportPrivateUsage]
+
+
+@pytest.mark.parametrize(
+    ("run_id", "owner_pid"),
+    [("   ", "4242"), ("4242-1", "0"), ("4242-1", "-5"), ("", "4242")],
+)
+def test_run_identity_rejects_blank_run_id_and_nonpositive_owner(
+    monkeypatch: pytest.MonkeyPatch, run_id: str, owner_pid: str
+) -> None:
+    monkeypatch.setenv("NARRE_E2E_RUN_ID", run_id)
+    monkeypatch.setenv("NARRE_E2E_RUN_OWNER_PID", owner_pid)
+    assert stack._run_identity() is None  # pyright: ignore[reportPrivateUsage]
+
+
+def test_spawn_records_real_records_and_stop_removes_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Unmocked seam: spawn writes real registry files; _stop removes them."""
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("NARRE_E2E_RUN_ID", "4242-1")
+    monkeypatch.setenv("NARRE_E2E_RUN_OWNER_PID", "4242")
+    env = {"XDG_RUNTIME_DIR": str(tmp_path)}
+    _install_fake_popen(monkeypatch, 31401)
+    proc_api = stack._spawn_api({})  # pyright: ignore[reportPrivateUsage]
+    proc_web: Any = None
+    try:
+        records = read_records(environ=env)
+        assert len(records) == 1
+        api_record = records[0]
+        assert api_record.run_id == "4242-1"
+        assert api_record.owner_pid == 4242
+        assert api_record.pid == proc_api.pid == 31401
+        assert api_record.pgid == 31401
+        assert api_record.port == stack.API_PORT
+        assert api_record.kind == "api"
+        assert api_record.marker == "uvicorn"
+
+        def _which(_name: str) -> str:
+            return "/fake/pnpm"
+
+        monkeypatch.setattr(stack.shutil, "which", _which)
+        _install_fake_popen(monkeypatch, 31402)
+        proc_web = stack._spawn_web()  # pyright: ignore[reportPrivateUsage]
+        records = read_records(environ=env)
+        assert len(records) == 2
+        web_record = next(record for record in records if record.kind == "web")
+        assert web_record.run_id == "4242-1"
+        assert web_record.owner_pid == 4242
+        assert web_record.pid == proc_web.pid == 31402
+        assert web_record.pgid == 31402
+        assert web_record.port == stack.WEB_PORT
+        assert web_record.marker == "vite"
+
+        stack._stop(proc_api)  # pyright: ignore[reportPrivateUsage]
+        assert [record.kind for record in read_records(environ=env)] == ["web"]
+        stack._stop(proc_web)  # pyright: ignore[reportPrivateUsage]
+        assert read_records(environ=env) == []
+    finally:
+        _close_log_file(proc_api)
+        if proc_web is not None:
+            _close_log_file(proc_web)
+
+
+def test_stop_without_identity_creates_and_forgets_no_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Unmocked seam: without a run identity nothing is recorded or forgotten."""
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.delenv("NARRE_E2E_RUN_ID", raising=False)
+    monkeypatch.delenv("NARRE_E2E_RUN_OWNER_PID", raising=False)
+    env = {"XDG_RUNTIME_DIR": str(tmp_path)}
+    records_dir = tmp_path / "narrare-e2e" / "records"
+    _install_fake_popen(monkeypatch, 31403)
+    proc = stack._spawn_api({})  # pyright: ignore[reportPrivateUsage]
+    try:
+        assert read_records(environ=env) == []
+        assert not records_dir.exists() or list(records_dir.iterdir()) == []
+        stack._stop(proc)  # pyright: ignore[reportPrivateUsage]
+        assert read_records(environ=env) == []
+        assert not records_dir.exists() or list(records_dir.iterdir()) == []
+    finally:
+        _close_log_file(proc)

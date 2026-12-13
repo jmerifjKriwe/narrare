@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Mapping
+    from collections.abc import Callable, Generator, Mapping, Sequence
     from typing import IO
 
 RUN_ID_ENV = "NARRE_E2E_RUN_ID"
@@ -38,7 +38,8 @@ def _env(environ: Mapping[str, str] | None) -> Mapping[str, str]:
 
 def guard_dir(environ: Mapping[str, str] | None = None) -> Path:
     """Create and return the machine-wide guard directory."""
-    runtime_dir = _env(environ).get("XDG_RUNTIME_DIR")
+    runtime_raw = _env(environ).get("XDG_RUNTIME_DIR")
+    runtime_dir = runtime_raw.strip() if runtime_raw is not None else ""
     base = Path(runtime_dir) if runtime_dir else Path(tempfile.gettempdir())
     directory = base / "narrare-e2e"
     directory.mkdir(parents=True, exist_ok=True)
@@ -67,7 +68,7 @@ class E2eRunBusyError(RuntimeError):
 
 
 def new_run_id(owner_pid: int, *, now_ns: int | None = None) -> str:
-    return f"{owner_pid}-{now_ns or time.time_ns()}"
+    return f"{owner_pid}-{time.time_ns() if now_ns is None else now_ns}"
 
 
 def _read_holder(handle: IO[str]) -> tuple[int | None, str | None]:
@@ -317,13 +318,39 @@ def _read_cmdline(pid: int) -> str:
     return raw.decode(errors="replace").replace("\x00", " ").strip()
 
 
+def _read_group_cmdlines(pgid: int) -> Sequence[str]:
+    """Cmdlines of every live process in ``pgid``, scanned from /proc.
+
+    The recorded leader may be pnpm, which exits once Vite takes over in the
+    same group, so the leader's own cmdline is the wrong place to look.
+    """
+    if pgid <= 0:
+        return []
+    cmdlines: list[str] = []
+    try:
+        entries = list(Path("/proc").iterdir())
+    except OSError:
+        return []
+    for entry in entries:
+        if not entry.name.isdigit():
+            continue
+        pid = int(entry.name)
+        try:
+            if os.getpgid(pid) != pgid:
+                continue
+        except OSError:
+            continue
+        cmdlines.append(_read_cmdline(pid))
+    return cmdlines
+
+
 def reap_orphaned_stacks(
     current_run_id: str,
     *,
     environ: Mapping[str, str] | None = None,
     shutdown_timeout: float = 15.0,
     pid_alive: Callable[[int], bool] = _pid_alive,
-    read_cmdline: Callable[[int], str] = _read_cmdline,
+    read_group_cmdlines: Callable[[int], Sequence[str]] = _read_group_cmdlines,
     kill_group: Callable[[int, signal.Signals], None] = _kill_group,
     group_alive: Callable[[int], bool] = _group_alive,
     monotonic: Callable[[], float] = time.monotonic,
@@ -339,18 +366,16 @@ def reap_orphaned_stacks(
         if not group_alive(record.pgid):
             forget_process(record.run_id, record.pid, environ=environ)
             continue
-        cmdline = read_cmdline(record.pid)
-        if not cmdline or not record.marker or record.marker not in cmdline:
+        cmdlines = read_group_cmdlines(record.pgid)
+        if not cmdlines or not record.marker:
             forget_process(record.run_id, record.pid, environ=environ)
             continue
-        if record.kind == "api" and str(record.port) not in cmdline:
-            forget_process(record.run_id, record.pid, environ=environ)
-            continue
-        try:
-            readable_pgid = os.getpgid(record.pid)
-        except OSError:
-            readable_pgid = None
-        if readable_pgid is not None and readable_pgid != record.pgid:
+
+        matched = any(
+            record.marker in cmdline and (record.kind != "api" or str(record.port) in cmdline)
+            for cmdline in cmdlines
+        )
+        if not matched:
             forget_process(record.run_id, record.pid, environ=environ)
             continue
         kill_group(record.pgid, signal.SIGTERM)

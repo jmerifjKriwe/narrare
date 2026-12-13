@@ -164,42 +164,47 @@ def _attached(environ: Mapping[str, str]) -> bool:
 
 
 def _busy_message(exc: E2eRunBusyError) -> str:
-    details: list[str] = []
-    if exc.holder_pid is not None:
-        details.append(f"pid {exc.holder_pid}")
-    if exc.holder_started_at:
-        details.append(f"since {exc.holder_started_at}")
-    parenthetical = f" ({', '.join(details)})" if details else ""
-    return f"e2e_run: another local E2E run is active{parenthetical}; wait for it or stop it first"
+    return f"e2e_run: {exc}; wait for it or stop it first"
+
+
+def _parse_numprocesses(value: str) -> int:
+    # pytest-xdist accepts "auto" (one worker per CPU) and "logical"
+    # (one per logical CPU); reserving only 1 for them would under-reserve
+    # ports, so size the reservation with the CPU count instead.
+    if value in ("auto", "logical"):
+        return os.cpu_count() or 1
+    try:
+        return int(value)
+    except ValueError:
+        return 1
 
 
 def _passthrough_workers(args: Sequence[str]) -> int:
-    for index, arg in enumerate(args):
+    workers = 1
+    index = 0
+    while index < len(args):
+        arg = args[index]
         if arg in ("-n", "--numprocesses"):
             if index + 1 >= len(args):
-                return 1
-            try:
-                return int(args[index + 1])
-            except ValueError:
-                return 1
+                workers = 1
+                index += 1
+            else:
+                workers = _parse_numprocesses(args[index + 1])
+                index += 2
+            continue
         if arg.startswith("--numprocesses="):
-            try:
-                return int(arg.partition("=")[2])
-            except ValueError:
-                return 1
-        if arg.startswith("-n") and len(arg) > 2:
-            try:
-                return int(arg[2:])
-            except ValueError:
-                return 1
-    return 1
+            workers = _parse_numprocesses(arg.partition("=")[2])
+        elif arg.startswith("-n") and len(arg) > 2:
+            workers = _parse_numprocesses(arg[2:])
+        index += 1
+    return workers
 
 
 @contextmanager
 def _run_guard(
     workers: int, *, environ: Mapping[str, str] | None = None
 ) -> Generator[dict[str, str]]:
-    env: Mapping[str, str] = environ or os.environ
+    env: Mapping[str, str] = os.environ if environ is None else environ
     if _attached(env):
         yield dict(env)
         return
