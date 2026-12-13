@@ -16,7 +16,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 
 from app.api.main import app
-from app.capabilities.chat import interviews
+from app.capabilities.chat import interviews, merging, parsing
 from app.capabilities.chat.prompts import ROSTER_CUT_LINE
 from app.capabilities.chat.repository import AssistantSessionRepository
 from app.capabilities.chat.schemas import TurnCreate
@@ -693,9 +693,7 @@ def test_the_answer_normalisation_keeps_the_kernel_bound() -> None:
         for index in range(MAX_RELATIONS + 1)
     ]
 
-    kept = interviews._normalise_relations(  # pyright: ignore[reportPrivateUsage]  the pure normalisation is the unit under test
-        answered
-    )
+    kept = parsing.normalise_relations(answered)
 
     assert len(kept) == MAX_RELATIONS
     assert kept[-1]["target"] == f"Target {MAX_RELATIONS - 1}"
@@ -709,11 +707,9 @@ def test_the_answer_normalisation_reads_the_kernel_bound(
     twelve, while lowering the module name here makes the answer follow."""
     assert interviews.MAX_RELATIONS is MAX_RELATIONS
 
-    monkeypatch.setattr(interviews, "MAX_RELATIONS", 3)
+    monkeypatch.setattr("app.capabilities.chat.parsing.MAX_RELATIONS", 3)
     answered = [{"target": f"Target {index}", "type": "knows", "note": ""} for index in range(5)]
-    kept = interviews._normalise_relations(  # pyright: ignore[reportPrivateUsage]  the pure normalisation is the unit under test
-        answered
-    )
+    kept = parsing.normalise_relations(answered)
     assert len(kept) == 3
 
 
@@ -729,7 +725,7 @@ def test_a_merged_relation_set_under_the_bound_is_untouched() -> None:
     ]
     added = [{"target": f"Added {index}", "type": "knows", "note": ""} for index in range(3)]
 
-    merged = interviews._merge_relations(  # pyright: ignore[reportPrivateUsage]  the pure merge is the unit under test
+    merged = merging._merge_relations(  # pyright: ignore[reportPrivateUsage]  the pure merge is the unit under test
         [dict(row) for row in locked],
         [dict(row) for row in locked],
         [*echoes, *added],
@@ -750,7 +746,7 @@ def test_the_relation_merge_reads_the_kernel_bound(
     lowering the module name here makes the merged set follow."""
     assert interviews.MAX_RELATIONS is MAX_RELATIONS
 
-    monkeypatch.setattr(interviews, "MAX_RELATIONS", 5)
+    monkeypatch.setattr("app.capabilities.chat.merging.MAX_RELATIONS", 5)
     locked = [
         {"target": f"Locked {index}", "type": "knows", "note": "", "suggested": False}
         for index in range(4)
@@ -761,7 +757,7 @@ def test_the_relation_merge_reads_the_kernel_bound(
     ]
     added = [{"target": f"Added {index}", "type": "knows", "note": ""} for index in range(3)]
 
-    merged = interviews._merge_relations(  # pyright: ignore[reportPrivateUsage]  the pure merge is the unit under test
+    merged = merging._merge_relations(  # pyright: ignore[reportPrivateUsage]  the pure merge is the unit under test
         [dict(row) for row in locked],
         [dict(row) for row in locked],
         [*echoes, *added],
