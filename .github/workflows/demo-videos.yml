@@ -128,6 +128,12 @@ jobs:
           test -f video/pnpm-lock.yaml
       - name: Install the renderer's dependencies (lockfile is the contract)
         run: pnpm --dir video install --frozen-lockfile
+      # The runner image ships no ffmpeg (ubuntu-26.04 proved it: run
+      # 49099344533 died here on `ffmpeg: command not found`), and the gate
+      # below only verifies the version. Alignment and review sheets need
+      # system ffmpeg, so install it ahead of the gate and the capture.
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - name: Require system ffmpeg 5 or newer
         run: |
           set -euo pipefail

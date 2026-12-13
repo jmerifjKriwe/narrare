@@ -349,6 +349,28 @@ def test_demo_videos_workflow_keeps_the_advisory_contract() -> None:
     assert "needs.render.result == 'success'" in str(jobs["publish"]["if"])
 
 
+def test_render_job_installs_ffmpeg_before_the_version_gate() -> None:
+    """The image ships no ffmpeg, so the render job installs it before the gate.
+
+    Run 49099344533 reddened all four films with `ffmpeg: command not found`
+    on the ubuntu-26.04 image: the version gate only verifies, it cannot
+    install. The alignment and review sheets need system ffmpeg, so the
+    capture step needs it too — the install belongs ahead of both.
+    """
+    workflow: dict[Any, Any] = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    steps: list[dict[str, Any]] = workflow["jobs"]["render"]["steps"]
+    names = [step.get("name", "") for step in steps]
+
+    install_at = names.index("Install ffmpeg")
+    gate_at = names.index("Require system ffmpeg 5 or newer")
+    capture_at = names.index("Capture and render the film")
+    assert install_at < gate_at < capture_at
+
+    install = steps[install_at]["run"]
+    assert "sudo apt-get update" in install
+    assert "sudo apt-get install -y --no-install-recommends ffmpeg" in install
+
+
 def _seed_two_recipes(repo: Path) -> None:
     demos = repo / "docs" / "demos"
     demos.mkdir(parents=True, exist_ok=True)
