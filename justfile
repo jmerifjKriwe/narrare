@@ -24,11 +24,7 @@ dev-services-stop:
 
 # API with reload on the configured port (default 8000).
 dev-api:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    web_port="${NARRE_E2E_WEB_PORT:-3100}"
-    export NARRE_ALLOWED_ORIGINS="${NARRE_ALLOWED_ORIGINS:-http://127.0.0.1:${web_port},http://localhost:${web_port}}"
-    uv run uvicorn app.api.main:app --reload --port "${NARRE_E2E_API_PORT:-8000}"
+    NARRE_ALLOWED_ORIGINS="${NARRE_ALLOWED_ORIGINS:-http://127.0.0.1:${NARRE_E2E_WEB_PORT:-3100},http://localhost:${NARRE_E2E_WEB_PORT:-3100}}" uv run uvicorn app.api.main:app --reload --port "${NARRE_E2E_API_PORT:-8000}"
 
 # Web app on the configured port (default 3100): vite reads
 # NARRE_E2E_WEB_PORT itself, no flag needed here.
@@ -37,13 +33,7 @@ dev-web:
 
 # API and web together. Ctrl+C stops both.
 dev:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    just dev-services
-    just dev-api & api=$!
-    just dev-web & web=$!
-    trap 'kill $api $web 2>/dev/null || true' EXIT
-    wait
+    uv run python -m scripts.dev_stack
 
 # First run: python env, web deps, hooks, services, schema.
 dev-setup:
