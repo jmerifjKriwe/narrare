@@ -150,6 +150,18 @@ PINS: tuple[Pin, ...] = (
         pattern=r"^[ \t]+(?:image:[ \t]*)?['\"]?postgres:17@(sha256:[0-9a-f]{64})",
         upstream=("docker", "library/postgres", "17"),
     ),
+    Pin(
+        name="just",
+        files=(
+            (".github/actions/setup/action.yml", 1),
+            (".mise.toml", 1),
+        ),
+        pattern=(
+            r'^[ \t]*(?:just[ \t]*=|default:)[ \t]+"(\d+\.\d+\.\d+)"'
+            r"[ \t]+# just-version-pin$"
+        ),
+        upstream=("github", "casey/just"),
+    ),
 )
 
 

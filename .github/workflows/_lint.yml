@@ -21,10 +21,6 @@ on:
           `packageManager` field: pnpm/action-setup v6 rejects a mismatch.
         type: string
         required: true
-      just-version:
-        description: just version for the setup action.
-        type: string
-        required: true
       docs_only:
         description: >-
           Only documentation changed: skip code lint, typecheck and the brand
@@ -71,7 +67,6 @@ jobs:
         with:
           python-version: ${{ inputs.python-version }}
           pnpm-version: ${{ inputs.pnpm-version }}
-          just-version: ${{ inputs.just-version }}
       - run: just lint
         if: ${{ !inputs.docs_only }}
       - run: just typecheck
