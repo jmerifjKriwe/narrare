@@ -28,7 +28,7 @@ import type { Chapter, Novel, Scene } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import type { SaveStatus } from "@shell/lib/saveStatus";
 import { countWords } from "@shell/lib/words";
-import { de, merged } from "@shell/lib/test/catalogs";
+import { catalogText, de, merged } from "@shell/lib/test/catalogs";
 
 import { EditorColumn } from "./EditorColumn";
 import type { Continuation, SceneEntry } from "./workspace";
@@ -51,7 +51,7 @@ describe("the ribbon's disabled notes speak to the reader", () => {
         "writing.workspace.ribbon.historyNote",
         "writing.workspace.ribbon.exportNote",
       ] as const) {
-        const note = merged[locale][key];
+        const note = catalogText(merged[locale], key);
         expect(note).toBe(STATUS_NOTE[locale]);
         expect(note).not.toMatch(FUTURE_PROMISE);
       }
@@ -247,7 +247,7 @@ describe("the scene face", () => {
       />,
     );
     expect(
-      screen.getByRole("heading", { level: 1, name: de["writing.workspace.untitledScene"] }),
+      screen.getByRole("heading", { level: 1, name: catalogText(de, "writing.workspace.untitledScene") }),
     ).toBeTruthy();
   });
 
@@ -308,7 +308,7 @@ describe("the scene face", () => {
 
   it("the prose is an editable textbox rendering the body's paragraphs", async () => {
     renderColumn();
-    const box = await screen.findByRole("textbox", { name: de["writing.workspace.editor.proseLabel"] });
+    const box = await screen.findByRole("textbox", { name: catalogText(de, "writing.workspace.editor.proseLabel") });
     expect(box.getAttribute("aria-multiline")).toBe("true");
     await waitFor(() => expect(box.querySelectorAll("p")).toHaveLength(2));
     const paragraphs = box.querySelectorAll("p");
@@ -320,7 +320,7 @@ describe("the scene face", () => {
 
   it("an empty body keeps the paper honest — an empty editor, no invented prose", async () => {
     renderColumn({ entry: entryOf(sceneRow({ body: "  " })) });
-    const box = await screen.findByRole("textbox", { name: de["writing.workspace.editor.proseLabel"] });
+    const box = await screen.findByRole("textbox", { name: catalogText(de, "writing.workspace.editor.proseLabel") });
     await waitFor(() => expect(box.textContent).toBe(""));
   });
 
@@ -337,42 +337,42 @@ describe("the foot — one status owner, three faces", () => {
   it("at rest counts the scene's live words and reads Automatisch gesichert — no folio", async () => {
     renderColumn({ status: "idle" });
     expect(
-      screen.getByText(de["writing.workspace.foot.words"].replace("{count, number}", String(countWords(BODY)))),
+      screen.getByText(catalogText(de, "writing.workspace.foot.words").replace("{count, number}", String(countWords(BODY)))),
     ).toBeTruthy();
-    expect(screen.getByText(de["writing.workspace.foot.saved"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "writing.workspace.foot.saved"))).toBeTruthy();
     expect(screen.queryByText(/Seite/)).toBeNull();
     expect(screen.queryByText(/FOLIO/)).toBeNull();
   });
 
   it("the saved face reads the same as rest", () => {
     renderColumn({ status: "saved" });
-    expect(screen.getByText(de["writing.workspace.foot.saved"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "writing.workspace.foot.saved"))).toBeTruthy();
   });
 
   it("saving reads Sicherung läuft …", () => {
     renderColumn({ status: "saving" });
-    expect(screen.getByText(de["writing.workspace.foot.saving"])).toBeTruthy();
-    expect(screen.queryByText(de["writing.workspace.foot.saved"])).toBeNull();
+    expect(screen.getByText(catalogText(de, "writing.workspace.foot.saving"))).toBeTruthy();
+    expect(screen.queryByText(catalogText(de, "writing.workspace.foot.saved"))).toBeNull();
   });
 
   it("failed is KACHEL 9's red face with a working Wiederholen", () => {
     const onRetry = vi.fn();
     renderColumn({ status: "failed", onRetry });
-    expect(screen.getByText(de["writing.workspace.foot.failed"])).toBeTruthy();
-    const retry = screen.getByRole("button", { name: de["writing.workspace.foot.retry"] });
+    expect(screen.getByText(catalogText(de, "writing.workspace.foot.failed"))).toBeTruthy();
+    const retry = screen.getByRole("button", { name: catalogText(de, "writing.workspace.foot.retry") });
     fireEvent.click(retry);
     expect(onRetry).toHaveBeenCalledTimes(1);
-    expect(screen.queryByText(de["writing.workspace.foot.saved"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "writing.workspace.foot.saved"))).toBeNull();
   });
 
   it("a conflict names the other tab and offers the explicit overwrite", () => {
     const onOverwrite = vi.fn();
     renderColumn({ status: "failed", conflict: true, onOverwrite });
-    expect(screen.getByText(de["writing.workspace.foot.conflict"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "writing.workspace.foot.conflict"))).toBeTruthy();
     // The generic failure sentence does not stand in for the real cause.
-    expect(screen.queryByText(de["writing.workspace.foot.failed"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "writing.workspace.foot.failed"))).toBeNull();
     fireEvent.click(
-      screen.getByRole("button", { name: de["writing.workspace.foot.overwrite"] }),
+      screen.getByRole("button", { name: catalogText(de, "writing.workspace.foot.overwrite") }),
     );
     expect(onOverwrite).toHaveBeenCalledTimes(1);
   });
@@ -391,7 +391,7 @@ describe("the ribbon", () => {
   it("the unsaved pill stands while saving or failed — not at rest", () => {
     const { rerender } = renderColumn({ status: "idle" });
     const ribbon = screen.getByTestId("workspace-ribbon");
-    expect(within(ribbon).queryByText(de["writing.workspace.ribbon.unsaved"])).toBeNull();
+    expect(within(ribbon).queryByText(catalogText(de, "writing.workspace.ribbon.unsaved"))).toBeNull();
     for (const status of ["saving", "failed", "saved"] as const) {
       rerender(
         <EditorColumn
@@ -409,7 +409,7 @@ describe("the ribbon", () => {
         />,
       );
       const present = within(screen.getByTestId("workspace-ribbon")).queryByText(
-        de["writing.workspace.ribbon.unsaved"],
+        catalogText(de, "writing.workspace.ribbon.unsaved"),
       );
       if (status === "saved") expect(present).toBeNull();
       else expect(present).not.toBeNull();
@@ -419,8 +419,8 @@ describe("the ribbon", () => {
   it("the chapter-target pill keeps the neutral when no goal stands — the setter ready (Task 19)", () => {
     const { onEditTarget } = renderColumn();
     const ribbon = screen.getByTestId("workspace-ribbon");
-    expect(within(ribbon).getByText(de["writing.workspace.ribbon.chapterTarget"])).toBeTruthy();
-    const edit = within(ribbon).getByRole("button", { name: de["writing.workspace.ribbon.targetEdit"] });
+    expect(within(ribbon).getByText(catalogText(de, "writing.workspace.ribbon.chapterTarget"))).toBeTruthy();
+    const edit = within(ribbon).getByRole("button", { name: catalogText(de, "writing.workspace.ribbon.targetEdit") });
     expect(edit.hasAttribute("disabled")).toBe(false);
     fireEvent.click(edit);
     expect(onEditTarget).toHaveBeenCalledTimes(1);
@@ -431,7 +431,7 @@ describe("the ribbon", () => {
     const ribbon = screen.getByTestId("workspace-ribbon");
     expect(
       within(ribbon).getByText(
-        de["writing.workspace.ribbon.targetValue"].replace("{count, number}", "765").replace("{target, number}", "1.000"),
+        catalogText(de, "writing.workspace.ribbon.targetValue").replace("{count, number}", "765").replace("{target, number}", "1.000"),
       ),
     ).toBeTruthy();
     const fill = ribbon.querySelector("[data-chapter-target-fill]");
@@ -442,8 +442,8 @@ describe("the ribbon", () => {
     renderColumn();
     const ribbon = screen.getByTestId("workspace-ribbon");
     for (const [name, note] of [
-      [de["writing.workspace.ribbon.history"], de["writing.workspace.ribbon.historyNote"]],
-      [de["writing.workspace.ribbon.export"], de["writing.workspace.ribbon.exportNote"]],
+      [catalogText(de, "writing.workspace.ribbon.history"), catalogText(de, "writing.workspace.ribbon.historyNote")],
+      [catalogText(de, "writing.workspace.ribbon.export"), catalogText(de, "writing.workspace.ribbon.exportNote")],
     ] as const) {
       const button = within(ribbon).getByRole("button", { name });
       expect(button.hasAttribute("disabled")).toBe(true);
@@ -454,7 +454,7 @@ describe("the ribbon", () => {
   it("the Fokus door is LIVE (Task 18) — it opens zen, the interim note is gone", () => {
     const { onEnterZen } = renderColumn();
     const ribbon = screen.getByTestId("workspace-ribbon");
-    const door = within(ribbon).getByRole("button", { name: de["writing.workspace.ribbon.focus"] });
+    const door = within(ribbon).getByRole("button", { name: catalogText(de, "writing.workspace.ribbon.focus") });
     expect(door.hasAttribute("disabled")).toBe(false);
     expect(door.getAttribute("title")).toBeNull();
     fireEvent.click(door);
@@ -465,13 +465,13 @@ describe("the ribbon", () => {
     const { onEnterZen } = renderColumn({ zenBusy: true });
     const ribbon = screen.getByTestId("workspace-ribbon");
     // The door wears the family's busy face: the busy label, disabled.
-    const door = within(ribbon).getByRole("button", { name: de["writing.workspace.ribbon.focusBusy"] });
+    const door = within(ribbon).getByRole("button", { name: catalogText(de, "writing.workspace.ribbon.focusBusy") });
     expect(door.hasAttribute("disabled")).toBe(true);
     fireEvent.click(door);
     expect(onEnterZen).not.toHaveBeenCalled();
     // The live prose is locked — keystrokes in the swap window would die
     // with the unmount (the refetched body predates them).
-    const box = await screen.findByRole("textbox", { name: de["writing.workspace.editor.proseLabel"] });
+    const box = await screen.findByRole("textbox", { name: catalogText(de, "writing.workspace.editor.proseLabel") });
     await waitFor(() => expect(box.getAttribute("contenteditable")).toBe("false"));
   });
 });
@@ -480,9 +480,9 @@ describe("the empty faces", () => {
   it("the empty book invites the first chapter — the door disabled until Task 13", () => {
     renderColumn({ entry: null });
     expect(
-      screen.getByRole("heading", { level: 1, name: de["writing.workspace.emptyBook.editorTitle"] }),
+      screen.getByRole("heading", { level: 1, name: catalogText(de, "writing.workspace.emptyBook.editorTitle") }),
     ).toBeTruthy();
-    expect(screen.getByText(de["writing.workspace.emptyBook.editorBody"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "writing.workspace.emptyBook.editorBody"))).toBeTruthy();
     expect(screen.queryByTestId("workspace-ribbon")).toBeNull();
     expect(screen.queryByRole("textbox")).toBeNull();
   });
@@ -490,10 +490,10 @@ describe("the empty faces", () => {
   it("the empty chapter explains the scene — the first-scene door live (D16's canonical new chapter)", () => {
     const { onCreateScene } = renderColumn({ entry: null, emptyChapter: true });
     expect(
-      screen.getByRole("heading", { level: 1, name: de["writing.workspace.emptyChapter.title"] }),
+      screen.getByRole("heading", { level: 1, name: catalogText(de, "writing.workspace.emptyChapter.title") }),
     ).toBeTruthy();
-    expect(screen.getByText(de["writing.workspace.emptyChapter.body"])).toBeTruthy();
-    const button = screen.getByRole("button", { name: de["writing.workspace.emptyChapter.action"] });
+    expect(screen.getByText(catalogText(de, "writing.workspace.emptyChapter.body"))).toBeTruthy();
+    const button = screen.getByRole("button", { name: catalogText(de, "writing.workspace.emptyChapter.action") });
     expect(button.hasAttribute("disabled")).toBe(false);
     fireEvent.click(button);
     expect(onCreateScene).toHaveBeenCalledTimes(1);
@@ -504,26 +504,26 @@ describe("the empty faces", () => {
 describe("the prompt bar and the ghost (Task 16)", () => {
   it("the bar floats on the scene face — input, primary and the three pills", async () => {
     renderColumn();
-    await screen.findByRole("textbox", { name: de["writing.workspace.editor.proseLabel"] });
+    await screen.findByRole("textbox", { name: catalogText(de, "writing.workspace.editor.proseLabel") });
     expect(
-      screen.getByRole("textbox", { name: de["writing.workspace.promptBar.inputLabel"] }),
+      screen.getByRole("textbox", { name: catalogText(de, "writing.workspace.promptBar.inputLabel") }),
     ).toBeTruthy();
     expect(
-      screen.getByRole("button", { name: de["writing.workspace.promptBar.continue"] }),
+      screen.getByRole("button", { name: catalogText(de, "writing.workspace.promptBar.continue") }),
     ).toBeTruthy();
     expect(
-      screen.getByRole("button", { name: de["writing.workspace.promptBar.pillTension"] }),
+      screen.getByRole("button", { name: catalogText(de, "writing.workspace.promptBar.pillTension") }),
     ).toBeTruthy();
   });
 
   it("the empty faces carry no bar — no scene, nothing to continue", () => {
     renderColumn({ entry: null });
     expect(
-      screen.queryByRole("textbox", { name: de["writing.workspace.promptBar.inputLabel"] }),
+      screen.queryByRole("textbox", { name: catalogText(de, "writing.workspace.promptBar.inputLabel") }),
     ).toBeNull();
     renderColumn({ entry: null, emptyChapter: true });
     expect(
-      screen.queryByRole("button", { name: de["writing.workspace.promptBar.continue"] }),
+      screen.queryByRole("button", { name: catalogText(de, "writing.workspace.promptBar.continue") }),
     ).toBeNull();
   });
 
@@ -531,7 +531,7 @@ describe("the prompt bar and the ghost (Task 16)", () => {
     const continuation = continuationOf({ phase: "pending", text: "Der Nebel hob sich." });
     const onBodyChange = vi.fn();
     renderColumn({ continuation, onBodyChange });
-    const box = await screen.findByRole("textbox", { name: de["writing.workspace.editor.proseLabel"] });
+    const box = await screen.findByRole("textbox", { name: catalogText(de, "writing.workspace.editor.proseLabel") });
     await waitFor(() => expect(box.textContent).toContain("Ich war gerade dabei"));
     expect(screen.getByTestId("ghost-preview")).toBeTruthy();
     // A real keystroke through TipTap — the onChange door the page wires
@@ -548,17 +548,17 @@ describe("the prompt bar and the ghost (Task 16)", () => {
     renderColumn({
       continuation: continuationOf({ phase: "streaming", text: "Der Nebel hob sich " }),
     });
-    await screen.findByRole("textbox", { name: de["writing.workspace.editor.proseLabel"] });
+    await screen.findByRole("textbox", { name: catalogText(de, "writing.workspace.editor.proseLabel") });
     expect(screen.getByTestId("ghost-preview").textContent).toContain("Der Nebel hob sich");
-    expect(screen.getByText(de["writing.workspace.ghost.writing"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "writing.workspace.ghost.writing"))).toBeTruthy();
     // KACHEL 7's busy bar stands in for the input row.
-    expect(screen.getByText(de["writing.workspace.promptBar.busy"])).toBeTruthy();
-    expect(screen.getByRole("button", { name: de["writing.workspace.promptBar.stop"] })).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "writing.workspace.promptBar.busy"))).toBeTruthy();
+    expect(screen.getByRole("button", { name: catalogText(de, "writing.workspace.promptBar.stop") })).toBeTruthy();
   });
 
   it("the stream's start speaks once — the ghost's hidden region is the only voice", async () => {
     const { rerender } = renderColumn();
-    await screen.findByRole("textbox", { name: de["writing.workspace.editor.proseLabel"] });
+    await screen.findByRole("textbox", { name: catalogText(de, "writing.workspace.editor.proseLabel") });
     // At rest the ghost region stands empty and mounted; the bar is no live
     // region of its own.
     expect(screen.getAllByRole("status")).toHaveLength(1);
@@ -582,7 +582,7 @@ describe("the prompt bar and the ghost (Task 16)", () => {
     // busy face is visual chrome and adds no second announcement.
     const live = screen.getAllByRole("status");
     expect(live).toHaveLength(1);
-    expect(live[0].textContent).toBe(de["writing.workspace.ghost.writing"]);
+    expect(live[0].textContent).toBe(catalogText(de, "writing.workspace.ghost.writing"));
     expect(screen.getByTestId("promptbar-busy").getAttribute("role")).toBeNull();
   });
 });
@@ -597,7 +597,7 @@ describe("the scrolling stage clears the floating prompt bar", () => {
     // `max(780px,100%)` keeps the design floor and fills a taller stage.
     renderColumn();
     const box = await screen.findByRole("textbox", {
-      name: de["writing.workspace.editor.proseLabel"],
+      name: catalogText(de, "writing.workspace.editor.proseLabel"),
     });
     const article = box.closest("article");
     expect(article).not.toBeNull();

@@ -52,9 +52,10 @@ vi.mock("@shell/lib/api/sse", async (importOriginal) => {
 
 import type { Editor } from "@tiptap/core";
 import type { Chapter, Scene, Storyboard } from "@shell/lib/api/client";
+import type { Catalog } from "@shell/lib/generated/catalogs";
 import { queryClient } from "@shell/lib/query";
 import { apiMock, reply } from "@shell/lib/test/api";
-import { de } from "@shell/lib/test/catalogs";
+import { catalogText, de } from "@shell/lib/test/catalogs";
 
 import type { FlushOutcome } from "./useAutosave";
 import {
@@ -251,7 +252,7 @@ describe("stageTitleKey", () => {
   it("resolves the staged chapter's stage title key from the catalog", () => {
     const key = stageTitleKey(STORYBOARD, "c1");
     expect(key).toBe("storyboard.stage.setup");
-    expect(de[key as keyof typeof de]).toBeTruthy();
+    expect(catalogText(de, key as keyof Catalog)).toBeTruthy();
   });
 
   it("an unstaged chapter keeps the neutral", () => {

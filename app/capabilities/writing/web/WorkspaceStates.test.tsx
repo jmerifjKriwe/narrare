@@ -13,7 +13,7 @@ import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { applyLocale } from "@shell/lib/locale";
-import { de } from "@shell/lib/test/catalogs";
+import { catalogText, de } from "@shell/lib/test/catalogs";
 
 import { LeaveGuardDialog } from "./WorkspaceStates";
 
@@ -35,43 +35,43 @@ describe("the Abschiedsschutz face (KACHEL 10)", () => {
     mount();
     const dialog = screen.getByRole("alertdialog");
     expect(dialog.getAttribute("aria-modal")).toBe("true");
-    expect(screen.getByText(de["writing.workspace.guard.title"])).toBeTruthy();
-    expect(screen.getByText(de["writing.workspace.guard.body"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "writing.workspace.guard.title"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "writing.workspace.guard.body"))).toBeTruthy();
     expect(
-      screen.getByRole("button", { name: de["writing.workspace.guard.stay"] }),
+      screen.getByRole("button", { name: catalogText(de, "writing.workspace.guard.stay") }),
     ).toBeTruthy();
     expect(
-      screen.getByRole("button", { name: de["writing.workspace.guard.discard"] }),
+      screen.getByRole("button", { name: catalogText(de, "writing.workspace.guard.discard") }),
     ).toBeTruthy();
     // The dialog names itself through its own heading.
     const labelledBy = dialog.getAttribute("aria-labelledby");
     expect(labelledBy).toBeTruthy();
     expect(document.getElementById(labelledBy as string)?.textContent).toBe(
-      de["writing.workspace.guard.title"],
+      catalogText(de, "writing.workspace.guard.title"),
     );
   });
 
   it("the discard control carries the honest second-step wording", () => {
     mount();
-    const discard = screen.getByRole("button", { name: de["writing.workspace.guard.discard"] });
-    expect(discard.getAttribute("title")).toBe(de["writing.workspace.guard.discardNote"]);
+    const discard = screen.getByRole("button", { name: catalogText(de, "writing.workspace.guard.discard") });
+    expect(discard.getAttribute("title")).toBe(catalogText(de, "writing.workspace.guard.discardNote"));
   });
 
   it("focus lands on Bleiben — the safe default", () => {
     mount();
     expect(document.activeElement).toBe(
-      screen.getByRole("button", { name: de["writing.workspace.guard.stay"] }),
+      screen.getByRole("button", { name: catalogText(de, "writing.workspace.guard.stay") }),
     );
   });
 
   it("Bleiben stays; Verwerfen und verlassen discards", () => {
     const stay = mount();
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.guard.stay"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.guard.stay") }));
     expect(stay.onStay).toHaveBeenCalledTimes(1);
     expect(stay.onDiscard).not.toHaveBeenCalled();
     cleanup();
     const discard = mount();
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.guard.discard"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.guard.discard") }));
     expect(discard.onDiscard).toHaveBeenCalledTimes(1);
     expect(discard.onStay).not.toHaveBeenCalled();
   });
@@ -85,8 +85,8 @@ describe("the Abschiedsschutz face (KACHEL 10)", () => {
 
   it("Tab wraps inside the panel — the modal weight", () => {
     mount();
-    const stay = screen.getByRole("button", { name: de["writing.workspace.guard.stay"] });
-    const discard = screen.getByRole("button", { name: de["writing.workspace.guard.discard"] });
+    const stay = screen.getByRole("button", { name: catalogText(de, "writing.workspace.guard.stay") });
+    const discard = screen.getByRole("button", { name: catalogText(de, "writing.workspace.guard.discard") });
     // Two controls: from the last, Tab wraps to the first.
     discard.focus();
     fireEvent.keyDown(document, { key: "Tab" });
@@ -137,16 +137,16 @@ describe("the focus return — neither path strands the writer", () => {
     const { opener } = mountOverOpener();
     // The safe answer holds the focus while the question stands.
     expect(document.activeElement).toBe(
-      screen.getByRole("button", { name: de["writing.workspace.guard.stay"] }),
+      screen.getByRole("button", { name: catalogText(de, "writing.workspace.guard.stay") }),
     );
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.guard.stay"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.guard.stay") }));
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(document.activeElement).toBe(opener);
   });
 
   it("Verwerfen und verlassen returns focus too — the discard is no stranding", () => {
     const { opener } = mountOverOpener();
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.guard.discard"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.guard.discard") }));
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(document.activeElement).toBe(opener);
   });

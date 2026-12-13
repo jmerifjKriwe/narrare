@@ -24,7 +24,7 @@ vi.mock("@shell/lib/api/client", () => ({
 import type { Chapter, Novel, Scene } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import type { SaveStatus } from "@shell/lib/saveStatus";
-import { de, merged } from "@shell/lib/test/catalogs";
+import { catalogText, de, merged } from "@shell/lib/test/catalogs";
 
 import { ZenMode } from "./ZenMode";
 import type { Continuation, SceneEntry } from "./workspace";
@@ -42,7 +42,7 @@ const FUTURE_PROMISE =
 describe("the soundscape note speaks to the reader", () => {
   it("is status-only in every catalog, never a future promise", () => {
     for (const locale of ["en", "de", "fr"] as const) {
-      const note = merged[locale]["writing.workspace.zen.soundscapeNote"];
+      const note = catalogText(merged[locale], "writing.workspace.zen.soundscapeNote");
       expect(note).toBe(STATUS_NOTE[locale]);
       expect(note).not.toMatch(FUTURE_PROMISE);
     }
@@ -169,8 +169,8 @@ afterEach(() => {
 describe("the zen anatomy — the round's zen-focus-2 authority", () => {
   it("the manuscript head: the book eyebrow, the chapter title, the scene overline, the fokus divider", async () => {
     renderZen();
-    const room = screen.getByRole("dialog", { name: de["writing.workspace.zen.label"] });
-    expect(within(room).getByText(de["writing.workspace.zen.eyebrow"].replace("{title}", "Dead Signal"))).toBeTruthy();
+    const room = screen.getByRole("dialog", { name: catalogText(de, "writing.workspace.zen.label") });
+    expect(within(room).getByText(catalogText(de, "writing.workspace.zen.eyebrow").replace("{title}", "Dead Signal"))).toBeTruthy();
     expect(
       within(room).getByRole("heading", { level: 1, name: "Kapitel 2 — Nevada Echoes" }),
     ).toBeTruthy();
@@ -179,15 +179,15 @@ describe("the zen anatomy — the round's zen-focus-2 authority", () => {
     expect(
       within(room).getByText("Sub-Basement Nevada Test Site · 27. Oktober 2094, 03:14 UTC"),
     ).toBeTruthy();
-    expect(within(room).getByText(de["writing.workspace.zen.focusDivider"])).toBeTruthy();
+    expect(within(room).getByText(catalogText(de, "writing.workspace.zen.focusDivider"))).toBeTruthy();
     // The exit chip names the way back and the key that takes it (D19).
-    const exit = within(room).getByRole("button", { name: de["writing.workspace.zen.exit"] });
+    const exit = within(room).getByRole("button", { name: catalogText(de, "writing.workspace.zen.exit") });
     expect(within(exit).getByText("Esc")).toBeTruthy();
     // The decorative spines and the end mark stand, aria-hidden.
     expect(room.querySelectorAll("aside[aria-hidden='true']")).toHaveLength(2);
     expect(within(room).getByText("§ § §")).toBeTruthy();
     // The prose is the scene's own, live and labelled.
-    const box = await screen.findByRole("textbox", { name: de["writing.workspace.editor.proseLabel"] });
+    const box = await screen.findByRole("textbox", { name: catalogText(de, "writing.workspace.editor.proseLabel") });
     await waitFor(() => expect(box.textContent).toContain("Dritter Absatz schließt ab."));
   });
 
@@ -200,33 +200,33 @@ describe("the zen anatomy — the round's zen-focus-2 authority", () => {
 
   it("an unset overline keeps the head honest — no invented line", async () => {
     renderZen({ entry: { scene: { ...SCENE, setting: null, story_time: null }, chapter: CHAPTER } });
-    await screen.findByRole("textbox", { name: de["writing.workspace.editor.proseLabel"] });
+    await screen.findByRole("textbox", { name: catalogText(de, "writing.workspace.editor.proseLabel") });
     expect(screen.queryByText(/27\. Oktober/)).toBeNull();
   });
 
   it("NO sepia control ships — D18's cut", async () => {
     renderZen();
-    await screen.findByRole("textbox", { name: de["writing.workspace.editor.proseLabel"] });
+    await screen.findByRole("textbox", { name: catalogText(de, "writing.workspace.editor.proseLabel") });
     expect(screen.queryByText(/sepia/i)).toBeNull();
     expect(screen.queryByRole("button", { name: /sepia/i })).toBeNull();
   });
 
   it("the exit chip hands the leave to the page (the flush-first rule lives there)", async () => {
     const { onExit } = renderZen();
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.zen.exit"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.zen.exit") }));
     expect(onExit).toHaveBeenCalledTimes(1);
   });
 
   it("a busy exit holds the chip and locks the prose — the swap window's face", async () => {
     const { onExit } = renderZen({ zenBusy: true });
     // The chip wears the family's busy face: the busy label, disabled.
-    const chip = screen.getByRole("button", { name: de["writing.workspace.zen.exitBusy"] });
+    const chip = screen.getByRole("button", { name: catalogText(de, "writing.workspace.zen.exitBusy") });
     expect(chip.hasAttribute("disabled")).toBe(true);
     fireEvent.click(chip);
     expect(onExit).not.toHaveBeenCalled();
     // The room's prose is locked — keystrokes in the window would die with
     // the unmount (the refetched body predates them).
-    const box = await screen.findByRole("textbox", { name: de["writing.workspace.editor.proseLabel"] });
+    const box = await screen.findByRole("textbox", { name: catalogText(de, "writing.workspace.editor.proseLabel") });
     await waitFor(() => expect(box.getAttribute("contenteditable")).toBe("false"));
   });
 
@@ -234,18 +234,18 @@ describe("the zen anatomy — the round's zen-focus-2 authority", () => {
     // #896 fix round: a 409 while the room is open must be visible and
     // resolvable in place — Esc would leave the draft behind.
     const { onOverwrite } = renderZen({ status: "failed", conflict: true });
-    const room = screen.getByRole("dialog", { name: de["writing.workspace.zen.label"] });
-    expect(within(room).getByText(de["writing.workspace.foot.conflict"])).toBeTruthy();
+    const room = screen.getByRole("dialog", { name: catalogText(de, "writing.workspace.zen.label") });
+    expect(within(room).getByText(catalogText(de, "writing.workspace.foot.conflict"))).toBeTruthy();
     fireEvent.click(
-      within(room).getByRole("button", { name: de["writing.workspace.foot.overwrite"] }),
+      within(room).getByRole("button", { name: catalogText(de, "writing.workspace.foot.overwrite") }),
     );
     expect(onOverwrite).toHaveBeenCalledTimes(1);
   });
 
   it("a clean room names no conflict", () => {
     renderZen();
-    const room = screen.getByRole("dialog", { name: de["writing.workspace.zen.label"] });
-    expect(within(room).queryByText(de["writing.workspace.foot.conflict"])).toBeNull();
+    const room = screen.getByRole("dialog", { name: catalogText(de, "writing.workspace.zen.label") });
+    expect(within(room).queryByText(catalogText(de, "writing.workspace.foot.conflict"))).toBeNull();
   });
 });
 
@@ -267,7 +267,7 @@ describe("the counters — today real, session real", () => {
 
   it("the session counts the live delta since entry — typing moves it", async () => {
     const { onBodyChange } = renderZen();
-    const box = await screen.findByRole("textbox", { name: de["writing.workspace.editor.proseLabel"] });
+    const box = await screen.findByRole("textbox", { name: catalogText(de, "writing.workspace.editor.proseLabel") });
     await waitFor(() => expect(box.textContent).toContain("Dritter Absatz"));
     // Keyboard-only typing (the page test's own discipline): jsdom lays out
     // nothing, ProseMirror's pointer path reads geometry that is not there.
@@ -296,13 +296,13 @@ describe("the pomodoro — session-only, frontend-real", () => {
     expect(within(room).getByText("25:00")).toBeTruthy();
     act(() => vi.advanceTimersByTime(61_000));
     expect(within(room).getByText("23:59")).toBeTruthy();
-    fireEvent.click(within(room).getByRole("button", { name: de["writing.workspace.zen.timer.pause"] }));
+    fireEvent.click(within(room).getByRole("button", { name: catalogText(de, "writing.workspace.zen.timer.pause") }));
     act(() => vi.advanceTimersByTime(30_000));
     expect(within(room).getByText("23:59")).toBeTruthy();
-    fireEvent.click(within(room).getByRole("button", { name: de["writing.workspace.zen.timer.resume"] }));
+    fireEvent.click(within(room).getByRole("button", { name: catalogText(de, "writing.workspace.zen.timer.resume") }));
     act(() => vi.advanceTimersByTime(5_000));
     expect(within(room).getByText("23:54")).toBeTruthy();
-    fireEvent.click(within(room).getByRole("button", { name: de["writing.workspace.zen.timer.reset"] }));
+    fireEvent.click(within(room).getByRole("button", { name: catalogText(de, "writing.workspace.zen.timer.reset") }));
     expect(within(room).getByText("25:00")).toBeTruthy();
   });
 
@@ -317,7 +317,7 @@ describe("the pomodoro — session-only, frontend-real", () => {
 describe("the focus presets — dim honestly, cycle honestly", () => {
   it("Absatz-Fokus is the entry mode: the caret's paragraph stands, the rest dim", async () => {
     renderZen();
-    const box = await screen.findByRole("textbox", { name: de["writing.workspace.editor.proseLabel"] });
+    const box = await screen.findByRole("textbox", { name: catalogText(de, "writing.workspace.editor.proseLabel") });
     // The entry focuses the prose tail — the caret sits in the last paragraph.
     await waitFor(() => {
       const paragraphs = box.querySelectorAll("p");
@@ -329,16 +329,16 @@ describe("the focus presets — dim honestly, cycle honestly", () => {
     expect(paragraphs[1].className).toContain("zen-dim-block");
     expect(paragraphs[2].className).not.toContain("zen-dim-block");
     expect(
-      screen.getByRole("button", { name: de["writing.workspace.zen.focus.paragraph"] }).getAttribute("aria-pressed"),
+      screen.getByRole("button", { name: catalogText(de, "writing.workspace.zen.focus.paragraph") }).getAttribute("aria-pressed"),
     ).toBe("true");
   });
 
   it("Satz-Fokus dims the text outside the caret's sentence — inline, not by paragraph", async () => {
     const body = "Eins zwei.\n\nDrei vier. Fünf sechs. Sieben acht.";
     renderZen({ entry: { scene: { ...SCENE, body }, chapter: CHAPTER } });
-    const box = await screen.findByRole("textbox", { name: de["writing.workspace.editor.proseLabel"] });
+    const box = await screen.findByRole("textbox", { name: catalogText(de, "writing.workspace.editor.proseLabel") });
     await waitFor(() => expect(box.textContent).toContain("Sieben acht."));
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.zen.focus.sentence"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.zen.focus.sentence") }));
     await waitFor(() => {
       const paragraphs = box.querySelectorAll("p");
       // The caret rests at the tail: the last sentence stands, the earlier
@@ -352,20 +352,20 @@ describe("the focus presets — dim honestly, cycle honestly", () => {
     expect(paragraphs[1].querySelector(".zen-dim-inline")?.textContent).not.toContain("Sieben acht.");
     expect(box.querySelector(".zen-active-block")).toBeNull();
     expect(
-      screen.getByRole("button", { name: de["writing.workspace.zen.focus.sentence"] }).getAttribute("aria-pressed"),
+      screen.getByRole("button", { name: catalogText(de, "writing.workspace.zen.focus.sentence") }).getAttribute("aria-pressed"),
     ).toBe("true");
   });
 
   it("Normal dims nothing — the whole prose at full strength", async () => {
     renderZen();
-    const box = await screen.findByRole("textbox", { name: de["writing.workspace.editor.proseLabel"] });
+    const box = await screen.findByRole("textbox", { name: catalogText(de, "writing.workspace.editor.proseLabel") });
     await waitFor(() => expect(box.querySelectorAll("p")).toHaveLength(3));
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.zen.focus.normal"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.zen.focus.normal") }));
     await waitFor(() => expect(box.querySelector(".zen-active-block")).toBeNull());
     expect(box.querySelector(".zen-dim-block")).toBeNull();
     expect(box.querySelector(".zen-dim-inline")).toBeNull();
     expect(
-      screen.getByRole("button", { name: de["writing.workspace.zen.focus.normal"] }).getAttribute("aria-pressed"),
+      screen.getByRole("button", { name: catalogText(de, "writing.workspace.zen.focus.normal") }).getAttribute("aria-pressed"),
     ).toBe("true");
   });
 });
@@ -373,21 +373,21 @@ describe("the focus presets — dim honestly, cycle honestly", () => {
 describe("zen draws no formatting chrome — the room's prose stands alone", () => {
   it("no floating bar and no static row reach the room, presets included", async () => {
     renderZen();
-    const box = await screen.findByRole("textbox", { name: de["writing.workspace.editor.proseLabel"] });
+    const box = await screen.findByRole("textbox", { name: catalogText(de, "writing.workspace.editor.proseLabel") });
     await waitFor(() => expect(box.textContent).toContain("Dritter Absatz"));
     // The room passes `showControl={false}`: the drafts draw no formatting
     // in zen, and the owner decided shortcuts only (commit 3's deliberate
     // behavior change — the chrome is gone, Mod-b/Mod-i keep working).
     expect(screen.queryByRole("toolbar")).toBeNull();
-    expect(screen.queryByRole("group", { name: de["writing.workspace.editor.blockFormatting"] })).toBeNull();
+    expect(screen.queryByRole("group", { name: catalogText(de, "writing.workspace.editor.blockFormatting") })).toBeNull();
     for (const preset of [
-      de["writing.workspace.zen.focus.paragraph"],
-      de["writing.workspace.zen.focus.sentence"],
-      de["writing.workspace.zen.focus.normal"],
+      catalogText(de, "writing.workspace.zen.focus.paragraph"),
+      catalogText(de, "writing.workspace.zen.focus.sentence"),
+      catalogText(de, "writing.workspace.zen.focus.normal"),
     ]) {
       fireEvent.click(screen.getByRole("button", { name: preset }));
       expect(screen.queryByRole("toolbar")).toBeNull();
-      expect(screen.queryByRole("group", { name: de["writing.workspace.editor.blockFormatting"] })).toBeNull();
+      expect(screen.queryByRole("group", { name: catalogText(de, "writing.workspace.editor.blockFormatting") })).toBeNull();
     }
   });
 });
@@ -395,9 +395,9 @@ describe("zen draws no formatting chrome — the room's prose stands alone", () 
 describe("the soundscape — disabled with the gap note (row 12, INTERIM #877)", () => {
   it("the control ships disabled, locked, with the drafted note", async () => {
     renderZen();
-    const button = screen.getByRole("button", { name: de["writing.workspace.zen.soundscape"] });
+    const button = screen.getByRole("button", { name: catalogText(de, "writing.workspace.zen.soundscape") });
     expect(button.hasAttribute("disabled")).toBe(true);
-    expect(button.getAttribute("title")).toBe(de["writing.workspace.zen.soundscapeNote"]);
+    expect(button.getAttribute("title")).toBe(catalogText(de, "writing.workspace.zen.soundscapeNote"));
     expect(button.getAttribute("title")).toBe("Noch nicht verfügbar.");
   });
 });
@@ -405,7 +405,7 @@ describe("the soundscape — disabled with the gap note (row 12, INTERIM #877)",
 describe("the ghost inside zen — PR 4's seam stays reachable", () => {
   it("the prompt bar asks from inside the room", async () => {
     const { continuation } = renderZen();
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.promptBar.continue"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.promptBar.continue") }));
     expect(continuation.start).toHaveBeenCalledWith(undefined);
   });
 
@@ -414,7 +414,7 @@ describe("the ghost inside zen — PR 4's seam stays reachable", () => {
     const { onBodyChange } = renderZen({
       continuation: continuationOf({ phase: "pending", text: "Der Vorschlag steht.", dismiss }),
     });
-    const box = await screen.findByRole("textbox", { name: de["writing.workspace.editor.proseLabel"] });
+    const box = await screen.findByRole("textbox", { name: catalogText(de, "writing.workspace.editor.proseLabel") });
     await waitFor(() => expect(box.textContent).toContain("Dritter Absatz"));
     expect(screen.getByTestId("ghost-preview").textContent).toContain("Der Vorschlag steht.");
     fireEvent.keyDown(box, { key: "Tab" });
@@ -428,9 +428,9 @@ describe("the ghost inside zen — PR 4's seam stays reachable", () => {
     const dismiss = vi.fn();
     renderZen({ continuation: continuationOf({ phase: "error", errorCode: "network", retry, dismiss }) });
     const face = await screen.findByTestId("ghost-error");
-    fireEvent.click(within(face).getByRole("button", { name: de["writing.workspace.ghost.retry"] }));
+    fireEvent.click(within(face).getByRole("button", { name: catalogText(de, "writing.workspace.ghost.retry") }));
     expect(retry).toHaveBeenCalled();
-    fireEvent.click(within(face).getByRole("button", { name: de["writing.workspace.ghost.discard"] }));
+    fireEvent.click(within(face).getByRole("button", { name: catalogText(de, "writing.workspace.ghost.discard") }));
     expect(dismiss).toHaveBeenCalled();
   });
 });
@@ -439,7 +439,7 @@ describe("the room's keyboard discipline", () => {
   it("Tab wraps inside the zen surface — the covered chrome keeps no focus", async () => {
     renderZen();
     const room = screen.getByRole("dialog");
-    await screen.findByRole("textbox", { name: de["writing.workspace.editor.proseLabel"] });
+    await screen.findByRole("textbox", { name: catalogText(de, "writing.workspace.editor.proseLabel") });
     const focusable = room.querySelectorAll<HTMLElement>(
       'button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"]), [contenteditable="true"]',
     );
@@ -456,7 +456,7 @@ describe("the room's keyboard discipline", () => {
     const request = vi.fn().mockResolvedValue(undefined);
     document.documentElement.requestFullscreen = request;
     renderZen();
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.zen.fullscreen"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.zen.fullscreen") }));
     expect(request).toHaveBeenCalledTimes(1);
   });
 });
@@ -465,7 +465,7 @@ describe("the split inside the room — the editor follows the scene", () => {
   it("keys the editor by scene id, so the created scene re-initializes the document", async () => {
     const utils = renderZen();
     const box = await screen.findByRole("textbox", {
-      name: de["writing.workspace.editor.proseLabel"],
+      name: catalogText(de, "writing.workspace.editor.proseLabel"),
     });
     await waitFor(() => expect(box.textContent).toContain("Dritter Absatz schließt ab."));
 
@@ -489,7 +489,7 @@ describe("the split inside the room — the editor follows the scene", () => {
     );
     await waitFor(() =>
       expect(
-        screen.getByRole("textbox", { name: de["writing.workspace.editor.proseLabel"] }).textContent,
+        screen.getByRole("textbox", { name: catalogText(de, "writing.workspace.editor.proseLabel") }).textContent,
       ).toContain("Der neue Anfang."),
     );
   });
@@ -499,7 +499,7 @@ describe("the split inside the room — the editor follows the scene", () => {
     // change, so the page's epoch must remount the document.
     const utils = renderZen();
     const box = await screen.findByRole("textbox", {
-      name: de["writing.workspace.editor.proseLabel"],
+      name: catalogText(de, "writing.workspace.editor.proseLabel"),
     });
     await waitFor(() => expect(box.textContent).toContain("Dritter Absatz schließt ab."));
 
@@ -524,7 +524,7 @@ describe("the split inside the room — the editor follows the scene", () => {
     );
     await waitFor(() =>
       expect(
-        screen.getByRole("textbox", { name: de["writing.workspace.editor.proseLabel"] }).textContent,
+        screen.getByRole("textbox", { name: catalogText(de, "writing.workspace.editor.proseLabel") }).textContent,
       ).toContain("Der wiederhergestellte Anfang."),
     );
   });

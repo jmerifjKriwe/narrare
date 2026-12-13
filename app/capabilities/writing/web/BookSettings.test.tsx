@@ -39,7 +39,7 @@ import type { Novel, Series } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import { apiMock, reply } from "@shell/lib/test/api";
-import { de } from "@shell/lib/test/catalogs";
+import { catalogText, de } from "@shell/lib/test/catalogs";
 
 import { BookSettings } from "./BookSettings";
 import {
@@ -194,7 +194,7 @@ async function openDialog(novel: Novel = novelRow()) {
   mockReads();
   mockWrites();
   const router = renderWithOpener((openerId, onClose) => <BookSettings novel={novel} openerId={openerId} onClose={onClose} />);
-  await screen.findByLabelText(de["writing.settings.titleLabel"]);
+  await screen.findByLabelText(catalogText(de, "writing.settings.titleLabel"));
   return router;
 }
 
@@ -264,13 +264,13 @@ describe("the pure model", () => {
 describe("the fields read the real rows", () => {
   it("opens on the novel's metadata and the wizard answers — no settings row ask", async () => {
     await openDialog();
-    expect(valueOf(screen.getByLabelText(de["writing.settings.titleLabel"]))).toBe("Dead Signal");
-    expect(valueOf(screen.getByLabelText(de["writing.settings.authorLabel"]))).toBe("H. Calder");
-    expect(valueOf(screen.getByLabelText(de["writing.settings.blurbLabel"]))).toBe(
+    expect(valueOf(screen.getByLabelText(catalogText(de, "writing.settings.titleLabel")))).toBe("Dead Signal");
+    expect(valueOf(screen.getByLabelText(catalogText(de, "writing.settings.authorLabel")))).toBe("H. Calder");
+    expect(valueOf(screen.getByLabelText(catalogText(de, "writing.settings.blurbLabel")))).toBe(
       "Die Sensorenbatterie der Station Erebus schwieg seit drei Tagen.",
     );
     // The draft's grouped figure — the input opens on the locale's face.
-    expect(valueOf(screen.getByLabelText(de["writing.settings.targetLabel"]))).toBe("65.000");
+    expect(valueOf(screen.getByLabelText(catalogText(de, "writing.settings.targetLabel")))).toBe("65.000");
 
     // The settings row left with the atelier section (W7): the dialog asks
     // the series list alone — a settings read here would be the corpse.
@@ -279,47 +279,47 @@ describe("the fields read the real rows", () => {
 
     // The retired section's door stands in its place: the note names the
     // profile's home, the action carries the walk.
-    expect(screen.getByText(de["writing.settings.profileDoor.note"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "writing.settings.profileDoor.note"))).toBeTruthy();
     expect(
-      screen.getByRole("button", { name: de["writing.settings.profileDoor.action"] }),
+      screen.getByRole("button", { name: catalogText(de, "writing.settings.profileDoor.action") }),
     ).toBeTruthy();
 
     // The segments and radio families read the stored answers.
     expect(checked(screen.getByRole("radio", { name: "Entwurf" }))).toBe("true");
     expect(checked(screen.getByRole("radio", { name: "DE" }))).toBe("true");
     expect(checked(screen.getByRole("radio", { name: "Plantser" }))).toBe("true");
-    expect(checked(screen.getByRole("radio", { name: de["writing.settings.roleCoautorLabel"] }))).toBe("true");
-    expect(valueOf(screen.getByRole("slider", { name: de["writing.settings.canonLabel"] }))).toBe("3");
-    expect(screen.getByText(de["writing.settings.canonBadgeNamed"].replace("{n}", "3").replace("{name}", de["writing.settings.canonBalanced"]))).toBeTruthy();
+    expect(checked(screen.getByRole("radio", { name: catalogText(de, "writing.settings.roleCoautorLabel") }))).toBe("true");
+    expect(valueOf(screen.getByRole("slider", { name: catalogText(de, "writing.settings.canonLabel") }))).toBe("3");
+    expect(screen.getByText(catalogText(de, "writing.settings.canonBadgeNamed").replace("{n}", "3").replace("{name}", catalogText(de, "writing.settings.canonBalanced")))).toBeTruthy();
 
     // The genre pills: the two known parts selected, the rest offered.
-    const scifi = screen.getByRole("button", { name: de["writing.shelf.dialog.genre.scifi"] });
+    const scifi = screen.getByRole("button", { name: catalogText(de, "writing.shelf.dialog.genre.scifi") });
     expect(scifi.getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByRole("button", { name: de["writing.shelf.dialog.genre.mystery"] }).getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByRole("button", { name: de["writing.shelf.dialog.genre.historical"] }).getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getByRole("button", { name: catalogText(de, "writing.shelf.dialog.genre.mystery") }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: catalogText(de, "writing.shelf.dialog.genre.historical") }).getAttribute("aria-pressed")).toBe("false");
 
     // The series select carries the link and the volume.
-    expect(valueOf(screen.getByLabelText(de["writing.settings.seriesLabel"]))).toBe("se2");
-    expect(valueOf(screen.getByLabelText(de["writing.settings.volumeLabel"]))).toBe("1");
+    expect(valueOf(screen.getByLabelText(catalogText(de, "writing.settings.seriesLabel")))).toBe("se2");
+    expect(valueOf(screen.getByLabelText(catalogText(de, "writing.settings.volumeLabel")))).toBe("1");
 
     // The progress line is the book's own count against its target.
-    expect(screen.getByText(de["writing.settings.targetWritten"].replace("{count, number}", "15.620"))).toBeTruthy();
-    expect(screen.getByText(de["writing.settings.targetPercent"].replace("{percent}", "24"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "writing.settings.targetWritten").replace("{count, number}", "15.620"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "writing.settings.targetPercent").replace("{percent}", "24"))).toBeTruthy();
 
     // The header chip names the book; the footer note stands verbatim.
-    expect(screen.getByText(de["writing.settings.inheritance"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "writing.settings.inheritance"))).toBeTruthy();
   });
 
   it("the manuscript segment offers the registry's languages in its order", async () => {
     await openDialog();
-    const segment = screen.getByRole("radiogroup", { name: de["writing.settings.languageLabel"] });
+    const segment = screen.getByRole("radiogroup", { name: catalogText(de, "writing.settings.languageLabel") });
     const options = within(segment).getAllByRole("radio");
     expect(options.map((option) => option.textContent)).toEqual(["DE", "EN", "FR"]);
   });
 
   it("shows a stored language outside the list as its own selected option", async () => {
     await openDialog(novelRow({ language: "ja" }));
-    const segment = screen.getByRole("radiogroup", { name: de["writing.settings.languageLabel"] });
+    const segment = screen.getByRole("radiogroup", { name: catalogText(de, "writing.settings.languageLabel") });
     const options = within(segment).getAllByRole("radio");
     expect(options.map((option) => option.textContent)).toEqual(["DE", "EN", "FR", "JA"]);
     expect(options.map((option) => option.getAttribute("aria-checked"))).toEqual([
@@ -331,14 +331,14 @@ describe("the fields read the real rows", () => {
     expect(options.map((option) => option.tabIndex)).toEqual([-1, -1, -1, 0]);
 
     // A pristine save carries no language: the stored tag is not a change.
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.save"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(api.PATCH).not.toHaveBeenCalled();
   });
 
   it("a listed language replaces a stored tag outside the list", async () => {
     await openDialog(novelRow({ language: "ja" }));
-    const segment = screen.getByRole("radiogroup", { name: de["writing.settings.languageLabel"] });
+    const segment = screen.getByRole("radiogroup", { name: catalogText(de, "writing.settings.languageLabel") });
     fireEvent.click(within(segment).getByRole("radio", { name: "DE" }));
 
     expect(
@@ -349,7 +349,7 @@ describe("the fields read the real rows", () => {
 
   it("names a long stored tag whole while its label truncates in the cell", async () => {
     await openDialog(novelRow({ language: "zh-Hans-CN" }));
-    const segment = screen.getByRole("radiogroup", { name: de["writing.settings.languageLabel"] });
+    const segment = screen.getByRole("radiogroup", { name: catalogText(de, "writing.settings.languageLabel") });
     const option = within(segment).getByRole("radio", { name: "ZH-HANS-CN" });
     expect(option.textContent).toBe("ZH-HANS-CN");
     expect(option.getAttribute("title")).toBe("ZH-HANS-CN");
@@ -371,22 +371,22 @@ describe("the fields read the real rows", () => {
         author: null,
       }),
     );
-    expect(valueOf(screen.getByLabelText(de["writing.settings.targetLabel"]))).toBe("");
-    expect(screen.getByText(de["writing.shelf.noTarget"])).toBeTruthy();
-    expect(valueOf(screen.getByLabelText(de["writing.settings.seriesLabel"]))).toBe("");
+    expect(valueOf(screen.getByLabelText(catalogText(de, "writing.settings.targetLabel")))).toBe("");
+    expect(screen.getByText(catalogText(de, "writing.shelf.noTarget"))).toBeTruthy();
+    expect(valueOf(screen.getByLabelText(catalogText(de, "writing.settings.seriesLabel")))).toBe("");
     expect(checked(screen.getByRole("radio", { name: "Entwurf" }))).toBe("false");
-    expect(screen.getByText(de["writing.settings.canonUnset"])).toBeTruthy();
-    expect(valueOf(screen.getByLabelText(de["writing.settings.formLabel"]))).toBe("");
+    expect(screen.getByText(catalogText(de, "writing.settings.canonUnset"))).toBeTruthy();
+    expect(valueOf(screen.getByLabelText(catalogText(de, "writing.settings.formLabel")))).toBe("");
   });
 });
 
 describe("the save round-trip", () => {
   it("carries the novel diff alone — untouched fields never ride the wire", async () => {
     await openDialog();
-    fireEvent.change(screen.getByLabelText(de["writing.settings.titleLabel"]), { target: { value: "Dead Signal II" } });
-    fireEvent.change(screen.getByLabelText(de["writing.settings.targetLabel"]), { target: { value: "70.000" } });
+    fireEvent.change(screen.getByLabelText(catalogText(de, "writing.settings.titleLabel")), { target: { value: "Dead Signal II" } });
+    fireEvent.change(screen.getByLabelText(catalogText(de, "writing.settings.targetLabel")), { target: { value: "70.000" } });
     fireEvent.click(screen.getByRole("radio", { name: "Überarbeitung" }));
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.save"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
 
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
     expect(api.PATCH.mock.calls[0][0]).toBe("/api/writing/novels/{novel_id}");
@@ -400,8 +400,8 @@ describe("the save round-trip", () => {
 
   it("the save carries the novel diff alone — no settings write rides this surface", async () => {
     await openDialog();
-    fireEvent.change(screen.getByLabelText(de["writing.settings.titleLabel"]), { target: { value: "Dead Signal II" } });
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.save"] }));
+    fireEvent.change(screen.getByLabelText(catalogText(de, "writing.settings.titleLabel")), { target: { value: "Dead Signal II" } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
 
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
     expect(api.PATCH.mock.calls[0][0]).toBe("/api/writing/novels/{novel_id}");
@@ -414,8 +414,8 @@ describe("the save round-trip", () => {
 
   it("a cleared target carries null — the honest unset, not a zero", async () => {
     await openDialog();
-    fireEvent.change(screen.getByLabelText(de["writing.settings.targetLabel"]), { target: { value: "" } });
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.save"] }));
+    fireEvent.change(screen.getByLabelText(catalogText(de, "writing.settings.targetLabel")), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
 
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
     expect(api.PATCH.mock.calls[0][0]).toBe("/api/writing/novels/{novel_id}");
@@ -425,15 +425,15 @@ describe("the save round-trip", () => {
 
   it("an empty author clears to null on the book's level", async () => {
     await openDialog();
-    fireEvent.change(screen.getByLabelText(de["writing.settings.authorLabel"]), { target: { value: "  " } });
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.save"] }));
+    fireEvent.change(screen.getByLabelText(catalogText(de, "writing.settings.authorLabel")), { target: { value: "  " } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
     expect(api.PATCH.mock.calls[0][1].body).toEqual({ author: null });
   });
 
   it("a pristine save closes without a wire ask", async () => {
     await openDialog();
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.save"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(api.PATCH).not.toHaveBeenCalled();
   });
@@ -441,10 +441,10 @@ describe("the save round-trip", () => {
   it("the wizard answers ride the patch when changed", async () => {
     await openDialog();
     fireEvent.click(screen.getByRole("radio", { name: "Plotter" }));
-    fireEvent.click(screen.getByRole("radio", { name: de["writing.settings.roleLektorLabel"] }));
-    fireEvent.change(screen.getByRole("slider", { name: de["writing.settings.canonLabel"] }), { target: { value: "5" } });
-    fireEvent.change(screen.getByLabelText(de["writing.settings.formLabel"]), { target: { value: "five-act" } });
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.save"] }));
+    fireEvent.click(screen.getByRole("radio", { name: catalogText(de, "writing.settings.roleLektorLabel") }));
+    fireEvent.change(screen.getByRole("slider", { name: catalogText(de, "writing.settings.canonLabel") }), { target: { value: "5" } });
+    fireEvent.change(screen.getByLabelText(catalogText(de, "writing.settings.formLabel")), { target: { value: "five-act" } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
 
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
     expect(api.PATCH.mock.calls[0][1].body).toEqual({
@@ -457,24 +457,24 @@ describe("the save round-trip", () => {
 
   it("shows an out-of-vocabulary stored form so it is visible and clearable", async () => {
     await openDialog(novelRow({ dramatic_form: "opera-cycle" }));
-    const select = screen.getByLabelText(de["writing.settings.formLabel"]);
+    const select = screen.getByLabelText(catalogText(de, "writing.settings.formLabel"));
     expect(valueOf(select)).toBe("opera-cycle");
     expect(
       screen.getByRole("option", {
-        name: de["writing.settings.formCustom"].replace("{form}", "opera-cycle"),
+        name: catalogText(de, "writing.settings.formCustom").replace("{form}", "opera-cycle"),
       }),
     ).toBeTruthy();
 
     fireEvent.change(select, { target: { value: "" } });
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.save"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
     expect(api.PATCH.mock.calls[0][1].body).toEqual({ dramatic_form: null });
   });
 
   it("a refetch landing mid-draft never rides the save — only the typed diff", async () => {
     const live = renderLive(novelRow());
-    await screen.findByLabelText(de["writing.settings.titleLabel"]);
-    fireEvent.change(screen.getByLabelText(de["writing.settings.authorLabel"]), {
+    await screen.findByLabelText(catalogText(de, "writing.settings.titleLabel"));
+    fireEvent.change(screen.getByLabelText(catalogText(de, "writing.settings.authorLabel")), {
       target: { value: "Eigene Feder" },
     });
 
@@ -485,7 +485,7 @@ describe("the save round-trip", () => {
     });
     expect(checked(screen.getByRole("radio", { name: "Entwurf" }))).toBe("true");
 
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.save"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
     expect(api.PATCH.mock.calls[0][0]).toBe("/api/writing/novels/{novel_id}");
     // The PATCH carries the writer's one change alone: the arriving status
@@ -497,34 +497,34 @@ describe("the save round-trip", () => {
 describe("the series section", () => {
   it("creates a series inline and selects it — the link rides the save", async () => {
     await openDialog();
-    fireEvent.click(screen.getByRole("button", { name: de["writing.settings.seriesCreate"] }));
-    const nameInput = screen.getByLabelText(de["writing.settings.seriesCreateLabel"]);
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.settings.seriesCreate") }));
+    const nameInput = screen.getByLabelText(catalogText(de, "writing.settings.seriesCreateLabel"));
     fireEvent.change(nameInput, { target: { value: "Neue Chroniken" } });
-    fireEvent.click(screen.getByRole("button", { name: de["writing.settings.seriesCreateConfirm"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.settings.seriesCreateConfirm") }));
 
     await waitFor(() => expect(api.POST).toHaveBeenCalledTimes(1));
     expect(api.POST.mock.calls[0][1].body).toEqual({ title: "Neue Chroniken" });
     // The fresh row is selected at once; the list refetch carries it.
-    await waitFor(() => expect(valueOf(screen.getByLabelText(de["writing.settings.seriesLabel"]))).toBe("se3"));
+    await waitFor(() => expect(valueOf(screen.getByLabelText(catalogText(de, "writing.settings.seriesLabel")))).toBe("se3"));
 
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.save"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
     expect(api.PATCH.mock.calls[0][1].body).toEqual({ series_id: "se3" });
   });
 
   it("linking another series carries the id and the volume together", async () => {
     await openDialog();
-    fireEvent.change(screen.getByLabelText(de["writing.settings.seriesLabel"]), { target: { value: "se1" } });
-    fireEvent.change(screen.getByLabelText(de["writing.settings.volumeLabel"]), { target: { value: "3" } });
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.save"] }));
+    fireEvent.change(screen.getByLabelText(catalogText(de, "writing.settings.seriesLabel")), { target: { value: "se1" } });
+    fireEvent.change(screen.getByLabelText(catalogText(de, "writing.settings.volumeLabel")), { target: { value: "3" } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
     expect(api.PATCH.mock.calls[0][1].body).toEqual({ series_id: "se1", series_volume: 3 });
   });
 
   it("unlinking takes the volume with it — the number belongs to the link", async () => {
     await openDialog();
-    fireEvent.change(screen.getByLabelText(de["writing.settings.seriesLabel"]), { target: { value: "" } });
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.save"] }));
+    fireEvent.change(screen.getByLabelText(catalogText(de, "writing.settings.seriesLabel")), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
     expect(api.PATCH.mock.calls[0][1].body).toEqual({ series_id: null, series_volume: null });
   });
@@ -532,20 +532,20 @@ describe("the series section", () => {
   it("a duplicate name answers with its own note — the link stands unchanged", async () => {
     await openDialog();
     api.POST.mockResolvedValueOnce(reply.post("/api/writing/series", 409, { detail: "duplicate series title" }));
-    fireEvent.click(screen.getByRole("button", { name: de["writing.settings.seriesCreate"] }));
-    fireEvent.change(screen.getByLabelText(de["writing.settings.seriesCreateLabel"]), {
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.settings.seriesCreate") }));
+    fireEvent.change(screen.getByLabelText(catalogText(de, "writing.settings.seriesCreateLabel")), {
       target: { value: "Tiefsee-Chroniken" },
     });
-    fireEvent.click(screen.getByRole("button", { name: de["writing.settings.seriesCreateConfirm"] }));
-    expect(await screen.findByText(de["writing.settings.seriesDuplicate"])).toBeTruthy();
-    expect(valueOf(screen.getByLabelText(de["writing.settings.seriesLabel"]))).toBe("se2");
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.settings.seriesCreateConfirm") }));
+    expect(await screen.findByText(catalogText(de, "writing.settings.seriesDuplicate"))).toBeTruthy();
+    expect(valueOf(screen.getByLabelText(catalogText(de, "writing.settings.seriesLabel")))).toBe("se2");
   });
 
   it("Speichern waits for the inline create — one write family at a time", async () => {
     await openDialog();
     // The node reference stays valid while its label flips to the busy
     // face — the guard is the disabled state, not the name.
-    const save = screen.getByRole("button", { name: de["writing.workspace.crud.save"] }) as HTMLButtonElement;
+    const save = screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }) as HTMLButtonElement;
     let settleCreate: (answer: ReturnType<typeof reply.post<"/api/writing/series", 201>>) => void = () => {};
     api.POST.mockImplementationOnce(
       () =>
@@ -553,11 +553,11 @@ describe("the series section", () => {
           settleCreate = resolve;
         }),
     );
-    fireEvent.click(screen.getByRole("button", { name: de["writing.settings.seriesCreate"] }));
-    fireEvent.change(screen.getByLabelText(de["writing.settings.seriesCreateLabel"]), {
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.settings.seriesCreate") }));
+    fireEvent.change(screen.getByLabelText(catalogText(de, "writing.settings.seriesCreateLabel")), {
       target: { value: "Neue Chroniken" },
     });
-    fireEvent.click(screen.getByRole("button", { name: de["writing.settings.seriesCreateConfirm"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.settings.seriesCreateConfirm") }));
     await waitFor(() => expect(save.disabled).toBe(true));
     settleCreate(reply.post("/api/writing/series", 201, { id: "se3", title: "Neue Chroniken", created_at: "2026-11-18T10:00:00Z" }));
     await waitFor(() => expect(save.disabled).toBe(false));
@@ -567,33 +567,33 @@ describe("the series section", () => {
 describe("the refusals stay client-side before the wire", () => {
   it("an empty title is refused by name — no PATCH runs", async () => {
     await openDialog();
-    fireEvent.change(screen.getByLabelText(de["writing.settings.titleLabel"]), { target: { value: "   " } });
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.save"] }));
-    expect(await screen.findByText(de["writing.settings.titleRequired"])).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(catalogText(de, "writing.settings.titleLabel")), { target: { value: "   " } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
+    expect(await screen.findByText(catalogText(de, "writing.settings.titleRequired"))).toBeTruthy();
     expect(api.PATCH).not.toHaveBeenCalled();
   });
 
   it("a goal outside the bounds is refused — the field names itself", async () => {
     await openDialog();
-    fireEvent.change(screen.getByLabelText(de["writing.settings.targetLabel"]), { target: { value: "0" } });
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.save"] }));
-    expect(await screen.findByText(de["writing.settings.targetInvalid"])).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(catalogText(de, "writing.settings.targetLabel")), { target: { value: "0" } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
+    expect(await screen.findByText(catalogText(de, "writing.settings.targetInvalid"))).toBeTruthy();
     expect(api.PATCH).not.toHaveBeenCalled();
   });
 
   it("a volume without a number is refused", async () => {
     await openDialog();
-    fireEvent.change(screen.getByLabelText(de["writing.settings.volumeLabel"]), { target: { value: "I" } });
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.save"] }));
-    expect(await screen.findByText(de["writing.settings.volumeInvalid"])).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(catalogText(de, "writing.settings.volumeLabel")), { target: { value: "I" } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
+    expect(await screen.findByText(catalogText(de, "writing.settings.volumeInvalid"))).toBeTruthy();
     expect(api.PATCH).not.toHaveBeenCalled();
   });
 
   it("a volume beyond the column's ceiling is refused before the wire", async () => {
     await openDialog();
-    fireEvent.change(screen.getByLabelText(de["writing.settings.volumeLabel"]), { target: { value: "2147483648" } });
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.save"] }));
-    expect(await screen.findByText(de["writing.settings.volumeInvalid"])).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(catalogText(de, "writing.settings.volumeLabel")), { target: { value: "2147483648" } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
+    expect(await screen.findByText(catalogText(de, "writing.settings.volumeInvalid"))).toBeTruthy();
     expect(api.PATCH).not.toHaveBeenCalled();
   });
 });
@@ -602,15 +602,15 @@ describe("a refused save keeps the answers", () => {
   it("the error line stands, the retry re-runs the very ask", async () => {
     await openDialog();
     api.PATCH.mockResolvedValueOnce(reply.patch("/api/writing/novels/{novel_id}", 422, { detail: "refused" }));
-    fireEvent.change(screen.getByLabelText(de["writing.settings.titleLabel"]), { target: { value: "Neu" } });
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.save"] }));
+    fireEvent.change(screen.getByLabelText(catalogText(de, "writing.settings.titleLabel")), { target: { value: "Neu" } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
 
     expect(await screen.findByRole("alert")).toBeTruthy();
-    expect(screen.getByText(de["writing.settings.error"])).toBeTruthy();
-    expect(valueOf(screen.getByLabelText(de["writing.settings.titleLabel"]))).toBe("Neu");
+    expect(screen.getByText(catalogText(de, "writing.settings.error"))).toBeTruthy();
+    expect(valueOf(screen.getByLabelText(catalogText(de, "writing.settings.titleLabel")))).toBe("Neu");
     expect(screen.queryByRole("dialog")).not.toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: de["writing.shelf.error.retry"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.shelf.error.retry") }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(api.PATCH).toHaveBeenCalledTimes(2);
   });
@@ -619,8 +619,8 @@ describe("a refused save keeps the answers", () => {
 describe("the modal discipline", () => {
   it("focus lands on the title field; every close returns it to the opener", async () => {
     await openDialog();
-    expect(document.activeElement).toBe(screen.getByLabelText(de["writing.settings.titleLabel"]));
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.cancel"] }));
+    expect(document.activeElement).toBe(screen.getByLabelText(catalogText(de, "writing.settings.titleLabel")));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.cancel") }));
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "opener" })));
   });
 
@@ -653,7 +653,7 @@ describe("the modal discipline", () => {
 
     // Reopen dirty — Escape holds, the scrim holds, Fertig is unavailable.
     await openDialog();
-    fireEvent.change(screen.getByLabelText(de["writing.settings.titleLabel"]), { target: { value: "Anders" } });
+    fireEvent.change(screen.getByLabelText(catalogText(de, "writing.settings.titleLabel")), { target: { value: "Anders" } });
     // The region is mounted (the announcement needs it) but silent and
     // spacing-free until the press.
     const silent = screen.getByTestId("modal-hold");
@@ -665,23 +665,23 @@ describe("the modal discipline", () => {
     // panel's fixed axis: a writer deep in the sections still sees it, so
     // the notice must not live inside the scrolling body.
     const hold = screen.getByTestId("modal-hold");
-    expect(hold.textContent).toBe(de["shell.modal.dirtyHold"]);
+    expect(hold.textContent).toBe(catalogText(de, "shell.modal.dirtyHold"));
     expect(hold.closest(".overflow-y-auto")).toBeNull();
     // The wrapper pads only horizontally and the sentence brings its own top
     // margin once visible: the dirty-but-silent region took no height.
     expect(hold.parentElement?.className).not.toContain("pt-");
     expect(hold.className).not.toContain("sr-only");
     expect(hold.className).toContain("mt-3");
-    const done = screen.getByRole("button", { name: `${de["writing.settings.close"]} (${de["writing.workspace.crud.close"]})` });
+    const done = screen.getByRole("button", { name: `${catalogText(de, "writing.settings.close")} (${catalogText(de, "writing.workspace.crud.close")})` });
     expect(done.hasAttribute("disabled")).toBe(true);
     // Abbrechen still answers — the named discard.
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.cancel"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.cancel") }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("a returned field is pristine again — the comparison, not a latch", async () => {
     await openDialog();
-    const title = screen.getByLabelText(de["writing.settings.titleLabel"]);
+    const title = screen.getByLabelText(catalogText(de, "writing.settings.titleLabel"));
     fireEvent.change(title, { target: { value: "Anders" } });
     fireEvent.change(title, { target: { value: "Dead Signal" } });
     fireEvent.keyDown(document, { key: "Escape" });
@@ -693,10 +693,10 @@ describe("the modal discipline", () => {
     const panel = screen.getByRole("dialog");
     expect(panel.getAttribute("aria-modal")).toBe("true");
     expect(panel.getAttribute("aria-labelledby")).toBeTruthy();
-    expect(screen.getByRole("radiogroup", { name: de["writing.settings.statusLabel"] })).toBeTruthy();
-    expect(screen.getByRole("radiogroup", { name: de["writing.settings.languageLabel"] })).toBeTruthy();
-    expect(screen.getByRole("radiogroup", { name: de["writing.settings.typologyLabel"] })).toBeTruthy();
-    expect(screen.getByRole("radiogroup", { name: de["writing.settings.roleLabel"] })).toBeTruthy();
+    expect(screen.getByRole("radiogroup", { name: catalogText(de, "writing.settings.statusLabel") })).toBeTruthy();
+    expect(screen.getByRole("radiogroup", { name: catalogText(de, "writing.settings.languageLabel") })).toBeTruthy();
+    expect(screen.getByRole("radiogroup", { name: catalogText(de, "writing.settings.typologyLabel") })).toBeTruthy();
+    expect(screen.getByRole("radiogroup", { name: catalogText(de, "writing.settings.roleLabel") })).toBeTruthy();
   });
 });
 
@@ -711,7 +711,7 @@ describe("the profile's door (W7)", () => {
 
   it("the door routes to /settings at the profile section's address, the dialog closed", async () => {
     const router = await openDialog();
-    fireEvent.click(screen.getByRole("button", { name: de["writing.settings.profileDoor.action"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.settings.profileDoor.action") }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/settings"));
     expect(router.state.location.hash).toBe("profil-sektion");
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -720,14 +720,14 @@ describe("the profile's door (W7)", () => {
 
   it("the door answers the dirty rule both ways — enabled clean, held while edits stand", async () => {
     await openDialog();
-    const door = screen.getByRole("button", { name: de["writing.settings.profileDoor.action"] }) as HTMLButtonElement;
+    const door = screen.getByRole("button", { name: catalogText(de, "writing.settings.profileDoor.action") }) as HTMLButtonElement;
     // The clean dialog answers: the door is a live choice at rest.
     expect(door.disabled).toBe(false);
     // Any typed change holds it — only Abbrechen and Speichern answer.
-    fireEvent.change(screen.getByLabelText(de["writing.settings.titleLabel"]), { target: { value: "Anders" } });
+    fireEvent.change(screen.getByLabelText(catalogText(de, "writing.settings.titleLabel")), { target: { value: "Anders" } });
     expect(door.disabled).toBe(true);
     // And back: the reverted field is pristine again, the door answers.
-    fireEvent.change(screen.getByLabelText(de["writing.settings.titleLabel"]), { target: { value: "Dead Signal" } });
+    fireEvent.change(screen.getByLabelText(catalogText(de, "writing.settings.titleLabel")), { target: { value: "Dead Signal" } });
     expect(door.disabled).toBe(false);
   });
 
@@ -735,17 +735,17 @@ describe("the profile's door (W7)", () => {
     await openDialog();
     // A named section is a region: its accessible name is the scannable
     // word („Profil"), the note stays the visible secondary text.
-    expect(screen.getByRole("region", { name: de["writing.settings.profileDoor.label"] })).toBeTruthy();
-    expect(screen.getByText(de["writing.settings.profileDoor.note"])).toBeTruthy();
+    expect(screen.getByRole("region", { name: catalogText(de, "writing.settings.profileDoor.label") })).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "writing.settings.profileDoor.note"))).toBeTruthy();
   });
 });
 
 describe("a refetch landing while the dialog stands (#1360)", () => {
   it("adopts the arriving row — the untouched form reads clean and the door answers", async () => {
     const live = renderLive(novelRow());
-    await screen.findByLabelText(de["writing.settings.titleLabel"]);
+    await screen.findByLabelText(catalogText(de, "writing.settings.titleLabel"));
     const door = screen.getByRole("button", {
-      name: de["writing.settings.profileDoor.action"],
+      name: catalogText(de, "writing.settings.profileDoor.action"),
     }) as HTMLButtonElement;
     expect(door.disabled).toBe(false);
 
@@ -763,9 +763,9 @@ describe("a refetch landing while the dialog stands (#1360)", () => {
     });
 
     // Every untouched field adopts the arriving values...
-    expect(valueOf(screen.getByLabelText(de["writing.settings.authorLabel"]))).toBe("M. Voss");
-    expect(valueOf(screen.getByLabelText(de["writing.settings.targetLabel"]))).toBe("70.000");
-    expect(valueOf(screen.getByLabelText(de["writing.settings.volumeLabel"]))).toBe("3");
+    expect(valueOf(screen.getByLabelText(catalogText(de, "writing.settings.authorLabel")))).toBe("M. Voss");
+    expect(valueOf(screen.getByLabelText(catalogText(de, "writing.settings.targetLabel")))).toBe("70.000");
+    expect(valueOf(screen.getByLabelText(catalogText(de, "writing.settings.volumeLabel")))).toBe("3");
     expect(checked(screen.getByRole("radio", { name: "Überarbeitung" }))).toBe("true");
     // ...and the form is clean against the baseline it just adopted: the
     // clean-only doors answer again (the CI flake's 30 s click timeout).
@@ -774,10 +774,10 @@ describe("a refetch landing while the dialog stands (#1360)", () => {
 
   it("keeps a typed answer when the row changes — the draft is not clobbered", async () => {
     const live = renderLive(novelRow());
-    await screen.findByLabelText(de["writing.settings.titleLabel"]);
-    const author = screen.getByLabelText(de["writing.settings.authorLabel"]);
+    await screen.findByLabelText(catalogText(de, "writing.settings.titleLabel"));
+    const author = screen.getByLabelText(catalogText(de, "writing.settings.authorLabel"));
     const door = screen.getByRole("button", {
-      name: de["writing.settings.profileDoor.action"],
+      name: catalogText(de, "writing.settings.profileDoor.action"),
     }) as HTMLButtonElement;
     fireEvent.change(author, { target: { value: "Eigene Feder" } });
 

@@ -39,7 +39,7 @@ import { canonicalize, SCENE_PROFILE_ID } from "@shell/lib/content";
 import type { MessageKey } from "@shell/lib/i18n";
 import { applyLocale } from "@shell/lib/locale";
 import { apiMock, reply } from "@shell/lib/test/api";
-import { de, merged } from "@shell/lib/test/catalogs";
+import { catalogText, de, merged } from "@shell/lib/test/catalogs";
 
 import { buildSinkAccept, ghostTabAccepts, SceneEditor, sinkCreationFocusBlocked } from "./SceneEditor";
 import { isSplitAcceleratorInput, modShortcutKey, splitDraftFromEditor, splitShortcutLabel } from "./SceneSplit";
@@ -484,7 +484,7 @@ const BLOCK_GLYPHS = {
 } as const;
 
 function blockToolName(key: keyof typeof BLOCK_GLYPHS): string {
-  return `${de[`writing.workspace.editor.${key}`]}: ${BLOCK_GLYPHS[key]}`;
+  return `${catalogText(de, `writing.workspace.editor.${key}`)}: ${BLOCK_GLYPHS[key]}`;
 }
 
 /** The keycap the toggles draw: the platform label, spaced as the states
@@ -515,8 +515,8 @@ describe("the floating formatting control — the drafting round's port", () => 
     );
     await screen.findByRole("textbox");
     const editor = await editorOf(() => instance);
-    const barName = de["writing.workspace.editor.formatting"];
-    const rowName = de["writing.workspace.editor.blockFormatting"];
+    const barName = catalogText(de, "writing.workspace.editor.formatting");
+    const rowName = catalogText(de, "writing.workspace.editor.blockFormatting");
     // Empty caret: the floating bar is away; the static list/divider row
     // answers to its own name, so the two bars never share one (row 11 —
     // the catalogs decide, the drafts disagreed).
@@ -531,8 +531,8 @@ describe("the floating formatting control — the drafting round's port", () => 
       editor.commands.setTextSelection({ from: 1, to: 4 });
     });
     const bar = screen.getByRole("toolbar", { name: barName });
-    expect(within(bar).getByRole("button", { name: de["writing.workspace.editor.bold"] })).toBeTruthy();
-    expect(within(bar).getByRole("button", { name: de["writing.workspace.editor.italic"] })).toBeTruthy();
+    expect(within(bar).getByRole("button", { name: catalogText(de, "writing.workspace.editor.bold") })).toBeTruthy();
+    expect(within(bar).getByRole("button", { name: catalogText(de, "writing.workspace.editor.italic") })).toBeTruthy();
     // The caret collapses: the bar leaves, the row stays.
     act(() => {
       editor.commands.setTextSelection(1);
@@ -563,7 +563,7 @@ describe("the floating formatting control — the drafting round's port", () => 
     );
     const box = await screen.findByRole("textbox");
     const editor = await editorOf(() => instance);
-    const barName = de["writing.workspace.editor.formatting"];
+    const barName = catalogText(de, "writing.workspace.editor.formatting");
     act(() => {
       editor.commands.setTextSelection({ from: 1, to: 4 });
     });
@@ -617,7 +617,7 @@ describe("the floating formatting control — the drafting round's port", () => 
     );
     const box = await screen.findByRole("textbox");
     const editor = await editorOf(() => instance);
-    const barName = de["writing.workspace.editor.formatting"];
+    const barName = catalogText(de, "writing.workspace.editor.formatting");
     const viewportRect = (top: number, height: number): DOMRect =>
       ({
         top,
@@ -696,9 +696,9 @@ describe("the floating formatting control — the drafting round's port", () => 
     act(() => {
       editor.commands.setTextSelection({ from: 1, to: 4 });
     });
-    const bar = screen.getByRole("toolbar", { name: de["writing.workspace.editor.formatting"] });
-    const bold = within(bar).getByRole("button", { name: de["writing.workspace.editor.bold"] });
-    const italic = within(bar).getByRole("button", { name: de["writing.workspace.editor.italic"] });
+    const bar = screen.getByRole("toolbar", { name: catalogText(de, "writing.workspace.editor.formatting") });
+    const bold = within(bar).getByRole("button", { name: catalogText(de, "writing.workspace.editor.bold") });
+    const italic = within(bar).getByRole("button", { name: catalogText(de, "writing.workspace.editor.italic") });
     expect(bold.getAttribute("aria-pressed")).toBe("false");
     // D2: the shortcut rides `aria-keyshortcuts`, the platform-correct
     // modifier token; the drafted keycap sits on the toggle as visible
@@ -715,12 +715,12 @@ describe("the floating formatting control — the drafting round's port", () => 
     // focus-visible (the keyboard itself is the E2E leg's proof).
     expect(
       within(bar).getByRole("tooltip", {
-        name: `${de["writing.workspace.editor.bold"]} (${keycap("B")})`,
+        name: `${catalogText(de, "writing.workspace.editor.bold")} (${keycap("B")})`,
       }),
     ).toBeTruthy();
     expect(
       within(bar).getByRole("tooltip", {
-        name: `${de["writing.workspace.editor.italic"]} (${keycap("I")})`,
+        name: `${catalogText(de, "writing.workspace.editor.italic")} (${keycap("I")})`,
       }),
     ).toBeTruthy();
     // The click toggles the mark over the selection and emits canonical text.
@@ -747,14 +747,14 @@ describe("the floating formatting control — the drafting round's port", () => 
     await screen.findByRole("textbox");
     const editor = await editorOf(() => instance);
     const bold = () =>
-      within(screen.getByRole("toolbar", { name: de["writing.workspace.editor.formatting"] })).getByRole(
+      within(screen.getByRole("toolbar", { name: catalogText(de, "writing.workspace.editor.formatting") })).getByRole(
         "button",
-        { name: de["writing.workspace.editor.bold"] },
+        { name: catalogText(de, "writing.workspace.editor.bold") },
       );
     const italic = () =>
-      within(screen.getByRole("toolbar", { name: de["writing.workspace.editor.formatting"] })).getByRole(
+      within(screen.getByRole("toolbar", { name: catalogText(de, "writing.workspace.editor.formatting") })).getByRole(
         "button",
-        { name: de["writing.workspace.editor.italic"] },
+        { name: catalogText(de, "writing.workspace.editor.italic") },
       );
     /** The selection over `text`'s first match: textPosition stands after
      *  the match's first character, so the span reaches back over it. */
@@ -789,15 +789,15 @@ describe("the floating formatting control — the drafting round's port", () => 
     render(<SceneEditor body="Ein Satz." onChange={() => {}} label="Prosa" editable={false} />);
     await screen.findByRole("textbox");
     expect(screen.queryByRole("toolbar")).toBeNull();
-    expect(screen.queryByRole("group", { name: de["writing.workspace.editor.blockFormatting"] })).toBeNull();
+    expect(screen.queryByRole("group", { name: catalogText(de, "writing.workspace.editor.blockFormatting") })).toBeNull();
     expect(screen.queryByTestId("editor-read-only-note")).toBeNull();
   });
 
   it("the read-only note and the static row's name exist in every catalog", () => {
     for (const locale of ["en", "de", "fr"] as const) {
-      expect(merged[locale]["writing.workspace.editor.readOnly"], `${locale}/readOnly`).toBeTruthy();
+      expect(catalogText(merged[locale], "writing.workspace.editor.readOnly"), `${locale}/readOnly`).toBeTruthy();
       expect(
-        merged[locale]["writing.workspace.editor.blockFormatting"],
+        catalogText(merged[locale], "writing.workspace.editor.blockFormatting"),
         `${locale}/blockFormatting`,
       ).toBeTruthy();
     }
@@ -820,7 +820,7 @@ describe("the floating formatting control — the drafting round's port", () => 
       );
       await screen.findByRole("textbox");
       expect(screen.queryByRole("toolbar")).toBeNull();
-      expect(screen.queryByRole("group", { name: de["writing.workspace.editor.blockFormatting"] })).toBeNull();
+      expect(screen.queryByRole("group", { name: catalogText(de, "writing.workspace.editor.blockFormatting") })).toBeNull();
       unmount();
     }
     // The marks keep their keyboard doors without the chrome (the owner's
@@ -912,7 +912,7 @@ describe("the floating formatting control — the drafting round's port", () => 
       editor.commands.setTextSelection({ from: 1, to: 4 });
     });
     fireEvent.click(
-      screen.getByRole("button", { name: de["writing.workspace.editor.bold"] }),
+      screen.getByRole("button", { name: catalogText(de, "writing.workspace.editor.bold") }),
     );
     await waitFor(() => expect(onChange).toHaveBeenCalledWith("**Ein** Satz."));
   });
@@ -1332,7 +1332,7 @@ describe("the ghost's voice — the hidden region speaks at each transition", ()
       land?.();
     });
     expect(screen.getByTestId("ghost-preview")).not.toBeNull();
-    expect(live.textContent).toBe(de["writing.workspace.ghost.ready"]);
+    expect(live.textContent).toBe(catalogText(de, "writing.workspace.ghost.ready"));
     // The visible proposal is no live region — the hidden one speaks.
     expect(screen.getByTestId("ghost-preview").querySelector('[role="status"]')).toBeNull();
   });
@@ -1351,7 +1351,7 @@ describe("the ghost's voice — the hidden region speaks at each transition", ()
     expect(screen.getByTestId("ghost-preview")).not.toBeNull();
     // #900: the stream's start speaks through the hidden region; the
     // visible chip stays visual chrome (a mounted role=status is silent).
-    expect(live.textContent).toBe(de["writing.workspace.ghost.writing"]);
+    expect(live.textContent).toBe(catalogText(de, "writing.workspace.ghost.writing"));
     expect(screen.getByTestId("ghost-preview").querySelector('[role="status"]')).toBeNull();
   });
 
@@ -1379,7 +1379,7 @@ describe("the ghost's voice — the hidden region speaks at each transition", ()
       setPhase?.("pending");
     });
     const live = screen.getByTestId("ghost-announcement");
-    expect(live.textContent).toBe(de["writing.workspace.ghost.ready"]);
+    expect(live.textContent).toBe(catalogText(de, "writing.workspace.ghost.ready"));
     fireEvent.keyDown(box, { key: "Escape" });
     expect(live.textContent).toBe("");
     // The identical words, a second time: a change again, not a silence.
@@ -1389,7 +1389,7 @@ describe("the ghost's voice — the hidden region speaks at each transition", ()
     act(() => {
       setPhase?.("pending");
     });
-    expect(live.textContent).toBe(de["writing.workspace.ghost.ready"]);
+    expect(live.textContent).toBe(catalogText(de, "writing.workspace.ghost.ready"));
   });
 });
 
@@ -1429,7 +1429,7 @@ describe("Esc — the ghost owns it first", () => {
       <GhostHarness guard overlayOpen onDismiss={onDismiss} onStay={onStay} />,
     );
     await screen.findByRole("textbox");
-    const stay = screen.getByRole("button", { name: de["writing.workspace.guard.stay"] });
+    const stay = screen.getByRole("button", { name: catalogText(de, "writing.workspace.guard.stay") });
     // The guard is the page's foreground overlay: Escape takes the safe
     // answer (stay) and the proposal keeps standing.
     fireEvent.keyDown(stay, { key: "Escape" });
@@ -1447,7 +1447,7 @@ describe("Esc — the ghost owns it first", () => {
     const onStay = vi.fn();
     render(<GhostHarness initialPhase="idle" guard onStay={onStay} />);
     await screen.findByRole("textbox");
-    const stay = screen.getByRole("button", { name: de["writing.workspace.guard.stay"] });
+    const stay = screen.getByRole("button", { name: catalogText(de, "writing.workspace.guard.stay") });
     fireEvent.keyDown(stay, { key: "Escape" });
     expect(onStay).toHaveBeenCalledTimes(1);
   });
@@ -1508,13 +1508,13 @@ describe("the ghost's error face — KACHEL 8, the corrected copy", () => {
       const { unmount } = render(<GhostHarness initialPhase="error" errorCode={code} />);
       await screen.findByRole("textbox");
       const face = screen.getByRole("alert");
-      expect(face.textContent).toContain(de["writing.workspace.ghost.errorChip"]);
-      expect(face.textContent).toContain(de["writing.workspace.ghost.errorTitle"]);
-      expect(face.textContent).toContain(de["writing.workspace.ghost.errorBody"]);
+      expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorChip"));
+      expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorTitle"));
+      expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorBody"));
       // The body stays untouched — the reassurance is true.
       expect(screen.getByRole("textbox").textContent).toBe(BODY);
-      expect(screen.getByRole("button", { name: de["writing.workspace.ghost.retry"] })).not.toBeNull();
-      expect(screen.getByRole("button", { name: de["writing.workspace.ghost.discard"] })).not.toBeNull();
+      expect(screen.getByRole("button", { name: catalogText(de, "writing.workspace.ghost.retry") })).not.toBeNull();
+      expect(screen.getByRole("button", { name: catalogText(de, "writing.workspace.ghost.discard") })).not.toBeNull();
       unmount();
     }
   });
@@ -1523,21 +1523,21 @@ describe("the ghost's error face — KACHEL 8, the corrected copy", () => {
     render(<GhostHarness initialPhase="error" errorCode="client-error" />);
     await screen.findByRole("textbox");
     const face = screen.getByRole("alert");
-    expect(face.textContent).toContain(de["writing.workspace.ghost.errorClientChip"]);
-    expect(face.textContent).toContain(de["writing.workspace.ghost.errorClientTitle"]);
-    expect(face.textContent).toContain(de["writing.workspace.ghost.errorClientBody"]);
-    expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorChip"]);
-    expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorBody"]);
+    expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorClientChip"));
+    expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorClientTitle"));
+    expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorClientBody"));
+    expect(face.textContent).not.toContain(catalogText(de, "writing.workspace.ghost.errorChip"));
+    expect(face.textContent).not.toContain(catalogText(de, "writing.workspace.ghost.errorBody"));
   });
 
   it("a budget refusal names the window, never the lost connection", async () => {
     render(<GhostHarness initialPhase="error" errorCode="budget-refused" />);
     await screen.findByRole("textbox");
     const face = screen.getByRole("alert");
-    expect(face.textContent).toContain(de["writing.workspace.ghost.errorBudgetChip"]);
-    expect(face.textContent).toContain(de["writing.workspace.ghost.errorBudgetBody"]);
-    expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorChip"]);
-    expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorBody"]);
+    expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorBudgetChip"));
+    expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorBudgetBody"));
+    expect(face.textContent).not.toContain(catalogText(de, "writing.workspace.ghost.errorChip"));
+    expect(face.textContent).not.toContain(catalogText(de, "writing.workspace.ghost.errorBody"));
     // The reassurance is true here too: the scene's own words stand.
     expect(screen.getByRole("textbox").textContent).toBe(BODY);
   });
@@ -1546,11 +1546,11 @@ describe("the ghost's error face — KACHEL 8, the corrected copy", () => {
     render(<GhostHarness initialPhase="error" errorCode="empty" />);
     await screen.findByRole("textbox");
     const face = screen.getByRole("alert");
-    expect(face.textContent).toContain(de["writing.workspace.ghost.errorEmptyChip"]);
-    expect(face.textContent).toContain(de["writing.workspace.ghost.errorEmptyTitle"]);
-    expect(face.textContent).toContain(de["writing.workspace.ghost.errorEmptyBody"]);
-    expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorChip"]);
-    expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorBody"]);
+    expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorEmptyChip"));
+    expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorEmptyTitle"));
+    expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorEmptyBody"));
+    expect(face.textContent).not.toContain(catalogText(de, "writing.workspace.ghost.errorChip"));
+    expect(face.textContent).not.toContain(catalogText(de, "writing.workspace.ghost.errorBody"));
   });
 
   it("a refused ask names the refusal — the provider's and the 422's alike", async () => {
@@ -1558,11 +1558,11 @@ describe("the ghost's error face — KACHEL 8, the corrected copy", () => {
       const { unmount } = render(<GhostHarness initialPhase="error" errorCode={code} />);
       await screen.findByRole("textbox");
       const face = screen.getByRole("alert");
-      expect(face.textContent).toContain(de["writing.workspace.ghost.errorRefusedChip"]);
-      expect(face.textContent).toContain(de["writing.workspace.ghost.errorRefusedTitle"]);
-      expect(face.textContent).toContain(de["writing.workspace.ghost.errorRefusedBody"]);
-      expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorChip"]);
-      expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorBody"]);
+      expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorRefusedChip"));
+      expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorRefusedTitle"));
+      expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorRefusedBody"));
+      expect(face.textContent).not.toContain(catalogText(de, "writing.workspace.ghost.errorChip"));
+      expect(face.textContent).not.toContain(catalogText(de, "writing.workspace.ghost.errorBody"));
       unmount();
     }
   });
@@ -1572,11 +1572,11 @@ describe("the ghost's error face — KACHEL 8, the corrected copy", () => {
       const { unmount } = render(<GhostHarness initialPhase="error" errorCode={code} />);
       await screen.findByRole("textbox");
       const face = screen.getByRole("alert");
-      expect(face.textContent).toContain(de["writing.workspace.ghost.errorKeyChip"]);
-      expect(face.textContent).toContain(de["writing.workspace.ghost.errorKeyTitle"]);
-      expect(face.textContent).toContain(de["writing.workspace.ghost.errorKeyBody"]);
-      expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorChip"]);
-      expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorBody"]);
+      expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorKeyChip"));
+      expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorKeyTitle"));
+      expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorKeyBody"));
+      expect(face.textContent).not.toContain(catalogText(de, "writing.workspace.ghost.errorChip"));
+      expect(face.textContent).not.toContain(catalogText(de, "writing.workspace.ghost.errorBody"));
       unmount();
     }
   });
@@ -1585,8 +1585,8 @@ describe("the ghost's error face — KACHEL 8, the corrected copy", () => {
     render(<GhostHarness initialPhase="error" errorCode="llm-not-configured" />);
     await screen.findByRole("textbox");
     const face = screen.getByRole("alert");
-    expect(face.textContent).toContain(de["errors.llmNotConfigured"]);
-    const link = within(face).getByRole("link", { name: de["errors.aiSetup"] });
+    expect(face.textContent).toContain(catalogText(de, "errors.llmNotConfigured"));
+    const link = within(face).getByRole("link", { name: catalogText(de, "errors.aiSetup") });
     expect(link.getAttribute("href")).toBe("/settings/ai-regeln");
   });
 
@@ -1597,12 +1597,12 @@ describe("the ghost's error face — KACHEL 8, the corrected copy", () => {
     render(<GhostHarness initialPhase="error" errorCode="ai-disabled" />);
     await screen.findByRole("textbox");
     const face = screen.getByRole("alert");
-    expect(face.textContent).toContain(de["errors.aiDisabled"]);
-    expect(face.textContent).toContain(de["writing.workspace.ghost.errorOffChip"]);
-    expect(face.textContent).toContain(de["writing.workspace.ghost.errorKeyTitle"]);
-    expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorKeyChip"]);
-    expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorFallbackBody"]);
-    const link = within(face).getByRole("link", { name: de["errors.aiSetup"] });
+    expect(face.textContent).toContain(catalogText(de, "errors.aiDisabled"));
+    expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorOffChip"));
+    expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorKeyTitle"));
+    expect(face.textContent).not.toContain(catalogText(de, "writing.workspace.ghost.errorKeyChip"));
+    expect(face.textContent).not.toContain(catalogText(de, "writing.workspace.ghost.errorFallbackBody"));
+    const link = within(face).getByRole("link", { name: catalogText(de, "errors.aiSetup") });
     expect(link.getAttribute("href")).toBe("/settings/ai-regeln");
   });
 
@@ -1613,12 +1613,12 @@ describe("the ghost's error face — KACHEL 8, the corrected copy", () => {
       const { unmount } = render(<GhostHarness initialPhase="error" errorCode={code} />);
       await screen.findByRole("textbox");
       const face = screen.getByRole("alert");
-      expect(face.textContent).toContain(de["writing.workspace.ghost.errorFallbackChip"]);
-      expect(face.textContent).toContain(de["writing.workspace.ghost.errorFallbackTitle"]);
-      expect(face.textContent).toContain(de["writing.workspace.ghost.errorFallbackBody"]);
-      expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorChip"]);
-      expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorBody"]);
-      expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorKeyChip"]);
+      expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorFallbackChip"));
+      expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorFallbackTitle"));
+      expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorFallbackBody"));
+      expect(face.textContent).not.toContain(catalogText(de, "writing.workspace.ghost.errorChip"));
+      expect(face.textContent).not.toContain(catalogText(de, "writing.workspace.ghost.errorBody"));
+      expect(face.textContent).not.toContain(catalogText(de, "writing.workspace.ghost.errorKeyChip"));
       // The scene's own words stand untouched here too.
       expect(screen.getByRole("textbox").textContent).toBe(BODY);
       unmount();
@@ -1631,11 +1631,11 @@ describe("the ghost's error face — KACHEL 8, the corrected copy", () => {
     render(<GhostHarness initialPhase="error" errorCode="http-502" />);
     await screen.findByRole("textbox");
     const face = screen.getByRole("alert");
-    expect(face.textContent).toContain(de["writing.workspace.ghost.errorChip"]);
-    expect(face.textContent).toContain(de["writing.workspace.ghost.errorTitle"]);
-    expect(face.textContent).toContain(de["writing.workspace.ghost.errorBody"]);
-    expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorFallbackChip"]);
-    expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorFallbackBody"]);
+    expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorChip"));
+    expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorTitle"));
+    expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorBody"));
+    expect(face.textContent).not.toContain(catalogText(de, "writing.workspace.ghost.errorFallbackChip"));
+    expect(face.textContent).not.toContain(catalogText(de, "writing.workspace.ghost.errorFallbackBody"));
   });
 
   it("Erneut versuchen re-runs the ask; Verwerfen clears the face", async () => {
@@ -1643,7 +1643,7 @@ describe("the ghost's error face — KACHEL 8, the corrected copy", () => {
     const onDismiss = vi.fn();
     const { unmount } = render(<GhostHarness initialPhase="error" onRetry={onRetry} onDismiss={onDismiss} />);
     await screen.findByRole("textbox");
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.ghost.retry"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.ghost.retry") }));
     expect(onRetry).toHaveBeenCalled();
     // The retry stands the streaming face up again.
     expect(screen.getByTestId("ghost-preview")).not.toBeNull();
@@ -1651,7 +1651,7 @@ describe("the ghost's error face — KACHEL 8, the corrected copy", () => {
 
     render(<GhostHarness initialPhase="error" onDismiss={onDismiss} />);
     await screen.findByRole("textbox");
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.ghost.discard"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.ghost.discard") }));
     expect(onDismiss).toHaveBeenCalled();
     expect(screen.queryByTestId("ghost-error")).toBeNull();
   });
@@ -1863,19 +1863,19 @@ describe("paste and drop go through the scene profile", () => {
 
     const report = await screen.findByTestId("paste-report");
     const reportText = report.textContent ?? "";
-    expect(reportText).toContain(de["writing.workspace.editor.pasteReportTitle"]);
+    expect(reportText).toContain(catalogText(de, "writing.workspace.editor.pasteReportTitle"));
     expect(screen.getByTestId("paste-announcement").textContent).toContain(
-      de["writing.workspace.editor.pasteReportTitle"],
+      catalogText(de, "writing.workspace.editor.pasteReportTitle"),
     );
     for (const key of ["heading", "code", "link"] as const) {
-      expect(reportText).toContain(de[`writing.workspace.editor.pasteConstruct.${key}`]);
+      expect(reportText).toContain(catalogText(de, `writing.workspace.editor.pasteConstruct.${key}`));
     }
     await waitFor(() => expect(box.textContent).toContain("Kapitel"));
     expect(box.textContent).not.toContain("#");
     expect(onChange).toHaveBeenLastCalledWith(expect.stringContaining("Kapitel"));
 
     fireEvent.click(
-      screen.getByRole("button", { name: de["writing.workspace.editor.pasteReportDismiss"] }),
+      screen.getByRole("button", { name: catalogText(de, "writing.workspace.editor.pasteReportDismiss") }),
     );
     expect(screen.queryByTestId("paste-report")).toBeNull();
   });
@@ -1944,7 +1944,7 @@ describe("paste and drop go through the scene profile", () => {
 
     const report = await screen.findByTestId("paste-report");
     expect(report.textContent).toContain(
-      de["writing.workspace.editor.pasteConstruct.image"],
+      catalogText(de, "writing.workspace.editor.pasteConstruct.image"),
     );
     expect(box.textContent).toBe("Start.");
   });
@@ -1957,7 +1957,7 @@ describe("paste and drop go through the scene profile", () => {
     });
     const report = await screen.findByTestId("paste-report");
     expect(report.textContent).toContain(
-      de["writing.workspace.editor.pasteConstruct.file"],
+      catalogText(de, "writing.workspace.editor.pasteConstruct.file"),
     );
   });
 
@@ -1969,7 +1969,7 @@ describe("paste and drop go through the scene profile", () => {
 
     const report = await screen.findByTestId("paste-report");
     expect(report.textContent).toContain(
-      de["writing.workspace.editor.pasteConstruct.heading"],
+      catalogText(de, "writing.workspace.editor.pasteConstruct.heading"),
     );
     await waitFor(() => expect(box.textContent).toContain("Kapitel"));
     expect(box.textContent).not.toContain("#");
@@ -2209,19 +2209,19 @@ describe("the confirmed split — the draft at the caret, the panel, the shortcu
       />,
     );
     const panel = await screen.findByRole("dialog", {
-      name: de["writing.workspace.split.title"],
+      name: catalogText(de, "writing.workspace.split.title"),
     });
     expect(within(panel).getByTestId("scene-split-preview").textContent).toBe(
-      de["writing.workspace.split.previewMenu"].replace(
+      catalogText(de, "writing.workspace.split.previewMenu").replace(
         "{title}",
-        de["writing.workspace.split.titlePlaceholder"],
+        catalogText(de, "writing.workspace.split.titlePlaceholder"),
       ),
     );
-    expect(within(panel).getByText(de["writing.workspace.split.body"])).toBeTruthy();
+    expect(within(panel).getByText(catalogText(de, "writing.workspace.split.body"))).toBeTruthy();
     expect(document.activeElement).toBe(
-      within(panel).getByLabelText(de["writing.workspace.split.titleLabel"]),
+      within(panel).getByLabelText(catalogText(de, "writing.workspace.split.titleLabel")),
     );
-    fireEvent.click(within(panel).getByRole("button", { name: de["writing.workspace.split.cancel"] }));
+    fireEvent.click(within(panel).getByRole("button", { name: catalogText(de, "writing.workspace.split.cancel") }));
     expect(screen.queryByTestId("scene-split-panel")).toBeNull();
     expect(onSplit).not.toHaveBeenCalled();
     expect(onChange).not.toHaveBeenCalled();
@@ -2237,7 +2237,7 @@ describe("the confirmed split — the draft at the caret, the panel, the shortcu
       shiftKey: true,
     });
     const panel = await screen.findByTestId("scene-split-panel");
-    fireEvent.click(within(panel).getByRole("button", { name: de["writing.workspace.split.confirm"] }));
+    fireEvent.click(within(panel).getByRole("button", { name: catalogText(de, "writing.workspace.split.confirm") }));
     await waitFor(() => expect(onSplit).toHaveBeenCalledTimes(1));
     expect(onSplit).toHaveBeenCalledWith({
       title: "Titel der Szene.",
@@ -2257,11 +2257,11 @@ describe("the confirmed split — the draft at the caret, the panel, the shortcu
       ctrlKey: true,
       shiftKey: true,
     });
-    const input = await screen.findByLabelText(de["writing.workspace.split.titleLabel"]);
+    const input = await screen.findByLabelText(catalogText(de, "writing.workspace.split.titleLabel"));
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     await user.clear(input);
     await user.type(input, "Nacht");
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.split.confirm"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.split.confirm") }));
     await waitFor(() => expect(onSplit).toHaveBeenCalledTimes(1));
     expect(onSplit).toHaveBeenCalledWith({
       title: "Nacht",
@@ -2280,10 +2280,10 @@ describe("the confirmed split — the draft at the caret, the panel, the shortcu
       ctrlKey: true,
       shiftKey: true,
     });
-    const input = await screen.findByLabelText(de["writing.workspace.split.titleLabel"]);
+    const input = await screen.findByLabelText(catalogText(de, "writing.workspace.split.titleLabel"));
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     await user.clear(input);
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.split.confirm"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.split.confirm") }));
     await waitFor(() => expect(onSplit).toHaveBeenCalledTimes(1));
     expect(onSplit).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -2306,19 +2306,19 @@ describe("the confirmed split — the draft at the caret, the panel, the shortcu
     });
     const preview = await screen.findByTestId("scene-split-preview");
     expect(preview.textContent).toBe(
-      de["writing.workspace.split.preview"].replace("{title}", "Titel der Szene."),
+      catalogText(de, "writing.workspace.split.preview").replace("{title}", "Titel der Szene."),
     );
-    const input = screen.getByLabelText(de["writing.workspace.split.titleLabel"]);
+    const input = screen.getByLabelText(catalogText(de, "writing.workspace.split.titleLabel"));
     fireEvent.change(input, { target: { value: "Neu" } });
     // A title of the writer's own leaves the paragraph in the body; the
     // preview promises that, not a title that would swallow the text.
     expect(preview.textContent).toBe(
-      de["writing.workspace.split.previewCustomTitle"].replace("{title}", "Neu"),
+      catalogText(de, "writing.workspace.split.previewCustomTitle").replace("{title}", "Neu"),
     );
     fireEvent.change(input, { target: { value: "" } });
     // A cleared title restores the paragraph as prose — the preview says so
     // instead of promising a title the new scene will not have.
-    expect(preview.textContent).toBe(de["writing.workspace.split.previewEmptyTitle"]);
+    expect(preview.textContent).toBe(catalogText(de, "writing.workspace.split.previewEmptyTitle"));
   });
 
   it("Escape cancels and returns focus to the prose", async () => {
@@ -2331,7 +2331,7 @@ describe("the confirmed split — the draft at the caret, the panel, the shortcu
       ctrlKey: true,
       shiftKey: true,
     });
-    const input = await screen.findByLabelText(de["writing.workspace.split.titleLabel"]);
+    const input = await screen.findByLabelText(catalogText(de, "writing.workspace.split.titleLabel"));
     expect(document.activeElement).toBe(input);
     fireEvent.keyDown(input, { key: "Escape" });
     await waitFor(() => expect(screen.queryByTestId("scene-split-panel")).toBeNull());
@@ -2369,9 +2369,9 @@ describe("the confirmed split — the draft at the caret, the panel, the shortcu
     // The lock draws the note instead of the formatting chrome — the
     // floating bar and the static row alike, even with a standing selection.
     expect(screen.queryByRole("toolbar")).toBeNull();
-    expect(screen.queryByRole("group", { name: de["writing.workspace.editor.blockFormatting"] })).toBeNull();
+    expect(screen.queryByRole("group", { name: catalogText(de, "writing.workspace.editor.blockFormatting") })).toBeNull();
     expect(screen.getByTestId("editor-read-only-note").textContent).toBe(
-      de["writing.workspace.editor.readOnly"],
+      catalogText(de, "writing.workspace.editor.readOnly"),
     );
     // The ghost's acceptance would die with the same lock: its pill is a
     // disabled affordance while the panel stands, not a button that looks live.
@@ -2394,12 +2394,12 @@ describe("the confirmed split — the draft at the caret, the panel, the shortcu
       shiftKey: true,
     });
     fireEvent.click(
-      await screen.findByRole("button", { name: de["writing.workspace.split.confirm"] }),
+      await screen.findByRole("button", { name: catalogText(de, "writing.workspace.split.confirm") }),
     );
     await waitFor(() => expect(onSplit).toHaveBeenCalledTimes(1));
     const panel = screen.getByTestId("scene-split-panel");
     const busy = within(panel).getByRole("button", {
-      name: de["writing.workspace.split.busy"],
+      name: catalogText(de, "writing.workspace.split.busy"),
     });
     expect((busy as HTMLButtonElement).disabled).toBe(true);
 
@@ -2421,10 +2421,10 @@ describe("the confirmed split — the draft at the caret, the panel, the shortcu
       shiftKey: true,
     });
     fireEvent.click(
-      await screen.findByRole("button", { name: de["writing.workspace.split.confirm"] }),
+      await screen.findByRole("button", { name: catalogText(de, "writing.workspace.split.confirm") }),
     );
     const error = await screen.findByTestId("scene-split-error");
-    expect(error.textContent).toBe(de["writing.workspace.split.failed"]);
+    expect(error.textContent).toBe(catalogText(de, "writing.workspace.split.failed"));
     expect(screen.getByTestId("scene-split-panel")).toBeTruthy();
   });
 
@@ -2821,11 +2821,11 @@ describe("the sink proposal preview — doc-untouched ghost, exact reject (stage
     });
     const accept = await screen.findByTestId("sink-accept");
     const reject = screen.getByTestId("sink-reject");
-    expect(accept.textContent).toContain(de["writing.chat.acceptProposal"]);
+    expect(accept.textContent).toContain(catalogText(de, "writing.chat.acceptProposal"));
     expect(accept.textContent).toContain("Tab");
     expect(accept.getAttribute("aria-keyshortcuts")).toBe(`Tab ${modShortcutKey()}+Enter`);
     expect((accept as HTMLButtonElement).disabled).toBe(false);
-    expect(reject.textContent).toContain(de["writing.workspace.ghost.discard"]);
+    expect(reject.textContent).toContain(catalogText(de, "writing.workspace.ghost.discard"));
     expect(reject.textContent).toContain("Esc");
   });
 
@@ -3902,24 +3902,24 @@ describe("the sink acceptance handling — dismiss-first, locks, keyboard, voice
       stand?.(sinkProposal(caret, caret, "insert"));
     });
     await waitFor(() => {
-      expect(voice.textContent).toBe(de["writing.chat.sinkReady"]);
+      expect(voice.textContent).toBe(catalogText(de, "writing.chat.sinkReady"));
     });
     // The preview and the bar are not live regions (spec 8.6).
     expect(screen.getByTestId("sink-ghost").getAttribute("role")).toBeNull();
     expect(screen.getByTestId("sink-bar").getAttribute("aria-live")).toBeNull();
     fireEvent.keyDown(box, { key: "Escape" });
     await waitFor(() => {
-      expect(voice.textContent).toBe(de["writing.chat.sinkRejected"]);
+      expect(voice.textContent).toBe(catalogText(de, "writing.chat.sinkRejected"));
     });
     act(() => {
       stand?.(sinkProposal(caret, caret, "insert"));
     });
     await waitFor(() => {
-      expect(voice.textContent).toBe(de["writing.chat.sinkReady"]);
+      expect(voice.textContent).toBe(catalogText(de, "writing.chat.sinkReady"));
     });
     fireEvent.click(await screen.findByTestId("sink-accept"));
     await waitFor(() => {
-      expect(voice.textContent).toBe(de["writing.chat.sinkAccepted"]);
+      expect(voice.textContent).toBe(catalogText(de, "writing.chat.sinkAccepted"));
     });
   });
 
@@ -3944,7 +3944,7 @@ describe("the sink acceptance handling — dismiss-first, locks, keyboard, voice
     });
     await waitFor(() => {
       expect(screen.getByTestId("sink-announcement").textContent).toBe(
-        de["writing.chat.sinkReady"],
+        catalogText(de, "writing.chat.sinkReady"),
       );
     });
     // The page dismissing without an outcome (typing/scene/zen/continuation

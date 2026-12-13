@@ -13,14 +13,14 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { applyLocale } from "@shell/lib/locale";
-import { de } from "@shell/lib/test/catalogs";
+import { catalogText, de } from "@shell/lib/test/catalogs";
 
 import { TreeMenu } from "./TreeMenu";
 
 function renderMenu(overrides: Partial<Parameters<typeof TreeMenu>[0]> = {}) {
   const props = {
-    label: de["writing.workspace.tree.chapterOptions"],
-    editLabel: de["writing.workspace.tree.rename"],
+    label: catalogText(de, "writing.workspace.tree.chapterOptions"),
+    editLabel: catalogText(de, "writing.workspace.tree.rename"),
     onEdit: vi.fn(),
     onDelete: vi.fn(),
     ...overrides,
@@ -38,7 +38,7 @@ afterEach(cleanup);
 describe("the trigger", () => {
   it("is a labelled dialog trigger, closed at rest", () => {
     renderMenu();
-    const trigger = screen.getByRole("button", { name: de["writing.workspace.tree.chapterOptions"] });
+    const trigger = screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.chapterOptions") });
     expect(trigger.getAttribute("aria-haspopup")).toBe("dialog");
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -46,21 +46,21 @@ describe("the trigger", () => {
 
   it("opens the menu and focuses the first row", () => {
     renderMenu();
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.tree.chapterOptions"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.chapterOptions") }));
     const dialog = screen.getByRole("dialog");
-    expect(dialog.getAttribute("aria-label")).toBe(de["writing.workspace.tree.chapterOptions"]);
-    const first = screen.getByRole("button", { name: de["writing.workspace.tree.rename"] });
+    expect(dialog.getAttribute("aria-label")).toBe(catalogText(de, "writing.workspace.tree.chapterOptions"));
+    const first = screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.rename") });
     expect(document.activeElement).toBe(first);
-    expect(screen.getByRole("button", { name: de["writing.workspace.tree.delete"] })).toBeTruthy();
+    expect(screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.delete") })).toBeTruthy();
   });
 });
 
 describe("the open menu", () => {
   it("the edit row hands off with the opener's id and closes the menu", () => {
     const props = renderMenu();
-    const trigger = screen.getByRole("button", { name: de["writing.workspace.tree.chapterOptions"] });
+    const trigger = screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.chapterOptions") });
     fireEvent.click(trigger);
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.tree.rename"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.rename") }));
     expect(props.onEdit).toHaveBeenCalledTimes(1);
     // The opener id names the trigger — the dialog's focus return.
     const openerId = (props.onEdit as ReturnType<typeof vi.fn>).mock.calls[0][0] as string;
@@ -71,8 +71,8 @@ describe("the open menu", () => {
 
   it("the delete row hands off the same way", () => {
     const props = renderMenu();
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.tree.chapterOptions"] }));
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.tree.delete"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.chapterOptions") }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.delete") }));
     expect(props.onDelete).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("dialog")).toBeNull();
   });
@@ -80,18 +80,18 @@ describe("the open menu", () => {
   it("the scene's split row stands between edit and delete and hands off the opener", () => {
     const onSplit = vi.fn();
     const props = renderMenu({ onSplit });
-    const trigger = screen.getByRole("button", { name: de["writing.workspace.tree.chapterOptions"] });
+    const trigger = screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.chapterOptions") });
     fireEvent.click(trigger);
     const dialog = screen.getByRole("dialog");
     const rows = within(dialog)
       .getAllByRole("button")
       .map((row) => row.textContent?.trim());
     expect(rows).toEqual([
-      de["writing.workspace.tree.rename"],
-      de["writing.workspace.tree.splitScene"],
-      de["writing.workspace.tree.delete"],
+      catalogText(de, "writing.workspace.tree.rename"),
+      catalogText(de, "writing.workspace.tree.splitScene"),
+      catalogText(de, "writing.workspace.tree.delete"),
     ]);
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.tree.splitScene"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.splitScene") }));
     expect(props.onSplit).toHaveBeenCalledTimes(1);
     expect(props.onSplit).toHaveBeenCalledWith();
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -99,13 +99,13 @@ describe("the open menu", () => {
 
   it("a menu without a split door carries no split row — the chapter's face", () => {
     renderMenu();
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.tree.chapterOptions"] }));
-    expect(screen.queryByRole("button", { name: de["writing.workspace.tree.splitScene"] })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.chapterOptions") }));
+    expect(screen.queryByRole("button", { name: catalogText(de, "writing.workspace.tree.splitScene") })).toBeNull();
   });
 
   it("Escape closes and returns focus to the trigger", () => {
     renderMenu();
-    const trigger = screen.getByRole("button", { name: de["writing.workspace.tree.chapterOptions"] });
+    const trigger = screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.chapterOptions") });
     fireEvent.click(trigger);
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -114,7 +114,7 @@ describe("the open menu", () => {
 
   it("an outside press closes without stealing focus", () => {
     renderMenu();
-    const trigger = screen.getByRole("button", { name: de["writing.workspace.tree.chapterOptions"] });
+    const trigger = screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.chapterOptions") });
     fireEvent.click(trigger);
     fireEvent.mouseDown(document.body);
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -123,14 +123,14 @@ describe("the open menu", () => {
 
   it("a press inside the menu does not close it", () => {
     renderMenu();
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.tree.chapterOptions"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.chapterOptions") }));
     fireEvent.mouseDown(screen.getByRole("dialog"));
     expect(screen.getByRole("dialog")).toBeTruthy();
   });
 
   it("the trigger toggles the menu closed again", () => {
     renderMenu();
-    const trigger = screen.getByRole("button", { name: de["writing.workspace.tree.chapterOptions"] });
+    const trigger = screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.chapterOptions") });
     fireEvent.click(trigger);
     fireEvent.click(trigger);
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -143,7 +143,7 @@ describe("the page's overlay report (#1012)", () => {
     const { unmount } = renderMenu({ onOpenChange });
     // Mount reports the resting state, opening reports true.
     expect(onOpenChange).toHaveBeenLastCalledWith(false);
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.tree.chapterOptions"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.chapterOptions") }));
     expect(onOpenChange).toHaveBeenLastCalledWith(true);
     // The portal unmounts with the row: the page must hear closed.
     unmount();
