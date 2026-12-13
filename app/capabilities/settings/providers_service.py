@@ -334,12 +334,18 @@ class ProviderService:
         endpoint = provider.base_url
         if not endpoint:
             raise NoEndpointError("the provider has no endpoint to discover models on")
+        stored_key = bool(provider.api_key) or provider.api_key_hint is not None
+        base_problem = endpoint_url_problem(
+            endpoint, kind=provider.kind, field="base_url", has_key=stored_key
+        )
+        if base_problem is not None:
+            raise NoEndpointError(base_problem[0])
         if provider.models_url:
             problem = endpoint_url_problem(
                 provider.models_url,
                 kind=provider.kind,
                 field="models_url",
-                has_key=bool(provider.api_key) or provider.api_key_hint is not None,
+                has_key=stored_key,
             )
             if problem is not None:
                 raise NoEndpointError(problem[0])

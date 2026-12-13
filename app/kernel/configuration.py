@@ -119,11 +119,11 @@ def allowed_origins(env: Mapping[str, str] | None = None) -> frozenset[str]:
 def _canonical_hostname(hostname: str) -> str:
     """One spelling for a hostname, whichever side it arrived on.
 
-    Lowercased, trailing dots folded, IPv6 compressed and DNS names in
-    ASCII A-label (Punycode) form: ``httpx.URL`` hands an origin's host
-    back Unicode-decoded and possibly uncompressed, while a browser's
-    ``Host`` is ASCII Punycode and RFC 5952-compressed — canonicalizing
-    both sides through here is what makes them compare equal.
+    Lowercased, trailing dots folded, IPv6 compressed. DNS names arrive
+    already in ASCII A-label (Punycode) form from both sides — origins via
+    ``URL.raw_host``, browsers via the ``Host`` header — so no IDNA codec
+    runs here: Python's builtin ``idna`` codec is IDNA 2003 and would map
+    ``ß`` to ``ss`` where browsers (and httpx) send ``xn--fa-hia``.
     """
     name = hostname.lower().rstrip(".")
     if ":" in name:
@@ -131,10 +131,6 @@ def _canonical_hostname(hostname: str) -> str:
     try:
         return str(ipaddress.IPv4Address(name))
     except ValueError:
-        pass
-    try:
-        return name.encode("idna").decode("ascii")
-    except UnicodeError:
         return name
 
 
@@ -148,7 +144,9 @@ def hostnames_of(origins: Iterable[str]) -> frozenset[str]:
     Every origin's host goes through :func:`_canonical_hostname` — the same
     spelling :func:`normalize_host_header` returns for a ``Host`` header.
     """
-    return frozenset(_canonical_hostname(URL(origin).host) for origin in origins)
+    return frozenset(
+        _canonical_hostname(URL(origin).raw_host.decode("ascii")) for origin in origins
+    )
 
 
 def allowed_hosts(env: Mapping[str, str] | None = None) -> frozenset[str]:

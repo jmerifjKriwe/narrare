@@ -618,6 +618,22 @@ async def test_a_suffix_named_cleartext_endpoint_with_a_key_is_refused(
     assert detail[0]["type"] == "value_error.cleartext_refused"
 
 
+async def test_discovery_refuses_a_keyed_suffix_named_stored_base_url(
+    client: AsyncClient,
+) -> None:
+    """A legacy saved keyed suffix endpoint: discovery refuses by name
+    instead of asking it anonymously and failing unnamed downstream."""
+    created = await _create(client)
+    async with Session() as session:
+        provider = await session.get(LLMProvider, created["id"])
+        assert provider is not None
+        provider.base_url = LAN_NAME
+        await session.commit()
+    response = await client.get(f"/api/settings/providers/{created['id']}/models")
+    assert response.status_code == 409, response.text
+    assert "cleartext" in response.text
+
+
 async def test_patching_to_a_suffix_named_cleartext_base_url_with_the_stored_key_is_refused(
     client: AsyncClient,
 ) -> None:

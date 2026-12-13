@@ -52,7 +52,7 @@ from app.kernel.llm.models import (
     TaskAssignment,
 )
 from app.kernel.llm.openai_chat import DEFAULT_BASE_URL, OpenAIChatProvider
-from app.kernel.llm.provision import adapter_for
+from app.kernel.llm.provision import adapter_for, gate_endpoint
 from app.kernel.llm.repositories import AssignmentRepository, ProfileRepository, ProviderRepository
 from app.kernel.secrets import load_key
 from app.kernel.vendor import needs_api_key
@@ -351,11 +351,20 @@ def from_profile(
     can no longer produce raises
     :class:`app.kernel.secrets.KeyUnavailableError` before any call runs —
     except a local endpoint configured without a key, which never had one to
-    lose (the settings gate allows exactly that).
+    lose (the settings gate allows exactly that). The stored endpoint is
+    re-vetted through the provision gate here too: a legacy row saved
+    before the strict cleartext rule refuses by name instead of sending
+    its key over http to a suffix-named host.
     """
     if provider.kind == "openai-chat":
         base_url = (provider.base_url or DEFAULT_BASE_URL).rstrip("/")
         api_key: str = _provider_key(provider, base_url)
+        gate_endpoint(
+            kind="openai-chat",
+            base_url=base_url,
+            has_key=bool(api_key),
+            models_url=provider.models_url,
+        )
         model = profile.model or ""
         adapter = adapter_for(
             kind="openai-chat",
@@ -369,6 +378,12 @@ def from_profile(
     elif provider.kind == "anthropic":
         base_url = (provider.base_url or ANTHROPIC_DEFAULT_BASE_URL).rstrip("/")
         api_key = _provider_key(provider, base_url)
+        gate_endpoint(
+            kind="anthropic",
+            base_url=base_url,
+            has_key=bool(api_key),
+            models_url=provider.models_url,
+        )
         model = profile.model or ""
         adapter = adapter_for(
             kind="anthropic",
