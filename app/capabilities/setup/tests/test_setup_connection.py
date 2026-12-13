@@ -60,7 +60,7 @@ PIN_SHA = "5c1ab9576e04783b33634f70e530a8c855010964a35c2e84a1b432df138af3d4"
 
 
 def _client() -> AsyncClient:
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    return AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost")
 
 
 @pytest.fixture(autouse=True)

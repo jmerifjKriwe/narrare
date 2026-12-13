@@ -69,6 +69,7 @@ web/playwright-report/
 web/test-results/
 test-results/
 test-results.prev-*/
+test-results-attached-*/
 
 # IDE
 .vscode/settings.json

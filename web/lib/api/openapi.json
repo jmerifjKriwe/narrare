@@ -4674,19 +4674,8 @@
         "type": "object"
       },
       "ProviderCreated": {
-        "description": "The create's answer: the one response that carries the full key.\n\n``api_key`` is the plaintext exactly once, for the client that just sent\nit to confirm against; it is ``None`` when no key was stored (a fake, or\na local endpoint without one).",
+        "description": "The create's answer: the read shape, never the key.\n\nThe key the caller just sent is not echoed — it rides only the\nrequest, and every answer, this one included, shows the mask.",
         "properties": {
-          "api_key": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Api Key"
-          },
           "api_key_mask": {
             "anyOf": [
               {
@@ -12992,7 +12981,7 @@
         ]
       },
       "post": {
-        "description": "Store one provider endpoint; the full key returns once.",
+        "description": "Store one provider endpoint; the answer carries the mask, never the key.",
         "operationId": "create_provider_api_settings_providers_post",
         "requestBody": {
           "content": {
