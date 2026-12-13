@@ -28,7 +28,7 @@ import type { components } from "@shell/lib/api/schema";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient, useDocumentsQuery } from "@shell/lib/query";
 import { apiMock, reply } from "@shell/lib/test/api";
-import { de } from "@shell/lib/test/catalogs";
+import { catalogText, de } from "@shell/lib/test/catalogs";
 
 import { useEmbeddingActivateEntry, useEmbeddingState } from "../embeddingQuery";
 import { EmbeddingSection } from "./embeddingSection";
@@ -138,7 +138,7 @@ async function renderSection() {
  *  rides only its confirm answer. */
 function confirmDelete() {
   fireEvent.click(
-    within(screen.getByRole("alertdialog")).getByRole("button", { name: de["settings.ai.deleteConfirm"] }),
+    within(screen.getByRole("alertdialog")).getByRole("button", { name: catalogText(de, "settings.ai.deleteConfirm") }),
   );
 }
 
@@ -172,9 +172,9 @@ describe("the licence gate and the catalogue cards", () => {
     await renderSection();
     await screen.findByTestId("embedding-section");
     const card = screen.getByTestId("embedding-catalog-gemma-test");
-    const checkbox = within(card).getByRole("checkbox", { name: de["settings.ai.embedding.catalog.acceptLicense"] });
+    const checkbox = within(card).getByRole("checkbox", { name: catalogText(de, "settings.ai.embedding.catalog.acceptLicense") });
     expect((checkbox as HTMLInputElement).checked).toBe(false);
-    const download = within(card).getByRole("button", { name: de["settings.ai.embedding.catalog.download"] });
+    const download = within(card).getByRole("button", { name: catalogText(de, "settings.ai.embedding.catalog.download") });
     expect((download as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(checkbox);
     expect((download as HTMLButtonElement).disabled).toBe(false);
@@ -187,7 +187,7 @@ describe("the licence gate and the catalogue cards", () => {
     await screen.findByTestId("embedding-section");
     const card = screen.getByTestId("embedding-catalog-granite-test");
     expect(within(card).queryByRole("checkbox")).toBeNull();
-    expect((within(card).getByRole("button", { name: de["settings.ai.embedding.catalog.download"] }) as HTMLButtonElement).disabled).toBe(false);
+    expect((within(card).getByRole("button", { name: catalogText(de, "settings.ai.embedding.catalog.download") }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("the verified card shows „Aktivieren“", async () => {
@@ -196,8 +196,8 @@ describe("the licence gate and the catalogue cards", () => {
     await renderSection();
     await screen.findByTestId("embedding-section");
     const card = screen.getByTestId("embedding-catalog-gemma-test");
-    expect(within(card).getByText(de["settings.ai.embedding.catalog.verified"].replace("{size}", "330 MB"))).toBeTruthy();
-    expect(within(card).getByRole("button", { name: de["settings.ai.embedding.catalog.activate"] })).toBeTruthy();
+    expect(within(card).getByText(catalogText(de, "settings.ai.embedding.catalog.verified").replace("{size}", "330 MB"))).toBeTruthy();
+    expect(within(card).getByRole("button", { name: catalogText(de, "settings.ai.embedding.catalog.activate") })).toBeTruthy();
     expect(within(card).queryByRole("checkbox")).toBeNull();
   });
 
@@ -209,9 +209,9 @@ describe("the licence gate and the catalogue cards", () => {
     await renderSection();
     await screen.findByTestId("embedding-section");
     const card = screen.getByTestId("embedding-catalog-gemma-test");
-    const active = within(card).getByRole("button", { name: de["settings.ai.embedding.catalog.active"] });
+    const active = within(card).getByRole("button", { name: catalogText(de, "settings.ai.embedding.catalog.active") });
     expect((active as HTMLButtonElement).disabled).toBe(true);
-    expect(within(card).queryByRole("button", { name: de["settings.ai.embedding.catalog.activate"] })).toBeNull();
+    expect(within(card).queryByRole("button", { name: catalogText(de, "settings.ai.embedding.catalog.activate") })).toBeNull();
   });
 
   it("an activation post rides the entry activate path and carries the localised card name", async () => {
@@ -224,11 +224,11 @@ describe("the licence gate and the catalogue cards", () => {
     });
     await renderSection();
     await screen.findByTestId("embedding-section");
-    fireEvent.click(within(screen.getByTestId("embedding-catalog-gemma-test")).getByRole("button", { name: de["settings.ai.embedding.catalog.activate"] }));
+    fireEvent.click(within(screen.getByTestId("embedding-catalog-gemma-test")).getByRole("button", { name: catalogText(de, "settings.ai.embedding.catalog.activate") }));
     await waitFor(() => expect(posts().length).toBe(1));
-    const [path, init] = posts()[0];
+    const [path, init] = posts()[0]!;
     expect(path).toBe("/api/settings/embedding-catalog/{entry_id}/activate");
-    expect(init?.body).toEqual({ name: de["settings.ai.embedding.catalog.embeddinggemma.name"] });
+    expect(init?.body).toEqual({ name: catalogText(de, "settings.ai.embedding.catalog.embeddinggemma.name") });
   });
 });
 
@@ -243,7 +243,7 @@ describe("the A6 stamp — one check's truth, never a health badge", () => {
     await renderSection();
     await screen.findByTestId("embedding-section");
     const row = screen.getByTestId("embedding-profile-prof-1");
-    expect(within(row).getByText(de["settings.ai.embedding.profiles.neverChecked"])).toBeTruthy();
+    expect(within(row).getByText(catalogText(de, "settings.ai.embedding.profiles.neverChecked"))).toBeTruthy();
   });
 
   it("a failed test renders „Nicht erreicht“ with its time", async () => {
@@ -252,7 +252,7 @@ describe("the A6 stamp — one check's truth, never a health badge", () => {
     await renderSection();
     await screen.findByTestId("embedding-section");
     const row = screen.getByTestId("embedding-profile-prof-1");
-    expect(within(row).getByText(de["settings.ai.embedding.profiles.lastCheckFailed"].replace("{time}", "vor 2 Minuten"))).toBeTruthy();
+    expect(within(row).getByText(catalogText(de, "settings.ai.embedding.profiles.lastCheckFailed").replace("{time}", "vor 2 Minuten"))).toBeTruthy();
   });
 
   it("a passed test renders „geprüft vor …“", async () => {
@@ -261,7 +261,7 @@ describe("the A6 stamp — one check's truth, never a health badge", () => {
     await renderSection();
     await screen.findByTestId("embedding-section");
     const row = screen.getByTestId("embedding-profile-prof-1");
-    expect(within(row).getByText(de["settings.ai.embedding.profiles.lastChecked"].replace("{time}", "vor 2 Minuten"))).toBeTruthy();
+    expect(within(row).getByText(catalogText(de, "settings.ai.embedding.profiles.lastChecked").replace("{time}", "vor 2 Minuten"))).toBeTruthy();
   });
 
   it("older than 24 h the stamp answers absolute — „geprüft am …“", async () => {
@@ -272,7 +272,7 @@ describe("the A6 stamp — one check's truth, never a health badge", () => {
     await screen.findByTestId("embedding-section");
     const row = screen.getByTestId("embedding-profile-prof-1");
     // The same call the stamp makes: the reader's regional absolute form.
-    const expected = de["settings.ai.embedding.profiles.lastCheckedAt"].replace(
+    const expected = catalogText(de, "settings.ai.embedding.profiles.lastCheckedAt").replace(
       "{date}",
       new Intl.DateTimeFormat("de-DE", {
         day: "2-digit",
@@ -296,12 +296,12 @@ describe("the profile rows — the delete question and its refusals", () => {
   it("the delete asks first — the dialog names it and no DELETE rides the click", async () => {
     await renderSection();
     await screen.findByTestId("embedding-section");
-    fireEvent.click(within(screen.getByTestId("embedding-profile-prof-1")).getByRole("button", { name: de["settings.ai.embedding.profiles.delete"] }));
+    fireEvent.click(within(screen.getByTestId("embedding-profile-prof-1")).getByRole("button", { name: catalogText(de, "settings.ai.embedding.profiles.delete") }));
     const dialog = await screen.findByRole("alertdialog");
-    expect(within(dialog).getByText(de["settings.ai.embedding.profiles.deleteTitle"])).toBeTruthy();
-    expect(within(dialog).getByText(de["settings.ai.embedding.profiles.deleteBody"].replace("{name}", "Lokales Modell"))).toBeTruthy();
+    expect(within(dialog).getByText(catalogText(de, "settings.ai.embedding.profiles.deleteTitle"))).toBeTruthy();
+    expect(within(dialog).getByText(catalogText(de, "settings.ai.embedding.profiles.deleteBody").replace("{name}", "Lokales Modell"))).toBeTruthy();
     expect(api.DELETE).not.toHaveBeenCalled();
-    fireEvent.click(within(dialog).getByRole("button", { name: de["settings.ai.deleteConfirm"] }));
+    fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, "settings.ai.deleteConfirm") }));
     await waitFor(() => expect(api.DELETE).toHaveBeenCalledTimes(1));
   });
 
@@ -313,9 +313,9 @@ describe("the profile rows — the delete question and its refusals", () => {
     );
     await renderSection();
     await screen.findByTestId("embedding-section");
-    fireEvent.click(within(screen.getByTestId("embedding-profile-prof-1")).getByRole("button", { name: de["settings.ai.embedding.profiles.delete"] }));
+    fireEvent.click(within(screen.getByTestId("embedding-profile-prof-1")).getByRole("button", { name: catalogText(de, "settings.ai.embedding.profiles.delete") }));
     confirmDelete();
-    const expected = de["settings.ai.embedding.profiles.deleteRefused"]
+    const expected = catalogText(de, "settings.ai.embedding.profiles.deleteRefused")
       .replace("{count, plural, one {# eingebettetes Dokument} other {# eingebettete Dokumente}}", "2 eingebettete Dokumente");
     expect(await screen.findByText(expected)).toBeTruthy();
   });
@@ -328,16 +328,16 @@ describe("the profile rows — the delete question and its refusals", () => {
     );
     await renderSection();
     await screen.findByTestId("embedding-section");
-    fireEvent.click(within(screen.getByTestId("embedding-profile-prof-1")).getByRole("button", { name: de["settings.ai.embedding.profiles.delete"] }));
+    fireEvent.click(within(screen.getByTestId("embedding-profile-prof-1")).getByRole("button", { name: catalogText(de, "settings.ai.embedding.profiles.delete") }));
     confirmDelete();
-    expect(await screen.findByText(de["settings.ai.embedding.profiles.deleteActive"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "settings.ai.embedding.profiles.deleteActive"))).toBeTruthy();
   });
 
   it("a non-active row carries „Aktivieren“; the environment row never does", async () => {
     await renderSection();
     await screen.findByTestId("embedding-section");
     const row = screen.getByTestId("embedding-profile-prof-1");
-    expect(within(row).getByRole("button", { name: de["settings.ai.embedding.profiles.activate"] })).toBeTruthy();
+    expect(within(row).getByRole("button", { name: catalogText(de, "settings.ai.embedding.profiles.activate") })).toBeTruthy();
     const environment = screen.getByTestId("embedding-environment-row");
     expect(within(environment).queryByRole("button")).toBeNull();
   });
@@ -355,9 +355,9 @@ describe("the profile rows — the delete question and its refusals", () => {
     await renderSection();
     const first = screen.getByTestId("embedding-profile-prof-1");
     const second = screen.getByTestId("embedding-profile-prof-2");
-    fireEvent.click(within(first).getByRole("button", { name: de["settings.ai.embedding.profiles.delete"] }));
+    fireEvent.click(within(first).getByRole("button", { name: catalogText(de, "settings.ai.embedding.profiles.delete") }));
     confirmDelete();
-    const expected = de["settings.ai.embedding.profiles.deleteRefused"]
+    const expected = catalogText(de, "settings.ai.embedding.profiles.deleteRefused")
       .replace("{count, plural, one {# eingebettetes Dokument} other {# eingebettete Dokumente}}", "2 eingebettete Dokumente");
     // The asking row carries the refusal; the neighbour renders neither the
     // sentence nor any alert of its own.
@@ -371,7 +371,7 @@ describe("the profile rows — the delete question and its refusals", () => {
     embeddingState = freshState({ source: "none" });
     api.DELETE.mockImplementation(async () => reply.delete("/api/settings/embedding-profiles/{profile_id}", 204, undefined));
     await renderSection();
-    fireEvent.click(within(screen.getByTestId("embedding-profile-prof-1")).getByRole("button", { name: de["settings.ai.embedding.profiles.delete"] }));
+    fireEvent.click(within(screen.getByTestId("embedding-profile-prof-1")).getByRole("button", { name: catalogText(de, "settings.ai.embedding.profiles.delete") }));
     // The read's next answer is pre-scripted: the write's invalidation
     // refetch is what the pin asserts on, and it outruns a later assignment.
     profiles = [];
@@ -387,17 +387,17 @@ describe("the profile rows — the delete question and its refusals", () => {
     const families = [
       [
         reply.delete("/api/settings/embedding-profiles/{profile_id}", 404, { detail: "profile not found" }),
-        de["errors.notFound"],
+        catalogText(de, "errors.notFound"),
       ],
       [
         reply.delete("/api/settings/embedding-profiles/{profile_id}", 503, { detail: "the key store refused" }),
-        de["errors.server"],
+        catalogText(de, "errors.server"),
       ],
       [
         reply.delete("/api/settings/embedding-profiles/{profile_id}", 409, {
           detail: { detail: "the profile still embeds documents (the database refused the delete)" },
         }),
-        de["errors.refused"],
+        catalogText(de, "errors.refused"),
       ],
     ];
     profiles = [profile({ id: "prof-1", is_active: false, embedded_documents: 0 })];
@@ -405,11 +405,11 @@ describe("the profile rows — the delete question and its refusals", () => {
     await renderSection();
     for (const [answer, expected] of families) {
       api.DELETE.mockImplementation(async () => answer);
-      fireEvent.click(within(screen.getByTestId("embedding-profile-prof-1")).getByRole("button", { name: de["settings.ai.embedding.profiles.delete"] }));
+      fireEvent.click(within(screen.getByTestId("embedding-profile-prof-1")).getByRole("button", { name: catalogText(de, "settings.ai.embedding.profiles.delete") }));
       confirmDelete();
       await waitFor(() => expect(screen.getByTestId("embedding-delete-refusal").textContent).toBe(expected));
       expect(screen.getByTestId("embedding-delete-refusal").textContent).not.toContain(
-        de["settings.ai.embedding.profiles.deleteActive"],
+        catalogText(de, "settings.ai.embedding.profiles.deleteActive"),
       );
     }
   });
@@ -450,7 +450,7 @@ describe("the profile rows — the delete question and its refusals", () => {
     const row = screen.getByTestId("embedding-profile-prof-1");
     fireEvent.click(within(row).getByTestId("embedding-test-prof-1"));
     const face = await within(row).findByTestId("embedding-test-refusal");
-    expect(face.textContent).toBe(de["errors.notFound"]);
+    expect(face.textContent).toBe(catalogText(de, "errors.notFound"));
     // The neighbour carries no refusal of its own.
     expect(within(screen.getByTestId("embedding-profile-prof-2")).queryByTestId("embedding-test-refusal")).toBeNull();
   });
@@ -483,7 +483,7 @@ describe("the stale and job faces — the one collected ask", () => {
     await screen.findByTestId("embedding-section");
     fireEvent.click(screen.getByRole("button", { name: "Neu einbetten (36)" }));
     await waitFor(() => expect(posts().length).toBe(1));
-    expect(posts()[0][0]).toBe("/api/knowledge/reembed");
+    expect(posts()[0]![0]).toBe("/api/knowledge/reembed");
   });
 
   it("a refused re-embed wears the notice form — the coded 409 is not a dead click", async () => {
@@ -505,7 +505,7 @@ describe("the stale and job faces — the one collected ask", () => {
     // The face names the code's own sentence — the wire's English stays out,
     // the same nameRefusal the sources page feeds.
     const face = await screen.findByTestId("embedding-reembed-refusal");
-    expect(face.textContent).toBe(de["errors.jobLaneBusy"]);
+    expect(face.textContent).toBe(catalogText(de, "errors.jobLaneBusy"));
   });
 
   it("no stale card stands while nothing is stale", async () => {
@@ -517,9 +517,9 @@ describe("the stale and job faces — the one collected ask", () => {
 
 describe("the endpoint form — probe by value, create once", () => {
   function fillForm() {
-    fireEvent.change(screen.getByLabelText(de["settings.ai.embedding.endpoint.name"]), { target: { value: "Lokaler Ollama-Server" } });
-    fireEvent.change(screen.getByLabelText(de["settings.ai.embedding.endpoint.baseUrl"]), { target: { value: "http://127.0.0.1:11434/v1" } });
-    fireEvent.change(screen.getByLabelText(de["settings.ai.embedding.endpoint.model"]), { target: { value: "nomic-embed-text" } });
+    fireEvent.change(screen.getByLabelText(catalogText(de, "settings.ai.embedding.endpoint.name")), { target: { value: "Lokaler Ollama-Server" } });
+    fireEvent.change(screen.getByLabelText(catalogText(de, "settings.ai.embedding.endpoint.baseUrl")), { target: { value: "http://127.0.0.1:11434/v1" } });
+    fireEvent.change(screen.getByLabelText(catalogText(de, "settings.ai.embedding.endpoint.model")), { target: { value: "nomic-embed-text" } });
   }
 
   it("the probe tests by value: the probe path only, no profile POST", async () => {
@@ -534,8 +534,8 @@ describe("the endpoint form — probe by value, create once", () => {
     fillForm();
     fireEvent.click(screen.getByTestId("endpoint-probe"));
     await waitFor(() => expect(posts().length).toBe(1));
-    expect(posts()[0][0]).toBe("/api/settings/embedding-profiles/probe");
-    expect(screen.getByTestId("endpoint-probe-result").textContent).toContain(de["settings.ai.embedding.profiles.reached"]);
+    expect(posts()[0]![0]).toBe("/api/settings/embedding-profiles/probe");
+    expect(screen.getByTestId("endpoint-probe-result").textContent).toContain(catalogText(de, "settings.ai.embedding.profiles.reached"));
     expect(posts().some(([path]) => path === "/api/settings/embedding-profiles")).toBe(false);
   });
 
@@ -575,8 +575,8 @@ describe("the active faces", () => {
   it("no profile and no environment: the honest empty card", async () => {
     await renderSection();
     await screen.findByTestId("embedding-section");
-    expect(screen.getByTestId("embedding-active-none").textContent).toContain(de["settings.ai.embedding.active.none"]);
-    expect(screen.getByTestId("embedding-active-none").textContent).toContain(de["settings.ai.embedding.active.noneBody"]);
+    expect(screen.getByTestId("embedding-active-none").textContent).toContain(catalogText(de, "settings.ai.embedding.active.none"));
+    expect(screen.getByTestId("embedding-active-none").textContent).toContain(catalogText(de, "settings.ai.embedding.active.noneBody"));
   });
 
   it("the environment serving: the read-only card and the row's „Nicht in Benutzung“ once a profile is active", async () => {
@@ -585,9 +585,9 @@ describe("the active faces", () => {
     scriptReads();
     await renderSection();
     await screen.findByTestId("embedding-section");
-    expect(screen.getByTestId("embedding-active-environment").textContent).toContain(de["settings.ai.embedding.active.environmentNote"]);
+    expect(screen.getByTestId("embedding-active-environment").textContent).toContain(catalogText(de, "settings.ai.embedding.active.environmentNote"));
     const row = screen.getByTestId("embedding-environment-row");
-    expect(within(row).getByText(de["settings.ai.embedding.profiles.environmentUnused"])).toBeTruthy();
+    expect(within(row).getByText(catalogText(de, "settings.ai.embedding.profiles.environmentUnused"))).toBeTruthy();
   });
 
   it("the environment without a profile: no „Nicht in Benutzung“ — it serves", async () => {
@@ -596,7 +596,7 @@ describe("the active faces", () => {
     await renderSection();
     await screen.findByTestId("embedding-section");
     const row = screen.getByTestId("embedding-environment-row");
-    expect(within(row).queryByText(de["settings.ai.embedding.profiles.environmentUnused"])).toBeNull();
+    expect(within(row).queryByText(catalogText(de, "settings.ai.embedding.profiles.environmentUnused"))).toBeNull();
   });
 });
 
@@ -717,20 +717,20 @@ describe("the download ask and its poll — the card's own story", () => {
     scriptWithJob(() => job);
     await renderSection();
     const card = screen.getByTestId("embedding-catalog-gemma-test");
-    fireEvent.click(within(card).getByRole("checkbox", { name: de["settings.ai.embedding.catalog.acceptLicense"] }));
-    fireEvent.click(within(card).getByRole("button", { name: de["settings.ai.embedding.catalog.download"] }));
+    fireEvent.click(within(card).getByRole("checkbox", { name: catalogText(de, "settings.ai.embedding.catalog.acceptLicense") }));
+    fireEvent.click(within(card).getByRole("button", { name: catalogText(de, "settings.ai.embedding.catalog.download") }));
 
     // While the job runs, the card IS downloading: the state line and the
     // percent stand (the spinner rides the pending ask).
     const busy = await screen.findByTestId("embedding-downloading-gemma-test");
-    expect(busy.textContent).toContain(de["settings.ai.embedding.catalog.downloading"]);
+    expect(busy.textContent).toContain(catalogText(de, "settings.ai.embedding.catalog.downloading"));
     await waitFor(() => expect(busy.textContent).toContain("40 %"));
 
     // The job settles and the catalog re-asks ready: the card flips.
     catalog = [entry({ state: "ready", license_accepted_at: "2026-12-05T10:00:00Z", downloaded_bytes: 329_781_810 })];
     job = { ...job, status: "done", progress: 100 };
     await waitFor(() => expect(within(card).getByText(/Verifiziert/)).toBeTruthy());
-    expect(within(card).getByRole("button", { name: de["settings.ai.embedding.catalog.activate"] })).toBeTruthy();
+    expect(within(card).getByRole("button", { name: catalogText(de, "settings.ai.embedding.catalog.activate") })).toBeTruthy();
     expect(screen.queryByTestId("embedding-downloading-gemma-test")).toBeNull();
     // The settled ask re-asked the listing (the write's settle and the
     // effect's invalidation), never a stale absent face.
@@ -746,11 +746,11 @@ describe("the download ask and its poll — the card's own story", () => {
     scriptWithJob(() => ({ id: "j-1", kind: "embedding-download", status: "failed", progress: 60, error: "checksum mismatch", result: {} }));
     await renderSection();
     const card = screen.getByTestId("embedding-catalog-gemma-test");
-    fireEvent.click(within(card).getByRole("checkbox", { name: de["settings.ai.embedding.catalog.acceptLicense"] }));
-    fireEvent.click(within(card).getByRole("button", { name: de["settings.ai.embedding.catalog.download"] }));
+    fireEvent.click(within(card).getByRole("checkbox", { name: catalogText(de, "settings.ai.embedding.catalog.acceptLicense") }));
+    fireEvent.click(within(card).getByRole("button", { name: catalogText(de, "settings.ai.embedding.catalog.download") }));
     await screen.findByTestId("embedding-downloading-gemma-test");
-    expect(await within(card).findByText(de["settings.ai.embedding.catalog.failed"])).toBeTruthy();
-    expect(within(card).getByRole("button", { name: de["settings.ai.embedding.catalog.retry"] })).toBeTruthy();
+    expect(await within(card).findByText(catalogText(de, "settings.ai.embedding.catalog.failed"))).toBeTruthy();
+    expect(within(card).getByRole("button", { name: catalogText(de, "settings.ai.embedding.catalog.retry") })).toBeTruthy();
     expect(screen.queryByTestId("embedding-downloading-gemma-test")).toBeNull();
   });
 
@@ -765,11 +765,11 @@ describe("the download ask and its poll — the card's own story", () => {
     scriptWithJob(() => ({ id: "j-1", kind: "embedding-download", status: "done", progress: 100, error: null, result: {} }));
     await renderSection();
     const card = screen.getByTestId("embedding-catalog-gemma-test");
-    fireEvent.click(within(card).getByRole("button", { name: de["settings.ai.embedding.catalog.download"] }));
+    fireEvent.click(within(card).getByRole("button", { name: catalogText(de, "settings.ai.embedding.catalog.download") }));
     // The code's own sentence, the wire's English out — a dead click is not
     // an answer, the same rule the collected re-embed ask obeys.
     const face = await screen.findByTestId("embedding-download-refusal-gemma-test");
-    expect(face.textContent).toBe(de["errors.jobLaneBusy"]);
+    expect(face.textContent).toBe(catalogText(de, "errors.jobLaneBusy"));
     expect(screen.queryByTestId("embedding-downloading-gemma-test")).toBeNull();
   });
 
@@ -791,7 +791,7 @@ describe("the download ask and its poll — the card's own story", () => {
     });
     await renderSection();
     const card = screen.getByTestId("embedding-catalog-gemma-test");
-    fireEvent.click(within(card).getByRole("button", { name: de["settings.ai.embedding.catalog.download"] }));
+    fireEvent.click(within(card).getByRole("button", { name: catalogText(de, "settings.ai.embedding.catalog.download") }));
     await screen.findByTestId("embedding-downloading-gemma-test");
     // The ask is outstanding and the card says so — no invented state, no
     // verified claim the poll never delivered.
@@ -834,12 +834,12 @@ describe("the rows' asks — test, flip, and the family's re-asks", () => {
     // supplied api_key (even empty) rides model_fields_set and an onnx
     // profile's snapshot gate refuses it. The body expectation is the pin.
     profiles = [profile({ id: "prof-1", is_active: true, last_checked_at: new Date(Date.now() - 60_000).toISOString(), last_check_ok: true })];
-    fireEvent.click(within(row).getByRole("button", { name: de["settings.ai.embedding.profiles.activate"] }));
+    fireEvent.click(within(row).getByRole("button", { name: catalogText(de, "settings.ai.embedding.profiles.activate") }));
     await waitFor(() => expect(patches().length).toBe(1));
-    expect(patches()[0][0]).toBe("/api/settings/embedding-profiles/{profile_id}");
-    expect(patches()[0][1]?.body).toEqual({ is_active: true });
-    await waitFor(() => expect(within(row).getByText(de["settings.ai.embedding.profiles.active"])).toBeTruthy());
-    expect(within(screen.getByTestId("embedding-environment-row")).getByText(de["settings.ai.embedding.profiles.environmentUnused"])).toBeTruthy();
+    expect(patches()[0]![0]).toBe("/api/settings/embedding-profiles/{profile_id}");
+    expect(patches()[0]![1]?.body).toEqual({ is_active: true });
+    await waitFor(() => expect(within(row).getByText(catalogText(de, "settings.ai.embedding.profiles.active"))).toBeTruthy());
+    expect(within(screen.getByTestId("embedding-environment-row")).getByText(catalogText(de, "settings.ai.embedding.profiles.environmentUnused"))).toBeTruthy();
   });
 
   it("the active card's test stamps beside it", async () => {
@@ -876,9 +876,9 @@ describe("the rows' asks — test, flip, and the family's re-asks", () => {
     });
     await renderSection();
     const card = screen.getByTestId("embedding-catalog-gemma-test");
-    fireEvent.click(within(card).getByRole("button", { name: de["settings.ai.embedding.catalog.activate"] }));
+    fireEvent.click(within(card).getByRole("button", { name: catalogText(de, "settings.ai.embedding.catalog.activate") }));
     const face = await screen.findByTestId("embedding-activation-refusal");
-    expect(face.textContent).toBe(de["errors.refused"]);
+    expect(face.textContent).toBe(catalogText(de, "errors.refused"));
     expect(face.textContent).not.toContain("not ready");
     expect(face.textContent).not.toContain("embedding activation refused");
 
@@ -887,8 +887,8 @@ describe("the rows' asks — test, flip, and the family's re-asks", () => {
     refusal = reply.post("/api/settings/embedding-catalog/{entry_id}/activate", 404, {
       detail: "the catalog carries no entry named gemma-test",
     });
-    fireEvent.click(within(card).getByRole("button", { name: de["settings.ai.embedding.catalog.activate"] }));
-    await waitFor(() => expect(screen.getByTestId("embedding-activation-refusal").textContent).toBe(de["errors.notFound"]));
+    fireEvent.click(within(card).getByRole("button", { name: catalogText(de, "settings.ai.embedding.catalog.activate") }));
+    await waitFor(() => expect(screen.getByTestId("embedding-activation-refusal").textContent).toBe(catalogText(de, "errors.notFound")));
     expect(screen.getByTestId("embedding-activation-refusal").textContent).not.toContain("carries no entry");
   });
 
@@ -912,12 +912,12 @@ describe("the rows' asks — test, flip, and the family's re-asks", () => {
     });
     await renderSection();
     const card = screen.getByTestId("embedding-catalog-gemma-test");
-    fireEvent.click(within(card).getByRole("button", { name: de["settings.ai.embedding.catalog.activate"] }));
+    fireEvent.click(within(card).getByRole("button", { name: catalogText(de, "settings.ai.embedding.catalog.activate") }));
     expect(await screen.findByTestId("embedding-activation-refusal")).toBeTruthy();
 
     // The second ask lands: the refusal retires — it named THE attempt.
     refuse = false;
-    fireEvent.click(within(card).getByRole("button", { name: de["settings.ai.embedding.catalog.activate"] }));
+    fireEvent.click(within(card).getByRole("button", { name: catalogText(de, "settings.ai.embedding.catalog.activate") }));
     await waitFor(() => expect(screen.queryByTestId("embedding-activation-refusal")).toBeNull());
   });
 });
@@ -930,21 +930,21 @@ describe("the form's optional fields and the section's retry", () => {
     });
     await renderSection();
     const form = screen.getByTestId("embedding-endpoint-form");
-    fireEvent.change(within(form).getByLabelText(de["settings.ai.embedding.endpoint.name"]), { target: { value: "Mit allem" } });
-    fireEvent.change(within(form).getByLabelText(de["settings.ai.embedding.endpoint.baseUrl"]), { target: { value: "http://127.0.0.1:11434/v1" } });
-    fireEvent.change(within(form).getByLabelText(de["settings.ai.embedding.endpoint.model"]), { target: { value: "nomic-embed-text" } });
+    fireEvent.change(within(form).getByLabelText(catalogText(de, "settings.ai.embedding.endpoint.name")), { target: { value: "Mit allem" } });
+    fireEvent.change(within(form).getByLabelText(catalogText(de, "settings.ai.embedding.endpoint.baseUrl")), { target: { value: "http://127.0.0.1:11434/v1" } });
+    fireEvent.change(within(form).getByLabelText(catalogText(de, "settings.ai.embedding.endpoint.model")), { target: { value: "nomic-embed-text" } });
     // The key hint is the input's own described-by: the association rides
     // the id, not the (moved) label wrap.
-    const keyInput = within(form).getByLabelText(de["settings.ai.embedding.endpoint.apiKey"]);
+    const keyInput = within(form).getByLabelText(catalogText(de, "settings.ai.embedding.endpoint.apiKey"));
     expect(keyInput.getAttribute("aria-describedby")).toBe("embedding-endpoint-api-key-hint");
     expect(document.getElementById("embedding-endpoint-api-key-hint")?.textContent).toBe(
-      de["settings.ai.embedding.endpoint.apiKeyHint"],
+      catalogText(de, "settings.ai.embedding.endpoint.apiKeyHint"),
     );
     fireEvent.change(keyInput, { target: { value: "sk-secret-1" } });
-    fireEvent.change(within(form).getByLabelText(de["settings.ai.embedding.endpoint.dimensions"]), { target: { value: "384" } });
+    fireEvent.change(within(form).getByLabelText(catalogText(de, "settings.ai.embedding.endpoint.dimensions")), { target: { value: "384" } });
     fireEvent.click(within(form).getByTestId("endpoint-submit"));
     await waitFor(() => expect(posts().length).toBe(1));
-    expect(posts()[0][1]?.body).toEqual({
+    expect(posts()[0]![1]?.body).toEqual({
       name: "Mit allem",
       kind: "openai-compatible",
       base_url: "http://127.0.0.1:11434/v1",
@@ -968,7 +968,7 @@ describe("the form's optional fields and the section's retry", () => {
     await renderSection();
     const errorFace = await screen.findByTestId("embedding-error");
     fail = false;
-    fireEvent.click(within(errorFace).getByRole("button", { name: de["settings.retry"] }));
+    fireEvent.click(within(errorFace).getByRole("button", { name: catalogText(de, "settings.retry") }));
     expect(await screen.findByTestId("embedding-active-none")).toBeTruthy();
     expect(screen.queryByTestId("embedding-error")).toBeNull();
   });
@@ -998,7 +998,7 @@ describe("the form's optional fields and the section's retry", () => {
     embeddingState = freshState({ source: "none" });
     scriptReads();
     await renderSection();
-    fireEvent.click(within(screen.getByTestId("embedding-profile-prof-1")).getByRole("button", { name: de["settings.ai.embedding.profiles.delete"] }));
+    fireEvent.click(within(screen.getByTestId("embedding-profile-prof-1")).getByRole("button", { name: catalogText(de, "settings.ai.embedding.profiles.delete") }));
     await screen.findByRole("alertdialog");
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
