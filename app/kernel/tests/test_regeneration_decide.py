@@ -13,7 +13,7 @@ from __future__ import annotations
 import subprocess  # nosec B404 - CompletedProcess type for the mocked gh/git runs
 from typing import TYPE_CHECKING, Any
 
-from scripts.regeneration_decide import footer_action, resolve_before
+from scripts.regeneration_decide import footer_action, main, resolve_before
 
 if TYPE_CHECKING:
     import pytest
@@ -102,3 +102,28 @@ def test_resolve_before_keeps_before_when_previous_run_is_this_push(
     resolved = resolve_before(BEFORE, SHA, "demo-videos.yml", "owner/repo", "secret-token")
 
     assert resolved == BEFORE
+
+
+def test_widen_cli_prints_the_resolved_before(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _mock_gh_and_git(monkeypatch, previous_run=PREVIOUS_RUN, is_ancestor=True)
+    monkeypatch.setenv("GH_TOKEN", "secret-token")
+
+    assert (
+        main(
+            [
+                "widen",
+                "--before",
+                BEFORE,
+                "--sha",
+                SHA,
+                "--workflow-file",
+                "screenshots.yml",
+                "--repository",
+                "owner/repo",
+            ]
+        )
+        == 0
+    )
+    assert capsys.readouterr().out.splitlines() == [PREVIOUS_RUN]

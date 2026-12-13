@@ -485,6 +485,31 @@ def test_demo_videos_workflow_keeps_the_advisory_contract() -> None:
     assert "needs.render.result == 'success'" in str(jobs["publish"]["if"])
 
 
+def test_demo_videos_decide_step_uses_the_shared_widening_core() -> None:
+    workflow: dict[Any, Any] = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    jobs = workflow["jobs"]
+    assert jobs["decide"]["permissions"] == {"contents": "read", "actions": "read"}
+
+    step = next(
+        s for s in jobs["decide"]["steps"] if s.get("name") == "Decide which films to regenerate"
+    )
+    assert "github.repository" in step["env"]["REPOSITORY"]
+    assert "secrets.GITHUB_TOKEN" in step["env"]["GH_TOKEN"]
+    script = step["run"]
+    assert "python3 -m scripts.regeneration_decide widen" in script
+    assert "--workflow-file demo-videos.yml" in script
+    assert '"$REPOSITORY"' in script
+    assert "gh api" not in script
+    assert "merge-base" not in script
+    assert "${{" not in script
+
+    publish_steps: list[dict[str, Any]] = jobs["publish"]["steps"]
+    checkout = next(
+        s for s in publish_steps if str(s.get("uses", "")).startswith("actions/checkout@")
+    )
+    assert checkout["with"]["ref"] == "main"
+
+
 def test_render_job_installs_ffmpeg_before_the_version_gate() -> None:
     """The image ships no ffmpeg, so the render job installs it before the gate.
 

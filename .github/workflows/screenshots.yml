@@ -33,6 +33,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+      actions: read
     outputs:
       run: ${{ steps.decide.outputs.run }}
       reason: ${{ steps.decide.outputs.reason }}
@@ -49,8 +50,20 @@ jobs:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
           SHA: ${{ github.sha }}
+          REPOSITORY: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          # A queued push can be displaced by a newer one (one pending run
+          # per concurrency group), which would shrink the decide range to
+          # the surviving push alone. Widen the range to the last successful
+          # run on this workflow when it is an ancestor of this sha, so a
+          # UI change in a displaced push still selects its shots.
+          BEFORE=$(python3 -m scripts.regeneration_decide widen \
+            --before "$BEFORE" \
+            --sha "$SHA" \
+            --workflow-file screenshots.yml \
+            --repository "$REPOSITORY")
           python3 -m scripts.screenshots_decide \
             --event "$EVENT" \
             --before "$BEFORE" \
@@ -83,6 +96,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # Capture always runs from main, even for a manual dispatch
+          # from a feature branch: the update PR then proposes only the
+          # frames against main, never feature-branch commits.
+          ref: main
+      - name: Note the capture source
+        env:
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: |
+          printf 'capture source: main; dispatched from %s at %s\n' "$GITHUB_REF_NAME" "$GITHUB_SHA"
       - uses: ./.github/actions/setup # zizmor: ignore[self-repository]
         with:
           python: "true"

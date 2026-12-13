@@ -29,15 +29,25 @@ The repository root defaults to the current directory, which is how
 the workflows call these functions; the deciders pass their ``--root``
 explicitly. ``git_required_message`` lets each decider keep the exact
 wording its callers have always seen when git is missing.
+
+The ``widen`` subcommand is the workflow entry point: it prints the
+resolved ``before`` for one decide step, taking the token from
+``$GH_TOKEN`` when none is passed, so both workflows widen through
+this one core instead of carrying a shell copy of the lookup.
 """
 
 from __future__ import annotations
 
+import argparse
 import os
 import re
 import shutil
 import subprocess  # nosec B404 - fixed argv git/gh queries, no shell
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 COMMIT_ID = re.compile(r"[0-9a-fA-F]{40}")
 _DEFAULT_GIT_REQUIRED = "git is required to decide whether to regenerate"
@@ -197,3 +207,55 @@ def resolve_before(
         errors="surrogateescape",
     )
     return previous if ancestor.returncode == 0 else before
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Print the widened ``before`` for a workflow decide step.
+
+    ``widen`` is the entry point both regeneration workflows call in
+    place of the shell ``gh api`` lookup the demo-videos workflow used
+    to carry inline. The token defaults to ``$GH_TOKEN``, which the
+    workflow binds through ``env:``, so it never travels in argv. A
+    failed ``gh`` lookup raises, like the shell step under ``set -e``
+    did.
+    """
+    parser = argparse.ArgumentParser(
+        description="Shared decision core for the regeneration workflows."
+    )
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    widen = subparsers.add_parser(
+        "widen", help="print before, widened to the last successful workflow run"
+    )
+    widen.add_argument("--before", required=True, help="the push's previous commit")
+    widen.add_argument("--sha", required=True, help="the pushed commit")
+    widen.add_argument(
+        "--workflow-file",
+        required=True,
+        help="this workflow's file name, such as screenshots.yml",
+    )
+    widen.add_argument("--repository", required=True, help="owner/name of the repository")
+    widen.add_argument(
+        "--token",
+        default="",
+        help="token for the GitHub query; defaults to $GH_TOKEN, which keeps it out of argv",
+    )
+    widen.add_argument("--root", type=Path, default=Path(), help="the repository root")
+    args = parser.parse_args(argv)
+    token = args.token or os.environ.get("GH_TOKEN", "")
+    if not token:
+        parser.error("--token or GH_TOKEN is required")
+    print(
+        resolve_before(
+            args.before,
+            args.sha,
+            args.workflow_file,
+            args.repository,
+            token,
+            args.root,
+        )
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

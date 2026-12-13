@@ -353,11 +353,19 @@ def test_the_workflow_decide_step_writes_run_and_reason_through_the_cli(
     after = _commit(repo, {path: "changed\n"}, f"chore: touch {path}")
     output = tmp_path / "github-output"
     output.write_text("", encoding="utf-8")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    gh = bin_dir / "gh"
+    gh.write_text("#!/bin/sh\nprintf '\\n'\n", encoding="utf-8")
+    gh.chmod(0o755)
     env = {
         **os.environ,
         "EVENT": "push",
         "BEFORE": before,
         "SHA": after,
+        "REPOSITORY": "owner/repo",
+        "GH_TOKEN": "test-token",
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
         "GITHUB_OUTPUT": str(output),
         "PYTHONPATH": str(ROOT),
     }
@@ -384,7 +392,10 @@ def test_the_workflow_decide_step_delegates_history_reads_to_the_cli() -> None:
     script = _step_script("decide", "Decide whether to regenerate")
 
     assert "python3 -m scripts.screenshots_decide" in script
+    assert "python3 -m scripts.regeneration_decide widen" in script
     assert "git log" not in script
+    assert "gh api" not in script
+    assert "merge-base" not in script
 
 
 CAUSALITY_PAGE = "app/capabilities/planning/web/CausalityPage.tsx"
@@ -396,6 +407,23 @@ def test_a_specific_ui_path_selects_only_its_shots(tmp_path: Path) -> None:
     after = _commit(repo, {CAUSALITY_PAGE: "changed\n"}, "chore: touch the causality page")
 
     assert decide("push", before, after, repo) == (
+        True,
+        "UI path changed: regenerate",
+        CAUSALITY_SHOTS,
+    )
+
+
+def test_a_widened_before_still_sees_the_displaced_pushes_ui_change(tmp_path: Path) -> None:
+    # A queued push displaced by a newer one: the surviving push's own range
+    # (displaced..head) holds only a docs change, so the narrow range skips.
+    # The widened range from the last successful run (before..head) still
+    # contains the displaced push's UI path and must regenerate its shots.
+    repo, before = _repo_with_base(tmp_path)
+    displaced = _commit(repo, {CAUSALITY_PAGE: "changed\n"}, "chore: touch the causality page")
+    head = _commit(repo, {"docs/guide.md": "installed\n"}, "docs: add a guide")
+
+    assert decide("push", displaced, head, repo) == (False, SKIP_REASON, ())
+    assert decide("push", before, head, repo) == (
         True,
         "UI path changed: regenerate",
         CAUSALITY_SHOTS,
@@ -516,3 +544,35 @@ def test_the_workflow_passes_the_shot_selection_to_the_capture_step() -> None:
     assert "--shots" in script
     assert '"$SHOTS"' in script
     assert "${{" not in script
+
+
+def test_the_workflow_widens_the_decide_range_and_captures_from_main() -> None:
+    workflow: Any = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    decide_job = workflow["jobs"]["decide"]
+    assert decide_job["permissions"] == {"contents": "read", "actions": "read"}
+
+    step = next(s for s in decide_job["steps"] if s.get("name") == "Decide whether to regenerate")
+    assert "github.repository" in step["env"]["REPOSITORY"]
+    assert "secrets.GITHUB_TOKEN" in step["env"]["GH_TOKEN"]
+    script = step["run"]
+    assert "python3 -m scripts.regeneration_decide widen" in script
+    assert "--workflow-file screenshots.yml" in script
+    assert '"$REPOSITORY"' in script
+    assert "gh api" not in script
+    assert "merge-base" not in script
+    assert "${{" not in script
+
+    steps: list[dict[str, Any]] = workflow["jobs"]["screenshots"]["steps"]
+    checkout = next(s for s in steps if str(s.get("uses", "")).startswith("actions/checkout@"))
+    assert checkout["with"]["ref"] == "main"
+
+    hint = next(
+        s
+        for s in steps
+        if "main" in str(s.get("run", "")) and "GITHUB_REF_NAME" in str(s.get("env", {}))
+    )
+    assert "github.ref_name" in hint["env"]["GITHUB_REF_NAME"]
+    assert "github.sha" in hint["env"]["GITHUB_SHA"]
+    assert '"$GITHUB_REF_NAME"' in hint["run"]
+    assert '"$GITHUB_SHA"' in hint["run"]
+    assert "${{" not in hint["run"]

@@ -219,8 +219,17 @@ its short `decide` job, which skips capture unless a UI-relevant path changed
 that cannot change a frame: test and spec files, the `web/lib/test/` helpers,
 typecheck-only config and non-English catalogs — `i18n/en.json`,
 `scripts/screenshots.py` or `scripts/screenshot_manifest.py`) or a commit
-footer overrides the decision.
-Manual dispatch and the Sunday schedule (`0 6 * * 0`) always capture. When a run
+footer overrides the decision. The decide range widens to the last successful
+run of this workflow when that commit is an ancestor of the pushed commit, so
+a UI change in a push displaced by a newer queued push still triggers capture.
+A change to a path a frame shows recaptures only that frame's shot or shots; a
+shared or unmapped UI path recaptures every frame, and the index is always
+complete.
+Manual dispatch and the Sunday schedule (`0 6 * * 0`) always capture, and
+capture always runs from `main`: a dispatch from a feature branch still checks
+out `main` (the run log notes the dispatched ref and commit), so the update
+pull request proposes only frames and the index against `main`, never
+feature-branch commits. When a run
 changes a frame or the index it opens a pull request; if a screenshot update
 pull request is already open, the run leaves that PR untouched instead of
 opening a duplicate, and does not update or force-push its branch. The pending
