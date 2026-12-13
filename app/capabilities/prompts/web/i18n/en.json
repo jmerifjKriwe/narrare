@@ -31,6 +31,7 @@
   "prompts.editor.scope.global": "Global",
   "prompts.editor.scope.label": "Editor scope",
   "prompts.editor.scope.novel": "This novel: {novel}",
+  "prompts.editor.variables.example": "“{example}”",
   "prompts.editor.variables.insert": "Insert at the cursor",
   "prompts.editor.variables.label": "Variables (click = insert):",
   "prompts.errors.generic": "This could not be saved. Your data stays unchanged.",

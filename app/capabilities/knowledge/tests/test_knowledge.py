@@ -386,7 +386,7 @@ def _serve_handler_embeddings(monkeypatch: pytest.MonkeyPatch, provider: Embeddi
     async def resolving(session: AsyncSession, user_id: UUID) -> EmbeddingProvider | None:
         return provider
 
-    monkeypatch.setattr(knowledge_jobs, "resolve_embedding_provider", resolving)
+    monkeypatch.setattr("app.capabilities.knowledge.reembed.resolve_embedding_provider", resolving)
 
 
 @pytest.fixture

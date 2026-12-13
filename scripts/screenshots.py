@@ -48,6 +48,7 @@ import shutil
 import tempfile
 import time
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 from uuid import uuid4
@@ -62,7 +63,7 @@ from scripts.screenshot_manifest import SHOTS, render_index, validate_shots
 from scripts.screenshots_publish import publish
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
     from typing import Literal
 
     from playwright.sync_api import Page
@@ -234,6 +235,44 @@ def _set_theme(page: Page, theme: Literal["light", "dark"]) -> None:
         api.patch("/api/settings/theme", json={"theme": theme}).raise_for_status()
     page.reload()
     expect(page.locator("html")).to_have_attribute("data-theme", theme)
+
+
+def _capture_dark_twin(page: Page, out: Path, name: str, reopen: Callable[[], None]) -> None:
+    """Shoot ``name`` in the dark theme, then restore light for the next frame.
+
+    ``reopen`` re-opens the light frame's page state (route, selection,
+    scroll) after the theme switch reloaded it; the twin is the same picture
+    in the reader's stored dark theme.
+    """
+    _set_theme(page, "dark")
+    reopen()
+    _shot(page, out, name)
+    _set_theme(page, "light")
+
+
+def _reopen_dossiers_dark(page: Page, novel_id: str, cards: Locator) -> None:
+    page.goto(f"{WEB}/novels/{novel_id}/knowledge/dossiers")
+    expect(page.get_by_test_id("dossiers-page")).to_be_visible()
+    cards.filter(has_text="Mira").click()
+    expect(page.get_by_test_id("dossier-overview")).to_be_visible()
+
+
+def _reopen_causality_dark(page: Page, novel_id: str) -> None:
+    page.goto(f"{WEB}/novels/{novel_id}/planning/causality")
+    expect(page.get_by_test_id("causality-page")).to_be_visible()
+    expect(page.get_by_test_id("causality-chapter")).to_have_count(3)
+
+
+def _reopen_settings_dark(page: Page, settings: Locator, profile: Locator) -> None:
+    page.goto(f"{WEB}/settings")
+    expect(settings).to_be_visible()
+    _scroll_to_show_bottom(settings, profile, margin=20)
+
+
+def _reopen_prompts_dark(page: Page, prompts: Locator, cards: Locator) -> None:
+    page.goto(f"{WEB}/settings/prompts")
+    expect(prompts).to_be_visible()
+    _scroll_to_show_bottom(prompts, cards.nth(5), margin=2)
 
 
 def _open_workspace(page: Page, novel_id: str) -> None:
@@ -508,7 +547,7 @@ def _seed_causality(api: httpx.Client) -> str:
     the 1600px track without a horizontal crop, and the chip and the
     methodology footer both read one open gap.
     """
-    novel_id = _create_novel(api, "The Chained Bay")
+    novel_id = _create_novel(api, WRITING_TITLE)
     first = _create_chapter(api, novel_id, "Arrival")
     _create_chapter(api, novel_id, "The Fog")
     third = _create_chapter(api, novel_id, "The Descent")
@@ -543,7 +582,7 @@ def _seed_timeline(api: httpx.Client) -> str:
     the unordered register holds three fragments without a position. Returns
     the novel's id.
     """
-    novel_id = _create_novel(api, "The Planned Bay")
+    novel_id = _create_novel(api, WRITING_TITLE)
     arrival, departure, homecoming = [
         _create_chapter(api, novel_id, title) for title in ("Arrival", "Departure", "Homecoming")
     ]
@@ -614,7 +653,7 @@ def _seed_storyboard(api: httpx.Client) -> str:
     sync faces — planned, on track, completed, empty — all derive from the
     seeded scenes and words, never from a capture-only override.
     """
-    novel_id = _create_novel(api, "The Staged Bay")
+    novel_id = _create_novel(api, WRITING_TITLE)
     titles = (
         "Arrival",
         "The Watch",
@@ -916,7 +955,7 @@ def _capture(
     # 25. The dossiers on a three-entity canon, accepted in a fixed order.
     dossiers_novel = _seed_canon(
         api,
-        "The Signal",
+        WRITING_TITLE,
         "Mira meets Kavic at Vulcan.",
         ["Mira", "Kavic", "Vulcan"],
     )
@@ -930,6 +969,9 @@ def _capture(
     expect(page.get_by_test_id("dossier-psych-gap")).to_contain_text("Not available yet.")
     expect(page.get_by_test_id("dossier-ai-gap")).to_contain_text("Not available yet.")
     written.append(_shot(page, out, "25-dossiers"))
+    _capture_dark_twin(
+        page, out, "46-dossiers-dark", partial(_reopen_dossiers_dark, page, dossiers_novel, cards)
+    )
 
     # 26. The real empty sources archive: no documents, so no upload date.
     page.goto(f"{WEB}/novels/{writing_novel}/knowledge/sources")
@@ -954,6 +996,9 @@ def _capture(
     _require_inside(profile, name="settings profile section", top=TOP_BAR_HEIGHT)
     expect(page.locator("#settings-author-name")).to_be_visible()
     written.append(_shot(page, out, "28-settings-hub"))
+    _capture_dark_twin(
+        page, out, "48-settings-hub-dark", partial(_reopen_settings_dark, page, settings, profile)
+    )
 
     # 30. Prompts: the catalog and the selected prompt's editor. The page
     #     scrolls its own main; the sixth card's bottom lands above the fold,
@@ -968,6 +1013,9 @@ def _capture(
     _require_inside(cards.nth(0), name="first prompt card", top=TOP_BAR_HEIGHT)
     _require_inside(cards.nth(5), name="sixth prompt card", top=TOP_BAR_HEIGHT)
     written.append(_shot(page, out, "30-prompts"))
+    _capture_dark_twin(
+        page, out, "49-prompts-dark", partial(_reopen_prompts_dark, page, prompts, cards)
+    )
 
     # 27. Causality: the seeded three-chapter chain with its one open gap,
     #     all three chapter groups inside the track's own width.
@@ -1010,6 +1058,9 @@ def _capture(
             "the viewport foot; the content column does not fill the page height"
         )
     written.append(_shot(page, out, "27-causality"))
+    _capture_dark_twin(
+        page, out, "47-causality-dark", partial(_reopen_causality_dark, page, causality_novel)
+    )
 
     # 41/42. The timeline: six placed events and three unordered notes.
     timeline_novel = _seed_timeline(api)
@@ -1066,7 +1117,7 @@ def _capture(
     _set_theme(page, "light")
     canon_novel = _seed_canon(
         api,
-        "The Still Bay",
+        WRITING_TITLE,
         "Mira meets Kavic at Vulcan.",
         ["Vulcan", "Kavic", "Mira"],
     )

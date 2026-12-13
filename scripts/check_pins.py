@@ -116,6 +116,7 @@ PINS: tuple[Pin, ...] = (
             (".github/workflows/mutation.yml", 2),
             (".github/workflows/_e2e.yml", 1),
             (".github/workflows/screenshots.yml", 1),
+            (".github/workflows/demo-videos.yml", 1),
             # One ref in the shared gates file: the other carries the
             # `# pg18` marker and belongs to the pin below.
             (".github/workflows/_container-gates.yml", 1),

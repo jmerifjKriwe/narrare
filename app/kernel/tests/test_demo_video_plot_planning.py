@@ -45,6 +45,7 @@ SCENE_BOXES = (
     {"x": 280.0, "y": 213.0, "width": 273.0, "height": 100.0},
     {"x": 600.0, "y": 213.0, "width": 287.0, "height": 100.0},
 )
+IDLING_BOX = {"x": 300.0, "y": 560.0, "width": 300.0, "height": 120.0}
 
 
 def _normalized(box: dict[str, float]) -> Focus:
@@ -173,6 +174,9 @@ def _capture_plot_planning(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
             "causality-chain": CHAIN_BOX,
             "causality-scene:nth=0": SCENE_BOXES[0],
             "causality-scene:nth=1": SCENE_BOXES[1],
+            "causality-planned-only:nth=0:xpath=ancestor::article[1]": SCENE_BOXES[0],
+            "causality-planned-only:nth=1:xpath=ancestor::article[1]": SCENE_BOXES[1],
+            "text:Checking for idling": IDLING_BOX,
         }
     )
 
@@ -200,6 +204,7 @@ def _capture_plot_planning(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
                 "7 chapters · 2 scenes in total · Causal thread: 1 open gap"
             )
             page.counts["causality-scene"] = 2
+            page.counts["causality-planned-only"] = 2
             page.texts["causality-link"] = "Forces"
 
     page.on_click = react_to_click
@@ -265,7 +270,7 @@ def test_capture_walks_the_real_planning_flow(monkeypatch: pytest.MonkeyPatch) -
     # the first chapter's two scenes, including the positional link between them.
     strip = _union([CHAIN_BOX, *SCENE_BOXES])
     assert chapters["causality"].focus == strip
-    assert chapters["causality"].keep_clear == strip
+    assert chapters["causality"].keep_clear == _union([CHAIN_BOX, *SCENE_BOXES, IDLING_BOX])
     assert chapters["causality"].zoom == CAUSALITY_ZOOM
     assert chapters["causality"].camera == "cut"
 
