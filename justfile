@@ -9,10 +9,6 @@ set dotenv-load := true
 dev-services:
     docker compose -f docker-compose.dev.yml up -d --wait postgres postgres_test
 
-# Stop the Postgres services.
-dev-services-stop:
-    docker compose -f docker-compose.dev.yml down
-
 # The ports of both dev stacks are the E2E env pair, not literals: the same
 # NARRE_E2E_API_PORT / NARRE_E2E_WEB_PORT configures `just dev` and the E2E
 # stacks (stack.py forwards its environment to `pnpm dev`, which vite reads),
@@ -91,11 +87,6 @@ typecheck:
 [positional-arguments]
 embed-eval *args:
     uv run python -m scripts.embedding_eval "$@"
-
-# Apply formatting and the import fixes ruff can make.
-format:
-    uv run ruff check --fix app scripts e2e
-    uv run ruff format app scripts e2e
 
 # xdist by default: each worker mints its own per-run test database
 # (app/kernel/db/testsupport.py), so workers never truncate each other's
@@ -226,10 +217,6 @@ db-revision message:
     NARRE_DATABASE_URL="$(uv run python -c 'from app.kernel.db.session import DATABASE_URL; print(DATABASE_URL)')" \
         uv run alembic revision --autogenerate -m "$1"
 
-# A psql shell on the development database.
-db-shell:
-    docker compose -f docker-compose.dev.yml exec postgres psql -U narrare -d narrare_v2_dev
-
 # Write the OpenAPI document, the capability views and the typed web client.
 generate:
     uv run python -m scripts.generate_capabilities
@@ -255,8 +242,3 @@ check-generated:
 # Scaffold a capability folder: just new-capability notes
 new-capability name:
     uv run python -m scripts.new_capability "{{name}}"
-
-# SonarCloud: just sonar qg | issues [--all] [--severity ...] | measures | hotspots
-[positional-arguments]
-sonar *args:
-    uv run python -m scripts.sonar "$@"
