@@ -576,7 +576,7 @@ export function useExportNovel(): UseMutationResult<ZipDownload, Error, string> 
         parseAs: "blob",
       });
       if (!response.ok || !data) throw refused("export refused", response, error);
-      // `parseAs: "blob"` reads the ZIP bytes at runtime; openapi-fetch's
+      // `parseAs: "blob"` reads the ZIP bytes at runtime; openapi-typesafe-fetch's
       // init intersection widens the literal, so the inferred result still
       // names the JSON receipt the ZIP answer is not — one cast at the
       // boundary, the import upload's own precedent.
@@ -1137,7 +1137,7 @@ export function useDocumentChunksQuery(
  * Uploading a document (W5 Task 6): the real multipart endpoint, the file
  * in the API's own `file` field. The schema types the multipart body's
  * file as a string; the wire carries FormData — one cast at the boundary
- * (the export blob's precedent). openapi-fetch passes FormData through
+ * (the export blob's precedent). openapi-typesafe-fetch passes FormData through
  * untouched and lets the browser set the multipart boundary. The title is
  * the file's own name (the server resolves it when no form title rides
  * along). The write invalidates the documents list on SETTLING — not only
@@ -1573,7 +1573,7 @@ export function useCreateTimelineEvent(
  * Editing an event: only the carried fields are the change (the partial-
  * update contract — see `TimelineEventChanges`), so the caller sends only
  * what the writer dirtied. The body crosses the generated type's boundary
- * with one cast: openapi-typescript types the schema's defaulted fields
+ * with one cast: openapi-typesafe types the schema's defaulted fields
  * (description, date_label, character_names) as required, while the
  * server's `exclude_unset` honors their absence — the same one-cast rule
  * the export blob and the upload form carry. A refusal carries status

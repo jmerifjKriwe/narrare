@@ -302,7 +302,7 @@ git config merge.narrare-generated.driver "uv run python scripts/merge_json.py -
 
 The generated driver rebuilds the capability views and `openapi.json`
 in-process. `web/lib/api/schema.d.ts` is produced by the Node
-`openapi-typescript` step and stays manual: after a merge that touches it, run
+`openapi-typesafe` step and stays manual: after a merge that touches it, run
 `just generate`.
 
 ## Code of Conduct
