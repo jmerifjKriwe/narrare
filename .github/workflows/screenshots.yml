@@ -267,19 +267,21 @@ jobs:
             # a subset capture writes into a pre-populated directory).
             # Decide forces every shot when a PR is already open at decide
             # time, so a non-full capture here means the pending PR was
-            # discovered only at publish; mirroring its subset tree would
-            # revert frames outside the selection. Leave the pending
-            # branch untouched: the next qualifying run sees it at decide
-            # time, forces all shots, and stacks correctly.
+            # discovered only at publish. Such a subset capture stacks its
+            # selected frames onto the pending tip below instead of
+            # mirroring the whole tree (which would revert frames outside
+            # the selection) or discarding the capture (which would
+            # advance the successful-run checkpoint over frames that were
+            # never published).
             capture_full=true
             if [ "$EVENT" = "push" ]; then
               capture_full=$(python3 -c 'import sys; from scripts.screenshot_manifest import selection_is_full; print("true" if selection_is_full(sys.argv[1]) else "false")' "$SHOTS")
             fi
             if [ "$capture_full" != "true" ]; then
-              echo "subset screenshot capture discovered pending update PR #$pending_number at publish; leaving $pending_branch untouched"
-              exit 0
+              echo "subset screenshot capture discovered pending update PR #$pending_number at publish; stacking its selected frames on $pending_branch"
+            else
+              echo "screenshot update PR #$pending_number is already open; stacking the newest captures on $pending_branch"
             fi
-            echo "screenshot update PR #$pending_number is already open; stacking the newest captures on $pending_branch"
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             # shellcheck disable=SC2016
@@ -319,10 +321,10 @@ jobs:
             # The trailer, not the merge-base, is the base of a stacked
             # branch: for C3->C2->C1->M1 the merge-base against main is
             # always M1 (branch creation), never the M2/M3 a later stack
-            # was captured from. Only a pre-trailer pending tip (created
-            # before trailers landed) falls back to the merge-base. A
-            # present-but-malformed or duplicated trailer, or a base that
-            # is not a fetched commit, fails loud instead of mirroring.
+            # was captured from -- which is why an unmarked tip cannot
+            # fall back to it (see below). A present-but-malformed or
+            # duplicated trailer, or a base that is not a fetched commit,
+            # fails loud instead of mirroring.
             pending_base=""
             pending_trailers=$(git log -1 --format=%B "$pending_tip" | grep '^Captured-from: ' || true)
             if [ -n "$pending_trailers" ]; then
@@ -344,20 +346,61 @@ jobs:
                   ;;
               esac
             else
-              pending_base=$(git merge-base "$pending_tip" refs/remotes/origin/main)
+              # No trailer: provenance unknown. The merge-base against
+              # main cannot help -- for a stacked unmarked branch it
+              # always returns the branch-creation commit, never the
+              # newest stack's base, so it would let an intermediate
+              # retry overwrite newer frames. Only a capture made at the
+              # current main tip safely supersedes an unmarked tip (and
+              # stamps it); anything older skips, leaving the branch
+              # untouched.
+              pending_base=""
+              main_tip=$(git rev-parse refs/remotes/origin/main)
+              if [ "$capture_head" != "$main_tip" ]; then
+                echo "stale screenshot run: pending tip carries no Captured-from trailer and capture $capture_head is not the current main tip $main_tip; leaving $pending_branch untouched"
+                rm -rf "$capture_dir"
+                exit 0
+              fi
             fi
-            if ! git rev-parse --verify -q "${pending_base}^{commit}" >/dev/null; then
+            if [ -n "$pending_base" ] && ! git rev-parse --verify -q "${pending_base}^{commit}" >/dev/null; then
               echo "::error::Pending screenshot capture base $pending_base is not a fetched commit; refusing to update $pending_branch"
               exit 1
             fi
-            if [ "$capture_head" != "$pending_base" ] && git merge-base --is-ancestor "$capture_head" "$pending_base"; then
+            if [ -n "$pending_base" ] && [ "$capture_head" != "$pending_base" ] && git merge-base --is-ancestor "$capture_head" "$pending_base"; then
               echo "stale screenshot run: captures from $capture_head predate the pending branch base $pending_base; leaving $pending_branch untouched"
               rm -rf "$capture_dir"
               exit 0
             fi
+            # The capture checkout's manifest, read before checking out
+            # the pending tip replaces the working tree. Only the subset
+            # path needs it, for orphan cleanup: a shot the manifest no
+            # longer lists must drop out of the pending tree.
+            manifest_shots=""
+            if [ "$capture_full" != "true" ]; then
+              manifest_shots=$(python3 -c 'from scripts.screenshot_manifest import SHOTS; print(" ".join(shot.name for shot in SHOTS))')
+            fi
             git checkout -b "$pending_branch" "$pending_tip"
-            rm -rf assets/screenshots
-            cp -a "$capture_dir/screenshots" assets/screenshots
+            if [ "$capture_full" = "true" ]; then
+              rm -rf assets/screenshots
+              cp -a "$capture_dir/screenshots" assets/screenshots
+            else
+              # Subset stack: copy only the selected frames over the
+              # pending tree; unselected frames keep their pending
+              # versions, and pending PNGs the capture manifest no
+              # longer lists are removed (deletion-only mirror).
+              IFS=',' read -ra selected_shots <<< "$SHOTS"
+              for shot_name in "${selected_shots[@]}"; do
+                cp "$capture_dir/screenshots/${shot_name}.png" "assets/screenshots/${shot_name}.png"
+              done
+              for pending_png in assets/screenshots/*.png; do
+                [ -e "$pending_png" ] || continue
+                shot_name=$(basename "$pending_png" .png)
+                case " $manifest_shots " in
+                  *" $shot_name "*) ;;
+                  *) rm -f "$pending_png" ;;
+                esac
+              done
+            fi
             cp "$capture_dir/README.md" docs/screenshots/README.md
             rm -rf "$capture_dir"
             git add assets/screenshots docs/screenshots/README.md
