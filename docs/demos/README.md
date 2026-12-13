@@ -39,7 +39,7 @@ archive by itself. The other three reports are empty.
 ## Run it
 
 ```bash
-just dev-services
+docker compose -f docker-compose.dev.yml up -d --wait postgres postgres_test   # Postgres for the capture stack (also started by `just dev-setup`)
 uv run playwright install chromium
 pnpm --dir video install   # standalone renderer; not part of the root workspace
 just demo-video

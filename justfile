@@ -6,6 +6,7 @@
 set dotenv-load := true
 
 # Start the Postgres services the app and the tests need.
+[private]
 dev-services:
     docker compose -f docker-compose.dev.yml up -d --wait postgres postgres_test
 
@@ -19,11 +20,13 @@ dev-services:
 # NARRE_ALLOWED_ORIGINS is set explicitly.
 
 # API with reload on the configured port (default 8000).
+[private]
 dev-api:
     NARRE_ALLOWED_ORIGINS="${NARRE_ALLOWED_ORIGINS:-http://127.0.0.1:${NARRE_E2E_WEB_PORT:-3100},http://localhost:${NARRE_E2E_WEB_PORT:-3100}}" uv run uvicorn app.api.main:app --reload --port "${NARRE_E2E_API_PORT:-8000}"
 
 # Web app on the configured port (default 3100): vite reads
 # NARRE_E2E_WEB_PORT itself, no flag needed here.
+[private]
 dev-web:
     pnpm --dir web dev
 
@@ -55,6 +58,7 @@ dev-setup:
 check: lint typecheck check-brand check-design-tokens
 
 # Brand assets: regenerate-and-compare, no <text>/<font>, palette, path counts, PNG sizes.
+[private]
 check-brand:
     uv run python -m scripts.brand_assets --check
 
@@ -63,6 +67,7 @@ design-tokens:
     uv run python -m scripts.export_design_tokens
 
 # Portable design tokens are current: regenerate-and-compare, no writes.
+[private]
 check-design-tokens:
     uv run python -m scripts.export_design_tokens --check
 
@@ -166,7 +171,7 @@ test-frontend-changed:
 build:
     pnpm --dir web build
 
-# Capture the README's images from the real app (needs dev-services + playwright chromium).
+# Capture the README's images from the real app (needs the dev Postgres services — `just dev-setup` starts them — plus playwright chromium).
 [positional-arguments]
 screenshots *args:
     uv run python -m scripts.screenshots "$@"
