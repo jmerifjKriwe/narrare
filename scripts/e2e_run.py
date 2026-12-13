@@ -24,7 +24,11 @@ that logic:
   ``app.kernel.testing.e2e_guard`` (one local run at a time, its own port
   pair, orphaned stacks reaped first), exporting the run identity and ports
   to the pytest child; an attached run bypasses the guard, and a busy
-  machine exits 3 with one stderr line naming the holder.
+  machine exits 3 with one stderr line naming the holder. The lock fd is
+  passed to the pytest child (pass_fds, inheritable while held) so the
+  flock survives the parent's death for the suite's lifetime; an attached
+  run that finds the machine busy still runs, but leaves the active run's
+  results directory untouched.
 
 Relative paths resolve against the working directory: just runs recipes
 from the justfile's directory (the repo root), as it did for the bash
@@ -39,11 +43,12 @@ from __future__ import annotations
 
 import argparse
 import os
+import shlex
 import shutil
 import subprocess  # nosec B404 - fixed argv pytest/affected invocations, no shell
 import sys
 from collections.abc import Callable
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -53,6 +58,7 @@ from app.kernel.testing.e2e_guard import (
     RUN_OWNER_ENV,
     E2eRunBusyError,
     allocate_port_pair,
+    lock_is_held,
     new_run_id,
     reap_orphaned_stacks,
     run_lock,
@@ -63,6 +69,8 @@ if TYPE_CHECKING:
     from collections.abc import Generator, Mapping, Sequence
 
 Runner = Callable[..., subprocess.CompletedProcess[str]]
+
+SKIP_RESULTS_RENAME_ENV = "NARRE_E2E_SKIP_RESULTS_RENAME"
 
 RESULTS_DIR = Path("test-results")
 EMPTY_SCOPE_MESSAGE = "no capability touched — no browser suite owed"
@@ -167,35 +175,56 @@ def _busy_message(exc: E2eRunBusyError) -> str:
     return f"e2e_run: {exc}; wait for it or stop it first"
 
 
-def _parse_numprocesses(value: str) -> int:
+def _parse_numprocesses(value: str) -> int | None:
     # pytest-xdist accepts "auto" (one worker per CPU) and "logical"
     # (one per logical CPU); reserving only 1 for them would under-reserve
-    # ports, so size the reservation with the CPU count instead.
+    # ports, so size the reservation with the CPU count instead. A value
+    # that is neither is garbage: the caller ignores it and keeps scanning.
     if value in ("auto", "logical"):
         return os.cpu_count() or 1
     try:
         return int(value)
     except ValueError:
-        return 1
+        return None
 
 
-def _passthrough_workers(args: Sequence[str]) -> int:
+def _passthrough_workers(args: Sequence[str], environ: Mapping[str, str] | None = None) -> int:
+    """Workers the passthrough line will use: PYTEST_ADDOPTS, then args.
+
+    The combined token sequence is scanned in order and the last valid
+    ``-n``/``--numprocesses`` wins, matching pytest's own precedence (the
+    command line overrides addopts). Unparseable addopts and invalid
+    values are ignored, never fatal.
+    """
+    env: Mapping[str, str] = os.environ if environ is None else environ
+    tokens: list[str] = []
+    addopts = env.get("PYTEST_ADDOPTS", "")
+    if addopts:
+        with suppress(ValueError):
+            tokens.extend(shlex.split(addopts))
+    tokens.extend(args)
     workers = 1
     index = 0
-    while index < len(args):
-        arg = args[index]
-        if arg in ("-n", "--numprocesses"):
-            if index + 1 >= len(args):
-                workers = 1
-                index += 1
-            else:
-                workers = _parse_numprocesses(args[index + 1])
+    while index < len(tokens):
+        token = tokens[index]
+        if token in ("-n", "--numprocesses"):
+            if index + 1 < len(tokens):
+                parsed = _parse_numprocesses(tokens[index + 1])
+                if parsed is not None:
+                    workers = parsed
                 index += 2
+            else:
+                index += 1
             continue
-        if arg.startswith("--numprocesses="):
-            workers = _parse_numprocesses(arg.partition("=")[2])
-        elif arg.startswith("-n") and len(arg) > 2:
-            workers = _parse_numprocesses(arg[2:])
+        value: str | None = None
+        if token.startswith("--numprocesses="):
+            value = token.partition("=")[2]
+        elif token.startswith("-n") and len(token) > 2:
+            value = token[2:].lstrip("=")
+        if value is not None:
+            parsed = _parse_numprocesses(value)
+            if parsed is not None:
+                workers = parsed
         index += 1
     return workers
 
@@ -203,22 +232,44 @@ def _passthrough_workers(args: Sequence[str]) -> int:
 @contextmanager
 def _run_guard(
     workers: int, *, environ: Mapping[str, str] | None = None
-) -> Generator[dict[str, str]]:
+) -> Generator[tuple[dict[str, str], int | None]]:
+    """Yield (child env, lock fd) for one run; the fd is None when attached.
+
+    The guarded branch yields the inheritable lock fd so the caller can
+    pass it to the pytest child. The attached branch stays exempt from
+    the lock and allocation, but probes occupancy: while another run
+    holds the machine, the attached run must not rename that run's
+    results aside, so it yields the skip-rename marker instead.
+    """
     env: Mapping[str, str] = os.environ if environ is None else environ
     if _attached(env):
-        yield dict(env)
+        attached_env = dict(env)
+        if lock_is_held(environ=env):
+            attached_env[SKIP_RESULTS_RENAME_ENV] = "1"
+        yield attached_env, None
         return
-    with run_lock(environ=env):
+    with run_lock(environ=env) as lock_fd:
         run_id = new_run_id(os.getpid())
         reap_orphaned_stacks(run_id, environ=env)
         api, web = allocate_port_pair(workers, environ=env)
-        yield {
+        guarded_env = {
             **env,
             RUN_ID_ENV: run_id,
             RUN_OWNER_ENV: str(os.getpid()),
             "NARRE_E2E_API_PORT": str(api),
             "NARRE_E2E_WEB_PORT": str(web),
         }
+        guarded_env.pop(SKIP_RESULTS_RENAME_ENV, None)
+        yield guarded_env, lock_fd
+
+
+def _invoke_runner(
+    run: Runner, cmd: Sequence[str], env: Mapping[str, str], lock_fd: int | None
+) -> int:
+    """Run the pytest child, inheriting the lock fd when one is held."""
+    if lock_fd is None:
+        return run(cmd, env=env).returncode
+    return run(cmd, env=env, pass_fds=(lock_fd,)).returncode
 
 
 def run_full(
@@ -258,11 +309,12 @@ def run_full(
     )
     print(echo_text("e2e", decision), flush=True)
     try:
-        with _run_guard(decision.workers) as env:
-            rename_aside(results_dir, now=now)
-            return run(
-                build_full_command(paths, decision.workers, trace_flags()), env=env
-            ).returncode
+        with _run_guard(decision.workers) as (env, lock_fd):
+            if env.get(SKIP_RESULTS_RENAME_ENV) != "1":
+                rename_aside(results_dir, now=now)
+            return _invoke_runner(
+                run, build_full_command(paths, decision.workers, trace_flags()), env, lock_fd
+            )
     except E2eRunBusyError as exc:
         print(_busy_message(exc), file=sys.stderr)
         return 3
@@ -278,9 +330,10 @@ def run_passthrough(
     """Rename aside under the guard, then run pytest with caller's args first."""
     run: Runner = runner if runner is not None else subprocess.run
     try:
-        with _run_guard(_passthrough_workers(args)) as env:
-            rename_aside(results_dir, now=now)
-            return run(build_passthrough_command(args, trace_flags()), env=env).returncode
+        with _run_guard(_passthrough_workers(args)) as (env, lock_fd):
+            if env.get(SKIP_RESULTS_RENAME_ENV) != "1":
+                rename_aside(results_dir, now=now)
+            return _invoke_runner(run, build_passthrough_command(args, trace_flags()), env, lock_fd)
     except E2eRunBusyError as exc:
         print(_busy_message(exc), file=sys.stderr)
         return 3

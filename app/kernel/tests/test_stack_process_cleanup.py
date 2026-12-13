@@ -345,10 +345,10 @@ def test_spawn_records_real_records_and_stop_removes_them(
 
     monkeypatch.setattr(stack, "_signal_group", _signal_group)
     monkeypatch.setattr(stack, "_group_exists", _group_gone)
-    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("NARRE_E2E_GUARD_DIR", str(tmp_path / "guard"))
     monkeypatch.setenv("NARRE_E2E_RUN_ID", "4242-1")
     monkeypatch.setenv("NARRE_E2E_RUN_OWNER_PID", "4242")
-    env = {"XDG_RUNTIME_DIR": str(tmp_path)}
+    env = {"NARRE_E2E_GUARD_DIR": str(tmp_path / "guard")}
     _install_fake_popen(monkeypatch, 31401)
     proc_api = stack._spawn_api({})  # pyright: ignore[reportPrivateUsage]
     proc_web: Any = None
@@ -410,11 +410,11 @@ def test_stop_without_identity_creates_and_forgets_no_record(
 
     monkeypatch.setattr(stack, "_signal_group", _signal_group)
     monkeypatch.setattr(stack, "_group_exists", _group_gone)
-    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("NARRE_E2E_GUARD_DIR", str(tmp_path / "guard"))
     monkeypatch.delenv("NARRE_E2E_RUN_ID", raising=False)
     monkeypatch.delenv("NARRE_E2E_RUN_OWNER_PID", raising=False)
-    env = {"XDG_RUNTIME_DIR": str(tmp_path)}
-    records_dir = tmp_path / "narrare-e2e" / "records"
+    env = {"NARRE_E2E_GUARD_DIR": str(tmp_path / "guard")}
+    records_dir = tmp_path / "guard" / "records"
     _install_fake_popen(monkeypatch, 31403)
     proc = stack._spawn_api({})  # pyright: ignore[reportPrivateUsage]
     try:
@@ -426,3 +426,87 @@ def test_stop_without_identity_creates_and_forgets_no_record(
         assert not records_dir.exists() or list(records_dir.iterdir()) == []
     finally:
         _close_log_file(proc)
+
+
+def test_spawn_api_record_failure_stops_server_and_reraises(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed record must not leak the just-spawned server."""
+    signals: list[tuple[int, signal.Signals]] = []
+
+    def _signal_group(pgid: int, sig: signal.Signals) -> None:
+        signals.append((pgid, sig))
+
+    def _gone(_pgid: int) -> bool:
+        return False
+
+    def _boom(_record: stack.ProcessRecord) -> None:
+        raise RuntimeError("record boom")
+
+    monkeypatch.setattr(stack, "_signal_group", _signal_group)
+    monkeypatch.setattr(stack, "_group_exists", _gone)
+
+    def _forget(*_args: object, **_kwargs: object) -> None:
+        return None
+
+    monkeypatch.setattr(stack, "forget_process", _forget)
+    monkeypatch.setattr(stack, "record_process", _boom)
+    monkeypatch.setenv("NARRE_E2E_RUN_ID", "4242-1")
+    monkeypatch.setenv("NARRE_E2E_RUN_OWNER_PID", "4242")
+    _install_fake_popen(monkeypatch, 31341)
+
+    with pytest.raises(RuntimeError, match="record boom"):
+        stack._spawn_api({})  # pyright: ignore[reportPrivateUsage]
+
+    assert signals == [(31341, signal.SIGTERM)]
+
+
+def test_spawn_web_record_failure_stops_server_and_reraises(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed record must not leak the just-spawned dev server."""
+    signals: list[tuple[int, signal.Signals]] = []
+
+    def _signal_group(pgid: int, sig: signal.Signals) -> None:
+        signals.append((pgid, sig))
+
+    def _gone(_pgid: int) -> bool:
+        return False
+
+    def _boom(_record: stack.ProcessRecord) -> None:
+        raise RuntimeError("record boom")
+
+    def _which(_name: str) -> str:
+        return "/fake/pnpm"
+
+    monkeypatch.setattr(stack, "_signal_group", _signal_group)
+    monkeypatch.setattr(stack, "_group_exists", _gone)
+
+    def _forget(*_args: object, **_kwargs: object) -> None:
+        return None
+
+    monkeypatch.setattr(stack, "forget_process", _forget)
+    monkeypatch.setattr(stack, "record_process", _boom)
+    monkeypatch.setattr(stack.shutil, "which", _which)
+    monkeypatch.setenv("NARRE_E2E_RUN_ID", "4242-1")
+    monkeypatch.setenv("NARRE_E2E_RUN_OWNER_PID", "4242")
+    _install_fake_popen(monkeypatch, 31342)
+
+    with pytest.raises(RuntimeError, match="record boom"):
+        stack._spawn_web()  # pyright: ignore[reportPrivateUsage]
+
+    assert signals == [(31342, signal.SIGTERM)]
+
+
+def test_spawn_environments_carry_run_identity(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Spawn envs name the run explicitly, even over a caller extra."""
+    monkeypatch.setenv("NARRE_E2E_RUN_ID", "4242-9")
+    monkeypatch.setenv("NARRE_E2E_RUN_OWNER_PID", "4242")
+
+    api_env = stack._environment("db", {"NARRE_E2E_RUN_ID": "bogus"})  # pyright: ignore[reportPrivateUsage]
+    assert api_env["NARRE_E2E_RUN_ID"] == "4242-9"
+    assert api_env["NARRE_E2E_RUN_OWNER_PID"] == "4242"
+
+    web_env = stack._web_environment()  # pyright: ignore[reportPrivateUsage]
+    assert web_env["NARRE_E2E_RUN_ID"] == "4242-9"
+    assert web_env["NARRE_E2E_RUN_OWNER_PID"] == "4242"

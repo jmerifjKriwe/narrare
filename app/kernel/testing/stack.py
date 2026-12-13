@@ -311,17 +311,21 @@ def _spawn_api(environment: dict[str, str]) -> subprocess.Popen[bytes]:
     identity = _run_identity()
     if identity is not None:
         run_id, owner_pid = identity
-        record_process(
-            ProcessRecord(
-                run_id=run_id,
-                owner_pid=owner_pid,
-                pid=proc.pid,
-                pgid=proc.pid,
-                port=API_PORT,
-                kind="api",
-                marker="uvicorn",
+        try:
+            record_process(
+                ProcessRecord(
+                    run_id=run_id,
+                    owner_pid=owner_pid,
+                    pid=proc.pid,
+                    pgid=proc.pid,
+                    port=API_PORT,
+                    kind="api",
+                    marker="uvicorn",
+                )
             )
-        )
+        except BaseException:
+            _stop(proc)
+            raise
     return proc
 
 
@@ -407,12 +411,17 @@ def _web_environment() -> dict[str, str]:
     forwarded stale value would bind the port the neighbour already owns.
     The cache flag is the stack's contract (#634) and cannot be switched off.
     """
-    return {
+    environment = {
         **os.environ,
         "NARRE_E2E_API_PORT": str(API_PORT),
         "NARRE_E2E_WEB_PORT": str(WEB_PORT),
         "NARRE_E2E_NO_HTTP_CACHE": "1",
     }
+    identity = _run_identity()
+    if identity is not None:
+        environment[RUN_ID_ENV] = identity[0]
+        environment[RUN_OWNER_ENV] = str(identity[1])
+    return environment
 
 
 def _spawn_web() -> subprocess.Popen[bytes]:
@@ -433,17 +442,21 @@ def _spawn_web() -> subprocess.Popen[bytes]:
     identity = _run_identity()
     if identity is not None:
         run_id, owner_pid = identity
-        record_process(
-            ProcessRecord(
-                run_id=run_id,
-                owner_pid=owner_pid,
-                pid=proc.pid,
-                pgid=proc.pid,
-                port=WEB_PORT,
-                kind="web",
-                marker="vite",
+        try:
+            record_process(
+                ProcessRecord(
+                    run_id=run_id,
+                    owner_pid=owner_pid,
+                    pid=proc.pid,
+                    pgid=proc.pid,
+                    port=WEB_PORT,
+                    kind="web",
+                    marker="vite",
+                )
             )
-        )
+        except BaseException:
+            _stop(proc)
+            raise
     return proc
 
 
@@ -561,7 +574,7 @@ def _environment(database: str, env: dict[str, str] | None) -> dict[str, str]:
     # default wins over the ambient environment; the caller's `env` below still
     # overrides it (the settings E2E names its own ReleaseVendor).
     base["NARRE_UPDATE_CHECK_URL"] = "off"
-    return {
+    merged = {
         **base,
         **(env or {}),
         # Vite otherwise answers transformed modules with no-cache, and each of
@@ -573,6 +586,14 @@ def _environment(database: str, env: dict[str, str] | None) -> dict[str, str]:
         # extras: a caller cannot switch the stack's contract off.
         "NARRE_E2E_NO_HTTP_CACHE": "1",
     }
+    # The spawned API must carry this run's identity in its environment even
+    # when a caller extra would drop it: orphan reaping identifies the group
+    # by the run id in a member's environ.
+    identity = _run_identity()
+    if identity is not None:
+        merged[RUN_ID_ENV] = identity[0]
+        merged[RUN_OWNER_ENV] = str(identity[1])
+    return merged
 
 
 @contextmanager

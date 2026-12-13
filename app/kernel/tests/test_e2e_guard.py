@@ -1,6 +1,6 @@
 """The local E2E machine guard: one run at a time, its own ports, reaping.
 
-Most tests run against fakes or a throwaway ``XDG_RUNTIME_DIR``. The
+Most tests run against fakes or a throwaway ``NARRE_E2E_GUARD_DIR``. The
 real-subprocess tests exist and signal only process groups they spawned
 themselves; no test reads the developer's real environment or binds a
 stack port beyond an ephemeral probe.
@@ -11,6 +11,7 @@ import json
 import os
 import signal
 import socket
+import stat
 import subprocess
 import sys
 import tempfile
@@ -27,6 +28,7 @@ from app.kernel.testing.e2e_guard import (
     allocate_port_pair,
     forget_process,
     guard_dir,
+    lock_is_held,
     new_run_id,
     port_is_free,
     read_records,
@@ -36,12 +38,13 @@ from app.kernel.testing.e2e_guard import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from pathlib import Path
 
 
 @pytest.fixture
 def env(tmp_path: Path) -> dict[str, str]:
-    return {"XDG_RUNTIME_DIR": str(tmp_path)}
+    return {"NARRE_E2E_GUARD_DIR": str(tmp_path)}
 
 
 class FakeClock:
@@ -59,6 +62,12 @@ class FakeClock:
         self.now += seconds
 
 
+def _members(run_id: str, *cmdlines: str) -> list[tuple[str, str]]:
+    """Group members whose environ carries run_id (the reap identity)."""
+    environ = f"NARRE_E2E_RUN_ID={run_id}\x00PATH=/usr/bin\x00"
+    return [(cmdline, environ) for cmdline in cmdlines]
+
+
 class ReapFakes:
     """Injectable seams for reap_orphaned_stacks; nothing real is signalled."""
 
@@ -66,13 +75,13 @@ class ReapFakes:
         self,
         *,
         live_owners: set[int] | None = None,
-        group_cmdlines: dict[int, list[str]] | None = None,
+        group_members: dict[int, list[tuple[str, str]]] | None = None,
         alive_groups: set[int] | None = None,
         dies_on_term: bool = True,
         polls_before_death_after_term: int | None = None,
     ) -> None:
         self.live_owners = live_owners or set()
-        self.group_cmdlines = group_cmdlines or {}
+        self.group_members = group_members or {}
         self.alive_groups = alive_groups or set()
         self.dies_on_term = dies_on_term
         self.signals: list[tuple[int, signal.Signals]] = []
@@ -83,8 +92,8 @@ class ReapFakes:
     def pid_alive(self, pid: int) -> bool:
         return pid in self.live_owners
 
-    def read_group_cmdlines(self, pgid: int) -> list[str]:
-        return list(self.group_cmdlines.get(pgid, []))
+    def read_group_members(self, pgid: int) -> list[tuple[str, str]]:
+        return list(self.group_members.get(pgid, []))
 
     def group_alive(self, pgid: int) -> bool:
         if pgid not in self.alive_groups:
@@ -114,7 +123,7 @@ class ReapFakes:
             environ=env,
             shutdown_timeout=0.2,
             pid_alive=self.pid_alive,
-            read_group_cmdlines=self.read_group_cmdlines,
+            read_group_members=self.read_group_members,
             kill_group=self.kill_group,
             group_alive=self.group_alive,
             monotonic=self.clock.monotonic,
@@ -136,8 +145,8 @@ def _record(**overrides: object) -> ProcessRecord:
     return ProcessRecord(**fields)  # type: ignore[arg-type]
 
 
-def test_guard_dir_under_xdg_runtime_dir(env: dict[str, str], tmp_path: Path) -> None:
-    assert guard_dir(environ=env) == tmp_path / "narrare-e2e"
+def test_guard_dir_under_explicit_env(env: dict[str, str], tmp_path: Path) -> None:
+    assert guard_dir(environ=env) == tmp_path
     assert guard_dir(environ=env).is_dir()
 
 
@@ -147,10 +156,41 @@ def test_guard_dir_falls_back_to_tempdir(tmp_path: Path, monkeypatch: pytest.Mon
     expected = fake_temp / "narrare-e2e"
     assert guard_dir(environ={}) == expected
     assert guard_dir(environ={"XDG_RUNTIME_DIR": "   "}) == expected
+    assert guard_dir(environ={"NARRE_E2E_GUARD_DIR": "  "}) == expected
 
 
-def test_guard_dir_strips_xdg_runtime_dir(tmp_path: Path) -> None:
-    assert guard_dir(environ={"XDG_RUNTIME_DIR": f"  {tmp_path}  "}) == tmp_path / "narrare-e2e"
+def test_guard_dir_ignores_xdg_runtime_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    fake_temp = tmp_path / "shared-temp"
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(fake_temp))
+    first = guard_dir(environ={"XDG_RUNTIME_DIR": str(tmp_path / "one")})
+    second = guard_dir(environ={"XDG_RUNTIME_DIR": str(tmp_path / "two")})
+    assert first == second == fake_temp / "narrare-e2e"
+
+
+def test_guard_dir_strips_explicit_env(tmp_path: Path) -> None:
+    assert guard_dir(environ={"NARRE_E2E_GUARD_DIR": f"  {tmp_path}  "}) == tmp_path
+
+
+def test_guard_dir_created_with_mode_0700(tmp_path: Path) -> None:
+    fresh = tmp_path / "fresh-guard"
+    assert guard_dir(environ={"NARRE_E2E_GUARD_DIR": str(fresh)}) == fresh
+    assert stat.S_IMODE(fresh.stat().st_mode) == 0o700
+
+
+def test_guard_dir_symlink_raises(tmp_path: Path) -> None:
+    real = tmp_path / "real"
+    real.mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(real, target_is_directory=True)
+    with pytest.raises(RuntimeError, match="symlink"):
+        guard_dir(environ={"NARRE_E2E_GUARD_DIR": str(link)})
+
+
+def test_guard_dir_wrong_uid_raises(env: dict[str, str], monkeypatch: pytest.MonkeyPatch) -> None:
+    guard_dir(environ=env)
+    monkeypatch.setattr(e2e_guard, "_current_uid", lambda: (os.getuid() or 0) + 1)
+    with pytest.raises(RuntimeError, match="another user"):
+        guard_dir(environ=env)
 
 
 def test_new_run_id_is_owner_prefixed() -> None:
@@ -172,6 +212,46 @@ def test_run_lock_second_acquire_raises_busy_with_holder(env: dict[str, str]) ->
 def test_run_lock_can_be_reacquired_after_release(env: dict[str, str]) -> None:
     with run_lock(environ=env):
         pass
+    with run_lock(environ=env):
+        pass
+
+
+def test_lock_is_held_reports_missing_held_and_free(env: dict[str, str]) -> None:
+    assert lock_is_held(environ=env) is False
+    assert not (guard_dir(environ=env) / "e2e.lock").exists()
+    with run_lock(environ=env):
+        assert lock_is_held(environ=env) is True
+    assert lock_is_held(environ=env) is False
+
+
+def test_run_lock_symlink_lock_file_raises(env: dict[str, str], tmp_path: Path) -> None:
+    guard = guard_dir(environ=env)
+    target = tmp_path / "elsewhere.lock"
+    target.write_text("", encoding="utf-8")
+    (guard / "e2e.lock").symlink_to(target)
+    with pytest.raises(RuntimeError, match="not a regular file"), run_lock(environ=env):
+        pass
+
+
+def test_lock_fd_inherited_by_child_survives_parent_release(env: dict[str, str]) -> None:
+    """The flock lives on the open file description the child inherits."""
+    child: subprocess.Popen[bytes] | None = None
+    try:
+        with run_lock(environ=env) as lock_fd:
+            assert isinstance(lock_fd, int)
+            child = subprocess.Popen(
+                [sys.executable, "-c", "import time; time.sleep(60)"],
+                pass_fds=(lock_fd,),
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        with pytest.raises(E2eRunBusyError), run_lock(environ=env):
+            pass
+        assert lock_is_held(environ=env) is True
+    finally:
+        if child is not None:
+            child.kill()
+            child.wait(timeout=10)
     with run_lock(environ=env):
         pass
 
@@ -318,6 +398,45 @@ def test_read_records_without_records_dir_is_empty(env: dict[str, str]) -> None:
     assert read_records(environ=env) == []
 
 
+def test_read_records_skips_symlink_entry(env: dict[str, str], tmp_path: Path) -> None:
+    record = _record()
+    record_process(record, environ=env)
+    target = tmp_path / "linked-target.json"
+    target.write_text(
+        json.dumps(
+            {
+                "run_id": "555-1",
+                "owner_pid": 555,
+                "pid": 555001,
+                "pgid": 555001,
+                "port": 8500,
+                "kind": "web",
+                "marker": "vite",
+            }
+        ),
+        encoding="utf-8",
+    )
+    records_dir = guard_dir(environ=env) / "records"
+    (records_dir / "linked-555001.json").symlink_to(target)
+    assert read_records(environ=env) == [record]
+
+
+def test_read_records_skips_foreign_uid_entries(
+    env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = guard_dir(environ=env)
+    record_process(_record(), environ=env)
+
+    # Bypass the root trust check (its own test pins the raise) to reach
+    # the records-level skip: a foreign-owned records dir reads as empty.
+    def _guard(environ: Mapping[str, str] | None = None) -> Path:
+        return root
+
+    monkeypatch.setattr(e2e_guard, "guard_dir", _guard)
+    monkeypatch.setattr(e2e_guard, "_current_uid", lambda: (os.getuid() or 0) + 1)
+    assert read_records(environ=env) == []
+
+
 def test_reap_kills_only_dead_owner_matching_records(env: dict[str, str]) -> None:
     orphan = _record()
     live = _record(run_id="222-1", owner_pid=222, pid=987002, pgid=987002, port=8200)
@@ -327,11 +446,15 @@ def test_reap_kills_only_dead_owner_matching_records(env: dict[str, str]) -> Non
         record_process(record, environ=env)
     fakes = ReapFakes(
         live_owners={222},
-        group_cmdlines={
-            987001: ["node /web/node_modules/.bin/pnpm dev", "uvicorn app.main:app --port 8100"],
-            987002: ["uvicorn app.main:app --port 8200"],
-            987003: ["/usr/bin/python unrelated"],
-            987004: ["uvicorn app.main:app --port 3100"],
+        group_members={
+            987001: _members(
+                "111-1",
+                "node /web/node_modules/.bin/pnpm dev",
+                "uvicorn app.main:app --port 8100",
+            ),
+            987002: _members("222-1", "uvicorn app.main:app --port 8200"),
+            987003: _members("333-1", "/usr/bin/python unrelated"),
+            987004: _members("999-1", "uvicorn app.main:app --port 3100"),
         },
         alive_groups={987001, 987002, 987003, 987004},
     )
@@ -347,7 +470,7 @@ def test_reap_escalates_to_sigkill_when_group_survives_term(env: dict[str, str])
     record = _record()
     record_process(record, environ=env)
     fakes = ReapFakes(
-        group_cmdlines={record.pgid: ["uvicorn app.main:app --port 8100"]},
+        group_members={record.pgid: _members(record.run_id, "uvicorn app.main:app --port 8100")},
         alive_groups={record.pgid},
         dies_on_term=False,
     )
@@ -364,7 +487,9 @@ def test_reap_escalates_to_sigkill_when_group_survives_term(env: dict[str, str])
 def test_reap_forgets_dead_owner_records_whose_group_is_gone(env: dict[str, str]) -> None:
     record = _record()
     record_process(record, environ=env)
-    fakes = ReapFakes(group_cmdlines={record.pgid: ["uvicorn app.main:app --port 8100"]})
+    fakes = ReapFakes(
+        group_members={record.pgid: _members(record.run_id, "uvicorn app.main:app --port 8100")}
+    )
 
     assert fakes.reap("999-1", env) == 0
     assert fakes.signals == []
@@ -375,7 +500,7 @@ def test_reap_forgets_api_record_when_port_not_in_cmdline(env: dict[str, str]) -
     record = _record()
     record_process(record, environ=env)
     fakes = ReapFakes(
-        group_cmdlines={record.pgid: ["uvicorn app.main:app --port 1234"]},
+        group_members={record.pgid: _members(record.run_id, "uvicorn app.main:app --port 1234")},
         alive_groups={record.pgid},
     )
 
@@ -389,11 +514,12 @@ def test_reap_web_record_needs_marker_only_not_port(env: dict[str, str]) -> None
     record_process(record, environ=env)
     fakes = ReapFakes(
         # Leader cmdline (pnpm) carries no marker; a group member does.
-        group_cmdlines={
-            record.pgid: [
+        group_members={
+            record.pgid: _members(
+                record.run_id,
                 "node /usr/bin/pnpm dev",
                 "node /web/node_modules/.bin/vite --host 127.0.0.1",
-            ]
+            )
         },
         alive_groups={record.pgid},
     )
@@ -413,7 +539,7 @@ def test_reap_empty_marker_record_kills_nothing(
 
     monkeypatch.setattr(e2e_guard, "read_records", _read_records)
     fakes = ReapFakes(
-        group_cmdlines={record.pgid: ["node vite"]},
+        group_members={record.pgid: _members(record.run_id, "node vite")},
         alive_groups={record.pgid},
     )
 
@@ -428,9 +554,9 @@ def test_reap_forgets_record_when_no_group_member_matches(
     record_process(record, environ=env)
     fakes = ReapFakes(
         # A matching cmdline in some other group is never scanned for this pgid.
-        group_cmdlines={
-            record.pgid: ["node /usr/bin/pnpm dev"],
-            record.pgid + 1: ["uvicorn app.main:app --port 8100"],
+        group_members={
+            record.pgid: _members(record.run_id, "node /usr/bin/pnpm dev"),
+            record.pgid + 1: _members(record.run_id, "uvicorn app.main:app --port 8100"),
         },
         alive_groups={record.pgid},
     )
@@ -443,7 +569,7 @@ def test_reap_forgets_record_when_no_group_member_matches(
 def test_reap_forgets_record_when_group_scan_is_empty(env: dict[str, str]) -> None:
     record = _record()
     record_process(record, environ=env)
-    fakes = ReapFakes(group_cmdlines={record.pgid: []}, alive_groups={record.pgid})
+    fakes = ReapFakes(group_members={record.pgid: []}, alive_groups={record.pgid})
 
     assert fakes.reap("999-1", env) == 0
     assert fakes.signals == []
@@ -454,7 +580,7 @@ def test_reap_graceful_poll_exit_after_term_without_sigkill(env: dict[str, str])
     record = _record(kind="web", marker="vite", port=3200)
     record_process(record, environ=env)
     fakes = ReapFakes(
-        group_cmdlines={record.pgid: ["node /web/node_modules/.bin/vite"]},
+        group_members={record.pgid: _members(record.run_id, "node /web/node_modules/.bin/vite")},
         alive_groups={record.pgid},
         dies_on_term=False,
         polls_before_death_after_term=2,
@@ -471,8 +597,12 @@ def test_reap_matches_api_port_on_member_cmdline_not_leader(env: dict[str, str])
     record_process(record, environ=env)
     fakes = ReapFakes(
         # Marker without the port on one member, both on the same member here.
-        group_cmdlines={
-            record.pgid: ["uvicorn other --port 9999", "uvicorn app.main:app --port 8100"]
+        group_members={
+            record.pgid: _members(
+                record.run_id,
+                "uvicorn other --port 9999",
+                "uvicorn app.main:app --port 8100",
+            )
         },
         alive_groups={record.pgid},
     )
@@ -487,9 +617,40 @@ def test_reap_api_needs_marker_and_port_on_the_same_cmdline(env: dict[str, str])
     record_process(record, environ=env)
     fakes = ReapFakes(
         # Marker on one member, port on another: neither cmdline matches alone.
-        group_cmdlines={record.pgid: ["uvicorn app.main:app", "node --port 8100"]},
+        group_members={
+            record.pgid: _members(record.run_id, "uvicorn app.main:app", "node --port 8100")
+        },
         alive_groups={record.pgid},
     )
+    assert fakes.reap("999-1", env) == 0
+    assert fakes.signals == []
+    assert read_records(environ=env) == []
+
+
+def test_reap_web_startup_shape_reaps_on_env_run_id_alone(env: dict[str, str]) -> None:
+    # pnpm startup window: no member cmdline carries the vite marker yet,
+    # but a member's environ carries the run id, and for web that suffices.
+    record = _record(kind="web", marker="vite", port=3200)
+    record_process(record, environ=env)
+    fakes = ReapFakes(
+        group_members={record.pgid: _members(record.run_id, "node /usr/bin/pnpm dev")},
+        alive_groups={record.pgid},
+    )
+
+    assert fakes.reap("999-1", env) == 1
+    assert fakes.signals == [(record.pgid, signal.SIGTERM)]
+    assert read_records(environ=env) == []
+
+
+def test_reap_forgets_when_member_env_carries_wrong_run_id(env: dict[str, str]) -> None:
+    # Cmdline marker and port both match, but the environ names another run.
+    record = _record()
+    record_process(record, environ=env)
+    fakes = ReapFakes(
+        group_members={record.pgid: _members("777-7", "uvicorn app.main:app --port 8100")},
+        alive_groups={record.pgid},
+    )
+
     assert fakes.reap("999-1", env) == 0
     assert fakes.signals == []
     assert read_records(environ=env) == []
@@ -519,7 +680,9 @@ def _dead_pid() -> int:
     return proc.pid
 
 
-def _spawn_wrapper(*, leader_stays: bool) -> tuple[subprocess.Popen[bytes], int]:
+def _spawn_wrapper(
+    *, leader_stays: bool, run_id: str | None = None
+) -> tuple[subprocess.Popen[bytes], int]:
     """Session leader spawning a sleep child whose argv carries the marker.
 
     The marker is built by concatenation, so the leader's own cmdline never
@@ -533,10 +696,12 @@ def _spawn_wrapper(*, leader_stays: bool) -> tuple[subprocess.Popen[bytes], int]
         "print(child.pid, flush=True)\n"
         f"{tail_script}"
     )
+    leader_env = {**os.environ, "NARRE_E2E_RUN_ID": run_id} if run_id is not None else None
     leader = subprocess.Popen(  # noqa: S603 fixed argument list, this interpreter
         [sys.executable, "-c", script],
         stdout=subprocess.PIPE,
         start_new_session=True,
+        env=leader_env,
     )
     assert leader.stdout is not None
     child_pid = int(leader.stdout.readline())
@@ -551,7 +716,7 @@ def _kill_recorded_group(pgid: int) -> None:
 
 
 def test_reap_real_group_when_leader_alive_but_child_carries_marker(env: dict[str, str]) -> None:
-    leader, child_pid = _spawn_wrapper(leader_stays=True)
+    leader, child_pid = _spawn_wrapper(leader_stays=True, run_id="111-1")
     pgid = leader.pid
     try:
         assert _proc_alive(child_pid)
@@ -578,7 +743,7 @@ def test_reap_real_group_when_leader_alive_but_child_carries_marker(env: dict[st
 
 
 def test_reap_real_group_when_leader_exited_but_child_remains(env: dict[str, str]) -> None:
-    leader, child_pid = _spawn_wrapper(leader_stays=False)
+    leader, child_pid = _spawn_wrapper(leader_stays=False, run_id="111-1")
     pgid = leader.pid
     try:
         assert leader.poll() is not None

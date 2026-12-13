@@ -72,17 +72,17 @@ def _explicit(workers: int) -> Callable[[str], WorkerDecision]:
 def _isolated_guard_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Isolate every test from the host machine guard.
 
-    This fixture points ``XDG_RUNTIME_DIR`` at a throwaway directory and
+    This fixture points ``NARRE_E2E_GUARD_DIR`` at a throwaway directory and
     clears ``NARRE_E2E_ATTACH``, ``NARRE_E2E_API_PORT`` and
     ``NARRE_E2E_WEB_PORT``, so tests do not acquire the host's real
-    ``$XDG_RUNTIME_DIR/narrare-e2e/e2e.lock`` or reap against live records
+    ``$NARRE_E2E_GUARD_DIR/e2e.lock`` or reap against live records
     — racing under xdist and failing while a real E2E suite holds the lock.
     Live bind probes still run against the historical candidate ports
     unless a test stubs ``allocate_port_pair``; this isolates the guard
     directory, not the host port space. Tests that need attach or their
     own guard dir override both locally, after this fixture.
     """
-    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path / "xdg-runtime"))
+    monkeypatch.setenv("NARRE_E2E_GUARD_DIR", str(tmp_path / "guard"))
     monkeypatch.delenv("NARRE_E2E_ATTACH", raising=False)
     monkeypatch.delenv("NARRE_E2E_API_PORT", raising=False)
     monkeypatch.delenv("NARRE_E2E_WEB_PORT", raising=False)
@@ -422,7 +422,7 @@ def test_run_passthrough_renames_aside_and_propagates_exit_code(
 
 
 def test_full_run_exports_guard_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("NARRE_E2E_GUARD_DIR", str(tmp_path))
     monkeypatch.delenv("NARRE_E2E_ATTACH", raising=False)
 
     def _allocate(workers: int, environ: object = None) -> tuple[int, int]:
@@ -444,17 +444,21 @@ def test_full_run_exports_guard_env(monkeypatch: pytest.MonkeyPatch, tmp_path: P
     assert runner.env["NARRE_E2E_WEB_PORT"] == "3200"
     assert runner.env["NARRE_E2E_RUN_OWNER_PID"] == str(os.getpid())
     assert runner.env["NARRE_E2E_RUN_ID"].startswith(str(os.getpid()) + "-")
+    pass_fds = runner.calls[0][1].get("pass_fds")
+    assert isinstance(pass_fds, tuple)
+    typed_fds = cast("tuple[object, ...]", pass_fds)
+    assert len(typed_fds) == 1 and isinstance(typed_fds[0], int)
 
 
 def test_busy_run_returns_3_without_invoking_runner(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("NARRE_E2E_GUARD_DIR", str(tmp_path))
     monkeypatch.delenv("NARRE_E2E_ATTACH", raising=False)
     results = tmp_path / "test-results"
     _seed_results(results)
     runner = FakeRunner()
-    with run_lock(environ={"XDG_RUNTIME_DIR": str(tmp_path)}):
+    with run_lock(environ={"NARRE_E2E_GUARD_DIR": str(tmp_path)}):
         code = e2e_run.run_full(
             "all",
             "1",
@@ -474,14 +478,19 @@ def test_busy_run_returns_3_without_invoking_runner(
 
 
 def test_attach_mode_bypasses_guard(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """Attached: no lock (succeeds while held), no reap, no allocate, no identity."""
+    """Attached: no lock (succeeds while held), no reap, no allocate, no identity.
+
+    While the machine lock is held by another run, the attached run still
+    runs but must not rename that run's results aside: it carries the
+    skip-rename marker and passes no lock fd.
+    """
     guard_keys = (
         "NARRE_E2E_RUN_ID",
         "NARRE_E2E_RUN_OWNER_PID",
         "NARRE_E2E_API_PORT",
         "NARRE_E2E_WEB_PORT",
     )
-    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("NARRE_E2E_GUARD_DIR", str(tmp_path))
     monkeypatch.setenv("NARRE_E2E_ATTACH", "http://127.0.0.1:8080")
     for key in guard_keys:
         monkeypatch.delenv(key, raising=False)
@@ -494,12 +503,14 @@ def test_attach_mode_bypasses_guard(monkeypatch: pytest.MonkeyPatch, tmp_path: P
 
     monkeypatch.setattr(e2e_run, "allocate_port_pair", _refuse_allocate)
     monkeypatch.setattr(e2e_run, "reap_orphaned_stacks", _refuse_reap)
+    results = tmp_path / "test-results"
+    _seed_results(results)
     runner = FakeRunner()
-    with run_lock(environ={"XDG_RUNTIME_DIR": str(tmp_path)}):
+    with run_lock(environ={"NARRE_E2E_GUARD_DIR": str(tmp_path)}):
         code = e2e_run.run_full(
             "all",
             "1",
-            results_dir=tmp_path / "test-results",
+            results_dir=results,
             runner=runner,
             path_resolver=lambda scope: ["e2e/shell"],
             worker_resolver=_explicit(1),
@@ -510,6 +521,34 @@ def test_attach_mode_bypasses_guard(monkeypatch: pytest.MonkeyPatch, tmp_path: P
     for key in guard_keys:
         assert key not in runner.env
     assert runner.env["NARRE_E2E_ATTACH"] == "http://127.0.0.1:8080"
+    assert runner.env[e2e_run.SKIP_RESULTS_RENAME_ENV] == "1"
+    assert "pass_fds" not in runner.calls[0][1]
+    assert (results / "sentinel.txt").read_text(encoding="utf-8") == "first run traces"
+    assert list(tmp_path.glob("test-results.prev-*")) == []
+
+
+def test_attach_with_free_lock_renames_as_before(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Attached with the lock free: results rename aside exactly as before."""
+    monkeypatch.setenv("NARRE_E2E_ATTACH", "http://127.0.0.1:8080")
+    results = tmp_path / "test-results"
+    _seed_results(results)
+    runner = FakeRunner()
+    code = e2e_run.run_passthrough(
+        ["some_test.py"],
+        results_dir=results,
+        runner=runner,
+        now=FIXED_NOW,
+    )
+    assert code == 0
+    prev = list(tmp_path.glob("test-results.prev-*"))
+    assert len(prev) == 1
+    assert (prev[0] / "sentinel.txt").exists()
+    assert not results.exists()
+    assert runner.env is not None
+    assert e2e_run.SKIP_RESULTS_RENAME_ENV not in runner.env
+    assert "pass_fds" not in runner.calls[0][1]
 
 
 @pytest.mark.parametrize(
@@ -533,12 +572,58 @@ def test_attach_mode_bypasses_guard(monkeypatch: pytest.MonkeyPatch, tmp_path: P
     ],
 )
 def test_passthrough_workers(args: list[str], expected: int) -> None:
-    result = e2e_run._passthrough_workers(args)  # pyright: ignore[reportPrivateUsage]
+    result = e2e_run._passthrough_workers(args, environ={})  # pyright: ignore[reportPrivateUsage]
     assert result == expected
 
 
+def test_passthrough_workers_reads_pytest_addopts() -> None:
+    assert e2e_run._passthrough_workers([], environ={"PYTEST_ADDOPTS": "-n 2"}) == 2  # pyright: ignore[reportPrivateUsage]
+
+
+def test_passthrough_workers_args_override_addopts() -> None:
+    assert e2e_run._passthrough_workers(["-n", "3"], environ={"PYTEST_ADDOPTS": "-n2"}) == 3  # pyright: ignore[reportPrivateUsage]
+
+
+def test_passthrough_workers_concatenated_and_equals_forms() -> None:
+    assert e2e_run._passthrough_workers(["-n3"], environ={}) == 3  # pyright: ignore[reportPrivateUsage]
+    assert e2e_run._passthrough_workers(["-n=3"], environ={}) == 3  # pyright: ignore[reportPrivateUsage]
+    assert e2e_run._passthrough_workers([], environ={"PYTEST_ADDOPTS": "-n3"}) == 3  # pyright: ignore[reportPrivateUsage]
+
+
+def test_passthrough_workers_auto_uses_cpu_count(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("os.cpu_count", lambda: 7)
+    assert e2e_run._passthrough_workers([], environ={"PYTEST_ADDOPTS": "-n auto"}) == 7  # pyright: ignore[reportPrivateUsage]
+    assert e2e_run._passthrough_workers(["-n", "logical"], environ={}) == 7  # pyright: ignore[reportPrivateUsage]
+
+
+def test_passthrough_workers_invalid_values_are_ignored_not_fatal() -> None:
+    assert e2e_run._passthrough_workers(["-n", "bad"], environ={"PYTEST_ADDOPTS": "-n 2"}) == 2  # pyright: ignore[reportPrivateUsage]
+    assert e2e_run._passthrough_workers(["-n", "2"], environ={"PYTEST_ADDOPTS": '"unclosed'}) == 2  # pyright: ignore[reportPrivateUsage]
+
+
+def test_passthrough_run_reads_pytest_addopts_workers(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("PYTEST_ADDOPTS", "-n 2")
+    seen: dict[str, object] = {}
+
+    def _allocate(workers: int, environ: object = None) -> tuple[int, int]:
+        seen["workers"] = workers
+        return (8100, 3200)
+
+    monkeypatch.setattr(e2e_run, "allocate_port_pair", _allocate)
+    runner = FakeRunner()
+    code = e2e_run.run_passthrough(
+        ["some_test.py"],
+        results_dir=tmp_path / "test-results",
+        runner=runner,
+    )
+    assert code == 0
+    assert seen["workers"] == 2
+
+
 def test_passthrough_run_exports_guard_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("NARRE_E2E_GUARD_DIR", str(tmp_path))
     monkeypatch.delenv("NARRE_E2E_ATTACH", raising=False)
     seen: dict[str, object] = {}
 
@@ -560,12 +645,16 @@ def test_passthrough_run_exports_guard_env(monkeypatch: pytest.MonkeyPatch, tmp_
     assert runner.env["NARRE_E2E_WEB_PORT"] == "3200"
     assert runner.env["NARRE_E2E_RUN_OWNER_PID"] == str(os.getpid())
     assert runner.env["NARRE_E2E_RUN_ID"].startswith(str(os.getpid()) + "-")
+    pass_fds = runner.calls[0][1].get("pass_fds")
+    assert isinstance(pass_fds, tuple)
+    typed_fds = cast("tuple[object, ...]", pass_fds)
+    assert len(typed_fds) == 1 and isinstance(typed_fds[0], int)
 
 
 def test_passthrough_run_allocates_two_workers_for_dash_n_two(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("NARRE_E2E_GUARD_DIR", str(tmp_path))
     monkeypatch.delenv("NARRE_E2E_ATTACH", raising=False)
     seen: dict[str, object] = {}
 
@@ -587,10 +676,10 @@ def test_passthrough_run_allocates_two_workers_for_dash_n_two(
 def test_run_guard_explicit_empty_environ_does_not_leak_host_env(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    host_xdg = tmp_path / "host-xdg"
+    host_guard = tmp_path / "host-guard"
     fallback_temp = tmp_path / "fallback-temp"
     fallback_temp.mkdir(parents=True, exist_ok=True)
-    monkeypatch.setenv("XDG_RUNTIME_DIR", str(host_xdg))
+    monkeypatch.setenv("NARRE_E2E_GUARD_DIR", str(host_guard))
     monkeypatch.setenv("HOST_ONLY_MARKER", "host-value")
     monkeypatch.setattr(tempfile, "gettempdir", lambda: str(fallback_temp))
 
@@ -598,12 +687,13 @@ def test_run_guard_explicit_empty_environ_does_not_leak_host_env(
         return (8100, 3200)
 
     monkeypatch.setattr(e2e_run, "allocate_port_pair", _allocate)
-    with e2e_run._run_guard(1, environ={}) as env:  # pyright: ignore[reportPrivateUsage]
+    with e2e_run._run_guard(1, environ={}) as (env, _lock_fd):  # pyright: ignore[reportPrivateUsage]
         assert "HOST_ONLY_MARKER" not in env
-        assert "XDG_RUNTIME_DIR" not in env
+        assert "NARRE_E2E_GUARD_DIR" not in env
         assert env["NARRE_E2E_API_PORT"] == "8100"
-    with e2e_run._run_guard(1) as env:  # pyright: ignore[reportPrivateUsage]
+    with e2e_run._run_guard(1) as (env, _lock_fd):  # pyright: ignore[reportPrivateUsage]
         assert env["HOST_ONLY_MARKER"] == "host-value"
+        assert env["NARRE_E2E_GUARD_DIR"] == str(host_guard)
 
 
 @pytest.mark.parametrize(
@@ -644,12 +734,12 @@ def test_busy_message_drops_missing_parts(
 def test_passthrough_busy_run_returns_3_without_invoking_runner(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("NARRE_E2E_GUARD_DIR", str(tmp_path))
     monkeypatch.delenv("NARRE_E2E_ATTACH", raising=False)
     results = tmp_path / "test-results"
     _seed_results(results)
     runner = FakeRunner()
-    with run_lock(environ={"XDG_RUNTIME_DIR": str(tmp_path)}):
+    with run_lock(environ={"NARRE_E2E_GUARD_DIR": str(tmp_path)}):
         code = e2e_run.run_passthrough(
             ["some_test.py"],
             results_dir=results,
@@ -669,7 +759,7 @@ def test_full_run_holds_lock_during_runner_execution(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """The machine lock stays held while pytest runs: a nested acquire is busy."""
-    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("NARRE_E2E_GUARD_DIR", str(tmp_path))
     monkeypatch.delenv("NARRE_E2E_ATTACH", raising=False)
 
     def _allocate(workers: int, environ: object = None) -> tuple[int, int]:
@@ -681,7 +771,7 @@ def test_full_run_holds_lock_during_runner_execution(
 
     def _run_and_probe(cmd: Sequence[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
         try:
-            with run_lock(environ={"XDG_RUNTIME_DIR": str(tmp_path)}):
+            with run_lock(environ={"NARRE_E2E_GUARD_DIR": str(tmp_path)}):
                 seen["nested"] = "acquired"
         except E2eRunBusyError:
             seen["nested"] = "busy"
@@ -703,7 +793,7 @@ def test_reap_runs_inside_lock_before_allocate(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """Order under the held lock: reap (nested acquire busy) -> allocate -> run."""
-    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("NARRE_E2E_GUARD_DIR", str(tmp_path))
     monkeypatch.delenv("NARRE_E2E_ATTACH", raising=False)
     events: list[str] = []
     run_ids: list[str] = []
@@ -714,7 +804,7 @@ def test_reap_runs_inside_lock_before_allocate(
         events.append("reap")
         run_ids.append(run_id)
         try:
-            with run_lock(environ={"XDG_RUNTIME_DIR": str(tmp_path)}):
+            with run_lock(environ={"NARRE_E2E_GUARD_DIR": str(tmp_path)}):
                 seen["nested"] = "acquired"
         except E2eRunBusyError:
             seen["nested"] = "busy"

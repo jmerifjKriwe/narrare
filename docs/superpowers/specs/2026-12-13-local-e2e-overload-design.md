@@ -87,11 +87,15 @@ already does).
   safety net underneath it and also protects human terminal runs.
 - The lock is held by the `e2e_run` parent for the whole pytest
   subprocess, never per worker, so xdist workers never lock each other
-  out. `flock` is released by the OS when the parent dies, including
-  SIGKILL — no stale lockfile state.
-- Guard dir: `$XDG_RUNTIME_DIR/narrare-e2e` when set, else
-  `tempfile.gettempdir()/narrare-e2e`. One machine-wide location, not
-  per-checkout: parallel sessions in worktrees share the machine.
+  out. The lock fd is inheritable and passed to the pytest child
+  (`pass_fds`), so the flock survives the parent's death — including
+  SIGKILL — for the suite's lifetime; no stale lockfile state.
+- Guard dir: `$NARRE_E2E_GUARD_DIR` when set (it is the guard directory
+  itself), else `tempfile.gettempdir()/narrare-e2e`. One canonical
+  machine-wide location, not per-checkout and not per-session
+  (`XDG_RUNTIME_DIR` is not consulted): parallel sessions in worktrees
+  share the machine. The directory and records are trust-checked
+  (no symlinks, owner must be the current user).
 
 ### 2. Per-run port allocation
 
@@ -133,9 +137,11 @@ behaviour is unchanged.
   - owner pid alive -> keep (a live foreign run; the lock should already
     have excluded it, but defence in depth);
   - owner dead and process group gone -> forget the record;
-  - owner dead but `/proc/<pid>/cmdline` does not contain the marker
-    (api also: the port string), or the readable pgid differs from the
-    record -> forget only, never kill (PID-reuse guard);
+  - owner dead but no member of the recorded group carries the
+    record's run id in its environ (boundary-aware exact match; api
+    also needs marker and port on the same member's cmdline — web
+    needs the environ match alone, which also covers the pnpm startup
+    window) -> forget only, never kill (PID-reuse guard);
   - otherwise SIGTERM the recorded process group, wait up to the stack's
     shutdown timeout (default 15 s), SIGKILL survivors, forget, count.
 - Termination uses only recorded pid/pgid. No name-pattern killing

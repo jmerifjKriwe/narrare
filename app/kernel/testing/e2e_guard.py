@@ -4,18 +4,21 @@ Stdlib only, so both the test stack and the e2e runner script can import
 it. A run holds a non-blocking flock for its whole lifetime, allocates a
 free API/web port pair (explicit env ports win per pair), records every
 process it spawns, and reaps stale records before it allocates: a record
-whose owner is dead is terminated only when its recorded process group
-still matches its marker (and, for the API, its port). Signalling ever
-goes to a recorded pid/pgid alone.
+whose owner is dead is terminated only when a member of its recorded
+process group carries the recorded run id in its environment (and, for
+the API, the marker and port in its cmdline). Signalling ever goes to a
+recorded pid/pgid alone.
 """
 
 from __future__ import annotations
 
+import errno
 import fcntl
 import json
 import os
 import signal
 import socket
+import stat
 import tempfile
 import time
 from contextlib import contextmanager
@@ -36,14 +39,59 @@ def _env(environ: Mapping[str, str] | None) -> Mapping[str, str]:
     return os.environ if environ is None else environ
 
 
+GUARD_DIR_ENV = "NARRE_E2E_GUARD_DIR"
+
+
+def _current_uid() -> int | None:
+    """This process's uid, or None where the platform has no getuid."""
+    getuid = getattr(os, "getuid", None)
+    return getuid() if getuid is not None else None
+
+
+def _check_trusted_dir(path: Path) -> None:
+    """Reject a guard path that is a symlink, not a directory, or not ours."""
+    info = os.lstat(path)
+    if stat.S_ISLNK(info.st_mode):
+        raise RuntimeError(f"E2E guard directory is a symlink: {path}")
+    if not stat.S_ISDIR(info.st_mode):
+        raise RuntimeError(f"E2E guard path is not a directory: {path}")
+    uid = _current_uid()
+    if uid is not None and info.st_uid != uid:
+        raise RuntimeError(f"E2E guard directory is owned by another user: {path}")
+
+
+def _ensure_trusted_dir(path: Path) -> Path:
+    """Create path (0o700) when absent; refuse an untrusted existing one."""
+    if os.path.lexists(path):
+        _check_trusted_dir(path)
+        return path
+    try:
+        path.mkdir(mode=0o700, parents=True, exist_ok=False)
+    except FileExistsError:
+        _check_trusted_dir(path)
+    return path
+
+
+def _is_trusted_dir(path: Path) -> bool:
+    try:
+        _check_trusted_dir(path)
+    except OSError, RuntimeError:
+        return False
+    return True
+
+
 def guard_dir(environ: Mapping[str, str] | None = None) -> Path:
-    """Create and return the machine-wide guard directory."""
-    runtime_raw = _env(environ).get("XDG_RUNTIME_DIR")
-    runtime_dir = runtime_raw.strip() if runtime_raw is not None else ""
-    base = Path(runtime_dir) if runtime_dir else Path(tempfile.gettempdir())
-    directory = base / "narrare-e2e"
-    directory.mkdir(parents=True, exist_ok=True)
-    return directory
+    """Create and return the one machine-wide guard directory.
+
+    NARRE_E2E_GUARD_DIR when set (non-empty after stripping) is the guard
+    directory itself; otherwise <tempdir>/narrare-e2e. Every session on the
+    machine resolves the same directory, so all of them share one lock and
+    one record set.
+    """
+    raw = _env(environ).get(GUARD_DIR_ENV)
+    explicit = raw.strip() if raw is not None else ""
+    directory = Path(explicit) if explicit else Path(tempfile.gettempdir()) / "narrare-e2e"
+    return _ensure_trusted_dir(directory)
 
 
 class E2eRunBusyError(RuntimeError):
@@ -92,15 +140,33 @@ def _read_holder(handle: IO[str]) -> tuple[int | None, str | None]:
 
 
 @contextmanager
-def run_lock(environ: Mapping[str, str] | None = None) -> Generator[None]:
-    """Hold the machine-wide E2E lock, failing fast when it is busy."""
+def run_lock(environ: Mapping[str, str] | None = None) -> Generator[int]:
+    """Hold the machine-wide E2E lock, failing fast when it is busy.
+
+    Yields the lock file's fd, marked inheritable while held: the holder
+    passes it to its pytest child (pass_fds), so the flock survives the
+    holder's own death for the suite's lifetime.
+    """
     lock_path = guard_dir(environ) / "e2e.lock"
-    handle = open(lock_path, "a+", encoding="utf-8")  # noqa: SIM115 - explicit close below
-    acquired = False
+    if os.path.lexists(lock_path):
+        info = os.lstat(lock_path)
+        if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
+            raise RuntimeError(f"E2E lock path is not a regular file: {lock_path}")
+        uid = _current_uid()
+        if uid is not None and info.st_uid != uid:
+            raise RuntimeError(f"E2E lock file is owned by another user: {lock_path}")
+    flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(lock_path, flags, 0o600)
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise RuntimeError(f"E2E lock path is a symlink: {lock_path}") from exc
+        raise
+    os.set_inheritable(fd, True)
+    handle = os.fdopen(fd, "r+", encoding="utf-8")
     try:
         try:
             fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-            acquired = True
         except BlockingIOError:
             holder_pid, holder_started_at = _read_holder(handle)
             raise E2eRunBusyError(
@@ -118,11 +184,40 @@ def run_lock(environ: Mapping[str, str] | None = None) -> Generator[None]:
             )
         )
         handle.flush()
-        yield
+        yield handle.fileno()
     finally:
-        if acquired:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        # Close only, never LOCK_UN: closing releases the flock when the
+        # last fd on this open file description goes away, so a pytest
+        # child inheriting the fd keeps the lock after the holder exits.
         handle.close()
+
+
+def lock_is_held(environ: Mapping[str, str] | None = None) -> bool:
+    """Whether the machine lock is currently held, without taking it.
+
+    Opens the existing lock file only (never creates it) and tries a
+    non-blocking flock: acquired means free, busy means held, a missing
+    or unopenable file counts as held so callers stay conservative.
+    """
+    lock_path = guard_dir(environ) / "e2e.lock"
+    if not os.path.lexists(lock_path):
+        return False
+    flags = os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(lock_path, flags)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        return False
+    finally:
+        os.close(fd)
 
 
 def port_is_free(port: int, *, host: str = "127.0.0.1") -> bool:
@@ -204,7 +299,7 @@ def record_process(
     environ: Mapping[str, str] | None = None,
 ) -> Path | None:
     path = _record_path(record.run_id, record.pid, environ)
-    path.parent.mkdir(parents=True, exist_ok=True)
+    _ensure_trusted_dir(path.parent)
     path.write_text(json.dumps(asdict(record)), encoding="utf-8")
     return path
 
@@ -259,10 +354,19 @@ def read_records(
     environ: Mapping[str, str] | None = None,
 ) -> list[ProcessRecord]:
     records_dir = guard_dir(environ) / "records"
-    if not records_dir.is_dir():
+    if not _is_trusted_dir(records_dir):
         return []
     records: list[ProcessRecord] = []
     for path in sorted(records_dir.glob("*.json")):
+        try:
+            info = os.lstat(path)
+        except OSError:
+            continue
+        uid = _current_uid()
+        if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
+            continue
+        if uid is not None and info.st_uid != uid:
+            continue
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except OSError, ValueError:
@@ -318,15 +422,30 @@ def _read_cmdline(pid: int) -> str:
     return raw.decode(errors="replace").replace("\x00", " ").strip()
 
 
-def _read_group_cmdlines(pgid: int) -> Sequence[str]:
-    """Cmdlines of every live process in ``pgid``, scanned from /proc.
+def _read_environ(pid: int) -> str:
+    try:
+        raw = Path(f"/proc/{pid}/environ").read_bytes()
+    except OSError:
+        return ""
+    return raw.decode(errors="replace")
+
+
+def _env_carries_run_id(environ: str, run_id: str) -> bool:
+    """Boundary-aware exact match for NAME=value in a NUL-separated environ."""
+    needle = f"\x00{RUN_ID_ENV}={run_id}\x00"
+    return needle in f"\x00{environ}"
+
+
+def _read_group_members(pgid: int) -> Sequence[tuple[str, str]]:
+    """(cmdline, environ) of every live process in pgid, scanned from /proc.
 
     The recorded leader may be pnpm, which exits once Vite takes over in the
-    same group, so the leader's own cmdline is the wrong place to look.
+    same group, so the leader's own cmdline is the wrong place to look; the
+    run id in a member's environment identifies the group instead.
     """
     if pgid <= 0:
         return []
-    cmdlines: list[str] = []
+    members: list[tuple[str, str]] = []
     try:
         entries = list(Path("/proc").iterdir())
     except OSError:
@@ -340,8 +459,8 @@ def _read_group_cmdlines(pgid: int) -> Sequence[str]:
                 continue
         except OSError:
             continue
-        cmdlines.append(_read_cmdline(pid))
-    return cmdlines
+        members.append((_read_cmdline(pid), _read_environ(pid)))
+    return members
 
 
 def reap_orphaned_stacks(
@@ -350,7 +469,7 @@ def reap_orphaned_stacks(
     environ: Mapping[str, str] | None = None,
     shutdown_timeout: float = 15.0,
     pid_alive: Callable[[int], bool] = _pid_alive,
-    read_group_cmdlines: Callable[[int], Sequence[str]] = _read_group_cmdlines,
+    read_group_members: Callable[[int], Sequence[tuple[str, str]]] = _read_group_members,
     kill_group: Callable[[int, signal.Signals], None] = _kill_group,
     group_alive: Callable[[int], bool] = _group_alive,
     monotonic: Callable[[], float] = time.monotonic,
@@ -366,14 +485,15 @@ def reap_orphaned_stacks(
         if not group_alive(record.pgid):
             forget_process(record.run_id, record.pid, environ=environ)
             continue
-        cmdlines = read_group_cmdlines(record.pgid)
-        if not cmdlines or not record.marker:
+        members = read_group_members(record.pgid)
+        if not members or not record.marker:
             forget_process(record.run_id, record.pid, environ=environ)
             continue
 
         matched = any(
-            record.marker in cmdline and (record.kind != "api" or str(record.port) in cmdline)
-            for cmdline in cmdlines
+            _env_carries_run_id(member_environ, record.run_id)
+            and (record.kind != "api" or (record.marker in cmdline and str(record.port) in cmdline))
+            for cmdline, member_environ in members
         )
         if not matched:
             forget_process(record.run_id, record.pid, environ=environ)
