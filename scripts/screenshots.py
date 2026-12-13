@@ -257,19 +257,21 @@ def _capture_dark_twin(
     reopen: Callable[[], None],
     *,
     only: Collection[str] | None = None,
-) -> None:
+) -> Path | None:
     """Shoot ``name`` in the dark theme, then restore light for the next frame.
 
     ``reopen`` re-opens the light frame's page state (route, selection,
     scroll) after the theme switch reloaded it; the twin is the same picture
-    in the reader's stored dark theme.
+    in the reader's stored dark theme. Returns the written path (None when
+    the shot is filtered out), like _shot, so callers record it.
     """
     if only is not None and name not in only:
-        return
+        return None
     _set_theme(page, "dark")
     reopen()
-    _shot(page, out, name, only=only)
+    written = _shot(page, out, name, only=only)
     _set_theme(page, "light")
+    return written
 
 
 def _reopen_dossiers_dark(page: Page, novel_id: str, cards: Locator) -> None:
@@ -996,12 +998,15 @@ def _capture(
     expect(page.get_by_test_id("dossier-psych-gap")).to_contain_text("Not available yet.")
     expect(page.get_by_test_id("dossier-ai-gap")).to_contain_text("Not available yet.")
     _append_written(written, _shot(page, out, "25-dossiers", only=shots))
-    _capture_dark_twin(
-        page,
-        out,
-        "46-dossiers-dark",
-        partial(_reopen_dossiers_dark, page, dossiers_novel, cards),
-        only=shots,
+    _append_written(
+        written,
+        _capture_dark_twin(
+            page,
+            out,
+            "46-dossiers-dark",
+            partial(_reopen_dossiers_dark, page, dossiers_novel, cards),
+            only=shots,
+        ),
     )
 
     # 26. The real empty sources archive: no documents, so no upload date.
@@ -1027,12 +1032,15 @@ def _capture(
     _require_inside(profile, name="settings profile section", top=TOP_BAR_HEIGHT)
     expect(page.locator("#settings-author-name")).to_be_visible()
     _append_written(written, _shot(page, out, "28-settings-hub", only=shots))
-    _capture_dark_twin(
-        page,
-        out,
-        "48-settings-hub-dark",
-        partial(_reopen_settings_dark, page, settings, profile),
-        only=shots,
+    _append_written(
+        written,
+        _capture_dark_twin(
+            page,
+            out,
+            "48-settings-hub-dark",
+            partial(_reopen_settings_dark, page, settings, profile),
+            only=shots,
+        ),
     )
 
     # 30. Prompts: the catalog and the selected prompt's editor. The page
@@ -1048,12 +1056,15 @@ def _capture(
     _require_inside(cards.nth(0), name="first prompt card", top=TOP_BAR_HEIGHT)
     _require_inside(cards.nth(5), name="sixth prompt card", top=TOP_BAR_HEIGHT)
     _append_written(written, _shot(page, out, "30-prompts", only=shots))
-    _capture_dark_twin(
-        page,
-        out,
-        "49-prompts-dark",
-        partial(_reopen_prompts_dark, page, prompts, cards),
-        only=shots,
+    _append_written(
+        written,
+        _capture_dark_twin(
+            page,
+            out,
+            "49-prompts-dark",
+            partial(_reopen_prompts_dark, page, prompts, cards),
+            only=shots,
+        ),
     )
 
     # 27. Causality: the seeded three-chapter chain with its one open gap,
@@ -1097,12 +1108,15 @@ def _capture(
             "the viewport foot; the content column does not fill the page height"
         )
     _append_written(written, _shot(page, out, "27-causality", only=shots))
-    _capture_dark_twin(
-        page,
-        out,
-        "47-causality-dark",
-        partial(_reopen_causality_dark, page, causality_novel),
-        only=shots,
+    _append_written(
+        written,
+        _capture_dark_twin(
+            page,
+            out,
+            "47-causality-dark",
+            partial(_reopen_causality_dark, page, causality_novel),
+            only=shots,
+        ),
     )
 
     # 41/42. The timeline: six placed events and three unordered notes.

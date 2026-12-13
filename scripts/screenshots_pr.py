@@ -95,13 +95,17 @@ def pending_pr_for_prefix_detailed(
         detail = completed.stderr.strip()
         raise RuntimeError(f"gh pr list failed ({completed.returncode}): {detail}")
     pull_requests: list[dict[str, object]] = json.loads(completed.stdout)
+    # Only the workflow's own branches count: <prefix><run id> exactly. A
+    # human branch that merely shares the prefix (chore/screenshots-docs)
+    # must never be mistaken for a pending update PR.
+    branch_pattern = re.compile(re.escape(prefix) + r"[0-9]+")
     pending = [
         PendingPullRequest(
             number=int(str(pull_request["number"])),
             head_ref_name=str(pull_request.get("headRefName", "")),
         )
         for pull_request in pull_requests
-        if str(pull_request.get("headRefName", "")).startswith(prefix)
+        if branch_pattern.fullmatch(str(pull_request.get("headRefName", "")))
         and not pull_request.get("isCrossRepository", False)
     ]
     return min(pending, key=lambda pull_request: pull_request.number) if pending else None
