@@ -397,13 +397,17 @@ def test_every_gate_pulls_the_one_candidate_and_the_tag() -> None:
         checkout = next(
             step for step in steps if str(step.get("uses", "")).startswith("actions/checkout@")
         )
-        assert checkout["with"]["ref"] == "${{ fromJSON(inputs.checkout-ref) }}"
+        assert checkout["with"]["ref"] == "${{ steps.ref.outputs.ref }}"
+        resolve_ref = _step(gates[job], "Resolve the checkout ref")
+        assert resolve_ref.get("id") == "ref"
+        assert r"^v[0-9]+\.[0-9]+\.[0-9]+$" in str(resolve_ref["run"])
+        assert 'echo "ref=$REF_INPUT" >> "$GITHUB_OUTPUT"' in str(resolve_ref["run"])
         pull = _step(gates[job], "Pull the image the smoke passed")
         assert pull["env"]["SOURCE"] == "${{ inputs.image }}"
     publish_gates = jobs["container-gates"]
     assert str(publish_gates["uses"]).startswith("./.github/workflows/_container-gates.yml")
     assert publish_gates["with"]["image"] == "${{ needs.resolve.outputs.source }}"
-    assert publish_gates["with"]["checkout-ref"] == "${{ toJSON(needs.resolve.outputs.tag) }}"
+    assert publish_gates["with"]["checkout-ref"] == "${{ needs.resolve.outputs.tag }}"
     assert publish_gates["with"]["previous-mode"] == "walk"
     assert publish_gates["with"]["image-base"] == "${{ needs.resolve.outputs.image }}"
     release_gates = _load_yaml(RELEASE_GATES)["jobs"]["container-gates"]
