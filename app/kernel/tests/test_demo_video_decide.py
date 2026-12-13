@@ -349,6 +349,38 @@ def test_demo_videos_workflow_keeps_the_advisory_contract() -> None:
     assert "needs.render.result == 'success'" in str(jobs["publish"]["if"])
 
 
+def test_render_job_installs_ffmpeg_before_the_version_gate() -> None:
+    """The image ships no ffmpeg, so the render job installs it before the gate.
+
+    Run 49099344533 reddened all four films with `ffmpeg: command not found`
+    on the ubuntu-26.04 image: the version gate only verifies, it cannot
+    install. The alignment and review sheets need system ffmpeg, so the
+    capture step needs it too — the install belongs ahead of both. The steps
+    are found by what they run, not by display name, so renaming one changes
+    nothing.
+    """
+    workflow: dict[Any, Any] = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    steps: list[dict[str, Any]] = workflow["jobs"]["render"]["steps"]
+
+    def only_step_running(marker: str) -> tuple[int, dict[str, Any]]:
+        matches = [
+            (index, step) for index, step in enumerate(steps) if marker in str(step.get("run"))
+        ]
+        assert len(matches) == 1, (
+            f"expected exactly one render step running {marker!r}, found {len(matches)}"
+        )
+        return matches[0]
+
+    install_at, install = only_step_running(
+        "sudo apt-get install -y --no-install-recommends ffmpeg"
+    )
+    gate_at, _gate = only_step_running("ffmpeg -version")
+    capture_at, _capture = only_step_running("scripts.demo_video_cli")
+    assert install_at < gate_at < capture_at
+
+    assert "sudo apt-get update" in install["run"]
+
+
 def _seed_two_recipes(repo: Path) -> None:
     demos = repo / "docs" / "demos"
     demos.mkdir(parents=True, exist_ok=True)
