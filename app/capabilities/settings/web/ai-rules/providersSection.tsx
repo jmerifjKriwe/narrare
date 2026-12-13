@@ -72,10 +72,8 @@ export function ProvidersSection({
   // its own answer, and no delete rides the button's first click.
   const [deleteTarget, setDeleteTarget] = useState<Provider | null>(null);
 
-  const selected: Selection =
-    presetId === ""
-      ? { kind: "custom" }
-      : { kind: "preset", preset: presets.find((entry) => entry.id === presetId) ?? presets[0] };
+  const preset = presetId === "" ? undefined : (presets.find((entry) => entry.id === presetId) ?? presets[0]);
+  const selected: Selection = presetId === "" || preset === undefined ? { kind: "custom" } : { kind: "preset", preset };
 
   function choosePreset(next: string) {
     setPresetId(next);
@@ -168,6 +166,7 @@ export function ProvidersSection({
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {providers.map((provider) => {
             const local = provider.base_url === null || provider.kind === "fake";
+            const deleteError = deleteErrors[provider.id];
             return (
               <article
                 key={provider.id}
@@ -232,9 +231,9 @@ export function ProvidersSection({
                 </div>
 
                 <div className="flex items-center justify-end gap-2 border-t border-rule pt-2">
-                  {deleteErrors[provider.id] !== undefined && (
+                  {deleteError !== undefined && (
                     <div className="mr-auto">
-                      <FamilyFace error={deleteErrors[provider.id]} catalogue={models} />
+                      <FamilyFace error={deleteError} catalogue={models} />
                     </div>
                   )}
                   {editId === provider.id ? (

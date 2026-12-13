@@ -15,7 +15,7 @@
  * /settings: the retired atelier section's door routes there at the profile
  * section's address, held while edits stand like every close path.
  */
-import { cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 // Full-suite load: see WorkspacePage.test.tsx.
 configure({ asyncUtilTimeout: 5000 });
@@ -163,6 +163,31 @@ function mockWrites() {
     }
     throw new Error(`unexpected POST: ${path}`);
   });
+}
+
+/** The live harness (#1360): the page's novel read is a stateful prop on
+ *  the mounted dialog, so a refetch landing after a save is exactly the
+ *  workspace's re-render — a new `novel` object, the same form state. */
+function renderLive(novel: Novel) {
+  mockReads();
+  mockWrites();
+  const live = { setNovel: (_row: Novel) => {} };
+  function Harness() {
+    const [row, setRow] = useState(novel);
+    live.setNovel = setRow;
+    return <BookSettings novel={row} openerId="live-opener" onClose={() => {}} />;
+  }
+  const rootRoute = createRootRoute({ component: Harness });
+  const router = createRouter({
+    routeTree: rootRoute,
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  return live;
 }
 
 async function openDialog(novel: Novel = novelRow()) {
@@ -445,6 +470,28 @@ describe("the save round-trip", () => {
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
     expect(api.PATCH.mock.calls[0][1].body).toEqual({ dramatic_form: null });
   });
+
+  it("a refetch landing mid-draft never rides the save — only the typed diff", async () => {
+    const live = renderLive(novelRow());
+    await screen.findByLabelText(de["writing.settings.titleLabel"]);
+    fireEvent.change(screen.getByLabelText(de["writing.settings.authorLabel"]), {
+      target: { value: "Eigene Feder" },
+    });
+
+    // The workspace's refetch lands while the draft stands dirty: the row's
+    // `status` moves to revision, the form does not adopt it.
+    act(() => {
+      live.setNovel(novelRow({ status: "revision" }));
+    });
+    expect(checked(screen.getByRole("radio", { name: "Entwurf" }))).toBe("true");
+
+    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.save"] }));
+    await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
+    expect(api.PATCH.mock.calls[0][0]).toBe("/api/writing/novels/{novel_id}");
+    // The PATCH carries the writer's one change alone: the arriving status
+    // is not reverted into the diff, and no unchanged field rides along.
+    expect(api.PATCH.mock.calls[0][1].body).toEqual({ author: "Eigene Feder" });
+  });
 });
 
 describe("the series section", () => {
@@ -690,5 +737,62 @@ describe("the profile's door (W7)", () => {
     // word („Profil"), the note stays the visible secondary text.
     expect(screen.getByRole("region", { name: de["writing.settings.profileDoor.label"] })).toBeTruthy();
     expect(screen.getByText(de["writing.settings.profileDoor.note"])).toBeTruthy();
+  });
+});
+
+describe("a refetch landing while the dialog stands (#1360)", () => {
+  it("adopts the arriving row — the untouched form reads clean and the door answers", async () => {
+    const live = renderLive(novelRow());
+    await screen.findByLabelText(de["writing.settings.titleLabel"]);
+    const door = screen.getByRole("button", {
+      name: de["writing.settings.profileDoor.action"],
+    }) as HTMLButtonElement;
+    expect(door.disabled).toBe(false);
+
+    // The post-save refetch lands: the same mounted dialog sees a newer row.
+    act(() => {
+      live.setNovel(
+        novelRow({
+          author: "M. Voss",
+          status: "revision",
+          target_words: 70000,
+          series_volume: 3,
+          updated_at: "2026-11-15T09:00:00Z",
+        }),
+      );
+    });
+
+    // Every untouched field adopts the arriving values...
+    expect(valueOf(screen.getByLabelText(de["writing.settings.authorLabel"]))).toBe("M. Voss");
+    expect(valueOf(screen.getByLabelText(de["writing.settings.targetLabel"]))).toBe("70.000");
+    expect(valueOf(screen.getByLabelText(de["writing.settings.volumeLabel"]))).toBe("3");
+    expect(checked(screen.getByRole("radio", { name: "Überarbeitung" }))).toBe("true");
+    // ...and the form is clean against the baseline it just adopted: the
+    // clean-only doors answer again (the CI flake's 30 s click timeout).
+    expect(door.disabled).toBe(false);
+  });
+
+  it("keeps a typed answer when the row changes — the draft is not clobbered", async () => {
+    const live = renderLive(novelRow());
+    await screen.findByLabelText(de["writing.settings.titleLabel"]);
+    const author = screen.getByLabelText(de["writing.settings.authorLabel"]);
+    const door = screen.getByRole("button", {
+      name: de["writing.settings.profileDoor.action"],
+    }) as HTMLButtonElement;
+    fireEvent.change(author, { target: { value: "Eigene Feder" } });
+
+    act(() => {
+      live.setNovel(novelRow({ author: "M. Voss", status: "revision" }));
+    });
+
+    // The typed answer stands, still measured against the baseline the
+    // writer started from — the arriving row is not adopted over it.
+    expect(valueOf(author)).toBe("Eigene Feder");
+    expect(door.disabled).toBe(true);
+    // Nor is any unrelated arriving field adopted piecemeal: the arriving
+    // `status: "revision"` never reached the segment — adoption is the
+    // whole snapshot or nothing.
+    expect(checked(screen.getByRole("radio", { name: "Entwurf" }))).toBe("true");
+    expect(checked(screen.getByRole("radio", { name: "Überarbeitung" }))).toBe("false");
   });
 });

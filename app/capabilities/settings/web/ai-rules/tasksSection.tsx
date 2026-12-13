@@ -121,7 +121,10 @@ export function TasksSection({
   });
 
   function setRow(taskKey: string, patch: Partial<RowState>) {
-    setRows((current) => ({ ...current, [taskKey]: { ...current[taskKey], ...patch } }));
+    setRows((current) => {
+      const row = current[taskKey];
+      return row === undefined ? current : { ...current, [taskKey]: { ...row, ...patch } };
+    });
   }
 
   // The rows reconcile against the reads that land behind them: an
