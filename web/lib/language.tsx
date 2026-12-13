@@ -555,7 +555,7 @@ export function LanguageChip() {
   // choice closes the menu, so the active row only moves while it stands
   // if another face switched the language — the focus follows the check.
   useEffect(() => {
-    const code = localeOrder.at(activeAt);
+    const code = activeAt >= 0 ? localeOrder.at(activeAt) : undefined;
     if (open && code !== undefined) itemRefs.current[code]?.focus();
   }, [open, activeAt]);
 
