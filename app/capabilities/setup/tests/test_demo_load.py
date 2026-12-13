@@ -156,7 +156,7 @@ async def test_demo_result_carries_the_archives_chapters_and_genre() -> None:
 
 
 async def test_unknown_demo_slug_is_422() -> None:
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         response = await client.post(
             "/api/setup", json={"novel_title": "Der Nebel", "demo": "no-such-demo"}
         )

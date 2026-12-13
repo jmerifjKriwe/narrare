@@ -395,7 +395,7 @@ async def test_a_refused_override_ends_the_stream_with_the_one_error_frame() -> 
         )
         await session.commit()
 
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         novel = await client.post("/api/writing/novels", json={"title": "Der Nebel"})
         chapter = await client.post(
             f"/api/writing/novels/{novel.json()['id']}/chapters", json={"title": "Ankunft"}
@@ -603,7 +603,7 @@ async def test_the_save_gate_accepts_an_override_using_the_instruction_variable(
 
     from app.api.main import app
 
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         saved = await client.put(
             "/api/prompts/writing.continuation",
             json={"content": "{{ instruction }}\nText so far:\n{{ tail }}"},

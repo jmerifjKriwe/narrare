@@ -17,6 +17,7 @@ from app.capabilities.settings.model_errors import (
 from app.capabilities.settings.model_types import TaskEffective
 from app.kernel.contracts.models import User
 from app.kernel.llm.models import TaskAssignment  # noqa: TC001
+from app.kernel.llm.provision import ProviderProvisionRefusedError
 from app.kernel.llm.resolution import (
     AUDIT_ONLY_TASK_KEYS,
     KNOWN_TASK_KEYS,
@@ -68,7 +69,15 @@ class AssignmentMixin(ModelServiceBase):
                     )
                 )
                 continue
-            resolved = await resolve_provider(self.session, self.user_id, task_key)
+            try:
+                resolved = await resolve_provider(self.session, self.user_id, task_key)
+            except ProviderProvisionRefusedError:
+                # A stored endpoint the provision gate refuses (a legacy
+                # cleartext row) reads ``none`` here: the refusal still
+                # bites before any model call, but this read must not fail
+                # — the settings page shows the provider row itself, which
+                # is where the endpoint gets repaired.
+                resolved = None
             if resolved is None or isinstance(resolved, AiDisabled):
                 # No tier serves, or the user's own switch stands: the row
                 # states the absence — it names no model and reserves no

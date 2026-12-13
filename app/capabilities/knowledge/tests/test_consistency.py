@@ -70,7 +70,7 @@ AGREEING_BODIES = (
 
 def _client() -> AsyncClient:
     """Create an HTTP client that drives the real application through ASGI."""
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    return AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost")
 
 
 def _resolving(

@@ -60,7 +60,7 @@ async def two_users(empty_tables: None, schema: None) -> None:
 
 def _client() -> AsyncClient:
     """An HTTP client that drives the real application through ASGI."""
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    return AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost")
 
 
 def _resolving(

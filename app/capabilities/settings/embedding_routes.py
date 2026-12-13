@@ -61,7 +61,11 @@ def _embedding_masked(profile: EmbeddingProfile, embedded_documents: int) -> Emb
         last_check_ok=profile.last_check_ok,
         embedded_documents=embedded_documents,
         has_key=bool(profile.api_key) or profile.api_key_hint is not None,
-        api_key_hint=profile.api_key_hint,
+        # A hint shorter than four characters is the whole key: presence
+        # rides on ``has_key``, the value itself never answers.
+        api_key_hint=profile.api_key_hint
+        if profile.api_key_hint and len(profile.api_key_hint) == 4
+        else None,
     )
 
 
