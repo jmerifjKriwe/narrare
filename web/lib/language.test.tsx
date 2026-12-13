@@ -36,7 +36,7 @@ import { readPreSetupLocale, storePreSetupLocale } from "./preSetupLocale";
 import { queryClient, useSettings, useSettingsQuery } from "./query";
 import { ShellOverlayProvider, useShellOverlaysOpen } from "./shellOverlays";
 import { apiMock, reply } from "./test/api";
-import { de, merged, preloadCatalogs } from "./test/catalogs";
+import { catalogText, de, merged, preloadCatalogs } from "./test/catalogs";
 import { settings } from "./test/fixtures";
 import { ToastProvider } from "../ui/toast";
 
@@ -128,7 +128,7 @@ describe("the radio face — the draft's DE|EN|FR group", () => {
     applyLocale("de");
     render(<LanguageSwitcher variant="welcome" preSetup />);
 
-    const group = screen.getByRole("radiogroup", { name: de["shell.language"] });
+    const group = screen.getByRole("radiogroup", { name: catalogText(de, "shell.language") });
     const radios = within(group).getAllByRole("radio");
     expect(radios.map((radio) => radio.textContent)).toEqual(["DE", "EN", "FR"]);
     expect(radios.map((radio) => radio.getAttribute("aria-label"))).toEqual([
@@ -204,13 +204,13 @@ describe("the radio face — the draft's DE|EN|FR group", () => {
   it("keeps each door's drafted face — the welcome's separators, the wizard's none", () => {
     applyLocale("de");
     const { unmount } = render(<LanguageSwitcher variant="welcome" preSetup />);
-    const welcome = screen.getByRole("radiogroup", { name: de["shell.language"] });
+    const welcome = screen.getByRole("radiogroup", { name: catalogText(de, "shell.language") });
     // Three radios and the two hairline separators between them.
     expect(welcome.childElementCount).toBe(5);
     unmount();
 
     render(<LanguageSwitcher variant="wizard" preSetup />);
-    const wizard = screen.getByRole("radiogroup", { name: de["shell.language"] });
+    const wizard = screen.getByRole("radiogroup", { name: catalogText(de, "shell.language") });
     expect(wizard.childElementCount).toBe(3);
   });
 });
@@ -350,7 +350,7 @@ describe("the chrome chip — variante A, the real switcher (D17)", () => {
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
 
     fireEvent.click(trigger);
-    const menu = await screen.findByRole("menu", { name: de["shell.language"] });
+    const menu = await screen.findByRole("menu", { name: catalogText(de, "shell.language") });
     expect(trigger.getAttribute("aria-expanded")).toBe("true");
     const items = within(menu).getAllByRole("menuitemradio");
     expect(items.map((item) => item.getAttribute("aria-checked"))).toEqual([
@@ -379,7 +379,7 @@ describe("the chrome chip — variante A, the real switcher (D17)", () => {
     expect(screen.getByTestId("overlay-state").textContent).toBe("closed");
 
     fireEvent.click(screen.getByRole("button", { name: /Sprache/ }));
-    await screen.findByRole("menu", { name: de["shell.language"] });
+    await screen.findByRole("menu", { name: catalogText(de, "shell.language") });
     // The chip is the fourth shell menu the explicit list missed: without the
     // hook the writing page's ghost eats Escape before this menu can close.
     expect(screen.getByTestId("overlay-state").textContent).toBe("open");
@@ -1274,7 +1274,7 @@ describe("a failed choice is named", () => {
     });
 
     const toast = await screen.findByTestId("toast");
-    expect(toast.textContent).toContain(de["errors.languageUnavailable"]);
+    expect(toast.textContent).toContain(catalogText(de, "errors.languageUnavailable"));
     // A failed switch wears the warning tone, never the success check.
     expect(toast.querySelector(".text-success")).toBeNull();
     expect(toast.querySelector(".text-warning")).not.toBeNull();

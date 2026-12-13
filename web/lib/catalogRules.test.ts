@@ -114,13 +114,15 @@ describe("catalog plural rules", () => {
 
   it("writes every plural message in every catalog with the categories its language requires", () => {
     const visited = new Set<string>();
-    const missing = locales.flatMap((code) =>
-      Object.entries(merged[code]).flatMap(([key, message]) => {
+    const missing = locales.flatMap((code) => {
+      const catalog = merged[code];
+      if (catalog === undefined) throw new Error("missing catalog");
+      return Object.entries(catalog).flatMap(([key, message]) => {
         const walked = walkMessage(code, key, message);
         if (walked.plurals > 0) visited.add(code);
         return walked.missing;
-      }),
-    );
+      });
+    });
     expect(missing).toEqual([]);
     // What the walk covered: every language carried at least one plural
     // message, so the clean report above is a real sweep, not an empty one.

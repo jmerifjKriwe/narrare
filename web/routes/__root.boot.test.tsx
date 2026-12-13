@@ -33,7 +33,7 @@ import { activeLocale, applyLocale, chosenLocale, subscribeLocale } from "../lib
 import { readPreSetupLocale, storePreSetupLocale } from "../lib/preSetupLocale";
 import { queryClient, useSettings } from "../lib/query";
 import { apiMock, reply } from "../lib/test/api";
-import { de, en, fr, merged, preloadCatalogs } from "../lib/test/catalogs";
+import { catalogText, de, en, fr, merged, preloadCatalogs } from "../lib/test/catalogs";
 import { settings } from "../lib/test/fixtures";
 import { ToastProvider } from "../ui/toast";
 import { rootRoute } from "./__root";
@@ -163,7 +163,7 @@ it("the first paint waits for the catalog and speaks the row's language", async 
   scriptSettings("fr");
   renderTree([home], "/nowhere");
 
-  const heading = await screen.findByRole("heading", { name: merged.fr["shell.notFound"] });
+  const heading = await screen.findByRole("heading", { name: catalogText(merged.fr, "shell.notFound") });
   expect(heading).toBeTruthy();
   expect(activeLocale()).toBe("fr");
   expect(isLoaded("fr")).toBe(true);
@@ -178,9 +178,9 @@ it("the boot's wait is a named loading shell, not a blank root (#1034)", async (
   renderTree([home], "/");
 
   const boot = await screen.findByTestId("shell-boot");
-  expect(boot.textContent).toContain(merged.en["shell.loading"]);
+  expect(boot.textContent).toContain(catalogText(merged.en, "shell.loading"));
   // The hidden region fills after mount, so the wait is announced too.
-  await waitFor(() => expect(screen.getByRole("status").textContent).toBe(merged.en["shell.loading"]));
+  await waitFor(() => expect(screen.getByRole("status").textContent).toBe(catalogText(merged.en, "shell.loading")));
 });
 
 it("the French boot's wait reads its apostrophe, never an ICU escape (#1034)", async () => {
@@ -205,7 +205,7 @@ it("a catalog that cannot be fetched opens the page in the source language", asy
   scriptSettings("fr");
   renderTree([home], "/nowhere");
 
-  const heading = await screen.findByRole("heading", { name: merged.en["shell.notFound"] });
+  const heading = await screen.findByRole("heading", { name: catalogText(merged.en, "shell.notFound") });
   expect(heading).toBeTruthy();
   expect(activeLocale()).toBe("en");
   expect(isLoaded("fr")).toBe(false);
@@ -231,13 +231,13 @@ it("the first paint stays closed until the row's catalog is here", async () => {
   // itself is a named face, never a blank root (#1034).
   await act(async () => {});
   await act(async () => {});
-  expect(screen.queryByRole("heading", { name: merged.en["shell.notFound"] })).toBeNull();
-  expect(screen.queryByRole("heading", { name: merged.fr["shell.notFound"] })).toBeNull();
+  expect(screen.queryByRole("heading", { name: catalogText(merged.en, "shell.notFound") })).toBeNull();
+  expect(screen.queryByRole("heading", { name: catalogText(merged.fr, "shell.notFound") })).toBeNull();
   expect(screen.getByTestId("shell-boot")).toBeTruthy();
-  expect(screen.getByRole("status").textContent).toBe(merged.en["shell.loading"]);
+  expect(screen.getByRole("status").textContent).toBe(catalogText(merged.en, "shell.loading"));
 
   release();
-  expect(await screen.findByRole("heading", { name: merged.fr["shell.notFound"] })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: catalogText(merged.fr, "shell.notFound") })).toBeTruthy();
   expect(isLoaded("fr")).toBe(true);
 });
 
@@ -267,7 +267,7 @@ it("a settings refetch to an uncached language holds the face it has until that 
   await screen.findByTestId("step");
   expect(document.documentElement.lang).toBe("fr");
   expect(screen.getByTestId("step").textContent).toBe(
-    fr["setup.structure.stepOf"].replace("{step}", "2").replace("{total}", "4"),
+    catalogText(fr, "setup.structure.stepOf").replace("{step}", "2").replace("{total}", "4"),
   );
 
   // The row now names a language this session never loaded. The face keeps
@@ -280,13 +280,13 @@ it("a settings refetch to an uncached language holds the face it has until that 
   await act(async () => {});
   expect(document.documentElement.lang).toBe("fr");
   expect(screen.getByTestId("step").textContent).toBe(
-    fr["setup.structure.stepOf"].replace("{step}", "2").replace("{total}", "4"),
+    catalogText(fr, "setup.structure.stepOf").replace("{step}", "2").replace("{total}", "4"),
   );
 
   release();
   await waitFor(() => expect(document.documentElement.lang).toBe("de"));
   expect(screen.getByTestId("step").textContent).toBe(
-    de["setup.structure.stepOf"].replace("{step}", "2").replace("{total}", "4"),
+    catalogText(de, "setup.structure.stepOf").replace("{step}", "2").replace("{total}", "4"),
   );
   // A further, real render must read German too: no formatter was cached from
   // the English source under `de` while the row's catalog was on its way.
@@ -301,7 +301,7 @@ it("a settings refetch to an uncached language holds the face it has until that 
   act(() => applyLocale("de"));
   await waitFor(() => expect(document.documentElement.lang).toBe("de"));
   expect(screen.getByTestId("step").textContent).toBe(
-    de["setup.structure.stepOf"].replace("{step}", "2").replace("{total}", "4"),
+    catalogText(de, "setup.structure.stepOf").replace("{step}", "2").replace("{total}", "4"),
   );
 });
 
@@ -336,12 +336,12 @@ it("a stale hydration does not land over a newer, already-held target", async ()
   await act(async () => {
     await queryClient.refetchQueries({ queryKey: ["settings"] });
   });
-  expect(await screen.findByRole("heading", { name: merged.de["shell.notFound"] })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: catalogText(merged.de, "shell.notFound") })).toBeTruthy();
 
   release();
   await act(async () => {});
   expect(activeLocale()).toBe("de");
-  expect(screen.getByRole("heading", { name: merged.de["shell.notFound"] })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: catalogText(merged.de, "shell.notFound") })).toBeTruthy();
 });
 
 it("a settings change that changes nothing does not supersede a language choice in flight", async () => {
@@ -409,7 +409,7 @@ it("a stored row choice wins over a leftover pre-setup mirror", async () => {
   await waitFor(() => expect(queryClient.getQueryState(["settings"])?.status).toBe("success"));
   await act(async () => {});
   expect(activeLocale()).toBe("de");
-  expect(await screen.findByRole("heading", { name: merged.de["shell.notFound"] })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: catalogText(merged.de, "shell.notFound") })).toBeTruthy();
 });
 
 it("the mirror is hydrated when the row holds no choice", async () => {
@@ -418,7 +418,7 @@ it("the mirror is hydrated when the row holds no choice", async () => {
   scriptSettings(null);
   renderTree([home], "/nowhere");
 
-  const heading = await screen.findByRole("heading", { name: merged.fr["shell.notFound"] });
+  const heading = await screen.findByRole("heading", { name: catalogText(merged.fr, "shell.notFound") });
   expect(heading).toBeTruthy();
   expect(activeLocale()).toBe("fr");
 });
