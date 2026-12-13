@@ -78,9 +78,9 @@ async def list_presets(service: ProviderServiceDep) -> list[PresetRead]:
     },
 )
 async def create_provider(payload: ProviderCreate, service: ProviderServiceDep) -> ProviderCreated:
-    """Store one provider endpoint; the full key returns once."""
-    provider, api_key = await service.create(payload)
-    return ProviderCreated(**_provider_masked(provider).model_dump(), api_key=api_key)
+    """Store one provider endpoint; the answer carries the mask, never the key."""
+    provider = await service.create(payload)
+    return ProviderCreated(**_provider_masked(provider).model_dump())
 
 
 @router.post(

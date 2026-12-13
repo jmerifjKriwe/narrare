@@ -6,8 +6,8 @@ themselves lives in the kernel's provision module: the half-configuration
 gate (:func:`app.kernel.llm.provision.gate_endpoint`) runs there, and this
 service keeps the reads, the patch, the delete guard that names the models
 still pointed at the provider instead of a count, and the commit — the one
-thing the kernel never does. The masked-key rules — the plaintext reaches
-exactly one response (the create's), the column holds what
+thing the kernel never does. The masked-key rules — no response carries
+the plaintext (the create answers the mask like every read), the column holds what
 :mod:`app.kernel.secrets` returned, the hint holds the last four characters —
 stay here. Discovery keeps the row's own facts — the lookup, the no-endpoint
 guard, the stored ``models_url`` against the endpoint rules, the key load —
@@ -151,11 +151,10 @@ class ProviderService:
             for entry, models, date in _preset_catalog()
         ]
 
-    async def create(self, payload: ProviderCreate) -> tuple[LLMProvider, str | None]:
+    async def create(self, payload: ProviderCreate) -> LLMProvider:
         """Store one provider endpoint.
 
-        Returns the row and the plaintext key exactly once — the one response
-        that may carry it is the create's.
+        Returns the row; no response carries the plaintext key.
 
         The kernel's :func:`app.kernel.llm.provision.create_provider` owns the
         rule: the gate runs there, the row is flushed, and the keyring write
@@ -186,7 +185,7 @@ class ProviderService:
                     erase_key(provider.id)
             await self.session.rollback()
             raise
-        return provider, payload.api_key or None
+        return provider
 
     async def update(self, provider_id: UUID, payload: ProviderUpdate) -> LLMProvider:
         """Apply the patch; an absent or empty ``api_key`` keeps the stored one.
@@ -213,12 +212,17 @@ class ProviderService:
             if "base_url" in set_fields
             else provider.base_url
         )
+        # The vetting runs on the endpoint that will stand after the patch:
+        # an unpatched field keeps its stored value, models_url included —
+        # adding a key must not smuggle a stored suffix-named list URL past
+        # the cleartext rule.
+        models_url = payload.models_url if "models_url" in set_fields else provider.models_url
         stored_a_key = bool(provider.api_key) or provider.api_key_hint is not None
         gate_endpoint(
             kind=provider.kind,
             base_url=base_url,
             has_key=bool(payload.api_key) or stored_a_key,
-            models_url=payload.models_url,
+            models_url=models_url,
         )
         updates: dict[str, object] = {}
         for field in ("name", "models_url", "vendor"):

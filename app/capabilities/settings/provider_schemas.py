@@ -227,14 +227,11 @@ class ProviderRead(BaseModel):
 
 
 class ProviderCreated(ProviderRead):
-    """The create's answer: the one response that carries the full key.
+    """The create's answer: the read shape, never the key.
 
-    ``api_key`` is the plaintext exactly once, for the client that just sent
-    it to confirm against; it is ``None`` when no key was stored (a fake, or
-    a local endpoint without one).
+    The key the caller just sent is not echoed — it rides only the
+    request, and every answer, this one included, shows the mask.
     """
-
-    api_key: str | None = None
 
 
 class PresetRead(BaseModel):
