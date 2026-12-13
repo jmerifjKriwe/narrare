@@ -12,14 +12,14 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { applyLocale } from "@shell/lib/locale";
-import { de, merged } from "@shell/lib/test/catalogs";
+import { catalogText, de, merged } from "@shell/lib/test/catalogs";
 import { icons } from "@shell/ui/icons";
 
 import { PromptBar } from "./PromptBar";
 import { PROMPT_MAX_LENGTH, type Continuation } from "./workspace";
 
-const INPUT_LABEL = de["writing.workspace.promptBar.inputLabel"];
-const CONTINUE = de["writing.workspace.promptBar.continue"];
+const INPUT_LABEL = catalogText(de, "writing.workspace.promptBar.inputLabel");
+const CONTINUE = catalogText(de, "writing.workspace.promptBar.continue");
 
 // The style trigger names its state, not a future wave (#979).
 const STATUS_NOTE = {
@@ -34,7 +34,7 @@ const FUTURE_PROMISE =
 describe("the style note speaks to the reader", () => {
   it("is status-only in every catalog, never a future promise", () => {
     for (const locale of ["en", "de", "fr"] as const) {
-      const note = merged[locale]["writing.workspace.promptBar.styleNote"];
+      const note = catalogText(merged[locale], "writing.workspace.promptBar.styleNote");
       expect(note).toBe(STATUS_NOTE[locale]);
       expect(note).not.toMatch(FUTURE_PROMISE);
     }
@@ -85,9 +85,9 @@ describe("the idle face — the drafted bar", () => {
     const stil = screen.getByRole("button", { name: /Stil:/ }) as HTMLButtonElement;
     expect(stil.disabled).toBe(true);
     expect(stil.textContent).toContain("—");
-    expect(stil.getAttribute("title")).toBe(de["writing.workspace.promptBar.styleNote"]);
+    expect(stil.getAttribute("title")).toBe(catalogText(de, "writing.workspace.promptBar.styleNote"));
     // The input is a real labelled field with the drafted placeholder.
-    expect(inputOf().getAttribute("placeholder")).toBe(de["writing.workspace.promptBar.placeholder"]);
+    expect(inputOf().getAttribute("placeholder")).toBe(catalogText(de, "writing.workspace.promptBar.placeholder"));
     expect(screen.getByRole("button", { name: CONTINUE })).not.toBeNull();
     // The drafted three — the story-specific words are draft data, the
     // brief's generic copy ships (localized).
@@ -96,7 +96,7 @@ describe("the idle face — the drafted bar", () => {
       "writing.workspace.promptBar.pillDialogue",
       "writing.workspace.promptBar.pillDetail",
     ] as const) {
-      expect(screen.getByRole("button", { name: de[key] })).not.toBeNull();
+      expect(screen.getByRole("button", { name: catalogText(de, key) })).not.toBeNull();
     }
   });
 
@@ -119,13 +119,13 @@ describe("the idle face — the drafted bar", () => {
       { key: "writing.workspace.promptBar.pillDetail", icon: "search" },
     ] as const;
     for (const { key, icon } of pills) {
-      const button = screen.getByRole("button", { name: de[key] });
+      const button = screen.getByRole("button", { name: catalogText(de, key) });
       const svg = button.querySelector("svg");
       expect(svg).not.toBeNull();
       expect(svg?.getAttribute("aria-hidden")).toBe("true");
       expect(svg?.innerHTML).toBe(iconMarkup(icon));
       // No emoji and no system-font symbol: the pill's ink is its label.
-      expect(button.textContent).toBe(de[key]);
+      expect(button.textContent).toBe(catalogText(de, key));
       expect(button.textContent).not.toMatch(SYSTEM_GLYPH);
     }
   });
@@ -133,11 +133,11 @@ describe("the idle face — the drafted bar", () => {
   it("a quick pill sends its own label as the prompt — the round-trip", () => {
     const continuation = continuationOf();
     render(<PromptBar continuation={continuation} />);
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.promptBar.pillTension"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.promptBar.pillTension") }));
     expect(continuation.start).toHaveBeenCalledWith("Spannungsspitze einbauen");
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.promptBar.pillDialogue"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.promptBar.pillDialogue") }));
     expect(continuation.start).toHaveBeenCalledWith("Dialog vertiefen");
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.promptBar.pillDetail"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.promptBar.pillDetail") }));
     expect(continuation.start).toHaveBeenCalledWith("Details ausschmücken");
   });
 
@@ -201,7 +201,7 @@ describe("the bound refusal — the field-error family", () => {
     const continuation = continuationOf();
     render(<PromptBar continuation={continuation} />);
     fireEvent.change(inputOf(), { target: { value: "X".repeat(PROMPT_MAX_LENGTH + 1) } });
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.promptBar.pillTension"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.promptBar.pillTension") }));
     expect(continuation.start).toHaveBeenCalledWith("Spannungsspitze einbauen");
   });
 });
@@ -210,10 +210,10 @@ describe("the busy face — KACHEL 7", () => {
   it("streams with the spinner label and Stoppen; the input rests", () => {
     const continuation = continuationOf({ phase: "streaming", text: "Der Nebel hob sich " });
     render(<PromptBar continuation={continuation} />);
-    expect(screen.getByText(de["writing.workspace.promptBar.busy"])).not.toBeNull();
+    expect(screen.getByText(catalogText(de, "writing.workspace.promptBar.busy"))).not.toBeNull();
     expect(screen.queryByRole("textbox", { name: INPUT_LABEL })).toBeNull();
     expect(screen.queryByRole("button", { name: CONTINUE })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.promptBar.stop"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.promptBar.stop") }));
     expect(continuation.dismiss).toHaveBeenCalled();
   });
 
@@ -221,7 +221,7 @@ describe("the busy face — KACHEL 7", () => {
     const continuation = continuationOf({ phase: "error", errorCode: "network" });
     render(<PromptBar continuation={continuation} />);
     expect(inputOf()).not.toBeNull();
-    expect(screen.queryByText(de["writing.workspace.promptBar.busy"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "writing.workspace.promptBar.busy"))).toBeNull();
   });
 
   // #1133: the busy panel mounts populated, and a live region mounted with
@@ -246,9 +246,9 @@ describe("the localized faces", () => {
       const continuation = continuationOf();
       const { unmount } = render(<PromptBar continuation={continuation} />);
       fireEvent.click(
-        screen.getByRole("button", { name: catalog["writing.workspace.promptBar.pillTension"] }),
+        screen.getByRole("button", { name: catalogText(catalog, "writing.workspace.promptBar.pillTension") }),
       );
-      expect(continuation.start).toHaveBeenCalledWith(catalog["writing.workspace.promptBar.pillTension"]);
+      expect(continuation.start).toHaveBeenCalledWith(catalogText(catalog, "writing.workspace.promptBar.pillTension"));
       unmount();
     }
   });

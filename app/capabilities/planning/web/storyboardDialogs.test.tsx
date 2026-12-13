@@ -19,7 +19,7 @@ import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import { type SceneDraft } from "./planningQuery";
 import { apiMock } from "@shell/lib/test/api";
-import { de } from "@shell/lib/test/catalogs";
+import { catalogText, de } from "@shell/lib/test/catalogs";
 
 import { LinkDialog, RemapDialog, RemoveSceneDialog, SceneEditDialog } from "./storyboardDialogs";
 
@@ -89,14 +89,14 @@ describe("the scene edit — a dirty form's Escape names its hold (#1024)", () =
       />,
     );
 
-    const title = screen.getByLabelText(de["planning.storyboard.sceneTitleField"]);
+    const title = screen.getByLabelText(catalogText(de, "planning.storyboard.sceneTitleField"));
     fireEvent.change(title, { target: { value: "Der Ausfall (neu)" } });
     // The region stands while the refusal stands, still empty.
     expect(screen.getByTestId("modal-hold").textContent).toBe("");
     fireEvent.keyDown(document, { key: "Escape" });
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByRole("dialog")).toBeTruthy();
-    expect(screen.getByTestId("modal-hold").textContent).toBe(de["shell.modal.dirtyHold"]);
+    expect(screen.getByTestId("modal-hold").textContent).toBe(catalogText(de, "shell.modal.dirtyHold"));
   });
 });
 
@@ -122,7 +122,7 @@ describe("the remap — a running write's Escape names its hold (#1024)", () => 
     fireEvent.keyDown(document, { key: "Escape" });
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByRole("dialog")).toBeTruthy();
-    expect(screen.getByTestId("modal-hold").textContent).toBe(de["shell.modal.busyHold"]);
+    expect(screen.getByTestId("modal-hold").textContent).toBe(catalogText(de, "shell.modal.busyHold"));
   });
 });
 
@@ -137,10 +137,10 @@ describe("the scene remove dialog", () => {
       />,
     );
 
-    expect(screen.getByText(de["planning.storyboard.deleteSceneTitle"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "planning.storyboard.deleteSceneTitle"))).toBeTruthy();
     expect(
       screen.getByText(
-        de["planning.storyboard.deleteSceneBody"].replace("{title}", SCENE.title),
+        catalogText(de, "planning.storyboard.deleteSceneBody").replace("{title}", SCENE.title),
       ),
     ).toBeTruthy();
   });
@@ -156,18 +156,18 @@ describe("the scene remove dialog", () => {
       />,
     );
 
-    expect(screen.getByText(de["planning.storyboard.deleteLinkedPlanTitle"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "planning.storyboard.deleteLinkedPlanTitle"))).toBeTruthy();
     expect(
       screen.getByText(
-        de["planning.storyboard.deleteLinkedPlanBody"].replace("{title}", "Die Ausfallnacht"),
+        catalogText(de, "planning.storyboard.deleteLinkedPlanBody").replace("{title}", "Die Ausfallnacht"),
       ),
     ).toBeTruthy();
     // The confirm's title attribute follows the selected heading.
     expect(
       screen
-        .getByRole("button", { name: de["planning.storyboard.deleteSceneConfirm"] })
+        .getByRole("button", { name: catalogText(de, "planning.storyboard.deleteSceneConfirm") })
         .getAttribute("title"),
-    ).toBe(de["planning.storyboard.deleteLinkedPlanTitle"]);
+    ).toBe(catalogText(de, "planning.storyboard.deleteLinkedPlanTitle"));
   });
 });
 
@@ -189,7 +189,7 @@ describe("the link dialog", () => {
       />,
     );
 
-    expect(screen.getByText(de["planning.storyboard.linkSceneTitle"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "planning.storyboard.linkSceneTitle"))).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Die Rückkehr" }));
     expect(onPick).toHaveBeenCalledWith("m-2");
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -205,8 +205,8 @@ describe("the link dialog", () => {
         openerId="opener"
       />,
     );
-    expect(screen.getByText(de["planning.storyboard.linkPlanTitle"])).toBeTruthy();
-    expect(screen.getByText(de["planning.storyboard.linkEmpty"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "planning.storyboard.linkPlanTitle"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "planning.storyboard.linkEmpty"))).toBeTruthy();
     // No option buttons stand, only the close and cancel doors.
     expect(screen.queryByRole("button", { name: "Die Rückkehr" })).toBeNull();
   });

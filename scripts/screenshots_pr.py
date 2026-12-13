@@ -1,20 +1,21 @@
-"""Find an open screenshot update PR so a repeated run defers to it.
+"""Find an open screenshot update PR and its branch for a repeated run.
 
 A repeated run can reproduce a diff that is already awaiting review, so opening
-a second PR adds review work and another branch. That is not guaranteed: a
-pending PR may be stale after newer UI changes. This module only detects that
-one exists; it never updates, closes or force-pushes it. The workflow defers so
-it does not publish a duplicate, and a human closes or replaces the old PR when
-the newer captured diff matters.
+a second PR adds review work and another branch. Discarding the newest
+captures would strand frames only a later subset run might recapture, so the
+workflow updates the pending PR's branch with the newest captures instead of
+deferring to it untouched. This module detects the oldest such PR and names
+its head branch; it never updates, closes or force-pushes anything itself.
 
 Only a same-repository PR counts: a fork may use the same branch name without
 being the workflow's branch. ``gh`` is invoked with a fixed argv and no shell,
 and the token is passed through its environment. The repository is accepted
 only as ``owner/name``: GitHub supplies exactly that, and checking before the
 call keeps a crafted CLI value from being read as a ``gh`` option. The CLI prints
-``pending=<positive number>`` or ``pending=none`` for the workflow; finding a PR
-is a successful outcome, not a failure. The workflow treats any other output,
-including ``pending=0``, as a broken lookup and fails before creating a branch.
+``pending=<positive number> branch=<head branch>`` or ``pending=none`` for the
+workflow; finding a PR is a successful outcome, not a failure. The workflow
+treats any other output, including ``pending=0``, as a broken lookup and fails
+before creating a branch.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ import os
 import re
 import shutil
 import subprocess  # nosec B404 - fixed argv gh query, no shell
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -41,6 +43,14 @@ class InvalidRepositoryError(ValueError):
     """The repository argument is not a plain ``owner/name``."""
 
 
+@dataclass(frozen=True)
+class PendingPullRequest:
+    """An open update PR: its number and the branch the workflow updates."""
+
+    number: int
+    head_ref_name: str
+
+
 def _gh_binary() -> str:
     """Resolve ``gh`` to an absolute path; the workflow runner always has it."""
     resolved = shutil.which("gh")
@@ -49,10 +59,13 @@ def _gh_binary() -> str:
     return resolved
 
 
-def pending_pr_for_prefix(repository: str, token: str, prefix: str) -> int | None:
+def pending_pr_for_prefix_detailed(
+    repository: str, token: str, prefix: str
+) -> PendingPullRequest | None:
     """The oldest open same-repository PR with ``prefix`` branches against main.
 
-    Existence only: the PR may be stale and is never updated or closed here.
+    The branch travels with the number so the workflow can update that
+    PR's branch in place; this lookup itself never updates or closes it.
     """
     if not REPOSITORY.fullmatch(repository):
         raise InvalidRepositoryError(f"--repository must be owner/name, got {repository!r}")
@@ -82,18 +95,32 @@ def pending_pr_for_prefix(repository: str, token: str, prefix: str) -> int | Non
         detail = completed.stderr.strip()
         raise RuntimeError(f"gh pr list failed ({completed.returncode}): {detail}")
     pull_requests: list[dict[str, object]] = json.loads(completed.stdout)
-    numbers = [
-        int(str(pull_request["number"]))
+    pending = [
+        PendingPullRequest(
+            number=int(str(pull_request["number"])),
+            head_ref_name=str(pull_request.get("headRefName", "")),
+        )
         for pull_request in pull_requests
         if str(pull_request.get("headRefName", "")).startswith(prefix)
         and not pull_request.get("isCrossRepository", False)
     ]
-    return min(numbers) if numbers else None
+    return min(pending, key=lambda pull_request: pull_request.number) if pending else None
+
+
+def pending_pr_for_prefix(repository: str, token: str, prefix: str) -> int | None:
+    """The number of the oldest open same-repository PR with `prefix` branches."""
+    pending = pending_pr_for_prefix_detailed(repository, token, prefix)
+    return pending.number if pending is not None else None
 
 
 def pending_screenshot_pr(repository: str, token: str) -> int | None:
     """The oldest open same-repository ``chore/screenshots-*`` PR against main."""
     return pending_pr_for_prefix(repository, token, SCREENSHOT_BRANCH_PREFIX)
+
+
+def pending_screenshot_pr_detailed(repository: str, token: str) -> PendingPullRequest | None:
+    """The oldest open screenshot update PR, with the branch to update."""
+    return pending_pr_for_prefix_detailed(repository, token, SCREENSHOT_BRANCH_PREFIX)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -111,10 +138,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not token:
         parser.error("--token or GH_TOKEN is required")
     try:
-        number = pending_screenshot_pr(args.repository, token)
+        pending = pending_screenshot_pr_detailed(args.repository, token)
     except InvalidRepositoryError as exc:
         parser.error(str(exc))
-    print(NONE if number is None else f"pending={number}")
+    print(NONE if pending is None else f"pending={pending.number} branch={pending.head_ref_name}")
     return 0
 
 

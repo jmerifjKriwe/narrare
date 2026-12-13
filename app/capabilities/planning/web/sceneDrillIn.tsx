@@ -62,8 +62,10 @@ function mintSceneId(): string {
   if (bytes === undefined) {
     throw new Error("a scene id needs crypto randomness and no crypto is available");
   }
-  bytes[6] = (bytes[6] & 0x0f) | 0x40;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const versionByte = bytes[6];
+  if (versionByte !== undefined) bytes[6] = (versionByte & 0x0f) | 0x40;
+  const variantByte = bytes[8];
+  if (variantByte !== undefined) bytes[8] = (variantByte & 0x3f) | 0x80;
   const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
@@ -357,6 +359,22 @@ export function SceneDrillIn({
     const canMoveUp = plannedOnly && plannedAt > 0;
     const canMoveDown =
       plannedOnly && plannedAt >= 0 && plannedAt < plannedOnlyIndexes.length - 1;
+    // Move this row one place among the planned-only subset, swapping
+    // only when both places stand in the working copy.
+    function movePlanned(delta: -1 | 1) {
+      if (delta < 0 && !canMoveUp) return;
+      if (delta > 0 && !canMoveDown) return;
+      const standing = beginDraft();
+      const neighbor = plannedOnlyIndexes[plannedAt + delta];
+      const moved = [...standing];
+      const current = moved[planIndex];
+      const other = neighbor === undefined ? undefined : moved[neighbor];
+      if (neighbor !== undefined && current !== undefined && other !== undefined) {
+        moved[planIndex] = other;
+        moved[neighbor] = current;
+      }
+      setDraft(moved);
+    }
     return (
   <article
     key={scene.id}
@@ -478,14 +496,7 @@ export function SceneDrillIn({
               type="button"
               disabled={!canMoveUp || busy}
               aria-label={t("planning.storyboard.moveUp")}
-              onClick={() => {
-                if (!canMoveUp) return;
-                const standing = beginDraft();
-                const neighbor = plannedOnlyIndexes[plannedAt - 1];
-                const moved = [...standing];
-                [moved[neighbor], moved[planIndex]] = [moved[planIndex], moved[neighbor]];
-                setDraft(moved);
-              }}
+              onClick={() => movePlanned(-1)}
               className={`rounded p-1 text-muted transition-colors hover:text-foreground ${FOCUS} ${!canMoveUp || busy ? "cursor-not-allowed opacity-40" : ""}`}
             >
               <Icon name="expandLess" size={14} />
@@ -494,14 +505,7 @@ export function SceneDrillIn({
               type="button"
               disabled={!canMoveDown || busy}
               aria-label={t("planning.storyboard.moveDown")}
-              onClick={() => {
-                if (!canMoveDown) return;
-                const standing = beginDraft();
-                const neighbor = plannedOnlyIndexes[plannedAt + 1];
-                const moved = [...standing];
-                [moved[planIndex], moved[neighbor]] = [moved[neighbor], moved[planIndex]];
-                setDraft(moved);
-              }}
+              onClick={() => movePlanned(1)}
               className={`rounded p-1 text-muted transition-colors hover:text-foreground ${FOCUS} ${!canMoveDown || busy ? "cursor-not-allowed opacity-40" : ""}`}
             >
               <Icon name="chevronDown" size={14} />
