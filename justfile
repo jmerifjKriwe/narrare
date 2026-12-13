@@ -57,6 +57,10 @@ dev-setup:
 # Fast gate: lint, types, the brand invariants and the portable design tokens.
 check: lint typecheck check-brand check-design-tokens
 
+# Regenerate the committed brand assets from assets/logo/glyphs.json.
+brand-assets:
+    uv run python -m scripts.brand_assets
+
 # Brand assets: regenerate-and-compare, no <text>/<font>, palette, path counts, PNG sizes.
 [private]
 check-brand:
