@@ -102,10 +102,14 @@ jobs:
           ref: main
       - name: Note the capture source
         env:
-          GITHUB_REF_NAME: ${{ github.ref_name }}
-          GITHUB_SHA: ${{ github.sha }}
+          TRIGGER_EVENT: ${{ github.event_name }}
+          TRIGGER_REF: ${{ github.ref_name }}
+          TRIGGER_SHA: ${{ github.sha }}
         run: |
-          printf 'capture source: main; dispatched from %s at %s\n' "$GITHUB_REF_NAME" "$GITHUB_SHA"
+          set -euo pipefail
+          captured_sha=$(git rev-parse HEAD)
+          printf 'capture source: main at %s (%s from %s at %s)\n' \
+            "$captured_sha" "$TRIGGER_EVENT" "$TRIGGER_REF" "$TRIGGER_SHA"
       - uses: ./.github/actions/setup # zizmor: ignore[self-repository]
         with:
           python: "true"

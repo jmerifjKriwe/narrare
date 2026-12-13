@@ -566,13 +566,15 @@ def test_the_workflow_widens_the_decide_range_and_captures_from_main() -> None:
     checkout = next(s for s in steps if str(s.get("uses", "")).startswith("actions/checkout@"))
     assert checkout["with"]["ref"] == "main"
 
-    hint = next(
-        s
-        for s in steps
-        if "main" in str(s.get("run", "")) and "GITHUB_REF_NAME" in str(s.get("env", {}))
-    )
-    assert "github.ref_name" in hint["env"]["GITHUB_REF_NAME"]
-    assert "github.sha" in hint["env"]["GITHUB_SHA"]
-    assert '"$GITHUB_REF_NAME"' in hint["run"]
-    assert '"$GITHUB_SHA"' in hint["run"]
+    hint = next(s for s in steps if s.get("name") == "Note the capture source")
+    assert "github.event_name" in hint["env"]["TRIGGER_EVENT"]
+    assert "github.ref_name" in hint["env"]["TRIGGER_REF"]
+    assert "github.sha" in hint["env"]["TRIGGER_SHA"]
+    assert "GITHUB_REF_NAME" not in hint["env"]
+    assert "GITHUB_SHA" not in hint["env"]
+    assert "git rev-parse HEAD" in hint["run"]
+    assert '"$captured_sha"' in hint["run"]
+    assert '"$TRIGGER_EVENT"' in hint["run"]
+    assert '"$TRIGGER_REF"' in hint["run"]
+    assert '"$TRIGGER_SHA"' in hint["run"]
     assert "${{" not in hint["run"]
