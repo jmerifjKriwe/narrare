@@ -34,7 +34,7 @@ import tempfile
 import time
 from collections.abc import Generator, Mapping  # noqa: TC003
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from hashlib import blake2s
 from os import environ
@@ -324,7 +324,9 @@ def _spawn_api(environment: dict[str, str]) -> subprocess.Popen[bytes]:
                 )
             )
         except BaseException:
-            _stop(proc)
+            # Cleanup must never mask the registration failure itself.
+            with suppress(Exception):
+                _stop(proc)
             raise
     return proc
 
@@ -455,7 +457,9 @@ def _spawn_web() -> subprocess.Popen[bytes]:
                 )
             )
         except BaseException:
-            _stop(proc)
+            # Cleanup must never mask the registration failure itself.
+            with suppress(Exception):
+                _stop(proc)
             raise
     return proc
 

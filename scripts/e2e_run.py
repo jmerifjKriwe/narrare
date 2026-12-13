@@ -246,6 +246,8 @@ def _run_guard(
         attached_env = dict(env)
         if lock_is_held(environ=env):
             attached_env[SKIP_RESULTS_RENAME_ENV] = "1"
+        else:
+            attached_env.pop(SKIP_RESULTS_RENAME_ENV, None)
         yield attached_env, None
         return
     with run_lock(environ=env) as lock_fd:

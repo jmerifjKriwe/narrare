@@ -551,6 +551,23 @@ def test_attach_with_free_lock_renames_as_before(
     assert "pass_fds" not in runner.calls[0][1]
 
 
+def test_attach_drops_stale_skip_rename_flag_when_lock_free(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A preset skip flag must not survive into an attached run that probes free."""
+    monkeypatch.setenv("NARRE_E2E_ATTACH", "http://127.0.0.1:8080")
+    monkeypatch.setenv(e2e_run.SKIP_RESULTS_RENAME_ENV, "1")
+    runner = FakeRunner()
+    code = e2e_run.run_passthrough(
+        ["some_test.py"],
+        results_dir=tmp_path / "test-results",
+        runner=runner,
+    )
+    assert code == 0
+    assert runner.env is not None
+    assert e2e_run.SKIP_RESULTS_RENAME_ENV not in runner.env
+
+
 @pytest.mark.parametrize(
     ("args", "expected"),
     [

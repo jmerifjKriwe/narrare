@@ -197,7 +197,8 @@ def lock_is_held(environ: Mapping[str, str] | None = None) -> bool:
 
     Opens the existing lock file only (never creates it) and tries a
     non-blocking flock: acquired means free, busy means held, a missing
-    or unopenable file counts as held so callers stay conservative.
+    file means free, and an unopenable one (symlink, permissions) counts
+    as held so callers stay conservative.
     """
     lock_path = guard_dir(environ) / "e2e.lock"
     if not os.path.lexists(lock_path):
@@ -310,7 +311,20 @@ def forget_process(
     *,
     environ: Mapping[str, str] | None = None,
 ) -> None:
-    _record_path(run_id, pid, environ).unlink(missing_ok=True)
+    """Best-effort forget: never raises, never unlinks through an untrusted dir.
+
+    Every caller is cleanup, so a missing or untrusted records path (or an
+    unresolvable guard root) is a silent return, exactly as `read_records`
+    skips such entries. The symlink check is what stops a planted `records`
+    link from aiming the unlink at a victim directory.
+    """
+    try:
+        path = _record_path(run_id, pid, environ)
+        if not _is_trusted_dir(path.parent):
+            return
+        path.unlink(missing_ok=True)
+    except OSError, RuntimeError:
+        return
 
 
 def _parse_record(data: object) -> ProcessRecord | None:

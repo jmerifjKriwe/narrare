@@ -760,3 +760,18 @@ def test_reap_real_group_when_leader_exited_but_child_remains(env: dict[str, str
         _kill_recorded_group(pgid)
         if leader.stdout is not None:
             leader.stdout.close()
+
+
+def test_forget_process_never_unlinks_through_symlinked_records(
+    env: dict[str, str], tmp_path: Path
+) -> None:
+    guard = guard_dir(environ=env)
+    victim = tmp_path / "victim"
+    victim.mkdir()
+    planted = victim / "111-1-987001.json"
+    planted.write_text("keep me", encoding="utf-8")
+    (guard / "records").symlink_to(victim, target_is_directory=True)
+
+    forget_process("111-1", 987001, environ=env)
+
+    assert planted.read_text(encoding="utf-8") == "keep me"

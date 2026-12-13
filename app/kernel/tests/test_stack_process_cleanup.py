@@ -429,7 +429,7 @@ def test_stop_without_identity_creates_and_forgets_no_record(
 
 
 def test_spawn_api_record_failure_stops_server_and_reraises(
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A failed record must not leak the just-spawned server."""
     signals: list[tuple[int, signal.Signals]] = []
@@ -446,10 +446,7 @@ def test_spawn_api_record_failure_stops_server_and_reraises(
     monkeypatch.setattr(stack, "_signal_group", _signal_group)
     monkeypatch.setattr(stack, "_group_exists", _gone)
 
-    def _forget(*_args: object, **_kwargs: object) -> None:
-        return None
-
-    monkeypatch.setattr(stack, "forget_process", _forget)
+    monkeypatch.setenv("NARRE_E2E_GUARD_DIR", str(tmp_path / "guard"))
     monkeypatch.setattr(stack, "record_process", _boom)
     monkeypatch.setenv("NARRE_E2E_RUN_ID", "4242-1")
     monkeypatch.setenv("NARRE_E2E_RUN_OWNER_PID", "4242")
@@ -462,7 +459,7 @@ def test_spawn_api_record_failure_stops_server_and_reraises(
 
 
 def test_spawn_web_record_failure_stops_server_and_reraises(
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A failed record must not leak the just-spawned dev server."""
     signals: list[tuple[int, signal.Signals]] = []
@@ -482,10 +479,7 @@ def test_spawn_web_record_failure_stops_server_and_reraises(
     monkeypatch.setattr(stack, "_signal_group", _signal_group)
     monkeypatch.setattr(stack, "_group_exists", _gone)
 
-    def _forget(*_args: object, **_kwargs: object) -> None:
-        return None
-
-    monkeypatch.setattr(stack, "forget_process", _forget)
+    monkeypatch.setenv("NARRE_E2E_GUARD_DIR", str(tmp_path / "guard"))
     monkeypatch.setattr(stack, "record_process", _boom)
     monkeypatch.setattr(stack.shutil, "which", _which)
     monkeypatch.setenv("NARRE_E2E_RUN_ID", "4242-1")
@@ -510,3 +504,64 @@ def test_spawn_environments_carry_run_identity(monkeypatch: pytest.MonkeyPatch) 
     web_env = stack._web_environment()  # pyright: ignore[reportPrivateUsage]
     assert web_env["NARRE_E2E_RUN_ID"] == "4242-9"
     assert web_env["NARRE_E2E_RUN_OWNER_PID"] == "4242"
+
+
+def test_spawn_api_records_path_is_a_file_reraises_original(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Real record/forget: a records file masks nothing; cleanup still signals."""
+    guard = tmp_path / "guard"
+    guard.mkdir()
+    (guard / "records").write_text("not a dir", encoding="utf-8")
+    signals: list[tuple[int, signal.Signals]] = []
+
+    def _signal_group(pgid: int, sig: signal.Signals) -> None:
+        signals.append((pgid, sig))
+
+    def _gone(_pgid: int) -> bool:
+        return False
+
+    monkeypatch.setattr(stack, "_signal_group", _signal_group)
+    monkeypatch.setattr(stack, "_group_exists", _gone)
+    monkeypatch.setenv("NARRE_E2E_GUARD_DIR", str(guard))
+    monkeypatch.setenv("NARRE_E2E_RUN_ID", "4242-1")
+    monkeypatch.setenv("NARRE_E2E_RUN_OWNER_PID", "4242")
+    _install_fake_popen(monkeypatch, 31343)
+
+    with pytest.raises(RuntimeError, match="not a directory"):
+        stack._spawn_api({})  # pyright: ignore[reportPrivateUsage]
+
+    assert signals == [(31343, signal.SIGTERM)]
+
+
+def test_spawn_api_symlinked_records_leaves_victim_intact(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Real record/forget: a symlinked records dir is refused end to end."""
+    guard = tmp_path / "guard"
+    guard.mkdir()
+    victim = tmp_path / "victim"
+    victim.mkdir()
+    planted = victim / "4242-1-31344.json"
+    planted.write_text("keep me", encoding="utf-8")
+    (guard / "records").symlink_to(victim, target_is_directory=True)
+    signals: list[tuple[int, signal.Signals]] = []
+
+    def _signal_group(pgid: int, sig: signal.Signals) -> None:
+        signals.append((pgid, sig))
+
+    def _gone(_pgid: int) -> bool:
+        return False
+
+    monkeypatch.setattr(stack, "_signal_group", _signal_group)
+    monkeypatch.setattr(stack, "_group_exists", _gone)
+    monkeypatch.setenv("NARRE_E2E_GUARD_DIR", str(guard))
+    monkeypatch.setenv("NARRE_E2E_RUN_ID", "4242-1")
+    monkeypatch.setenv("NARRE_E2E_RUN_OWNER_PID", "4242")
+    _install_fake_popen(monkeypatch, 31344)
+
+    with pytest.raises(RuntimeError, match="symlink"):
+        stack._spawn_api({})  # pyright: ignore[reportPrivateUsage]
+
+    assert signals == [(31344, signal.SIGTERM)]
+    assert planted.read_text(encoding="utf-8") == "keep me"
