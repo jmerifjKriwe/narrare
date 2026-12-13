@@ -227,17 +227,7 @@ generate:
 # not matter. CI runs it on every PR and every nightly.
 # Regenerate and fail when the committed generated files differ.
 check-generated:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    just generate
-    changed=$(git status --porcelain --untracked-files=all -- \
-        app/generated web/lib/generated \
-        web/lib/api/openapi.json web/lib/api/schema.d.ts docs/user/INDEX.md docs/user/help-coverage.md)
-    if [ -n "$changed" ]; then
-        printf '%s\n' "$changed" >&2
-        echo "committed generated files are stale: commit the regenerated files, or revert the input change" >&2
-        exit 1
-    fi
+    uv run python -m scripts.check_generated
 
 # Scaffold a capability folder: just new-capability notes
 new-capability name:
