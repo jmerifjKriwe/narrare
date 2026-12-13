@@ -33,7 +33,7 @@ import { rootRoute } from "@shell/routes/__root";
 
 import { storePreSetupLocale } from "@shell/lib/preSetupLocale";
 import { apiMock, reply } from "@shell/lib/test/api";
-import { de, en } from "@shell/lib/test/catalogs";
+import { catalogText, de, en } from "@shell/lib/test/catalogs";
 import { settings } from "@shell/lib/test/fixtures";
 import { routes } from "../routes";
 
@@ -70,11 +70,11 @@ function renderAiRules(entry = "/setup/ai-rules") {
 }
 
 /** The step's controls, named by the German catalog the mirror adopts. */
-const continueButton = () => screen.getByRole("button", { name: de["setup.aiRules.continue"] });
-const backButton = () => screen.getByRole("link", { name: de["setup.aiRules.back"] });
+const continueButton = () => screen.getByRole("button", { name: catalogText(de, "setup.aiRules.continue") });
+const backButton = () => screen.getByRole("link", { name: catalogText(de, "setup.aiRules.back") });
 const roleRadio = (key: "archivar" | "lektor" | "coautor" | "sparring") =>
-  screen.getByRole("radio", { name: de[`setup.aiRules.role.${key}.label`] });
-const canonSlider = () => screen.getByRole("slider", { name: de["setup.aiRules.canon.label"] });
+  screen.getByRole("radio", { name: catalogText(de, `setup.aiRules.role.${key}.label`) });
+const canonSlider = () => screen.getByRole("slider", { name: catalogText(de, "setup.aiRules.canon.label") });
 /** A native range speaks its stop through the value property, not an attribute. */
 const canonValue = () => (canonSlider() as HTMLInputElement).value;
 
@@ -104,7 +104,7 @@ describe("the AI-rules step — the draft's catalog", () => {
     renderAiRules();
 
     expect(
-      await screen.findByRole("heading", { level: 1, name: de["setup.aiRules.heroTitle"] }),
+      await screen.findByRole("heading", { level: 1, name: catalogText(de, "setup.aiRules.heroTitle") }),
     ).toBeTruthy();
     // The tab's name is pushed by `usePageTitle`'s effect, one commit after the
     // heading exists — and the shell's `applyBaseTitle` effect re-composes it
@@ -112,7 +112,7 @@ describe("the AI-rules step — the draft's catalog", () => {
     // locale). Under load either lands a tick after `findByRole` returns, so
     // the title is awaited instead of racing the effect.
     await waitFor(() =>
-      expect(document.title).toBe(`${de["setup.aiRules"]} — ${t("app.title")}`),
+      expect(document.title).toBe(`${catalogText(de, "setup.aiRules")} — ${t("app.title")}`),
     );
 
     // The four roles, by their drafted labels, in the draft's order.
@@ -121,23 +121,23 @@ describe("the AI-rules step — the draft's catalog", () => {
     }
 
     // The four meta lines the brief binds.
-    expect(screen.getByText(de["setup.aiRules.role.archivar.meta"])).toBeTruthy();
-    expect(screen.getByText(de["setup.aiRules.role.lektor.meta"])).toBeTruthy();
-    expect(screen.getByText(de["setup.aiRules.role.coautor.meta"])).toBeTruthy();
-    expect(screen.getByText(de["setup.aiRules.role.sparring.meta"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.aiRules.role.archivar.meta"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.aiRules.role.lektor.meta"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.aiRules.role.coautor.meta"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.aiRules.role.sparring.meta"))).toBeTruthy();
 
     // The recommendation badge sits on the lektor card, the draft's own.
-    expect(screen.getByText(de["setup.aiRules.role.recommended"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.aiRules.role.recommended"))).toBeTruthy();
 
     // The two section headings and the audit card's honest title.
-    expect(screen.getByText(de["setup.aiRules.role.title"])).toBeTruthy();
-    expect(screen.getByText(de["setup.aiRules.canon.title"])).toBeTruthy();
-    expect(screen.getByText(de["setup.aiRules.audit.title"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.aiRules.role.title"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.aiRules.canon.title"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.aiRules.audit.title"))).toBeTruthy();
   });
 
   it("speaks the du-tone in the rendered German intro", async () => {
     renderAiRules();
-    const body = await screen.findByText(de["setup.aiRules.heroBody"]);
+    const body = await screen.findByText(catalogText(de, "setup.aiRules.heroBody"));
     expect(body.textContent).toContain("deine");
   });
 
@@ -145,16 +145,16 @@ describe("the AI-rules step — the draft's catalog", () => {
     renderAiRules();
     await screen.findByRole("heading", { level: 1 });
 
-    const stepper = screen.getByRole("navigation", { name: de["setup.wizard.progress"] });
+    const stepper = screen.getByRole("navigation", { name: catalogText(de, "setup.wizard.progress") });
     for (const key of ["setup.wizard.step1", "setup.wizard.step2", "setup.wizard.step3", "setup.wizard.step4"] as const) {
-      expect(within(stepper).getByText(de[key])).toBeTruthy();
+      expect(within(stepper).getByText(catalogText(de, key))).toBeTruthy();
     }
     expect(
-      within(stepper).getByText(de["setup.wizard.step3"]).closest("[aria-current]")?.getAttribute("aria-current"),
+      within(stepper).getByText(catalogText(de, "setup.wizard.step3")).closest("[aria-current]")?.getAttribute("aria-current"),
     ).toBe("step");
     // Steps one and two are done: they carry the check, not the active ring.
-    expect(within(stepper).getByText(de["setup.wizard.step1"]).closest("[aria-current]")).toBeNull();
-    expect(within(stepper).getByText(de["setup.wizard.step2"]).closest("[aria-current]")).toBeNull();
+    expect(within(stepper).getByText(catalogText(de, "setup.wizard.step1")).closest("[aria-current]")).toBeNull();
+    expect(within(stepper).getByText(catalogText(de, "setup.wizard.step2")).closest("[aria-current]")).toBeNull();
   });
 });
 
@@ -171,7 +171,7 @@ describe("the AI-rules step — selection and the address", () => {
     await waitFor(() => expect(roleRadio("coautor").getAttribute("aria-checked")).toBe("true"));
     // „Empfohlen" is the draft's standing recommendation: it stays on lektor
     // while coautor holds the selection, never following the live choice.
-    expect(within(roleRadio("lektor")).getByText(de["setup.aiRules.role.recommended"])).toBeTruthy();
+    expect(within(roleRadio("lektor")).getByText(catalogText(de, "setup.aiRules.role.recommended"))).toBeTruthy();
     expect(continueButton().hasAttribute("disabled")).toBe(false);
   });
 
@@ -250,12 +250,12 @@ describe("the AI-rules step — the canon slider and the keyboard", () => {
     expect(slider.getAttribute("step")).toBe("1");
 
     // The three descriptive stops the draft labels.
-    expect(screen.getByText(de["setup.aiRules.canon.tolerant"])).toBeTruthy();
-    expect(screen.getByText(de["setup.aiRules.canon.balanced"])).toBeTruthy();
-    expect(screen.getByText(de["setup.aiRules.canon.strict"])).toBeTruthy();
-    expect(screen.getByText(de["setup.aiRules.canon.tolerantNote"])).toBeTruthy();
-    expect(screen.getByText(de["setup.aiRules.canon.balancedNote"])).toBeTruthy();
-    expect(screen.getByText(de["setup.aiRules.canon.strictNote"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.aiRules.canon.tolerant"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.aiRules.canon.balanced"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.aiRules.canon.strict"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.aiRules.canon.tolerantNote"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.aiRules.canon.balancedNote"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.aiRules.canon.strictNote"))).toBeTruthy();
   });
 
   it("steps with the arrow keys and jumps with Home/End — the move writes the address", async () => {
@@ -294,7 +294,7 @@ describe("the AI-rules step — the honest audit card", () => {
     renderAiRules("/setup/ai-rules?demo=dead-signal");
     await screen.findByRole("heading", { level: 1 });
 
-    expect(screen.getByText(de["setup.aiRules.audit.body"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.aiRules.audit.body"))).toBeTruthy();
     // The draft's static „92% Bindungsgrad" is invented data: it stays out.
     expect(screen.queryByText(/Bindungsgrad/)).toBeNull();
     expect(screen.queryByText(/92/)).toBeNull();
@@ -309,10 +309,10 @@ describe("the AI-rules step's header", () => {
     renderAiRules();
     await screen.findByRole("heading", { level: 1 });
 
-    const group = screen.getByRole("radiogroup", { name: de["shell.language"] });
+    const group = screen.getByRole("radiogroup", { name: catalogText(de, "shell.language") });
     const radios = within(group).getAllByRole("radio");
     expect(radios.map((radio) => radio.textContent)).toEqual(["DE", "EN", "FR"]);
-    expect(radios[0].getAttribute("aria-checked")).toBe("true");
+    expect(radios[0]!.getAttribute("aria-checked")).toBe("true");
 
     fireEvent.click(screen.getByRole("radio", { name: "English" }));
     await screen.findByRole("heading", { level: 1, name: en["setup.aiRules.heroTitle"] });
