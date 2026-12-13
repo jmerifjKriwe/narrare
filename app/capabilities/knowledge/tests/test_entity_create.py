@@ -223,7 +223,8 @@ async def test_the_create_endpoint_reads_the_kernel_bound(
     """
     assert knowledge_service.MAX_RELATIONS is MAX_RELATIONS
 
-    monkeypatch.setattr(knowledge_service, "MAX_RELATIONS", 2)
+    monkeypatch.setattr("app.capabilities.knowledge.entities.MAX_RELATIONS", 2)
+    monkeypatch.setattr("app.capabilities.knowledge.errors.MAX_RELATIONS", 2)
     novel, station, chen = await _seed_novel()
     async with _client() as client:
         before = await _entity_count(client, novel.id)
