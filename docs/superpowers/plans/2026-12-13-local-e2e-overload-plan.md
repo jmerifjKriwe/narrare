@@ -20,7 +20,7 @@
 - Explicit `NARRE_E2E_API_PORT` / `NARRE_E2E_WEB_PORT` win per pair, independently; worker offsets (`WORKER_PORT_SPACING = 10`, `stack.py:81`) still apply on top in `stack.py`, unchanged.
 - No workflow changes. CI keeps `just test-e2e "$CAPABILITY" 2` (`.github/workflows/_e2e.yml:117-126`) and must see no behaviour change.
 - No timeout raises, no skips, no re-rolls (`docs/_shared/CONSTRAINTS.md:56-65`).
-- Guard files live in one machine-wide dir: `$XDG_RUNTIME_DIR/narrare-e2e` if `XDG_RUNTIME_DIR` is set, else `tempfile.gettempdir() / "narrare-e2e"`. Not per-worktree.
+- Guard files live in one per-account machine-wide dir: `/tmp/narrare-e2e-<uid>` (POSIX; plain `narrare-e2e` when uid unknown), independent of `TMPDIR` and `XDG_RUNTIME_DIR`; `NARRE_E2E_GUARD_DIR` overrides. Not per-worktree.
 - Commit types for tasks are hidden (`test(...)`, `chore(docs)`); each agent commit ends with trailer `Assisted-by: OpenCode (<model>)` via `git commit --trailer`. Nothing is committed before its reviewer gate is green.
 
 ## Review Focus
@@ -100,7 +100,7 @@ def test_reap_kills_only_dead_owner_matching_records(env):
     ...
 ```
 
-Use a local `env` fixture: `{"XDG_RUNTIME_DIR": str(tmp_path)}` passed as `environ=` everywhere (never real env). The lock test relies on Linux flock semantics across separate open file descriptions in one process.
+Use a local `env` fixture: `{"NARRE_E2E_GUARD_DIR": str(tmp_path)}` passed as `environ=` everywhere (never real env). The lock test relies on Linux flock semantics across separate open file descriptions in one process.
 
 - [ ] **Step 2: Run tests to verify they fail**
 
@@ -237,13 +237,13 @@ Extend `scripts/tests/test_e2e_run.py`; extend `FakeRunner` (`:34-50`) to captur
 
 ```python
 def test_full_run_exports_guard_env(monkeypatch, tmp_path):
-    # XDG_RUNTIME_DIR=tmp_path; monkeypatch e2e_run.allocate_port_pair -> (8100, 3200)
+    # NARRE_E2E_GUARD_DIR=tmp_path; monkeypatch e2e_run.allocate_port_pair -> (8100, 3200)
     # run_full("all", "1", runner=fake, path_resolver=lambda s: ["e2e/shell"], worker_resolver=...)
     # assert fake.env["NARRE_E2E_API_PORT"] == "8100" and fake.env["NARRE_E2E_RUN_OWNER_PID"] == str(os.getpid())
     # assert fake.env["NARRE_E2E_RUN_ID"].startswith(str(os.getpid()) + "-")
 
 def test_busy_run_returns_3_without_invoking_runner(monkeypatch, tmp_path, capsys):
-    # hold run_lock(environ={"XDG_RUNTIME_DIR": str(tmp_path)}) in the test, setenv XDG_RUNTIME_DIR likewise
+    # hold run_lock(environ={"NARRE_E2E_GUARD_DIR": str(tmp_path)}) in the test, setenv NARRE_E2E_GUARD_DIR likewise
     # run_full(...) -> 3, fake.calls == [], "another local E2E run is active" in capsys.readouterr().err
 
 def test_attach_mode_bypasses_guard(monkeypatch):
@@ -297,7 +297,7 @@ Content:
 
 - `justfile` E2E comment gains, in the existing voice: local runs are one at a time per machine; a second start exits 3 naming the holder; ports are allocated per run; orphans from a killed run are reaped by the next run; attach mode is exempt.
 - `test-file` comment gains: E2E files go through `just test-e2e-file` so the machine guard applies.
-- `TESTING.md` E2E section gains a short paragraph with the same facts plus guard-dir location (`$XDG_RUNTIME_DIR/narrare-e2e` or tempdir) and the "wait for it or stop it first" remedy.
+- `TESTING.md` E2E section gains a short paragraph with the same facts plus guard-dir location (per-uid `/tmp/narrare-e2e-<uid>`, TMPDIR-independent; `NARRE_E2E_GUARD_DIR` overrides) and the "wait for it or stop it first" remedy.
 
 - [ ] **Step 1: Edit the docs**
 

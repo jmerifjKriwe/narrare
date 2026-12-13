@@ -7,6 +7,7 @@ stack port beyond an ephemeral probe.
 """
 
 import contextlib
+import errno
 import json
 import os
 import signal
@@ -16,6 +17,7 @@ import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -38,7 +40,6 @@ from app.kernel.testing.e2e_guard import (
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
-    from pathlib import Path
 
 
 @pytest.fixture
@@ -783,3 +784,53 @@ def test_forget_process_never_unlinks_through_symlinked_records(
     forget_process("111-1", 987001, environ=env)
 
     assert planted.read_text(encoding="utf-8") == "keep me"
+
+
+def test_guard_dir_writable_by_others_rejected(tmp_path: Path) -> None:
+    loose = tmp_path / "loose-guard"
+    loose.mkdir()
+    loose.chmod(0o775)
+    with pytest.raises(RuntimeError, match="group/other-writable"):
+        guard_dir(environ={"NARRE_E2E_GUARD_DIR": str(loose)})
+
+
+def test_records_dir_writable_by_others_rejected(env: dict[str, str]) -> None:
+    guard_dir(environ=env)
+    root = guard_dir(environ=env)
+    records = root / "records"
+    records.mkdir(exist_ok=True)
+    records.chmod(0o775)
+    with pytest.raises(RuntimeError, match="group/other-writable"):
+        record_process(_record(), environ=env)
+
+
+def test_default_guard_dir_is_per_uid(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(e2e_guard, "_current_uid", lambda: 4242)
+    tmp_root = Path("/") / "tmp"
+    assert e2e_guard._default_guard_dir() == tmp_root / "narrare-e2e-4242"  # pyright: ignore[reportPrivateUsage]
+    monkeypatch.setattr(e2e_guard, "_current_uid", lambda: 7777)
+    assert e2e_guard._default_guard_dir() == tmp_root / "narrare-e2e-7777"  # pyright: ignore[reportPrivateUsage]
+    monkeypatch.setattr(e2e_guard, "_current_uid", lambda: None)
+    assert e2e_guard._default_guard_dir() == tmp_root / "narrare-e2e"  # pyright: ignore[reportPrivateUsage]
+
+
+def test_record_process_refuses_symlink_destination(env: dict[str, str], tmp_path: Path) -> None:
+    root = guard_dir(environ=env)
+    records = root / "records"
+    records.mkdir(exist_ok=True)
+    records.chmod(0o700)
+    victim = tmp_path / "victim.json"
+    victim.write_text("keep me", encoding="utf-8")
+    (records / "111-1-987001.json").symlink_to(victim)
+
+    with pytest.raises(OSError) as caught:
+        record_process(_record(), environ=env)
+
+    assert caught.value.errno == errno.ELOOP
+    assert victim.read_text(encoding="utf-8") == "keep me"
+
+
+def test_lock_is_held_unavailable_guard_counts_held(tmp_path: Path) -> None:
+    guard_file = tmp_path / "guard-file"
+    guard_file.write_text("not a dir", encoding="utf-8")
+    assert lock_is_held(environ={"NARRE_E2E_GUARD_DIR": str(guard_file)}) is True

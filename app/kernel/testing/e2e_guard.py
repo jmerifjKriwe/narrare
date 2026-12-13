@@ -58,6 +58,8 @@ def _check_trusted_dir(path: Path) -> None:
     uid = _current_uid()
     if uid is not None and info.st_uid != uid:
         raise RuntimeError(f"E2E guard directory is owned by another user: {path}")
+    if info.st_mode & 0o022:
+        raise RuntimeError(f"E2E guard directory is group/other-writable: {path}")
 
 
 def _ensure_trusted_dir(path: Path) -> Path:
@@ -83,15 +85,22 @@ def _is_trusted_dir(path: Path) -> bool:
 def _default_guard_dir() -> Path:
     """The fixed default guard root (a seam so tests never touch the real one).
 
-    On POSIX this is `/tmp/narrare-e2e` — deliberately NOT derived from
-    TMPDIR (session plans set per-run TMPDIRs) or XDG_RUNTIME_DIR, so
-    every session on the machine resolves the identical directory and one
-    lock. Non-POSIX keeps the tempfile-derived default.
+    On POSIX this is `/tmp/narrare-e2e-<uid>` — deliberately NOT derived
+    from TMPDIR (session plans set per-run TMPDIRs) or XDG_RUNTIME_DIR, so
+    every session of the same account on the machine resolves the identical
+    directory and one lock; different accounts get separate dirs and their
+    stacks are uncoordinated (accepted residual: the supported shape is a
+    single-account dev/CI machine, and cross-account reaping would be
+    unsafe anyway). A uid-less platform keeps plain `narrare-e2e`.
+    Non-POSIX keeps the tempfile-derived default.
     """
     if os.name == "posix":
-        # Fixed shared root by design (not TMPDIR-derived); every use goes
-        # through _ensure_trusted_dir (real dir, current owner, created 0o700).
-        return Path("/tmp/narrare-e2e")  # noqa: S108
+        # Fixed per-account root by design (not TMPDIR/XDG-derived); every
+        # use goes through _ensure_trusted_dir (real dir, current owner,
+        # created 0o700, not group/other-writable).
+        uid = _current_uid()
+        name = f"narrare-e2e-{uid}" if uid is not None else "narrare-e2e"
+        return Path("/tmp") / name  # noqa: S108
     return Path(tempfile.gettempdir()) / "narrare-e2e"
 
 
@@ -100,8 +109,8 @@ def guard_dir(environ: Mapping[str, str] | None = None) -> Path:
 
     NARRE_E2E_GUARD_DIR when set (non-empty after stripping) is the guard
     directory itself; otherwise the fixed default root (see
-    `_default_guard_dir`). Every session on the machine resolves the same
-    directory, so all of them share one lock and one record set.
+    `_default_guard_dir`). Every session of the same account on the machine
+    resolves the same directory, so they share one lock and one record set.
     """
     raw = _env(environ).get(GUARD_DIR_ENV)
     explicit = raw.strip() if raw is not None else ""
@@ -119,10 +128,12 @@ class E2eRunBusyError(RuntimeError):
     ) -> None:
         self.holder_pid = holder_pid
         self.holder_started_at = holder_started_at
+        # The recorded pid started the run; after a launcher death the suite
+        # may be held by its pytest child, so never claim this pid is live.
         if holder_pid is not None and holder_started_at:
-            detail = f" (pid {holder_pid}, since {holder_started_at})"
+            detail = f" (started by pid {holder_pid}, since {holder_started_at})"
         elif holder_pid is not None:
-            detail = f" (pid {holder_pid})"
+            detail = f" (started by pid {holder_pid})"
         elif holder_started_at:
             detail = f" (since {holder_started_at})"
         else:
@@ -212,18 +223,20 @@ def lock_is_held(environ: Mapping[str, str] | None = None) -> bool:
 
     Opens the existing lock file only (never creates it) and tries a
     non-blocking flock: acquired means free, busy means held, a missing
-    file means free, and an unopenable one (symlink, permissions) counts
-    as held so callers stay conservative.
+    file means free, and an unavailable guard (untrusted root, symlink or
+    unopenable lock file) counts as held so callers stay conservative.
+    Never raises for guard-path problems: attached callers probe with this
+    and must still run their suite.
     """
-    lock_path = guard_dir(environ) / "e2e.lock"
-    if not os.path.lexists(lock_path):
-        return False
-    flags = os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
     try:
+        lock_path = guard_dir(environ) / "e2e.lock"
+        if not os.path.lexists(lock_path):
+            return False
+        flags = os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
         fd = os.open(lock_path, flags)
     except FileNotFoundError:
         return False
-    except OSError:
+    except OSError, RuntimeError:
         return True
     try:
         try:
@@ -316,7 +329,10 @@ def record_process(
 ) -> Path | None:
     path = _record_path(record.run_id, record.pid, environ)
     _ensure_trusted_dir(path.parent)
-    path.write_text(json.dumps(asdict(record)), encoding="utf-8")
+    dest_flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+    dest_fd = os.open(path, dest_flags, 0o600)
+    with os.fdopen(dest_fd, "w", encoding="utf-8") as handle:
+        handle.write(json.dumps(asdict(record)))
     return path
 
 

@@ -28,7 +28,9 @@ that logic:
   passed to the pytest child (pass_fds, inheritable while held) so the
   flock survives the parent's death for the suite's lifetime; an attached
   run that finds the machine busy still runs, but leaves the active run's
-  results directory untouched.
+  results directory untouched, and every attached run gets its own
+  Playwright `--output` dir so the plugin's startup cleanup can never
+  delete the active suite's artifacts.
 
 Relative paths resolve against the working directory: just runs recipes
 from the justfile's directory (the repo root), as it did for the bash
@@ -47,6 +49,7 @@ import shlex
 import shutil
 import subprocess  # nosec B404 - fixed argv pytest/affected invocations, no shell
 import sys
+import time
 from collections.abc import Callable
 from contextlib import contextmanager, suppress
 from datetime import datetime
@@ -175,13 +178,31 @@ def _busy_message(exc: E2eRunBusyError) -> str:
     return f"e2e_run: {exc}; wait for it or stop it first"
 
 
-def _parse_numprocesses(value: str) -> int | None:
-    # pytest-xdist accepts "auto" (one worker per CPU) and "logical"
-    # (one per logical CPU); reserving only 1 for them would under-reserve
-    # ports, so size the reservation with the CPU count instead. A value
-    # that is neither is garbage: the caller ignores it and keeps scanning.
+def _affinity_workers() -> int:
+    try:
+        affinity = os.sched_getaffinity(0)
+    except AttributeError, OSError:
+        affinity = ()
+    return len(affinity) if affinity else (os.cpu_count() or 1)
+
+
+def _auto_workers(environ: Mapping[str, str]) -> int:
+    # Installed xdist (no psutil in the venv) resolves both "auto" and
+    # "logical" through its sched_getaffinity fallback, honoring an
+    # integer PYTEST_XDIST_AUTO_NUM_WORKERS override first. Reserving only
+    # 1 for them would under-reserve ports, so mirror that sizing.
+    raw = environ.get("PYTEST_XDIST_AUTO_NUM_WORKERS", "")
+    if raw:
+        try:
+            return int(raw)
+        except ValueError:
+            pass
+    return _affinity_workers()
+
+
+def _parse_numprocesses(value: str, environ: Mapping[str, str]) -> int | None:
     if value in ("auto", "logical"):
-        return os.cpu_count() or 1
+        return _auto_workers(environ)
     try:
         return int(value)
     except ValueError:
@@ -209,7 +230,7 @@ def _passthrough_workers(args: Sequence[str], environ: Mapping[str, str] | None 
         token = tokens[index]
         if token in ("-n", "--numprocesses"):
             if index + 1 < len(tokens):
-                parsed = _parse_numprocesses(tokens[index + 1])
+                parsed = _parse_numprocesses(tokens[index + 1], env)
                 if parsed is not None:
                     workers = parsed
                 index += 2
@@ -222,7 +243,7 @@ def _passthrough_workers(args: Sequence[str], environ: Mapping[str, str] | None 
         elif token.startswith("-n") and len(token) > 2:
             value = token[2:].lstrip("=")
         if value is not None:
-            parsed = _parse_numprocesses(value)
+            parsed = _parse_numprocesses(value, env)
             if parsed is not None:
                 workers = parsed
         index += 1
@@ -265,12 +286,24 @@ def _run_guard(
         yield guarded_env, lock_fd
 
 
+def _attached_output_option() -> str:
+    # pytest-playwright's autouse session fixture rmtree()s its --output dir
+    # (default: test-results) at startup. An attached run shares the checkout
+    # with a possibly active guarded suite, so it always gets a fresh dir of
+    # its own — lock free or held — and can only ever delete that one.
+    return f"--output=test-results-attached-{os.getpid()}-{time.time_ns()}"
+
+
 def _invoke_runner(
     run: Runner, cmd: Sequence[str], env: Mapping[str, str], lock_fd: int | None
 ) -> int:
-    """Run the pytest child, inheriting the lock fd when one is held."""
+    """Run the pytest child, inheriting the lock fd when one is held.
+
+    Attached runs (no lock fd) additionally get their own Playwright
+    `--output` dir; guarded runs pass no such option and keep the default.
+    """
     if lock_fd is None:
-        return run(cmd, env=env).returncode
+        return run([*cmd, _attached_output_option()], env=env).returncode
     return run(cmd, env=env, pass_fds=(lock_fd,)).returncode
 
 

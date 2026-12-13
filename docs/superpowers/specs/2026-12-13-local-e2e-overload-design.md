@@ -91,12 +91,15 @@ already does).
   (`pass_fds`), so the flock survives the parent's death — including
   SIGKILL — for the suite's lifetime; no stale lockfile state.
 - Guard dir: `$NARRE_E2E_GUARD_DIR` when set (it is the guard directory
-  itself), else the fixed `/tmp/narrare-e2e` (POSIX; independent of
-  `TMPDIR` and `XDG_RUNTIME_DIR`). One canonical
-  machine-wide location, not per-checkout and not per-session
-  (`XDG_RUNTIME_DIR` is not consulted): parallel sessions in worktrees
-  share the machine. The directory and records are trust-checked
-  (no symlinks, owner must be the current user).
+  itself), else the fixed per-account `/tmp/narrare-e2e-<uid>` (POSIX;
+  independent of `TMPDIR` and `XDG_RUNTIME_DIR`). One canonical
+  per-account machine-wide location, not per-checkout and not per-session
+  (`XDG_RUNTIME_DIR` is not consulted): parallel sessions of the same
+  account in worktrees share the machine and one lock; different accounts
+  get separate dirs (their stacks are uncoordinated — accepted residual,
+  the supported shape is a single-account dev/CI machine). The directory
+  and records are trust-checked (no symlinks, current owner, not
+  group/other-writable).
 
 ### 2. Per-run port allocation
 

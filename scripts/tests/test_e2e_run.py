@@ -311,7 +311,8 @@ def test_run_full_attached_is_serial_through_the_real_helper(
     )
     assert code == 0
     cmd = runner.commands[0]
-    assert cmd[-2:] == ["-n", "0"]
+    assert cmd[-3:-1] == ["-n", "0"]
+    assert cmd[-1].startswith("--output=test-results-attached-")
     assert "E2E attached at http://127.0.0.1:9999 on -n 0" in capsys.readouterr().out
 
 
@@ -447,6 +448,7 @@ def test_full_run_exports_guard_env(monkeypatch: pytest.MonkeyPatch, tmp_path: P
     assert isinstance(pass_fds, tuple)
     typed_fds = cast("tuple[object, ...]", pass_fds)
     assert len(typed_fds) == 1 and isinstance(typed_fds[0], int)
+    assert not any(arg.startswith("--output=") for arg in runner.commands[0])
 
 
 def test_busy_run_returns_3_without_invoking_runner(
@@ -522,6 +524,7 @@ def test_attach_mode_bypasses_guard(monkeypatch: pytest.MonkeyPatch, tmp_path: P
     assert runner.env["NARRE_E2E_ATTACH"] == "http://127.0.0.1:8080"
     assert runner.env[e2e_run.SKIP_RESULTS_RENAME_ENV] == "1"
     assert "pass_fds" not in runner.calls[0][1]
+    assert any(arg.startswith("--output=test-results-attached-") for arg in runner.commands[0])
     assert (results / "sentinel.txt").read_text(encoding="utf-8") == "first run traces"
     assert list(tmp_path.glob("test-results.prev-*")) == []
 
@@ -548,6 +551,7 @@ def test_attach_with_free_lock_renames_as_before(
     assert runner.env is not None
     assert e2e_run.SKIP_RESULTS_RENAME_ENV not in runner.env
     assert "pass_fds" not in runner.calls[0][1]
+    assert any(arg.startswith("--output=test-results-attached-") for arg in runner.commands[0])
 
 
 def test_attach_drops_stale_skip_rename_flag_when_lock_free(
@@ -567,6 +571,26 @@ def test_attach_drops_stale_skip_rename_flag_when_lock_free(
     assert e2e_run.SKIP_RESULTS_RENAME_ENV not in runner.env
 
 
+def test_attach_with_unavailable_guard_still_runs(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Guard root is a regular file: probe counts held, suite still runs."""
+    guard_file = tmp_path / "guard-file"
+    guard_file.write_text("not a dir", encoding="utf-8")
+    monkeypatch.setenv("NARRE_E2E_GUARD_DIR", str(guard_file))
+    monkeypatch.setenv("NARRE_E2E_ATTACH", "http://127.0.0.1:8080")
+    runner = FakeRunner()
+    code = e2e_run.run_passthrough(
+        ["some_test.py"],
+        results_dir=tmp_path / "test-results",
+        runner=runner,
+    )
+    assert code == 0
+    assert runner.calls != []
+    assert runner.env is not None
+    assert runner.env[e2e_run.SKIP_RESULTS_RENAME_ENV] == "1"
+
+
 @pytest.mark.parametrize(
     ("args", "expected"),
     [
@@ -579,10 +603,6 @@ def test_attach_drops_stale_skip_rename_flag_when_lock_free(
         (["-n", "bad"], 1),
         (["-n"], 1),
         (["-n", "2", "some_test.py"], 2),
-        (["-n", "auto"], os.cpu_count() or 1),
-        (["-n", "logical"], os.cpu_count() or 1),
-        (["--numprocesses=auto"], os.cpu_count() or 1),
-        (["-nauto"], os.cpu_count() or 1),
         (["-n", "2", "-n", "3"], 3),
         (["--numprocesses=2", "-n", "4"], 4),
     ],
@@ -606,10 +626,26 @@ def test_passthrough_workers_concatenated_and_equals_forms() -> None:
     assert e2e_run._passthrough_workers([], environ={"PYTEST_ADDOPTS": "-n3"}) == 3  # pyright: ignore[reportPrivateUsage]
 
 
-def test_passthrough_workers_auto_uses_cpu_count(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("os.cpu_count", lambda: 7)
-    assert e2e_run._passthrough_workers([], environ={"PYTEST_ADDOPTS": "-n auto"}) == 7  # pyright: ignore[reportPrivateUsage]
-    assert e2e_run._passthrough_workers(["-n", "logical"], environ={}) == 7  # pyright: ignore[reportPrivateUsage]
+def test_passthrough_workers_auto_uses_affinity_and_env_override(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def _affinity(_pid: int) -> set[int]:
+        return {0, 1, 2}
+
+    monkeypatch.setattr("os.sched_getaffinity", _affinity)
+    monkeypatch.setattr("os.cpu_count", lambda: 99)
+    assert e2e_run._passthrough_workers([], environ={"PYTEST_ADDOPTS": "-n auto"}) == 3  # pyright: ignore[reportPrivateUsage]
+    assert e2e_run._passthrough_workers(["-n", "logical"], environ={}) == 3  # pyright: ignore[reportPrivateUsage]
+    assert (
+        e2e_run._passthrough_workers(["-n", "auto"], environ={"PYTEST_XDIST_AUTO_NUM_WORKERS": "5"})  # pyright: ignore[reportPrivateUsage]
+        == 5
+    )
+    assert (
+        e2e_run._passthrough_workers(  # pyright: ignore[reportPrivateUsage]
+            ["-n", "auto"], environ={"PYTEST_XDIST_AUTO_NUM_WORKERS": "junk"}
+        )
+        == 3
+    )
 
 
 def test_passthrough_workers_invalid_values_are_ignored_not_fatal() -> None:
@@ -665,6 +701,7 @@ def test_passthrough_run_exports_guard_env(monkeypatch: pytest.MonkeyPatch, tmp_
     assert isinstance(pass_fds, tuple)
     typed_fds = cast("tuple[object, ...]", pass_fds)
     assert len(typed_fds) == 1 and isinstance(typed_fds[0], int)
+    assert not any(arg.startswith("--output=") for arg in runner.commands[0])
 
 
 def test_passthrough_run_allocates_two_workers_for_dash_n_two(
@@ -722,12 +759,13 @@ def test_run_guard_explicit_empty_environ_does_not_leak_host_env(
             123,
             "2026-12-13T10:00:00+00:00",
             "e2e_run: another local E2E run is active "
-            "(pid 123, since 2026-12-13T10:00:00+00:00); wait for it or stop it first",
+            "(started by pid 123, since 2026-12-13T10:00:00+00:00); wait for it or stop it first",
         ),
         (
             123,
             None,
-            "e2e_run: another local E2E run is active (pid 123); wait for it or stop it first",
+            "e2e_run: another local E2E run is active "
+            "(started by pid 123); wait for it or stop it first",
         ),
         (
             None,
