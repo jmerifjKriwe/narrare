@@ -38,7 +38,7 @@ import type { Chapter, TimelineEvent } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import { apiMock, reply } from "@shell/lib/test/api";
-import { de, merged } from "@shell/lib/test/catalogs";
+import { catalogText, de, merged } from "@shell/lib/test/catalogs";
 
 import { TimelinePage } from "./TimelinePage";
 
@@ -67,7 +67,7 @@ const FUTURE_PROMISE =
 describe("the chapter-order note speaks to the reader", () => {
   it("is status-only in every catalog, never a future promise", () => {
     for (const locale of ["en", "de", "fr"] as const) {
-      const note = merged[locale]["planning.timeline.chapterSequenceNote"];
+      const note = catalogText(merged[locale], "planning.timeline.chapterSequenceNote");
       expect(note).toBe(STATUS_NOTE[locale]);
       expect(note).not.toMatch(FUTURE_PROMISE);
     }
@@ -233,10 +233,10 @@ async function renderTimeline(entry = `/novels/${NOVEL_ID}/planning/timeline`) {
 /** The sibling doors — they must stand in every state (W5 #923). */
 function expectSiblingDoors() {
   const storyboardDoor = screen.getByTestId("timeline-storyboard-door");
-  expect(within(storyboardDoor).getByText(de["planning.storyboard.title"])).toBeTruthy();
+  expect(within(storyboardDoor).getByText(catalogText(de, "planning.storyboard.title"))).toBeTruthy();
   const causalityDoor = screen.getByTestId("timeline-causality-door");
-  expect(within(causalityDoor).getByText(de["planning.sub.causality"])).toBeTruthy();
-  expect(screen.getByText(de["planning.timeline.title"])).toBeTruthy();
+  expect(within(causalityDoor).getByText(catalogText(de, "planning.sub.causality"))).toBeTruthy();
+  expect(screen.getByText(catalogText(de, "planning.timeline.title"))).toBeTruthy();
 }
 
 beforeEach(() => {
@@ -295,10 +295,10 @@ describe("the board renders the novel's real events", () => {
     expect(within(unglueck).getByText("Kapitel 2")).toBeTruthy();
     expect(within(unglueck).getByText("Maya Chen")).toBeTruthy();
     // The unlinked event says so honestly.
-    expect(within(bruch).getByText(de["planning.timeline.noChapter"])).toBeTruthy();
+    expect(within(bruch).getByText(catalogText(de, "planning.timeline.noChapter"))).toBeTruthy();
     // A null position carries the honest no-date mark, not an invented one.
     const sek = cards.find((card) => within(card).queryByText("Öffnung von Sektor D-4") !== null) as HTMLElement;
-    expect(within(sek).getByText(de["planning.timeline.noDate"])).toBeTruthy();
+    expect(within(sek).getByText(catalogText(de, "planning.timeline.noDate"))).toBeTruthy();
   });
 
   it("the chapter chip names its chapter in plain text — no half-true door", async () => {
@@ -307,7 +307,7 @@ describe("the board renders the novel's real events", () => {
     ];
     await renderTimeline();
     const card = (await screen.findAllByTestId("timeline-card"))[0];
-    expect(within(card).getByText(de["planning.timeline.noChapter"])).toBeTruthy();
+    expect(within(card).getByText(catalogText(de, "planning.timeline.noChapter"))).toBeTruthy();
 
     // The cached first answer must not out-live the scenario: the second
     // face asks again with the linked row standing.
@@ -348,7 +348,7 @@ describe("the filters", () => {
     await renderTimeline();
     await screen.findAllByTestId("timeline-card");
     // Ohne Datum: the dated events leave, the undated stay.
-    fireEvent.click(screen.getByRole("button", { name: de["planning.timeline.withoutDate"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.timeline.withoutDate") }));
     let visible = screen.getAllByTestId("timeline-card").map((card) => card.textContent);
     expect(visible.some((text) => text?.includes("Öffnung von Sektor D-4"))).toBe(true);
     expect(visible.some((text) => text?.includes("Der Große Bruch"))).toBe(false);
@@ -358,14 +358,14 @@ describe("the filters", () => {
     // the honest no-results face stands with the clear door.
     fireEvent.click(screen.getByRole("button", { name: "Lin Chen" }));
     expect(screen.getByTestId("timeline-no-results")).toBeTruthy();
-    expect(screen.getByText(de["planning.timeline.noResults"])).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: de["planning.timeline.clearFilters"] }));
+    expect(screen.getByText(catalogText(de, "planning.timeline.noResults"))).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.timeline.clearFilters") }));
     await waitFor(() => expect(screen.getAllByTestId("timeline-card")).toHaveLength(3));
 
     // Mit Kapitel keeps the linked rows alone; Alle returns everything.
-    fireEvent.click(screen.getByRole("button", { name: de["planning.timeline.withChapter"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.timeline.withChapter") }));
     expect(screen.getAllByTestId("timeline-card")).toHaveLength(1);
-    fireEvent.click(screen.getByRole("button", { name: de["planning.timeline.all"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.timeline.all") }));
     expect(screen.getAllByTestId("timeline-card")).toHaveLength(3);
   });
 });
@@ -376,8 +376,8 @@ describe("the chapters outage on the card chips", () => {
     events = [UNGLUECK];
     await renderTimeline();
     const card = (await screen.findAllByTestId("timeline-card"))[0];
-    expect(within(card).getByText(de["planning.timeline.chapterUnknown"])).toBeTruthy();
-    expect(within(card).queryByText(de["planning.timeline.noChapter"])).toBeNull();
+    expect(within(card).getByText(catalogText(de, "planning.timeline.chapterUnknown"))).toBeTruthy();
+    expect(within(card).queryByText(catalogText(de, "planning.timeline.noChapter"))).toBeNull();
     expect(within(card).queryByRole("link")).toBeNull();
   });
 });
@@ -395,7 +395,7 @@ describe("the unordered chapter chip", () => {
       }),
     ];
     await renderTimeline();
-    const chip = await screen.findByText(de["planning.timeline.plannedChapterChip"].replace("{position}", "2"));
+    const chip = await screen.findByText(catalogText(de, "planning.timeline.plannedChapterChip").replace("{position}", "2"));
     // Plain text, not a door — the ordered section stays prefix-free
     // (pinned by the Kapitel-2 test above).
     expect(chip.closest("a")).toBeNull();
@@ -465,8 +465,8 @@ describe("the scene-status counters", () => {
     // The muted outage note stands where the counters stand, named by the
     // region's own label, with its retry.
     const note = screen.getByTestId("timeline-counters-outage");
-    expect(note.textContent).toContain(de["planning.timeline.scenesLabel"]);
-    expect(note.textContent).toContain(de["planning.timeline.scenesOutage"]);
+    expect(note.textContent).toContain(catalogText(de, "planning.timeline.scenesLabel"));
+    expect(note.textContent).toContain(catalogText(de, "planning.timeline.scenesOutage"));
 
     // The in-place retry re-asks the fan: the scene-aggregate GETs grow.
     const asks = () =>
@@ -474,7 +474,7 @@ describe("the scene-status counters", () => {
         ([path]) => path === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes",
       ).length;
     const before = asks();
-    fireEvent.click(within(note).getByRole("button", { name: de["planning.timeline.retry"] }));
+    fireEvent.click(within(note).getByRole("button", { name: catalogText(de, "planning.timeline.retry") }));
     await waitFor(() => expect(asks()).toBeGreaterThan(before));
   });
 
@@ -487,13 +487,13 @@ describe("the scene-status counters", () => {
     // must not read that as „0 Szenen" beside the outage note.
     expect(screen.queryByTestId("timeline-counters")).toBeNull();
     const note = screen.getByTestId("timeline-counters-outage");
-    expect(note.textContent).toContain(de["planning.timeline.scenesOutage"]);
+    expect(note.textContent).toContain(catalogText(de, "planning.timeline.scenesOutage"));
 
     // The in-place retry re-asks the chapters the fan hangs from.
     const chapterAsks = () =>
       api.GET.mock.calls.filter(([path]) => path === "/api/writing/novels/{novel_id}/chapters").length;
     const before = chapterAsks();
-    fireEvent.click(within(note).getByRole("button", { name: de["planning.timeline.retry"] }));
+    fireEvent.click(within(note).getByRole("button", { name: catalogText(de, "planning.timeline.retry") }));
     await waitFor(() => expect(chapterAsks()).toBeGreaterThan(before));
   });
 
@@ -557,7 +557,7 @@ describe("the scene-status counters", () => {
     const standing = asks();
 
     eventsFail = false;
-    fireEvent.click(screen.getByRole("button", { name: de["planning.timeline.retry"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.timeline.retry") }));
     await waitFor(() => expect(asks()).toBeGreaterThan(Math.max(before, standing)));
   });
 });
@@ -586,11 +586,11 @@ describe("the honest states keep the doors", () => {
     eventsFail = true;
     await renderTimeline();
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(de["planning.timeline.loadFailed"])).toBeTruthy();
+    expect(within(alert).getByText(catalogText(de, "planning.timeline.loadFailed"))).toBeTruthy();
     expectSiblingDoors();
 
     eventsFail = false;
-    fireEvent.click(screen.getByRole("button", { name: de["planning.timeline.retry"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.timeline.retry") }));
     await waitFor(() => expect(screen.getAllByTestId("timeline-card")).toHaveLength(3));
   });
 
@@ -598,9 +598,9 @@ describe("the honest states keep the doors", () => {
     events = [];
     await renderTimeline();
     expect(await screen.findByTestId("timeline-empty")).toBeTruthy();
-    expect(screen.getByText(de["planning.timeline.empty"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "planning.timeline.empty"))).toBeTruthy();
     expectSiblingDoors();
-    expect(screen.getByRole("button", { name: de["planning.timeline.newEvent"] })).toBeTruthy();
+    expect(screen.getByRole("button", { name: catalogText(de, "planning.timeline.newEvent") })).toBeTruthy();
   });
 });
 
@@ -608,12 +608,12 @@ describe("the CRUD round-trips through the page", () => {
   it("create from the header door POSTs the row and refetches the list", async () => {
     await renderTimeline();
     await screen.findAllByTestId("timeline-card");
-    fireEvent.click(screen.getByRole("button", { name: de["planning.timeline.newEvent"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.timeline.newEvent") }));
     const dialog = await screen.findByRole("dialog");
-    fireEvent.change(within(dialog).getByLabelText(de["planning.crud.titleLabel"]), {
+    fireEvent.change(within(dialog).getByLabelText(catalogText(de, "planning.crud.titleLabel")), {
       target: { value: "Verlegung Transmitter L2" },
     });
-    fireEvent.click(within(dialog).getByRole("button", { name: de["planning.crud.save"] }));
+    fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, "planning.crud.save") }));
     await waitFor(() => expect(api.POST).toHaveBeenCalledWith(
       "/api/planning/novels/{novel_id}/timeline-events",
       {
@@ -644,16 +644,16 @@ describe("the CRUD round-trips through the page", () => {
     await renderTimeline();
     await screen.findAllByTestId("timeline-card");
     fireEvent.click(
-      screen.getByRole("button", { name: new RegExp(de["planning.timeline.newUndated"]) }),
+      screen.getByRole("button", { name: new RegExp(catalogText(de, "planning.timeline.newUndated")) }),
     );
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText(de["planning.crud.createTitle"])).toBeTruthy();
+    expect(within(dialog).getByText(catalogText(de, "planning.crud.createTitle"))).toBeTruthy();
   });
 
   it("the undated placeholder carries the keyboard focus ring — the token itself, not its name", async () => {
     await renderTimeline();
     const placeholder = await screen.findByRole("button", {
-      name: new RegExp(de["planning.timeline.newUndated"]),
+      name: new RegExp(catalogText(de, "planning.timeline.newUndated")),
     });
     // A plain-string className once left the literal „${FOCUS}" standing
     // where the ring classes belong.
@@ -666,11 +666,11 @@ describe("the CRUD round-trips through the page", () => {
     const cards = await screen.findAllByTestId("timeline-card");
     fireEvent.click(within(cards[0]).getByText("Der Große Bruch"));
     const edit = await screen.findByRole("dialog");
-    expect(within(edit).getByText(de["planning.crud.editTitle"])).toBeTruthy();
+    expect(within(edit).getByText(catalogText(de, "planning.crud.editTitle"))).toBeTruthy();
 
-    fireEvent.click(within(edit).getByRole("button", { name: de["planning.crud.remove"] }));
+    fireEvent.click(within(edit).getByRole("button", { name: catalogText(de, "planning.crud.remove") }));
     const confirm = await screen.findByRole("alertdialog");
-    fireEvent.click(within(confirm).getByRole("button", { name: de["planning.crud.deleteConfirm"] }));
+    fireEvent.click(within(confirm).getByRole("button", { name: catalogText(de, "planning.crud.deleteConfirm") }));
     await waitFor(() => expect(api.DELETE).toHaveBeenCalledWith(
       "/api/planning/novels/{novel_id}/timeline-events/{event_id}",
       { params: { path: { novel_id: NOVEL_ID, event_id: "ev1" } } },
@@ -684,9 +684,9 @@ describe("the CRUD round-trips through the page", () => {
     const cards = await screen.findAllByTestId("timeline-card");
     fireEvent.click(within(cards[0]).getByText("Der Große Bruch"));
     const edit = await screen.findByRole("dialog");
-    fireEvent.click(within(edit).getByRole("button", { name: de["planning.crud.remove"] }));
+    fireEvent.click(within(edit).getByRole("button", { name: catalogText(de, "planning.crud.remove") }));
     const confirm = await screen.findByRole("alertdialog");
-    fireEvent.click(within(confirm).getByRole("button", { name: de["planning.crud.deleteConfirm"] }));
+    fireEvent.click(within(confirm).getByRole("button", { name: catalogText(de, "planning.crud.deleteConfirm") }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     // Both modals left in one commit; the landing must be the survivor —
@@ -699,13 +699,13 @@ describe("the CRUD round-trips through the page", () => {
     const cards = await screen.findAllByTestId("timeline-card");
     fireEvent.click(within(cards[0]).getByText("Der Große Bruch"));
     const edit = await screen.findByRole("dialog");
-    fireEvent.change(within(edit).getByLabelText(de["planning.crud.titleLabel"]), {
+    fireEvent.change(within(edit).getByLabelText(catalogText(de, "planning.crud.titleLabel")), {
       target: { value: "Der Große Bruch (überarbeitet)" },
     });
 
     // The confirm stands OVER the suspended edit — the form keeps its
     // state and stands down its trap while the confirm owns the keyboard.
-    fireEvent.click(within(edit).getByRole("button", { name: de["planning.crud.remove"] }));
+    fireEvent.click(within(edit).getByRole("button", { name: catalogText(de, "planning.crud.remove") }));
     const confirm = await screen.findByRole("alertdialog");
     // The edit waits beneath the confirm — hidden from the reader (the
     // role queries cannot see it) and inert to the keyboard.
@@ -720,14 +720,14 @@ describe("the CRUD round-trips through the page", () => {
     fireEvent.mouseDown(confirmScrim);
     expect(screen.getByRole("alertdialog")).toBeTruthy();
 
-    fireEvent.click(within(confirm).getByRole("button", { name: de["planning.crud.cancel"] }));
+    fireEvent.click(within(confirm).getByRole("button", { name: catalogText(de, "planning.crud.cancel") }));
     const restored = await screen.findByRole("dialog");
     expect(
-      (within(restored).getByLabelText(de["planning.crud.titleLabel"]) as HTMLInputElement).value,
+      (within(restored).getByLabelText(catalogText(de, "planning.crud.titleLabel")) as HTMLInputElement).value,
     ).toBe("Der Große Bruch (überarbeitet)");
     // Un-suspending lands focus back on the edit's first answer.
     expect(document.activeElement).toBe(
-      within(restored).getByLabelText(de["planning.crud.titleLabel"]),
+      within(restored).getByLabelText(catalogText(de, "planning.crud.titleLabel")),
     );
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
@@ -737,10 +737,10 @@ describe("the CRUD round-trips through the page", () => {
     const cards = await screen.findAllByTestId("timeline-card");
     fireEvent.click(within(cards[0]).getByText("Der Große Bruch"));
     const edit = await screen.findByRole("dialog");
-    fireEvent.change(within(edit).getByLabelText(de["planning.crud.dateLabel"]), {
+    fireEvent.change(within(edit).getByLabelText(catalogText(de, "planning.crud.dateLabel")), {
       target: { value: "2279" },
     });
-    fireEvent.click(within(edit).getByRole("button", { name: de["planning.crud.saveChanges"] }));
+    fireEvent.click(within(edit).getByRole("button", { name: catalogText(de, "planning.crud.saveChanges") }));
     await waitFor(() => expect(api.PUT).toHaveBeenCalledWith(
       "/api/planning/novels/{novel_id}/timeline-events/{event_id}",
       {
@@ -764,7 +764,7 @@ describe("the novel switch", () => {
     // The filter state belongs to the book it was chosen in: the chips
     // stand unpressed, the quick filter back at Alle.
     expect(screen.getByRole("button", { name: "Maya Chen" }).getAttribute("aria-pressed")).toBe("false");
-    expect(screen.getByRole("button", { name: de["planning.timeline.all"] }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: catalogText(de, "planning.timeline.all") }).getAttribute("aria-pressed")).toBe("true");
 
     // An open dialog belongs to its book too — the switch closes it.
     const cards = screen.getAllByTestId("timeline-card");
@@ -804,7 +804,7 @@ describe("the novel switch", () => {
     const cards = await screen.findAllByTestId("timeline-card");
     fireEvent.click(within(cards[0]).getByText("Der Große Bruch"));
     const edit = await screen.findByRole("dialog");
-    expect(document.activeElement).toBe(within(edit).getByLabelText(de["planning.crud.titleLabel"]));
+    expect(document.activeElement).toBe(within(edit).getByLabelText(catalogText(de, "planning.crud.titleLabel")));
 
     await router.navigate({ to: TIMELINE_PATH, params: { novelId: OTHER_NOVEL_ID } });
     await screen.findByText("Fremdes Ufer");
@@ -836,7 +836,7 @@ describe("the novel switch", () => {
     const cards = await screen.findAllByTestId("timeline-card");
     fireEvent.click(within(cards[0]).getByText("Der Große Bruch"));
     const edit = await screen.findByRole("dialog");
-    fireEvent.click(within(edit).getByRole("button", { name: de["planning.crud.remove"] }));
+    fireEvent.click(within(edit).getByRole("button", { name: catalogText(de, "planning.crud.remove") }));
     await screen.findByRole("alertdialog");
 
     await router.navigate({ to: TIMELINE_PATH, params: { novelId: OTHER_NOVEL_ID } });
@@ -869,7 +869,7 @@ describe("the novel switch", () => {
     const router = await renderTimeline();
     await screen.findAllByTestId("timeline-card");
     fireEvent.click(
-      screen.getByRole("button", { name: new RegExp(de["planning.timeline.newUndated"]) }),
+      screen.getByRole("button", { name: new RegExp(catalogText(de, "planning.timeline.newUndated")) }),
     );
     await screen.findByRole("dialog");
 
@@ -894,11 +894,11 @@ describe("the sub-nav doors", () => {
   it("walk to the storyboard and the causality stubs", async () => {
     const router = await renderTimeline();
     await screen.findAllByTestId("timeline-card");
-    fireEvent.click(within(screen.getByTestId("timeline-storyboard-door")).getByText(de["planning.storyboard.title"]));
+    fireEvent.click(within(screen.getByTestId("timeline-storyboard-door")).getByText(catalogText(de, "planning.storyboard.title")));
     await waitFor(() => expect(router.state.location.pathname).toContain("/planning/storyboard"));
 
     await renderTimeline();
-    fireEvent.click(within(screen.getByTestId("timeline-causality-door")).getByText(de["planning.sub.causality"]));
+    fireEvent.click(within(screen.getByTestId("timeline-causality-door")).getByText(catalogText(de, "planning.sub.causality")));
   });
 
   it("the chapter-sequence view waits honestly — no face was drawn for it", async () => {
@@ -906,6 +906,6 @@ describe("the sub-nav doors", () => {
     await screen.findAllByTestId("timeline-card");
     const gap = screen.getByTestId("timeline-sequence-gap");
     expect(gap.getAttribute("aria-disabled")).toBe("true");
-    expect(within(gap).getByText(de["planning.timeline.chapterSequenceNote"])).toBeTruthy();
+    expect(within(gap).getByText(catalogText(de, "planning.timeline.chapterSequenceNote"))).toBeTruthy();
   });
 });
