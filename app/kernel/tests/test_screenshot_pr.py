@@ -337,6 +337,8 @@ def _publish_env(
     args_file: Path,
     token_file: Path,
     pythonpath: str = str(ROOT),
+    event: str = "workflow_dispatch",
+    shots: str | None = None,
 ) -> dict[str, str]:
     return {
         **os.environ,
@@ -344,6 +346,8 @@ def _publish_env(
         "GH_TOKEN": "token-123",
         "REPOSITORY": "acme/narrare",
         "RUN_ID": "777",
+        "EVENT": event,
+        "SHOTS": shots if shots is not None else ",".join(shot.name for shot in SHOTS),
         "PYTHONPATH": pythonpath,
         "FAKE_GH_ARGS": str(args_file),
         "FAKE_GH_TOKEN": str(token_file),
@@ -384,10 +388,20 @@ def _assert_publish_script_order() -> None:
     # tip and pushes fast-forward; force pushes are forbidden here.
     assert "--force" not in script
     # The stale-run guard compares the capture checkout with the pending
-    # branch's merge-base against main before mirroring anything.
+    # tip's Captured-from trailer (merge-base fallback for pre-trailer
+    # tips) before mirroring anything, and every bot commit is stamped
+    # with the capture head. A subset capture that discovers the pending
+    # PR at publish time must leave it untouched.
     assert "git merge-base" in script
     assert "--is-ancestor" in script
     assert "stale screenshot run" in script
+    assert script.count("Captured-from: $capture_head") == 2
+    assert "grep '^Captured-from: '" in script
+    assert "selection_is_full" in script
+    assert "subset screenshot capture" in script
+    assert script.index("subset screenshot capture") < script.index(
+        'git checkout -b "$pending_branch"'
+    )
     assert script.index("git merge-base") < script.index('git checkout -b "$pending_branch"')
     assert "${GITHUB_TOKEN}@" not in script, (
         "the push token must ride the credential helper, not the URL"
@@ -409,6 +423,7 @@ def _seed_pending_branch(
     *,
     png: bytes = b"pending-old",
     index_text: str = "pending\n",
+    message: str = "chore(screenshots): regenerate README images",
 ) -> str:
     """Put an older capture commit on the pending PR's branch on the remote.
 
@@ -421,7 +436,7 @@ def _seed_pending_branch(
     (repo / "assets" / "screenshots" / "20-workspace.png").write_bytes(png)
     (repo / "docs" / "screenshots" / "README.md").write_text(index_text, encoding="utf-8")
     _git(repo, "add", "-A")
-    _git(repo, "commit", "-m", "chore(screenshots): regenerate README images")
+    _git(repo, "commit", "-m", message)
     _git(repo, "push", str(remote), f"HEAD:refs/heads/{branch}")
     previous = _git(
         repo, "--git-dir", str(remote), "rev-parse", f"refs/heads/{branch}"
@@ -1003,6 +1018,7 @@ def test_the_workflow_rejects_a_branchless_lookup_resolving_to_an_unrelated_bran
     assert completed.returncode != 0
     assert "::error::" in output
     assert "unexpected value" in output
+    assert "pending_branch=chore/screenshots-docs" in output
     current = _git(
         repo, "--git-dir", str(remote), "rev-parse", "refs/heads/chore/screenshots-1234"
     ).stdout.strip()
@@ -1060,3 +1076,297 @@ def test_a_stale_retry_does_not_overwrite_newer_pending_captures(
     assert shown == "newer-frame"
     assert _git(repo, "rev-parse", "HEAD").stdout.strip() == m1
     assert m2 != m1
+
+
+def _remote_tip(repo: Path, remote: Path, branch: str) -> str:
+    return _git(repo, "--git-dir", str(remote), "rev-parse", f"refs/heads/{branch}").stdout.strip()
+
+
+def _remote_body(repo: Path, remote: Path, ref: str) -> str:
+    return _git(repo, "--git-dir", str(remote), "log", "-1", "--format=%B", ref).stdout
+
+
+def _captured_from(body: str) -> str | None:
+    for line in body.splitlines():
+        if line.startswith("Captured-from: "):
+            return line.removeprefix("Captured-from: ").strip()
+    return None
+
+
+def _stack_two_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[Path, Path, str, str, str]:
+    """Creation at M1 (C1) then stacking at M2 (C2) through the real publish step."""
+    remote = tmp_path / "remote.git"
+    repo, _base, m1 = _scenario_repo(tmp_path, remote)
+    assets = repo / "assets" / "screenshots"
+    index_file = repo / "docs" / "screenshots" / "README.md"
+    frame = assets / "27-causality.png"
+
+    frame.write_bytes(b"c1-frame")
+    index_file.write_text("c1 index\n", encoding="utf-8")
+    bin_dir, args_file, token_file = _fake_gh(tmp_path, [])
+    _use_fake_gh(monkeypatch, bin_dir, args_file, token_file)
+    _run_publish_step(repo, _publish_env(args_file=args_file, token_file=token_file))
+    c1 = _remote_tip(repo, remote, PENDING_BRANCH)
+    assert _captured_from(_remote_body(repo, remote, PENDING_BRANCH)) == m1
+    _git(repo, "checkout", "main")
+    _git(repo, "branch", "-D", PENDING_BRANCH)
+
+    m2 = _commit_touch(repo, TIMELINE_PAGE, "chore: touch timeline")
+    _git(repo, "push", str(remote), "HEAD:refs/heads/main")
+    frame.write_bytes(b"c2-frame")
+    index_file.write_text("c2 index\n", encoding="utf-8")
+    payload = [{"number": 42, "headRefName": PENDING_BRANCH, "isCrossRepository": False}]
+    bin_dir, args_file, token_file = _fake_gh(tmp_path, payload)
+    _use_fake_gh(monkeypatch, bin_dir, args_file, token_file)
+    _run_publish_step(repo, _publish_env(args_file=args_file, token_file=token_file))
+    c2 = _remote_tip(repo, remote, PENDING_BRANCH)
+    parent = _git(
+        repo, "--git-dir", str(remote), "rev-parse", f"refs/heads/{PENDING_BRANCH}^"
+    ).stdout.strip()
+    assert parent == c1
+    assert _captured_from(_remote_body(repo, remote, PENDING_BRANCH)) == m2
+    _git(repo, "checkout", "main")
+    _git(repo, "branch", "-D", PENDING_BRANCH)
+    return repo, remote, m1, m2, c2
+
+
+def test_stacked_retry_at_older_main_does_not_overwrite_newer_pending_frames(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # C1 was captured from M1 and C2 stacked from M2, so the pending tip
+    # carries trailer M2 even though its branch was created at M1. A retry
+    # captured at M1 is a strict ancestor of that trailer base and must
+    # skip without touching the pending tip or its C2 frames.
+    _assert_publish_script_order()
+    repo, remote, m1, _m2, c2 = _stack_two_runs(tmp_path, monkeypatch)
+    assets = repo / "assets" / "screenshots"
+    index_file = repo / "docs" / "screenshots" / "README.md"
+
+    _git(repo, "checkout", m1)
+    (assets / "27-causality.png").write_bytes(b"retry-frame")
+    index_file.write_text("retry index\n", encoding="utf-8")
+    payload = [{"number": 42, "headRefName": PENDING_BRANCH, "isCrossRepository": False}]
+    bin_dir, args_file, token_file = _fake_gh(tmp_path, payload)
+    _use_fake_gh(monkeypatch, bin_dir, args_file, token_file)
+    completed = _run_publish_step(repo, _publish_env(args_file=args_file, token_file=token_file))
+
+    assert completed.returncode == 0
+    assert "stale" in completed.stdout.lower()
+    assert _remote_tip(repo, remote, PENDING_BRANCH) == c2
+    assert (
+        _remote_file(repo, remote, PENDING_BRANCH, "assets/screenshots/27-causality.png")
+        == "c2-frame"
+    )
+    assert _git(repo, "rev-parse", "HEAD").stdout.strip() == m1
+
+
+def test_newer_descendant_capture_still_stacks_on_a_stacked_pending_branch(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _assert_publish_script_order()
+    repo, remote, _m1, _m2, c2 = _stack_two_runs(tmp_path, monkeypatch)
+    assets = repo / "assets" / "screenshots"
+    index_file = repo / "docs" / "screenshots" / "README.md"
+
+    m3 = _commit_touch(repo, "docs/m3.md", "docs: m3")
+    _git(repo, "push", str(remote), "HEAD:refs/heads/main")
+    (assets / "27-causality.png").write_bytes(b"c3-frame")
+    index_file.write_text("c3 index\n", encoding="utf-8")
+    payload = [{"number": 42, "headRefName": PENDING_BRANCH, "isCrossRepository": False}]
+    bin_dir, args_file, token_file = _fake_gh(tmp_path, payload)
+    _use_fake_gh(monkeypatch, bin_dir, args_file, token_file)
+    completed = _run_publish_step(repo, _publish_env(args_file=args_file, token_file=token_file))
+
+    assert "stacking" in completed.stdout
+    c3 = _remote_tip(repo, remote, PENDING_BRANCH)
+    assert c3 != c2
+    parent = _git(
+        repo, "--git-dir", str(remote), "rev-parse", f"refs/heads/{PENDING_BRANCH}^"
+    ).stdout.strip()
+    assert parent == c2
+    assert (
+        _remote_file(repo, remote, PENDING_BRANCH, "assets/screenshots/27-causality.png")
+        == "c3-frame"
+    )
+    assert _captured_from(_remote_body(repo, remote, PENDING_BRANCH)) == m3
+
+
+def test_bot_commits_carry_captured_from_on_creation_and_stacking(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _assert_publish_script_order()
+    remote = tmp_path / "remote.git"
+    repo = _publish_repo(tmp_path, remote=remote)
+    base = _git(repo, "rev-parse", "HEAD").stdout.strip()
+
+    bin_dir, args_file, token_file = _fake_gh(tmp_path, [])
+    _use_fake_gh(monkeypatch, bin_dir, args_file, token_file)
+    _run_publish_step(repo, _publish_env(args_file=args_file, token_file=token_file))
+    created_body = _remote_body(repo, remote, BRANCH)
+    assert created_body.splitlines()[0] == "chore(screenshots): regenerate README images"
+    assert _captured_from(created_body) == base
+    created = _remote_tip(repo, remote, BRANCH)
+
+    _git(repo, "checkout", "main")
+    _git(repo, "branch", "-D", BRANCH)
+    (repo / "assets" / "screenshots" / "20-workspace.png").write_bytes(b"newer")
+    (repo / "docs" / "screenshots" / "README.md").write_text("newer\n", encoding="utf-8")
+    payload = [{"number": 42, "headRefName": BRANCH, "isCrossRepository": False}]
+    bin_dir, args_file, token_file = _fake_gh(tmp_path, payload)
+    _use_fake_gh(monkeypatch, bin_dir, args_file, token_file)
+    _run_publish_step(repo, _publish_env(args_file=args_file, token_file=token_file))
+
+    stacked_body = _remote_body(repo, remote, BRANCH)
+    assert _captured_from(stacked_body) == base
+    parent = _git(
+        repo, "--git-dir", str(remote), "rev-parse", f"refs/heads/{BRANCH}^"
+    ).stdout.strip()
+    assert parent == created
+
+
+def test_a_pre_trailer_pending_tip_falls_back_to_merge_base(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A pending tip seeded without a trailer (created before trailers
+    # landed) falls back to the merge-base against main; here that equals
+    # the capture checkout, so the run stacks and stamps its own trailer.
+    _assert_publish_script_order()
+    remote = tmp_path / "remote.git"
+    repo = _publish_repo(tmp_path, remote=remote)
+    base = _git(repo, "rev-parse", "HEAD").stdout.strip()
+    previous = _seed_pending_branch(repo, remote, "chore/screenshots-1234")
+    assert _captured_from(_remote_body(repo, remote, "chore/screenshots-1234")) is None
+
+    payload = [{"number": 42, "headRefName": "chore/screenshots-1234", "isCrossRepository": False}]
+    bin_dir, args_file, token_file = _fake_gh(tmp_path, payload)
+    _use_fake_gh(monkeypatch, bin_dir, args_file, token_file)
+    completed = _run_publish_step(repo, _publish_env(args_file=args_file, token_file=token_file))
+
+    assert "stacking" in completed.stdout
+    updated = _remote_tip(repo, remote, "chore/screenshots-1234")
+    assert updated != previous
+    parent = _git(
+        repo, "--git-dir", str(remote), "rev-parse", "refs/heads/chore/screenshots-1234^"
+    ).stdout.strip()
+    assert parent == previous
+    assert _captured_from(_remote_body(repo, remote, "chore/screenshots-1234")) == base
+
+
+def test_a_subset_capture_discovered_at_publish_leaves_pending_untouched(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Decide saw no pending PR, so it selected a subset; the pending PR
+    # was discovered only at publish. Mirroring the subset tree would
+    # revert frames outside the selection, so the step exits 0 untouched.
+    _assert_publish_script_order()
+    remote = tmp_path / "remote.git"
+    repo = _publish_repo(tmp_path, remote=remote)
+    previous = _seed_pending_branch(repo, remote, "chore/screenshots-1234")
+
+    payload = [{"number": 42, "headRefName": "chore/screenshots-1234", "isCrossRepository": False}]
+    bin_dir, args_file, token_file = _fake_gh(tmp_path, payload)
+    _use_fake_gh(monkeypatch, bin_dir, args_file, token_file)
+    completed = _run_publish_step(
+        repo,
+        _publish_env(
+            args_file=args_file,
+            token_file=token_file,
+            event="push",
+            shots="27-causality,47-causality-dark",
+        ),
+    )
+
+    assert completed.returncode == 0
+    assert "subset" in completed.stdout.lower()
+    assert "stacking" not in completed.stdout.lower()
+    assert _remote_tip(repo, remote, "chore/screenshots-1234") == previous
+    shown = _git(
+        repo,
+        "--git-dir",
+        str(remote),
+        "show",
+        "refs/heads/chore/screenshots-1234:assets/screenshots/20-workspace.png",
+    ).stdout
+    assert shown == "pending-old"
+    assert _git(repo, "branch", "--show-current").stdout.strip() == "main"
+
+
+def test_a_full_push_selection_stacks_on_pending_found_at_publish(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _assert_publish_script_order()
+    remote = tmp_path / "remote.git"
+    repo = _publish_repo(tmp_path, remote=remote)
+    previous = _seed_pending_branch(repo, remote, "chore/screenshots-1234")
+
+    payload = [{"number": 42, "headRefName": "chore/screenshots-1234", "isCrossRepository": False}]
+    bin_dir, args_file, token_file = _fake_gh(tmp_path, payload)
+    _use_fake_gh(monkeypatch, bin_dir, args_file, token_file)
+    completed = _run_publish_step(
+        repo,
+        _publish_env(args_file=args_file, token_file=token_file, event="push"),
+    )
+
+    assert "stacking" in completed.stdout
+    updated = _remote_tip(repo, remote, "chore/screenshots-1234")
+    assert updated != previous
+    parent = _git(
+        repo, "--git-dir", str(remote), "rev-parse", "refs/heads/chore/screenshots-1234^"
+    ).stdout.strip()
+    assert parent == previous
+
+
+def test_selection_is_full_compares_against_the_manifest_set() -> None:
+    from scripts.screenshot_manifest import selection_is_full
+
+    all_names = ",".join(shot.name for shot in SHOTS)
+    reversed_names = ",".join(shot.name for shot in reversed(SHOTS))
+
+    assert selection_is_full(all_names) is True
+    assert selection_is_full(reversed_names) is True
+    assert selection_is_full("27-causality,47-causality-dark") is False
+    assert selection_is_full("") is False
+    assert selection_is_full(all_names + ",99-unknown") is False
+
+
+def test_captured_from_trailer_is_not_a_screenshots_footer() -> None:
+    from scripts.regeneration_decide import footer_action
+
+    bot_message = f"chore(screenshots): regenerate README images\n\nCaptured-from: {'a' * 40}\n"
+
+    assert footer_action(bot_message, "Screenshots") is None
+
+
+def test_a_malformed_captured_from_trailer_fails_loud_without_touching_pending(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _assert_publish_script_order()
+    remote = tmp_path / "remote.git"
+    repo = _publish_repo(tmp_path, remote=remote)
+    previous = _seed_pending_branch(
+        repo,
+        remote,
+        "chore/screenshots-1234",
+        message="chore(screenshots): regenerate README images\n\nCaptured-from: not-a-sha",
+    )
+
+    payload = [{"number": 42, "headRefName": "chore/screenshots-1234", "isCrossRepository": False}]
+    bin_dir, args_file, token_file = _fake_gh(tmp_path, payload)
+    _use_fake_gh(monkeypatch, bin_dir, args_file, token_file)
+    completed = _run_publish_step(
+        repo, _publish_env(args_file=args_file, token_file=token_file), check=False
+    )
+
+    output = completed.stdout + completed.stderr
+    assert completed.returncode != 0
+    assert "Malformed Captured-from trailer" in output
+    assert _remote_tip(repo, remote, "chore/screenshots-1234") == previous

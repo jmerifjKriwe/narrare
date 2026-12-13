@@ -177,9 +177,14 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPOSITORY: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
+          EVENT: ${{ github.event_name }}
+          SHOTS: ${{ needs.decide.outputs.shots }}
         run: |
           set -euo pipefail
           branch="chore/screenshots-${RUN_ID}"
+          # The capture checkout commit: stamped on every bot commit as
+          # its Captured-from trailer and compared with the pending base.
+          capture_head=$(git rev-parse HEAD)
           git add assets/screenshots docs/screenshots/README.md
           # A previous run may already have an update PR waiting. Look it
           # up before any no-changes exit: a capture that byte-matches
@@ -200,6 +205,9 @@ jobs:
           # mistaking it for "no PR" and publishing again.
           fail_lookup() {
             local detail=${pending//$'\n'/ }
+            if [ -n "${pending_branch:-}" ]; then
+              detail="$detail pending_branch=$pending_branch"
+            fi
             echo "::error::Screenshot PR lookup returned an unexpected value: '$detail' (expected pending=none or pending=<positive number> branch=chore/screenshots-<run id>)"
             exit 1
           }
@@ -251,6 +259,26 @@ jobs:
           # below sets its identity and helper only once it publishes.
           push_url="https://github.com/${REPOSITORY}.git"
           if [ -n "$pending_branch" ]; then
+            # A capture is full when no --shots was passed (EVENT is not
+            # push: a dispatch or schedule captures every frame) or when
+            # the decide selection covers this checkout's whole manifest
+            # (selection_is_full, compared against the manifest imported
+            # from the capture checkout, never by counting output files:
+            # a subset capture writes into a pre-populated directory).
+            # Decide forces every shot when a PR is already open at decide
+            # time, so a non-full capture here means the pending PR was
+            # discovered only at publish; mirroring its subset tree would
+            # revert frames outside the selection. Leave the pending
+            # branch untouched: the next qualifying run sees it at decide
+            # time, forces all shots, and stacks correctly.
+            capture_full=true
+            if [ "$EVENT" = "push" ]; then
+              capture_full=$(python3 -c 'import sys; from scripts.screenshot_manifest import selection_is_full; print("true" if selection_is_full(sys.argv[1]) else "false")' "$SHOTS")
+            fi
+            if [ "$capture_full" != "true" ]; then
+              echo "subset screenshot capture discovered pending update PR #$pending_number at publish; leaving $pending_branch untouched"
+              exit 0
+            fi
             echo "screenshot update PR #$pending_number is already open; stacking the newest captures on $pending_branch"
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -268,28 +296,60 @@ jobs:
             # non-fast-forward push (the branch moved concurrently)
             # fails this run loud, and the next run (pending-open
             # forces every shot) stacks correctly on the moved branch.
-            capture_head=$(git rev-parse HEAD)
             capture_dir=$(mktemp -d)
             cp -a assets/screenshots "$capture_dir/screenshots"
             cp docs/screenshots/README.md "$capture_dir/README.md"
             git reset --hard HEAD
-            # Stale-run guard: the pending branch's bot commits stack on a
-            # main commit (its capture base, the merge-base of the fetched
-            # pending tip with main). When this run captured from a strict
-            # ancestor of that base, the pending captures were made from a
-            # newer main commit than this run's, so mirroring this run's
-            # older frames over them would silently revert the newer ones
-            # (a retried old-sha run, or a PR opened during capture).
-            # Equal or descendant capture bases proceed as before. The
-            # fetch unshallows first when the checkout is shallow, so the
-            # merge-base is computed from complete history.
+            # Stale-run guard: the pending tip's newest bot commit names
+            # its capture base in a Captured-from trailer (the main commit
+            # that commit was captured from). When this run captured from
+            # a strict ancestor of that base, the pending captures were
+            # made from a newer main commit than this run's, so mirroring
+            # this run's older frames over them would silently revert the
+            # newer ones (a retried old-sha run, or a PR opened during
+            # capture). Equal or descendant capture bases proceed as
+            # before. The fetch unshallows first when the checkout is
+            # shallow, so the fetched history is complete.
             if [ "$(git rev-parse --is-shallow-repository)" = "true" ]; then
               git fetch --unshallow "$push_url" "refs/heads/main:refs/remotes/origin/main" "refs/heads/${pending_branch}:refs/remotes/origin/${pending_branch}"
             else
               git fetch "$push_url" "refs/heads/main:refs/remotes/origin/main" "refs/heads/${pending_branch}:refs/remotes/origin/${pending_branch}"
             fi
             pending_tip=$(git rev-parse "refs/remotes/origin/${pending_branch}")
-            pending_base=$(git merge-base "$pending_tip" refs/remotes/origin/main)
+            # The trailer, not the merge-base, is the base of a stacked
+            # branch: for C3->C2->C1->M1 the merge-base against main is
+            # always M1 (branch creation), never the M2/M3 a later stack
+            # was captured from. Only a pre-trailer pending tip (created
+            # before trailers landed) falls back to the merge-base. A
+            # present-but-malformed or duplicated trailer, or a base that
+            # is not a fetched commit, fails loud instead of mirroring.
+            pending_base=""
+            pending_trailers=$(git log -1 --format=%B "$pending_tip" | grep '^Captured-from: ' || true)
+            if [ -n "$pending_trailers" ]; then
+              case "$pending_trailers" in
+                *$'\n'*)
+                  echo "::error::Pending screenshot tip carries multiple Captured-from trailers; refusing to update $pending_branch"
+                  exit 1
+                  ;;
+              esac
+              pending_base=${pending_trailers#Captured-from: }
+              if [ "${#pending_base}" -ne 40 ]; then
+                echo "::error::Malformed Captured-from trailer on pending screenshot tip: '$pending_base' (expected a 40-character commit id); refusing to update $pending_branch"
+                exit 1
+              fi
+              case "$pending_base" in
+                *[!0-9a-f]*)
+                  echo "::error::Malformed Captured-from trailer on pending screenshot tip: '$pending_base' (expected a 40-character commit id); refusing to update $pending_branch"
+                  exit 1
+                  ;;
+              esac
+            else
+              pending_base=$(git merge-base "$pending_tip" refs/remotes/origin/main)
+            fi
+            if ! git rev-parse --verify -q "${pending_base}^{commit}" >/dev/null; then
+              echo "::error::Pending screenshot capture base $pending_base is not a fetched commit; refusing to update $pending_branch"
+              exit 1
+            fi
             if [ "$capture_head" != "$pending_base" ] && git merge-base --is-ancestor "$capture_head" "$pending_base"; then
               echo "stale screenshot run: captures from $capture_head predate the pending branch base $pending_base; leaving $pending_branch untouched"
               rm -rf "$capture_dir"
@@ -307,7 +367,7 @@ jobs:
             fi
             # No `Screenshots: regenerate` footer: the merge back to main
             # must not retrigger this workflow.
-            git commit -m "chore(screenshots): regenerate README images"
+            git commit -m "chore(screenshots): regenerate README images" -m "Captured-from: $capture_head"
             git push "$push_url" "HEAD:refs/heads/${pending_branch}"
           else
             if git diff --cached --quiet; then
@@ -321,7 +381,7 @@ jobs:
             git checkout -b "$branch"
             # No `Screenshots: regenerate` footer: the merge back to main must not
             # retrigger this workflow.
-            git commit -m "chore(screenshots): regenerate README images"
+            git commit -m "chore(screenshots): regenerate README images" -m "Captured-from: $capture_head"
             git push "$push_url" "HEAD:refs/heads/${branch}"
             gh pr create \
               --repo "$REPOSITORY" \
