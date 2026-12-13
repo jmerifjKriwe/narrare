@@ -9,7 +9,7 @@ import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { type Node } from "@tiptap/pm/model";
 import { Selection } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
-import { activeSentence, type ZenFocusMode } from "./workspace";
+import { activeSentence, type ZenFocusMode } from "./zenTimer";
 
 
 // --- The zen focus dimming (W4 Task 18) -------------------------------------
@@ -21,7 +21,7 @@ import { activeSentence, type ZenFocusMode } from "./workspace";
 // recompute on every doc change and selection move — the dimming follows
 // the caret honestly. The classes ride globals.css (.zen-dim-block,
 // .zen-dim-inline, .zen-active-block); the sentence geometry is the zen
-// seam's pure splitter (workspace.ts), the position mapping here is the
+// seam's pure splitter (zenTimer.ts), the position mapping here is the
 // document's own — a hard break is whitespace to the splitter but carries
 // no text position, so the inline spans never swallow it.
 
