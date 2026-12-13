@@ -24,7 +24,7 @@
 ## Review Focus
 
 - A settings test looks up a renamed or misspelled catalog key: literal sites fail typecheck (keyof), dynamic template sites with finite unions fail typecheck per expanded literal, plain-string sites throw `Missing catalog key: <key>` at runtime.
-- A settings test indexes an empty DOM/mock list: the `!` or bound assertion fails the test loudly instead of passing vacuously.
+- A settings test indexes an empty DOM/mock list: identify the runtime check that fails if the expected element is missing (a nearby length/called-times assertion, a throwing `getAllBy*` query, or an explicit `toBeDefined()`); TypeScript erases `!`, so `!` alone never proves loud failure.
 - `providersSection`/`modelsSection`/`tasksSection` production lookups hit an absent record entry: the bound guard closes the invalid path without changing any valid rendering.
 - The checkpoint recount reads 2,926 from the same capture that shows settings at 0 and no path-less diagnostics — a compiler that never checked the project cannot produce that combination.
 
