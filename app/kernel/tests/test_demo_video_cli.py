@@ -703,6 +703,37 @@ def test_produce_removes_stale_sheets_roots_but_never_symlinks(
     assert link.is_symlink()
 
 
+def test_produce_keeps_sheets_roots_owned_by_another_user(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    output, recipe_path, _events = _render_fixture(tmp_path, monkeypatch, _probe_payload())
+    temp_root = tmp_path / "temp"
+    temp_root.mkdir()
+    stale = temp_root / "narrare-demo-video-foreign1"
+    stale.mkdir()
+    (stale / "keep.txt").write_text("foreign", encoding="utf-8")
+
+    def record_sheets(
+        ffmpeg: Path,
+        rendered: Path,
+        props: object,
+        destination: Path,
+    ) -> list[Path]:
+        return []
+
+    def wrong_uid() -> int:
+        return 999999
+
+    monkeypatch.setattr(demo_video_cli.tempfile, "gettempdir", lambda: str(temp_root))
+    monkeypatch.setattr(demo_video_cli.os, "geteuid", wrong_uid)
+    monkeypatch.setattr(demo_video_cli, "write_sheets", record_sheets)
+
+    demo_video_cli.produce(recipe_path, output)
+
+    assert (stale / "keep.txt").read_text(encoding="utf-8") == "foreign"
+
+
 def test_failed_sheets_do_not_stop_publication(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

@@ -443,6 +443,29 @@ def test_pr_main_prints_both_pending_shapes(
     assert capsys.readouterr().out.strip() == "pending=7"
 
 
+def test_pr_main_requires_a_token(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import scripts.demo_video_pr as pr_module
+
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+    with pytest.raises(SystemExit) as excinfo:
+        pr_module.main(["--repository", "owner/repo"])
+    assert excinfo.value.code == 2
+    assert "token" in capsys.readouterr().err.lower()
+
+
+def test_pr_main_rejects_an_invalid_repository(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import scripts.demo_video_pr as pr_module
+
+    with pytest.raises(SystemExit) as excinfo:
+        pr_module.main(["--repository", "no-slash", "--token", "t"])
+    assert excinfo.value.code == 2
+    assert "owner/name" in capsys.readouterr().err
+
+
 # --- decide CLI, recipe-shape and git-failure coverage ---
 
 
@@ -567,3 +590,16 @@ def test_decide_surfaces_a_failed_git_query(tmp_path: Path) -> None:
     )
     with pytest.raises(RuntimeError, match=r"git log .* failed"):
         decide("push", "1" * 40, "2" * 40, tmp_path)
+
+
+def test_load_recipes_rejects_a_duplicate_id(tmp_path: Path) -> None:
+    demos = tmp_path / "docs" / "demos"
+    demos.mkdir(parents=True)
+    (demos / "same.json").write_text(
+        json.dumps({"id": "same", "packages": ["x"]}), encoding="utf-8"
+    )
+    (demos / "z-other.json").write_text(
+        json.dumps({"id": "same", "packages": ["x"]}), encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="duplicate recipe id"):
+        load_recipes(tmp_path)
