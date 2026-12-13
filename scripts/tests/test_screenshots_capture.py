@@ -7,6 +7,7 @@ assertions and the shot keeps this a unit test: no stack, no Playwright, no
 PNG.
 """
 
+import itertools
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -18,6 +19,8 @@ from scripts.screenshots import (  # pyright: ignore[reportPrivateUsage]
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from playwright.sync_api import Page
 
 
@@ -407,3 +410,175 @@ def test_main_with_every_shot_name_routes_through_full_publish(
     assert not (out / "stale-extra.png").exists()
     for shot in SHOTS:
         assert (out / shot.filename).read_bytes() == b"new-" + shot.name.encode(), shot.name
+
+
+class _WalkLocator:
+    """A locator that chains to itself and reports one in-frame box."""
+
+    def __call__(self, *_args: Any, **_kwargs: Any) -> _WalkLocator:
+        return self
+
+    def __getattr__(self, name: str) -> Any:
+        if name == "bounding_box":
+            return lambda: {"x": 10.0, "y": 900.0, "width": 100.0, "height": 50.0}
+        return _WalkLocator()
+
+
+class _WalkExpectation:
+    """Every playwright expectation passes without touching the page."""
+
+    def __getattr__(self, _name: str) -> Callable[..., None]:
+        def _noop(*_args: Any, **_kwargs: Any) -> None:
+            return None
+
+        return _noop
+
+
+class _WalkClock:
+    def pause_at(self, _when: Any) -> None:
+        pass
+
+    def resume(self) -> None:
+        pass
+
+
+class _WalkKeyboard:
+    def press(self, _key: str) -> None:
+        pass
+
+
+class _WalkMouse:
+    def move(self, _x: int, _y: int) -> None:
+        pass
+
+
+class _WalkPage:
+    """The page surface the whole capture walk touches, writing fake PNGs."""
+
+    def __init__(self) -> None:
+        self.screenshots: list[str] = []
+        self.gotos: list[str] = []
+        self.mouse = _WalkMouse()
+        self.clock = _WalkClock()
+        self.keyboard = _WalkKeyboard()
+
+    def goto(self, url: str) -> None:
+        self.gotos.append(url)
+
+    def evaluate(self, script: str) -> Any:
+        if "new Date" in script:
+            return "2026-01-01T12:00:00+00:00"
+        return None
+
+    def wait_for_timeout(self, _timeout: float) -> None:
+        pass
+
+    def reload(self) -> None:
+        pass
+
+    def screenshot(self, *, path: str, animations: str, caret: str) -> None:
+        self.screenshots.append(path)
+        Path(path).write_bytes(b"png")
+
+    def get_by_test_id(self, _test_id: str) -> _WalkLocator:
+        return _WalkLocator()
+
+    def get_by_role(self, *_args: Any, **_kwargs: Any) -> _WalkLocator:
+        return _WalkLocator()
+
+    def get_by_text(self, *_args: Any, **_kwargs: Any) -> _WalkLocator:
+        return _WalkLocator()
+
+    def get_by_label(self, *_args: Any, **_kwargs: Any) -> _WalkLocator:
+        return _WalkLocator()
+
+    def locator(self, _selector: str) -> _WalkLocator:
+        return _WalkLocator()
+
+
+class _FakeVendor:
+    """Records the answers the walk queues on the chat stand-in."""
+
+    def __init__(self) -> None:
+        self.answers: list[str] = []
+
+    def set_answer(self, answer: str) -> None:
+        self.answers.append(answer)
+
+
+def test_capture_walk_limited_to_a_dark_twin_returns_its_written_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # The full walk runs against fakes (seeds and theme switches stubbed at
+    # their module seams, page/locators generic, _shot real): limiting the
+    # selection to one dark twin must return exactly its written PNG, and
+    # every dark-twin call site in the walk must execute without writing
+    # the frames outside the selection.
+    page = _WalkPage()
+    vendor = _FakeVendor()
+    out = tmp_path / "masters"
+    out.mkdir()
+    themes: list[str] = []
+    planted: list[tuple[str, str, str]] = []
+    checks: list[str] = []
+
+    def fake_set_theme(_page: Any, theme: str) -> None:
+        themes.append(theme)
+
+    def fake_expect(_locator: Any) -> _WalkExpectation:
+        return _WalkExpectation()
+
+    def fake_seed_writing(_api: Any) -> tuple[str, str, str]:
+        return ("writing-novel", "arrival", "signal")
+
+    def fake_plant(_api: Any, chapter: dict[str, object], needle: str, replacement: str) -> None:
+        planted.append((str(chapter["id"]), needle, replacement))
+
+    def fake_run_check(_api: Any, novel: str) -> None:
+        checks.append(novel)
+
+    def fake_seed_canon(*_args: Any) -> str:
+        return "canon-novel"
+
+    def fake_seed_causality(_api: Any) -> str:
+        return "causality-novel"
+
+    def fake_seed_timeline(_api: Any) -> str:
+        return "timeline-novel"
+
+    def fake_seed_storyboard(_api: Any) -> str:
+        return "storyboard-novel"
+
+    def fake_drop(*_args: Any) -> None:
+        return None
+
+    monkeypatch.setattr(screenshots, "expect", fake_expect)
+    monkeypatch.setattr(screenshots, "_set_theme", fake_set_theme)
+    monkeypatch.setattr(screenshots, "_seed_writing", fake_seed_writing)
+    monkeypatch.setattr(screenshots, "_plant_contradiction", fake_plant)
+    monkeypatch.setattr(screenshots, "_run_check", fake_run_check)
+    monkeypatch.setattr(screenshots, "_seed_canon", fake_seed_canon)
+    monkeypatch.setattr(screenshots, "_seed_causality", fake_seed_causality)
+    monkeypatch.setattr(screenshots, "_seed_timeline", fake_seed_timeline)
+    monkeypatch.setattr(screenshots, "_seed_storyboard", fake_seed_storyboard)
+    monkeypatch.setattr(screenshots, "_drop_local_endpoint", fake_drop)
+
+    written = screenshots._capture(  # pyright: ignore[reportPrivateUsage]
+        cast("Page", page),
+        out,
+        cast("Any", vendor),
+        cast("Any", object()),
+        ("provider-id", "model-id"),
+        shots={"46-dossiers-dark"},
+    )
+
+    expected = out / "46-dossiers-dark.png"
+    assert written == [expected]
+    assert expected.read_bytes() == b"png"
+    assert page.screenshots == [str(expected)]
+    assert planted == [("signal", "Facility was 7", "Facility was 9")]
+    assert checks == ["writing-novel"]
+    assert screenshots.CONTINUATION in vendor.answers
+    assert any(
+        first == "dark" and second == "light" for first, second in itertools.pairwise(themes)
+    )
