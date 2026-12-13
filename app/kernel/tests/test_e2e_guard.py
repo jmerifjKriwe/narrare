@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from app.kernel.testing import e2e_guard
 from app.kernel.testing.e2e_guard import (
     E2eRunBusyError,
     ProcessRecord,
@@ -32,6 +33,20 @@ from app.kernel.testing.e2e_guard import (
 @pytest.fixture
 def env(tmp_path: Path) -> dict[str, str]:
     return {"XDG_RUNTIME_DIR": str(tmp_path)}
+
+
+def _own_pgid(pid: int) -> int:
+    return pid
+
+
+@pytest.fixture(autouse=True)
+def _isolated_getpgid(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Reap tests exercise fakes, never a live host pid's real process group.
+
+    Spawned stacks are session leaders (pgid == pid), so the honest fake is
+    the identity; the pgid-mismatch and unreadable-pgid tests override it.
+    """
+    monkeypatch.setattr(os, "getpgid", _own_pgid)
 
 
 class FakeClock:
@@ -149,6 +164,25 @@ def test_port_is_free_reports_bound_and_released_ports() -> None:
     assert port_is_free(port) is True
 
 
+def test_pid_and_group_helpers_reject_nonpositive_ids() -> None:
+    assert e2e_guard._pid_alive(0) is False  # pyright: ignore[reportPrivateUsage]
+    assert e2e_guard._pid_alive(-1) is False  # pyright: ignore[reportPrivateUsage]
+    assert e2e_guard._group_alive(0) is False  # pyright: ignore[reportPrivateUsage]
+    assert e2e_guard._group_alive(-1) is False  # pyright: ignore[reportPrivateUsage]
+
+
+def test_kill_group_never_signals_nonpositive_pgid(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[tuple[int, int]] = []
+
+    def _spy_killpg(pgid: int, sig: int) -> None:
+        calls.append((pgid, sig))
+
+    monkeypatch.setattr(os, "killpg", _spy_killpg)
+    e2e_guard._kill_group(0, signal.SIGTERM)  # pyright: ignore[reportPrivateUsage]
+    e2e_guard._kill_group(-987001, signal.SIGKILL)  # pyright: ignore[reportPrivateUsage]
+    assert calls == []
+
+
 def test_allocate_first_candidate_when_free(env: dict[str, str]) -> None:
     assert allocate_port_pair(2, environ=env, is_free=lambda p: True) == (8000, 3100)
 
@@ -227,6 +261,36 @@ def test_read_records_skips_corrupt_and_misshapen_files(env: dict[str, str]) -> 
         ),
         encoding="utf-8",
     )
+    assert read_records(environ=env) == [record]
+
+
+def test_read_records_skips_nonpositive_and_empty_fields(env: dict[str, str]) -> None:
+    record = _record()
+    record_process(record, environ=env)
+    base: dict[str, object] = {
+        "run_id": "111-1",
+        "owner_pid": 111,
+        "pid": 987001,
+        "pgid": 987001,
+        "port": 8100,
+        "kind": "api",
+        "marker": "uvicorn",
+    }
+    variants: list[dict[str, object]] = [
+        {"owner_pid": 0},
+        {"pid": -1},
+        {"pgid": 0},
+        {"port": 0},
+        {"port": -8100},
+        {"run_id": ""},
+        {"kind": ""},
+        {"marker": ""},
+    ]
+    records_dir = guard_dir(environ=env) / "records"
+    for index, override in enumerate(variants):
+        (records_dir / f"bad-{index}.json").write_text(
+            json.dumps({**base, **override}), encoding="utf-8"
+        )
     assert read_records(environ=env) == [record]
 
 
@@ -311,6 +375,24 @@ def test_reap_web_record_needs_marker_only_not_port(env: dict[str, str]) -> None
     assert fakes.reap("999-1", env) == 1
     assert fakes.signals == [(record.pgid, signal.SIGTERM)]
     assert read_records(environ=env) == []
+
+
+def test_reap_empty_marker_record_kills_nothing(
+    env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record = _record(kind="web", marker="", port=3200)
+
+    def _read_records(environ: dict[str, str] | None = None) -> list[ProcessRecord]:
+        return [record]
+
+    monkeypatch.setattr(e2e_guard, "read_records", _read_records)
+    fakes = ReapFakes(
+        cmdlines={record.pid: "node vite"},
+        alive_groups={record.pgid},
+    )
+
+    assert fakes.reap("999-1", env) == 0
+    assert fakes.signals == []
 
 
 def test_reap_forgets_record_when_readable_pgid_differs(

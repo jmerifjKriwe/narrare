@@ -222,25 +222,25 @@ def _parse_record(data: object) -> ProcessRecord | None:
         return None
     values = cast("dict[str, object]", data)
     run_id = values.get("run_id")
-    if not isinstance(run_id, str):
+    if not isinstance(run_id, str) or not run_id:
         return None
     owner_pid = values.get("owner_pid")
-    if not isinstance(owner_pid, int) or isinstance(owner_pid, bool):
+    if not isinstance(owner_pid, int) or isinstance(owner_pid, bool) or owner_pid <= 0:
         return None
     pid = values.get("pid")
-    if not isinstance(pid, int) or isinstance(pid, bool):
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
         return None
     pgid = values.get("pgid")
-    if not isinstance(pgid, int) or isinstance(pgid, bool):
+    if not isinstance(pgid, int) or isinstance(pgid, bool) or pgid <= 0:
         return None
     port = values.get("port")
-    if not isinstance(port, int) or isinstance(port, bool):
+    if not isinstance(port, int) or isinstance(port, bool) or port <= 0:
         return None
     kind = values.get("kind")
-    if not isinstance(kind, str):
+    if not isinstance(kind, str) or not kind:
         return None
     marker = values.get("marker")
-    if not isinstance(marker, str):
+    if not isinstance(marker, str) or not marker:
         return None
     return ProcessRecord(
         run_id=run_id,
@@ -273,6 +273,8 @@ def read_records(
 
 
 def _pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -285,6 +287,8 @@ def _pid_alive(pid: int) -> bool:
 
 
 def _group_alive(pgid: int) -> bool:
+    if pgid <= 0:
+        return False
     try:
         os.killpg(pgid, 0)
     except ProcessLookupError:
@@ -297,9 +301,11 @@ def _group_alive(pgid: int) -> bool:
 
 
 def _kill_group(pgid: int, sig: signal.Signals) -> None:
+    if pgid <= 0:
+        return
     try:
         os.killpg(pgid, sig)
-    except ProcessLookupError, PermissionError:
+    except OSError:
         return
 
 
@@ -334,7 +340,7 @@ def reap_orphaned_stacks(
             forget_process(record.run_id, record.pid, environ=environ)
             continue
         cmdline = read_cmdline(record.pid)
-        if record.marker not in cmdline:
+        if not cmdline or not record.marker or record.marker not in cmdline:
             forget_process(record.run_id, record.pid, environ=environ)
             continue
         if record.kind == "api" and str(record.port) not in cmdline:
