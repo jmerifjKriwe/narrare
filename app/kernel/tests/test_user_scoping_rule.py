@@ -57,7 +57,7 @@ ADMITTED_COMPARISONS: dict[tuple[str, str], int] = {
     ("app/capabilities/prompts/service.py", "PromptService._require_novel"): 1,
     ("app/capabilities/settings/embedding_service.py", "EmbeddingService._owned"): 1,
     ("app/capabilities/settings/embedding_service.py", "EmbeddingService.list"): 2,
-    ("app/capabilities/settings/models_service.py", "ModelService._last_failure"): 1,
+    ("app/capabilities/settings/models_crud.py", "ModelCrudMixin._last_failure"): 1,
     ("app/capabilities/writing/router.py", "continue_scene"): 1,
     ("app/capabilities/writing/chapters.py", "ChapterMixin.delete_chapter"): 1,
     ("app/capabilities/writing/continuation.py", "ContinuationMixin.latest_scene"): 2,
