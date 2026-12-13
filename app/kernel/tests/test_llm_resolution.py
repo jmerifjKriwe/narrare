@@ -829,6 +829,32 @@ async def test_from_profile_serves_a_keyed_private_ip_stored_endpoint(
 
 
 @pytest.mark.usefixtures("two_users")
+async def test_from_profile_serves_an_https_endpoint_with_a_suffix_named_models_url(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Completions never ride ``models_url``: a keyed https endpoint with a
+    legacy suffix-named list URL still resolves for calls; discovery keeps
+    vetting the list URL on its own path."""
+    monkeypatch.setenv("NARRE_KEYRING", "off")
+    monkeypatch.setenv("NARRE_SECRET_KEY", Fernet.generate_key().decode())
+    async with Session() as session:
+        providers = ProviderRepository(session, OWNER)
+        provider = await providers.create(
+            name="Cloud",
+            kind="openai-chat",
+            base_url=REMOTE,
+            models_url="http://lists.vendor.lan/v1/models",
+        )
+        column = save_key(provider.id, "sk-test-secret")
+        await providers.update(provider, api_key=column, api_key_hint="cret")
+        profile = await ProfileRepository(session, OWNER).create(
+            name="Cloud model", provider_id=provider.id, model="m"
+        )
+        resolved = from_profile(profile, provider)
+    assert isinstance(resolved.provider, OpenAIChatProvider)
+
+
+@pytest.mark.usefixtures("two_users")
 async def test_from_profile_refuses_an_unknown_provider_kind() -> None:
     """A provider row carrying an unknown kind refuses by name in from_profile."""
     async with Session() as session:

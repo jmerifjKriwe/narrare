@@ -30,6 +30,19 @@ from app.kernel.llm.provision import probe_provider
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 
 
+def _api_key_mask(hint: str | None) -> str | None:
+    """The mask for a stored hint: last four, or presence only.
+
+    The hint is the key's last four characters, so a hint shorter than
+    four *is* the whole key — it answers presence only (``sk-…``) instead.
+    A four-character hint is indistinguishable from a normal key's tail
+    and shows as before, for rows saved before this rule as well.
+    """
+    if not hint:
+        return None
+    return f"sk-…{hint}" if len(hint) == 4 else "sk-…"
+
+
 def _provider_masked(provider: LLMProvider) -> ProviderRead:
     """The provider row as every read shows it: the mask, never the key."""
     return ProviderRead(
@@ -39,7 +52,7 @@ def _provider_masked(provider: LLMProvider) -> ProviderRead:
         base_url=provider.base_url,
         models_url=provider.models_url,
         vendor=provider.vendor,
-        api_key_mask=f"sk-…{provider.api_key_hint}" if provider.api_key_hint else None,
+        api_key_mask=_api_key_mask(provider.api_key_hint),
     )
 
 

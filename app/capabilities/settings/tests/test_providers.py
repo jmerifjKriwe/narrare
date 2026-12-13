@@ -618,6 +618,19 @@ async def test_a_suffix_named_cleartext_endpoint_with_a_key_is_refused(
     assert detail[0]["type"] == "value_error.cleartext_refused"
 
 
+async def test_a_short_key_reads_as_a_presence_only_mask(client: AsyncClient) -> None:
+    """A hint shorter than four characters *is* the key: the mask shows
+    presence only, on the create answer and every later read."""
+    response = await client.post(
+        "/api/settings/providers",
+        json={"name": "Kurz", "kind": "openai-chat", "base_url": REMOTE, "api_key": "ab1"},
+    )
+    assert response.status_code == 201, response.text
+    assert response.json()["api_key_mask"] == "sk-…"
+    listed = (await client.get("/api/settings/providers")).json()
+    assert listed[0]["api_key_mask"] == "sk-…"
+
+
 async def test_discovery_refuses_a_keyed_suffix_named_stored_base_url(
     client: AsyncClient,
 ) -> None:

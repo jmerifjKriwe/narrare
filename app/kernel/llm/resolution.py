@@ -354,17 +354,15 @@ def from_profile(
     lose (the settings gate allows exactly that). The stored endpoint is
     re-vetted through the provision gate here too: a legacy row saved
     before the strict cleartext rule refuses by name instead of sending
-    its key over http to a suffix-named host.
+    its key over http to a suffix-named host. Only the completion
+    destination is re-vetted: ``models_url`` never rides a completion, and
+    discovery vets it on its own path, so a legacy suffix-named list URL
+    disables discovery, not calls.
     """
     if provider.kind == "openai-chat":
         base_url = (provider.base_url or DEFAULT_BASE_URL).rstrip("/")
         api_key: str = _provider_key(provider, base_url)
-        gate_endpoint(
-            kind="openai-chat",
-            base_url=base_url,
-            has_key=bool(api_key),
-            models_url=provider.models_url,
-        )
+        gate_endpoint(kind="openai-chat", base_url=base_url, has_key=bool(api_key))
         model = profile.model or ""
         adapter = adapter_for(
             kind="openai-chat",
@@ -378,12 +376,7 @@ def from_profile(
     elif provider.kind == "anthropic":
         base_url = (provider.base_url or ANTHROPIC_DEFAULT_BASE_URL).rstrip("/")
         api_key = _provider_key(provider, base_url)
-        gate_endpoint(
-            kind="anthropic",
-            base_url=base_url,
-            has_key=bool(api_key),
-            models_url=provider.models_url,
-        )
+        gate_endpoint(kind="anthropic", base_url=base_url, has_key=bool(api_key))
         model = profile.model or ""
         adapter = adapter_for(
             kind="anthropic",

@@ -209,6 +209,13 @@ Rejected:
   not changed in behaviour; builder confirms gate and discovery remain
   consistent (discovery already refuses key-over-http for
   needs-api-key endpoints).
+- Stored rows saved before this change are re-vetted at use for the
+  completion/embed destination only (`from_profile` in both families):
+  a legacy keyed suffix-named `base_url` refuses by name before any
+  call, while its `models_url` keeps its save/discovery vetting and
+  never blocks completions. The settings tasks read catches the gate
+  refusal per row (reads `none`) so the provider stays visible and
+  repairable in the UI.
 - Env-tier endpoints (operator env, not settings profiles) are out of
   scope per Non-goals; builder verifies the env path does not route
   through the changed gate in a way that widens or narrows it silently.
@@ -276,5 +283,8 @@ Rejected:
 - Seam 1 is the only behaviourally breaking seam (unconfigured
   IP/hostname access). Mitigation is documentation + the fact that
   browser writes already required the same configuration.
+- Legacy keyed suffix-named stored endpoints refuse at resolution
+  instead of serving, by design; the refusal names the field and the
+  settings page stays loadable to repair the endpoint.
 - Test-suite Host fallout could be broad; the seam-1 task includes the
   fixture sweep in its own scope, not a follow-up.
