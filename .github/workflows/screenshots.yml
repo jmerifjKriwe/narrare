@@ -242,32 +242,27 @@ jobs:
           push_url="https://github.com/${REPOSITORY}.git"
           if [ -n "$pending_branch" ]; then
             echo "screenshot update PR #$pending_number is already open; stacking the newest captures on $pending_branch"
-            # Preserve the captured files aside, then stack a normal
-            # commit on the pending tip: fetch it, check it out, restore
-            # the captures over its tree and push fast-forward. Force
-            # pushes are forbidden here; a rejected non-fast-forward
-            # push (the branch moved concurrently) fails this run loud,
-            # and the next run (pending-open forces every shot) stacks
-            # correctly on the moved branch.
+            # Mirror the whole captured output onto the pending tip,
+            # then stack a normal commit and push fast-forward. A
+            # pending-open run always captures every frame, so the
+            # captured directory is the complete current output: a
+            # frame reverted to its main bytes, or a shot removed from
+            # the manifest since the pending run, must drop out of the
+            # pending tree instead of lingering stale or orphaned —
+            # restoring only files changed against this checkout would
+            # miss both. Force pushes are forbidden here; a rejected
+            # non-fast-forward push (the branch moved concurrently)
+            # fails this run loud, and the next run (pending-open
+            # forces every shot) stacks correctly on the moved branch.
             capture_dir=$(mktemp -d)
-            git diff --cached --name-only -z > "$capture_dir/changed.list"
-            while IFS= read -r -d '' changed_path; do
-              if [ -f "$changed_path" ]; then
-                mkdir -p "$capture_dir/tree/$(dirname "$changed_path")"
-                cp "$changed_path" "$capture_dir/tree/$changed_path"
-              fi
-            done < "$capture_dir/changed.list"
+            cp -a assets/screenshots "$capture_dir/screenshots"
+            cp docs/screenshots/README.md "$capture_dir/README.md"
             git reset --hard HEAD
             git fetch "$push_url" "refs/heads/${pending_branch}"
             git checkout -b "$pending_branch" FETCH_HEAD
-            while IFS= read -r -d '' changed_path; do
-              if [ -f "$capture_dir/tree/$changed_path" ]; then
-                mkdir -p "$(dirname "$changed_path")"
-                cp "$capture_dir/tree/$changed_path" "$changed_path"
-              else
-                rm -f "$changed_path"
-              fi
-            done < "$capture_dir/changed.list"
+            rm -rf assets/screenshots
+            cp -a "$capture_dir/screenshots" assets/screenshots
+            cp "$capture_dir/README.md" docs/screenshots/README.md
             rm -rf "$capture_dir"
             git add assets/screenshots docs/screenshots/README.md
             if git diff --cached --quiet; then

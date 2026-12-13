@@ -550,6 +550,78 @@ def test_two_runs_with_a_pending_pr_never_revert_each_others_frames(
     assert added == "1"
 
 
+def test_a_stacked_update_mirrors_reverts_and_removals_onto_the_pending_tip(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Run 1 updates frame A (stale -> new1) and adds a pending-only extra
+    # PNG. Run 2's full capture on M2 writes A back at its stale main
+    # bytes (a UI revert: identical to M2, so A never enters a
+    # changed-files list) and has no extra PNG. Restoring only changed
+    # files onto the pending tip would leave A at stale new1 and orphan
+    # the extra PNG; mirroring the whole captured output replaces both.
+    _assert_publish_script_order()
+    remote = tmp_path / "remote.git"
+    repo, base, m1 = _scenario_repo(tmp_path, remote)
+    assets = repo / "assets" / "screenshots"
+    index_file = repo / "docs" / "screenshots" / "README.md"
+
+    _run, _reason, shots_a = decide("push", base, m1, repo)
+    for name in shots_a:
+        (assets / f"{name}.png").write_bytes(b"new1-" + name.encode())
+    (assets / "50-new.png").write_bytes(b"pending-only")
+    index_file.write_text("new1 index\n", encoding="utf-8")
+
+    bin_dir, args_file, token_file = _fake_gh(tmp_path, [])
+    _use_fake_gh(monkeypatch, bin_dir, args_file, token_file)
+    _run_publish_step(repo, _publish_env(args_file=args_file, token_file=token_file))
+    assert _remote_file(repo, remote, PENDING_BRANCH, "assets/screenshots/27-causality.png") == (
+        "new1-27-causality"
+    )
+    assert _remote_file(repo, remote, PENDING_BRANCH, "assets/screenshots/50-new.png") == (
+        "pending-only"
+    )
+
+    _git(repo, "checkout", "main")
+    _git(repo, "branch", "-D", PENDING_BRANCH)
+    m2 = _commit_touch(repo, TIMELINE_PAGE, "chore: touch timeline")
+
+    # Full recapture on M2: A reverts to the stale main bytes already in
+    # the working tree, everything else is freshly captured.
+    run_open, _reason_open, shots_all = decide("push", m1, m2, repo, pending_open=True)
+    assert run_open is True
+    for name in shots_all:
+        if name not in shots_a:
+            (assets / f"{name}.png").write_bytes(b"new2-" + name.encode())
+    index_file.write_text("new2 index\n", encoding="utf-8")
+
+    payload = [{"number": 42, "headRefName": PENDING_BRANCH, "isCrossRepository": False}]
+    bin_dir, args_file, token_file = _fake_gh(tmp_path, payload)
+    _use_fake_gh(monkeypatch, bin_dir, args_file, token_file)
+    _run_publish_step(repo, _publish_env(args_file=args_file, token_file=token_file))
+
+    # The revert landed (A is back at the stale main bytes, not new1),
+    # the untouched frames carry run 2 captures, and the pending-only
+    # extra PNG is gone from the branch tree.
+    assert _remote_file(repo, remote, PENDING_BRANCH, "assets/screenshots/27-causality.png") == (
+        "stale-27-causality"
+    )
+    assert _remote_file(repo, remote, PENDING_BRANCH, "assets/screenshots/41-timeline.png") == (
+        "new2-41-timeline"
+    )
+    tree = _git(
+        repo,
+        "--git-dir",
+        str(remote),
+        "ls-tree",
+        "--name-only",
+        f"refs/heads/{PENDING_BRANCH}",
+        "assets/screenshots/",
+    ).stdout
+    assert "50-new.png" not in tree.splitlines()
+    assert "assets/screenshots/27-causality.png" in tree.splitlines()
+
+
 def test_the_workflow_stacks_nothing_when_captures_match_the_pending_tip(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
