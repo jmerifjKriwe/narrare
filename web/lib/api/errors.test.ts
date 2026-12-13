@@ -97,6 +97,12 @@ describe("the one failure shape", () => {
       /\b(?:new\s+)?(?:Error|TypeError|RangeError|ReferenceError|SyntaxError|EvalError|URIError|AggregateError)\s*\(/;
     for (const file of [
       "lib/query.ts",
+      "lib/queryCore.ts",
+      "lib/settingsQueries.ts",
+      "lib/novelQueries.ts",
+      "lib/knowledgeQueries.ts",
+      "lib/queryInvalidation.ts",
+      "lib/assistantQueries.ts",
       "lib/updates.ts",
       "../app/capabilities/writing/web/writingQuery.ts",
       "../app/capabilities/knowledge/web/knowledgeQuery.ts",
