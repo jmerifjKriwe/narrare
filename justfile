@@ -151,16 +151,22 @@ fuzz seconds="300":
 test-frontend:
     pnpm --dir web test
 
-# Web unit tests with V8 coverage (LCOV in web/coverage). Used for SonarCloud.
-# The V8 reporter writes SF paths relative to web/ (vitest's root): capability
-# components appear as ../app/capabilities/... and SonarCloud's scanner fails
-# to resolve that form against the repo root — every capability web file has
-# read 0% since allowExternal turned them on. The normalization rewrites every
-# SF to a repo-root-relative path (../app/x -> app/x, bare web paths ->
-# web/x), the form sonar-scanner documents; web/-rooted entries keep matching.
-test-frontend-cov:
-    pnpm --dir web test:coverage
-    python3 scripts/sonar_lcov.py web/coverage/lcov.info
+# The V8 reporter writes SF paths relative to the project root
+# (web/ or video/, vitest's root): capability components appear as
+# ../app/capabilities/... and SonarCloud's scanner fails to resolve that
+# form against the repo root — every capability web file has read 0% since
+# allowExternal turned them on. The normalization rewrites every SF to a
+# repo-root-relative path (../app/x -> app/x, bare <project> paths ->
+# <project>/x), the form sonar-scanner documents; <project>/-rooted entries
+# keep matching. Passing the prefix explicitly for web is equivalent to the
+# normaliser's default prefix (scripts/sonar_lcov.py).
+# The normaliser is stdlib-only (sys/pathlib) and must stay uv-free: the CI
+# frontend job runs with python: "false" (no uv — #606, fd0b23389), so this
+# recipe calls the runner's python3, never `uv run python`.
+# Package unit tests with V8 coverage (LCOV in <project>/coverage). Used for SonarCloud.
+test-package-cov project="web":
+    pnpm --dir "{{project}}" test:coverage
+    python3 scripts/sonar_lcov.py "{{project}}/coverage/lcov.info" "{{project}}"
 
 # Only the web tests the working tree's change reaches — the inner loop for
 # frontend work, mirroring the pre-commit hook. Full suite via test-frontend.
@@ -189,15 +195,6 @@ video-check:
     pnpm --dir video exec biome lint --config-path=biome.video.json --error-on-warnings
     pnpm --dir video typecheck
     pnpm --dir video test
-
-# Video unit tests with V8 coverage (LCOV in video/coverage). Used for SonarCloud.
-# The V8 reporter writes SF paths relative to video/ (vitest's root), while
-# SonarCloud's scanner resolves LCOV paths against the repo root — the
-# normalization rewrites every SF to video/<path>, the same form
-# `test-frontend-cov` produces for web/.
-test-video-cov:
-    pnpm --dir video test:coverage
-    python3 scripts/sonar_lcov.py video/coverage/lcov.info video
 
 # Create or upgrade the development database to the migration history's head.
 db-init:
