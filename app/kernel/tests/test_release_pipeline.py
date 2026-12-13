@@ -994,6 +994,22 @@ def test_publish_attests_the_promoted_digest() -> None:
     assert order == sorted(order), "attestations must sit between signing and the notes"
 
 
+def test_manual_dispatch_must_run_from_the_tag_commit() -> None:
+    # attest-build-provenance records github.sha as the source commit; a
+    # dispatch from any other commit would attest a source that did not
+    # produce the image. The publish job refuses before anything moves.
+    publish = _load_yaml(PUBLISH)["jobs"]["publish"]
+    guard = _step(publish, "The dispatch commit is the tag commit")
+    assert guard.get("if") == "github.event_name == 'workflow_dispatch'"
+    assert guard["env"]["TAG_COMMIT"] == "${{ needs.resolve.outputs.commit }}"
+    run = str(guard.get("run", ""))
+    assert '"$GITHUB_SHA" != "$TAG_COMMIT"' in run
+    names = [str(step.get("name", "")) for step in _steps(publish)]
+    assert names.index("The dispatch commit is the tag commit") < names.index(
+        "Promote the tested digest to the version tags"
+    )
+
+
 def test_a_successful_retry_drops_stale_workflow_blocks_first() -> None:
     publish = _load_yaml(PUBLISH)["jobs"]["publish"]
     names = [step.get("name") for step in _steps(publish)]

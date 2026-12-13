@@ -216,6 +216,22 @@ jobs:
       cancel-in-progress: false
     timeout-minutes: 20
     steps:
+      # A manual dispatch must run from the tag's own commit: the build
+      # provenance attestation records `github.sha` as the source commit,
+      # and dispatching an older tag from a newer branch would attest a
+      # commit that did not produce the image. Fail here, before any tag
+      # moves; a tag push always satisfies this by construction.
+      - name: The dispatch commit is the tag commit
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          TAG_COMMIT: ${{ needs.resolve.outputs.commit }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_SHA" != "$TAG_COMMIT" ]; then
+            echo "::error::workflow_dispatch ran from $GITHUB_SHA, but the tag points at $TAG_COMMIT; dispatch from the tag commit itself so build provenance attests the source that produced the image"
+            exit 1
+          fi
+
       - name: Log in to GHCR
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}

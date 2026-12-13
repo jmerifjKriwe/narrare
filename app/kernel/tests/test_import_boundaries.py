@@ -93,6 +93,32 @@ def _resolve_relative(source: Path, level: int, module: str | None) -> str:
     return ".".join(parts)
 
 
+def _dynamic_import_calls(tree: ast.AST) -> list[tuple[int, str | None]]:
+    """Every `import_module` call site, alias-resolved, with its literal
+    target when the first argument is a string constant (else None)."""
+    loaders = {
+        (alias.asname or alias.name)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom) and node.module == "importlib"
+        for alias in node.names
+        if alias.name == "import_module"
+    }
+    found: list[tuple[int, str | None]] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        if (isinstance(func, ast.Name) and func.id in loaders) or (
+            isinstance(func, ast.Attribute) and func.attr == "import_module"
+        ):
+            arg = node.args[0] if node.args else None
+            literal = (
+                arg.value if isinstance(arg, ast.Constant) and isinstance(arg.value, str) else None
+            )
+            found.append((node.lineno, literal))
+    return found
+
+
 def _python_imports(path: Path) -> list[tuple[int, str]]:
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     found: list[tuple[int, str]] = []
@@ -109,6 +135,11 @@ def _python_imports(path: Path) -> list[tuple[int, str]]:
             )
             found.append((node.lineno, base))
             found.extend((node.lineno, f"{base}.{alias.name}") for alias in node.names)
+    # Dynamic loads with a literal target are imports too: a capability
+    # loading a sibling by string must meet the same layering rules.
+    found.extend(
+        (lineno, literal) for lineno, literal in _dynamic_import_calls(tree) if literal is not None
+    )
     return [(lineno, module) for lineno, module in found if module.startswith("app")]
 
 
@@ -147,15 +178,7 @@ def test_kernel_dynamic_imports_stay_within_the_shrink_only_admissions() -> None
         if _area(path.relative_to(ROOT).parts) != "kernel":
             continue
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        count = sum(
-            1
-            for node in ast.walk(tree)
-            if isinstance(node, ast.Call)
-            and (
-                (isinstance(node.func, ast.Name) and node.func.id == "import_module")
-                or (isinstance(node.func, ast.Attribute) and node.func.attr == "import_module")
-            )
-        )
+        count = len(_dynamic_import_calls(tree))
         if count:
             found[str(path.relative_to(ROOT))] = count
     assert found == ADMITTED_KERNEL_DYNAMIC_IMPORTS, (
@@ -165,7 +188,8 @@ def test_kernel_dynamic_imports_stay_within_the_shrink_only_admissions() -> None
 
 
 _TS_SPECIFIER = re.compile(
-    r"""\bimport\s*\(\s*["'`]([^"'`]+)["'`]\s*\)"""
+    r"""\bimport\.meta\.glob\s*\(\s*["'`]([^"'`]+)["'`]"""
+    r"""|\bimport\s*\(\s*["'`]([^"'`]+)["'`]\s*\)"""
     r"""|\brequire\s*\(\s*["'`]([^"'`]+)["'`]\s*\)"""
     r"""|\b(?:from|import)\s+(?:type\s+)?["'`]([^"'`]+)["'`]"""
 )
@@ -177,11 +201,14 @@ def _typescript_files() -> list[Path]:
         for path in sorted(base.rglob("*")):
             if path.suffix not in {".ts", ".tsx"} or path.name.endswith(".d.ts"):
                 continue
+            # Exclusions read repository-relative parts: an absolute checkout
+            # path under a directory named `test` must not empty the scan.
+            relative_parts = path.relative_to(ROOT).parts
             if (
                 ".test." in path.name
                 or ".spec." in path.name
-                or "node_modules" in path.parts
-                or "test" in path.parts
+                or "node_modules" in relative_parts
+                or "test" in relative_parts
             ):
                 continue
             files.append(path)
@@ -210,38 +237,122 @@ def _resolve_specifier(source: Path, specifier: str) -> Path | None:
     return None
 
 
-def test_typescript_imports_respect_the_shell_split() -> None:
+def _strip_ts_comments(text: str) -> str:
+    """Blank out `//` and `/* */` comments outside string/template literals.
+
+    A heuristic scanner, not a parser: template-literal interpolations are
+    treated as opaque string content, so a comment marker inside `${...}`
+    is missed rather than mis-stripped. A commented-out import is not a
+    dependency and must not fail the gate.
+    """
+    out: list[str] = []
+    i = 0
+    quote: str | None = None
+    while i < len(text):
+        ch = text[i]
+        nxt = text[i + 1] if i + 1 < len(text) else ""
+        if quote is None:
+            if ch == "/" and nxt == "/":
+                while i < len(text) and text[i] != "\n":
+                    i += 1
+                continue
+            if ch == "/" and nxt == "*":
+                i += 2
+                while i + 1 < len(text) and not (text[i] == "*" and text[i + 1] == "/"):
+                    i += 1
+                i += 2
+                out.append(" ")
+                continue
+            if ch in "'\"`":
+                quote = ch
+            out.append(ch)
+            i += 1
+            continue
+        out.append(ch)
+        if ch == "\\" and i + 1 < len(text):
+            out.append(text[i + 1])
+            i += 2
+            continue
+        if ch == quote:
+            quote = None
+        i += 1
+    return "".join(out)
+
+
+def _typescript_violations_for(path: Path, text: str) -> list[str]:
+    relative = path.relative_to(ROOT)
+    source = _area(relative.parts)
+    in_generated = relative.parts[:3] == ("web", "lib", "generated")
     violations: list[str] = []
-    for path in _typescript_files():
-        relative = path.relative_to(ROOT)
-        source = _area(relative.parts)
-        in_generated = relative.parts[:3] == ("web", "lib", "generated")
-        for match in _TS_SPECIFIER.finditer(path.read_text(encoding="utf-8")):
-            specifier = next(group for group in match.groups() if group is not None)
-            target_path = _resolve_specifier(path, specifier)
-            if target_path is None:
-                continue
-            try:
-                target_relative = target_path.relative_to(ROOT)
-            except ValueError:
-                continue
-            target = _area(target_relative.parts)
-            cross_capability = (
-                source.startswith("capability:")
-                and target.startswith("capability:")
-                and source != target
+    for match in _TS_SPECIFIER.finditer(_strip_ts_comments(text)):
+        specifier = next(group for group in match.groups() if group is not None)
+        target_path = _resolve_specifier(path, specifier)
+        if target_path is None:
+            continue
+        try:
+            target_relative = target_path.relative_to(ROOT)
+        except ValueError:
+            continue
+        target = _area(target_relative.parts)
+        cross_capability = (
+            source.startswith("capability:")
+            and target.startswith("capability:")
+            and source != target
+        )
+        shell_by_relative_escape = (
+            source.startswith("capability:")
+            and target == "web"
+            and not specifier.startswith(("@shell", "@/"))
+        )
+        shell_names_capability = (
+            source == "web" and target.startswith("capability:") and not in_generated
+        )
+        if cross_capability or shell_by_relative_escape or shell_names_capability:
+            violations.append(
+                f"{relative}: imports {specifier!r} ({target}); capabilities use "
+                "@shell/*, the shell reaches capabilities only through web/lib/generated/"
             )
-            shell_by_relative_escape = (
-                source.startswith("capability:")
-                and target == "web"
-                and not specifier.startswith(("@shell", "@/"))
-            )
-            shell_names_capability = (
-                source == "web" and target.startswith("capability:") and not in_generated
-            )
-            if cross_capability or shell_by_relative_escape or shell_names_capability:
-                violations.append(
-                    f"{relative}: imports {specifier!r} ({target}); capabilities use "
-                    "@shell/*, the shell reaches capabilities only through web/lib/generated/"
-                )
+    return violations
+
+
+def test_typescript_imports_respect_the_shell_split() -> None:
+    files = _typescript_files()
+    # A scan that collected nothing would pass vacuously; the tree's most
+    # central shell entry must be in it.
+    assert (ROOT / "web" / "main.tsx") in files
+    violations: list[str] = []
+    for path in files:
+        violations.extend(_typescript_violations_for(path, path.read_text(encoding="utf-8")))
     assert not violations, "TypeScript layering violated:\n" + "\n".join(sorted(violations))
+
+
+def test_dynamic_import_aliases_and_literals_are_seen() -> None:
+    tree = ast.parse(
+        "from importlib import import_module as load\n"
+        "load('app.capabilities.knowledge.service')\n"
+        "import importlib\n"
+        "importlib.import_module(name)\n"
+        "importlib.import_module('app.capabilities.writing.jobs')\n"
+    )
+    assert [literal for _lineno, literal in _dynamic_import_calls(tree)] == [
+        "app.capabilities.knowledge.service",
+        None,
+        "app.capabilities.writing.jobs",
+    ]
+
+
+def test_typescript_violations_ignore_comments_and_see_globs() -> None:
+    writing = ROOT / "app" / "capabilities" / "writing" / "web" / "probe.ts"
+    commented = (
+        '// import { x } from "../../knowledge/web/knowledgeQuery";\n'
+        '/* import { y } from "../../knowledge/web/knowledgeQuery"; */\n'
+        "export const z = 1;\n"
+    )
+    assert _typescript_violations_for(writing, commented) == []
+    globbed = 'export const mods = import.meta.glob("../../knowledge/web/*.ts");\n'
+    assert _typescript_violations_for(writing, globbed)
+    shell = ROOT / "web" / "lib" / "probe.ts"
+    shell_glob = 'export const mods = import.meta.glob("../../app/capabilities/*/web/*.ts");\n'
+    assert _typescript_violations_for(shell, shell_glob)
+    clean = 'import { client } from "@shell/lib/api/client";\nexport const c = client;\n'
+    assert _typescript_violations_for(writing, clean) == []

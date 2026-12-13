@@ -22,13 +22,14 @@ on:
         required: true
       checkout-ref:
         description: >-
-          Ref the gate checkouts run at (the release tag in publish.yml).
-          Empty keeps the caller's default checkout behaviour. Each gate
-          job first resolves it through an allowlist-validating step and
-          checks out the step's output, never this input directly: CodeQL
-          tracks caller inputs into a privileged checkout as cache
-          poisoning, and a validated step output is the documented seam
-          (a plain fromJSON decode does not break that flow).
+          Ref the gate checkouts run at. Callers must supply a trusted ref:
+          publish.yml passes its resolve-validated release tag and
+          release-gates.yml passes nothing (the review's own merge ref).
+          Each gate job format-allowlists the value (empty or vX.Y.Z)
+          before checkout; that is a shape check, not a trust decision —
+          CodeQL still tracks this input into the checkout, and the alerts
+          on it are dismissed as false positives with that reasoning (see
+          publish.yml). Empty keeps the caller's default checkout.
         type: string
         required: false
         default: ""
