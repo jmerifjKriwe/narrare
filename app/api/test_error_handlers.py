@@ -224,6 +224,10 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 def _scanned_routers() -> list[Path]:
     return [
         *sorted((_APP_DIR / "capabilities").glob("*/router.py")),
+        *sorted((_APP_DIR / "capabilities").glob("*/*_routes.py")),
+        *sorted(
+            (_APP_DIR / "capabilities").glob("*/*/*_routes.py")
+        ),  # nested route modules (settings)
         _APP_DIR / "kernel" / "embeddings" / "dependency.py",
         _APP_DIR / "kernel" / "updates" / "router.py",
     ]
