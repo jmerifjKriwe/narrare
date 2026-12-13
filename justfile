@@ -65,11 +65,7 @@ dev-setup:
 # CI's lint-types job additionally runs check-generated (it writes files,
 # so it stays out of this fast gate) and gitleaks, on a clean checkout.
 # Fast gate: lint, types, the brand invariants and the portable design tokens.
-check:
-    just lint
-    just typecheck
-    just check-brand
-    just check-design-tokens
+check: lint typecheck check-brand check-design-tokens
 
 # Brand assets: regenerate-and-compare, no <text>/<font>, palette, path counts, PNG sizes.
 check-brand:
@@ -87,12 +83,7 @@ check-design-tokens:
 # check, the integration tests, the web unit suite, the production build and
 # the E2E — the E2E leg narrows like test-e2e's, one scope for both.
 # Full gate: check, every suite and the web build; the E2E narrows to affected capabilities unless `all`.
-verify scope="affected":
-    just check
-    just test
-    just test-frontend
-    just build
-    just test-e2e {{scope}}
+verify scope="affected": check test test-frontend build (test-e2e scope)
 
 # Ruff and Biome: check only.
 lint:
@@ -147,7 +138,7 @@ test workers="":
 
 # One file or one node: just test-file app/capabilities/chat/tests/test_chat.py
 test-file file:
-    uv run pytest {{file}} -v
+    uv run pytest "{{file}}" -v
 
 # Every integration test with coverage; its report feeds the SonarCloud scan.
 # Both roots, like `test`.
@@ -214,7 +205,7 @@ test-e2e-file *args:
 # fuzz/workdir/ and fuzz/crash-*.
 fuzz seconds="300":
     mkdir -p fuzz/workdir
-    uv run --group fuzz python -m scripts.fuzz_archive fuzz/workdir fuzz/corpus -max_total_time={{seconds}} -artifact_prefix=fuzz/
+    uv run --group fuzz python -m scripts.fuzz_archive fuzz/workdir fuzz/corpus -max_total_time="{{seconds}}" -artifact_prefix=fuzz/
 
 # Web unit tests.
 test-frontend:
@@ -241,12 +232,14 @@ build:
     pnpm --dir web build
 
 # Capture the README's images from the real app (needs dev-services + playwright chromium).
+[positional-arguments]
 screenshots *args:
-    uv run python -m scripts.screenshots {{args}}
+    uv run python -m scripts.screenshots "$@"
 
 # Capture and render a maintainer demo from a reusable recipe (advisory, not a gate).
+[positional-arguments]
 demo-video *args:
-    uv run python -m scripts.demo_video_cli {{args}}
+    uv run python -m scripts.demo_video_cli "$@"
 
 # Checks for the standalone demo-video renderer: not part of verify locally
 # (its workspace installs separately), but required in CI via ci-required —
@@ -317,7 +310,7 @@ check-generated:
 
 # Scaffold a capability folder: just new-capability notes
 new-capability name:
-    uv run python -m scripts.new_capability {{name}}
+    uv run python -m scripts.new_capability "{{name}}"
 
 # SonarCloud: just sonar qg | issues [--all] [--severity ...] | measures | hotspots
 [positional-arguments]

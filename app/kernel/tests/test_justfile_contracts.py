@@ -15,7 +15,7 @@ JUSTFILE = ROOT / "justfile"
 
 def _last_comment_line(recipe: str) -> str:
     lines = JUSTFILE.read_text(encoding="utf-8").splitlines()
-    header = re.compile(rf"^{re.escape(recipe)}(?:\s[^:]*)?:$")
+    header = re.compile(rf"^{re.escape(recipe)}(?:\s[^:]*)?:(?:\s|$)")
     index = next(
         (position for position, line in enumerate(lines) if header.match(line)),
         None,
