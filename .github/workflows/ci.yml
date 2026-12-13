@@ -55,7 +55,6 @@ jobs:
     with:
       python-version: "3.14"
       pnpm-version: "11.5.2"
-      just-version: "1.58.0"
       docs_only: ${{ needs.changes.outputs.docs_only == 'true' }}
 
   # Which E2E suites a change owes, resolved by scripts/affected.py — one
@@ -494,7 +493,7 @@ jobs:
       # keeps `!cancelled()` for the same reason the backend one does: a
       # report that stays away is worse than a red one.
       - name: Tests with coverage
-        run: just test-frontend-cov
+        run: just test-package-cov web
       - name: Upload lcov.info artifact
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -619,7 +618,7 @@ jobs:
       # backend and frontend ones do: a report that stays away is worse
       # than a red one.
       - name: Tests with coverage
-        run: just test-video-cov
+        run: just test-package-cov video
       - name: Upload lcov.info artifact
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

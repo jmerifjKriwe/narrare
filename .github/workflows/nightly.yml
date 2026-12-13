@@ -146,7 +146,6 @@ jobs:
     with:
       python-version: "3.14"
       pnpm-version: "11.5.2"
-      just-version: "1.58.0"
 
   # The Python suite — one definition for every workflow: `_test.yml`.
   # Same job name as ci.yml's caller, so `nightly-result` still names
