@@ -116,7 +116,7 @@ describe("catalog plural rules", () => {
     const visited = new Set<string>();
     const missing = locales.flatMap((code) => {
       const catalog = merged[code];
-      if (catalog === undefined) throw new Error("missing catalog");
+      if (catalog === undefined) throw new Error(`missing catalog: ${code}`);
       return Object.entries(catalog).flatMap(([key, message]) => {
         const walked = walkMessage(code, key, message);
         if (walked.plurals > 0) visited.add(code);

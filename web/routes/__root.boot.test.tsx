@@ -243,7 +243,9 @@ it("the first paint stays closed until the row's catalog is here", async () => {
 
 it("a settings refetch to an uncached language holds the face it has until that catalog lands", async () => {
   resetCatalogs();
-  setCatalog("fr", merged.fr);
+  const frCatalog = merged.fr;
+  if (frCatalog === undefined) throw new Error("missing catalog: fr");
+  setCatalog("fr", frCatalog);
   applyLocale("fr");
   let row: string | null = "fr";
   api.GET.mockImplementation(async (path: string) => {
@@ -307,7 +309,9 @@ it("a settings refetch to an uncached language holds the face it has until that 
 
 it("a stale hydration does not land over a newer, already-held target", async () => {
   resetCatalogs();
-  setCatalog("de", merged.de);
+  const deCatalog = merged.de;
+  if (deCatalog === undefined) throw new Error("missing catalog: de");
+  setCatalog("de", deCatalog);
   let row: string | null = "fr";
   api.GET.mockImplementation(async (path: string) => {
     if (path === "/api/settings") {
@@ -346,7 +350,9 @@ it("a stale hydration does not land over a newer, already-held target", async ()
 
 it("a settings change that changes nothing does not supersede a language choice in flight", async () => {
   resetCatalogs();
-  setCatalog("de", merged.de);
+  const deCatalog = merged.de;
+  if (deCatalog === undefined) throw new Error("missing catalog: de");
+  setCatalog("de", deCatalog);
   applyLocale("de");
   let storedLocale: string | null = "de";
   let theme: string | null = null;
@@ -399,7 +405,9 @@ it("a settings change that changes nothing does not supersede a language choice 
 
 it("a stored row choice wins over a leftover pre-setup mirror", async () => {
   resetCatalogs();
-  setCatalog("de", merged.de);
+  const deCatalog = merged.de;
+  if (deCatalog === undefined) throw new Error("missing catalog: de");
+  setCatalog("de", deCatalog);
   storePreSetupLocale("fr");
   scriptSettings("de");
   renderTree([home], "/nowhere");
@@ -425,7 +433,9 @@ it("the mirror is hydrated when the row holds no choice", async () => {
 
 it("the click's patch does not let the boot's re-run supersede the choice", async () => {
   resetCatalogs();
-  setCatalog("de", merged.de);
+  const deCatalog = merged.de;
+  if (deCatalog === undefined) throw new Error("missing catalog: de");
+  setCatalog("de", deCatalog);
   applyLocale("de");
   let row: string | null = "de";
   api.GET.mockImplementation(async (path: string) => {
@@ -486,8 +496,12 @@ it("the click's patch does not let the boot's re-run supersede the choice", asyn
 
 it("a plain failed write asks once and leaves the floor when the ask is offline", async () => {
   resetCatalogs();
-  setCatalog("de", merged.de);
-  setCatalog("fr", merged.fr);
+  const deCatalog = merged.de;
+  if (deCatalog === undefined) throw new Error("missing catalog: de");
+  setCatalog("de", deCatalog);
+  const frCatalog = merged.fr;
+  if (frCatalog === undefined) throw new Error("missing catalog: fr");
+  setCatalog("fr", frCatalog);
   applyLocale("de");
   let row: string | null = "de";
   api.GET.mockImplementation(async (path: string) => {
@@ -532,7 +546,9 @@ it("a plain failed write asks once and leaves the floor when the ask is offline"
 
 it("a plain failed switch asks once and leaves the floor when the ask is offline", async () => {
   resetCatalogs();
-  setCatalog("de", merged.de);
+  const deCatalog = merged.de;
+  if (deCatalog === undefined) throw new Error("missing catalog: de");
+  setCatalog("de", deCatalog);
   applyLocale("de");
   let row: string | null = "de";
   api.GET.mockImplementation(async (path: string) => {
@@ -587,7 +603,9 @@ it("a plain failed switch asks once and leaves the floor when the ask is offline
 
 it("overlapping choices reconcile the floor to the row a save landed", async () => {
   resetCatalogs();
-  setCatalog("de", merged.de);
+  const deCatalog = merged.de;
+  if (deCatalog === undefined) throw new Error("missing catalog: de");
+  setCatalog("de", deCatalog);
   applyLocale("de");
   let row: string | null = "de";
   api.GET.mockImplementation(async (path: string) => {
@@ -665,8 +683,12 @@ it("overlapping choices reconcile the floor to the row a save landed", async () 
 
 it("a lost write answer still reconciles the floor to the committed row", async () => {
   resetCatalogs();
-  setCatalog("de", merged.de);
-  setCatalog("fr", merged.fr);
+  const deCatalog = merged.de;
+  if (deCatalog === undefined) throw new Error("missing catalog: de");
+  setCatalog("de", deCatalog);
+  const frCatalog = merged.fr;
+  if (frCatalog === undefined) throw new Error("missing catalog: fr");
+  setCatalog("fr", frCatalog);
   applyLocale("de");
   let row: string | null = "de";
   api.GET.mockImplementation(async (path: string) => {
@@ -703,7 +725,9 @@ it("a lost write answer still reconciles the floor to the committed row", async 
 
 it("a save that took the pending language follows the row after the switch fails", async () => {
   resetCatalogs();
-  setCatalog("de", merged.de);
+  const deCatalog = merged.de;
+  if (deCatalog === undefined) throw new Error("missing catalog: de");
+  setCatalog("de", deCatalog);
   applyLocale("de");
   let row: string | null = "de";
   api.GET.mockImplementation(async (path: string) => {
@@ -768,7 +792,9 @@ it("a save that took the pending language follows the row after the switch fails
 
 it("a save that took the pending language follows the row when its catalog cannot load", async () => {
   resetCatalogs();
-  setCatalog("de", merged.de);
+  const deCatalog = merged.de;
+  if (deCatalog === undefined) throw new Error("missing catalog: de");
+  setCatalog("de", deCatalog);
   applyLocale("de");
   let row: string | null = "de";
   api.GET.mockImplementation(async (path: string) => {
@@ -823,7 +849,9 @@ it("a save that took the pending language follows the row when its catalog canno
 
 it("a failed write after another client's row lands leaves the server's row", async () => {
   resetCatalogs();
-  setCatalog("fr", merged.fr);
+  const frCatalog = merged.fr;
+  if (frCatalog === undefined) throw new Error("missing catalog: fr");
+  setCatalog("fr", frCatalog);
   applyLocale("en");
   let row: string | null = "en";
   api.GET.mockImplementation(async (path: string) => {
@@ -938,9 +966,15 @@ it("a hydration that supersedes a click leaves the refetched row — no toast, n
 
 it("a superseded write's refetch does not bring the superseded language back", async () => {
   resetCatalogs();
-  setCatalog("de", merged.de);
-  setCatalog("fr", merged.fr);
-  setCatalog("en", merged.en);
+  const deCatalog = merged.de;
+  if (deCatalog === undefined) throw new Error("missing catalog: de");
+  setCatalog("de", deCatalog);
+  const frCatalog = merged.fr;
+  if (frCatalog === undefined) throw new Error("missing catalog: fr");
+  setCatalog("fr", frCatalog);
+  const enCatalog = merged.en;
+  if (enCatalog === undefined) throw new Error("missing catalog: en");
+  setCatalog("en", enCatalog);
   applyLocale("de");
   let row: string | null = "de";
   let releaseFr!: () => void;
@@ -1004,8 +1038,12 @@ it("a superseded write's refetch does not bring the superseded language back", a
 
 it("two failed writes leave the page on the state before the first click", async () => {
   resetCatalogs();
-  setCatalog("de", merged.de);
-  setCatalog("fr", merged.fr);
+  const deCatalog = merged.de;
+  if (deCatalog === undefined) throw new Error("missing catalog: de");
+  setCatalog("de", deCatalog);
+  const frCatalog = merged.fr;
+  if (frCatalog === undefined) throw new Error("missing catalog: fr");
+  setCatalog("fr", frCatalog);
   applyLocale("en");
   let row: string | null = "en";
   let releaseFr!: () => void;
@@ -1056,7 +1094,9 @@ it("two failed writes leave the page on the state before the first click", async
 
 it("an unwind after a fold speaks the floor's choice, not the abandoned one", async () => {
   resetCatalogs();
-  setCatalog("de", merged.de);
+  const deCatalog = merged.de;
+  if (deCatalog === undefined) throw new Error("missing catalog: de");
+  setCatalog("de", deCatalog);
   applyLocale("en");
   let row: string | null = "en";
   api.GET.mockImplementation(async (path: string) => {
@@ -1127,7 +1167,9 @@ it("an unwind after a fold speaks the floor's choice, not the abandoned one", as
 
 it("a stored browser-follow choice does not revert to a leftover mirror on the refetch", async () => {
   resetCatalogs();
-  setCatalog("de", merged.de);
+  const deCatalog = merged.de;
+  if (deCatalog === undefined) throw new Error("missing catalog: de");
+  setCatalog("de", deCatalog);
   applyLocale("de");
   storePreSetupLocale("fr");
   vi.stubGlobal("navigator", { language: "en-US", languages: ["en-US"] });

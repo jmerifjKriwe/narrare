@@ -18,7 +18,7 @@ describe("i18n catalogs", () => {
     const expected = Object.keys(en).sort();
     for (const candidate of locales) {
       const catalog = merged[candidate];
-      if (catalog === undefined) throw new Error("missing catalog");
+      if (catalog === undefined) throw new Error(`missing catalog: ${candidate}`);
       expect(Object.keys(catalog).sort(), candidate).toEqual(expected);
     }
   });
@@ -26,7 +26,7 @@ describe("i18n catalogs", () => {
   it("have no empty strings", () => {
     for (const candidate of locales) {
       const catalog = merged[candidate];
-      if (catalog === undefined) throw new Error("missing catalog");
+      if (catalog === undefined) throw new Error(`missing catalog: ${candidate}`);
       for (const [key, value] of Object.entries(catalog)) {
         expect(value.trim(), `${candidate}/${key}`).not.toBe("");
       }
@@ -40,7 +40,7 @@ describe("i18n catalogs", () => {
     // l''atelier — and only parameterized messages may carry the escape.
     for (const candidate of locales) {
       const catalog = merged[candidate];
-      if (catalog === undefined) throw new Error("missing catalog");
+      if (catalog === undefined) throw new Error(`missing catalog: ${candidate}`);
       for (const [key, value] of Object.entries(catalog)) {
         if (value.includes("{")) continue;
         expect(value, `${candidate}/${key}`).not.toContain("''");
@@ -55,7 +55,7 @@ describe("ICU message format", () => {
     // Parsing the whole catalog turns it into a failing build.
     for (const candidate of locales) {
       const catalog = merged[candidate];
-      if (catalog === undefined) throw new Error("missing catalog");
+      if (catalog === undefined) throw new Error(`missing catalog: ${candidate}`);
       for (const [key, message] of Object.entries(catalog)) {
         expect(
           () => new IntlMessageFormat(message, candidate),

@@ -66,6 +66,7 @@ function serializeInlines(nodes: Inline[], profile: Profile): string {
   let out = "";
   for (let index = 0; index < parts.length; index += 1) {
     const part = parts[index];
+    if (part === undefined) continue;
     if (part.kind === "text") {
       out += part.text;
       continue;
@@ -98,7 +99,7 @@ function guardBlockStart(text: string): string {
         line,
       );
       if (marker) {
-        const indent = marker[1];
+        const indent = marker[1] ?? "";
         const body = line.slice(indent.length);
         // The backslash must escape the punctuation that forms the marker,
         // not the first digit: `1\.` is an escape, `\1.` is not.

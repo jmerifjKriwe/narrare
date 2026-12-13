@@ -393,16 +393,19 @@ describe("the rail — brand and book switcher", () => {
     fireEvent.click(trigger);
     const menu = await screen.findByRole("menu");
     const items = within(menu).getAllByRole("menuitem");
+    expect(items[0]).toBeDefined();
+    expect(items[1]).toBeDefined();
+    expect(items[2]).toBeDefined();
     expect(document.activeElement).toBe(items[0]);
 
-    fireEvent.keyDown(items[0], { key: "ArrowDown" });
+    fireEvent.keyDown(items[0]!, { key: "ArrowDown" });
     expect(document.activeElement).toBe(items[1]);
-    fireEvent.keyDown(items[1], { key: "ArrowDown" });
+    fireEvent.keyDown(items[1]!, { key: "ArrowDown" });
     expect(document.activeElement).toBe(items[2]);
     // Wrap at the end.
-    fireEvent.keyDown(items[2], { key: "ArrowDown" });
+    fireEvent.keyDown(items[2]!, { key: "ArrowDown" });
     expect(document.activeElement).toBe(items[0]);
-    fireEvent.keyDown(items[0], { key: "ArrowUp" });
+    fireEvent.keyDown(items[0]!, { key: "ArrowUp" });
     expect(document.activeElement).toBe(items[2]);
 
     fireEvent.keyDown(document, { key: "Escape" });

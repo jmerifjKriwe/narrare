@@ -88,7 +88,7 @@ function UserBlock() {
   const email = settings.data?.email ?? null;
   const goal = settings.data?.daily_goal_words ?? null;
   const userName = authorName ?? email ?? t("shell.rail.user");
-  const initials = initialsFrom(authorName ?? (email !== null ? email.split("@")[0] : null));
+  const initials = initialsFrom(authorName ?? (email !== null ? (email.split("@")[0] ?? null) : null));
   // The trigger's name carries the chip's initials, as the switcher's does
   // („Aktives Buch: {monogram} {title}"): the glyphs are the tile's visible
   // text, so the accessible name says them too (WCAG 2.5.3 label-in-name).

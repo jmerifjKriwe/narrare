@@ -185,6 +185,7 @@ const BOX_MAX = 13.65;
 function arcInk(from: readonly [number, number], p: number[]): number[] {
   const [rx, ry, rotation, large, sweep, x2, y2] = p;
   const [x1, y1] = from;
+  if (rx === undefined || ry === undefined || rotation === undefined || large === undefined || sweep === undefined || x2 === undefined || y2 === undefined) throw new Error("arc ends mid-command");
   if (rotation !== 0) throw new Error("arc rotated — the box pass reads rotation-0 arcs only");
   if (rx === ry) {
     const mx = (x1 + x2) / 2;
@@ -245,8 +246,9 @@ function pathInk(d: string): number[] {
   let command = "";
   let i = 0;
   while (i < tokens.length) {
-    if (/[A-Za-z]/.test(tokens[i])) {
-      command = tokens[i];
+    const token = tokens[i];
+    if (token !== undefined && /[A-Za-z]/.test(token)) {
+      command = token;
       i += 1;
       if (command === "Z") {
         pen = start;
@@ -265,38 +267,58 @@ function pathInk(d: string): number[] {
     const p = tokens.slice(i, i + arity).map(Number);
     if (p.length < arity) throw new Error(`path ends mid-command: ${d}`);
     switch (command) {
-      case "M":
-        pen = [p[0], p[1]];
+      case "M": {
+        const [mx, my] = p;
+        if (mx === undefined || my === undefined) throw new Error(`path ends mid-command: ${d}`);
+        pen = [mx, my];
         start = pen;
-        values.push(p[0], p[1]);
+        values.push(mx, my);
         break;
-      case "L":
-        pen = [p[0], p[1]];
-        values.push(p[0], p[1]);
+      }
+      case "L": {
+        const [lx, ly] = p;
+        if (lx === undefined || ly === undefined) throw new Error(`path ends mid-command: ${d}`);
+        pen = [lx, ly];
+        values.push(lx, ly);
         break;
-      case "H":
-        pen = [p[0], pen[1]];
-        values.push(p[0]);
+      }
+      case "H": {
+        const hx = p[0];
+        if (hx === undefined) throw new Error(`path ends mid-command: ${d}`);
+        pen = [hx, pen[1]];
+        values.push(hx);
         break;
-      case "V":
-        pen = [pen[0], p[0]];
-        values.push(p[0]);
+      }
+      case "V": {
+        const vy = p[0];
+        if (vy === undefined) throw new Error(`path ends mid-command: ${d}`);
+        pen = [pen[0], vy];
+        values.push(vy);
         break;
+      }
       case "C":
-      case "Q":
-        pen = [p[p.length - 2], p[p.length - 1]];
+      case "Q": {
+        const secondLast = p[p.length - 2];
+        const last = p[p.length - 1];
+        if (secondLast === undefined || last === undefined) throw new Error(`path ends mid-command: ${d}`);
+        pen = [secondLast, last];
         values.push(...p);
         break;
+      }
       case "S":
       case "T":
         // Their first control point is a reflection of the previous
         // command's — geometry the tokens never carry, so the scan would
         // under-count the hull it promises to bound.
         throw new Error("path draws with S/T — their reflected control point never enters the scan");
-      case "A":
+      case "A": {
         values.push(...arcInk(pen, p));
-        pen = [p[5], p[6]];
+        const ax = p[5];
+        const ay = p[6];
+        if (ax === undefined || ay === undefined) throw new Error(`path ends mid-command: ${d}`);
+        pen = [ax, ay];
         break;
+      }
     }
     i += arity;
   }

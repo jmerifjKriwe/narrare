@@ -397,20 +397,23 @@ describe("the chrome chip — variante A, the real switcher (D17)", () => {
     fireEvent.keyDown(trigger, { key: "ArrowDown" });
     const menu = await screen.findByRole("menu");
     const items = within(menu).getAllByRole("menuitemradio");
+    expect(items[0]).toBeDefined();
+    expect(items[1]).toBeDefined();
+    expect(items[2]).toBeDefined();
     expect(document.activeElement).toBe(items[0]);
 
-    fireEvent.keyDown(items[0], { key: "ArrowDown" });
+    fireEvent.keyDown(items[0]!, { key: "ArrowDown" });
     expect(document.activeElement).toBe(items[1]);
-    fireEvent.keyDown(items[1], { key: "ArrowDown" });
+    fireEvent.keyDown(items[1]!, { key: "ArrowDown" });
     expect(document.activeElement).toBe(items[2]);
     // Wrap at the end; ArrowUp walks back.
-    fireEvent.keyDown(items[2], { key: "ArrowDown" });
+    fireEvent.keyDown(items[2]!, { key: "ArrowDown" });
     expect(document.activeElement).toBe(items[0]);
-    fireEvent.keyDown(items[0], { key: "ArrowUp" });
+    fireEvent.keyDown(items[0]!, { key: "ArrowUp" });
     expect(document.activeElement).toBe(items[2]);
-    fireEvent.keyDown(items[2], { key: "Home" });
+    fireEvent.keyDown(items[2]!, { key: "Home" });
     expect(document.activeElement).toBe(items[0]);
-    fireEvent.keyDown(items[0], { key: "End" });
+    fireEvent.keyDown(items[0]!, { key: "End" });
     expect(document.activeElement).toBe(items[2]);
     // Walking the menu focuses, it does not choose — Enter is the choice.
     expect(api.PATCH).not.toHaveBeenCalled();
@@ -425,7 +428,8 @@ describe("the chrome chip — variante A, the real switcher (D17)", () => {
     fireEvent.click(trigger);
     const menu = await screen.findByRole("menu");
     const english = within(menu).getAllByRole("menuitemradio")[1];
-    fireEvent.keyDown(english, { key: "Enter" });
+    expect(english).toBeDefined();
+    fireEvent.keyDown(english!, { key: "Enter" });
 
     await waitFor(() => expect(activeLocale()).toBe("en"));
     expect(api.PATCH).toHaveBeenCalledWith("/api/settings", { body: { locale: "en" } });
@@ -445,14 +449,14 @@ describe("the chrome chip — variante A, the real switcher (D17)", () => {
     const trigger = screen.getByRole("button", { name: /Sprache/ });
     fireEvent.click(trigger);
     const menu = await screen.findByRole("menu");
-    fireEvent.click(within(menu).getAllByRole("menuitemradio")[2]);
+    fireEvent.click(within(menu).getAllByRole("menuitemradio")[2]!);
     await waitFor(() => expect(activeLocale()).toBe("fr"));
     expect(screen.queryByRole("menu")).toBeNull();
 
     // Reopen and choose with Space.
     fireEvent.click(trigger);
     const again = await screen.findByRole("menu");
-    fireEvent.keyDown(within(again).getAllByRole("menuitemradio")[0], { key: " " });
+    fireEvent.keyDown(within(again).getAllByRole("menuitemradio")[0]!, { key: " " });
     await waitFor(() => expect(activeLocale()).toBe("de"));
   });
 
@@ -497,7 +501,7 @@ describe("the chrome chip — variante A, the real switcher (D17)", () => {
     }));
     fireEvent.click(screen.getByRole("button", { name: /Sprache/ }));
     const menu = await screen.findByRole("menu");
-    fireEvent.click(within(menu).getAllByRole("menuitemradio")[1]);
+    fireEvent.click(within(menu).getAllByRole("menuitemradio")[1]!);
 
     await waitFor(() => expect(activeLocale()).toBe("de"));
     expect(screen.getByRole("button", { name: /Sprache/ }).textContent).toContain("DE (Deutsch)");
@@ -522,7 +526,7 @@ describe("the chrome chip — variante A, the real switcher (D17)", () => {
     // And back through the chip: the radio follows the same choice.
     fireEvent.click(trigger);
     const menu = await screen.findByRole("menu");
-    fireEvent.click(within(menu).getAllByRole("menuitemradio")[0]);
+    fireEvent.click(within(menu).getAllByRole("menuitemradio")[0]!);
     await waitFor(() => expect(activeLocale()).toBe("de"));
     expect(screen.getByRole("radio", { name: "Deutsch" }).getAttribute("aria-checked")).toBe("true");
   });
@@ -661,7 +665,9 @@ describe("a catalog that cannot be fetched", () => {
     // dropped German answers the source, so an unloaded German cannot stand
     // as "the previous language" any more.
     resetCatalogs();
-    setCatalog("de", de);
+    const deCatalog = de;
+    if (deCatalog === undefined) throw new Error("missing catalog: de");
+    setCatalog("de", deCatalog);
     applyLocale("de");
     catalogLoaders.fr = () => Promise.reject(new Error("chunk"));
     render(
@@ -703,7 +709,9 @@ describe("a catalog that cannot be fetched", () => {
     // French switch needs a German face to stay on.
     await act(async () => {
       resetCatalogs();
-      setCatalog("de", de);
+      const deCatalog = de;
+      if (deCatalog === undefined) throw new Error("missing catalog: de");
+      setCatalog("de", deCatalog);
       applyLocale("de");
     });
 
@@ -1134,7 +1142,9 @@ describe("the optimistic cache patch — a choice stands before its refetch (#93
     setUp = true;
     storedLocale = "de";
     resetCatalogs();
-    setCatalog("de", de);
+    const deCatalog = de;
+    if (deCatalog === undefined) throw new Error("missing catalog: de");
+    setCatalog("de", deCatalog);
     applyLocale("de");
     await renderSurfacesHeld(<LanguageSwitcher variant="welcome" />);
 
@@ -1256,7 +1266,9 @@ describe("a failed choice is named", () => {
     setUp = true;
     storedLocale = "de";
     resetCatalogs();
-    setCatalog("de", de);
+    const deCatalog = de;
+    if (deCatalog === undefined) throw new Error("missing catalog: de");
+    setCatalog("de", deCatalog);
     applyLocale("de");
     catalogLoaders.fr = () => Promise.reject(new Error("chunk"));
     render(
@@ -1285,7 +1297,9 @@ describe("a failed choice is named", () => {
     setUp = true;
     storedLocale = "de";
     resetCatalogs();
-    setCatalog("de", de);
+    const deCatalog = de;
+    if (deCatalog === undefined) throw new Error("missing catalog: de");
+    setCatalog("de", deCatalog);
     applyLocale("de");
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
@@ -1342,7 +1356,9 @@ describe("a failed choice is named", () => {
     setUp = true;
     storedLocale = "en";
     resetCatalogs();
-    setCatalog("de", merged.de);
+    const deCatalog = merged.de;
+    if (deCatalog === undefined) throw new Error("missing catalog: de");
+    setCatalog("de", deCatalog);
     applyLocale("en");
     let releaseFr: () => void = () => {};
     const frGate = new Promise<void>((resolve) => {
@@ -1543,7 +1559,9 @@ describe("the mirror after a post-setup write", () => {
     setUp = true;
     storedLocale = "de";
     resetCatalogs();
-    setCatalog("de", de);
+    const deCatalog = de;
+    if (deCatalog === undefined) throw new Error("missing catalog: de");
+    setCatalog("de", deCatalog);
     applyLocale("de");
     storePreSetupLocale("fr");
     // The browser reads French, whose catalog cannot be fetched.
@@ -2033,7 +2051,9 @@ describe("round 3 — the layers of two quick choices", () => {
     // The store starts without French: the third choice is a real load and
     // can fail. German and the source are here, so the first two apply.
     resetCatalogs();
-    setCatalog("de", merged.de);
+    const deCatalog = merged.de;
+    if (deCatalog === undefined) throw new Error("missing catalog: de");
+    setCatalog("de", deCatalog);
     applyLocale("en");
     let releaseA: () => void = () => {};
     let releaseB: () => void = () => {};
@@ -2126,7 +2146,9 @@ describe("round 4 — the stack keeps its floor and pays the mirror", () => {
     setUp = true;
     storedLocale = "en";
     resetCatalogs();
-    setCatalog("fr", merged.fr);
+    const frCatalog = merged.fr;
+    if (frCatalog === undefined) throw new Error("missing catalog: fr");
+    setCatalog("fr", frCatalog);
     applyLocale("en");
     let releaseV: () => void = () => {};
     api.PATCH.mockImplementation(async (path: string) => {
@@ -2173,7 +2195,9 @@ describe("round 4 — the stack keeps its floor and pays the mirror", () => {
     setUp = true;
     storedLocale = "en";
     resetCatalogs();
-    setCatalog("fr", merged.fr);
+    const frCatalog = merged.fr;
+    if (frCatalog === undefined) throw new Error("missing catalog: fr");
+    setCatalog("fr", frCatalog);
     applyLocale("en");
     let releaseV: () => void = () => {};
     let releaseX: () => void = () => {};
@@ -2225,7 +2249,9 @@ describe("round 4 — the stack keeps its floor and pays the mirror", () => {
     setUp = true;
     storedLocale = "en";
     resetCatalogs();
-    setCatalog("de", merged.de);
+    const deCatalog = merged.de;
+    if (deCatalog === undefined) throw new Error("missing catalog: de");
+    setCatalog("de", deCatalog);
     applyLocale("en");
     storePreSetupLocale("fr");
     let releaseA: () => void = () => {};
@@ -2454,7 +2480,9 @@ describe("the floor's ask", () => {
     setUp = true;
     storedLocale = "de";
     resetCatalogs();
-    setCatalog("de", de);
+    const deCatalog = de;
+    if (deCatalog === undefined) throw new Error("missing catalog: de");
+    setCatalog("de", deCatalog);
     applyLocale("de");
     let serverLocale: string | null = "de";
     let holdAsk = false;
@@ -2582,7 +2610,9 @@ describe("the floor's ask", () => {
     setUp = true;
     storedLocale = "de";
     resetCatalogs();
-    setCatalog("de", de);
+    const deCatalog = de;
+    if (deCatalog === undefined) throw new Error("missing catalog: de");
+    setCatalog("de", deCatalog);
     applyLocale("de");
     api.PATCH.mockResolvedValueOnce(reply.patch("/api/settings", 422, {
       detail: [{ loc: ["body", "locale"], msg: "refused", type: "value_error" }],
@@ -2634,7 +2664,9 @@ describe("the floor's ask", () => {
     setUp = true;
     storedLocale = "de";
     resetCatalogs();
-    setCatalog("de", de);
+    const deCatalog = de;
+    if (deCatalog === undefined) throw new Error("missing catalog: de");
+    setCatalog("de", deCatalog);
     applyLocale("de");
     let serverLocale: string | null = "de";
     let holdAsk = false;
@@ -2707,7 +2739,9 @@ describe("a failed switch after a save took the pending language", () => {
     setUp = true;
     storedLocale = "de";
     resetCatalogs();
-    setCatalog("de", de);
+    const deCatalog = de;
+    if (deCatalog === undefined) throw new Error("missing catalog: de");
+    setCatalog("de", deCatalog);
     applyLocale("de");
     let serverLocale: string | null = "de";
     api.GET.mockImplementation(async (path: string) => {
@@ -2769,7 +2803,9 @@ describe("a failed switch after a save took the pending language", () => {
     setUp = true;
     storedLocale = "de";
     resetCatalogs();
-    setCatalog("de", de);
+    const deCatalog = de;
+    if (deCatalog === undefined) throw new Error("missing catalog: de");
+    setCatalog("de", deCatalog);
     applyLocale("de");
     api.GET.mockImplementation(async (path: string) => {
       if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
@@ -2814,7 +2850,9 @@ describe("a failed switch after a save took the pending language", () => {
     setUp = true;
     storedLocale = "de";
     resetCatalogs();
-    setCatalog("de", de);
+    const deCatalog = de;
+    if (deCatalog === undefined) throw new Error("missing catalog: de");
+    setCatalog("de", deCatalog);
     applyLocale("de");
     api.GET.mockImplementation(async (path: string) => {
       if (path !== "/api/settings") throw new Error(`unexpected request: ${path}`);
@@ -2875,7 +2913,9 @@ describe("the setup boundary", () => {
     // between the structural 409 and the post-setup switch: the layer the 409
     // leaves is exactly what this case must prove removed.
     resetCatalogs();
-    setCatalog("de", merged.de);
+    const deCatalog = merged.de;
+    if (deCatalog === undefined) throw new Error("missing catalog: de");
+    setCatalog("de", deCatalog);
     applyLocale(null); // the German browser, no stored choice yet
 
     const welcome = render(
@@ -3027,7 +3067,9 @@ describe("the setup boundary", () => {
     // The reset lands while the write is still in flight; the state it would
     // have restored is gone with the stack.
     resetCatalogs();
-    setCatalog("de", merged.de);
+    const deCatalog = merged.de;
+    if (deCatalog === undefined) throw new Error("missing catalog: de");
+    setCatalog("de", deCatalog);
     applyLocale("de");
 
     await act(async () => {
@@ -3051,7 +3093,9 @@ describe("a landed write whose settings refetch fails", () => {
     setUp = true;
     storedLocale = "de";
     resetCatalogs();
-    setCatalog("de", merged.de);
+    const deCatalog = merged.de;
+    if (deCatalog === undefined) throw new Error("missing catalog: de");
+    setCatalog("de", deCatalog);
     applyLocale("de");
     // A browser that speaks a language of its own: adopting the nulls would
     // visibly turn the page away from the written German.
@@ -3095,7 +3139,9 @@ describe("the floor's freshness", () => {
     setUp = true;
     storedLocale = "de";
     resetCatalogs();
-    setCatalog("de", de);
+    const deCatalog = de;
+    if (deCatalog === undefined) throw new Error("missing catalog: de");
+    setCatalog("de", deCatalog);
     applyLocale("de");
     let serverLocale: string | null = "de";
     let holdAsk = false;

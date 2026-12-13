@@ -36,7 +36,7 @@ export function murmur3_32(key: string, seed = 0): number {
   const blocks = length >>> 2;
   for (let i = 0; i < blocks; i += 1) {
     const o = i * 4;
-    let k1 = bytes[o] | (bytes[o + 1] << 8) | (bytes[o + 2] << 16) | (bytes[o + 3] << 24);
+    let k1 = (bytes[o] ?? 0) | ((bytes[o + 1] ?? 0) << 8) | ((bytes[o + 2] ?? 0) << 16) | ((bytes[o + 3] ?? 0) << 24);
     k1 = Math.imul(k1, C1);
     k1 = (k1 << 15) | (k1 >>> 17);
     k1 = Math.imul(k1, C2);
@@ -51,13 +51,13 @@ export function murmur3_32(key: string, seed = 0): number {
   const tail = blocks * 4;
   switch (length & 3) {
     case 3:
-      k1 ^= bytes[tail + 2] << 16;
+      k1 ^= (bytes[tail + 2] ?? 0) << 16;
     // falls through
     case 2:
-      k1 ^= bytes[tail + 1] << 8;
+      k1 ^= (bytes[tail + 1] ?? 0) << 8;
     // falls through
     case 1:
-      k1 ^= bytes[tail];
+      k1 ^= bytes[tail] ?? 0;
       k1 = Math.imul(k1, C1);
       k1 = (k1 << 15) | (k1 >>> 17);
       k1 = Math.imul(k1, C2);

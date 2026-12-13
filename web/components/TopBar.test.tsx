@@ -388,7 +388,7 @@ describe("the topbar — save, search, language", () => {
     expect(chip.textContent).toContain("DE (Deutsch)");
     fireEvent.click(chip);
     const menu = await screen.findByRole("menu", { name: catalogText(de, "shell.language") });
-    fireEvent.click(within(menu).getAllByRole("menuitemradio")[1]);
+    fireEvent.click(within(menu).getAllByRole("menuitemradio")[1]!);
     await waitFor(() =>
       expect(api.PATCH).toHaveBeenCalledWith("/api/settings", { body: { locale: "en" } }),
     );

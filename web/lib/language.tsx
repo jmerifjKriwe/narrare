@@ -262,7 +262,7 @@ function beginLocaleLayer(next: Locale | null, preSetup: boolean): LocaleLayer {
   // a refetch brought the row), so the next click may replace it as the floor;
   // a dead layer under a live one still carries that live layer's floor.
   let end = localeLayers.length;
-  while (end > 0 && !liveLayer(localeLayers[end - 1].status)) end -= 1;
+  while (end > 0 && !liveLayer(localeLayers[end - 1]?.status ?? "failed")) end -= 1;
   localeLayers = localeLayers.slice(0, end);
   const layer: LocaleLayer = {
     next,
@@ -362,7 +362,7 @@ async function askLocaleFloorOnce(): Promise<void> {
   // A refetch still in flight when the answer arrives does not count — its own
   // landing overtakes the write.
   const overtaken = ([["settings"], ["settings", "read"]] as const).some(
-    (key, at) => (queryClient.getQueryState(key)?.dataUpdateCount ?? 0) > askedCounts[at],
+    (key, at) => (queryClient.getQueryState(key)?.dataUpdateCount ?? 0) > (askedCounts[at] ?? 0),
   );
   if (overtaken) return;
   // Each entry in the shape its own query function answers with — the same
@@ -458,7 +458,8 @@ export function LanguageSwitcher({
     else if (event.key === " " || event.key === "Enter") next = at;
     else return;
     event.preventDefault();
-    const code = localeOrder[next];
+    const code = localeOrder.at(next);
+    if (code === undefined) return;
     void choose(code);
     radioRefs.current[code]?.focus();
   }
@@ -554,7 +555,8 @@ export function LanguageChip() {
   // choice closes the menu, so the active row only moves while it stands
   // if another face switched the language — the focus follows the check.
   useEffect(() => {
-    if (open) itemRefs.current[localeOrder[activeAt]]?.focus();
+    const code = localeOrder.at(activeAt);
+    if (open && code !== undefined) itemRefs.current[code]?.focus();
   }, [open, activeAt]);
 
   /** The trigger's keyboard: ArrowDown/ArrowUp open the menu; Enter/Space
@@ -576,7 +578,9 @@ export function LanguageChip() {
     else if (event.key === "End") next = span - 1;
     else if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
-      pick(localeOrder[at]);
+      const code = localeOrder.at(at);
+      if (code === undefined) return;
+      pick(code);
       return;
     } else if (event.key === "Tab") {
       // Close and hand focus back to the trigger; the default Tab action
@@ -585,7 +589,8 @@ export function LanguageChip() {
       return;
     } else return;
     event.preventDefault();
-    itemRefs.current[localeOrder[next]]?.focus();
+    const code = localeOrder.at(next);
+    if (code !== undefined) itemRefs.current[code]?.focus();
   }
 
   return (
