@@ -109,7 +109,7 @@ async def client() -> AsyncIterator[TestClient]:
     """
     await _forget_the_history(url_for(DATABASE))
     await _empty_the_shared_pool()
-    with TestClient(app) as started:
+    with TestClient(app, base_url="http://localhost") as started:
         yield started
 
 
@@ -125,7 +125,7 @@ async def client_factory() -> AsyncIterator[Callable[[], AbstractContextManager[
 
     @contextmanager
     def factory() -> Generator[TestClient]:
-        with TestClient(app) as started:
+        with TestClient(app, base_url="http://localhost") as started:
             yield started
 
     yield factory

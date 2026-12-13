@@ -32,7 +32,7 @@ CHEN_NAME = "Dr. Lin Chen"
 
 
 def _client() -> AsyncClient:
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    return AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost")
 
 
 async def _seed_novel(title: str = "Die Nevada-Anlage") -> tuple[Novel, Entity, Entity]:

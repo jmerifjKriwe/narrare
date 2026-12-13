@@ -39,7 +39,7 @@ pytestmark = pytest.mark.timeout(60)
 
 def _client() -> AsyncClient:
     """Create an HTTP client that drives the real application through ASGI."""
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    return AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost")
 
 
 async def _novel_with_chapters(count: int = 1) -> tuple[UUID, list[UUID]]:

@@ -147,7 +147,7 @@ def clear_sessions() -> Generator[None]:
 @pytest.fixture
 async def client() -> AsyncIterator[AsyncClient]:
     """An HTTP client that drives the real application through ASGI."""
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         yield client
 
 

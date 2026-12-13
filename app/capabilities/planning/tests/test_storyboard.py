@@ -29,7 +29,7 @@ OTHER_USER = uuid4()
 
 
 def _client() -> AsyncClient:
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    return AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost")
 
 
 async def _novel(client: AsyncClient, title: str = "Der Nebel") -> str:
