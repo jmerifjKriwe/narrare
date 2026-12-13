@@ -248,6 +248,11 @@ def test_the_edge_speaks_to_the_keyboard(page: Page, installed: Stack) -> None:
     expect(close).to_be_focused()
     page.keyboard.press("Tab")
     expect(close).to_be_focused()
+    # Shift+Tab backwards wraps on the same lone control: the handler keeps
+    # the focus in the dialog. Without it a real Shift+Tab would step back
+    # out of the popover.
+    page.keyboard.press("Shift+Tab")
+    expect(close).to_be_focused()
 
     # Escape closes and hands the focus back to the opener edge.
     page.keyboard.press("Escape")
