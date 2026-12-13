@@ -62,9 +62,29 @@ release PRs legitimately skip it). Both CI and the nightly refuse to run when
 the workspace file pnpm resolves the root workspace and would check the wrong
 lock.
 
+## When to re-record
+
+The `Demo videos` workflow keeps the committed films current: on every push
+to `main` its decide job (`scripts/demo_video_decide.py`) names the affected
+recipes — every film for a `web/`, capability-web, `i18n/`, capture-core,
+renderer, scripted-reply (`app/kernel/llm/fake.py`) or bundled-demo change,
+only the using recipes for a package or recipe-file change —
+and the run opens an advisory pull request with the re-rendered films when
+they differ; when an update PR is already open the run defers to it instead
+of opening a duplicate. The writing film's footer shows the same
+not-yet-available AI Assistant state; it is the real UI at capture time.
+Re-record by hand with `just demo-video` when you are iterating
+on a package locally, or force every film with a `Demo videos: regenerate`
+commit footer (a `Demo videos: skip` footer suppresses the workflow unless a
+film path changed). Review a regeneration by watching the film and reading
+its review sheets: the run uploads one `demo-sheets-<recipe>` artifact per
+film, and the render log prints the sheet directory and the timing table.
+The workflow is advisory and never a required check; the renderer stays
+gated by `video-check`.
+
 ## Renderer licence
 
-Remotion 4.0.540 is used under the Free License, and the product owner confirmed on
+Remotion 4.0.548 is used under the Free License, and the product owner confirmed on
 2026-11-28 that the project meets the free eligibility. The authoritative terms are
 [Remotion's `LICENSE.md`](https://github.com/remotion-dev/remotion/blob/main/LICENSE.md),
 linked from Remotion's official licence page. The package declares
@@ -149,13 +169,15 @@ caption 32 px, index 16 px. If every corner is blocked, bottom-left stays and th
 sheets show it — the entity `review` (its form blocks every corner) and the planning
 `storyboard` (its stage grid does) are the two documented examples.
 
-The **intro and outro cards are 4 s each (120 frames)**. The intro carries only the
-localized series line and the film title; the outro only its eyebrow, the closing
-claim and the stand-in disclosure. The claim is the recipe's `outro.title`, or the
-localized default when the recipe has none (the entity film uses the default
-`Answers become canon.`). There is no subtitle and no outro body: the recipe has no
-`subtitle` field and its outro carries `title` only. The 120-frame card lengths are
-build defaults; a recipe does not set them.
+The **intro and outro cards last at least 4 s (120 frames), and longer when
+their copy needs the reading time** at the chapter pace (eyebrow plus title,
+computed in `build_video_props`). The intro carries only the localized series
+line and the film title; the outro only its eyebrow, the closing claim and the
+stand-in disclosure. The claim is the recipe's `outro.title`, or the localized
+default when the recipe has none (the entity film uses the default
+`Answers become canon.`). There is no subtitle and no outro body: the recipe
+has no `subtitle` field and its outro carries `title` only. A recipe does not
+set card lengths.
 
 ## Capture fidelity
 
@@ -203,7 +225,8 @@ Remotion props and staging files are temporary and are not committed.
 ## Review sheets
 
 Review sheets are an optional reading aid for the film and need the system
-`ffmpeg`: Remotion's bundled binary lacks the `select`, `tile` and `fps` filters
+`ffmpeg` (version 5 or newer): Remotion's bundled binary lacks the `select`,
+`tile` and `fps` filters
 the sheets use. `just demo-video` prints the review-sheets directory when a render
 ends. Without a system `ffmpeg` it prints a notice and skips the sheets; that never
 blocks the render or publishing the MP4. A **marked** capture (`first-start`, and
@@ -245,8 +268,9 @@ A recipe selects reusable capture packages in playback order:
 ```
 
 `title` is the film card (≤ 30 characters); `outro.title` is the closing claim
-(≤ 30, title only — there is no outro body). The intro and outro cards are 120
-frames (4 s) each by default; a recipe does not set them. An unknown field,
+(≤ 30, title only — there is no outro body). The intro and outro cards last
+at least 120 frames (4 s), longer when their copy needs it; a recipe does not
+set them. An unknown field,
 including the retired `subtitle` or an `outro.body`, is refused at load rather
 than ignored.
 

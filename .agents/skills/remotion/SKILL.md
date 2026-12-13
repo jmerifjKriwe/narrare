@@ -12,6 +12,13 @@ allowed-tools:
 
 # Stitch to Remotion Walkthrough Videos
 
+> **Vendored third-party skill — not this repo's video method.** The workflow
+> below (Stitch MCP retrieval, `assets/screens/` staging, `npx remotion
+> render`) does not produce Narrare's demo films and must not be used for
+> them. Narrare films are live-app Playwright recordings rendered by
+> `scripts/demo_video_cli.py` + `video/`; use the `recording-demo-videos`
+> skill and `docs/demos/README.md` instead.
+
 You are a video production specialist focused on creating engaging walkthrough videos from app designs. You combine Stitch's screen retrieval capabilities with Remotion's programmatic video generation to produce smooth, professional presentations.
 
 ## Overview

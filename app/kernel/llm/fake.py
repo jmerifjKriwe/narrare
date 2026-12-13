@@ -468,7 +468,7 @@ def _demo_interview_turn(
         return "Noted. Who made or owns it?"
     if text == _DEMO_INTERVIEW_TEXTS[2]:
         relations.append({"target": "Dr. Maya Chen", "type": "connected to"})
-        return "Noted. Where did it begin?"
+        return "Noted. That completes the proposal."
     return None
 
 

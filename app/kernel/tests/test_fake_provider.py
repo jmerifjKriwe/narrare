@@ -1129,7 +1129,7 @@ async def test_fake_interview_matches_the_three_natural_demo_answers_exactly() -
             )
         )
     )
-    assert related["reply"] == "Noted. Where did it begin?"
+    assert related["reply"] == "Noted. That completes the proposal."
     assert related["relations"] == [{"target": "Dr. Maya Chen", "type": "connected to"}]
     assert "Notiert." not in json.dumps(related, ensure_ascii=False)
 
