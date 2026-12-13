@@ -46,7 +46,8 @@ function textblockCharMap(node: Node, blockFrom: number) {
     const text = child.text;
     if (child.isText && text != null) {
       for (let at = 0; at < text.length; at += 1) {
-        chars.push(text[at]);
+        const ch = text[at];
+        if (ch !== undefined) chars.push(ch);
         positions.push(blockFrom + offset + at);
         decoratable.push(true);
       }
@@ -73,9 +74,10 @@ function dimRange(
     const solid = at < to && map.decoratable[at];
     if (solid && start === -1) start = at;
     if (!solid && start !== -1) {
-      decos.push(
-        Decoration.inline(map.positions[start], map.positions[at - 1] + 1, { class: "zen-dim-inline" }),
-      );
+      const spanFrom = map.positions[start];
+      const spanTo = map.positions[at - 1];
+      if (spanFrom !== undefined && spanTo !== undefined)
+        decos.push(Decoration.inline(spanFrom, spanTo + 1, { class: "zen-dim-inline" }));
       start = -1;
     }
   }

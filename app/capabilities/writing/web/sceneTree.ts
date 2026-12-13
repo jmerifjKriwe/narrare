@@ -90,7 +90,10 @@ export function tensionCodes(
   active: SceneEntry | null,
 ): TensionCode[] {
   if (entries.length === 0) return [];
-  const picks = [entries[0], active ?? entries[0], entries[entries.length - 1]];
+  const firstEntry = entries[0];
+  const lastEntry = entries[entries.length - 1];
+  if (firstEntry === undefined || lastEntry === undefined) return [];
+  const picks = [firstEntry, active ?? firstEntry, lastEntry];
   const codes: TensionCode[] = [];
   for (const entry of picks) {
     const { chapter, scene } = sceneCodeNumbers(entry);

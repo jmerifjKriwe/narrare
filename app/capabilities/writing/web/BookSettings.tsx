@@ -152,6 +152,7 @@ function radioKey<T extends string>(
   else return;
   event.preventDefault();
   const id = order[next];
+  if (id === undefined) return;
   choose(id);
   refs.current[id]?.focus();
 }
