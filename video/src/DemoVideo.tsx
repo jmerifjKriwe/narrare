@@ -133,9 +133,7 @@ function ChapterCaption({clip, index, camera}: {clip: DemoClip; index: number; c
   const frame = useCurrentFrame();
   const {width, height} = useVideoConfig();
   const chapter = clip.chapters[index];
-  if (chapter === undefined) {
-    throw new Error(`Missing chapter at index ${index}`);
-  }
+  if (chapter === undefined) throw new Error(`Missing chapter at index ${index}`);
   const opacity = captionOpacity(frame, chapter.durationFrames);
   const translate = interpolate(frame, [0, 10], [18, 0], {extrapolateRight: "clamp"});
   const corner = captionCorner(
@@ -225,17 +223,9 @@ function ClipScene({clip}: {clip: DemoClip}) {
     <AbsoluteFill style={{background: INK, overflow: "hidden"}}>
       {windows.map((window) => {
         const chapter = clip.chapters[window.index];
-        if (chapter === undefined) {
-          throw new Error(`Missing chapter at index ${window.index}`);
-        }
-        let previous: DemoChapter | null = null;
-        if (window.index !== 0) {
-          const previousChapter = clip.chapters[window.index - 1];
-          if (previousChapter === undefined) {
-            throw new Error(`Missing chapter at index ${window.index - 1}`);
-          }
-          previous = previousChapter;
-        }
+        if (chapter === undefined) throw new Error(`Missing chapter at index ${window.index}`);
+        const previous = window.index === 0 ? null : clip.chapters[window.index - 1];
+        if (previous === undefined) throw new Error(`Missing chapter at index ${window.index - 1}`);
         return (
           <Sequence
             key={chapter.id}

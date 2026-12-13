@@ -15,6 +15,7 @@ import {
   type DramaticForm,
   type Typology,
 } from "../wizardState";
+import { chooseStepByIndex } from "./stepNavigation";
 
 /**
  * The wizard's second step — the `setup-step2-dramaturgie-struktur` draft
@@ -156,7 +157,7 @@ function radioKey<T extends string>(
   event: KeyboardEvent<HTMLElement>,
   order: readonly T[],
   at: number,
-  choose: (id: T) => void,
+  chooseOption: (id: T) => void,
   refs: { current: Partial<Record<T, HTMLElement | null>> },
 ) {
   const span = order.length;
@@ -168,10 +169,8 @@ function radioKey<T extends string>(
   else if (event.key === " " || event.key === "Enter") next = at;
   else return;
   event.preventDefault();
-  const id = order[next];
-  if (id === undefined) return;
-  choose(id);
-  refs.current[id]?.focus();
+  const id = chooseStepByIndex(order, next, chooseOption);
+  if (id !== undefined) refs.current[id]?.focus();
 }
 
 export function StructureStep() {

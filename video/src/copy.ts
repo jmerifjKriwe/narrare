@@ -30,17 +30,13 @@ export const INTRO_COPY_LINES: Record<string, string> = {
 
 export function introCopy(locale: string): string {
   const line = INTRO_COPY_LINES[locale] ?? INTRO_COPY_LINES.en;
-  if (line === undefined) {
-    throw new Error("Missing intro copy: en");
-  }
+  if (line === undefined) throw new Error("Missing intro copy: en");
   return line;
 }
 
 export function outroCopy(locale: string): OutroCopy {
   const copy = COPY[locale] ?? COPY.en;
-  if (copy === undefined) {
-    throw new Error("Missing outro copy: en");
-  }
+  if (copy === undefined) throw new Error("Missing outro copy: en");
   return copy;
 }
 

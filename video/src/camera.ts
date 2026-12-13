@@ -204,29 +204,17 @@ export function cameraForFrame(
   let index = 0;
   for (let candidate = windows.length - 1; candidate >= 0; candidate -= 1) {
     const candidateWindow = windows[candidate];
-    if (candidateWindow === undefined) {
-      throw new Error(`Missing chapter window at index ${candidate}`);
-    }
+    if (candidateWindow === undefined) throw new Error(`Missing chapter window at index ${candidate}`);
     if (frame >= candidateWindow.from) {
       index = candidate;
       break;
     }
   }
   const chapter = chapters[index];
-  if (chapter === undefined) {
-    throw new Error(`Missing chapter at index ${index}`);
-  }
+  if (chapter === undefined) throw new Error(`Missing chapter at index ${index}`);
   const currentWindow = windows[index];
-  if (currentWindow === undefined) {
-    throw new Error(`Missing chapter window at index ${index}`);
-  }
-  let previous: DemoChapter | null = null;
-  if (index !== 0) {
-    const previousChapter = chapters[index - 1];
-    if (previousChapter === undefined) {
-      throw new Error(`Missing chapter at index ${index - 1}`);
-    }
-    previous = previousChapter;
-  }
+  if (currentWindow === undefined) throw new Error(`Missing chapter window at index ${index}`);
+  const previous = index === 0 ? null : chapters[index - 1];
+  if (previous === undefined) throw new Error(`Missing chapter at index ${index - 1}`);
   return chapterCamera(chapter, previous, frame - currentWindow.from, width, height);
 }

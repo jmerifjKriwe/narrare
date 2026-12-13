@@ -7,6 +7,7 @@ import { Icon, type IconName } from "@shell/ui/icons";
 
 import { WizardHeader } from "../WizardHeader";
 import { useWizardState, type AiRole } from "../wizardState";
+import { chooseStepByIndex } from "./stepNavigation";
 
 /**
  * The wizard's third step — the `setup-step3-ki-regeln-tonalitaet` draft
@@ -125,8 +126,8 @@ function radioKey<T extends string>(
   event: KeyboardEvent<HTMLElement>,
   order: readonly T[],
   at: number,
-  choose: (id: T) => void,
-  refs: { current: Partial<Record<T, HTMLElement | null>> },
+  chooseRole: (id: T) => void,
+  roleRefs: { current: Partial<Record<T, HTMLElement | null>> },
 ) {
   const span = order.length;
   let next: number;
@@ -137,10 +138,8 @@ function radioKey<T extends string>(
   else if (event.key === " " || event.key === "Enter") next = at;
   else return;
   event.preventDefault();
-  const id = order[next];
-  if (id === undefined) return;
-  choose(id);
-  refs.current[id]?.focus();
+  const id = chooseStepByIndex(order, next, chooseRole);
+  if (id !== undefined) roleRefs.current[id]?.focus();
 }
 
 export function AiRulesStep() {
