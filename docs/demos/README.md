@@ -42,6 +42,7 @@ archive by itself. The other three reports are empty.
 docker compose -f docker-compose.dev.yml up -d --wait postgres postgres_test   # Postgres for the capture stack (also started by `just dev-setup`)
 uv run playwright install chromium
 pnpm --dir video install   # standalone renderer; not part of the root workspace
+pnpm --dir video dev       # Remotion Studio, the interactive composition editor
 just demo-video
 just demo-video --recipe docs/demos/writing-continuation.json
 just demo-video --recipe docs/demos/entity-interview.json

@@ -52,7 +52,9 @@ on `/setup`: there is no other setup variant — the schema comes from the
 models, brought to the migration history's head by `just db-init` (part of
 `just dev-setup`); a schema change ships as a revision (`just db-revision` —
 see [Changing the Schema](../../CONTRIBUTING.md#changing-the-schema)), and
-`just db-reset` remains for throwing a development database away.
+`just db-reset` remains for throwing a development database away. After
+`just build`, `pnpm --dir web start` serves the production build on :3100 for
+a manual smoke check.
 
 Two checkouts on one machine: copy `.env.example` to `.env` in each, then set
 `NARRE_DEV_DB_PORT` / `NARRE_TEST_DB_PORT` (and `NARRE_E2E_API_PORT` /
@@ -62,7 +64,7 @@ server do not collide. See `.env.example` (Dev database ports).
 ## Daily gates
 
 ```bash
-just check              # lint and types
+just check              # lint, types, the brand invariants and the portable design tokens
 just test-file <path>   # one test file or node
 just verify             # the suites the change touches
 ```
