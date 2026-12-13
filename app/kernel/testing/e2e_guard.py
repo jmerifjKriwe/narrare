@@ -80,17 +80,32 @@ def _is_trusted_dir(path: Path) -> bool:
     return True
 
 
+def _default_guard_dir() -> Path:
+    """The fixed default guard root (a seam so tests never touch the real one).
+
+    On POSIX this is `/tmp/narrare-e2e` — deliberately NOT derived from
+    TMPDIR (session plans set per-run TMPDIRs) or XDG_RUNTIME_DIR, so
+    every session on the machine resolves the identical directory and one
+    lock. Non-POSIX keeps the tempfile-derived default.
+    """
+    if os.name == "posix":
+        # Fixed shared root by design (not TMPDIR-derived); every use goes
+        # through _ensure_trusted_dir (real dir, current owner, created 0o700).
+        return Path("/tmp/narrare-e2e")  # noqa: S108
+    return Path(tempfile.gettempdir()) / "narrare-e2e"
+
+
 def guard_dir(environ: Mapping[str, str] | None = None) -> Path:
     """Create and return the one machine-wide guard directory.
 
     NARRE_E2E_GUARD_DIR when set (non-empty after stripping) is the guard
-    directory itself; otherwise <tempdir>/narrare-e2e. Every session on the
-    machine resolves the same directory, so all of them share one lock and
-    one record set.
+    directory itself; otherwise the fixed default root (see
+    `_default_guard_dir`). Every session on the machine resolves the same
+    directory, so all of them share one lock and one record set.
     """
     raw = _env(environ).get(GUARD_DIR_ENV)
     explicit = raw.strip() if raw is not None else ""
-    directory = Path(explicit) if explicit else Path(tempfile.gettempdir()) / "narrare-e2e"
+    directory = Path(explicit) if explicit else _default_guard_dir()
     return _ensure_trusted_dir(directory)
 
 

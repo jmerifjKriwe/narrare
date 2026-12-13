@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import os
 import subprocess
-import tempfile
 from datetime import datetime
 from typing import TYPE_CHECKING, cast
 
@@ -694,11 +693,14 @@ def test_run_guard_explicit_empty_environ_does_not_leak_host_env(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     host_guard = tmp_path / "host-guard"
-    fallback_temp = tmp_path / "fallback-temp"
-    fallback_temp.mkdir(parents=True, exist_ok=True)
+    fallback_default = tmp_path / "fallback-default"
+    fallback_default.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("NARRE_E2E_GUARD_DIR", str(host_guard))
     monkeypatch.setenv("HOST_ONLY_MARKER", "host-value")
-    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(fallback_temp))
+    monkeypatch.setattr(
+        "app.kernel.testing.e2e_guard._default_guard_dir",
+        lambda: fallback_default / "narrare-e2e",
+    )
 
     def _allocate(workers: int, environ: object = None) -> tuple[int, int]:
         return (8100, 3200)

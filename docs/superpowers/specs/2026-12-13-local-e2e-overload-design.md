@@ -91,7 +91,8 @@ already does).
   (`pass_fds`), so the flock survives the parent's death — including
   SIGKILL — for the suite's lifetime; no stale lockfile state.
 - Guard dir: `$NARRE_E2E_GUARD_DIR` when set (it is the guard directory
-  itself), else `tempfile.gettempdir()/narrare-e2e`. One canonical
+  itself), else the fixed `/tmp/narrare-e2e` (POSIX; independent of
+  `TMPDIR` and `XDG_RUNTIME_DIR`). One canonical
   machine-wide location, not per-checkout and not per-session
   (`XDG_RUNTIME_DIR` is not consulted): parallel sessions in worktrees
   share the machine. The directory and records are trust-checked

@@ -14,7 +14,6 @@ import socket
 import stat
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from typing import TYPE_CHECKING
@@ -150,21 +149,30 @@ def test_guard_dir_under_explicit_env(env: dict[str, str], tmp_path: Path) -> No
     assert guard_dir(environ=env).is_dir()
 
 
-def test_guard_dir_falls_back_to_tempdir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    fake_temp = tmp_path / "fake-temp"
-    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(fake_temp))
-    expected = fake_temp / "narrare-e2e"
+def test_guard_dir_falls_back_to_default_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    expected = tmp_path / "narrare-e2e"
+    monkeypatch.setattr(e2e_guard, "_default_guard_dir", lambda: expected)
     assert guard_dir(environ={}) == expected
     assert guard_dir(environ={"XDG_RUNTIME_DIR": "   "}) == expected
     assert guard_dir(environ={"NARRE_E2E_GUARD_DIR": "  "}) == expected
 
 
 def test_guard_dir_ignores_xdg_runtime_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    fake_temp = tmp_path / "shared-temp"
-    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(fake_temp))
+    expected = tmp_path / "shared-default"
+    monkeypatch.setattr(e2e_guard, "_default_guard_dir", lambda: expected)
     first = guard_dir(environ={"XDG_RUNTIME_DIR": str(tmp_path / "one")})
     second = guard_dir(environ={"XDG_RUNTIME_DIR": str(tmp_path / "two")})
-    assert first == second == fake_temp / "narrare-e2e"
+    assert first == second == expected
+
+
+def test_guard_dir_ignores_tmpdir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    expected = tmp_path / "shared-default"
+    monkeypatch.setattr(e2e_guard, "_default_guard_dir", lambda: expected)
+    first = guard_dir(environ={"TMPDIR": str(tmp_path / "one")})
+    second = guard_dir(environ={"TMPDIR": str(tmp_path / "two")})
+    assert first == second == guard_dir(environ={}) == expected
 
 
 def test_guard_dir_strips_explicit_env(tmp_path: Path) -> None:
