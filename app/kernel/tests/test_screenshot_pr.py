@@ -618,7 +618,7 @@ def test_a_stacked_update_mirrors_reverts_and_removals_onto_the_pending_tip(
         f"refs/heads/{PENDING_BRANCH}",
         "assets/screenshots/",
     ).stdout
-    assert "50-new.png" not in tree.splitlines()
+    assert "assets/screenshots/50-new.png" not in tree.splitlines()
     assert "assets/screenshots/27-causality.png" in tree.splitlines()
 
 
