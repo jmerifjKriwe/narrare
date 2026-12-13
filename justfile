@@ -142,30 +142,7 @@ test-docs:
 # The per-test timeout is each module's own marker (35 modules at 240 s, 3 at 120 s, 1 at 180 s); the CLI value is the floor for a module without one.
 # Tracing and screenshots keep every failure in test-results/ — CI-only: _e2e.yml sets NARRE_E2E_TRACE=1; a local run opts in by exporting it.
 test-e2e scope="affected" workers="":
-    #!/usr/bin/env bash
-    set -euo pipefail
-    rm -rf test-results
-    trace_flags=()
-    if [ "${NARRE_E2E_TRACE:-0}" = "1" ]; then
-      trace_flags=(--tracing=retain-on-failure --screenshot=only-on-failure)
-    fi
-    workers="{{workers}}"
-    paths=$(uv run python -m scripts.affected --paths "{{scope}}" --worktree)
-    if [ -z "$paths" ]; then
-      echo "no capability touched — no browser suite owed"
-      exit 0
-    fi
-    if [ -n "${NARRE_E2E_ATTACH:-}" ]; then
-      workers=0
-      echo "E2E attached at ${NARRE_E2E_ATTACH} on -n 0"
-    elif [ -z "${workers}" ]; then
-      available_mb=$(awk '/^MemAvailable:/ {printf "%d", $2 / 1024}' /proc/meminfo)
-      if [ "${available_mb}" -ge 6000 ]; then workers=2; else workers=1; fi
-      echo "E2E on ${workers} worker(s); ${available_mb} MB available"
-    else
-      echo "E2E on ${workers} worker(s)"
-    fi
-    uv run pytest $paths -v -m e2e --timeout=240 "${trace_flags[@]}" -n "$workers"
+    uv run python -m scripts.e2e_run --scope "{{scope}}" --workers "{{workers}}"
 
 # One E2E file, node or `-k` selection with the suite's own marker and timeout
 # (no affected resolver): just test-e2e-file <file> --lf — setup's suite is
@@ -174,14 +151,7 @@ test-e2e scope="affected" workers="":
 # Tracing and screenshots keep every failure in test-results/ — CI-only: _e2e.yml sets NARRE_E2E_TRACE=1; a local run opts in by exporting it.
 [positional-arguments]
 test-e2e-file *args:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    rm -rf test-results
-    trace_flags=()
-    if [ "${NARRE_E2E_TRACE:-0}" = "1" ]; then
-      trace_flags=(--tracing=retain-on-failure --screenshot=only-on-failure)
-    fi
-    exec uv run pytest "$@" -v -m e2e --timeout=240 "${trace_flags[@]}"
+    exec uv run python -m scripts.e2e_run --passthrough "$@"
 
 # Bounded Atheris run over the interchange parser: just fuzz 60 (seconds).
 # Seeds are fuzz/corpus; new units and a finding land in the gitignored

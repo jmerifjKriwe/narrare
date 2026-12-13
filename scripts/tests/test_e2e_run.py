@@ -1,0 +1,468 @@
+"""E2E entry logic (P-04): rename-aside, trace flags, worker passthrough.
+
+``scripts.e2e_run`` replaces the two bash preambles the ``test-e2e`` and
+``test-e2e-file`` recipes used to duplicate, including their
+``rm -rf test-results`` — a second run must no longer destroy the first
+failure's traces, so the previous directory is renamed aside to a
+``test-results.prev-<timestamp>`` sibling instead. These tests pin the
+command construction for both entry forms (full entry vs single-file
+passthrough, caller args first and intact), the ``NARRE_E2E_TRACE``
+handling, the empty-scope early exit, and worker resolution through
+``scripts.worker_count``'s public API, with subprocess stubbed by
+injection rather than by patching privates.
+"""
+
+from __future__ import annotations
+
+import subprocess
+from datetime import datetime
+from typing import TYPE_CHECKING
+
+import pytest
+
+from scripts import e2e_run, worker_count
+from scripts.worker_count import WorkerDecision
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
+    from pathlib import Path
+
+FIXED_NOW = datetime(2026, 12, 13, 10, 15, 30)
+MB = 1024 * 1024
+
+
+class FakeRunner:
+    """Records every command and answers like subprocess.run would."""
+
+    def __init__(self, returncode: int = 0, stdout: str = "") -> None:
+        self.returncode = returncode
+        self.stdout = stdout
+        self.calls: list[tuple[list[str], dict[str, object]]] = []
+
+    def __call__(self, cmd: Sequence[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        self.calls.append((list(cmd), kwargs))
+        return subprocess.CompletedProcess(
+            list(cmd), self.returncode, stdout=self.stdout, stderr=""
+        )
+
+    @property
+    def commands(self) -> list[list[str]]:
+        return [cmd for cmd, _ in self.calls]
+
+
+def _seed_results(results_dir: Path, name: str = "sentinel.txt") -> None:
+    results_dir.mkdir(parents=True)
+    (results_dir / name).write_text("first run traces", encoding="utf-8")
+
+
+def _explicit(workers: int) -> Callable[[str], WorkerDecision]:
+    def decide(_arg: str) -> WorkerDecision:
+        return WorkerDecision(workers=workers, available_mb=None, attached_value="", explicit=True)
+
+    return decide
+
+
+# --- trace flags -----------------------------------------------------------
+
+
+def test_no_trace_flags_when_env_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("NARRE_E2E_TRACE", raising=False)
+    assert e2e_run.trace_flags() == []
+
+
+@pytest.mark.parametrize("value", ["", "0", "yes", "true"])
+def test_no_trace_flags_unless_exactly_one(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+    monkeypatch.setenv("NARRE_E2E_TRACE", value)
+    assert e2e_run.trace_flags() == []
+
+
+def test_trace_flags_when_env_is_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("NARRE_E2E_TRACE", "1")
+    assert e2e_run.trace_flags() == [
+        "--tracing=retain-on-failure",
+        "--screenshot=only-on-failure",
+    ]
+
+
+# --- rename-aside ----------------------------------------------------------
+
+
+def test_rename_aside_without_results_dir_is_a_noop(tmp_path: Path) -> None:
+    results = tmp_path / "test-results"
+    assert e2e_run.rename_aside(results, now=FIXED_NOW) is None
+    assert not results.exists()
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_rename_aside_preserves_previous_contents(tmp_path: Path) -> None:
+    results = tmp_path / "test-results"
+    _seed_results(results)
+    moved = e2e_run.rename_aside(results, now=FIXED_NOW)
+    assert moved is not None
+    assert moved.parent == tmp_path
+    assert moved.name.startswith("test-results.prev-")
+    assert (moved / "sentinel.txt").read_text(encoding="utf-8") == "first run traces"
+    assert not results.exists()
+
+
+def test_rename_aside_same_timestamp_never_clobbers(tmp_path: Path) -> None:
+    """Two runs in the same second get distinct siblings; neither loses traces."""
+    results = tmp_path / "test-results"
+    _seed_results(results, "first.txt")
+    first = e2e_run.rename_aside(results, now=FIXED_NOW)
+    _seed_results(results, "second.txt")
+    second = e2e_run.rename_aside(results, now=FIXED_NOW)
+    assert first is not None and second is not None
+    assert first != second
+    assert (first / "first.txt").exists()
+    assert (second / "second.txt").exists()
+
+
+# --- command construction ----------------------------------------------------
+
+
+def test_full_command_matches_the_old_pytest_line() -> None:
+    cmd = e2e_run.build_full_command(
+        ["app/capabilities/settings/e2e", "e2e/shell"],
+        workers=2,
+        flags=["--tracing=retain-on-failure"],
+    )
+    assert cmd == [
+        "uv",
+        "run",
+        "pytest",
+        "app/capabilities/settings/e2e",
+        "e2e/shell",
+        "-v",
+        "-m",
+        "e2e",
+        "--timeout=240",
+        "--tracing=retain-on-failure",
+        "-n",
+        "2",
+    ]
+
+
+def test_passthrough_command_keeps_caller_args_first_and_intact() -> None:
+    """An argument carrying a space stays one argv entry, ahead of the flags,
+    and the file form carries no ``-n`` (the caller sizes nothing)."""
+    cmd = e2e_run.build_passthrough_command(
+        ["app/x/e2e/test_x.py::test a node", "--lf"],
+        flags=["--screenshot=only-on-failure"],
+    )
+    assert cmd == [
+        "uv",
+        "run",
+        "pytest",
+        "app/x/e2e/test_x.py::test a node",
+        "--lf",
+        "-v",
+        "-m",
+        "e2e",
+        "--timeout=240",
+        "--screenshot=only-on-failure",
+    ]
+    assert "-n" not in cmd
+
+
+# --- affected resolution ------------------------------------------------------
+
+
+def test_affected_invocation_is_preserved_verbatim() -> None:
+    runner = FakeRunner(stdout="app/capabilities/settings/e2e  e2e/shell\n")
+    paths = e2e_run.resolve_affected("settings", runner=runner)
+    assert paths == ["app/capabilities/settings/e2e", "e2e/shell"]
+    assert runner.commands == [
+        [
+            "uv",
+            "run",
+            "python",
+            "-m",
+            "scripts.affected",
+            "--paths",
+            "settings",
+            "--worktree",
+        ]
+    ]
+    # Only stdout is piped: the resolver's reasons and errors stream to the
+    # inherited stderr, exactly as they did under the recipes' $(...).
+    kwargs = runner.calls[0][1]
+    assert kwargs.get("stdout") is subprocess.PIPE
+    assert kwargs.get("text") is True
+    assert "capture_output" not in kwargs
+    assert kwargs.get("stderr") is None
+
+
+def test_affected_failure_raises_with_its_exit_code() -> None:
+    runner = FakeRunner(returncode=2)
+    with pytest.raises(e2e_run.AffectedError) as excinfo:
+        e2e_run.resolve_affected("nope", runner=runner)
+    assert excinfo.value.returncode == 2
+
+
+# --- full entry ---------------------------------------------------------------
+
+
+def test_run_full_renames_aside_then_runs_pytest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    results = tmp_path / "test-results"
+    _seed_results(results)
+    monkeypatch.setenv("NARRE_E2E_TRACE", "1")
+    runner = FakeRunner()
+    seen: dict[str, bool] = {}
+
+    def run_and_observe(cmd: Sequence[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        seen["prev_exists"] = any(tmp_path.glob("test-results.prev-*"))
+        seen["results_absent"] = not results.exists()
+        return runner(cmd, **kwargs)
+
+    code = e2e_run.run_full(
+        "settings",
+        "2",
+        results_dir=results,
+        runner=run_and_observe,
+        path_resolver=lambda scope: ["app/capabilities/settings/e2e"],
+        worker_resolver=_explicit(2),
+        now=FIXED_NOW,
+    )
+    assert code == 0
+    assert seen == {"prev_exists": True, "results_absent": True}
+    assert runner.commands == [
+        [
+            "uv",
+            "run",
+            "pytest",
+            "app/capabilities/settings/e2e",
+            "-v",
+            "-m",
+            "e2e",
+            "--timeout=240",
+            "--tracing=retain-on-failure",
+            "--screenshot=only-on-failure",
+            "-n",
+            "2",
+        ]
+    ]
+    assert "E2E on 2 worker(s)" in capsys.readouterr().out
+
+
+def test_run_full_empty_scope_exits_zero_without_pytest_but_still_renames(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    results = tmp_path / "test-results"
+    _seed_results(results)
+    runner = FakeRunner()
+    code = e2e_run.run_full(
+        "affected",
+        "",
+        results_dir=results,
+        runner=runner,
+        path_resolver=lambda scope: [],
+        worker_resolver=_explicit(1),
+        now=FIXED_NOW,
+    )
+    assert code == 0
+    assert runner.calls == []
+    assert len(list(tmp_path.glob("test-results.prev-*"))) == 1
+    assert "no capability touched — no browser suite owed" in capsys.readouterr().out
+
+
+def test_run_full_attached_is_serial_through_the_real_helper(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """No worker_resolver injected: the public worker_count API decides, and
+    NARRE_E2E_ATTACH beats even an explicit count, as the recipes did."""
+    monkeypatch.setenv("NARRE_E2E_ATTACH", "http://127.0.0.1:9999")
+    runner = FakeRunner()
+    code = e2e_run.run_full(
+        "settings",
+        "2",
+        results_dir=tmp_path / "test-results",
+        runner=runner,
+        path_resolver=lambda scope: ["app/capabilities/settings/e2e"],
+    )
+    assert code == 0
+    cmd = runner.commands[0]
+    assert cmd[-2:] == ["-n", "0"]
+    assert "E2E attached at http://127.0.0.1:9999 on -n 0" in capsys.readouterr().out
+
+
+def test_run_full_explicit_workers_through_the_real_helper(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("NARRE_E2E_ATTACH", raising=False)
+    runner = FakeRunner()
+    code = e2e_run.run_full(
+        "settings",
+        "3",
+        results_dir=tmp_path / "test-results",
+        runner=runner,
+        path_resolver=lambda scope: ["app/capabilities/settings/e2e"],
+    )
+    assert code == 0
+    assert runner.commands[0][-2:] == ["-n", "3"]
+
+
+def test_run_full_auto_sizes_with_e2e_thresholds_not_test_mode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """5000 MB available: e2e mode sizes 1 (its threshold is 6000 MB); the
+    test mode would size 2 there, so this pins run_full to mode ``e2e``
+    through the real ``worker_count`` API with only the probe stubbed."""
+    monkeypatch.setattr(worker_count, "available_memory_bytes", lambda: 5000 * MB)
+    monkeypatch.delenv("NARRE_E2E_ATTACH", raising=False)
+    runner = FakeRunner()
+    code = e2e_run.run_full(
+        "settings",
+        "",
+        results_dir=tmp_path / "test-results",
+        runner=runner,
+        path_resolver=lambda scope: ["app/capabilities/settings/e2e"],
+    )
+    assert code == 0
+    assert runner.commands[0][-2:] == ["-n", "1"]
+
+
+def test_run_full_propagates_affected_failure_without_running_pytest(tmp_path: Path) -> None:
+    runner = FakeRunner(returncode=2)
+    code = e2e_run.run_full(
+        "nope",
+        "",
+        results_dir=tmp_path / "test-results",
+        runner=runner,
+        worker_resolver=_explicit(1),
+    )
+    assert code == 2
+    assert len(runner.calls) == 1  # the affected call only
+
+
+def test_run_full_propagates_pytest_exit_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("NARRE_E2E_TRACE", raising=False)
+    runner = FakeRunner(returncode=1)
+    code = e2e_run.run_full(
+        "settings",
+        "",
+        results_dir=tmp_path / "test-results",
+        runner=runner,
+        path_resolver=lambda scope: ["app/capabilities/settings/e2e"],
+        worker_resolver=_explicit(1),
+    )
+    assert code == 1
+    assert "--tracing=retain-on-failure" not in runner.commands[0]
+
+
+# --- passthrough entry ---------------------------------------------------------
+
+
+def test_run_passthrough_renames_aside_and_propagates_exit_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    results = tmp_path / "test-results"
+    _seed_results(results)
+    monkeypatch.delenv("NARRE_E2E_TRACE", raising=False)
+    runner = FakeRunner(returncode=5)
+    code = e2e_run.run_passthrough(
+        ["app/x/e2e/test_x.py::test a node", "-k", "a b"],
+        results_dir=results,
+        runner=runner,
+        now=FIXED_NOW,
+    )
+    assert code == 5
+    assert runner.commands == [
+        [
+            "uv",
+            "run",
+            "pytest",
+            "app/x/e2e/test_x.py::test a node",
+            "-k",
+            "a b",
+            "-v",
+            "-m",
+            "e2e",
+            "--timeout=240",
+        ]
+    ]
+    prev = list(tmp_path.glob("test-results.prev-*"))
+    assert len(prev) == 1
+    assert (prev[0] / "sentinel.txt").exists()
+
+
+# --- CLI forms ------------------------------------------------------------------
+
+
+def test_main_full_form(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: dict[str, object] = {}
+
+    def fake_full(scope: str, workers: str, **kwargs: object) -> int:
+        seen["scope"] = scope
+        seen["workers"] = workers
+        return 0
+
+    monkeypatch.setattr(e2e_run, "run_full", fake_full)
+    assert e2e_run.main(["--scope", "settings", "--workers", "2"]) == 0
+    assert seen == {"scope": "settings", "workers": "2"}
+
+
+def test_main_passthrough_form_keeps_spaces_argv_fidelity(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: dict[str, object] = {}
+
+    def fake_passthrough(args: Sequence[str], **kwargs: object) -> int:
+        seen["args"] = list(args)
+        return 7
+
+    monkeypatch.setattr(e2e_run, "run_passthrough", fake_passthrough)
+    assert e2e_run.main(["--passthrough", "a b.py::test x", "--lf"]) == 7
+    assert seen["args"] == ["a b.py::test x", "--lf"]
+
+
+def test_main_passthrough_flag_first(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: dict[str, object] = {}
+
+    def fake_passthrough(args: Sequence[str], **kwargs: object) -> int:
+        seen["args"] = list(args)
+        return 3
+
+    monkeypatch.setattr(e2e_run, "run_passthrough", fake_passthrough)
+    assert e2e_run.main(["--passthrough", "-k", "a b"]) == 3
+    assert seen["args"] == ["-k", "a b"]
+
+
+def test_main_passthrough_keeps_leading_double_dash(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Everything after a first-token ``--passthrough`` is verbatim, ``--`` included
+    (argparse REMAINDER rejected it; the recipes' `"$@"` accepted it)."""
+    seen: dict[str, object] = {}
+
+    def fake_passthrough(args: Sequence[str], **kwargs: object) -> int:
+        seen["args"] = list(args)
+        return 0
+
+    monkeypatch.setattr(e2e_run, "run_passthrough", fake_passthrough)
+    assert e2e_run.main(["--passthrough", "--", "-k", "foo"]) == 0
+    assert seen["args"] == ["--", "-k", "foo"]
+
+
+def test_main_mixed_full_and_passthrough_flags_are_an_error() -> None:
+    """``--passthrough`` is first-token only; anywhere else the full-entry
+    parser rejects it loudly instead of silently ignoring the mix."""
+    with pytest.raises(SystemExit) as excinfo:
+        e2e_run.main(["--scope", "settings", "--passthrough", "x"])
+    assert excinfo.value.code == 2
+
+
+def test_main_bad_workers_exits_two(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Through the real worker sizing: an unparseable count is exit 2, named."""
+    monkeypatch.chdir(tmp_path)
+
+    def fake_resolve(scope: str, runner: e2e_run.Runner | None = None) -> list[str]:
+        return ["app/capabilities/settings/e2e"]
+
+    monkeypatch.setattr(e2e_run, "resolve_affected", fake_resolve)
+    assert e2e_run.main(["--scope", "settings", "--workers", "bad"]) == 2
+    assert "e2e_run:" in capsys.readouterr().err
