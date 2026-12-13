@@ -14,6 +14,8 @@ const defaultProps: DemoVideoProps = {
   totalFrames: 240,
   clips: [],
   outro: null,
+  introSubtitle: null,
+  introFadeFrames: 0,
 };
 
 export function Root() {

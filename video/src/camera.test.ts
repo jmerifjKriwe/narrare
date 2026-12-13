@@ -102,6 +102,39 @@ describe("cameraForFrame", () => {
     expect(camera.y).toBeCloseTo(0);
   });
 
+  it("holds the full frame for a chapter's ease delay before moving", () => {
+    const delayed: DemoChapter = {
+      ...interview,
+      localStartFrame: 0,
+      easeDelayFrames: 45,
+    };
+
+    expect(cameraForFrame([delayed], 0, 1920, 1080)).toEqual({scale: 1, x: 0, y: 0});
+    expect(cameraForFrame([delayed], 44, 1920, 1080)).toEqual({scale: 1, x: 0, y: 0});
+    expect(cameraForFrame([delayed], 45, 1920, 1080)).toEqual({scale: 1, x: 0, y: 0});
+    expect(cameraForFrame([delayed], 63, 1920, 1080)).toEqual({scale: 1.2, x: -192, y: 0});
+    expect(cameraForFrame([delayed], 100, 1920, 1080)).toEqual(
+      cameraForFrame([delayed], 63, 1920, 1080),
+    );
+  });
+
+  it("lands the real first-start welcome focus at the moderated 1.2x scale", () => {
+    const welcome: DemoChapter = {
+      ...graph,
+      // The two door cards' union on the 1280x720 welcome capture.
+      focus: {x: 32 / 1280, y: 460 / 720, width: 824 / 1280, height: 260 / 720},
+      zoom: 1.2,
+      easeDelayFrames: 57,
+      liveFrames: 120,
+      durationFrames: 120,
+    };
+
+    expect(cameraForFrame([welcome], 57, 1920, 1080)).toEqual({scale: 1, x: 0, y: 0});
+    const settled = cameraForFrame([welcome], 57 + 18, 1920, 1080);
+    expect(settled.scale).toBeCloseTo(1.2);
+    expect(settled.scale).toBeLessThanOrEqual(1.3);
+  });
+
   it("reaches the target by the pre-roll and stays still through a hold", () => {
     const held: DemoChapter = {
       ...interview,

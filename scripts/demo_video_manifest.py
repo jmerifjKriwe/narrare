@@ -43,6 +43,10 @@ MAX_HOLD_SECONDS = 3.0
 TITLE_MAX_CHARS = 32
 CAPTION_MAX_CHARS = 90
 CARD_TITLE_MAX_CHARS = 30
+INTRO_SUBTITLE_MAX_CHARS = 90
+# The first-start intro's one documented page-turn: the card fades into the welcome
+# page instead of cutting. Its subtitle opt-in is what turns the dissolve on.
+INTRO_FADE_FRAMES = 12
 _EPSILON = 1e-9
 
 
@@ -88,6 +92,10 @@ class Recipe:
     output: Path
     outro: OutroCopy | None = None
     setup: bool = False
+    # The opt-in exception for one film: an explanatory line under the intro title.
+    # Its presence also derives the longer intro card and the soft intro transition;
+    # an absent field keeps every other film on the 120-frame card and the hard cut.
+    intro_subtitle: str | None = None
 
 
 @dataclass(frozen=True)
@@ -116,6 +124,10 @@ class Chapter:
     # A package-local zoom multiplier on the focus's own camera scale, for a proof
     # block too wide for the focus formula to zoom (owner exception, 2026-11-29).
     zoom: float = 1.0
+    # Seconds the previous framing holds before an eased chapter's camera starts
+    # moving (the first chapter holds the full frame); zero preserves the
+    # first-start era's ease from the chapter's first frame.
+    ease_delay: float = 0.0
 
 
 PaintEdge = Literal["incoming", "outgoing"]
@@ -307,6 +319,7 @@ class PlacedChapter:
     keep_clear: Focus | None
     camera: str
     zoom: float = 1.0
+    ease_delay_frames: int = 0
 
 
 @dataclass(frozen=True)
@@ -335,6 +348,8 @@ class VideoProps:
     total_frames: int
     clips: tuple[PlacedClip, ...]
     outro: OutroCopy | None = None
+    intro_subtitle: str | None = None
+    intro_fade_frames: int = 0
 
 
 def _text(value: object, *, field: str) -> str:
@@ -349,6 +364,16 @@ def _card_title(value: object, *, field: str) -> str:
     if len(title) > CARD_TITLE_MAX_CHARS:
         raise RecipeError(f"{field} must be at most {CARD_TITLE_MAX_CHARS} characters")
     return title
+
+
+def _intro_subtitle(raw: object) -> str | None:
+    """The optional explanatory line under one film's intro title."""
+    if raw is None:
+        return None
+    subtitle = _text(raw, field="introSubtitle")
+    if len(subtitle) > INTRO_SUBTITLE_MAX_CHARS:
+        raise RecipeError(f"introSubtitle must be at most {INTRO_SUBTITLE_MAX_CHARS} characters")
+    return subtitle
 
 
 def _relative_path(value: object, *, field: str, suffix: str) -> Path:
@@ -376,7 +401,17 @@ def _recipe(data: object) -> Recipe:
     if not isinstance(data, dict):
         raise RecipeError("recipe must be a JSON object")
     recipe_data = cast("dict[str, object]", data)
-    allowed = {"id", "title", "demo", "locale", "packages", "output", "outro", "setup"}
+    allowed = {
+        "id",
+        "title",
+        "demo",
+        "locale",
+        "packages",
+        "output",
+        "outro",
+        "setup",
+        "introSubtitle",
+    }
     unknown = set(recipe_data) - allowed
     if unknown:
         raise RecipeError(f"unknown recipe fields: {', '.join(sorted(unknown))}")
@@ -414,6 +449,7 @@ def _recipe(data: object) -> Recipe:
         output=_relative_path(recipe_data.get("output"), field="output", suffix=".mp4"),
         outro=_outro(recipe_data.get("outro")),
         setup=setup,
+        intro_subtitle=_intro_subtitle(recipe_data.get("introSubtitle")),
     )
 
 
@@ -504,6 +540,12 @@ def build_video_props(
     if tuple(clip.id for clip in clips) != recipe.packages:
         raise TimelineError("captured clips must match the recipe's package order")
 
+    intro_fade_frames = INTRO_FADE_FRAMES if recipe.intro_subtitle is not None else 0
+    if recipe.intro_subtitle is not None:
+        # The subtitle is read with the title; the card only grows for the one film
+        # that opts in, so every other film keeps the 120-frame default.
+        intro_frames = max(intro_frames, reading_frames(recipe.title, recipe.intro_subtitle, fps))
+
     placed: list[PlacedClip] = []
     cursor = intro_frames
     for clip in clips:
@@ -536,6 +578,10 @@ def build_video_props(
                 raise TimelineError(
                     f"chapter {chapter.id!r} sets a zoom without a focus to magnify"
                 )
+            if not math.isfinite(chapter.ease_delay) or chapter.ease_delay < 0:
+                raise TimelineError(
+                    f"chapter {chapter.id!r} ease_delay must be non-negative and finite"
+                )
             local_start = round(chapter.start * fps)
             local_end = round(chapter.end * fps)
             if local_end - local_start <= 0:
@@ -548,6 +594,12 @@ def build_video_props(
             if live_frames <= 0:
                 raise TimelineError(
                     f"chapter {chapter.id!r} freeze_from leaves it shorter than one frame"
+                )
+            ease_delay_frames = round(chapter.ease_delay * fps)
+            if ease_delay_frames >= live_frames:
+                raise TimelineError(
+                    f"chapter {chapter.id!r} ease_delay is {chapter.ease_delay:g}s but it is "
+                    f"live for only {live_frames / fps:.1f}s"
                 )
             need_frames = reading_frames(chapter.title, chapter.caption, fps)
             hold = hold_frames(live_frames, need_frames)
@@ -576,6 +628,7 @@ def build_video_props(
                     keep_clear=chapter.keep_clear,
                     camera=chapter.camera,
                     zoom=chapter.zoom,
+                    ease_delay_frames=ease_delay_frames,
                 )
             )
         clip_frames = sum(chapter.duration_frames for chapter in placed_chapters)
@@ -602,6 +655,8 @@ def build_video_props(
         total_frames=cursor + outro_frames,
         clips=tuple(placed),
         outro=recipe.outro,
+        intro_subtitle=recipe.intro_subtitle,
+        intro_fade_frames=intro_fade_frames,
     )
 
 
@@ -650,7 +705,7 @@ def write_promotion_suggestions(
 def write_video_props(path: Path, props: VideoProps) -> None:
     """Write the exact JSON object passed to ``remotion render --props``."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    payload = {
+    payload: dict[str, object] = {
         "title": props.title,
         "locale": props.locale,
         "fps": props.fps,
@@ -683,6 +738,11 @@ def write_video_props(path: Path, props: VideoProps) -> None:
                         ),
                         "camera": chapter.camera,
                         "zoom": chapter.zoom,
+                        **(
+                            {"easeDelayFrames": chapter.ease_delay_frames}
+                            if chapter.ease_delay_frames
+                            else {}
+                        ),
                     }
                     for chapter in clip.chapters
                 ],
@@ -690,4 +750,8 @@ def write_video_props(path: Path, props: VideoProps) -> None:
             for clip in props.clips
         ],
     }
+    if props.intro_subtitle is not None:
+        payload["introSubtitle"] = props.intro_subtitle
+    if props.intro_fade_frames:
+        payload["introFadeFrames"] = props.intro_fade_frames
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

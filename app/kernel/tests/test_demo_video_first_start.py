@@ -55,6 +55,10 @@ TYPOLOGY_SECTION_BOX = {"x": 60.0, "y": 120.0, "width": 760.0, "height": 280.0}
 FORM_SECTION_BOX = {"x": 60.0, "y": 420.0, "width": 760.0, "height": 280.0}
 ROLE_GROUP_BOX = {"x": 60.0, "y": 300.0, "width": 760.0, "height": 420.0}
 CANON_SECTION_BOX = {"x": 840.0, "y": 120.0, "width": 380.0, "height": 360.0}
+# The welcome screen's two doors the caption names: the blank-book wizard card and
+# the curated-world card. The camera frames both together after the full frame holds.
+WELCOME_OPEN_CARD_BOX = {"x": 32.0, "y": 460.0, "width": 400.0, "height": 260.0}
+WELCOME_DEMO_CARD_BOX = {"x": 456.0, "y": 460.0, "width": 400.0, "height": 260.0}
 # The library's recorded hold: its caption's reading measure (160 frames at the
 # pipeline's 30 fps), rounded up to whole milliseconds so the recorder's
 # millisecond truncation cannot shorten it below the measure.
@@ -237,6 +241,8 @@ def _capture_first_start(
 
     page.roles.update(ROLES)
     page.labels.update({"Working title (bound)": "title", "Genre (bound)": "genre"})
+    page.boxes["welcome-card-open"] = WELCOME_OPEN_CARD_BOX
+    page.boxes["welcome-card-demo"] = WELCOME_DEMO_CARD_BOX
     page.boxes["role:.."] = ROLE_GROUP_BOX
     page.boxes["typology:../.."] = TYPOLOGY_SECTION_BOX
     page.boxes["form-group:.."] = FORM_SECTION_BOX
@@ -346,6 +352,11 @@ def test_capture_drives_the_real_setup_order_and_returns_no_suggestions(
     assert clip.chapters[-1].end == pytest.approx(clip.duration)
     assert all(chapter.focus is not None for chapter in clip.chapters if chapter.id != "ai_rules")
     assert chapters["ai_rules"].focus is None
+    # The welcome chapter frames the two doors the caption names, not the one demo
+    # link, and eases to a moderate crop only after the full frame has held.
+    assert chapters["welcome"].focus == _union([WELCOME_OPEN_CARD_BOX, WELCOME_DEMO_CARD_BOX])
+    assert chapters["welcome"].zoom == pytest.approx(1.2)
+    assert chapters["welcome"].ease_delay == pytest.approx(1.9)
     # Each structure beat frames its own section of the one screen.
     assert chapters["structure"].focus == _normalized(TYPOLOGY_SECTION_BOX)
     assert chapters["form"].focus == _normalized(FORM_SECTION_BOX)
@@ -472,6 +483,12 @@ def test_capture_drives_the_real_setup_order_and_returns_no_suggestions(
     # the page at the close measurement, away from the position every form
     # chapter frame shows. The focus is measured where the chapter filmed it.
     assert not any(event[0] == "scroll" and event[1] == "form-group:.." for event in page.events)
+    # The welcome cards are framed where the recording stands: no card scroll may
+    # move the page between the filmed frames and the close measurement.
+    assert not any(
+        event[0] == "scroll" and event[1] in {"welcome-card-open", "welcome-card-demo"}
+        for event in page.events
+    )
     assert [event[1] for event in page.events if event[0] == "click"] == [
         "dead-signal-link",
         "continue-step-2",
@@ -540,6 +557,38 @@ def test_capture_drives_the_real_setup_order_and_returns_no_suggestions(
         "complete": True,
         "novels": [{"id": "created", "title": "Dead Signal"}],
     }
+
+
+def test_first_start_intro_is_the_one_subtitle_exception(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured = _capture_first_start(monkeypatch)
+    subtitle = "No account, no key — the real setup wizard."
+    recipe = Recipe(
+        id="first-start",
+        title="From first open to ready",
+        demo="dead-signal",
+        locale="en",
+        packages=("first_start",),
+        output=Path("assets/video/first-start.mp4"),
+        intro_subtitle=subtitle,
+    )
+
+    props = build_video_props(recipe, (captured.clip,))
+
+    # The reading rule, not a hand-picked number: title + subtitle at 15 cps plus
+    # the 0.8 s look, and only this film gets the soft transition.
+    assert props.intro_frames == reading_frames("From first open to ready", subtitle, 30)
+    assert props.intro_frames == 158
+    assert props.intro_subtitle == subtitle
+    assert props.intro_fade_frames == 12
+    assert props.total_frames == 158 + props.clips[0].duration_frames + 120
+    welcome = props.clips[0].chapters[0]
+    assert welcome.id == "welcome"
+    assert welcome.zoom == pytest.approx(1.2)
+    # 1.5 s visible after the 12-frame intro dissolve.
+    assert welcome.ease_delay_frames == 57
+    assert welcome.ease_delay_frames - props.intro_fade_frames >= 45
 
 
 def test_capture_completes_when_answering_does_not_reset_the_scroll(

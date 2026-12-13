@@ -31,17 +31,23 @@ def union_focus(boxes: Sequence[Box]) -> Focus | None:
     return Focus(x=x, y=y, width=width, height=height)
 
 
+def focus_for_locators(locators: Sequence[Locator], *, scroll: bool = True) -> Focus | None:
+    """Normalize the union of one or more visible UI regions.
+
+    One locator keeps the single-block behaviour; several name blocks that are
+    co-visible in one scroll position, which the caller is responsible for
+    (scrolling each in turn would move the page between measurements).
+    """
+    boxes: list[FloatRect] = []
+    for locator in locators:
+        if scroll:
+            locator.scroll_into_view_if_needed()
+        box = locator.bounding_box()
+        if box is not None and box["width"] > 0 and box["height"] > 0:
+            boxes.append(box)
+    return union_focus(boxes)
+
+
 def focus_for_locator(locator: Locator, *, scroll: bool = True) -> Focus | None:
     """Normalize one visible UI region for the renderer's guided camera."""
-    if scroll:
-        locator.scroll_into_view_if_needed()
-    box = locator.bounding_box()
-    if box is None:
-        return None
-    x = max(0.0, min(1.0, box["x"] / CAPTURE_WIDTH))
-    y = max(0.0, min(1.0, box["y"] / CAPTURE_HEIGHT))
-    right = max(0.0, min(1.0, (box["x"] + box["width"]) / CAPTURE_WIDTH))
-    bottom = max(0.0, min(1.0, (box["y"] + box["height"]) / CAPTURE_HEIGHT))
-    if right <= x or bottom <= y:
-        return None
-    return Focus(x=x, y=y, width=right - x, height=bottom - y)
+    return focus_for_locators((locator,), scroll=scroll)

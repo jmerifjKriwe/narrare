@@ -89,6 +89,13 @@ LIBRARY_PAINT_LAG_SECONDS = 0.5
 # 7.80 against the 8.0 threshold); this 144-device-row band measures 3.35-3.66 on
 # painted frames and 12.28 on that blank, 4.3 points above the threshold.
 FORM_OUTGOING_BAND_BOTTOM_CSS = 96.0
+# The welcome chapter's camera: the full frame (hero plus the entry cards) holds
+# before the move, then eases to the two doors the caption names together. The
+# 1.2x crop keeps both cards readable without the old 1.75x dive onto one link.
+# The delay is 1.5 s of visible welcome after the 12-frame intro dissolve (0.4 s),
+# so a viewer sees the establishing frame for the full 1.5 s before the ease.
+WELCOME_EASE_DELAY_SECONDS = 1.9
+WELCOME_ZOOM = 1.2
 
 
 def require_fresh_instance(api: httpx.Client) -> None:
@@ -129,7 +136,21 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
     recorder.start()
 
     dead_signal_link = page.get_by_role("link", name="»Dead Signal«")
-    with recorder.chapter("welcome", dead_signal_link) as handle:
+    # The caption names a demo or a blank book: frame the two door cards together,
+    # not the one demo link, so both stay readable after the move. scroll=False
+    # keeps the close measurement on the scroll position the chapter filmed.
+    welcome_doors = (
+        page.get_by_test_id("welcome-card-open"),
+        page.get_by_test_id("welcome-card-demo"),
+    )
+    with recorder.chapter(
+        "welcome",
+        welcome_doors,
+        ready=dead_signal_link,
+        scroll=False,
+        zoom=WELCOME_ZOOM,
+        ease_delay=WELCOME_EASE_DELAY_SECONDS,
+    ) as handle:
         expect(welcome).to_be_visible()
         handle.hold(3.4)
         # The card is content-rich: a viewport crop matched the blank page a leaving

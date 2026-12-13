@@ -530,6 +530,7 @@ def test_first_start_recipe_loads_in_setup_mode() -> None:
     assert recipe.setup is True
     assert recipe.output == Path("assets/video/first-start.mp4")
     assert recipe.outro == OutroCopy(title="Begin with Dead Signal.")
+    assert recipe.intro_subtitle == "No account, no key — the real setup wizard."
 
 
 def test_build_video_props_rejects_a_clip_source_outside_its_package_capture() -> None:
@@ -973,6 +974,86 @@ def test_writer_never_serializes_paint_markers(tmp_path: Path) -> None:
             }
         ],
     }
+
+
+def test_intro_subtitle_is_opt_in_and_extends_only_its_films_card(tmp_path: Path) -> None:
+    subtitle = "No account, no key — the real setup wizard."
+    recipe = Recipe(
+        id="first-start",
+        title="From first open to ready",
+        demo="dead-signal",
+        locale="en",
+        packages=("entity_interview",),
+        output=Path("assets/video/first-start.mp4"),
+        intro_subtitle=subtitle,
+    )
+    clip = _clip(Chapter("open", "T", "C", 0.0, 1.0, None))
+
+    props = build_video_props(recipe, (clip,))
+
+    assert props.intro_frames == reading_frames("From first open to ready", subtitle, 30)
+    assert props.intro_frames == 158
+    assert props.intro_subtitle == subtitle
+    assert props.intro_fade_frames == 12
+    assert props.total_frames == 158 + 30 + 120
+
+    path = tmp_path / "with-subtitle.json"
+    write_video_props(path, props)
+    written = json.loads(path.read_text(encoding="utf-8"))
+    assert written["introFrames"] == 158
+    assert written["introSubtitle"] == subtitle
+    assert written["introFadeFrames"] == 12
+
+    plain = build_video_props(load_recipe(write_recipe(tmp_path)), (clip,))
+    assert plain.intro_frames == 120
+    assert plain.intro_subtitle is None
+    assert plain.intro_fade_frames == 0
+    plain_path = tmp_path / "plain.json"
+    write_video_props(plain_path, plain)
+    plain_written = json.loads(plain_path.read_text(encoding="utf-8"))
+    assert "introSubtitle" not in plain_written
+    assert "introFadeFrames" not in plain_written
+
+
+def test_recipe_rejects_an_overlong_or_empty_intro_subtitle(tmp_path: Path) -> None:
+    with pytest.raises(RecipeError, match="introSubtitle must be at most 90 characters"):
+        load_recipe(write_recipe(tmp_path, introSubtitle="x" * 91))
+    with pytest.raises(RecipeError, match="introSubtitle must be non-empty"):
+        load_recipe(write_recipe(tmp_path, introSubtitle="   "))
+
+
+def test_chapter_ease_delay_is_opt_in_and_serialized(tmp_path: Path) -> None:
+    delayed = _clip(Chapter("a", "T", "C", 0.0, 2.0, None, freeze_from=2.0, ease_delay=1.5))
+    props = build_video_props(_recipe(), (delayed,))
+    assert props.clips[0].chapters[0].ease_delay_frames == 45
+
+    path = tmp_path / "delayed.json"
+    write_video_props(path, props)
+    chapter = json.loads(path.read_text(encoding="utf-8"))["clips"][0]["chapters"][0]
+    assert chapter["easeDelayFrames"] == 45
+
+    plain = build_video_props(
+        _recipe(), (_clip(Chapter("b", "T", "C", 0.0, 2.0, None, freeze_from=2.0)),)
+    )
+    plain_path = tmp_path / "plain.json"
+    write_video_props(plain_path, plain)
+    plain_chapter = json.loads(plain_path.read_text(encoding="utf-8"))["clips"][0]["chapters"][0]
+    assert "easeDelayFrames" not in plain_chapter
+
+
+@pytest.mark.parametrize("ease_delay", [-0.1, float("nan")])
+def test_chapter_rejects_an_invalid_ease_delay(ease_delay: float) -> None:
+    clip = _clip(Chapter("a", "T", "C", 0.0, 2.0, None, freeze_from=2.0, ease_delay=ease_delay))
+
+    with pytest.raises(TimelineError, match="ease_delay"):
+        build_video_props(_recipe(), (clip,))
+
+
+def test_chapter_rejects_an_ease_delay_that_outlasts_the_live_part() -> None:
+    clip = _clip(Chapter("a", "T", "C", 0.0, 1.0, None, freeze_from=1.0, ease_delay=1.0))
+
+    with pytest.raises(TimelineError, match="live for only"):
+        build_video_props(_recipe(), (clip,))
 
 
 def test_recipe_rejects_subtitle_and_outro_body(tmp_path: Path) -> None:

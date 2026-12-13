@@ -122,7 +122,13 @@ navigation. If it exceeds 0.6 s the next chapter begins with a **camera cut**;
 otherwise it **eases** in. The first chapter of a clip always eases from the full
 frame. The recorder's action pre-roll waits 1.2 s before the first action of an
 eased chapter and 0.8 s of a cut chapter; the camera's own move is the first
-18 frames (0.6 s), after which it is still until the chapter ends. A page edge
+18 frames (0.6 s), after which it is still until the chapter ends. A package may
+opt into a **camera hold** (`ease_delay`) before that move and a **zoom**
+multiplier on the target; both default to the old behaviour. `first-start`'s
+`welcome` chapter is the one user of both: the full frame holds 1.9 s — the
+12-frame intro dissolve plus the 1.5 s establishing view a viewer actually
+sees — then eases to a 1.2x crop of the two door cards, so both "a demo" and
+"a blank book" are readable before the click. A page edge
 that lands within **6 %** of the frame edge is **snapped flush**, so no half
 header or margin sliver shows. A focus block that fits at the chosen scale is
 kept at least **48 px** inside the frame where page-cover allows, without
@@ -149,13 +155,24 @@ caption 32 px, index 16 px. If every corner is blocked, bottom-left stays and th
 sheets show it — the entity `review` (its form blocks every corner) and the planning
 `storyboard` (its stage grid does) are the two documented examples.
 
-The **intro and outro cards are 4 s each (120 frames)**. The intro carries only the
-localized series line and the film title; the outro only its eyebrow, the closing
-claim and the stand-in disclosure. The claim is the recipe's `outro.title`, or the
-localized default when the recipe has none (the entity film uses the default
-`Answers become canon.`). There is no subtitle and no outro body: the recipe has no
-`subtitle` field and its outro carries `title` only. The 120-frame card lengths are
-build defaults; a recipe does not set them.
+The **intro and outro cards are 4 s each (120 frames)** by default. The intro
+carries the localized series line and the film title; the outro only its eyebrow,
+the closing claim and the stand-in disclosure. The claim is the recipe's
+`outro.title`, or the localized default when the recipe has none (the entity film
+uses the default `Answers become canon.`). There is no subtitle and no outro body
+in the series default: `subtitle` remains a refused recipe field, the outro
+carries `title` only, and the 120-frame card lengths are build defaults a recipe
+does not set.
+
+**One documented exception** (owner decision, 2026-12-12): `first-start` sets the
+optional `introSubtitle` — `No account, no key — the real setup wizard.` — because
+its visitor has not installed Narrare yet and the title alone does not say what
+the film shows. The old series rule A5 ("no subtitle") still holds for the other
+three films. The field is opt-in: an absent `introSubtitle` keeps the 120-frame
+card, no subtitle and the hard cut. When present it derives the card's length
+with the same reading rule (`reading_frames(title, introSubtitle)`, so 158 frames
+/ 5.27 s for this film) and turns the cut into a 12-frame dissolve. The line
+renders at 40 px under the 94 px title, clearly larger than the 25 px eyebrow.
 
 ## Capture fidelity
 
@@ -246,9 +263,11 @@ A recipe selects reusable capture packages in playback order:
 
 `title` is the film card (≤ 30 characters); `outro.title` is the closing claim
 (≤ 30, title only — there is no outro body). The intro and outro cards are 120
-frames (4 s) each by default; a recipe does not set them. An unknown field,
-including the retired `subtitle` or an `outro.body`, is refused at load rather
-than ignored.
+frames (4 s) each by default; a recipe does not set them. The optional
+`introSubtitle` (≤ 90 characters) adds one explanatory line under the intro
+title; only `first-start` sets it, and its presence derives that film's longer
+card and its soft intro transition. An unknown field, including the retired
+`subtitle` or an `outro.body`, is refused at load rather than ignored.
 
 Each package lives in `scripts/demo_video/packages/<name>.py` and exposes
 `capture(page, api, novel_id, locale)`. It drives the real UI and returns one

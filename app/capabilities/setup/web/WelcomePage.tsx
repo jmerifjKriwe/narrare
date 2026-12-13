@@ -120,7 +120,10 @@ export function WelcomePage() {
       {/* Central interactive pathways — three unhurried choices */}
       <div className="my-6 grid w-full grid-cols-1 items-stretch gap-6 lg:grid-cols-3">
         {/* Card 1: open a new work — the wizard's door */}
-        <div className="group relative flex flex-col justify-between overflow-hidden rounded-lg border border-border bg-surface-container-low p-6 shadow-sm transition-all duration-300 hover:shadow-md">
+        <div
+          data-testid="welcome-card-open"
+          className="group relative flex flex-col justify-between overflow-hidden rounded-lg border border-border bg-surface-container-low p-6 shadow-sm transition-all duration-300 hover:shadow-md"
+        >
           <div aria-hidden="true" className="pointer-events-none absolute -bottom-6 -right-6 text-primary opacity-5">
             <Icon name="autoStories" size={170} />
           </div>
@@ -161,7 +164,10 @@ export function WelcomePage() {
         </div>
 
         {/* Card 2: explore a curated world — the three real demos */}
-        <div className="group flex flex-col justify-between rounded-lg border border-border bg-surface p-6 shadow-sm transition-all duration-300 hover:shadow-md">
+        <div
+          data-testid="welcome-card-demo"
+          className="group flex flex-col justify-between rounded-lg border border-border bg-surface p-6 shadow-sm transition-all duration-300 hover:shadow-md"
+        >
           <div className="flex flex-col">
             <div className="mb-4 flex items-center justify-between">
               <div className="flex h-10 w-10 items-center justify-center rounded border border-border bg-surface-container text-primary">

@@ -7,6 +7,7 @@
     "first_start"
   ],
   "setup": true,
+  "introSubtitle": "No account, no key — the real setup wizard.",
   "output": "assets/video/first-start.mp4",
   "outro": {
     "title": "Begin with Dead Signal."

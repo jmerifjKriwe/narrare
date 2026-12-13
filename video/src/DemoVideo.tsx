@@ -30,14 +30,33 @@ const OLIVE = "#606127";
 const serif = '"EB Garamond", Georgia, serif';
 const sans = '"Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
 
-function Intro({title, locale}: {title: string; locale: string}) {
+function Intro({
+  title,
+  locale,
+  subtitle,
+  fadeOutAt = null,
+  fadeFrames = 0,
+}: {
+  title: string;
+  locale: string;
+  subtitle: string | null;
+  fadeOutAt?: number | null;
+  fadeFrames?: number;
+}) {
   const frame = useCurrentFrame();
   const {fps} = useVideoConfig();
   const reveal = spring({frame, fps, config: {damping: 22, stiffness: 90}});
   const opacity = interpolate(frame, [0, 12], [0, 1], {extrapolateRight: "clamp"});
+  const cardOpacity =
+    fadeOutAt === null || fadeFrames <= 0
+      ? 1
+      : interpolate(frame, [fadeOutAt, fadeOutAt + fadeFrames], [1, 0], {
+          extrapolateLeft: "clamp",
+          extrapolateRight: "clamp",
+        });
 
   return (
-    <AbsoluteFill style={{background: PAPER, color: INK, padding: "7% 9%"}}>
+    <AbsoluteFill style={{opacity: cardOpacity, background: PAPER, color: INK, padding: "7% 9%"}}>
       <div
         style={{
           position: "absolute",
@@ -74,6 +93,20 @@ function Intro({title, locale}: {title: string; locale: string}) {
         <div style={{fontFamily: serif, fontSize: 94, lineHeight: 1.02, maxWidth: 1500}}>
           {title}
         </div>
+        {subtitle === null ? null : (
+          <div
+            style={{
+              fontFamily: sans,
+              fontSize: 40,
+              lineHeight: 1.3,
+              maxWidth: 1500,
+              marginTop: 26,
+              color: "#4F4A42",
+            }}
+          >
+            {subtitle}
+          </div>
+        )}
       </div>
       <div
         style={{
@@ -250,12 +283,10 @@ export function DemoVideo(props: DemoVideoProps) {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
   });
+  const introFadeFrames = props.introFadeFrames ?? 0;
 
   return (
     <AbsoluteFill style={{background: INK}}>
-      <Sequence durationInFrames={props.introFrames} name="Intro">
-        <Intro title={props.title} locale={props.locale} />
-      </Sequence>
       {props.clips.map((clip) => (
         <Sequence
           key={clip.id}
@@ -266,6 +297,17 @@ export function DemoVideo(props: DemoVideoProps) {
           <ClipScene clip={clip} />
         </Sequence>
       ))}
+      {/* Drawn after the clips so the opt-in intro dissolve covers the first
+          clip's opening frames; a zero fade ends exactly at the clip start. */}
+      <Sequence durationInFrames={props.introFrames + introFadeFrames} name="Intro">
+        <Intro
+          title={props.title}
+          locale={props.locale}
+          subtitle={props.introSubtitle ?? null}
+          fadeOutAt={introFadeFrames > 0 ? props.introFrames : null}
+          fadeFrames={introFadeFrames}
+        />
+      </Sequence>
       <Sequence
         from={props.totalFrames - props.outroFrames}
         durationInFrames={props.outroFrames}

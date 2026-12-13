@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import expect
 
-from scripts.demo_video.focus import focus_for_locator, union_focus
+from scripts.demo_video.focus import focus_for_locators, union_focus
 from scripts.demo_video_manifest import CaptureError, Chapter, Clip, EntitySuggestion, Focus
 
 if TYPE_CHECKING:
@@ -50,19 +50,24 @@ TYPE_DELAY_MS = 45
 _WAIT_EPSILON = 1e-6
 
 
-def _keep_clear_locators(
-    keep_clear: Locator | Sequence[Locator] | None,
-) -> tuple[Locator, ...]:
-    """One keep-clear block or several, as the tuple the chapter's close measures."""
-    if keep_clear is None:
+def _locator_tuple(value: Locator | Sequence[Locator] | None, *, field: str) -> tuple[Locator, ...]:
+    """One block or several, as the tuple the chapter's close measures."""
+    if value is None:
         return ()
-    locators = tuple(keep_clear) if isinstance(keep_clear, Sequence) else (keep_clear,)
+    locators = tuple(value) if isinstance(value, Sequence) else (value,)
     for locator in locators:
         if not callable(getattr(locator, "scroll_into_view_if_needed", None)) or not callable(
             getattr(locator, "bounding_box", None)
         ):
-            raise CaptureError("every keep_clear entry must be a locator")
+            raise CaptureError(f"every {field} entry must be a locator")
     return locators
+
+
+def _keep_clear_locators(
+    keep_clear: Locator | Sequence[Locator] | None,
+) -> tuple[Locator, ...]:
+    """One keep-clear block or several, as the tuple the chapter's close measures."""
+    return _locator_tuple(keep_clear, field="keep_clear")
 
 
 class ChapterHandle:
@@ -131,9 +136,11 @@ class Recorder:
         self._last_action_leaves = False
         self._last_hold: float | None = None
         self._chapter_open = False
-        self._chapter_focus: Locator | None = None
+        self._chapter_focus: tuple[Locator, ...] = ()
         self._chapter_keep_clear: tuple[Locator, ...] = ()
         self._chapter_scroll = True
+        self._chapter_zoom = 1.0
+        self._chapter_ease_delay = 0.0
         self._focus_snapshot: tuple[Focus | None, Focus | None] | None = None
 
     @property
@@ -153,18 +160,23 @@ class Recorder:
     def chapter(
         self,
         identifier: str,
-        focus: Locator | None = None,
+        focus: Locator | Sequence[Locator] | None = None,
         *,
         ready: Locator | None = None,
         keep_clear: Locator | Sequence[Locator] | None = None,
         scroll: bool = True,
+        zoom: float = 1.0,
+        ease_delay: float = 0.0,
     ) -> Generator[ChapterHandle]:
         """Record one chapter from its ready screen to 0.15 s past its last action.
 
-        ``keep_clear`` may name one block or several; the chapter keeps the union of
-        every block it names clear of its caption. Several blocks must be co-visible
-        in one scroll position: the recorder does not union boxes measured across
-        different scroll positions.
+        ``focus`` may name one block or several; several are unioned into the one
+        camera rectangle, for a chapter that frames a pair of cards together. The
+        blocks must be co-visible in one scroll position. ``keep_clear`` likewise may
+        name one block or several; the chapter keeps the union of every block it
+        names clear of its caption. ``zoom`` multiplies the focus's camera scale and
+        ``ease_delay`` holds the full frame before an eased move starts; both are
+        package-local and default to the old framing and the immediate ease.
         """
         if identifier not in self._copy:
             raise CaptureError(f"chapter {identifier!r} has no copy in this clip")
@@ -177,8 +189,9 @@ class Recorder:
         # Normalized (and validated) before any chapter state is set, so a block
         # that is not a locator fails here instead of at the snapshot or the close.
         keep_clear_locators = _keep_clear_locators(keep_clear)
+        focus_locators = _locator_tuple(focus, field="focus")
 
-        target = ready if ready is not None else focus
+        target = ready if ready is not None else (focus_locators[0] if focus_locators else None)
         if target is not None:
             # Playwright's web-first expectation raises AssertionError when it gives up, and
             # a plain wait raises its TimeoutError; either way the screen never arrived.
@@ -201,9 +214,11 @@ class Recorder:
         self._last_action_leaves = False
         self._last_hold = None
         self._chapter_open = True
-        self._chapter_focus = focus
+        self._chapter_focus = focus_locators
         self._chapter_keep_clear = keep_clear_locators
         self._chapter_scroll = scroll
+        self._chapter_zoom = zoom
+        self._chapter_ease_delay = ease_delay
         self._focus_snapshot = None
         try:
             yield ChapterHandle(self)
@@ -213,8 +228,10 @@ class Recorder:
         finally:
             self._preroll_end = None
             self._chapter_open = False
-            self._chapter_focus = None
+            self._chapter_focus = ()
             self._chapter_keep_clear = ()
+            self._chapter_zoom = 1.0
+            self._chapter_ease_delay = 0.0
             self._focus_snapshot = None
 
     def click(self, locator: Locator, *, leaves: bool = False) -> None:
@@ -333,6 +350,8 @@ class Recorder:
                 freeze_from=close,
                 keep_clear=keep_clear_box,
                 camera=camera,
+                zoom=self._chapter_zoom,
+                ease_delay=self._chapter_ease_delay,
             )
         )
         self._last_close = close
@@ -351,7 +370,7 @@ class Recorder:
             if box is not None and box["width"] > 0 and box["height"] > 0:
                 keep_clear_boxes.append(box)
         return (
-            focus_for_locator(focus, scroll=self._chapter_scroll) if focus is not None else None,
+            focus_for_locators(focus, scroll=self._chapter_scroll) if focus else None,
             union_focus(keep_clear_boxes),
         )
 

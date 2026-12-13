@@ -154,7 +154,8 @@ export function chapterCamera(
   }
   const from =
     previous === null ? FULL_FRAME : targetFor(previous.focus, width, height, previous.zoom ?? 1);
-  const progress = clamp(localFrame / CAMERA_EASE_FRAMES, 0, 1);
+  const delay = chapter.easeDelayFrames ?? 0;
+  const progress = clamp((localFrame - delay) / CAMERA_EASE_FRAMES, 0, 1);
   const eased = 1 - (1 - progress) ** 3;
 
   return {

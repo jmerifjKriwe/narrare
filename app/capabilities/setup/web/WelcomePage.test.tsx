@@ -161,6 +161,15 @@ describe("the welcome screen", () => {
     expect(screen.getByText(de["setup.welcome.comingSoon"])).toBeTruthy();
   });
 
+  it("marks the two door cards for the demo capture", async () => {
+    renderWelcome();
+    await screen.findByRole("heading", { level: 1 });
+
+    // The first-start capture frames these two cards together; the ids are its contract.
+    expect(screen.getByTestId("welcome-card-open")).toBeTruthy();
+    expect(screen.getByTestId("welcome-card-demo")).toBeTruthy();
+  });
+
   it("carries the three real demos — title, genre, chapters, and their doors", async () => {
     renderWelcome();
     await screen.findByRole("heading", { level: 1 });
