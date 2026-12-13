@@ -120,8 +120,8 @@ embed-eval *args:
 test workers="":
     uv run pytest app scripts/tests -v -n "$(uv run python -m scripts.worker_count --mode test --workers "{{workers}}")"
 
-# One file or one node: just test-file app/capabilities/chat/tests/test_chat.py
 # E2E files go through `just test-e2e-file` so the machine guard applies.
+# One file or one node: just test-file app/capabilities/chat/tests/test_chat.py
 [group("Tests")]
 test-file file:
     uv run pytest "{{file}}" -v
