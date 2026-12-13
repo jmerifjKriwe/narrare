@@ -151,7 +151,7 @@ def _attempt(action: str, operation: Callable[..., None], *paths: Path) -> list[
 
 def _require_subset(staged: Path, names: Iterable[str]) -> tuple[str, ...]:
     """Refuse a subset capture that does not hold exactly the named frames."""
-    selected = tuple(names)
+    selected = tuple(dict.fromkeys(names))
     if not selected:
         raise SystemExit("a subset capture needs at least one shot name")
     expected = {f"{name}.png" for name in selected}

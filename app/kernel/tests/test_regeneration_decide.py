@@ -11,12 +11,11 @@ leaves the supplied ``before`` untouched.
 from __future__ import annotations
 
 import subprocess  # nosec B404 - CompletedProcess type for the mocked gh/git runs
-from typing import TYPE_CHECKING, Any
+from typing import Any
+
+import pytest
 
 from scripts.regeneration_decide import footer_action, main, resolve_before
-
-if TYPE_CHECKING:
-    import pytest
 
 BEFORE = "1" * 40
 SHA = "2" * 40
@@ -116,6 +115,146 @@ def test_widen_cli_prints_the_resolved_before(
                 "widen",
                 "--before",
                 BEFORE,
+                "--sha",
+                SHA,
+                "--workflow-file",
+                "screenshots.yml",
+                "--repository",
+                "owner/repo",
+            ]
+        )
+        == 0
+    )
+    assert capsys.readouterr().out.splitlines() == [PREVIOUS_RUN]
+
+
+# --- resolve_before guards and widen CLI ---
+
+
+def test_resolve_before_keeps_before_when_previous_run_is_empty(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = _mock_gh_and_git(monkeypatch, previous_run="", is_ancestor=True)
+
+    resolved = resolve_before(BEFORE, SHA, "screenshots.yml", "owner/repo", "secret-token")
+
+    assert resolved == BEFORE
+    assert len(calls["argv"]) == 1
+
+
+def test_resolve_before_keeps_before_when_previous_run_is_malformed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = _mock_gh_and_git(monkeypatch, previous_run="not-a-sha", is_ancestor=True)
+
+    resolved = resolve_before(BEFORE, SHA, "screenshots.yml", "owner/repo", "secret-token")
+
+    assert resolved == BEFORE
+    assert len(calls["argv"]) == 1
+
+
+def test_resolve_before_keeps_before_when_sha_is_malformed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = _mock_gh_and_git(monkeypatch, previous_run=PREVIOUS_RUN, is_ancestor=True)
+
+    resolved = resolve_before(BEFORE, "not-a-sha", "screenshots.yml", "owner/repo", "secret-token")
+
+    assert resolved == BEFORE
+    assert len(calls["argv"]) == 1
+
+
+def test_resolve_before_raises_when_gh_is_missing(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        raise AssertionError(f"subprocess must not run without gh: {argv!r}")
+
+    def fake_which(_name: str) -> str | None:
+        return None
+
+    monkeypatch.setattr("scripts.regeneration_decide.subprocess.run", fake_run)
+    monkeypatch.setattr("scripts.regeneration_decide.shutil.which", fake_which)
+
+    with pytest.raises(RuntimeError, match="gh is required"):
+        resolve_before(BEFORE, SHA, "screenshots.yml", "owner/repo", "secret-token")
+
+
+def test_resolve_before_raises_when_gh_api_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if "api" in argv:
+            return subprocess.CompletedProcess(args=argv, returncode=1, stdout="", stderr="boom\n")
+        raise AssertionError(f"unexpected argv: {argv!r}")
+
+    def fake_which(_name: str) -> str:
+        return "/usr/bin/fake"
+
+    monkeypatch.setattr("scripts.regeneration_decide.subprocess.run", fake_run)
+    monkeypatch.setattr("scripts.regeneration_decide.shutil.which", fake_which)
+
+    with pytest.raises(RuntimeError, match=r"gh api .* failed \(1\): boom"):
+        resolve_before(BEFORE, SHA, "screenshots.yml", "owner/repo", "secret-token")
+
+
+def test_resolve_before_keeps_before_when_git_is_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: dict[str, Any] = {}
+
+    def fake_run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        calls.setdefault("argv", []).append(argv)
+        if "api" in argv:
+            return subprocess.CompletedProcess(
+                args=argv, returncode=0, stdout=f"{PREVIOUS_RUN}\n", stderr=""
+            )
+        raise AssertionError(f"merge-base must not run without git: {argv!r}")
+
+    def fake_which(name: str) -> str | None:
+        return "/usr/bin/fake" if name == "gh" else None
+
+    monkeypatch.setattr("scripts.regeneration_decide.subprocess.run", fake_run)
+    monkeypatch.setattr("scripts.regeneration_decide.shutil.which", fake_which)
+
+    resolved = resolve_before(BEFORE, SHA, "screenshots.yml", "owner/repo", "secret-token")
+
+    assert resolved == BEFORE
+    assert len(calls["argv"]) == 1
+
+
+def test_widen_cli_requires_a_token(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+
+    with pytest.raises(SystemExit) as exit_info:
+        main(
+            [
+                "widen",
+                "--before",
+                BEFORE,
+                "--sha",
+                SHA,
+                "--workflow-file",
+                "screenshots.yml",
+                "--repository",
+                "owner/repo",
+            ]
+        )
+
+    assert exit_info.value.code == 2
+    assert "token" in capsys.readouterr().err.lower()
+
+
+def test_widen_cli_accepts_an_empty_before(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _mock_gh_and_git(monkeypatch, previous_run=PREVIOUS_RUN, is_ancestor=True)
+    monkeypatch.setenv("GH_TOKEN", "secret-token")
+
+    assert (
+        main(
+            [
+                "widen",
+                "--before",
+                "",
                 "--sha",
                 SHA,
                 "--workflow-file",

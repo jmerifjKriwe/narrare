@@ -802,3 +802,60 @@ def test_load_recipes_rejects_a_duplicate_id(tmp_path: Path) -> None:
     )
     with pytest.raises(ValueError, match="duplicate recipe id"):
         load_recipes(tmp_path)
+
+
+# --- renamed/deleted recipe and package history ---
+
+
+def _delete_committed(repo: Path, relpath: str, message: str = "delete") -> str:
+    _git(repo, "rm", relpath)
+    _git(repo, "commit", "-m", message)
+    return _head(repo)
+
+
+def test_delete_recipe_json_skips_cleanly(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path)
+    _seed_two_recipes(repo)
+    before = _head(repo)
+    sha = _delete_committed(repo, "docs/demos/first-start.json", "remove first-start recipe")
+
+    run, reason, recipes = decide("push", before, sha, repo)
+
+    assert run is False
+    assert reason == "no film path changed and no regenerate override; skipping"
+    assert recipes == ()
+
+
+def test_rename_recipe_json_selects_the_new_id(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path)
+    _seed_two_recipes(repo)
+    before = _head(repo)
+    _git(repo, "mv", "docs/demos/first-start.json", "docs/demos/first-start-renamed.json")
+    renamed = repo / "docs" / "demos" / "first-start-renamed.json"
+    data = json.loads(renamed.read_text(encoding="utf-8"))
+    data["id"] = "first-start-renamed"
+    renamed.write_text(json.dumps(data), encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-m", "rename first-start recipe")
+    sha = _head(repo)
+
+    run, _reason, recipes = decide("push", before, sha, repo)
+
+    assert run is True
+    assert recipes == ("first-start-renamed",)
+
+
+def test_delete_unused_capture_package_skips_cleanly(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path)
+    _seed_two_recipes(repo)
+    _commit_change(repo, "scripts/demo_video/packages/unused_package.py")
+    before = _head(repo)
+    sha = _delete_committed(
+        repo, "scripts/demo_video/packages/unused_package.py", "remove unused package"
+    )
+
+    run, reason, recipes = decide("push", before, sha, repo)
+
+    assert run is False
+    assert reason == "no film path changed and no regenerate override; skipping"
+    assert recipes == ()

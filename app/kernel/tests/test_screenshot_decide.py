@@ -540,9 +540,13 @@ def test_the_workflow_passes_the_shot_selection_to_the_capture_step() -> None:
     steps: list[dict[str, Any]] = workflow["jobs"]["screenshots"]["steps"]
     step = next(s for s in steps if s.get("name") == "Regenerate screenshots")
     assert "needs.decide.outputs.shots" in step["env"]["SHOTS"]
+    assert "github.event_name" in step["env"]["EVENT"]
     script = _step_script("screenshots", "Regenerate screenshots")
-    assert "--shots" in script
-    assert '"$SHOTS"' in script
+    assert '[ "$EVENT" = "push" ]' in script
+    assert '--shots "$SHOTS"' in script
+    assert script.count("--shots") == 1
+    full_capture = "just screenshots --out assets/screenshots --index docs/screenshots/README.md\n"
+    assert full_capture in script
     assert "${{" not in script
 
 
@@ -578,3 +582,46 @@ def test_the_workflow_widens_the_decide_range_and_captures_from_main() -> None:
     assert '"$TRIGGER_REF"' in hint["run"]
     assert '"$TRIGGER_SHA"' in hint["run"]
     assert "${{" not in hint["run"]
+
+
+# --- renamed/deleted mapped path and deleted master history ---
+
+
+def _delete_committed(repo: Path, relpath: str, message: str) -> str:
+    _git(repo, "rm", relpath)
+    _git(repo, "commit", "-m", message)
+    return _git(repo, "rev-parse", "HEAD").stdout.strip()
+
+
+def test_rename_mapped_page_to_unmapped_path_falls_back_to_all_shots(tmp_path: Path) -> None:
+    repo, _base = _repo_with_base(tmp_path)
+    before = _commit(repo, {CAUSALITY_PAGE: "page\n"}, "add the causality page")
+    _git(repo, "mv", CAUSALITY_PAGE, "app/capabilities/planning/web/CausalityView.tsx")
+    _git(repo, "commit", "-m", "rename the causality page")
+    after = _git(repo, "rev-parse", "HEAD").stdout.strip()
+
+    assert decide("push", before, after, repo) == (
+        True,
+        "UI path changed: regenerate",
+        ALL_SHOTS,
+    )
+
+
+def test_delete_mapped_file_selects_its_shots_without_crashing(tmp_path: Path) -> None:
+    repo, _base = _repo_with_base(tmp_path)
+    before = _commit(repo, {CAUSALITY_PAGE: "page\n"}, "add the causality page")
+    after = _delete_committed(repo, CAUSALITY_PAGE, "remove the causality page")
+
+    assert decide("push", before, after, repo) == (
+        True,
+        "UI path changed: regenerate",
+        CAUSALITY_SHOTS,
+    )
+
+
+def test_delete_screenshot_master_skips(tmp_path: Path) -> None:
+    repo, _base = _repo_with_base(tmp_path)
+    before = _commit(repo, {"assets/screenshots/27-causality.png": "png\n"}, "add a master")
+    after = _delete_committed(repo, "assets/screenshots/27-causality.png", "remove a master")
+
+    assert decide("push", before, after, repo) == (False, SKIP_REASON, ())

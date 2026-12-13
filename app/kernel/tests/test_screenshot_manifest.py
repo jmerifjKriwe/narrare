@@ -243,6 +243,19 @@ def test_index_escapes_markdown_in_titles_and_captions() -> None:
                 "40-graph-dark",
             ],
         ),
+        (
+            "app/capabilities/knowledge/web/entityCreate/EntityCreateDialog.tsx",
+            [
+                "25-dossiers",
+                "46-dossiers-dark",
+                "31-entity-create",
+                "32-entity-create-dark",
+                "33-entity-interview",
+                "34-entity-interview-dark",
+                "39-graph",
+                "40-graph-dark",
+            ],
+        ),
     ],
     ids=lambda value: value if isinstance(value, str) else "shots",
 )

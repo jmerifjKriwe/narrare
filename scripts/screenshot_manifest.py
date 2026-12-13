@@ -476,6 +476,8 @@ _SHOT_PATHS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "46-dossiers-dark",
             "31-entity-create",
             "32-entity-create-dark",
+            "33-entity-interview",
+            "34-entity-interview-dark",
             "39-graph",
             "40-graph-dark",
         ),

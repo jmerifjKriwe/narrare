@@ -262,3 +262,108 @@ def test_main_rejects_an_unknown_shot_before_capturing(
 
     assert exit_info.value.code == 2
     assert calls == []
+
+
+# --- publish_subset guards and --shots CLI routing ---
+
+
+def _subset_fixture(tmp_path: Path, staged_names: list[str]) -> tuple[Path, Path, Path, Path]:
+    masters = tmp_path / "assets" / "screenshots"
+    masters.mkdir(parents=True)
+    (masters / "27-causality.png").write_bytes(b"old-27-causality")
+    (masters / "41-timeline.png").write_bytes(b"old-41-timeline")
+    index = tmp_path / "docs" / "README.md"
+    index.parent.mkdir(parents=True, exist_ok=True)
+    index.write_text("previous index\n", encoding="utf-8")
+    staged = tmp_path / "stage" / "masters"
+    staged.mkdir(parents=True)
+    for name in staged_names:
+        (staged / f"{name}.png").write_bytes(b"new-" + name.encode())
+    staged_index = tmp_path / "stage" / "README.md"
+    staged_index.write_text("new index\n", encoding="utf-8")
+    return masters, index, staged, staged_index
+
+
+def test_publish_subset_deduplicates_duplicate_names(tmp_path: Path) -> None:
+    from scripts.screenshots_publish import publish_subset
+
+    masters, index, staged, staged_index = _subset_fixture(tmp_path, ["27-causality"])
+
+    publish_subset(masters, index, staged, staged_index, ["27-causality", "27-causality"])
+
+    assert (masters / "27-causality.png").read_bytes() == b"new-27-causality"
+    assert (masters / "41-timeline.png").read_bytes() == b"old-41-timeline"
+    assert index.read_text(encoding="utf-8") == "new index\n"
+
+
+def test_publish_subset_rejects_empty_names(tmp_path: Path) -> None:
+    from scripts.screenshots_publish import publish_subset
+
+    masters, index, staged, staged_index = _subset_fixture(tmp_path, ["27-causality"])
+
+    with pytest.raises(SystemExit, match="at least one shot name"):
+        publish_subset(masters, index, staged, staged_index, [])
+
+
+def test_publish_subset_rejects_a_missing_staged_png(tmp_path: Path) -> None:
+    from scripts.screenshots_publish import publish_subset
+
+    masters, index, staged, staged_index = _subset_fixture(tmp_path, ["27-causality"])
+
+    with pytest.raises(SystemExit, match=r"missing=\['41-timeline\.png'\]"):
+        publish_subset(masters, index, staged, staged_index, ["27-causality", "41-timeline"])
+
+
+def test_publish_subset_rejects_an_extra_staged_png(tmp_path: Path) -> None:
+    from scripts.screenshots_publish import publish_subset
+
+    masters, index, staged, staged_index = _subset_fixture(tmp_path, ["27-causality", "extra"])
+
+    with pytest.raises(SystemExit, match=r"extra=\['extra\.png'\]"):
+        publish_subset(masters, index, staged, staged_index, ["27-causality"])
+
+
+def test_main_rejects_an_empty_shots_value(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls: list[Any] = []
+    monkeypatch.setattr(screenshots, "capture", _fake_capture([], calls))
+
+    with pytest.raises(SystemExit) as exit_info:
+        screenshots.main(
+            [
+                "--out",
+                str(tmp_path / "assets" / "screenshots"),
+                "--index",
+                str(tmp_path / "docs" / "README.md"),
+                "--shots",
+                "",
+            ]
+        )
+
+    assert exit_info.value.code == 2
+    assert "--shots needs at least one shot name" in capsys.readouterr().err
+    assert calls == []
+
+
+def test_main_with_every_shot_name_routes_through_full_publish(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from scripts.screenshot_manifest import SHOTS
+
+    out = tmp_path / "assets" / "screenshots"
+    out.mkdir(parents=True)
+    (out / "stale-extra.png").write_bytes(b"stale")
+    for shot in SHOTS:
+        (out / shot.filename).write_bytes(b"old-" + shot.name.encode())
+    index = tmp_path / "docs" / "README.md"
+    calls: list[Any] = []
+    monkeypatch.setattr(screenshots, "capture", _fake_capture([s.name for s in SHOTS], calls))
+    all_names = ",".join(shot.name for shot in reversed(SHOTS))
+
+    assert screenshots.main(["--out", str(out), "--index", str(index), "--shots", all_names]) == 0
+
+    assert calls == [tuple(shot.name for shot in SHOTS)]
+    assert not (out / "stale-extra.png").exists()
+    for shot in SHOTS:
+        assert (out / shot.filename).read_bytes() == b"new-" + shot.name.encode(), shot.name

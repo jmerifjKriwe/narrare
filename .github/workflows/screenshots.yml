@@ -125,7 +125,17 @@ jobs:
       - name: Regenerate screenshots
         env:
           SHOTS: ${{ needs.decide.outputs.shots }}
-        run: just screenshots --out assets/screenshots --index docs/screenshots/README.md --shots "$SHOTS"
+          EVENT: ${{ github.event_name }}
+        # Only a push carries a shot selection computed against main. A
+        # dispatch or schedule captures every frame on main (no --shots):
+        # the decide job checked out its own ref, whose manifest may not
+        # match main's, so its selection must never reach main's capture.
+        run: |
+          if [ "$EVENT" = "push" ]; then
+            just screenshots --out assets/screenshots --index docs/screenshots/README.md --shots "$SHOTS"
+          else
+            just screenshots --out assets/screenshots --index docs/screenshots/README.md
+          fi
       - name: Open pull request if images changed
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

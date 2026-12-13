@@ -17,7 +17,7 @@ in process, so a long path list cannot die of SIGPIPE under
 crafted value cannot be read as a git option.
 
 ``resolve_before`` is the Python form of the widening the demo-videos
-workflow performs inline: a queued push can be displaced by a newer
+workflow used to perform inline: a queued push can be displaced by a newer
 one, shrinking its decide range to the surviving push alone, so the
 range widens to the last successful run of the same workflow when that
 run's commit is an ancestor of the pushed commit. A failed ``gh``
@@ -193,6 +193,8 @@ def resolve_before(
         raise RuntimeError(f"gh api {endpoint} failed ({completed.returncode}): {detail}")
     previous = completed.stdout.strip()
     if not previous or previous == sha:
+        return before
+    if not COMMIT_ID.fullmatch(previous) or not COMMIT_ID.fullmatch(sha):
         return before
     executable = shutil.which("git")
     if executable is None:
