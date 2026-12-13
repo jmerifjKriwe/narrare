@@ -20,7 +20,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import delete
 
 from app.api.main import app
-from app.capabilities.settings import schemas as settings_schemas
+from app.capabilities.settings import settings_schemas
 from app.capabilities.settings.schemas import SettingsUpdate
 from app.capabilities.settings.service import SettingsService
 from app.kernel.auth import LOCAL_USER_ID

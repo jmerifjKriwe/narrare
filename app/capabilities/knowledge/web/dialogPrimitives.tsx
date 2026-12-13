@@ -1,0 +1,393 @@
+/**
+ * The CRUD dialog primitives, split out of crudDialogs.tsx: the modal
+ * shell, form fields, confirm chrome and shared constants every dialog
+ * composes. Pure presentation over the translation seam.
+ */
+
+import { useEffect, useId, useRef, type ReactNode, type RefObject } from "react";
+import type { Entity } from "@shell/lib/api/client";
+import { useTranslation } from "@shell/lib/i18n";
+import { FOCUS } from "@shell/ui/card";
+import { Icon } from "@shell/ui/icons";
+import { useModalKeys } from "@shell/ui/modalKeys";
+
+/** The brand serif, the BookCover pattern: one stack, read from the token. */
+export const SERIF = "[font-family:var(--font-serif)]";
+
+/** The schema's bounds, mirrored on the inputs so the writer meets them
+ *  before the wire does: the name column's width, the relation type's cap. */
+export const NAME_MAX = 200;
+
+export const RELATION_TYPE_MAX = 80;
+
+export const INPUT =
+  "w-full rounded border border-border bg-surface-container-low px-2.5 py-1.5 text-body text-foreground";
+
+/** The shell's busy face (the quick menu's spinner): a ring with one
+ *  transparent quarter, turning. No glyph — the motion is the mark. */
+export function Spinner({ tone = "primary" }: { tone?: "primary" | "danger" }) {
+  const ring = tone === "danger" ? "border-danger" : "border-primary-foreground";
+  return (
+    <span aria-hidden="true" className={`h-3.5 w-3.5 shrink-0 animate-spin rounded-full border border-t-transparent ${ring}`} />
+  );
+}
+
+/** The loss-free error line with the retry that re-runs the very ask — the
+ *  shelf quick menu's gentle error, inside the panel. */
+export function ErrorLine({ message, onRetry }: { message: string; onRetry: () => void }) {
+  const t = useTranslation();
+  return (
+    <div role="alert" className="rounded-lg border border-rule border-l-2 border-l-danger bg-surface-container-lowest p-2.5 text-left">
+      <div className="flex items-start gap-1.5">
+        <span className="mt-0.5 shrink-0 text-danger">
+          <Icon name="warning" size={14} />
+        </span>
+        <div className="flex-1">
+          <p className="text-meta leading-tight text-foreground">{message}</p>
+          <button
+            type="button"
+            onClick={onRetry}
+            className={`mt-1 inline-flex items-center gap-1 text-meta font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
+          >
+            {t("knowledge.crud.retry")}
+            <Icon name="refresh" size={12} />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** The modal frame: the scrim, the panel, the shared keyboard discipline and
+ *  the focus contract. `onDismiss` is the dialog's own guarded close (Escape
+ *  and, when `scrimDismiss`, a press outside); focus lands on `focusRef` and
+ *  returns to the opener on unmount. A destructive write that RETIRES its
+ *  opener (a deleted row, a folded dossier) sets `retiredRef`; the return then
+ *  lands on `survivorFocusId` — the container that survives the write — instead
+ *  of an opener that is gone, so focus never falls to the body. `refusal`
+ *  is the edit's own hold sentence (dirty or busy): Escape then speaks it
+ *  instead of swallowing the key (#1024). */
+export function Modal({
+  openerId,
+  role,
+  headingId,
+  bodyId,
+  onDismiss,
+  refusal,
+  scrimDismiss,
+  focusRef,
+  panelClassName,
+  panelTestId,
+  survivorFocusId,
+  retiredRef,
+  children,
+}: {
+  openerId: string;
+  role: "dialog" | "alertdialog";
+  headingId: string;
+  bodyId?: string;
+  onDismiss: () => void;
+  refusal?: string;
+  scrimDismiss: boolean;
+  focusRef: RefObject<HTMLElement | null>;
+  panelClassName: string;
+  panelTestId?: string;
+  survivorFocusId?: string;
+  retiredRef?: RefObject<boolean>;
+  children: ReactNode;
+}) {
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const escapeNotice = useModalKeys(panelRef, onDismiss, { refusal });
+  useEffect(() => {
+    focusRef.current?.focus();
+    return () => {
+      const retired = retiredRef?.current === true;
+      const id = retired && survivorFocusId !== undefined ? survivorFocusId : openerId;
+      document.getElementById(id)?.focus();
+    };
+  }, [openerId, focusRef, survivorFocusId, retiredRef]);
+  return (
+    <div
+      data-testid="modal-scrim"
+      role="presentation"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[1px]"
+      onMouseDown={(event) => {
+        if (scrimDismiss && event.target === event.currentTarget) onDismiss();
+      }}
+    >
+      <div
+        ref={panelRef}
+        role={role}
+        aria-modal="true"
+        aria-labelledby={headingId}
+        aria-describedby={bodyId}
+        data-testid={panelTestId}
+        className={panelClassName}
+      >
+        {/* The edit's keyboard hold note: empty until Escape meets an
+            unsaved or running dialog, then the sentence the reader hears. */}
+        {escapeNotice}
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/** The form panel's header: the serif heading and the cross that closes
+ *  (honestly unavailable while busy or dirty). */
+export function FormHeader({
+  headingId,
+  title,
+  badge,
+  busy,
+  dirty,
+  onClose,
+}: {
+  headingId: string;
+  title: string;
+  badge?: string;
+  busy: boolean;
+  dirty: boolean;
+  onClose: () => void;
+}) {
+  const t = useTranslation();
+  const held = busy || dirty;
+  return (
+    <div className="flex items-start justify-between gap-2">
+      <div className="flex min-w-0 items-center gap-2">
+        <h2 id={headingId} className={`${SERIF} text-body font-semibold text-foreground`}>
+          {title}
+        </h2>
+        {badge !== undefined && (
+          <span className="shrink-0 rounded bg-surface-container-high px-2 py-0.5 text-meta font-medium text-foreground">
+            {badge}
+          </span>
+        )}
+      </div>
+      <button
+        type="button"
+        disabled={held}
+        aria-label={t("knowledge.crud.close")}
+        onClick={onClose}
+        className={`flex h-6 w-6 items-center justify-center rounded text-muted transition-colors hover:text-foreground ${FOCUS} ${held ? "cursor-not-allowed opacity-50" : ""}`}
+      >
+        <Icon name="cross" size={14} />
+      </button>
+    </div>
+  );
+}
+
+/** The form panel's footer: Abbrechen and the busy Speichern. */
+export function FormFooter({ busy, onClose, onSave }: { busy: boolean; onClose: () => void; onSave: () => void }) {
+  const t = useTranslation();
+  return (
+    <div className="flex items-center justify-end gap-2 border-t border-rule pt-3">
+      <button
+        type="button"
+        disabled={busy}
+        onClick={onClose}
+        className={`rounded border border-border px-2.5 py-1.5 text-meta text-muted transition-colors hover:bg-surface-container-low ${FOCUS} ${busy ? "cursor-not-allowed opacity-50" : ""}`}
+      >
+        {t("knowledge.crud.cancel")}
+      </button>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={onSave}
+        className={`inline-flex items-center gap-1.5 rounded bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-all hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
+      >
+        {busy && <Spinner />}
+        {busy ? t("knowledge.crud.busy") : t("knowledge.crud.save")}
+      </button>
+    </div>
+  );
+}
+
+export function LabelledInput({
+  label,
+  value,
+  onChange,
+  inputRef,
+  maxLength,
+  list,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  inputRef?: RefObject<HTMLInputElement | null>;
+  maxLength?: number;
+  list?: string;
+}) {
+  const id = useId();
+  return (
+    <div>
+      <label htmlFor={id} className="mb-1 block text-meta font-medium text-foreground">
+        {label}
+      </label>
+      <input
+        id={id}
+        ref={inputRef}
+        type="text"
+        value={value}
+        maxLength={maxLength}
+        list={list}
+        onChange={(event) => onChange(event.target.value)}
+        className={`${INPUT} ${FOCUS}`}
+      />
+    </div>
+  );
+}
+
+export function LabelledTextarea({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const id = useId();
+  return (
+    <div>
+      <label htmlFor={id} className="mb-1 block text-meta font-medium text-foreground">
+        {label}
+      </label>
+      <textarea
+        id={id}
+        value={value}
+        rows={4}
+        onChange={(event) => onChange(event.target.value)}
+        className={`${INPUT} resize-y leading-relaxed ${FOCUS}`}
+      />
+    </div>
+  );
+}
+
+export function LabelledSelect({
+  label,
+  value,
+  onChange,
+  selectRef,
+  children,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  selectRef?: RefObject<HTMLSelectElement | null>;
+  children: ReactNode;
+}) {
+  const id = useId();
+  return (
+    <div>
+      <label htmlFor={id} className="mb-1 block text-meta font-medium text-foreground">
+        {label}
+      </label>
+      <select
+        id={id}
+        ref={selectRef}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className={`${INPUT} ${FOCUS}`}
+      >
+        {children}
+      </select>
+    </div>
+  );
+}
+
+/** The entity options of a select: the empty placeholder plus the novel's
+ *  rows, each named. `exclude` drops a row that cannot be an end (the merge's
+ *  own source). */
+export function EntityOptions({ entities, exclude }: { entities: readonly Entity[]; exclude?: string }) {
+  const t = useTranslation();
+  return (
+    <>
+      <option value="">{t("knowledge.crud.chooseEntity")}</option>
+      {entities
+        .filter((entity) => entity.id !== exclude)
+        .map((entity) => (
+          <option key={entity.id} value={entity.id}>
+            {entity.name}
+          </option>
+        ))}
+    </>
+  );
+}
+
+/** A validation line — the required guard's own words, shown once a save was
+ *  attempted against an incomplete answer. */
+export function ValidationLine({ message }: { message: string }) {
+  return (
+    <p role="alert" className="text-meta leading-tight text-danger">
+      {message}
+    </p>
+  );
+}
+
+/** The panels' viewport law, the writing family's NewBookDialog answer:
+ *  never taller than the scrim's box (100vh minus its p-4), the overflow
+ *  scrolling inside the frame on a short screen (#926 — the planning
+ *  timeline family's own fix, the identical unconstrained strings). */
+export const FORM_PANEL =
+  "max-h-[calc(100vh-2rem)] w-full max-w-sm space-y-3 overflow-y-auto rounded-lg border border-border bg-panel p-5 shadow-overlay";
+
+export const CONFIRM_PANEL =
+  "max-h-[calc(100vh-2rem)] w-full max-w-xs space-y-2.5 overflow-y-auto rounded-lg border border-border bg-panel p-4 text-center shadow-overlay";
+
+/** The confirm family's footer: the safe answer first (primary), the
+ *  destructive answer beside it with the consequence on its own title. */
+export function ConfirmFooter({
+  busy,
+  confirmDisabled,
+  confirmTitle,
+  busyLabel,
+  confirmLabel,
+  onCancel,
+  onConfirm,
+  cancelRef,
+}: {
+  busy: boolean;
+  confirmDisabled?: boolean;
+  confirmTitle: string;
+  busyLabel: string;
+  confirmLabel: string;
+  onCancel: () => void;
+  onConfirm: () => void;
+  cancelRef: RefObject<HTMLButtonElement | null>;
+}) {
+  const t = useTranslation();
+  const held = busy || (confirmDisabled ?? false);
+  return (
+    <div className="flex items-center justify-center gap-2 pt-1">
+      <button
+        type="button"
+        ref={cancelRef}
+        disabled={busy}
+        onClick={onCancel}
+        className={`rounded bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-all hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
+      >
+        {t("knowledge.crud.cancel")}
+      </button>
+      <button
+        type="button"
+        disabled={held}
+        onClick={onConfirm}
+        title={confirmTitle}
+        className={`inline-flex items-center gap-1.5 rounded border border-danger/40 px-2.5 py-1.5 text-meta font-medium text-danger transition-colors hover:bg-danger/10 ${FOCUS} ${held ? "cursor-not-allowed opacity-60" : ""}`}
+      >
+        {busy && <Spinner tone="danger" />}
+        {busy ? busyLabel : confirmLabel}
+      </button>
+    </div>
+  );
+}
+
+/** The confirm family's icon badge — the destructive mark in its calm ring. */
+export function ConfirmBadge({ icon }: { icon: Parameters<typeof Icon>[0]["name"] }) {
+  return (
+    <div className="mx-auto flex h-8 w-8 items-center justify-center rounded-full border border-danger/30 bg-danger/10 text-danger">
+      <Icon name={icon} size={17} />
+    </div>
+  );
+}

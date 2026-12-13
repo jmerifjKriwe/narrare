@@ -94,7 +94,7 @@ jobs:
       - name: Install Playwright browser
         run: uv run playwright install chromium
       - name: Regenerate screenshots
-        run: uv run python -m scripts.screenshots --out assets/screenshots --index docs/screenshots/README.md
+        run: just screenshots --out assets/screenshots --index docs/screenshots/README.md
       - name: Open pull request if images changed
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

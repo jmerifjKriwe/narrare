@@ -8,7 +8,7 @@
       "app/capabilities/*/web/**/*.ts",
       "app/capabilities/*/web/**/*.tsx",
       "!web/lib/generated/**",
-      "!web/lib/api/schema.d.ts"
+      "!!web/lib/api/schema.d.ts"
     ]
   },
   "formatter": { "enabled": false },

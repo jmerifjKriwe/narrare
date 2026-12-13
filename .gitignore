@@ -68,6 +68,7 @@ docs/screenshots/.README.md-backup-*
 web/playwright-report/
 web/test-results/
 test-results/
+test-results.prev-*/
 
 # IDE
 .vscode/settings.json
