@@ -205,7 +205,10 @@ export function resolveRelationTarget(
   }
   const found = [...matches.values()];
   if (found.length === 0) return { kind: "none" };
-  if (found.length === 1) return { kind: "one", entity: found[0] };
+  if (found.length === 1) {
+    const only = found[0];
+    if (only !== undefined) return { kind: "one", entity: only };
+  }
   return { kind: "many", entities: found };
 }
 
@@ -298,6 +301,7 @@ export function duplicateRelationRows(
   const duplicates = new Set<number>();
   for (const index of keptRelationRows(rows, entities)) {
     const row = rows[index];
+    if (row === undefined) continue;
     const resolution = resolveRowTarget(row, entities);
     if (resolution.kind !== "one") continue;
     const pair = `${resolution.entity.id}\u0000${row.relationType.trim()}`;
@@ -359,6 +363,7 @@ export function buildEntityCreateBody(form: EntityCreateForm): EntityCreateBody 
   const relations = [];
   for (const index of keptRelationRows(form.relations, form.entities)) {
     const row = form.relations[index];
+    if (row === undefined) continue;
     const resolution = resolveRowTarget(row, form.entities);
     if (resolution.kind !== "one") continue;
     relations.push({
