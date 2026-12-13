@@ -234,10 +234,11 @@ newer `main` commit that renames or removes a shot cannot break that
 selection; the run log notes the captured commit alongside the triggering
 event, ref and commit. When a run changes a frame or the index it opens a
 pull request; if a screenshot update pull request is already open, the run
-updates that PR's branch with the newest captures (leased against the
-fetched head) instead of opening a duplicate, so a frame captured while the
-PR was pending is never discarded. The workflow is advisory and never a required check. The
-footer `Screenshots: regenerate` forces a run; `Screenshots: skip` suppresses one
+stacks a normal commit carrying the newest captures onto that PR's branch
+(fast-forward, never a force push) instead of opening a duplicate, so a
+frame captured while the PR was pending is never discarded. The workflow is
+advisory and never a required check. The footer `Screenshots: regenerate`
+forces a run; `Screenshots: skip` suppresses one
 unless a UI path changed too. Footers are read from the pushed commits, never
 from a merge commit's generated body, so a pull request title cannot trigger a
 capture. The workspace frames show the AI Assistant dock as not yet

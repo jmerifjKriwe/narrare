@@ -239,31 +239,55 @@ jobs:
           # expands the token when git asks, not this script.
           # shellcheck disable=SC2016
           git config credential.helper '!f() { echo username=x-access-token; echo password="$GITHUB_TOKEN"; }; f'
-          if [ -n "$pending_branch" ]; then
-            echo "screenshot update PR #$pending_number is already open; updating its branch $pending_branch with the newest captures"
-            target_branch="$pending_branch"
-          else
-            target_branch="$branch"
-          fi
-          git checkout -b "$target_branch"
-          # No `Screenshots: regenerate` footer: the merge back to main must not
-          # retrigger this workflow.
-          git commit -m "chore(screenshots): regenerate README images"
           push_url="https://github.com/${REPOSITORY}.git"
           if [ -n "$pending_branch" ]; then
-            # Lease the force-push against the head fetched now, so the
-            # update cannot silently overwrite a branch that moved since
-            # the lookup. The new commit sits on the capture source with
-            # the newest captures, exactly as a fresh update PR would.
+            echo "screenshot update PR #$pending_number is already open; stacking the newest captures on $pending_branch"
+            # Preserve the captured files aside, then stack a normal
+            # commit on the pending tip: fetch it, check it out, restore
+            # the captures over its tree and push fast-forward. Force
+            # pushes are forbidden here; a rejected non-fast-forward
+            # push (the branch moved concurrently) fails this run loud,
+            # and the next run (pending-open forces every shot) stacks
+            # correctly on the moved branch.
+            capture_dir=$(mktemp -d)
+            git diff --cached --name-only -z > "$capture_dir/changed.list"
+            while IFS= read -r -d '' changed_path; do
+              if [ -f "$changed_path" ]; then
+                mkdir -p "$capture_dir/tree/$(dirname "$changed_path")"
+                cp "$changed_path" "$capture_dir/tree/$changed_path"
+              fi
+            done < "$capture_dir/changed.list"
+            git reset --hard HEAD
             git fetch "$push_url" "refs/heads/${pending_branch}"
-            pending_head=$(git rev-parse FETCH_HEAD)
-            git push --force-with-lease="refs/heads/${pending_branch}:${pending_head}" "$push_url" "HEAD:refs/heads/${pending_branch}"
+            git checkout -b "$pending_branch" FETCH_HEAD
+            while IFS= read -r -d '' changed_path; do
+              if [ -f "$capture_dir/tree/$changed_path" ]; then
+                mkdir -p "$(dirname "$changed_path")"
+                cp "$capture_dir/tree/$changed_path" "$changed_path"
+              else
+                rm -f "$changed_path"
+              fi
+            done < "$capture_dir/changed.list"
+            rm -rf "$capture_dir"
+            git add assets/screenshots docs/screenshots/README.md
+            if git diff --cached --quiet; then
+              echo "newest captures already match the pending branch; nothing to stack"
+              exit 0
+            fi
+            # No `Screenshots: regenerate` footer: the merge back to main
+            # must not retrigger this workflow.
+            git commit -m "chore(screenshots): regenerate README images"
+            git push "$push_url" "HEAD:refs/heads/${pending_branch}"
           else
-            git push "$push_url" "HEAD:refs/heads/${target_branch}"
+            git checkout -b "$branch"
+            # No `Screenshots: regenerate` footer: the merge back to main must not
+            # retrigger this workflow.
+            git commit -m "chore(screenshots): regenerate README images"
+            git push "$push_url" "HEAD:refs/heads/${branch}"
             gh pr create \
               --repo "$REPOSITORY" \
               --base main \
-              --head "$target_branch" \
+              --head "$branch" \
               --title "Regenerated README screenshots" \
               --body "Automated screenshot regeneration from the Screenshots workflow. Review the updated frames and docs/screenshots/README.md, and merge if they look right."
           fi

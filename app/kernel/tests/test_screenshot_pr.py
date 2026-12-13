@@ -4,7 +4,7 @@ A pending screenshot PR may already carry an earlier run's result, so opening
 a second PR adds review work. Discarding the newest captures would strand
 frames the pending PR captured earlier only if a later subset run recaptures
 them, so the workflow instead updates the pending PR's branch with the
-newest captures, leased against the fetched head. The lookup asks GitHub for
+newest captures, stacked as a normal commit on its fetched tip. The lookup asks GitHub for
 open ``chore/screenshots-*`` PRs against ``main`` and returns the
 oldest one with its branch name, and the workflow checks it after a real
 staged diff exists but before it commits. The fake ``gh`` records its
@@ -313,9 +313,9 @@ def _assert_publish_script_order() -> None:
     assert script.index("git diff --cached --quiet") < pending_at
     assert pending_at < script.index("git checkout -b")
     assert pending_at < script.index("git push")
-    # Updating the pending branch is a leased force-push against the head
-    # fetched from the remote, never a plain force.
-    assert "--force-with-lease" in script
+    # Updating the pending branch stacks a normal commit on its fetched
+    # tip and pushes fast-forward; force pushes are forbidden here.
+    assert "--force" not in script
     assert "FETCH_HEAD" in script
     assert "${GITHUB_TOKEN}@" not in script, (
         "the push token must ride the credential helper, not the URL"
@@ -330,7 +330,14 @@ def _assert_no_branch(repo: Path, remote: Path) -> None:
     assert BRANCH not in _git(repo, "--git-dir", str(remote), "branch", "--list").stdout
 
 
-def _seed_pending_branch(repo: Path, remote: Path, branch: str) -> str:
+def _seed_pending_branch(
+    repo: Path,
+    remote: Path,
+    branch: str,
+    *,
+    png: bytes = b"pending-old",
+    index_text: str = "pending\n",
+) -> str:
     """Put an older capture commit on the pending PR's branch on the remote.
 
     The new captures stay uncommitted on main, exactly as the capture step
@@ -339,8 +346,8 @@ def _seed_pending_branch(repo: Path, remote: Path, branch: str) -> str:
     """
     _git(repo, "stash", "push", "-m", "new captures")
     _git(repo, "checkout", "-b", branch)
-    (repo / "assets" / "screenshots" / "20-workspace.png").write_bytes(b"pending-old")
-    (repo / "docs" / "screenshots" / "README.md").write_text("pending\n", encoding="utf-8")
+    (repo / "assets" / "screenshots" / "20-workspace.png").write_bytes(png)
+    (repo / "docs" / "screenshots" / "README.md").write_text(index_text, encoding="utf-8")
     _git(repo, "add", "-A")
     _git(repo, "commit", "-m", "chore(screenshots): regenerate README images")
     _git(repo, "push", str(remote), f"HEAD:refs/heads/{branch}")
@@ -379,7 +386,7 @@ def test_the_workflow_updates_the_open_pr_branch_with_the_newest_captures(
     )
 
     assert "already open" in completed.stdout
-    assert "updating" in completed.stdout
+    assert "stacking" in completed.stdout
     assert f"#{pr_number}" in completed.stdout
     # The pending branch moved to a new commit carrying the newest
     # captures, and no duplicate branch or PR was created.
@@ -387,6 +394,12 @@ def test_the_workflow_updates_the_open_pr_branch_with_the_newest_captures(
         repo, "--git-dir", str(remote), "rev-parse", "refs/heads/chore/screenshots-1234"
     ).stdout.strip()
     assert updated != previous
+    # The update stacks one normal commit on the seeded tip (fast-forward),
+    # it does not rewrite the branch.
+    parent = _git(
+        repo, "--git-dir", str(remote), "rev-parse", "refs/heads/chore/screenshots-1234^"
+    ).stdout.strip()
+    assert parent == previous
     shown = _git(
         repo,
         "--git-dir",
@@ -484,6 +497,9 @@ def test_two_runs_with_a_pending_pr_never_revert_each_others_frames(
     assert _remote_file(repo, remote, PENDING_BRANCH, "assets/screenshots/27-causality.png") == (
         "new1-27-causality"
     )
+    run1_tip = _git(
+        repo, "--git-dir", str(remote), "rev-parse", f"refs/heads/{PENDING_BRANCH}"
+    ).stdout.strip()
 
     _git(repo, "checkout", "main")
     _git(repo, "branch", "-D", PENDING_BRANCH)
@@ -508,7 +524,7 @@ def test_two_runs_with_a_pending_pr_never_revert_each_others_frames(
         _publish_env(args_file=args_file, token_file=token_file),
     )
 
-    assert "updating" in completed.stdout
+    assert "stacking" in completed.stdout
     # Both frames carry run 2's full recapture: A is superseded, not
     # reverted to the stale main bytes run 1 had replaced.
     assert _remote_file(repo, remote, PENDING_BRANCH, "assets/screenshots/27-causality.png") == (
@@ -517,6 +533,50 @@ def test_two_runs_with_a_pending_pr_never_revert_each_others_frames(
     assert _remote_file(repo, remote, PENDING_BRANCH, "assets/screenshots/41-timeline.png") == (
         "new2-41-timeline"
     )
+    # Run 2 stacked exactly one normal commit on run 1's tip: the branch
+    # was never rewritten, only extended fast-forward.
+    parent = _git(
+        repo, "--git-dir", str(remote), "rev-parse", f"refs/heads/{PENDING_BRANCH}^"
+    ).stdout.strip()
+    assert parent == run1_tip
+    added = _git(
+        repo,
+        "--git-dir",
+        str(remote),
+        "rev-list",
+        "--count",
+        f"{run1_tip}..refs/heads/{PENDING_BRANCH}",
+    ).stdout.strip()
+    assert added == "1"
+
+
+def test_the_workflow_stacks_nothing_when_captures_match_the_pending_tip(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The pending tip already carries exactly the captured files: the
+    # stacked commit would be empty, so the step succeeds without
+    # creating one and the branch stays where it was.
+    payload = [{"number": 42, "headRefName": "chore/screenshots-1234", "isCrossRepository": False}]
+    bin_dir, args_file, token_file = _fake_gh(tmp_path, payload)
+    _use_fake_gh(monkeypatch, bin_dir, args_file, token_file)
+    _assert_publish_script_order()
+
+    remote = tmp_path / "remote.git"
+    repo = _publish_repo(tmp_path, remote=remote)
+    previous = _seed_pending_branch(
+        repo, remote, "chore/screenshots-1234", png=b"new", index_text="new\n"
+    )
+    completed = _run_publish_step(
+        repo,
+        _publish_env(args_file=args_file, token_file=token_file),
+    )
+
+    assert "already match" in completed.stdout
+    current = _git(
+        repo, "--git-dir", str(remote), "rev-parse", "refs/heads/chore/screenshots-1234"
+    ).stdout.strip()
+    assert current == previous
 
 
 def test_the_workflow_publishes_when_no_screenshot_pr_is_open(
