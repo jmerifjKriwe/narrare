@@ -46,6 +46,7 @@ dev-setup:
         if [ -n "$nvmrc_major" ] && [ -n "$node_major" ] && [ "$nvmrc_major" != "$node_major" ]; then \
             echo "Node major differs from .nvmrc: run 'nvm install' then 'nvm use' (both read .nvmrc)"; \
         fi
+    test -f .env || cp .env.example .env
     uv sync
     pnpm install
     pre-commit install --install-hooks
@@ -208,9 +209,9 @@ db-init:
 
 # Recreate the development database: drop it, then end in the same upgrade
 # db-init ends in.
+[confirm("Drop narrare_v2_dev and recreate it?")]
 db-reset:
     @echo "This drops narrare_v2_dev. Ctrl+C to cancel."
-    @sleep 3
     docker compose -f docker-compose.dev.yml exec -T postgres \
         psql -U narrare -d postgres -c "DROP DATABASE IF EXISTS narrare_v2_dev WITH (FORCE)"
     docker compose -f docker-compose.dev.yml exec -T postgres \
