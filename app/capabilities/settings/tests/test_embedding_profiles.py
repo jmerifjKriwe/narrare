@@ -147,7 +147,7 @@ def clear_sessions() -> Generator[None]:
 @pytest.fixture
 async def client() -> AsyncIterator[AsyncClient]:
     """An HTTP client that drives the real application through ASGI."""
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         yield client
 
 
@@ -553,6 +553,25 @@ async def test_the_create_stores_the_key_and_answers_the_mask(client: AsyncClien
     assert body["kind"] == "openai-compatible"
     assert body["is_active"] is False
     assert (await _list(client))[0]["has_key"] is True
+
+
+async def test_a_short_key_answers_no_hint_only_presence(client: AsyncClient) -> None:
+    """A hint shorter than four characters *is* the key: the read answers
+    ``has_key`` without the hint value."""
+    response = await client.post(
+        "/api/settings/embedding-profiles",
+        json={
+            "name": "Kurz",
+            "base_url": REMOTE,
+            "api_key": "ab1",
+            "model": "text-embedding-3-small",
+            "dimensions": 1536,
+        },
+    )
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["has_key"] is True
+    assert body["api_key_hint"] is None
 
 
 async def test_a_create_refuses_the_onnx_kind(client: AsyncClient) -> None:

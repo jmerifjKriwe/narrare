@@ -8,9 +8,9 @@ stored one" — clearing a key is not an operation, only replacing it is.
 The atelier's four wizard defaults (#905) ride the same user row and the
 same partial rule: absent keeps the stored answer, a carried ``null``
 clears it.
-Every read of a provider shows the mask (``sk-…`` plus the last four
-characters), never the key: the one response that carries the full key is
-the provider create's, once (design §Masked keys). A model carries no key at
+Every answer about a provider shows the mask (``sk-…`` plus the last four
+characters), never the key — the create's response included (design
+§Masked keys). A model carries no key at
 all — it names a provider, and the provider holds the secret.
 """
 

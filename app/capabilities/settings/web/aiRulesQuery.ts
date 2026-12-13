@@ -117,9 +117,9 @@ export function useAssignments(): UseQueryResult<Assignment[]> {
   });
 }
 
-/** The provider create: the ONE response that carries the full key. The
- *  returned row is handed to the caller untouched — the key-once moment is
- *  the caller's face — and the list invalidation re-asks the mask. */
+/** The provider create. The returned row never carries the key — the
+ *  key-once face sources it from the form — and the list invalidation
+ *  re-asks the mask. */
 export function useCreateProvider(): UseMutationResult<
   ProviderCreated,
   WireError,

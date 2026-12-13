@@ -5,8 +5,8 @@
  * boundary; the queries and the query client are real.
  *
  * The pins hold the honest-state rules (the wave's binding contract): the
- * key-once create moment (the full key rides exactly one response and the
- * surface shows it exactly once, the mask after), the refusal families on
+ * key-once create moment (no response carries the full key; the surface
+ * shows the typed key exactly once from local state, the mask after), the refusal families on
  * their exact codes (the delete guard's 409, the discovery's 409/502, the
  * key store's 503), `settings.test` never a dropdown, the resolved number
  * shown as is (uncapped when no ceiling is stored, the cap noted when one
@@ -493,7 +493,7 @@ describe("the provider section — masks, the key-once moment, the guards", () =
   });
 
   it("the create lands and the key shows EXACTLY ONCE — the mask answers after", async () => {
-    const created = { ...provider({ id: "prov-2", name: "Neu" }), api_key: "sk-test-keyonce-abc123" };
+    const created = provider({ id: "prov-2", name: "Neu" });
     api.POST.mockImplementation(async (path: string) => {
       if (path === "/api/settings/providers") {
         return reply.post("/api/settings/providers", 201, created);
@@ -506,6 +506,7 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     renderPage();
     await screen.findAllByTestId("task-row");
     fireEvent.change(screen.getByLabelText(catalogText(de, "settings.ai.create.name")), { target: { value: "Neu" } });
+    fireEvent.change(screen.getByLabelText(catalogText(de, "settings.ai.create.apiKey")), { target: { value: "sk-test-keyonce-abc123" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.create.submit") }));
     // The landed ask, then the face it renders — the wire first, the DOM
     // reads after (the flush-first pattern the settings suite pins).
@@ -529,7 +530,7 @@ describe("the provider section — masks, the key-once moment, the guards", () =
   it("a create without a key shows the honest no-key face, nothing invented", async () => {
     api.POST.mockImplementation(async (path: string) => {
       if (path === "/api/settings/providers") {
-        return reply.post("/api/settings/providers", 201, { ...provider({ id: "prov-2", name: "Lokal", api_key_mask: null }), api_key: null });
+        return reply.post("/api/settings/providers", 201, provider({ id: "prov-2", name: "Lokal", api_key_mask: null }));
       }
       throw new Error(`unexpected POST: ${path}`);
     });
@@ -1089,7 +1090,7 @@ describe("the modelle section — defaults, test faces, discovery, the delete", 
     providers = [];
     api.POST.mockImplementation(async (path: string) => {
       if (path === "/api/settings/providers") {
-        return reply.post("/api/settings/providers", 201, { ...provider({ id: "prov-2", name: "Erster" }), api_key: "sk-first-key" });
+        return reply.post("/api/settings/providers", 201, provider({ id: "prov-2", name: "Erster" }));
       }
       if (path === "/api/settings/models") return reply.post("/api/settings/models", 201, model({ id: "m-9", name: "Neu" }));
       throw new Error(`unexpected POST: ${path}`);

@@ -40,7 +40,7 @@ async def _novel_id(client: AsyncClient, **metadata: str) -> str:
 
 
 async def test_patch_changes_only_the_fields_sent() -> None:
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         novel_id = await _novel_id(client, genre="Mystery", blurb="A fog rolls in.")
         patched = await client.patch(
             f"/api/writing/novels/{novel_id}", json={"author": "J. Autorin"}
@@ -56,7 +56,7 @@ async def test_patch_changes_only_the_fields_sent() -> None:
 
 
 async def test_patch_answers_the_real_chapter_and_word_counts() -> None:
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         created = await client.post("/api/writing/novels", json={"title": "Der Nebel"})
         novel_id = created.json()["id"]
         chapter = await client.post(
@@ -78,7 +78,7 @@ async def test_patch_answers_the_real_chapter_and_word_counts() -> None:
 
 
 async def test_patch_trims_the_title() -> None:
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         novel_id = await _novel_id(client)
         patched = await client.patch(
             f"/api/writing/novels/{novel_id}", json={"title": "  Die Stadt  "}
@@ -88,7 +88,7 @@ async def test_patch_trims_the_title() -> None:
 
 
 async def test_patch_refuses_an_empty_title() -> None:
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         novel_id = await _novel_id(client)
         for title in ("", "   "):
             refused = await client.patch(f"/api/writing/novels/{novel_id}", json={"title": title})
@@ -100,7 +100,7 @@ async def test_patch_refuses_an_empty_title() -> None:
 
 
 async def test_patch_refuses_a_bad_language_code() -> None:
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         novel_id = await _novel_id(client)
         for code in ("deutsch", "d", "de-", "en_GB"):
             refused = await client.patch(f"/api/writing/novels/{novel_id}", json={"language": code})
@@ -112,7 +112,7 @@ async def test_patch_refuses_a_bad_language_code() -> None:
 
 
 async def test_patch_refuses_an_over_long_language() -> None:
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         novel_id = await _novel_id(client)
         # "de" plus seven eight-letter subtags: well-formed, and 65 characters
         # wide — one past the column.
@@ -130,7 +130,7 @@ async def test_patch_stores_a_language_tag_of_exactly_the_column_width() -> None
     """Exactly 64 characters is inside the width; only 65 refuses."""
     tag = f"de-{'-'.join(['abcdefgh'] * 6)}-abcdefg"
     assert len(tag) == 64
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         novel_id = await _novel_id(client)
         patched = await client.patch(f"/api/writing/novels/{novel_id}", json={"language": tag})
         assert patched.status_code == 200
@@ -140,7 +140,7 @@ async def test_patch_stores_a_language_tag_of_exactly_the_column_width() -> None
 
 
 async def test_patch_clears_the_language_with_null_and_with_empty_string() -> None:
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         novel_id = await _novel_id(client)
         chose = await client.patch(f"/api/writing/novels/{novel_id}", json={"language": "de"})
         assert chose.status_code == 200
@@ -162,7 +162,7 @@ async def test_patch_clears_the_language_with_null_and_with_empty_string() -> No
 
 
 async def test_patch_accepts_bcp47_like_codes() -> None:
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         novel_id = await _novel_id(client)
         for code in ("de", "en-GB"):
             patched = await client.patch(f"/api/writing/novels/{novel_id}", json={"language": code})
@@ -174,7 +174,7 @@ async def test_patch_accepts_bcp47_like_codes() -> None:
 async def test_patch_accepts_every_well_formed_tag(code: str) -> None:
     """A novel's language is syntax, not registry membership: any well-formed
     tag the column holds is accepted and read back unchanged."""
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         novel_id = await _novel_id(client)
         patched = await client.patch(f"/api/writing/novels/{novel_id}", json={"language": code})
         assert patched.status_code == 200, code
@@ -187,7 +187,7 @@ async def test_patch_accepts_every_well_formed_tag(code: str) -> None:
 async def test_every_registered_locale_is_a_valid_novel_language(code: str) -> None:
     """Every registry code is a valid tag: the novel door accepts the catalog's
     languages without consulting the catalog."""
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         novel_id = await _novel_id(client)
         patched = await client.patch(f"/api/writing/novels/{novel_id}", json={"language": code})
         assert patched.status_code == 200, code
@@ -195,7 +195,7 @@ async def test_every_registered_locale_is_a_valid_novel_language(code: str) -> N
 
 
 async def test_patch_folds_a_shouted_language_code() -> None:
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         novel_id = await _novel_id(client)
         patched = await client.patch(f"/api/writing/novels/{novel_id}", json={"language": "DE"})
         assert patched.status_code == 200
@@ -203,7 +203,7 @@ async def test_patch_folds_a_shouted_language_code() -> None:
 
 
 async def test_patch_refuses_a_genre_over_80() -> None:
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         novel_id = await _novel_id(client)
         refused = await client.patch(f"/api/writing/novels/{novel_id}", json={"genre": "x" * 81})
         assert refused.status_code == 422
@@ -214,7 +214,7 @@ async def test_patch_refuses_a_genre_over_80() -> None:
 
 
 async def test_patch_refuses_an_over_long_author() -> None:
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         novel_id = await _novel_id(client)
         refused = await client.patch(f"/api/writing/novels/{novel_id}", json={"author": "x" * 201})
         assert refused.status_code == 422
@@ -225,7 +225,7 @@ async def test_patch_refuses_an_over_long_author() -> None:
 
 
 async def test_patch_clears_an_empty_genre() -> None:
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         novel_id = await _novel_id(client, genre="Mystery")
 
         # an empty genre is no genre, not an empty string stored
@@ -243,7 +243,7 @@ async def test_patch_clears_an_empty_genre() -> None:
 
 
 async def test_patch_bumps_updated_at() -> None:
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         novel_id = await _novel_id(client)
         fetched = await client.get(f"/api/writing/novels/{novel_id}")
         before = datetime.fromisoformat(fetched.json()["updated_at"])
@@ -256,7 +256,7 @@ async def test_patch_bumps_updated_at() -> None:
 
 
 async def test_patch_refuses_an_over_long_title() -> None:
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         novel_id = await _novel_id(client)
         refused = await client.patch(f"/api/writing/novels/{novel_id}", json={"title": "x" * 201})
         assert refused.status_code == 422
@@ -266,7 +266,7 @@ async def test_patch_refuses_an_over_long_title() -> None:
 
 
 async def test_patch_trims_author_and_blurb_spaces_to_none() -> None:
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         novel_id = await _novel_id(client, author="A", blurb="B")
         patched = await client.patch(
             f"/api/writing/novels/{novel_id}", json={"author": "   ", "blurb": "   "}
@@ -277,7 +277,7 @@ async def test_patch_trims_author_and_blurb_spaces_to_none() -> None:
 
 
 async def test_patch_with_one_good_and_one_refused_field_writes_nothing() -> None:
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         novel_id = await _novel_id(client, genre="Mystery")
         refused = await client.patch(
             f"/api/writing/novels/{novel_id}",
@@ -290,7 +290,7 @@ async def test_patch_with_one_good_and_one_refused_field_writes_nothing() -> Non
 
 
 async def test_patch_answer_carries_last_exported_at() -> None:
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         novel_id = await _novel_id(client)
         patched = await client.patch(
             f"/api/writing/novels/{novel_id}", json={"author": "J. Autorin"}
@@ -313,7 +313,7 @@ async def test_patch_answers_404_for_a_foreign_novel() -> None:
         )
         await session.commit()
 
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         patched = await client.patch(
             f"/api/writing/novels/{foreign_id}", json={"title": "Umgetauft"}
         )
@@ -323,7 +323,7 @@ async def test_patch_answers_404_for_a_foreign_novel() -> None:
 
 async def test_novel_read_carries_the_timestamp() -> None:
     """The read carries the export's trace: None until a first export sets it."""
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         novel_id = await _novel_id(client)
         fresh = await client.get(f"/api/writing/novels/{novel_id}")
         assert fresh.json()["last_exported_at"] is None
@@ -344,7 +344,7 @@ async def test_an_export_leaves_the_novels_updated_at_alone(tmp_path: Path) -> N
     renumber idiom — or every export reads as the book's last write and the
     trace is born stale.
     """
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         novel_id = await _novel_id(client)
         before = (await client.get(f"/api/writing/novels/{novel_id}")).json()
         written_at = before["updated_at"]
@@ -369,7 +369,7 @@ async def test_an_export_leaves_the_novels_updated_at_alone(tmp_path: Path) -> N
 
 
 async def test_delete_novel_answers_204_and_is_gone() -> None:
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         novel_id = await _novel_id(client)
         deleted = await client.delete(f"/api/writing/novels/{novel_id}")
         assert deleted.status_code == 204
@@ -382,7 +382,7 @@ async def test_delete_novel_cascades_chapters_entities_relations_suggestions_fin
     """The database's cascades, not the route's promises: after the delete,
     every novel-scoped row for the id is gone — chapters, entities and their
     relations, pending suggestions, findings."""
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         novel_id = UUID(await _novel_id(client))
         chapter = await client.post(
             f"/api/writing/novels/{novel_id}/chapters", json={"title": "Ankunft"}
@@ -425,7 +425,7 @@ async def test_delete_novel_cascades_chapters_entities_relations_suggestions_fin
         await session.commit()
         ends = (mira.id, tower.id)
 
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         deleted = await client.delete(f"/api/writing/novels/{novel_id}")
         assert deleted.status_code == 204
 
@@ -455,7 +455,7 @@ async def test_delete_novel_cascades_chapters_entities_relations_suggestions_fin
 
 
 async def test_delete_novel_leaves_documents_alone() -> None:
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         novel_id = await _novel_id(client)
 
     # a document is the library's, not the novel's — it has no novel column
@@ -465,7 +465,7 @@ async def test_delete_novel_leaves_documents_alone() -> None:
         before = await session.scalar(text("SELECT count(*) FROM documents"))
         assert before == 1
 
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         deleted = await client.delete(f"/api/writing/novels/{novel_id}")
         assert deleted.status_code == 204
 
@@ -487,7 +487,7 @@ async def test_delete_novel_answers_404_for_a_foreign_novel() -> None:
         )
         await session.commit()
 
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         deleted = await client.delete(f"/api/writing/novels/{foreign_id}")
         assert deleted.status_code == 404
         assert deleted.json()["detail"] == "novel not found"
@@ -500,21 +500,21 @@ async def test_delete_novel_answers_404_for_a_foreign_novel() -> None:
 
 
 async def test_delete_novel_answers_404_for_a_never_known_id() -> None:
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         deleted = await client.delete(f"/api/writing/novels/{uuid4()}")
         assert deleted.status_code == 404
         assert deleted.json()["detail"] == "novel not found"
 
 
 async def test_delete_chapter_answers_404_for_a_never_known_id() -> None:
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         deleted = await client.delete(f"/api/writing/chapters/{uuid4()}")
         assert deleted.status_code == 404
         assert deleted.json()["detail"] == "chapter not found"
 
 
 async def test_delete_last_chapter_keeps_empty_novel_and_bumps_updated_at() -> None:
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         novel_id = await _novel_id(client)
         chapter = await client.post(
             f"/api/writing/novels/{novel_id}/chapters", json={"title": "Einziger"}

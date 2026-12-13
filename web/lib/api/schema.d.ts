@@ -1406,7 +1406,7 @@ export interface paths {
         put?: never;
         /**
          * Create Provider
-         * @description Store one provider endpoint; the full key returns once.
+         * @description Store one provider endpoint; the answer carries the mask, never the key.
          */
         post: operations["create_provider_api_settings_providers_post"];
         delete?: never;
@@ -4371,15 +4371,12 @@ export interface components {
         };
         /**
          * ProviderCreated
-         * @description The create's answer: the one response that carries the full key.
+         * @description The create's answer: the read shape, never the key.
          *
-         *     ``api_key`` is the plaintext exactly once, for the client that just sent
-         *     it to confirm against; it is ``None`` when no key was stored (a fake, or
-         *     a local endpoint without one).
+         *     The key the caller just sent is not echoed — it rides only the
+         *     request, and every answer, this one included, shows the mask.
          */
         ProviderCreated: {
-            /** Api Key */
-            api_key?: string | null;
             /** Api Key Mask */
             api_key_mask: string | null;
             /** Base Url */

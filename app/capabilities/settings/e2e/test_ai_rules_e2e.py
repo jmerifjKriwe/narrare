@@ -3,9 +3,10 @@
 """The AI-Regeln surface on the real stack (W8 Task 9): the settings
 capability's second page, proven over browser, API and Postgres.
 
-The provider create round-trip walks the key-once contract on the wire — the
-create response is the only carrier of the plaintext, the face shows it
-exactly once, and every read after (the grid, the API asked directly, a fresh
+The provider create round-trip walks the key-once contract — the face shows
+the typed key exactly once from local state while no response carries the
+plaintext (the wire absence is pinned in the settings API tests), and every
+read after (the grid, the API asked directly, a fresh
 boot) answers the mask. The model test face runs through a fake-kind provider
 (the fake answers locally, audited as ``settings.test`` — no network ever
 leaves). The assignment leg walks the Aufgaben row's two selects on the real
@@ -126,8 +127,10 @@ def test_the_hub_chrome_carries_the_area_routes_on_both_pages(page: Page, instal
 
 
 def test_the_provider_create_keeps_the_key_exactly_once(page: Page, installed: Stack) -> None:
-    """The key-once contract on the wire: the create's response carries the
-    plaintext, the face shows it exactly once, and every read after — the
+    """The key-once contract: the face shows the key the form carried,
+    exactly once on the page, while the create's response carries
+    no plaintext (the wire absence is pinned in the API tests); every
+    read after — the
     grid's refetch, the API asked directly, a fresh boot — answers the mask
     ``sk-…`` plus the last four characters."""
     goto_ai_rules(page)

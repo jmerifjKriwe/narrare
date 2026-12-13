@@ -46,7 +46,7 @@ FREE_CHAT = "chat.free-chat"
 
 def _client() -> AsyncClient:
     """An HTTP client that drives the real application through ASGI."""
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    return AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost")
 
 
 async def _novel(user_id: UUID = LOCAL_USER_ID, title: str = "Der Nebel") -> UUID:
