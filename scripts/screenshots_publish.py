@@ -165,6 +165,28 @@ def _require_subset(staged: Path, names: Iterable[str]) -> tuple[str, ...]:
     return selected
 
 
+def _require_retained_masters(masters: Path, selected: tuple[str, ...]) -> None:
+    """Refuse a subset swap whose index would link a master that is not there.
+
+    The index renders the full manifest, so every frame outside the
+    selection must already exist in the destination. Checked before any
+    output is touched: a missing retained master fails loudly and
+    leaves the destination and the previous index exactly as they stood,
+    instead of publishing an index that links a nonexistent PNG.
+    """
+    selected_files = {f"{name}.png" for name in selected}
+    expected = {shot.filename for shot in SHOTS} - selected_files
+    present: set[str] = set()
+    if masters.is_dir():
+        present = {path.name for path in masters.iterdir() if path.is_file()}
+    missing = sorted(expected - present)
+    if missing:
+        raise SystemExit(
+            f"subset publication would leave the index linking missing masters in "
+            f"{masters}: missing={missing}"
+        )
+
+
 def publish_subset(
     masters: Path,
     index: Path,
@@ -183,6 +205,7 @@ def publish_subset(
     individually valid captures.
     """
     selected = _require_subset(staged_masters, names)
+    _require_retained_masters(masters, selected)
     masters.mkdir(parents=True, exist_ok=True)
     index.parent.mkdir(parents=True, exist_ok=True)
     for name in selected:

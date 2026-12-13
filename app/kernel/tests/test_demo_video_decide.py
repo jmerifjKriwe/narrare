@@ -490,18 +490,30 @@ def test_demo_videos_decide_step_uses_the_shared_widening_core() -> None:
     jobs = workflow["jobs"]
     assert jobs["decide"]["permissions"] == {"contents": "read", "actions": "read"}
 
+    widen = next(
+        s
+        for s in jobs["decide"]["steps"]
+        if s.get("name") == "Widen the push range to the last successful run"
+    )
+    # The history lookup serves only the push range; a dispatch or schedule
+    # decides from the event alone and must not pay for it.
+    assert "github.event_name == 'push'" in str(widen.get("if"))
+    assert "github.repository" in widen["env"]["REPOSITORY"]
+    assert "secrets.GITHUB_TOKEN" in widen["env"]["GH_TOKEN"]
+    widen_script = widen["run"]
+    assert "python3 -m scripts.regeneration_decide widen" in widen_script
+    assert "--workflow-file demo-videos.yml" in widen_script
+    assert '"$REPOSITORY"' in widen_script
+    assert "gh api" not in widen_script
+    assert "merge-base" not in widen_script
+    assert "${{" not in widen_script
+
     step = next(
         s for s in jobs["decide"]["steps"] if s.get("name") == "Decide which films to regenerate"
     )
-    assert "github.repository" in step["env"]["REPOSITORY"]
-    assert "secrets.GITHUB_TOKEN" in step["env"]["GH_TOKEN"]
-    script = step["run"]
-    assert "python3 -m scripts.regeneration_decide widen" in script
-    assert "--workflow-file demo-videos.yml" in script
-    assert '"$REPOSITORY"' in script
-    assert "gh api" not in script
-    assert "merge-base" not in script
-    assert "${{" not in script
+    assert "steps.widen.outputs.before" in step["env"]["BEFORE"]
+    assert "regeneration_decide widen" not in step["run"]
+    assert "${{" not in step["run"]
 
     publish_steps: list[dict[str, Any]] = jobs["publish"]["steps"]
     checkout = next(
@@ -843,6 +855,15 @@ def test_rename_recipe_json_selects_the_new_id(tmp_path: Path) -> None:
 
     assert run is True
     assert recipes == ("first-start-renamed",)
+
+
+def test_recipes_for_paths_ignores_a_deleted_recipe_id() -> None:
+    # The deleted side of a rename names a recipe the current tree no
+    # longer loads: it must select nothing, never crash the selector.
+    recipes = load_recipes(ROOT)
+
+    assert recipes_for_paths(["docs/demos/first-start-renamed-away.json"], recipes) == ()
+    assert recipes_for_paths(["scripts/demo_video/packages/gone_package.py"], recipes) == ()
 
 
 def test_delete_unused_capture_package_skips_cleanly(tmp_path: Path) -> None:

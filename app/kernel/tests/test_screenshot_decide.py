@@ -372,13 +372,32 @@ def test_the_workflow_decide_step_writes_run_and_reason_through_the_cli(
     bash = shutil.which("bash")
     assert bash is not None, "bash is required to run the workflow step"
 
+    # The widen step runs first (push only) and hands its resolved before
+    # to the decide step through the step output, as the workflow wires it.
+    widen_output = tmp_path / "widen-output"
+    widen_output.write_text("", encoding="utf-8")
+    subprocess.run(  # noqa: S603  # nosec  # fixed argv, trusted workflow script
+        [bash, "-c", _step_script("decide", "Widen the push range to the last successful run")],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+        text=True,
+        env={**env, "GITHUB_OUTPUT": str(widen_output)},
+    )
+    widened = {
+        line.split("=", 1)[0]: line.split("=", 1)[1]
+        for line in widen_output.read_text(encoding="utf-8").splitlines()
+        if "=" in line
+    }
+    assert widened.get("before") == before
+
     subprocess.run(  # noqa: S603  # nosec  # fixed argv, trusted workflow script
         [bash, "-c", _step_script("decide", "Decide whether to regenerate")],
         cwd=repo,
         check=True,
         capture_output=True,
         text=True,
-        env=env,
+        env={**env, "BEFORE": widened["before"]},
     )
 
     lines = output.read_text(encoding="utf-8").splitlines()
@@ -389,13 +408,58 @@ def test_the_workflow_decide_step_writes_run_and_reason_through_the_cli(
 
 
 def test_the_workflow_decide_step_delegates_history_reads_to_the_cli() -> None:
-    script = _step_script("decide", "Decide whether to regenerate")
+    widen_script = _step_script("decide", "Widen the push range to the last successful run")
+    decide_script = _step_script("decide", "Decide whether to regenerate")
+    script = widen_script + decide_script
 
-    assert "python3 -m scripts.screenshots_decide" in script
-    assert "python3 -m scripts.regeneration_decide widen" in script
+    assert "python3 -m scripts.screenshots_decide" in decide_script
+    assert "python3 -m scripts.regeneration_decide widen" in widen_script
     assert "git log" not in script
     assert "gh api" not in script
     assert "merge-base" not in script
+
+
+def test_the_workflow_decide_step_needs_no_lookup_for_a_manual_dispatch(
+    tmp_path: Path,
+) -> None:
+    # A dispatch carries no push range: the widen step is skipped by its
+    # condition, so the decide step receives an empty before and the decider
+    # answers from the event alone, without ever calling gh.
+    repo, _before = _repo_with_base(tmp_path)
+    after = _git(repo, "rev-parse", "HEAD").stdout.strip()
+    output = tmp_path / "github-output"
+    output.write_text("", encoding="utf-8")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    marker = tmp_path / "gh-was-called"
+    gh = bin_dir / "gh"
+    gh.write_text(f"#!/bin/sh\ntouch {marker}\n", encoding="utf-8")
+    gh.chmod(0o755)
+    env = {
+        **os.environ,
+        "EVENT": "workflow_dispatch",
+        "BEFORE": "",
+        "SHA": after,
+        "REPOSITORY": "owner/repo",
+        "GH_TOKEN": "test-token",
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "GITHUB_OUTPUT": str(output),
+        "PYTHONPATH": str(ROOT),
+    }
+    bash = shutil.which("bash")
+    assert bash is not None, "bash is required to run the workflow step"
+
+    subprocess.run(  # noqa: S603  # nosec  # fixed argv, trusted workflow script
+        [bash, "-c", _step_script("decide", "Decide whether to regenerate")],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+
+    assert not marker.exists(), "gh must not run when the widen step is skipped"
+    assert "run=true" in output.read_text(encoding="utf-8").splitlines()
 
 
 CAUSALITY_PAGE = "app/capabilities/planning/web/CausalityPage.tsx"
@@ -550,25 +614,40 @@ def test_the_workflow_passes_the_shot_selection_to_the_capture_step() -> None:
     assert "${{" not in script
 
 
-def test_the_workflow_widens_the_decide_range_and_captures_from_main() -> None:
+def test_the_workflow_widens_the_decide_range_and_pins_push_capture() -> None:
     workflow: Any = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     decide_job = workflow["jobs"]["decide"]
     assert decide_job["permissions"] == {"contents": "read", "actions": "read"}
 
+    widen = next(
+        s
+        for s in decide_job["steps"]
+        if s.get("name") == "Widen the push range to the last successful run"
+    )
+    # The history lookup serves only the push range; a dispatch or schedule
+    # decides from the event alone and must not pay for it.
+    assert "github.event_name == 'push'" in str(widen.get("if"))
+    assert "github.repository" in widen["env"]["REPOSITORY"]
+    assert "secrets.GITHUB_TOKEN" in widen["env"]["GH_TOKEN"]
+    widen_script = widen["run"]
+    assert "python3 -m scripts.regeneration_decide widen" in widen_script
+    assert "--workflow-file screenshots.yml" in widen_script
+    assert '"$REPOSITORY"' in widen_script
+    assert "gh api" not in widen_script
+    assert "merge-base" not in widen_script
+    assert "${{" not in widen_script
+
     step = next(s for s in decide_job["steps"] if s.get("name") == "Decide whether to regenerate")
-    assert "github.repository" in step["env"]["REPOSITORY"]
-    assert "secrets.GITHUB_TOKEN" in step["env"]["GH_TOKEN"]
-    script = step["run"]
-    assert "python3 -m scripts.regeneration_decide widen" in script
-    assert "--workflow-file screenshots.yml" in script
-    assert '"$REPOSITORY"' in script
-    assert "gh api" not in script
-    assert "merge-base" not in script
-    assert "${{" not in script
+    assert "steps.widen.outputs.before" in step["env"]["BEFORE"]
+    assert "regeneration_decide widen" not in step["run"]
+    assert "${{" not in step["run"]
 
     steps: list[dict[str, Any]] = workflow["jobs"]["screenshots"]["steps"]
     checkout = next(s for s in steps if str(s.get("uses", "")).startswith("actions/checkout@"))
-    assert checkout["with"]["ref"] == "main"
+    # A push captures the commit the decide job selected shots against; a
+    # newer main must not rename the manifest under that selection. Only a
+    # dispatch or schedule captures from main.
+    assert checkout["with"]["ref"] == "${{ github.event_name == 'push' && github.sha || 'main' }}"
 
     hint = next(s for s in steps if s.get("name") == "Note the capture source")
     assert "github.event_name" in hint["env"]["TRIGGER_EVENT"]
@@ -581,6 +660,10 @@ def test_the_workflow_widens_the_decide_range_and_captures_from_main() -> None:
     assert '"$TRIGGER_EVENT"' in hint["run"]
     assert '"$TRIGGER_REF"' in hint["run"]
     assert '"$TRIGGER_SHA"' in hint["run"]
+    # The log names the source it actually captured: the pushed commit on
+    # a push, main otherwise — never "main at" for a pinned push SHA.
+    assert "pushed commit" in hint["run"]
+    assert "main at" in hint["run"]
     assert "${{" not in hint["run"]
 
 
@@ -616,6 +699,25 @@ def test_delete_mapped_file_selects_its_shots_without_crashing(tmp_path: Path) -
         True,
         "UI path changed: regenerate",
         CAUSALITY_SHOTS,
+    )
+
+
+def test_a_font_renamed_into_an_excluded_test_path_still_regenerates(tmp_path: Path) -> None:
+    # Rename detection would report only the destination, an excluded test
+    # helper path, and skip; the source side is a frame-changing font, so
+    # both sides of the rename must reach the selector.
+    repo, _base = _repo_with_base(tmp_path)
+    font = "web/public/fonts/plus-jakarta-sans-latin-400.woff2"
+    before = _commit(repo, {font: "font\n"}, "add the font")
+    (repo / "web" / "lib" / "test").mkdir(parents=True, exist_ok=True)
+    _git(repo, "mv", font, "web/lib/test/plus-jakarta-sans-latin-400.woff2")
+    _git(repo, "commit", "-m", "move the font into the test helpers")
+    after = _git(repo, "rev-parse", "HEAD").stdout.strip()
+
+    assert decide("push", before, after, repo) == (
+        True,
+        "UI path changed: regenerate",
+        ALL_SHOTS,
     )
 
 

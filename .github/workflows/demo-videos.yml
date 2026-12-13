@@ -47,10 +47,10 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Decide which films to regenerate
-        id: decide
+      - name: Widen the push range to the last successful run
+        id: widen
+        if: github.event_name == 'push'
         env:
-          EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
           SHA: ${{ github.sha }}
           REPOSITORY: ${{ github.repository }}
@@ -61,12 +61,23 @@ jobs:
           # per concurrency group), which would shrink the decide range to
           # the surviving push alone. Widen the range to the last successful
           # run on this workflow when it is an ancestor of this sha, so a
-          # film change in a displaced push still selects its recipe.
-          BEFORE=$(python3 -m scripts.regeneration_decide widen \
+          # film change in a displaced push still selects its recipe. A
+          # dispatch or schedule decides from the event alone, so this
+          # lookup runs on push only; the decide step then reads an empty
+          # before from the skipped step's output.
+          printf 'before=%s\n' "$(python3 -m scripts.regeneration_decide widen \
             --before "$BEFORE" \
             --sha "$SHA" \
             --workflow-file demo-videos.yml \
-            --repository "$REPOSITORY")
+            --repository "$REPOSITORY")" >> "$GITHUB_OUTPUT"
+      - name: Decide which films to regenerate
+        id: decide
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ steps.widen.outputs.before }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
           python3 -m scripts.demo_video_decide \
             --event "$EVENT" \
             --before "$BEFORE" \

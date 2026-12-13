@@ -225,16 +225,18 @@ a UI change in a push displaced by a newer queued push still triggers capture.
 A change to a path a frame shows recaptures only that frame's shot or shots; a
 shared or unmapped UI path recaptures every frame, and the index is always
 complete.
-Manual dispatch and the Sunday schedule (`0 6 * * 0`) always capture, and
-capture always runs from `main`: a dispatch from a feature branch still checks
-out `main` (the run log notes the captured `main` commit alongside the
-dispatched ref and commit), so the update pull request proposes only frames
-and the index against `main`, never feature-branch commits. When a run
-changes a frame or the index it opens a pull request; if a screenshot update
-pull request is already open, the run leaves that PR untouched instead of
-opening a duplicate, and does not update or force-push its branch. The pending
-PR may be stale after newer UI changes: close or replace it when the newer
-captured diff matters. The workflow is advisory and never a required check. The
+Manual dispatch and the Sunday schedule (`0 6 * * 0`) always capture every
+frame from `main`: a dispatch from a feature branch still checks out `main`,
+so the update pull request proposes only frames and the index against
+`main`, never feature-branch commits. A push instead captures the commit
+that triggered it — the commit the decide job selected shots against — so a
+newer `main` commit that renames or removes a shot cannot break that
+selection; the run log notes the captured commit alongside the triggering
+event, ref and commit. When a run changes a frame or the index it opens a
+pull request; if a screenshot update pull request is already open, the run
+updates that PR's branch with the newest captures (leased against the
+fetched head) instead of opening a duplicate, so a frame captured while the
+PR was pending is never discarded. The workflow is advisory and never a required check. The
 footer `Screenshots: regenerate` forces a run; `Screenshots: skip` suppresses one
 unless a UI path changed too. Footers are read from the pushed commits, never
 from a merge commit's generated body, so a pull request title cannot trigger a

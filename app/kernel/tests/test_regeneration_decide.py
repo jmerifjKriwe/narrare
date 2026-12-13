@@ -41,20 +41,32 @@ def _mock_gh_and_git(
     *,
     previous_run: str,
     is_ancestor: bool,
+    foreign_run: str | None = None,
+    ancestor_sha: str | None = None,
 ) -> dict[str, Any]:
-    """Stand in for ``gh api`` (last successful run) and ``git merge-base``."""
+    """Stand in for ``gh api`` (last successful run) and ``git merge-base``.
+
+    The fake ``gh`` answers per branch: a query carrying ``branch=main``
+    gets ``previous_run``; any other query gets ``foreign_run`` (or
+    ``previous_run`` when no foreign run is modelled), so a lookup that
+    forgets the branch filter is poisoned by the foreign head SHA.
+    ``ancestor_sha`` names the one commit ``merge-base`` accepts as an
+    ancestor, which lets the foreign run stay a non-ancestor.
+    """
     calls: dict[str, Any] = {}
 
     def fake_run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         calls.setdefault("argv", []).append(argv)
         calls.setdefault("kwargs", []).append(kwargs)
         if "api" in argv:
+            value = previous_run if "branch=main" in argv[2] else (foreign_run or previous_run)
             return subprocess.CompletedProcess(
-                args=argv, returncode=0, stdout=f"{previous_run}\n", stderr=""
+                args=argv, returncode=0, stdout=f"{value}\n", stderr=""
             )
         if "merge-base" in argv:
+            ancestor = (ancestor_sha in argv) if ancestor_sha is not None else is_ancestor
             return subprocess.CompletedProcess(
-                args=argv, returncode=0 if is_ancestor else 1, stdout="", stderr=""
+                args=argv, returncode=0 if ancestor else 1, stdout="", stderr=""
             )
         raise AssertionError(f"unexpected argv: {argv!r}")
 
@@ -77,6 +89,7 @@ def test_resolve_before_keeps_before_when_previous_run_is_no_ancestor(
     gh_argv = calls["argv"][0]
     assert "repos/owner/repo/actions/workflows/demo-videos.yml/runs" in gh_argv[2]
     assert "status=success" in gh_argv[2]
+    assert "branch=main" in gh_argv[2]
     assert "secret-token" not in " ".join(gh_argv)
     assert calls["kwargs"][0]["env"]["GH_TOKEN"] == "secret-token"
     assert calls["argv"][1] == ["/usr/bin/fake", "merge-base", "--is-ancestor", PREVIOUS_RUN, SHA]
@@ -91,6 +104,27 @@ def test_resolve_before_widens_to_an_ancestor_previous_run(
 
     assert resolved == PREVIOUS_RUN
     assert calls["argv"][1] == ["/usr/bin/fake", "merge-base", "--is-ancestor", PREVIOUS_RUN, SHA]
+
+
+def test_resolve_before_uses_the_main_run_when_the_latest_success_is_foreign(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The latest successful run overall sits on a feature branch: its head
+    # is no ancestor of this main push, so an unfiltered lookup would keep
+    # the narrow before and lose a displaced push. Filtering to branch
+    # main finds the older main run, which is an ancestor and widens.
+    calls = _mock_gh_and_git(
+        monkeypatch,
+        previous_run=PREVIOUS_RUN,
+        is_ancestor=False,
+        foreign_run="4" * 40,
+        ancestor_sha=PREVIOUS_RUN,
+    )
+
+    resolved = resolve_before(BEFORE, SHA, "screenshots.yml", "owner/repo", "secret-token")
+
+    assert resolved == PREVIOUS_RUN
+    assert "branch=main" in calls["argv"][0][2]
 
 
 def test_resolve_before_keeps_before_when_previous_run_is_this_push(
@@ -217,6 +251,42 @@ def test_resolve_before_keeps_before_when_git_is_missing(
 
     assert resolved == BEFORE
     assert len(calls["argv"]) == 1
+
+
+@pytest.mark.parametrize(
+    "repository",
+    ["-x/repo", "owner/repo/extra", "owner//repo", "owner/repo?x=1", "owner"],
+    ids=["leading-dash-owner", "extra-segment", "empty-name", "query-text", "no-slash"],
+)
+def test_resolve_before_rejects_a_malformed_repository_before_gh_runs(
+    monkeypatch: pytest.MonkeyPatch, repository: str
+) -> None:
+    def fake_run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        raise AssertionError(f"subprocess must not run for a malformed repository: {argv!r}")
+
+    monkeypatch.setattr("scripts.regeneration_decide.subprocess.run", fake_run)
+
+    resolved = resolve_before(BEFORE, SHA, "screenshots.yml", repository, "secret-token")
+
+    assert resolved == BEFORE
+
+
+@pytest.mark.parametrize(
+    "workflow_file",
+    ["../evil.yml", "-x.yml", "sub/dir.yml", "x.yml?status=success", "no-extension", ""],
+    ids=["dot-dot", "leading-dash", "slash", "query-text", "no-extension", "empty"],
+)
+def test_resolve_before_rejects_a_malformed_workflow_file_before_gh_runs(
+    monkeypatch: pytest.MonkeyPatch, workflow_file: str
+) -> None:
+    def fake_run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        raise AssertionError(f"subprocess must not run for a malformed workflow file: {argv!r}")
+
+    monkeypatch.setattr("scripts.regeneration_decide.subprocess.run", fake_run)
+
+    resolved = resolve_before(BEFORE, SHA, workflow_file, "owner/repo", "secret-token")
+
+    assert resolved == BEFORE
 
 
 def test_widen_cli_requires_a_token(

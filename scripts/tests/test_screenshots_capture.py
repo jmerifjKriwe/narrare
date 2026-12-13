@@ -81,7 +81,7 @@ def test_capture_setup_basis_walks_the_first_wizard_step(
     def fake_expect(locator: FakeLocator) -> FakeExpectation:
         return FakeExpectation(page, locator)
 
-    def fake_shot(target: Page, out: Path, name: str, *, only: Any = None) -> Path:
+    def fake_shot(target: Page, out: Path, name: str, *, only: Any = None) -> Path | None:
         shots.append((target, out, name))
         return shot_path
 
@@ -169,12 +169,34 @@ def test_shot_writes_only_a_selected_frame(tmp_path: Path) -> None:
     out = tmp_path / "masters"
     out.mkdir()
 
-    screenshots._shot(cast("Page", page), out, "27-causality", only={"27-causality"})  # pyright: ignore[reportPrivateUsage]
-    screenshots._shot(cast("Page", page), out, "41-timeline", only={"27-causality"})  # pyright: ignore[reportPrivateUsage]
+    written = screenshots._shot(cast("Page", page), out, "27-causality", only={"27-causality"})  # pyright: ignore[reportPrivateUsage]
+    skipped = screenshots._shot(cast("Page", page), out, "41-timeline", only={"27-causality"})  # pyright: ignore[reportPrivateUsage]
 
+    assert written == out / "27-causality.png"
+    assert skipped is None
     assert (out / "27-causality.png").read_bytes() == b"png"
     assert not (out / "41-timeline.png").exists()
     assert page.screenshots == [str(out / "27-causality.png")]
+
+
+def test_capture_setup_basis_with_a_filtered_shot_appends_nothing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # The real _shot answers None for a frame outside the selection, and
+    # the walk still visits the wizard step: only the append is skipped,
+    # so the written list never names a file that was not written.
+    page = FakePage()
+    written: list[Path] = []
+
+    def fake_expect(locator: FakeLocator) -> FakeExpectation:
+        return FakeExpectation(page, locator)
+
+    monkeypatch.setattr(screenshots, "expect", fake_expect)
+
+    _capture_setup_basis(cast("Page", page), tmp_path, written, only={"27-causality"})
+
+    assert page.gotos == [f"{screenshots.WEB}/setup/basis"]
+    assert written == []
 
 
 def _fake_capture(names: list[str], calls: list[Any]) -> Any:
@@ -268,10 +290,12 @@ def test_main_rejects_an_unknown_shot_before_capturing(
 
 
 def _subset_fixture(tmp_path: Path, staged_names: list[str]) -> tuple[Path, Path, Path, Path]:
+    from scripts.screenshot_manifest import SHOTS
+
     masters = tmp_path / "assets" / "screenshots"
     masters.mkdir(parents=True)
-    (masters / "27-causality.png").write_bytes(b"old-27-causality")
-    (masters / "41-timeline.png").write_bytes(b"old-41-timeline")
+    for shot in SHOTS:
+        (masters / shot.filename).write_bytes(b"old-" + shot.name.encode())
     index = tmp_path / "docs" / "README.md"
     index.parent.mkdir(parents=True, exist_ok=True)
     index.write_text("previous index\n", encoding="utf-8")
@@ -312,6 +336,22 @@ def test_publish_subset_rejects_a_missing_staged_png(tmp_path: Path) -> None:
 
     with pytest.raises(SystemExit, match=r"missing=\['41-timeline\.png'\]"):
         publish_subset(masters, index, staged, staged_index, ["27-causality", "41-timeline"])
+
+
+def test_publish_subset_rejects_a_missing_retained_master(tmp_path: Path) -> None:
+    from scripts.screenshots_publish import publish_subset
+
+    masters, index, staged, staged_index = _subset_fixture(tmp_path, ["27-causality"])
+    (masters / "37-shelf.png").unlink()
+
+    with pytest.raises(SystemExit, match=r"missing=\['37-shelf\.png'\]"):
+        publish_subset(masters, index, staged, staged_index, ["27-causality"])
+
+    # The refusal lands before any swap or index write: the destination
+    # and the previous index are exactly as they stood.
+    assert (masters / "27-causality.png").read_bytes() == b"old-27-causality"
+    assert (staged / "27-causality.png").read_bytes() == b"new-27-causality"
+    assert index.read_text(encoding="utf-8") == "previous index\n"
 
 
 def test_publish_subset_rejects_an_extra_staged_png(tmp_path: Path) -> None:

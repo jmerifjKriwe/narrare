@@ -155,10 +155,11 @@ def _api() -> httpx.Client:
     return httpx.Client(base_url=API, timeout=30.0)
 
 
-def _shot(page: Page, out: Path, name: str, *, only: Collection[str] | None = None) -> Path:
+def _shot(page: Page, out: Path, name: str, *, only: Collection[str] | None = None) -> Path | None:
     """Write one 1600x1000 master with motion, caret and hover pinned.
 
-    With only given, a frame outside the selection is not shot at all.
+    With only given, a frame outside the selection is not shot at all and
+    this returns None, so callers record only files that were written.
 
     The pointer parks in a dead corner: a surviving hover from the click that
     opened the page would otherwise paint a tooltip into one run and not the
@@ -166,7 +167,7 @@ def _shot(page: Page, out: Path, name: str, *, only: Collection[str] | None = No
     text's antialiasing between captures.
     """
     if only is not None and name not in only:
-        return out / f"{name}.png"
+        return None
     page.mouse.move(VIEWPORT_WIDTH - 10, VIEWPORT_HEIGHT - 10)
     page.evaluate("document.fonts.ready")
     page.wait_for_timeout(300)
@@ -174,6 +175,12 @@ def _shot(page: Page, out: Path, name: str, *, only: Collection[str] | None = No
     page.screenshot(path=str(path), animations="disabled", caret="hide")
     print(f"wrote {path}")
     return path
+
+
+def _append_written(written: list[Path], path: Path | None) -> None:
+    """Record a captured frame; a filtered-out shot wrote nothing to record."""
+    if path is not None:
+        written.append(path)
 
 
 def _require_inside(
@@ -893,7 +900,7 @@ def _capture(
         hero = main.locator("section").first
         _require_inside(last_card, name=f"{name} last shelf card", bottom=VIEWPORT_HEIGHT - 2)
         _require_inside(hero, name=f"{name} shelf hero", top=TOP_BAR_HEIGHT)
-        written.append(_shot(page, out, name, only=shots))
+        _append_written(written, _shot(page, out, name, only=shots))
 
     _set_theme(page, "light")
     shelf_frame("37-shelf")
@@ -913,11 +920,11 @@ def _capture(
     #     stored dark: the same signal scene, so the pair is the same desk.
     open_chapter(writing_novel, signal_chapter, 2)
     _require_inside(page.get_by_test_id("dock-cover"), name="dock cover card", top=TOP_BAR_HEIGHT)
-    written.append(_shot(page, out, "20-workspace-rebuilt", only=shots))
+    _append_written(written, _shot(page, out, "20-workspace-rebuilt", only=shots))
     _set_theme(page, "dark")
     open_chapter(writing_novel, signal_chapter, 2)
     _require_inside(page.get_by_test_id("dock-cover"), name="dock cover card", top=TOP_BAR_HEIGHT)
-    written.append(_shot(page, out, "21-workspace-rebuilt-dark", only=shots))
+    _append_written(written, _shot(page, out, "21-workspace-rebuilt-dark", only=shots))
 
     # 35. The short arrival scene with the continuation offered below the prose.
     _set_theme(page, "light")
@@ -934,7 +941,7 @@ def _capture(
     expect(page.get_by_test_id("ghost-announcement")).not_to_be_empty()
     ghost = page.get_by_test_id("ghost-preview")
     ghost.scroll_into_view_if_needed()
-    written.append(_shot(page, out, "35-workspace-continuation", only=shots))
+    _append_written(written, _shot(page, out, "35-workspace-continuation", only=shots))
 
     # 22. Zen: the prose alone. The clock pauses before the room mounts, so
     #     the pomodoro's digits never tick between the two captures.
@@ -942,7 +949,7 @@ def _capture(
     _pause_clock(page)
     page.keyboard.press("F9")
     expect(page.get_by_test_id("zen-mode")).to_be_visible()
-    written.append(_shot(page, out, "22-zen", only=shots))
+    _append_written(written, _shot(page, out, "22-zen", only=shots))
     _resume_clock(page)
 
     # 23. Zen in the reader's stored dark.
@@ -951,7 +958,7 @@ def _capture(
     _pause_clock(page)
     page.keyboard.press("F9")
     expect(page.get_by_test_id("zen-mode")).to_be_visible()
-    written.append(_shot(page, out, "23-zen-dark", only=shots))
+    _append_written(written, _shot(page, out, "23-zen-dark", only=shots))
     _resume_clock(page)
 
     # 36. The knowledge dock: the finding and the extracted cast beside the
@@ -970,7 +977,7 @@ def _capture(
             area.scrollTop += shift - 8;
         }"""
     )
-    written.append(_shot(page, out, "36-knowledge-dock", only=shots))
+    _append_written(written, _shot(page, out, "36-knowledge-dock", only=shots))
 
     # 25. The dossiers on a three-entity canon, accepted in a fixed order.
     dossiers_novel = _seed_canon(
@@ -988,7 +995,7 @@ def _capture(
     # The gap areas carry the reader-facing note, never the retired wave copy.
     expect(page.get_by_test_id("dossier-psych-gap")).to_contain_text("Not available yet.")
     expect(page.get_by_test_id("dossier-ai-gap")).to_contain_text("Not available yet.")
-    written.append(_shot(page, out, "25-dossiers", only=shots))
+    _append_written(written, _shot(page, out, "25-dossiers", only=shots))
     _capture_dark_twin(
         page,
         out,
@@ -1004,7 +1011,7 @@ def _capture(
     expect(page.get_by_test_id("sources-empty-upload")).to_be_visible()
     expect(page.get_by_test_id("sources-upload")).to_be_visible()
     expect(page.get_by_test_id("sources-document")).to_have_count(0)
-    written.append(_shot(page, out, "26-sources", only=shots))
+    _append_written(written, _shot(page, out, "26-sources", only=shots))
 
     # 28. The settings hub. The page's own main scrolls; the profile section
     #     lands its whole card above the fold, so the daily-goal field is
@@ -1019,7 +1026,7 @@ def _capture(
     _require_inside(goal, name="settings daily goal", top=TOP_BAR_HEIGHT)
     _require_inside(profile, name="settings profile section", top=TOP_BAR_HEIGHT)
     expect(page.locator("#settings-author-name")).to_be_visible()
-    written.append(_shot(page, out, "28-settings-hub", only=shots))
+    _append_written(written, _shot(page, out, "28-settings-hub", only=shots))
     _capture_dark_twin(
         page,
         out,
@@ -1040,7 +1047,7 @@ def _capture(
     _scroll_to_show_bottom(prompts, cards.nth(5), margin=2)
     _require_inside(cards.nth(0), name="first prompt card", top=TOP_BAR_HEIGHT)
     _require_inside(cards.nth(5), name="sixth prompt card", top=TOP_BAR_HEIGHT)
-    written.append(_shot(page, out, "30-prompts", only=shots))
+    _append_written(written, _shot(page, out, "30-prompts", only=shots))
     _capture_dark_twin(
         page,
         out,
@@ -1089,7 +1096,7 @@ def _capture(
             f"the causality footnote ends {VIEWPORT_HEIGHT - note_bottom:.0f}px above "
             "the viewport foot; the content column does not fill the page height"
         )
-    written.append(_shot(page, out, "27-causality", only=shots))
+    _append_written(written, _shot(page, out, "27-causality", only=shots))
     _capture_dark_twin(
         page,
         out,
@@ -1111,7 +1118,7 @@ def _capture(
     sequence_note = page.get_by_test_id("timeline-sequence-gap").get_by_text("Not available yet.")
     expect(sequence_note).to_be_visible()
     _require_inside(sequence_note, name="timeline status note", top=TOP_BAR_HEIGHT)
-    written.append(_shot(page, out, "41-timeline", only=shots))
+    _append_written(written, _shot(page, out, "41-timeline", only=shots))
     _set_theme(page, "dark")
     page.goto(f"{WEB}/novels/{timeline_novel}/planning/timeline")
     expect(page.locator("html")).to_have_attribute("data-theme", "dark")
@@ -1123,7 +1130,7 @@ def _capture(
     sequence_note = page.get_by_test_id("timeline-sequence-gap").get_by_text("Not available yet.")
     expect(sequence_note).to_be_visible()
     _require_inside(sequence_note, name="timeline status note", top=TOP_BAR_HEIGHT)
-    written.append(_shot(page, out, "42-timeline-dark", only=shots))
+    _append_written(written, _shot(page, out, "42-timeline-dark", only=shots))
 
     # 43/44. The storyboard reading the eight-chapter seed's aggregate. The
     #     first card is opened so the drill-in shows its real scenes rather
@@ -1139,7 +1146,7 @@ def _capture(
         page.get_by_test_id("storyboard-card").first.get_by_role("button").first.click()
         expect(page.get_by_test_id("drill-in")).to_be_visible()
         expect(page.get_by_test_id("drill-in-scene")).to_have_count(3)
-        written.append(_shot(page, out, name, only=shots))
+        _append_written(written, _shot(page, out, name, only=shots))
 
     _set_theme(page, "light")
     storyboard_novel = _seed_storyboard(api)
@@ -1162,25 +1169,25 @@ def _capture(
     expect(page.get_by_test_id("graph-edge")).to_have_count(2)
     page.get_by_test_id("graph-node").filter(has_text="Mira").get_by_role("button").click()
     expect(page.get_by_test_id("entity-dossier")).to_be_visible()
-    written.append(_shot(page, out, "39-graph", only=shots))
+    _append_written(written, _shot(page, out, "39-graph", only=shots))
     _set_theme(page, "dark")
     _goto_graph(page, canon_novel)
     expect(page.locator("html")).to_have_attribute("data-theme", "dark")
     page.get_by_test_id("graph-node").filter(has_text="Mira").get_by_role("button").click()
     expect(page.get_by_test_id("entity-dossier")).to_be_visible()
-    written.append(_shot(page, out, "40-graph-dark", only=shots))
+    _append_written(written, _shot(page, out, "40-graph-dark", only=shots))
 
     # 31/32. The manual create dialog, reached through the interview door.
     _set_theme(page, "light")
     _open_interview(page, canon_novel)
     page.get_by_test_id("entity-interview-manual").click()
     expect(page.get_by_test_id("entity-create-dialog")).to_be_visible()
-    written.append(_shot(page, out, "31-entity-create", only=shots))
+    _append_written(written, _shot(page, out, "31-entity-create", only=shots))
     _set_theme(page, "dark")
     _open_interview(page, canon_novel)
     page.get_by_test_id("entity-interview-manual").click()
     expect(page.get_by_test_id("entity-create-dialog")).to_be_visible()
-    written.append(_shot(page, out, "32-entity-create-dark", only=shots))
+    _append_written(written, _shot(page, out, "32-entity-create-dark", only=shots))
 
     # 33. The interview in light: a chosen type, two English answers and the
     #     proposal the local vendor builds from them. The transcript and the
@@ -1199,7 +1206,7 @@ def _capture(
         2
     )
     _settle_interview(page)
-    written.append(_shot(page, out, "33-entity-interview", only=shots))
+    _append_written(written, _shot(page, out, "33-entity-interview", only=shots))
 
     # End that session so the dark frame opens a fresh one through the same
     # sequence, with the same graph badge, proposal, transcript and composer.
@@ -1221,7 +1228,7 @@ def _capture(
         2
     )
     _settle_interview(page)
-    written.append(_shot(page, out, "34-entity-interview-dark", only=shots))
+    _append_written(written, _shot(page, out, "34-entity-interview-dark", only=shots))
 
     # The local vendor is no longer needed; its random port must not reach
     # the AI-rules frame.
@@ -1234,7 +1241,7 @@ def _capture(
     expect(page.get_by_test_id("ai-rules-page")).to_be_visible()
     expect(page.get_by_role("heading", name="AI rules & model architecture")).to_be_visible()
     expect(page.get_by_role("heading", name="1. Providers & interfaces")).to_be_visible()
-    written.append(_shot(page, out, "29-ai-rules", only=shots))
+    _append_written(written, _shot(page, out, "29-ai-rules", only=shots))
 
     return written
 
@@ -1262,7 +1269,7 @@ def _capture_setup_basis(
     )
     page.get_by_label("Target length of the manuscript").fill("80000")
     page.evaluate("() => document.activeElement?.blur()")
-    written.append(_shot(page, out, "45-setup-basis", only=only))
+    _append_written(written, _shot(page, out, "45-setup-basis", only=only))
 
 
 def capture(out: Path, shots: Collection[str] | None = None) -> list[Path]:
@@ -1328,7 +1335,7 @@ def capture(out: Path, shots: Collection[str] | None = None) -> list[Path]:
             expect(
                 page.get_by_role("heading", name="Step in. Your unwritten work awaits.")
             ).to_be_visible()
-            written.append(_shot(page, out, "24-welcome-setup", only=shots))
+            _append_written(written, _shot(page, out, "24-welcome-setup", only=shots))
 
             # 45. The first wizard step: the blank canvas with a title and two
             #     genres. The continue stays unclicked, so the frame is the

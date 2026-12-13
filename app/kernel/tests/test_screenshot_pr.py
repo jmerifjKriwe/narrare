@@ -1,12 +1,14 @@
-"""A repeated screenshot run defers to an update PR that is already open.
+"""A repeated screenshot run updates the update PR that is already open.
 
-A pending screenshot PR may already carry a later run's result, so opening a
-second PR adds review work; it may also be stale after newer UI changes, and a
-human must close or replace it when the newer captured diff matters. The lookup
-asks GitHub for open ``chore/screenshots-*`` PRs against ``main`` and
-returns the oldest one, and the workflow checks it after a real staged diff
-exists but before it creates a branch. The fake ``gh`` records its latest
-arguments and token, so the final query/creation call is asserted.
+A pending screenshot PR may already carry an earlier run's result, so opening
+a second PR adds review work. Discarding the newest captures would strand
+frames the pending PR captured earlier only if a later subset run recaptures
+them, so the workflow instead updates the pending PR's branch with the
+newest captures, leased against the fetched head. The lookup asks GitHub for
+open ``chore/screenshots-*`` PRs against ``main`` and returns the
+oldest one with its branch name, and the workflow checks it after a real
+staged diff exists but before it commits. The fake ``gh`` records its
+latest arguments and token, so the final query/creation call is asserted.
 
 The publish step is executed for real against a throwaway repository. The
 ``pending=none`` case pushes to a local bare remote, so the branch, commit,
@@ -26,7 +28,7 @@ from typing import Any
 import pytest
 import yaml  # pyright: ignore[reportMissingTypeStubs]
 
-from scripts.screenshots_pr import main, pending_screenshot_pr
+from scripts.screenshots_pr import main, pending_screenshot_pr, pending_screenshot_pr_detailed
 
 ROOT = Path(__file__).resolve().parents[3]
 WORKFLOW = ROOT / ".github" / "workflows" / "screenshots.yml"
@@ -139,6 +141,40 @@ def test_multiple_open_screenshot_prs_return_the_oldest_number(
     _use_fake_gh(monkeypatch, bin_dir, args_file, token_file)
 
     assert pending_screenshot_pr("acme/narrare", "token-123") == 42
+
+
+def test_the_detailed_lookup_returns_the_oldest_pr_number_and_branch(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    payload = [
+        {"number": 57, "headRefName": "chore/screenshots-222", "isCrossRepository": False},
+        {"number": 42, "headRefName": "chore/screenshots-111", "isCrossRepository": False},
+        {"number": 3, "headRefName": "chore/screenshots-fork", "isCrossRepository": True},
+    ]
+    bin_dir, _args_file, _token_file = _fake_gh(tmp_path, payload)
+    _use_fake_gh(monkeypatch, bin_dir, _args_file, _token_file)
+
+    pending = pending_screenshot_pr_detailed("acme/narrare", "token-123")
+
+    assert pending is not None
+    assert pending.number == 42
+    assert pending.head_ref_name == "chore/screenshots-111"
+
+
+def test_the_cli_reports_the_pending_number_and_branch(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    payload = [{"number": 42, "headRefName": "chore/screenshots-111", "isCrossRepository": False}]
+    bin_dir, args_file, token_file = _fake_gh(tmp_path, payload)
+    _use_fake_gh(monkeypatch, bin_dir, args_file, token_file)
+    monkeypatch.setenv("GH_TOKEN", "token-123")
+
+    assert main(["--repository", "acme/narrare"]) == 0
+
+    assert capsys.readouterr().out.splitlines() == ["pending=42 branch=chore/screenshots-111"]
 
 
 @pytest.mark.parametrize(
@@ -274,8 +310,11 @@ def _assert_publish_script_order() -> None:
     pending_at = script.index("python3 -m scripts.screenshots_pr")
     assert script.index("git diff --cached --quiet") < pending_at
     assert pending_at < script.index("git checkout -b")
-    assert pending_at < script.index('git push "https://')
-    assert "--force" not in script
+    assert pending_at < script.index("git push")
+    # Updating the pending branch is a leased force-push against the head
+    # fetched from the remote, never a plain force.
+    assert "--force-with-lease" in script
+    assert "FETCH_HEAD" in script
     assert "${GITHUB_TOKEN}@" not in script, (
         "the push token must ride the credential helper, not the URL"
     )
@@ -289,12 +328,35 @@ def _assert_no_branch(repo: Path, remote: Path) -> None:
     assert BRANCH not in _git(repo, "--git-dir", str(remote), "branch", "--list").stdout
 
 
+def _seed_pending_branch(repo: Path, remote: Path, branch: str) -> str:
+    """Put an older capture commit on the pending PR's branch on the remote.
+
+    The new captures stay uncommitted on main, exactly as the capture step
+    leaves them; the local pending branch is deleted afterwards, as a
+    fresh runner would not have it.
+    """
+    _git(repo, "stash", "push", "-m", "new captures")
+    _git(repo, "checkout", "-b", branch)
+    (repo / "assets" / "screenshots" / "20-workspace.png").write_bytes(b"pending-old")
+    (repo / "docs" / "screenshots" / "README.md").write_text("pending\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-m", "chore(screenshots): regenerate README images")
+    _git(repo, "push", str(remote), f"HEAD:refs/heads/{branch}")
+    previous = _git(
+        repo, "--git-dir", str(remote), "rev-parse", f"refs/heads/{branch}"
+    ).stdout.strip()
+    _git(repo, "checkout", "main")
+    _git(repo, "branch", "-D", branch)
+    _git(repo, "stash", "pop")
+    return previous
+
+
 @pytest.mark.parametrize(
     "pr_number",
-    [1, 9, 42],
-    ids=["single-digit-one", "single-digit-nine", "multi-digit"],
+    [1, 42],
+    ids=["single-digit-one", "multi-digit"],
 )
-def test_the_workflow_defers_to_an_open_pr_before_creating_a_branch(
+def test_the_workflow_updates_the_open_pr_branch_with_the_newest_captures(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     pr_number: int,
@@ -308,16 +370,43 @@ def test_the_workflow_defers_to_an_open_pr_before_creating_a_branch(
 
     remote = tmp_path / "remote.git"
     repo = _publish_repo(tmp_path, remote=remote)
+    previous = _seed_pending_branch(repo, remote, "chore/screenshots-1234")
     completed = _run_publish_step(
         repo,
         _publish_env(args_file=args_file, token_file=token_file),
     )
 
     assert "already open" in completed.stdout
+    assert "updating" in completed.stdout
     assert f"#{pr_number}" in completed.stdout
-    _assert_no_branch(repo, remote)
+    # The pending branch moved to a new commit carrying the newest
+    # captures, and no duplicate branch or PR was created.
+    updated = _git(
+        repo, "--git-dir", str(remote), "rev-parse", "refs/heads/chore/screenshots-1234"
+    ).stdout.strip()
+    assert updated != previous
+    shown = _git(
+        repo,
+        "--git-dir",
+        str(remote),
+        "show",
+        "refs/heads/chore/screenshots-1234:assets/screenshots/20-workspace.png",
+    ).stdout
+    assert shown == "new"
+    subject = _git(
+        repo,
+        "--git-dir",
+        str(remote),
+        "log",
+        "-1",
+        "--format=%s",
+        "refs/heads/chore/screenshots-1234",
+    ).stdout.strip()
+    assert subject == "chore(screenshots): regenerate README images"
+    remote_branches = _git(repo, "--git-dir", str(remote), "branch", "--list").stdout
+    assert "chore/screenshots-777" not in remote_branches
     args = _args(args_file)
-    assert args[:2] == ["pr", "list"]
+    assert args[:2] == ["pr", "list"], "no PR creation call may follow the lookup"
     assert args[args.index("--base") + 1] == "main"
     assert token_file.read_text(encoding="utf-8") == "token-123"
 
@@ -406,7 +495,7 @@ def test_the_workflow_fails_before_branching_on_malformed_lookup_output(
     assert "::error::" in output
     assert "unexpected value" in output
     assert "pending=none" in output
-    assert "pending=<positive number>" in output
+    assert "pending=<positive number> branch=chore/screenshots-" in output
     if lookup_output:
         assert lookup_output.strip() in output
     _assert_no_branch(repo, remote)

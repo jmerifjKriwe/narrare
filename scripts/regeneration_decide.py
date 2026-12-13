@@ -13,8 +13,16 @@ when each decider carried its own copy. Footer scanning uses
 into a merge commit's body, and a title must not force or suppress a
 regeneration. Changed paths are read NUL-separated and consumed whole
 in process, so a long path list cannot die of SIGPIPE under
-``pipefail``. Revisions are validated before they reach an argv, so a
-crafted value cannot be read as a git option.
+``pipefail``, and rename detection is off (``--no-renames``) so both
+sides of a rename reach the selectors: with detection on, only the
+destination survives, and a rename across a trigger boundary could
+hide the source side's effect. Every externally derived value that
+reaches an argv is validated first — revisions as plain commit ids,
+the repository as plain ``owner/name``, and the workflow file as a
+plain workflow filename — so a crafted value cannot be read as a git
+or `gh` option or smuggled into the request path; a malformed
+repository or workflow file leaves `before` unchanged, like a
+malformed previous run.
 
 ``resolve_before`` is the Python form of the widening the demo-videos
 workflow used to perform inline: a queued push can be displaced by a newer
@@ -50,6 +58,8 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
 COMMIT_ID = re.compile(r"[0-9a-fA-F]{40}")
+_REPOSITORY = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_.][A-Za-z0-9_.-]*")
+_WORKFLOW_FILE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.(?:yml|yaml)")
 _DEFAULT_GIT_REQUIRED = "git is required to decide whether to regenerate"
 
 
@@ -138,11 +148,14 @@ def changed_files(
     """The paths changed between ``before`` and ``sha``, in diff order.
 
     NUL-separated so a filename containing a newline stays one path.
+    Rename detection is off: both sides of a rename are reported, so a
+    rename across a trigger boundary cannot hide the side that fires.
     """
     changed = _git(
         root,
         "diff",
         "--name-only",
+        "--no-renames",
         "-z",
         before,
         sha,
@@ -170,14 +183,23 @@ def resolve_before(
     """``before``, widened to the last successful run of the same workflow.
 
     Returns the head SHA of the most recent successful run of
-    ``workflow_file`` in ``repository`` when it exists, differs from
-    ``sha``, and is an ancestor of ``sha``; otherwise returns
-    ``before`` unchanged, including when git itself is unavailable,
-    matching the shell ``if git merge-base ...`` guard this replaces.
-    The token travels in ``GH_TOKEN``'s environment, never in argv.
+    ``workflow_file`` on branch `main` in ``repository`` when it exists,
+    differs from ``sha``, and is an ancestor of ``sha``; otherwise
+    returns ``before`` unchanged, including when git itself is
+    unavailable, matching the shell ``if git merge-base ...`` guard
+    this replaces. The branch filter keeps a successful dispatch from a
+    feature branch — whose head is no ancestor of a main push — from
+    poisoning the widening. ``repository`` and ``workflow_file`` are
+    validated as plain `owner/name`` and plain workflow filename
+    before either reaches the `gh` argv; a malformed value returns
+    ``before`` unchanged without any subprocess call. The token
+    travels in ``GH_TOKEN``'s environment, never in argv.
     """
+    if not _REPOSITORY.fullmatch(repository) or not _WORKFLOW_FILE.fullmatch(workflow_file):
+        return before
     endpoint = (
-        f"repos/{repository}/actions/workflows/{workflow_file}/runs?status=success&per_page=1"
+        f"repos/{repository}/actions/workflows/{workflow_file}/runs"
+        "?status=success&branch=main&per_page=1"
     )
     completed = subprocess.run(  # noqa: S603  # nosec  # fixed argv, no shell
         [_gh_binary(), "api", endpoint, "--jq", '.workflow_runs[0].head_sha // ""'],
