@@ -165,7 +165,38 @@ def test_index_escapes_markdown_in_titles_and_captions() -> None:
         ("app/capabilities/knowledge/web/sources.ts", ["26-sources"]),
         (
             "app/capabilities/knowledge/web/LoreGraphPage.tsx",
-            ["39-graph", "40-graph-dark"],
+            [
+                "31-entity-create",
+                "32-entity-create-dark",
+                "33-entity-interview",
+                "34-entity-interview-dark",
+                "39-graph",
+                "40-graph-dark",
+            ],
+        ),
+        (
+            "app/capabilities/knowledge/web/graphLayout.ts",
+            [
+                "31-entity-create",
+                "32-entity-create-dark",
+                "33-entity-interview",
+                "34-entity-interview-dark",
+                "39-graph",
+                "40-graph-dark",
+            ],
+        ),
+        (
+            "app/capabilities/knowledge/web/DossierBody.tsx",
+            [
+                "25-dossiers",
+                "46-dossiers-dark",
+                "31-entity-create",
+                "32-entity-create-dark",
+                "33-entity-interview",
+                "34-entity-interview-dark",
+                "39-graph",
+                "40-graph-dark",
+            ],
         ),
         (
             "app/capabilities/planning/web/TimelinePage.tsx",
@@ -204,6 +235,8 @@ def test_index_escapes_markdown_in_titles_and_captions() -> None:
         (
             "app/capabilities/knowledge/web/interview/EntityInterview.tsx",
             [
+                "31-entity-create",
+                "32-entity-create-dark",
                 "33-entity-interview",
                 "34-entity-interview-dark",
                 "39-graph",

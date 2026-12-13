@@ -409,7 +409,9 @@ _SHOT_PATHS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ),
     ("app/capabilities/writing/web/ZenMode.tsx", ("22-zen", "23-zen-dark")),
     # Knowledge: dossiers and the entity dossier the graph page also shows,
-    # the sources archive, the graph page, and the knowledge dock face.
+    # the sources archive, the graph page, and the knowledge dock face. The
+    # graph page also hosts the entity-create and interview frames, so its
+    # page, layout and node snippets belong to those shots too.
     (
         "app/capabilities/knowledge/web/DossiersPage.tsx",
         ("25-dossiers", "46-dossiers-dark"),
@@ -420,22 +422,47 @@ _SHOT_PATHS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ),
     (
         "app/capabilities/knowledge/web/DossierBody.tsx",
-        ("25-dossiers", "46-dossiers-dark", "39-graph", "40-graph-dark"),
+        (
+            "25-dossiers",
+            "46-dossiers-dark",
+            "31-entity-create",
+            "32-entity-create-dark",
+            "33-entity-interview",
+            "34-entity-interview-dark",
+            "39-graph",
+            "40-graph-dark",
+        ),
     ),
     ("app/capabilities/knowledge/web/SourcesPage.tsx", ("26-sources",)),
     ("app/capabilities/knowledge/web/sources.ts", ("26-sources",)),
     (
         "app/capabilities/knowledge/web/LoreGraphPage.tsx",
-        ("39-graph", "40-graph-dark"),
+        (
+            "31-entity-create",
+            "32-entity-create-dark",
+            "33-entity-interview",
+            "34-entity-interview-dark",
+            "39-graph",
+            "40-graph-dark",
+        ),
     ),
     (
         "app/capabilities/knowledge/web/graphLayout.ts",
-        ("39-graph", "40-graph-dark"),
+        (
+            "31-entity-create",
+            "32-entity-create-dark",
+            "33-entity-interview",
+            "34-entity-interview-dark",
+            "39-graph",
+            "40-graph-dark",
+        ),
     ),
     ("app/capabilities/knowledge/web/KnowledgeDock.tsx", ("36-knowledge-dock",)),
     (
         "app/capabilities/knowledge/web/interview/",
         (
+            "31-entity-create",
+            "32-entity-create-dark",
             "33-entity-interview",
             "34-entity-interview-dark",
             "39-graph",

@@ -509,6 +509,10 @@ def test_the_workflow_passes_the_shot_selection_to_the_capture_step() -> None:
     outputs = workflow["jobs"]["decide"]["outputs"]
     assert {"run", "reason", "shots", "shots_json"} <= set(outputs)
 
+    steps: list[dict[str, Any]] = workflow["jobs"]["screenshots"]["steps"]
+    step = next(s for s in steps if s.get("name") == "Regenerate screenshots")
+    assert "needs.decide.outputs.shots" in step["env"]["SHOTS"]
     script = _step_script("screenshots", "Regenerate screenshots")
     assert "--shots" in script
-    assert "needs.decide.outputs.shots" in script
+    assert '"$SHOTS"' in script
+    assert "${{" not in script
