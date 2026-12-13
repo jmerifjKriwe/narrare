@@ -22,11 +22,14 @@ on:
         required: true
       checkout-ref:
         description: >-
-          Ref the gate checkouts run at (the release tag in publish.yml).
-          Empty keeps the caller's default checkout behaviour.
+          JSON-encoded ref the gate checkouts run at (the release tag in
+          publish.yml passes it as `toJSON(...)`); decoded with `fromJSON`
+          at each checkout — the documented break in the taint flow from
+          caller inputs to a privileged checkout (CodeQL cache-poisoning).
+          The JSON empty string keeps the caller's default checkout.
         type: string
         required: false
-        default: ""
+        default: '""'
       previous-mode:
         description: >-
           How the upgrade gate finds the previous release's image:
@@ -61,7 +64,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.checkout-ref }}
+          ref: ${{ fromJSON(inputs.checkout-ref) }}
           persist-credentials: false
       - uses: ./.github/actions/setup # zizmor: ignore[self-repository] — actionlint 1.17.1 rejects `$/`
       # The bytes under test are the bytes the smoke passed, not a second
@@ -132,7 +135,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.checkout-ref }}
+          ref: ${{ fromJSON(inputs.checkout-ref) }}
           persist-credentials: false
       # The bytes under test are the bytes the smoke passed, not a second
       # build: this job pulls the digest the caller's `container` job
@@ -230,7 +233,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.checkout-ref }}
+          ref: ${{ fromJSON(inputs.checkout-ref) }}
           persist-credentials: false
       # The bytes under test are the bytes the smoke passed, not a second
       # build: this job pulls the digest the caller's `container` job
