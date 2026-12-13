@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 
 from scripts.screenshot_manifest import (
+    _SHOT_PATHS,  # pyright: ignore[reportPrivateUsage]  the table is pinned by the sweep test
     README_SHOTS,
     README_STAND_IN_DISCLOSURE,
     SHOTS,
@@ -13,6 +14,7 @@ from scripts.screenshot_manifest import (
     STAND_INS,
     Shot,
     render_index,
+    shots_for_paths,
     validate_shots,
 )
 
@@ -146,3 +148,139 @@ def test_index_escapes_markdown_in_titles_and_captions() -> None:
     assert "### A \\[title\\] \\# here" in rendered
     assert "![One \\] two \\# three](../../assets/screenshots/99-test.png)" in rendered
     assert "One \\] two \\# three" in rendered.splitlines()[-1]
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        (
+            "app/capabilities/planning/web/CausalityPage.tsx",
+            ["27-causality", "47-causality-dark"],
+        ),
+        (
+            "app/capabilities/knowledge/web/DossiersPage.tsx",
+            ["25-dossiers", "46-dossiers-dark"],
+        ),
+        ("app/capabilities/knowledge/web/SourcesPage.tsx", ["26-sources"]),
+        ("app/capabilities/knowledge/web/sources.ts", ["26-sources"]),
+        (
+            "app/capabilities/knowledge/web/LoreGraphPage.tsx",
+            ["39-graph", "40-graph-dark"],
+        ),
+        (
+            "app/capabilities/planning/web/TimelinePage.tsx",
+            ["41-timeline", "42-timeline-dark"],
+        ),
+        (
+            "app/capabilities/planning/web/storyboardDialogs.tsx",
+            ["43-storyboard", "44-storyboard-dark"],
+        ),
+        (
+            "app/capabilities/prompts/web/PromptsPage.tsx",
+            ["30-prompts", "49-prompts-dark"],
+        ),
+        (
+            "app/capabilities/prompts/web/routes.tsx",
+            ["30-prompts", "49-prompts-dark"],
+        ),
+        ("app/capabilities/settings/web/ai-rules/AiRulesPage.tsx", ["29-ai-rules"]),
+        (
+            "app/capabilities/settings/web/SettingsPage.tsx",
+            ["28-settings-hub", "48-settings-hub-dark"],
+        ),
+        (
+            "app/capabilities/setup/web/WelcomePage.tsx",
+            ["24-welcome-setup"],
+        ),
+        ("app/capabilities/setup/web/steps/BasisStep.tsx", ["45-setup-basis"]),
+        (
+            "app/capabilities/writing/web/ShelfPage.tsx",
+            ["37-shelf", "38-shelf-dark"],
+        ),
+        (
+            "app/capabilities/writing/web/ZenMode.tsx",
+            ["22-zen", "23-zen-dark"],
+        ),
+        (
+            "app/capabilities/knowledge/web/interview/EntityInterview.tsx",
+            [
+                "33-entity-interview",
+                "34-entity-interview-dark",
+                "39-graph",
+                "40-graph-dark",
+            ],
+        ),
+    ],
+    ids=lambda value: value if isinstance(value, str) else "shots",
+)
+def test_a_surface_component_path_selects_only_its_shots(path: str, expected: list[str]) -> None:
+    assert shots_for_paths([path]) == expected
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "web/globals.css",
+        "web/components/TopBar.tsx",
+        "web/index.html",
+        "i18n/en.json",
+        "scripts/screenshots.py",
+        "scripts/screenshot_manifest.py",
+        "app/capabilities/writing/web/i18n/en.json",
+        "app/capabilities/writing/web/routes.tsx",
+        "web/lib/theme.ts",
+        "app/capabilities/planning/web/CausalityView.tsx",
+        "app/capabilities/writing/web/SceneEditor.tsx",
+    ],
+    ids=lambda path: path,
+)
+def test_a_shared_or_unmapped_ui_path_selects_all_shots(path: str) -> None:
+    assert shots_for_paths([path]) is None
+
+
+def test_a_global_path_dominates_a_specific_one() -> None:
+    changed = [
+        "app/capabilities/planning/web/CausalityPage.tsx",
+        "web/globals.css",
+    ]
+    assert shots_for_paths(changed) is None
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "docs/guide.md",
+        "i18n/de.json",
+        "app/capabilities/planning/web/CausalityPage.test.tsx",
+        "app/capabilities/knowledge/web/interview/EntityInterview.test.tsx",
+        "web/lib/generated/overlays.ts",
+        "web/lib/test/setup.ts",
+    ],
+    ids=lambda path: path,
+)
+def test_a_non_triggering_path_selects_no_shots(path: str) -> None:
+    assert shots_for_paths([path]) == []
+
+
+def test_no_changed_paths_select_no_shots() -> None:
+    assert shots_for_paths([]) == []
+
+
+def test_selection_follows_manifest_order_not_input_order() -> None:
+    changed = [
+        "app/capabilities/planning/web/TimelinePage.tsx",
+        "app/capabilities/planning/web/CausalityPage.tsx",
+    ]
+    assert shots_for_paths(changed) == [
+        "27-causality",
+        "47-causality-dark",
+        "41-timeline",
+        "42-timeline-dark",
+    ]
+
+
+def test_every_mapped_shot_name_exists_in_the_manifest() -> None:
+    known = {shot.name for shot in SHOTS}
+    for _pattern, names in _SHOT_PATHS:
+        assert set(names) <= known, names
+        assert names, _pattern

@@ -15,6 +15,7 @@ exception is the workflow test: it runs the decide step's real shell from
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess  # nosec B404 - fixed argv invocations of git, bash and this script, no shell
@@ -24,11 +25,13 @@ from typing import Any
 import pytest
 import yaml  # pyright: ignore[reportMissingTypeStubs]
 
+from scripts.screenshot_manifest import SHOTS
 from scripts.screenshots_decide import decide, main
 
 ROOT = Path(__file__).resolve().parents[3]
 WORKFLOW = ROOT / ".github" / "workflows" / "screenshots.yml"
 ZERO_SHA = "0" * 40
+ALL_SHOTS = tuple(shot.name for shot in SHOTS)
 
 UI_PATHS = (
     "web/src/App.tsx",
@@ -135,7 +138,7 @@ def test_a_docs_only_push_skips(tmp_path: Path) -> None:
     repo, before = _repo_with_base(tmp_path)
     after = _commit(repo, {"docs/guide.md": "installed\n"}, "docs: add a guide")
 
-    assert decide("push", before, after, repo) == (False, SKIP_REASON)
+    assert decide("push", before, after, repo) == (False, SKIP_REASON, ())
 
 
 @pytest.mark.parametrize("path", UI_PATHS, ids=lambda path: path)
@@ -143,7 +146,7 @@ def test_a_ui_relevant_push_regenerates(tmp_path: Path, path: str) -> None:
     repo, before = _repo_with_base(tmp_path)
     after = _commit(repo, {path: "changed\n"}, f"chore: touch {path}")
 
-    assert decide("push", before, after, repo) == (True, "UI path changed: regenerate")
+    assert decide("push", before, after, repo) == (True, "UI path changed: regenerate", ALL_SHOTS)
 
 
 @pytest.mark.parametrize("path", NON_UI_PATHS, ids=lambda path: path)
@@ -151,7 +154,7 @@ def test_a_non_ui_push_skips(tmp_path: Path, path: str) -> None:
     repo, before = _repo_with_base(tmp_path)
     after = _commit(repo, {path: "changed\n"}, f"chore: touch {path}")
 
-    assert decide("push", before, after, repo) == (False, SKIP_REASON)
+    assert decide("push", before, after, repo) == (False, SKIP_REASON, ())
 
 
 def test_a_regenerate_footer_on_a_normal_commit_wins(tmp_path: Path) -> None:
@@ -162,7 +165,11 @@ def test_a_regenerate_footer_on_a_normal_commit_wins(tmp_path: Path) -> None:
         "docs: add a guide\n\nscreenshots: REGENERATE",
     )
 
-    assert decide("push", before, after, repo) == (True, "override: regenerate requested")
+    assert decide("push", before, after, repo) == (
+        True,
+        "override: regenerate requested",
+        ALL_SHOTS,
+    )
 
 
 def test_a_skip_footer_on_a_normal_commit_suppresses_a_docs_push(tmp_path: Path) -> None:
@@ -176,6 +183,7 @@ def test_a_skip_footer_on_a_normal_commit_suppresses_a_docs_push(tmp_path: Path)
     assert decide("push", before, after, repo) == (
         False,
         "override: skip requested and no UI path changed",
+        (),
     )
 
 
@@ -187,7 +195,7 @@ def test_a_ui_path_still_wins_over_a_skip_footer(tmp_path: Path) -> None:
         "docs: adjust a label\n\nScreenshots: skip",
     )
 
-    assert decide("push", before, after, repo) == (True, "UI path changed: regenerate")
+    assert decide("push", before, after, repo) == (True, "UI path changed: regenerate", ALL_SHOTS)
 
 
 def test_a_footer_in_a_merge_commit_body_is_ignored(tmp_path: Path) -> None:
@@ -209,7 +217,7 @@ def test_a_footer_in_a_merge_commit_body_is_ignored(tmp_path: Path) -> None:
     body = _git(repo, "log", "-1", "--format=%B").stdout
     assert "Screenshots: regenerate" in body
 
-    assert decide("push", before, merge, repo) == (False, SKIP_REASON)
+    assert decide("push", before, merge, repo) == (False, SKIP_REASON, ())
 
 
 def test_a_footer_in_a_normal_commit_beside_a_merge_is_still_honored(tmp_path: Path) -> None:
@@ -224,7 +232,11 @@ def test_a_footer_in_a_normal_commit_beside_a_merge_is_still_honored(tmp_path: P
     _git(repo, "merge", "--no-ff", "feature", "-m", "Merge pull request #7 from acme/feature")
     merge = _git(repo, "rev-parse", "HEAD").stdout.strip()
 
-    assert decide("push", before, merge, repo) == (True, "override: regenerate requested")
+    assert decide("push", before, merge, repo) == (
+        True,
+        "override: regenerate requested",
+        ALL_SHOTS,
+    )
 
 
 @pytest.mark.parametrize("before", ["", ZERO_SHA], ids=["empty", "all-zero"])
@@ -232,7 +244,7 @@ def test_a_first_push_regenerates(tmp_path: Path, before: str) -> None:
     repo, _ = _repo_with_base(tmp_path)
     after = _git(repo, "rev-parse", "HEAD").stdout.strip()
 
-    assert decide("push", before, after, repo) == (True, "first push: regenerate")
+    assert decide("push", before, after, repo) == (True, "first push: regenerate", ALL_SHOTS)
 
 
 @pytest.mark.parametrize(
@@ -286,6 +298,7 @@ def test_manual_and_schedule_runs_always_regenerate(tmp_path: Path, event: str) 
     assert decide(event, ZERO_SHA, ZERO_SHA, tmp_path) == (
         True,
         f"{event}: always regenerate",
+        ALL_SHOTS,
     )
 
 
@@ -299,7 +312,7 @@ def test_a_large_docs_path_list_stays_quiet(tmp_path: Path) -> None:
     names = _git(repo, "diff", "--name-only", before, after).stdout
     assert len(names.encode("utf-8")) > 65_536, "the fixture must outgrow a 64 KiB pipe buffer"
 
-    assert decide("push", before, after, repo) == (False, SKIP_REASON)
+    assert decide("push", before, after, repo) == (False, SKIP_REASON, ())
 
 
 def test_a_large_ui_path_list_still_regenerates(tmp_path: Path) -> None:
@@ -312,7 +325,7 @@ def test_a_large_ui_path_list_still_regenerates(tmp_path: Path) -> None:
     names = _git(repo, "diff", "--name-only", before, after).stdout
     assert len(names.encode("utf-8")) > 65_536, "the fixture must outgrow a 64 KiB pipe buffer"
 
-    assert decide("push", before, after, repo) == (True, "UI path changed: regenerate")
+    assert decide("push", before, after, repo) == (True, "UI path changed: regenerate", ALL_SHOTS)
 
 
 def _step_script(job: str, name: str) -> str:
@@ -372,3 +385,130 @@ def test_the_workflow_decide_step_delegates_history_reads_to_the_cli() -> None:
 
     assert "python3 -m scripts.screenshots_decide" in script
     assert "git log" not in script
+
+
+CAUSALITY_PAGE = "app/capabilities/planning/web/CausalityPage.tsx"
+CAUSALITY_SHOTS = ("27-causality", "47-causality-dark")
+
+
+def test_a_specific_ui_path_selects_only_its_shots(tmp_path: Path) -> None:
+    repo, before = _repo_with_base(tmp_path)
+    after = _commit(repo, {CAUSALITY_PAGE: "changed\n"}, "chore: touch the causality page")
+
+    assert decide("push", before, after, repo) == (
+        True,
+        "UI path changed: regenerate",
+        CAUSALITY_SHOTS,
+    )
+
+
+def test_a_skip_footer_does_not_suppress_a_specific_ui_path(tmp_path: Path) -> None:
+    repo, before = _repo_with_base(tmp_path)
+    after = _commit(
+        repo,
+        {CAUSALITY_PAGE: "changed\n"},
+        "chore: touch the causality page\n\nScreenshots: skip",
+    )
+
+    assert decide("push", before, after, repo) == (
+        True,
+        "UI path changed: regenerate",
+        CAUSALITY_SHOTS,
+    )
+
+
+def test_the_cli_reports_the_selected_shots(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, before = _repo_with_base(tmp_path)
+    after = _commit(repo, {CAUSALITY_PAGE: "changed\n"}, "chore: touch the causality page")
+
+    assert (
+        main(
+            [
+                "--event",
+                "push",
+                "--before",
+                before,
+                "--sha",
+                after,
+                "--root",
+                str(repo),
+            ]
+        )
+        == 0
+    )
+    assert capsys.readouterr().out.splitlines() == [
+        "run=true",
+        "reason=UI path changed: regenerate",
+        "shots=27-causality,47-causality-dark",
+        'shots_json=["27-causality", "47-causality-dark"]',
+    ]
+
+
+def test_the_cli_reports_all_shots_for_a_global_path(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, before = _repo_with_base(tmp_path)
+    after = _commit(repo, {"web/globals.css": "changed\n"}, "style: touch the globals")
+
+    assert (
+        main(
+            [
+                "--event",
+                "push",
+                "--before",
+                before,
+                "--sha",
+                after,
+                "--root",
+                str(repo),
+            ]
+        )
+        == 0
+    )
+    assert capsys.readouterr().out.splitlines() == [
+        "run=true",
+        "reason=UI path changed: regenerate",
+        f"shots={','.join(ALL_SHOTS)}",
+        f"shots_json={json.dumps(list(ALL_SHOTS))}",
+    ]
+
+
+def test_the_cli_reports_no_shots_when_the_run_is_skipped(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, before = _repo_with_base(tmp_path)
+    after = _commit(repo, {"docs/guide.md": "installed\n"}, "docs: add a guide")
+
+    assert (
+        main(
+            [
+                "--event",
+                "push",
+                "--before",
+                before,
+                "--sha",
+                after,
+                "--root",
+                str(repo),
+            ]
+        )
+        == 0
+    )
+    assert capsys.readouterr().out.splitlines() == [
+        "run=false",
+        f"reason={SKIP_REASON}",
+        "shots=",
+        "shots_json=[]",
+    ]
+
+
+def test_the_workflow_passes_the_shot_selection_to_the_capture_step() -> None:
+    workflow: Any = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    outputs = workflow["jobs"]["decide"]["outputs"]
+    assert {"run", "reason", "shots", "shots_json"} <= set(outputs)
+
+    script = _step_script("screenshots", "Regenerate screenshots")
+    assert "--shots" in script
+    assert "needs.decide.outputs.shots" in script

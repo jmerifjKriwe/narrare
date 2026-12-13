@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING
 from scripts.screenshot_manifest import SHOTS
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterable
 
     Remove = Callable[[Path], None]
     Device = Callable[[Path], int]
@@ -147,6 +147,51 @@ def _attempt(action: str, operation: Callable[..., None], *paths: Path) -> list[
     except Exception as error:
         return [f"{action} failed ({error})"]
     return []
+
+
+def _require_subset(staged: Path, names: Iterable[str]) -> tuple[str, ...]:
+    """Refuse a subset capture that does not hold exactly the named frames."""
+    selected = tuple(names)
+    if not selected:
+        raise SystemExit("a subset capture needs at least one shot name")
+    expected = {f"{name}.png" for name in selected}
+    actual = {path.name for path in staged.iterdir()}
+    if actual != expected:
+        missing = sorted(expected - actual)
+        extra = sorted(actual - expected)
+        raise SystemExit(
+            f"the subset capture does not match the selection: missing={missing} extra={extra}"
+        )
+    return selected
+
+
+def publish_subset(
+    masters: Path,
+    index: Path,
+    staged_masters: Path,
+    staged_index: Path,
+    names: Iterable[str],
+) -> None:
+    """Swap only the named masters into the existing set, then the index.
+
+    The subset counterpart of publish: the capture completed before this
+    runs, so each staged frame replaces its master in place (the staging
+    directory sits beside the output directory, so the swap is a rename on
+    one filesystem) and every other master survives untouched. The index
+    is rendered from the full manifest by the caller and swaps in last, so
+    a failed merge leaves the previous index beside frames that are each
+    individually valid captures.
+    """
+    selected = _require_subset(staged_masters, names)
+    masters.mkdir(parents=True, exist_ok=True)
+    index.parent.mkdir(parents=True, exist_ok=True)
+    for name in selected:
+        _swap(staged_masters / f"{name}.png", masters / f"{name}.png")
+    staged_index_temp = _write_index_temp(index, staged_index.read_text(encoding="utf-8"))
+    try:
+        _swap(staged_index_temp, index)
+    finally:
+        staged_index_temp.unlink(missing_ok=True)
 
 
 def publish(

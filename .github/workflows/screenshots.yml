@@ -36,6 +36,8 @@ jobs:
     outputs:
       run: ${{ steps.decide.outputs.run }}
       reason: ${{ steps.decide.outputs.reason }}
+      shots: ${{ steps.decide.outputs.shots }}
+      shots_json: ${{ steps.decide.outputs.shots_json }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -94,7 +96,7 @@ jobs:
       - name: Install Playwright browser
         run: uv run playwright install chromium
       - name: Regenerate screenshots
-        run: just screenshots --out assets/screenshots --index docs/screenshots/README.md
+        run: just screenshots --out assets/screenshots --index docs/screenshots/README.md --shots "${{ needs.decide.outputs.shots }}"
       - name: Open pull request if images changed
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

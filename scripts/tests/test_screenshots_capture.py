@@ -7,7 +7,10 @@ assertions and the shot keeps this a unit test: no stack, no Playwright, no
 PNG.
 """
 
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
+
+import pytest
 
 from scripts import screenshots
 from scripts.screenshots import (  # pyright: ignore[reportPrivateUsage]
@@ -15,9 +18,6 @@ from scripts.screenshots import (  # pyright: ignore[reportPrivateUsage]
 )
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
-    import pytest
     from playwright.sync_api import Page
 
 
@@ -81,7 +81,7 @@ def test_capture_setup_basis_walks_the_first_wizard_step(
     def fake_expect(locator: FakeLocator) -> FakeExpectation:
         return FakeExpectation(page, locator)
 
-    def fake_shot(target: Page, out: Path, name: str) -> Path:
+    def fake_shot(target: Page, out: Path, name: str, *, only: Any = None) -> Path:
         shots.append((target, out, name))
         return shot_path
 
@@ -141,3 +141,124 @@ def test_capture_setup_basis_walks_the_first_wizard_step(
     ]
     assert shots == [(page, tmp_path, "45-setup-basis")]
     assert written == [shot_path]
+
+
+class FakeShotPage:
+    """The page surface the shot helper touches, writing the fake PNG."""
+
+    def __init__(self) -> None:
+        self.screenshots: list[str] = []
+        self.mouse = self
+
+    def move(self, x: int, y: int) -> None:
+        pass
+
+    def evaluate(self, script: str) -> None:
+        pass
+
+    def wait_for_timeout(self, timeout: float) -> None:
+        pass
+
+    def screenshot(self, *, path: str, animations: str, caret: str) -> None:
+        self.screenshots.append(path)
+        Path(path).write_bytes(b"png")
+
+
+def test_shot_writes_only_a_selected_frame(tmp_path: Path) -> None:
+    page = FakeShotPage()
+    out = tmp_path / "masters"
+    out.mkdir()
+
+    screenshots._shot(cast("Page", page), out, "27-causality", only={"27-causality"})  # pyright: ignore[reportPrivateUsage]
+    screenshots._shot(cast("Page", page), out, "41-timeline", only={"27-causality"})  # pyright: ignore[reportPrivateUsage]
+
+    assert (out / "27-causality.png").read_bytes() == b"png"
+    assert not (out / "41-timeline.png").exists()
+    assert page.screenshots == [str(out / "27-causality.png")]
+
+
+def _fake_capture(names: list[str], calls: list[Any]) -> Any:
+    def capture(out: Path, shots: Any = None) -> list[Path]:
+        calls.append(shots)
+        selected = list(shots) if shots is not None else names
+        out.mkdir(parents=True, exist_ok=True)
+        written: list[Path] = []
+        for name in selected:
+            path = out / f"{name}.png"
+            path.write_bytes(b"new-" + name.encode())
+            written.append(path)
+        return written
+
+    return capture
+
+
+def test_main_subset_capture_keeps_unselected_masters_and_renders_the_full_index(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from scripts.screenshot_manifest import SHOTS, render_index
+
+    out = tmp_path / "assets" / "screenshots"
+    out.mkdir(parents=True)
+    for shot in SHOTS:
+        (out / shot.filename).write_bytes(b"old-" + shot.name.encode())
+    index = tmp_path / "docs" / "README.md"
+    calls: list[Any] = []
+    monkeypatch.setattr(screenshots, "capture", _fake_capture([s.name for s in SHOTS], calls))
+
+    assert (
+        screenshots.main(["--out", str(out), "--index", str(index), "--shots", "27-causality"]) == 0
+    )
+
+    assert calls == [("27-causality",)]
+    assert (out / "27-causality.png").read_bytes() == b"new-27-causality"
+    for shot in SHOTS:
+        if shot.name != "27-causality":
+            assert (out / shot.filename).read_bytes() == b"old-" + shot.name.encode(), shot.name
+    rendered = index.read_text(encoding="utf-8")
+    assert rendered == render_index(SHOTS)
+    for shot in SHOTS:
+        assert shot.filename in rendered
+
+
+def test_main_full_capture_without_shots_replaces_the_whole_set(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from scripts.screenshot_manifest import SHOTS
+
+    out = tmp_path / "assets" / "screenshots"
+    out.mkdir(parents=True)
+    (out / "stale-extra.png").write_bytes(b"stale")
+    for shot in SHOTS:
+        (out / shot.filename).write_bytes(b"old-" + shot.name.encode())
+    index = tmp_path / "docs" / "README.md"
+    calls: list[Any] = []
+    monkeypatch.setattr(screenshots, "capture", _fake_capture([s.name for s in SHOTS], calls))
+
+    assert screenshots.main(["--out", str(out), "--index", str(index)]) == 0
+
+    assert calls == [None]
+    assert not (out / "stale-extra.png").exists()
+    for shot in SHOTS:
+        assert (out / shot.filename).read_bytes() == b"new-" + shot.name.encode(), shot.name
+
+
+def test_main_rejects_an_unknown_shot_before_capturing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls: list[Any] = []
+    monkeypatch.setattr(screenshots, "capture", _fake_capture([], calls))
+
+    with pytest.raises(SystemExit) as exit_info:
+        screenshots.main(
+            [
+                "--out",
+                str(tmp_path / "assets" / "screenshots"),
+                "--index",
+                str(tmp_path / "docs" / "README.md"),
+                "--shots",
+                "99-nope",
+            ]
+        )
+
+    assert exit_info.value.code == 2
+    assert calls == []

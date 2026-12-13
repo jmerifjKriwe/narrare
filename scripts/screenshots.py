@@ -11,7 +11,9 @@ The call captures into a temporary sibling directory and replaces the target
 set — removals included — only after every frame landed. A failed capture
 leaves the previous masters and the previous index untouched;
 ``scripts.screenshots_publish`` owns that replacement, backing up each output
-on its own filesystem and restoring both on failure.
+on its own filesystem and restoring both on failure. With --shots, only the
+named frames are swapped into the existing set and the rest survive
+untouched; the index is still rendered from the full manifest.
 
 Nothing here is mocked except the model at its boundary, the seam every E2E
 suite uses: the chat stand-in answers the continuation and the interview's JSON
@@ -60,10 +62,10 @@ from app.kernel.testing.jobs import wait_for_job
 from app.kernel.testing.stack import API_PORT, WEB_PORT, run_stack, stop_shared_web
 from app.kernel.testing.vendor import chat_vendor
 from scripts.screenshot_manifest import SHOTS, render_index, validate_shots
-from scripts.screenshots_publish import publish
+from scripts.screenshots_publish import publish, publish_subset
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Collection, Sequence
     from typing import Literal
 
     from playwright.sync_api import Page
@@ -153,14 +155,18 @@ def _api() -> httpx.Client:
     return httpx.Client(base_url=API, timeout=30.0)
 
 
-def _shot(page: Page, out: Path, name: str) -> Path:
+def _shot(page: Page, out: Path, name: str, *, only: Collection[str] | None = None) -> Path:
     """Write one 1600x1000 master with motion, caret and hover pinned.
+
+    With only given, a frame outside the selection is not shot at all.
 
     The pointer parks in a dead corner: a surviving hover from the click that
     opened the page would otherwise paint a tooltip into one run and not the
     next. Fonts settle before the frame, so a late swap cannot change the
     text's antialiasing between captures.
     """
+    if only is not None and name not in only:
+        return out / f"{name}.png"
     page.mouse.move(VIEWPORT_WIDTH - 10, VIEWPORT_HEIGHT - 10)
     page.evaluate("document.fonts.ready")
     page.wait_for_timeout(300)
@@ -237,16 +243,25 @@ def _set_theme(page: Page, theme: Literal["light", "dark"]) -> None:
     expect(page.locator("html")).to_have_attribute("data-theme", theme)
 
 
-def _capture_dark_twin(page: Page, out: Path, name: str, reopen: Callable[[], None]) -> None:
+def _capture_dark_twin(
+    page: Page,
+    out: Path,
+    name: str,
+    reopen: Callable[[], None],
+    *,
+    only: Collection[str] | None = None,
+) -> None:
     """Shoot ``name`` in the dark theme, then restore light for the next frame.
 
     ``reopen`` re-opens the light frame's page state (route, selection,
     scroll) after the theme switch reloaded it; the twin is the same picture
     in the reader's stored dark theme.
     """
+    if only is not None and name not in only:
+        return
     _set_theme(page, "dark")
     reopen()
-    _shot(page, out, name)
+    _shot(page, out, name, only=only)
     _set_theme(page, "light")
 
 
@@ -842,8 +857,13 @@ def _capture(
     vendor: ChatVendor,
     api: httpx.Client,
     local_endpoint: tuple[str, str],
+    shots: Collection[str] | None = None,
 ) -> list[Path]:
-    """Shoot the frames in the order the page tells them."""
+    """Shoot the frames in the order the page tells them, writing only shots.
+
+    The walk itself is unchanged: the frames share seeded novels and page
+    state, so a subset filters at the shot seam instead of skipping seeds.
+    """
     written: list[Path] = []
 
     def open_chapter(book: str, chapter: str, expected_chapter: int) -> None:
@@ -873,7 +893,7 @@ def _capture(
         hero = main.locator("section").first
         _require_inside(last_card, name=f"{name} last shelf card", bottom=VIEWPORT_HEIGHT - 2)
         _require_inside(hero, name=f"{name} shelf hero", top=TOP_BAR_HEIGHT)
-        written.append(_shot(page, out, name))
+        written.append(_shot(page, out, name, only=shots))
 
     _set_theme(page, "light")
     shelf_frame("37-shelf")
@@ -893,11 +913,11 @@ def _capture(
     #     stored dark: the same signal scene, so the pair is the same desk.
     open_chapter(writing_novel, signal_chapter, 2)
     _require_inside(page.get_by_test_id("dock-cover"), name="dock cover card", top=TOP_BAR_HEIGHT)
-    written.append(_shot(page, out, "20-workspace-rebuilt"))
+    written.append(_shot(page, out, "20-workspace-rebuilt", only=shots))
     _set_theme(page, "dark")
     open_chapter(writing_novel, signal_chapter, 2)
     _require_inside(page.get_by_test_id("dock-cover"), name="dock cover card", top=TOP_BAR_HEIGHT)
-    written.append(_shot(page, out, "21-workspace-rebuilt-dark"))
+    written.append(_shot(page, out, "21-workspace-rebuilt-dark", only=shots))
 
     # 35. The short arrival scene with the continuation offered below the prose.
     _set_theme(page, "light")
@@ -914,7 +934,7 @@ def _capture(
     expect(page.get_by_test_id("ghost-announcement")).not_to_be_empty()
     ghost = page.get_by_test_id("ghost-preview")
     ghost.scroll_into_view_if_needed()
-    written.append(_shot(page, out, "35-workspace-continuation"))
+    written.append(_shot(page, out, "35-workspace-continuation", only=shots))
 
     # 22. Zen: the prose alone. The clock pauses before the room mounts, so
     #     the pomodoro's digits never tick between the two captures.
@@ -922,7 +942,7 @@ def _capture(
     _pause_clock(page)
     page.keyboard.press("F9")
     expect(page.get_by_test_id("zen-mode")).to_be_visible()
-    written.append(_shot(page, out, "22-zen"))
+    written.append(_shot(page, out, "22-zen", only=shots))
     _resume_clock(page)
 
     # 23. Zen in the reader's stored dark.
@@ -931,7 +951,7 @@ def _capture(
     _pause_clock(page)
     page.keyboard.press("F9")
     expect(page.get_by_test_id("zen-mode")).to_be_visible()
-    written.append(_shot(page, out, "23-zen-dark"))
+    written.append(_shot(page, out, "23-zen-dark", only=shots))
     _resume_clock(page)
 
     # 36. The knowledge dock: the finding and the extracted cast beside the
@@ -950,7 +970,7 @@ def _capture(
             area.scrollTop += shift - 8;
         }"""
     )
-    written.append(_shot(page, out, "36-knowledge-dock"))
+    written.append(_shot(page, out, "36-knowledge-dock", only=shots))
 
     # 25. The dossiers on a three-entity canon, accepted in a fixed order.
     dossiers_novel = _seed_canon(
@@ -968,9 +988,13 @@ def _capture(
     # The gap areas carry the reader-facing note, never the retired wave copy.
     expect(page.get_by_test_id("dossier-psych-gap")).to_contain_text("Not available yet.")
     expect(page.get_by_test_id("dossier-ai-gap")).to_contain_text("Not available yet.")
-    written.append(_shot(page, out, "25-dossiers"))
+    written.append(_shot(page, out, "25-dossiers", only=shots))
     _capture_dark_twin(
-        page, out, "46-dossiers-dark", partial(_reopen_dossiers_dark, page, dossiers_novel, cards)
+        page,
+        out,
+        "46-dossiers-dark",
+        partial(_reopen_dossiers_dark, page, dossiers_novel, cards),
+        only=shots,
     )
 
     # 26. The real empty sources archive: no documents, so no upload date.
@@ -980,7 +1004,7 @@ def _capture(
     expect(page.get_by_test_id("sources-empty-upload")).to_be_visible()
     expect(page.get_by_test_id("sources-upload")).to_be_visible()
     expect(page.get_by_test_id("sources-document")).to_have_count(0)
-    written.append(_shot(page, out, "26-sources"))
+    written.append(_shot(page, out, "26-sources", only=shots))
 
     # 28. The settings hub. The page's own main scrolls; the profile section
     #     lands its whole card above the fold, so the daily-goal field is
@@ -995,9 +1019,13 @@ def _capture(
     _require_inside(goal, name="settings daily goal", top=TOP_BAR_HEIGHT)
     _require_inside(profile, name="settings profile section", top=TOP_BAR_HEIGHT)
     expect(page.locator("#settings-author-name")).to_be_visible()
-    written.append(_shot(page, out, "28-settings-hub"))
+    written.append(_shot(page, out, "28-settings-hub", only=shots))
     _capture_dark_twin(
-        page, out, "48-settings-hub-dark", partial(_reopen_settings_dark, page, settings, profile)
+        page,
+        out,
+        "48-settings-hub-dark",
+        partial(_reopen_settings_dark, page, settings, profile),
+        only=shots,
     )
 
     # 30. Prompts: the catalog and the selected prompt's editor. The page
@@ -1012,9 +1040,13 @@ def _capture(
     _scroll_to_show_bottom(prompts, cards.nth(5), margin=2)
     _require_inside(cards.nth(0), name="first prompt card", top=TOP_BAR_HEIGHT)
     _require_inside(cards.nth(5), name="sixth prompt card", top=TOP_BAR_HEIGHT)
-    written.append(_shot(page, out, "30-prompts"))
+    written.append(_shot(page, out, "30-prompts", only=shots))
     _capture_dark_twin(
-        page, out, "49-prompts-dark", partial(_reopen_prompts_dark, page, prompts, cards)
+        page,
+        out,
+        "49-prompts-dark",
+        partial(_reopen_prompts_dark, page, prompts, cards),
+        only=shots,
     )
 
     # 27. Causality: the seeded three-chapter chain with its one open gap,
@@ -1057,9 +1089,13 @@ def _capture(
             f"the causality footnote ends {VIEWPORT_HEIGHT - note_bottom:.0f}px above "
             "the viewport foot; the content column does not fill the page height"
         )
-    written.append(_shot(page, out, "27-causality"))
+    written.append(_shot(page, out, "27-causality", only=shots))
     _capture_dark_twin(
-        page, out, "47-causality-dark", partial(_reopen_causality_dark, page, causality_novel)
+        page,
+        out,
+        "47-causality-dark",
+        partial(_reopen_causality_dark, page, causality_novel),
+        only=shots,
     )
 
     # 41/42. The timeline: six placed events and three unordered notes.
@@ -1075,7 +1111,7 @@ def _capture(
     sequence_note = page.get_by_test_id("timeline-sequence-gap").get_by_text("Not available yet.")
     expect(sequence_note).to_be_visible()
     _require_inside(sequence_note, name="timeline status note", top=TOP_BAR_HEIGHT)
-    written.append(_shot(page, out, "41-timeline"))
+    written.append(_shot(page, out, "41-timeline", only=shots))
     _set_theme(page, "dark")
     page.goto(f"{WEB}/novels/{timeline_novel}/planning/timeline")
     expect(page.locator("html")).to_have_attribute("data-theme", "dark")
@@ -1087,7 +1123,7 @@ def _capture(
     sequence_note = page.get_by_test_id("timeline-sequence-gap").get_by_text("Not available yet.")
     expect(sequence_note).to_be_visible()
     _require_inside(sequence_note, name="timeline status note", top=TOP_BAR_HEIGHT)
-    written.append(_shot(page, out, "42-timeline-dark"))
+    written.append(_shot(page, out, "42-timeline-dark", only=shots))
 
     # 43/44. The storyboard reading the eight-chapter seed's aggregate. The
     #     first card is opened so the drill-in shows its real scenes rather
@@ -1103,7 +1139,7 @@ def _capture(
         page.get_by_test_id("storyboard-card").first.get_by_role("button").first.click()
         expect(page.get_by_test_id("drill-in")).to_be_visible()
         expect(page.get_by_test_id("drill-in-scene")).to_have_count(3)
-        written.append(_shot(page, out, name))
+        written.append(_shot(page, out, name, only=shots))
 
     _set_theme(page, "light")
     storyboard_novel = _seed_storyboard(api)
@@ -1126,25 +1162,25 @@ def _capture(
     expect(page.get_by_test_id("graph-edge")).to_have_count(2)
     page.get_by_test_id("graph-node").filter(has_text="Mira").get_by_role("button").click()
     expect(page.get_by_test_id("entity-dossier")).to_be_visible()
-    written.append(_shot(page, out, "39-graph"))
+    written.append(_shot(page, out, "39-graph", only=shots))
     _set_theme(page, "dark")
     _goto_graph(page, canon_novel)
     expect(page.locator("html")).to_have_attribute("data-theme", "dark")
     page.get_by_test_id("graph-node").filter(has_text="Mira").get_by_role("button").click()
     expect(page.get_by_test_id("entity-dossier")).to_be_visible()
-    written.append(_shot(page, out, "40-graph-dark"))
+    written.append(_shot(page, out, "40-graph-dark", only=shots))
 
     # 31/32. The manual create dialog, reached through the interview door.
     _set_theme(page, "light")
     _open_interview(page, canon_novel)
     page.get_by_test_id("entity-interview-manual").click()
     expect(page.get_by_test_id("entity-create-dialog")).to_be_visible()
-    written.append(_shot(page, out, "31-entity-create"))
+    written.append(_shot(page, out, "31-entity-create", only=shots))
     _set_theme(page, "dark")
     _open_interview(page, canon_novel)
     page.get_by_test_id("entity-interview-manual").click()
     expect(page.get_by_test_id("entity-create-dialog")).to_be_visible()
-    written.append(_shot(page, out, "32-entity-create-dark"))
+    written.append(_shot(page, out, "32-entity-create-dark", only=shots))
 
     # 33. The interview in light: a chosen type, two English answers and the
     #     proposal the local vendor builds from them. The transcript and the
@@ -1163,7 +1199,7 @@ def _capture(
         2
     )
     _settle_interview(page)
-    written.append(_shot(page, out, "33-entity-interview"))
+    written.append(_shot(page, out, "33-entity-interview", only=shots))
 
     # End that session so the dark frame opens a fresh one through the same
     # sequence, with the same graph badge, proposal, transcript and composer.
@@ -1185,7 +1221,7 @@ def _capture(
         2
     )
     _settle_interview(page)
-    written.append(_shot(page, out, "34-entity-interview-dark"))
+    written.append(_shot(page, out, "34-entity-interview-dark", only=shots))
 
     # The local vendor is no longer needed; its random port must not reach
     # the AI-rules frame.
@@ -1198,12 +1234,18 @@ def _capture(
     expect(page.get_by_test_id("ai-rules-page")).to_be_visible()
     expect(page.get_by_role("heading", name="AI rules & model architecture")).to_be_visible()
     expect(page.get_by_role("heading", name="1. Providers & interfaces")).to_be_visible()
-    written.append(_shot(page, out, "29-ai-rules"))
+    written.append(_shot(page, out, "29-ai-rules", only=shots))
 
     return written
 
 
-def _capture_setup_basis(page: Page, out: Path, written: list[Path]) -> None:
+def _capture_setup_basis(
+    page: Page,
+    out: Path,
+    written: list[Path],
+    *,
+    only: Collection[str] | None = None,
+) -> None:
     """Capture the first wizard step: the blank canvas with a title and two genres."""
     page.goto(f"{WEB}/setup/basis")
     expect(
@@ -1220,15 +1262,15 @@ def _capture_setup_basis(page: Page, out: Path, written: list[Path]) -> None:
     )
     page.get_by_label("Target length of the manuscript").fill("80000")
     page.evaluate("() => document.activeElement?.blur()")
-    written.append(_shot(page, out, "45-setup-basis"))
+    written.append(_shot(page, out, "45-setup-basis", only=only))
 
 
-def capture(out: Path) -> list[Path]:
+def capture(out: Path, shots: Collection[str] | None = None) -> list[Path]:
     """Boot the stack, seed a writer's novel, and write every frame.
 
     The caller owns the target's atomic replacement; this function only fills
     the directory it is given, and a failure leaves whatever stood there
-    untouched.
+    untouched. With shots given, only those frames are written.
     """
     out.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
@@ -1286,12 +1328,12 @@ def capture(out: Path) -> list[Path]:
             expect(
                 page.get_by_role("heading", name="Step in. Your unwritten work awaits.")
             ).to_be_visible()
-            written.append(_shot(page, out, "24-welcome-setup"))
+            written.append(_shot(page, out, "24-welcome-setup", only=shots))
 
             # 45. The first wizard step: the blank canvas with a title and two
             #     genres. The continue stays unclicked, so the frame is the
             #     step's own state, not the next step's.
-            _capture_setup_basis(page, out, written)
+            _capture_setup_basis(page, out, written, only=shots)
 
             _, chapters = _seed(api)
             # Bump the demo so it stays the shelf hero; the clean writing
@@ -1299,7 +1341,7 @@ def capture(out: Path) -> list[Path]:
             _plant_contradiction(api, chapters[2])
             local_endpoint = _route_model(api, vendor)
 
-            written.extend(_capture(page, out, vendor, api, local_endpoint))
+            written.extend(_capture(page, out, vendor, api, local_endpoint, shots=shots))
     finally:
         # The shared Vite server outlives a pytest module by design; this
         # one-shot recipe must not leave it behind when a frame fails.
@@ -1308,7 +1350,11 @@ def capture(out: Path) -> list[Path]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Write the README's images; exit non-zero when the capture is incomplete."""
+    """Write the README's images; exit non-zero when the capture is incomplete.
+
+    --shots names the frames to capture into the existing set; the other
+    masters survive untouched and the index is rendered whole.
+    """
     validate_shots(SHOTS)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -1323,16 +1369,36 @@ def main(argv: list[str] | None = None) -> int:
         default=Path("docs/screenshots/README.md"),
         help="the generated overview path",
     )
+    parser.add_argument(
+        "--shots",
+        default=None,
+        help="comma-separated shot names to capture into the existing set (default: all)",
+    )
     args = parser.parse_args(argv)
+
+    selected: tuple[str, ...] | None = None
+    if args.shots is not None:
+        names = [name.strip() for name in args.shots.split(",") if name.strip()]
+        known = {shot.name for shot in SHOTS}
+        unknown = [name for name in names if name not in known]
+        if unknown:
+            parser.error(f"unknown shot name(s): {', '.join(unknown)}")
+        if not names:
+            parser.error("--shots needs at least one shot name")
+        wanted = set(names)
+        selected = tuple(shot.name for shot in SHOTS if shot.name in wanted)
 
     out: Path = args.out
     out.parent.mkdir(parents=True, exist_ok=True)
     staging = Path(tempfile.mkdtemp(prefix=f".{out.name}-", dir=out.parent))
     try:
-        capture(staging / "masters")
+        capture(staging / "masters", shots=selected)
         staged_index = staging / args.index.name
         staged_index.write_text(render_index(SHOTS), encoding="utf-8", newline="\n")
-        publish(out, args.index, staging / "masters", staged_index)
+        if selected is not None and len(selected) < len(SHOTS):
+            publish_subset(out, args.index, staging / "masters", staged_index, selected)
+        else:
+            publish(out, args.index, staging / "masters", staged_index)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
     return 0
