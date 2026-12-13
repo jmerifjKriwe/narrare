@@ -23,7 +23,7 @@ import { useLanguageChoice } from "@shell/lib/language";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import { apiMock, reply } from "@shell/lib/test/api";
-import { de, en } from "@shell/lib/test/catalogs";
+import { catalogText, de, en } from "@shell/lib/test/catalogs";
 import { settings } from "@shell/lib/test/fixtures";
 
 import { GoalSetterDialog } from "./GoalSetter";
@@ -87,21 +87,21 @@ describe("the daily goal setter", () => {
     renderWithOpener((openerId, onClose) => (
       <GoalSetterDialog kind="daily" initial={500} openerId={openerId} onClose={onClose} />
     ));
-    const field = await screen.findByLabelText(de["writing.workspace.goal.dailyLabel"]);
-    await waitFor(() => expect((screen.getByRole("button", { name: de["writing.workspace.crud.save"] }) as HTMLButtonElement).disabled).toBe(false));
+    const field = await screen.findByLabelText(catalogText(de, "writing.workspace.goal.dailyLabel"));
+    await waitFor(() => expect((screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }) as HTMLButtonElement).disabled).toBe(false));
     expect(valueOf(field)).toBe("500");
     expect(document.activeElement).toBe(field);
-    expect(screen.getByRole("heading", { name: de["writing.workspace.goal.dailyTitle"] })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: catalogText(de, "writing.workspace.goal.dailyTitle") })).toBeTruthy();
     // The scrim is the dismissal surface, not a control of its own.
     const scrim = screen.getByRole("dialog").parentElement as HTMLElement;
     expect(scrim.className).toContain("bg-scrim");
     expect(scrim.getAttribute("role")).toBe("presentation");
 
     fireEvent.change(field, { target: { value: "750" } });
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.save"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
-    expect(api.PATCH.mock.calls[0][0]).toBe("/api/settings");
-    expect(api.PATCH.mock.calls[0][1].body).toEqual({ locale: "de", daily_goal_words: 750 });
+    expect(api.PATCH.mock.calls[0]![0]).toBe("/api/settings");
+    expect(api.PATCH.mock.calls[0]![1].body).toEqual({ locale: "de", daily_goal_words: 750 });
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "opener" })));
   });
 
@@ -109,22 +109,22 @@ describe("the daily goal setter", () => {
     renderWithOpener((openerId, onClose) => (
       <GoalSetterDialog kind="daily" initial={500} openerId={openerId} onClose={onClose} />
     ));
-    const field = await screen.findByLabelText(de["writing.workspace.goal.dailyLabel"]);
-    await waitFor(() => expect((screen.getByRole("button", { name: de["writing.workspace.crud.save"] }) as HTMLButtonElement).disabled).toBe(false));
+    const field = await screen.findByLabelText(catalogText(de, "writing.workspace.goal.dailyLabel"));
+    await waitFor(() => expect((screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.change(field, { target: { value: "" } });
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.save"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
-    expect(api.PATCH.mock.calls[0][1].body).toEqual({ locale: "de", daily_goal_words: null });
+    expect(api.PATCH.mock.calls[0]![1].body).toEqual({ locale: "de", daily_goal_words: null });
   });
 
   it("an unset goal opens empty and stays unset on a pristine save", async () => {
     renderWithOpener((openerId, onClose) => (
       <GoalSetterDialog kind="daily" initial={null} openerId={openerId} onClose={onClose} />
     ));
-    const field = await screen.findByLabelText(de["writing.workspace.goal.dailyLabel"]);
-    await waitFor(() => expect((screen.getByRole("button", { name: de["writing.workspace.crud.save"] }) as HTMLButtonElement).disabled).toBe(false));
+    const field = await screen.findByLabelText(catalogText(de, "writing.workspace.goal.dailyLabel"));
+    await waitFor(() => expect((screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }) as HTMLButtonElement).disabled).toBe(false));
     expect(valueOf(field)).toBe("");
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.save"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(api.PATCH).not.toHaveBeenCalled();
   });
@@ -143,19 +143,19 @@ describe("the chapter goal setter", () => {
         onClose={onClose}
       />
     ));
-    const field = await screen.findByLabelText(de["writing.workspace.goal.chapterLabel"]);
+    const field = await screen.findByLabelText(catalogText(de, "writing.workspace.goal.chapterLabel"));
     expect(screen.getByText("Kapitel 1 — Der erste Schnee")).toBeTruthy();
     fireEvent.change(field, { target: { value: "1000" } });
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.save"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     await waitFor(() => expect(api.PUT).toHaveBeenCalledTimes(1));
-    expect(api.PUT.mock.calls[0][0]).toBe("/api/writing/chapters/{chapter_id}");
-    expect(api.PUT.mock.calls[0][1].body).toEqual({ target_words: 1000 });
+    expect(api.PUT.mock.calls[0]![0]).toBe("/api/writing/chapters/{chapter_id}");
+    expect(api.PUT.mock.calls[0]![1].body).toEqual({ target_words: 1000 });
   });
 });
 
 describe("the locale the daily save carries — #933", () => {
   function saveButton(): HTMLButtonElement {
-    return screen.getByRole("button", { name: de["writing.workspace.crud.save"] }) as HTMLButtonElement;
+    return screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }) as HTMLButtonElement;
   }
 
   it("over an outage the save honestly waits — a dressed-up null never rides", async () => {
@@ -169,10 +169,10 @@ describe("the locale the daily save carries — #933", () => {
     renderWithOpener((openerId, onClose) => (
       <GoalSetterDialog kind="daily" initial={500} openerId={openerId} onClose={onClose} />
     ));
-    await screen.findByLabelText(de["writing.workspace.goal.dailyLabel"]);
+    await screen.findByLabelText(catalogText(de, "writing.workspace.goal.dailyLabel"));
     await waitFor(() => expect(api.GET.mock.calls.length).toBeGreaterThan(0));
     await waitFor(() => expect(saveButton().disabled).toBe(true));
-    fireEvent.change(screen.getByLabelText(de["writing.workspace.goal.dailyLabel"]), {
+    fireEvent.change(screen.getByLabelText(catalogText(de, "writing.workspace.goal.dailyLabel")), {
       target: { value: "750" },
     });
     fireEvent.click(saveButton());
@@ -189,19 +189,19 @@ describe("the locale the daily save carries — #933", () => {
     renderWithOpener((openerId, onClose) => (
       <GoalSetterDialog kind="daily" initial={500} openerId={openerId} onClose={onClose} />
     ));
-    const field = await screen.findByLabelText(de["writing.workspace.goal.dailyLabel"]);
+    const field = await screen.findByLabelText(catalogText(de, "writing.workspace.goal.dailyLabel"));
     await waitFor(() => expect(saveButton().disabled).toBe(false));
     fireEvent.change(field, { target: { value: "750" } });
     fireEvent.click(saveButton());
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
-    expect(api.PATCH.mock.calls[0][1].body).toEqual({ locale: null, daily_goal_words: 750 });
+    expect(api.PATCH.mock.calls[0]![1].body).toEqual({ locale: null, daily_goal_words: 750 });
   });
 
   it("the save carries the freshest cached locale, not the rendered answer", async () => {
     renderWithOpener((openerId, onClose) => (
       <GoalSetterDialog kind="daily" initial={500} openerId={openerId} onClose={onClose} />
     ));
-    const field = await screen.findByLabelText(de["writing.workspace.goal.dailyLabel"]);
+    const field = await screen.findByLabelText(catalogText(de, "writing.workspace.goal.dailyLabel"));
     await waitFor(() => expect(saveButton().disabled).toBe(false));
     // A language choice landed between the render and this click: the row's
     // cache answer moved on, the dialog still wears the older one. The save
@@ -216,7 +216,7 @@ describe("the locale the daily save carries — #933", () => {
     });
     fireEvent.click(saveButton());
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
-    expect(api.PATCH.mock.calls[0][1].body).toEqual({ locale: "en", daily_goal_words: 750 });
+    expect(api.PATCH.mock.calls[0]![1].body).toEqual({ locale: "en", daily_goal_words: 750 });
   });
 
   it("a language choice made before the save rides it — the seam's optimistic patch", async () => {
@@ -263,7 +263,7 @@ describe("the locale the daily save carries — #933", () => {
       );
     }
     render(<Harness />);
-    const field = await screen.findByLabelText(de["writing.workspace.goal.dailyLabel"]);
+    const field = await screen.findByLabelText(catalogText(de, "writing.workspace.goal.dailyLabel"));
     await waitFor(() => expect(saveButton().disabled).toBe(false));
 
     fireEvent.click(screen.getByRole("button", { name: "choose-en" }));
@@ -289,11 +289,11 @@ describe("the shared discipline", () => {
     renderWithOpener((openerId, onClose) => (
       <GoalSetterDialog kind="daily" initial={500} openerId={openerId} onClose={onClose} />
     ));
-    const field = await screen.findByLabelText(de["writing.workspace.goal.dailyLabel"]);
-    await waitFor(() => expect((screen.getByRole("button", { name: de["writing.workspace.crud.save"] }) as HTMLButtonElement).disabled).toBe(false));
+    const field = await screen.findByLabelText(catalogText(de, "writing.workspace.goal.dailyLabel"));
+    await waitFor(() => expect((screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.change(field, { target: { value: "0" } });
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.save"] }));
-    expect(await screen.findByText(de["writing.workspace.goal.invalid"])).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
+    expect(await screen.findByText(catalogText(de, "writing.workspace.goal.invalid"))).toBeTruthy();
     expect(api.PATCH).not.toHaveBeenCalled();
   });
 
@@ -301,13 +301,13 @@ describe("the shared discipline", () => {
     renderWithOpener((openerId, onClose) => (
       <GoalSetterDialog kind="daily" initial={500} openerId={openerId} onClose={onClose} />
     ));
-    const field = await screen.findByLabelText(de["writing.workspace.goal.dailyLabel"]);
-    await waitFor(() => expect((screen.getByRole("button", { name: de["writing.workspace.crud.save"] }) as HTMLButtonElement).disabled).toBe(false));
+    const field = await screen.findByLabelText(catalogText(de, "writing.workspace.goal.dailyLabel"));
+    await waitFor(() => expect((screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.change(field, { target: { value: "600" } });
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog")).not.toBeNull();
     // The hold is spoken, not swallowed (#1024).
-    expect(screen.getByTestId("modal-hold").textContent).toBe(de["shell.modal.dirtyHold"]);
+    expect(screen.getByTestId("modal-hold").textContent).toBe(catalogText(de, "shell.modal.dirtyHold"));
     fireEvent.change(field, { target: { value: "500" } });
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -318,13 +318,13 @@ describe("the shared discipline", () => {
     renderWithOpener((openerId, onClose) => (
       <GoalSetterDialog kind="daily" initial={500} openerId={openerId} onClose={onClose} />
     ));
-    const field = await screen.findByLabelText(de["writing.workspace.goal.dailyLabel"]);
-    await waitFor(() => expect((screen.getByRole("button", { name: de["writing.workspace.crud.save"] }) as HTMLButtonElement).disabled).toBe(false));
+    const field = await screen.findByLabelText(catalogText(de, "writing.workspace.goal.dailyLabel"));
+    await waitFor(() => expect((screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.change(field, { target: { value: "600" } });
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.save"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     expect(await screen.findByRole("alert")).toBeTruthy();
     expect(valueOf(field)).toBe("600");
-    fireEvent.click(screen.getByRole("button", { name: de["writing.shelf.error.retry"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.shelf.error.retry") }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(api.PATCH).toHaveBeenCalledTimes(2);
   });
