@@ -518,30 +518,34 @@ def test_an_e2e_segment_is_never_a_unit_test_file():
     for path in (
         "app/kernel/e2e/test_stack.py",
         "web/e2e/smoke.test.ts",
+        "web/e2e/smoke.spec.ts",
         "e2e/other/test_other.py",
     ):
         assert resolve([path]).capabilities is None, path
 
 
 def test_a_test_lookalike_is_not_a_unit_test_file():
-    """Only test_*.py and the Vitest suffixes (.test.ts/.tsx/.js/.jsx/
-    .mts/.cts/.mjs/.cjs, with a non-empty stem) are unit test files.
-    Lookalikes that merely contain .test. stay fail-open SHARED."""
+    """Only test_*.py and the Vitest suffixes (.test.* / .spec.* with a
+    non-empty stem) are unit test files. Lookalikes that merely contain
+    .test. or .spec. stay fail-open SHARED."""
     for path in (
         "app/kernel/foo.test.py",
         "app/kernel/config.test.yaml",
         "web/lib/foo.test.d.ts",
+        "web/lib/foo.spec.yaml",
         "web/.test.ts",
     ):
         assert resolve([path]).capabilities is None, path
 
 
 def test_a_vitest_suffixed_unit_test_file_owes_no_suite():
-    """A Vitest suffix on a shared surface owes nothing, and an e2e-looking
-    filename is not an e2e segment: test_e2e_guard.py is a unit test file
-    under a shared surface, so it owes nothing either."""
+    """A Vitest suffix (.test.* or .spec.*) on a shared surface owes
+    nothing, and an e2e-looking filename is not an e2e segment:
+    test_e2e_guard.py is a unit test file under a shared surface, so it
+    owes nothing either."""
     for path in (
         "web/lib/catalog.test.ts",
+        "web/lib/foo.spec.ts",
         "app/kernel/tests/test_e2e_guard.py",
     ):
         assert resolve([path]).capabilities == [], path
@@ -563,8 +567,9 @@ def test_a_test_named_file_under_an_unknown_root_owes_every_suite():
 
 def test_a_python_test_name_outside_the_pytest_root_owes_every_suite():
     """pytest collects test_*.py under app/ (and scripts/tests, already
-    inert as scripts/) — a Python test name under web/ runs in no unit
-    job, so the shared web surface still owes every suite."""
+    inert as scripts/) — a Python test name under web/ is outside the
+    exemption's runner root, so the shared web surface still owes
+    every suite."""
     resolution = resolve(["web/test_example.py"])
     assert resolution.capabilities is None
     assert "web/test_example.py is a shared surface" in resolution.reason
@@ -572,11 +577,12 @@ def test_a_python_test_name_outside_the_pytest_root_owes_every_suite():
 
 def test_a_vitest_suffix_outside_the_web_root_owes_every_suite():
     """Vitest collects under web/ — a Vitest-suffixed file under i18n/
-    runs in no unit job, so the shared i18n surface still owes every
-    suite."""
-    resolution = resolve(["i18n/catalog.test.ts"])
-    assert resolution.capabilities is None
-    assert "i18n/catalog.test.ts is a shared surface" in resolution.reason
+    is outside the exemption's runner root, so the shared i18n surface
+    still owes every suite."""
+    for path in ("i18n/catalog.test.ts", "i18n/catalog.spec.ts"):
+        resolution = resolve([path])
+        assert resolution.capabilities is None, path
+        assert f"{path} is a shared surface" in resolution.reason, path
 
 
 def test_an_explicit_unknown_scope_is_a_usage_error():
