@@ -44,7 +44,7 @@
 
 - [ ] **Step 1: Write the failing helper test**
 
-Create `web/lib/catalogs.test.ts` importing `{ catalogText }` from `./test/catalogs` and `type Catalog` from `./generated/catalogs`, with three tests: a present key returns its value; an absent key throws with the key in the message (`expect(() => catalogText(catalog, "absent.key")).toThrow("absent.key")`); an undefined catalog throws naming the requested key the same way.
+Create `web/lib/catalogs.test.ts` importing `{ catalogText }` from `./test/catalogs` and `type Catalog` from `./generated/catalogs`, with three tests: a present key returns its value; an absent key throws with the key in the message (`expect(() => catalogText(catalog, "absent.key" as keyof Catalog)).toThrow("absent.key")`); an undefined catalog throws naming the requested key the same way.
 
 - [ ] **Step 2: Run the helper test to verify it fails**
 

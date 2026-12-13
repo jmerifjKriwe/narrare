@@ -29,7 +29,6 @@ vi.mock("@shell/lib/api/client", () => ({
   },
 }));
 
-import type { Catalog } from "@shell/lib/generated/catalogs";
 import { capabilityRoutes } from "@shell/lib/generated/routes";
 import { t } from "@shell/lib/i18n";
 import { applyLocale, chosenLocale } from "@shell/lib/locale";
@@ -469,7 +468,7 @@ describe("the provisioning step — the checklist renders the response's facts",
       "setup.wizard.step3",
       "setup.wizard.step4",
     ] as const) {
-      const done = within(stepper).getByText(catalogText(de, key as keyof Catalog));
+      const done = within(stepper).getByText(catalogText(de, key));
       expect(done.closest("[aria-current]")).toBeNull();
       expect(done.closest("a")).not.toBeNull();
     }
@@ -565,7 +564,7 @@ describe("the provisioning step — the header locks while the book binds", () =
       "setup.wizard.step3",
       "setup.wizard.step4",
     ] as const) {
-      const done = within(stepper).getByText(catalogText(de, key as keyof Catalog));
+      const done = within(stepper).getByText(catalogText(de, key));
       expect(done.closest("[aria-disabled]")?.getAttribute("aria-disabled")).toBe("true");
     }
     // The lock is the stepper's alone: the switcher stays as it is.

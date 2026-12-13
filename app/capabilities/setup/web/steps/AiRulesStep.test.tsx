@@ -148,7 +148,7 @@ describe("the AI-rules step — the draft's catalog", () => {
 
     const stepper = screen.getByRole("navigation", { name: catalogText(de, "setup.wizard.progress") });
     for (const key of ["setup.wizard.step1", "setup.wizard.step2", "setup.wizard.step3", "setup.wizard.step4"] as const) {
-      expect(within(stepper).getByText(catalogText(de, key as keyof Catalog))).toBeTruthy();
+      expect(within(stepper).getByText(catalogText(de, key))).toBeTruthy();
     }
     expect(
       within(stepper).getByText(catalogText(de, "setup.wizard.step3")).closest("[aria-current]")?.getAttribute("aria-current"),

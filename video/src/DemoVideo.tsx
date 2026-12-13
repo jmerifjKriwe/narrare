@@ -13,6 +13,7 @@ import {Video} from "@remotion/media";
 import {chapterCamera, snapToPageEdges, type Camera} from "./camera";
 import {captionOpacity} from "./caption";
 import {introCopy, resolvedOutro} from "./copy";
+import {requireDefined} from "./guards";
 import {
   CAPTION_MAX_WIDTH,
   captionCorner,
@@ -132,8 +133,7 @@ function Outro({title, locale, outro}: {title: string; locale: string; outro: De
 function ChapterCaption({clip, index, camera}: {clip: DemoClip; index: number; camera: Camera}) {
   const frame = useCurrentFrame();
   const {width, height} = useVideoConfig();
-  const chapter = clip.chapters[index];
-  if (chapter === undefined) throw new Error(`Missing chapter at index ${index}`);
+  const chapter = requireDefined(clip.chapters[index], `Missing chapter at index ${index}`);
   const opacity = captionOpacity(frame, chapter.durationFrames);
   const translate = interpolate(frame, [0, 10], [18, 0], {extrapolateRight: "clamp"});
   const corner = captionCorner(
@@ -222,10 +222,8 @@ function ClipScene({clip}: {clip: DemoClip}) {
   return (
     <AbsoluteFill style={{background: INK, overflow: "hidden"}}>
       {windows.map((window) => {
-        const chapter = clip.chapters[window.index];
-        if (chapter === undefined) throw new Error(`Missing chapter at index ${window.index}`);
-        const previous = window.index === 0 ? null : clip.chapters[window.index - 1];
-        if (previous === undefined) throw new Error(`Missing chapter at index ${window.index - 1}`);
+        const chapter = requireDefined(clip.chapters[window.index], `Missing chapter at index ${window.index}`);
+        const previous = window.index === 0 ? null : requireDefined(clip.chapters[window.index - 1], `Missing chapter at index ${window.index - 1}`);
         return (
           <Sequence
             key={chapter.id}
