@@ -117,24 +117,7 @@ format:
 # 91s on 4 (4149 passed at 2 and 4).
 # Every integration test, including the script tests under scripts/tests — xdist by default.
 test workers="":
-    #!/usr/bin/env bash
-    set -euo pipefail
-    workers="{{workers}}"
-    if [ -n "${NARRE_E2E_ATTACH:-}" ]; then
-      echo "tests serial on the attached instance"
-      workers=0
-    elif [ -z "$workers" ]; then
-      available_mb=$(awk '/^MemAvailable:/ {printf "%d", $2 / 1024}' /proc/meminfo || echo 0)
-      cores=$(nproc 2>/dev/null || echo 4)
-      if [ "${available_mb}" -ge 4000 ]; then workers=4
-      elif [ "${available_mb}" -ge 2000 ]; then workers=2
-      else workers=1; fi
-      if [ "$workers" -gt "$cores" ]; then workers="$cores"; fi
-      echo "tests on $workers worker(s); $available_mb MB available"
-    else
-      echo "tests on $workers worker(s)"
-    fi
-    uv run pytest app scripts/tests -v -n "$workers"
+    uv run pytest app scripts/tests -v -n "$(uv run python -m scripts.worker_count --mode test --workers "{{workers}}")"
 
 # One file or one node: just test-file app/capabilities/chat/tests/test_chat.py
 test-file file:
