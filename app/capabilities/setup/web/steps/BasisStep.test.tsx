@@ -34,7 +34,7 @@ import { rootRoute } from "@shell/routes/__root";
 
 import { readPreSetupLocale, storePreSetupLocale } from "@shell/lib/preSetupLocale";
 import { apiMock, reply } from "@shell/lib/test/api";
-import { de, en } from "@shell/lib/test/catalogs";
+import { catalogText, de, en } from "@shell/lib/test/catalogs";
 import { settings } from "@shell/lib/test/fixtures";
 import { routes } from "../routes";
 import { DEFAULT_TARGET_WORDS, GENRE_CAP } from "../wizardState";
@@ -73,10 +73,10 @@ function renderBasis(entry = "/setup/basis") {
 
 /** The step's controls, named by the German catalog the mirror adopts. */
 const titleField = () =>
-  screen.getByRole("textbox", { name: de["setup.basis.titleLabel"] }) as HTMLInputElement;
-const continueButton = () => screen.getByRole("button", { name: de["setup.basis.continue"] });
+  screen.getByRole("textbox", { name: catalogText(de, "setup.basis.titleLabel") }) as HTMLInputElement;
+const continueButton = () => screen.getByRole("button", { name: catalogText(de, "setup.basis.continue") });
 const wordsField = () =>
-  screen.getByRole("spinbutton", { name: de["setup.basis.wordsLabel"] }) as HTMLInputElement;
+  screen.getByRole("spinbutton", { name: catalogText(de, "setup.basis.wordsLabel") }) as HTMLInputElement;
 
 /** The address as the wizard's seam reads it: the router types unvalidated
  *  search as `{}`, the answers are the record the parse defends against. */
@@ -104,21 +104,21 @@ describe("the basis step — the blank path", () => {
   it("renders the draft's two ways, the stepper and the tab title", async () => {
     renderBasis();
 
-    expect(await screen.findByRole("heading", { level: 1, name: de["setup.basis.heroTitle"] }))
+    expect(await screen.findByRole("heading", { level: 1, name: catalogText(de, "setup.basis.heroTitle") }))
       .toBeTruthy();
-    expect(screen.getByText(de["setup.basis.optionA.title"])).toBeTruthy();
-    expect(screen.getByText(de["setup.basis.optionB.title"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.basis.optionA.title"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.basis.optionB.title"))).toBeTruthy();
     // The tab's name is pushed by `usePageTitle`'s effect, one commit after the
     // heading exists — and the shell's `applyBaseTitle` effect re-composes it
     // once the German catalog is active (`web/routes/__root.tsx`, on the
     // locale). Under load either lands a tick after `findByRole` returns, so
     // the title is awaited instead of racing the effect.
     await waitFor(() =>
-      expect(document.title).toBe(`${de["setup.basis"]} — ${t("app.title")}`),
+      expect(document.title).toBe(`${catalogText(de, "setup.basis")} — ${t("app.title")}`),
     );
 
     // The stepper: step one active, the other four named and waiting.
-    const stepper = screen.getByRole("navigation", { name: de["setup.wizard.progress"] });
+    const stepper = screen.getByRole("navigation", { name: catalogText(de, "setup.wizard.progress") });
     for (const key of [
       "setup.wizard.step1",
       "setup.wizard.step2",
@@ -126,12 +126,12 @@ describe("the basis step — the blank path", () => {
       "setup.wizard.step4",
       "setup.wizard.step5",
     ] as const) {
-      expect(within(stepper).getByText(de[key])).toBeTruthy();
+      expect(within(stepper).getByText(catalogText(de, key))).toBeTruthy();
     }
-    expect(within(stepper).getByText(de["setup.wizard.step1"]).closest("[aria-current]")?.getAttribute("aria-current")).toBe("step");
+    expect(within(stepper).getByText(catalogText(de, "setup.wizard.step1")).closest("[aria-current]")?.getAttribute("aria-current")).toBe("step");
 
     // The footer: cancel leads to the shelf, continue waits for the title.
-    const cancel = screen.getByRole("link", { name: de["setup.basis.cancel"] });
+    const cancel = screen.getByRole("link", { name: catalogText(de, "setup.basis.cancel") });
     expect(cancel.getAttribute("href")).toBe("/");
     expect(continueButton().hasAttribute("disabled")).toBe(true);
   });
@@ -141,7 +141,7 @@ describe("the basis step — the blank path", () => {
     await screen.findByRole("heading", { level: 1 });
 
     // Untitled: the cover carries the honest placeholder and no author yet.
-    expect(screen.getByText(de["setup.basis.coverUntitled"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.basis.coverUntitled"))).toBeTruthy();
     expect(screen.getByText(t("cover.anonymous"))).toBeTruthy();
 
     fireEvent.change(titleField(), { target: { value: "Die Winterchronik von Station Sieben" } });
@@ -150,7 +150,7 @@ describe("the basis step — the blank path", () => {
 
     // Clearing returns the placeholder — and drops the param, not blanks it.
     fireEvent.change(titleField(), { target: { value: "" } });
-    await waitFor(() => expect(screen.getByText(de["setup.basis.coverUntitled"])).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(catalogText(de, "setup.basis.coverUntitled"))).toBeTruthy());
     expect(address(router).title).toBeUndefined();
   });
 
@@ -165,7 +165,7 @@ describe("the basis step — the blank path", () => {
     expect(address(router).title).toBeUndefined();
 
     // Whitespace is still not a title: panel 1's validation stands.
-    expect(screen.getByText(de["setup.basis.titleError"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.basis.titleError"))).toBeTruthy();
     expect(continueButton().hasAttribute("disabled")).toBe(true);
 
     // Leading spaces survive into real text, on screen and in the address.
@@ -180,7 +180,7 @@ describe("the basis step — the blank path", () => {
     fireEvent.blur(titleField());
     await waitFor(() => expect(titleField().value).toBe(""));
     expect(address(router).title).toBeUndefined();
-    expect(screen.getByText(de["setup.basis.titleError"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.basis.titleError"))).toBeTruthy();
     expect(continueButton().hasAttribute("disabled")).toBe(true);
   });
 
@@ -189,28 +189,28 @@ describe("the basis step — the blank path", () => {
     await screen.findByRole("heading", { level: 1 });
 
     // Panel 1 of the states reference: the missing title is named at once.
-    expect(screen.getByText(de["setup.basis.titleError"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.basis.titleError"))).toBeTruthy();
     expect(continueButton().hasAttribute("disabled")).toBe(true);
     expect(screen.getByText(t("setup.basis.status.incomplete", { step: 1, total: 5 }))).toBeTruthy();
     expect(titleField().getAttribute("aria-invalid")).toBe("true");
 
     fireEvent.change(titleField(), { target: { value: "Ein Titel" } });
     await waitFor(() => expect(continueButton().hasAttribute("disabled")).toBe(false));
-    expect(screen.queryByText(de["setup.basis.titleError"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "setup.basis.titleError"))).toBeNull();
     expect(screen.getByText(t("setup.basis.status.configured", { step: 1, total: 5 }))).toBeTruthy();
 
     // Whitespace is not a title: the lock returns.
     fireEvent.change(titleField(), { target: { value: "   " } });
     await waitFor(() => expect(continueButton().hasAttribute("disabled")).toBe(true));
-    expect(screen.getByText(de["setup.basis.titleError"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.basis.titleError"))).toBeTruthy();
   });
 
   it("toggles the genre pills and joins them into the one address string", async () => {
     const router = renderBasis();
     await screen.findByRole("heading", { level: 1 });
 
-    const scifi = screen.getByRole("button", { name: de["setup.basis.genre.scifi"] });
-    const literary = screen.getByRole("button", { name: de["setup.basis.genre.literary"] });
+    const scifi = screen.getByRole("button", { name: catalogText(de, "setup.basis.genre.scifi") });
+    const literary = screen.getByRole("button", { name: catalogText(de, "setup.basis.genre.literary") });
     expect(scifi.getAttribute("aria-pressed")).toBe("false");
 
     fireEvent.click(scifi);
@@ -234,9 +234,9 @@ describe("the basis step — the blank path", () => {
     renderBasis();
     await screen.findByRole("heading", { level: 1 });
 
-    const scifi = screen.getByRole("button", { name: de["setup.basis.genre.scifi"] });
-    const literary = screen.getByRole("button", { name: de["setup.basis.genre.literary"] });
-    const lowFantasy = screen.getByRole("button", { name: de["setup.basis.genre.lowfantasy"] });
+    const scifi = screen.getByRole("button", { name: catalogText(de, "setup.basis.genre.scifi") });
+    const literary = screen.getByRole("button", { name: catalogText(de, "setup.basis.genre.literary") });
+    const lowFantasy = screen.getByRole("button", { name: catalogText(de, "setup.basis.genre.lowfantasy") });
 
     fireEvent.click(scifi);
     fireEvent.click(literary);
@@ -255,13 +255,13 @@ describe("the basis step — the blank path", () => {
     await screen.findByRole("heading", { level: 1 });
 
     expect(wordsField().value).toBe(String(DEFAULT_TARGET_WORDS));
-    expect(screen.getByText(de["setup.basis.band.novel"])).toBeTruthy();
-    expect(screen.getByText(de["setup.basis.range.novel"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.basis.band.novel"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.basis.range.novel"))).toBeTruthy();
     expect(screen.getByText(t("setup.basis.normseiten", { count: 240 }))).toBeTruthy();
 
     fireEvent.change(wordsField(), { target: { value: "120000" } });
-    await waitFor(() => expect(screen.getByText(de["setup.basis.band.epic"])).toBeTruthy());
-    expect(screen.getByText(de["setup.basis.range.epic"])).toBeTruthy();
+    await waitFor(() => expect(screen.getByText(catalogText(de, "setup.basis.band.epic"))).toBeTruthy());
+    expect(screen.getByText(catalogText(de, "setup.basis.range.epic"))).toBeTruthy();
     expect(address(router).words).toBe(120000);
 
     // A cleared field snaps back to the value that would actually be sent —
@@ -277,7 +277,7 @@ describe("the basis step — the blank path", () => {
     await screen.findByRole("heading", { level: 1 });
 
     fireEvent.change(titleField(), { target: { value: "Die Winterchronik" } });
-    fireEvent.click(screen.getByRole("button", { name: de["setup.basis.genre.mystery"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "setup.basis.genre.mystery") }));
     fireEvent.change(wordsField(), { target: { value: "80000" } });
     await waitFor(() => expect(continueButton().hasAttribute("disabled")).toBe(false));
 
@@ -301,8 +301,8 @@ describe("the basis step — the blank path", () => {
 
     expect(titleField().value).toBe("Die Winterchronik");
     expect(wordsField().value).toBe("80000");
-    expect(screen.getByRole("button", { name: de["setup.basis.genre.mystery"] }).getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByRole("button", { name: de["setup.basis.genre.historical"] }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: catalogText(de, "setup.basis.genre.mystery") }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: catalogText(de, "setup.basis.genre.historical") }).getAttribute("aria-pressed")).toBe("true");
     expect(continueButton().hasAttribute("disabled")).toBe(false);
   });
 });
@@ -330,9 +330,9 @@ describe("the basis step — the demo path", () => {
     expect(screen.queryByDisplayValue("Im Stillen Wald")).toBeNull();
 
     fireEvent.click(screen.getByRole("radio", { name: "Deutsch" }));
-    await screen.findByRole("heading", { level: 1, name: de["setup.basis.heroTitle"] });
+    await screen.findByRole("heading", { level: 1, name: catalogText(de, "setup.basis.heroTitle") });
     const germanTitle = screen.getByRole("textbox", {
-      name: de["setup.basis.boundTitle"],
+      name: catalogText(de, "setup.basis.boundTitle"),
     }) as HTMLInputElement;
     expect(germanTitle.value).toBe("Im Stillen Wald");
   });
@@ -344,16 +344,16 @@ describe("the basis step — the demo path", () => {
     const demo = demos[0];
     // Panel 2: the fields are locked and wear the archive's identity.
     const boundTitle = screen.getByRole("textbox", {
-      name: de["setup.basis.boundTitle"],
+      name: catalogText(de, "setup.basis.boundTitle"),
     }) as HTMLInputElement;
     expect(boundTitle.hasAttribute("disabled")).toBe(true);
     expect(boundTitle.value).toBe(demo.title);
     const boundGenre = screen.getByRole("textbox", {
-      name: de["setup.basis.boundGenre"],
+      name: catalogText(de, "setup.basis.boundGenre"),
     }) as HTMLInputElement;
     expect(boundGenre.hasAttribute("disabled")).toBe(true);
     expect(boundGenre.value).toBe(demo.genre);
-    expect(screen.getByText(de["setup.basis.lockNote"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.basis.lockNote"))).toBeTruthy();
 
     // The word target belongs to the blank path only.
     expect(screen.queryByRole("spinbutton")).toBeNull();
@@ -366,8 +366,8 @@ describe("the basis step — the demo path", () => {
 
     // The selected card wears the badge and the active button.
     const card = document.getElementById(`demo-${demo.slug}`) as HTMLElement;
-    expect(within(card).getByText(de["setup.basis.demoSelected"])).toBeTruthy();
-    expect(within(card).getByRole("button", { name: de["setup.basis.demoActive"] })).toBeTruthy();
+    expect(within(card).getByText(catalogText(de, "setup.basis.demoSelected"))).toBeTruthy();
+    expect(within(card).getByRole("button", { name: catalogText(de, "setup.basis.demoActive") })).toBeTruthy();
     // The cover preview carries the archive's title.
     expect(screen.getByText(demo.title, { selector: "span" })).toBeTruthy();
   });
@@ -377,36 +377,36 @@ describe("the basis step — the demo path", () => {
     await screen.findByRole("heading", { level: 1 });
 
     const card = document.getElementById(`demo-${demos[1].slug}`) as HTMLElement;
-    fireEvent.click(within(card).getByRole("button", { name: de["setup.basis.demoSelect"] }));
+    fireEvent.click(within(card).getByRole("button", { name: catalogText(de, "setup.basis.demoSelect") }));
     await waitFor(() => expect(address(router).demo).toBe(demos[1].slug));
     expect(
-      (screen.getByRole("textbox", { name: de["setup.basis.boundTitle"] }) as HTMLInputElement).value,
+      (screen.getByRole("textbox", { name: catalogText(de, "setup.basis.boundTitle") }) as HTMLInputElement).value,
     ).toBe(demos[1].title);
-    expect(screen.getByText(de["setup.basis.lockNote"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.basis.lockNote"))).toBeTruthy();
 
-    fireEvent.click(within(card).getByRole("button", { name: de["setup.basis.demoActive"] }));
+    fireEvent.click(within(card).getByRole("button", { name: catalogText(de, "setup.basis.demoActive") }));
     await waitFor(() => expect(address(router).demo).toBeUndefined());
     expect(titleField().hasAttribute("disabled")).toBe(false);
-    expect(screen.queryByText(de["setup.basis.lockNote"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "setup.basis.lockNote"))).toBeNull();
     expect(continueButton().hasAttribute("disabled")).toBe(true);
   });
 
   it("the tabula-rasa button clears the binding and hands focus to the title", async () => {
     renderBasis("/setup/basis?demo=im-stillen-wald");
     await screen.findByRole("heading", { level: 1 });
-    expect(screen.getByRole("textbox", { name: de["setup.basis.boundTitle"] })).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: catalogText(de, "setup.basis.boundTitle") })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: de["setup.basis.optionA.cta"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "setup.basis.optionA.cta") }));
     await waitFor(() => expect(titleField().hasAttribute("disabled")).toBe(false));
     expect(document.activeElement).toBe(titleField());
-    expect(screen.queryByText(de["setup.basis.lockNote"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "setup.basis.lockNote"))).toBeNull();
   });
 
   it("the banner's details link anchors to the selected card", async () => {
     renderBasis("/setup/basis?demo=echoes-of-the-thornwall");
     await screen.findByRole("heading", { level: 1 });
 
-    const details = screen.getByRole("link", { name: de["setup.basis.banner.details"] });
+    const details = screen.getByRole("link", { name: catalogText(de, "setup.basis.banner.details") });
     expect(details.getAttribute("href")).toBe("#demo-echoes-of-the-thornwall");
   });
 
@@ -424,7 +424,7 @@ describe("the basis step — the demo path", () => {
       expect(within(card).getAllByText(demo.genre)).toHaveLength(2);
       expect(within(card).getByText(t("setup.basis.demoChaptersWritten", { count: demo.chapters }))).toBeTruthy();
       expect(within(card).getByText(`„${demo.blurb}“`)).toBeTruthy();
-      expect(within(card).getByRole("button", { name: de["setup.basis.demoSelect"] })).toBeTruthy();
+      expect(within(card).getByRole("button", { name: catalogText(de, "setup.basis.demoSelect") })).toBeTruthy();
     }
     // No stat chips, no entity counts — the archive's facts only.
     expect(screen.queryByText(/Entitäten/)).toBeNull();
@@ -454,10 +454,10 @@ describe("the step's header", () => {
     renderBasis();
     await screen.findByRole("heading", { level: 1 });
 
-    const group = screen.getByRole("radiogroup", { name: de["shell.language"] });
+    const group = screen.getByRole("radiogroup", { name: catalogText(de, "shell.language") });
     const radios = within(group).getAllByRole("radio");
     expect(radios.map((radio) => radio.textContent)).toEqual(["DE", "EN", "FR"]);
-    expect(radios[0].getAttribute("aria-checked")).toBe("true");
+    expect(radios[0]!.getAttribute("aria-checked")).toBe("true");
 
     fireEvent.click(screen.getByRole("radio", { name: "English" }));
     await screen.findByRole("heading", { level: 1, name: en["setup.basis.heroTitle"] });
@@ -470,7 +470,7 @@ describe("the step's header", () => {
     renderBasis();
     await screen.findByRole("heading", { level: 1 });
 
-    const help = screen.getByRole("button", { name: de["setup.basis.help"] });
+    const help = screen.getByRole("button", { name: catalogText(de, "setup.basis.help") });
     expect(help.hasAttribute("disabled")).toBe(true);
   });
 });

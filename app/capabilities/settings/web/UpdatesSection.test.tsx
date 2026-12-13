@@ -19,17 +19,17 @@ vi.mock("@shell/lib/api/client", () => ({
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import { apiMock, reply } from "@shell/lib/test/api";
-import { de, en, fr } from "@shell/lib/test/catalogs";
+import { catalogText, de, en, fr } from "@shell/lib/test/catalogs";
 import { settings } from "@shell/lib/test/fixtures";
 
 import { UpdatesSection } from "./UpdatesSection";
 import { UPDATE_INTERVAL_MAX, UPDATE_INTERVAL_MIN } from "./updateInterval";
 
 /** The catalog's ICU messages, rendered with the mirror's own bounds. */
-const META = de["settings.update.meta"]
+const META = catalogText(de, "settings.update.meta")
   .replace("{min}", String(UPDATE_INTERVAL_MIN))
   .replace("{max}", String(UPDATE_INTERVAL_MAX));
-const INVALID = de["settings.update.invalid"]
+const INVALID = catalogText(de, "settings.update.invalid")
   .replace("{min}", String(UPDATE_INTERVAL_MIN))
   .replace("{max}", String(UPDATE_INTERVAL_MAX));
 
@@ -50,11 +50,11 @@ function renderSection(interval: number | null = 7) {
 }
 
 function intervalInput(): HTMLInputElement {
-  return screen.getByLabelText(de["settings.update.label"]) as HTMLInputElement;
+  return screen.getByLabelText(catalogText(de, "settings.update.label")) as HTMLInputElement;
 }
 
 function saveButton(): HTMLButtonElement {
-  return screen.getByRole("button", { name: de["settings.update.save"] }) as HTMLButtonElement;
+  return screen.getByRole("button", { name: catalogText(de, "settings.update.save") }) as HTMLButtonElement;
 }
 
 beforeEach(() => {
@@ -76,8 +76,8 @@ describe("the Updates section", () => {
     // spells "1 to 365" would survive a bound change and split the form.
     for (const catalog of [de, en, fr]) {
       for (const key of ["settings.update.meta", "settings.update.invalid"] as const) {
-        expect(catalog[key]).toContain("{min}");
-        expect(catalog[key]).toContain("{max}");
+        expect(catalogText(catalog, key)).toContain("{min}");
+        expect(catalogText(catalog, key)).toContain("{max}");
       }
     }
   });
@@ -105,12 +105,12 @@ describe("the Updates section", () => {
     fireEvent.click(saveButton());
 
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
-    expect(api.PATCH.mock.calls[0][0]).toBe("/api/settings");
-    expect(api.PATCH.mock.calls[0][1].body).toEqual({
+    expect(api.PATCH.mock.calls[0]![0]).toBe("/api/settings");
+    expect(api.PATCH.mock.calls[0]![1].body).toEqual({
       locale: "de",
       update_check_interval_days: 3,
     });
-    expect(await screen.findByText(de["settings.update.saved"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "settings.update.saved"))).toBeTruthy();
     // The accepted answer is no change while the rendered row is still the
     // pre-write one: a second identical PATCH cannot fire in that window.
     expect(saveButton().disabled).toBe(true);
@@ -148,13 +148,13 @@ describe("the Updates section", () => {
     fireEvent.change(intervalInput(), { target: { value: "3" } });
     fireEvent.click(saveButton());
 
-    expect(await screen.findByText(de["settings.update.error"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "settings.update.error"))).toBeTruthy();
     expect(intervalInput().value).toBe("3");
 
     refuse = false;
-    fireEvent.click(screen.getByRole("button", { name: de["settings.retry"] }));
-    await waitFor(() => expect(screen.queryByText(de["settings.update.error"])).toBeNull());
-    expect(await screen.findByText(de["settings.update.saved"])).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.retry") }));
+    await waitFor(() => expect(screen.queryByText(catalogText(de, "settings.update.error"))).toBeNull());
+    expect(await screen.findByText(catalogText(de, "settings.update.saved"))).toBeTruthy();
   });
 
   it("a language switch re-renders the refusal in the reader's language", async () => {
@@ -163,11 +163,11 @@ describe("the Updates section", () => {
 
     fireEvent.change(intervalInput(), { target: { value: "3" } });
     fireEvent.click(saveButton());
-    expect(await screen.findByText(de["settings.update.error"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "settings.update.error"))).toBeTruthy();
 
     act(() => applyLocale("en"));
     expect(await screen.findByText(en["settings.update.error"])).toBeTruthy();
-    expect(screen.queryByText(de["settings.update.error"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "settings.update.error"))).toBeNull();
   });
 
   it("reconciles when another writer moves the stored interval", async () => {
@@ -180,7 +180,7 @@ describe("the Updates section", () => {
     fireEvent.change(intervalInput(), { target: { value: "3" } });
     fireEvent.click(saveButton());
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
-    expect(await screen.findByText(de["settings.update.saved"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "settings.update.saved"))).toBeTruthy();
     expect(saveButton().disabled).toBe(true);
 
     // Another writer moved the stored row to 14 while the section was open.
@@ -192,7 +192,7 @@ describe("the Updates section", () => {
 
     expect(intervalInput().value).toBe("14");
     expect(saveButton().disabled).toBe(true);
-    expect(screen.queryByText(de["settings.update.saved"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "settings.update.saved"))).toBeNull();
   });
 
   it("keeps the saved confirmation when the row catches up with its own save", async () => {
@@ -205,7 +205,7 @@ describe("the Updates section", () => {
     fireEvent.change(intervalInput(), { target: { value: "3" } });
     fireEvent.click(saveButton());
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
-    expect(await screen.findByText(de["settings.update.saved"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "settings.update.saved"))).toBeTruthy();
 
     // The invalidated settings read refetches and returns the just-saved row.
     view.rerender(
@@ -215,7 +215,7 @@ describe("the Updates section", () => {
     );
 
     expect(intervalInput().value).toBe("3");
-    expect(screen.getByText(de["settings.update.saved"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "settings.update.saved"))).toBeTruthy();
     expect(saveButton().disabled).toBe(true);
   });
 
@@ -266,7 +266,7 @@ describe("the Updates section", () => {
     fireEvent.change(intervalInput(), { target: { value: "3" } });
     fireEvent.click(saveButton());
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
-    expect(await screen.findByText(de["settings.update.saved"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "settings.update.saved"))).toBeTruthy();
     expect(saveButton().disabled).toBe(true);
 
     // Another writer restored 7 before our refetch landed; the row value is
@@ -279,7 +279,7 @@ describe("the Updates section", () => {
 
     expect(intervalInput().value).toBe("7");
     expect(saveButton().disabled).toBe(true);
-    expect(screen.queryByText(de["settings.update.saved"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "settings.update.saved"))).toBeNull();
   });
 
   it("keeps the saved confirmation when a local locale patch arrives before refetch", async () => {
@@ -295,7 +295,7 @@ describe("the Updates section", () => {
     fireEvent.change(intervalInput(), { target: { value: "7" } });
     fireEvent.click(saveButton());
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
-    expect(await screen.findByText(de["settings.update.saved"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "settings.update.saved"))).toBeTruthy();
 
     // A local language patch updates the cached row and its timestamp, but the
     // interval value is still the old server answer until the refetch lands.
@@ -312,7 +312,7 @@ describe("the Updates section", () => {
     );
 
     expect(intervalInput().value).toBe("7");
-    expect(screen.getByText(de["settings.update.saved"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "settings.update.saved"))).toBeTruthy();
     expect(saveButton().disabled).toBe(true);
 
     fetchState.mockReturnValue({
@@ -328,7 +328,7 @@ describe("the Updates section", () => {
     );
 
     expect(intervalInput().value).toBe("7");
-    expect(screen.getByText(de["settings.update.saved"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "settings.update.saved"))).toBeTruthy();
     expect(saveButton().disabled).toBe(true);
     fetchState.mockRestore();
   });
@@ -346,7 +346,7 @@ describe("the Updates section", () => {
     fireEvent.change(intervalInput(), { target: { value: "7" } });
     fireEvent.click(saveButton());
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
-    expect(await screen.findByText(de["settings.update.saved"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "settings.update.saved"))).toBeTruthy();
 
     const fetchState = vi.spyOn(queryClient, "getQueryState").mockReturnValue({
       fetchStatus: "idle",
@@ -362,7 +362,7 @@ describe("the Updates section", () => {
 
     expect(intervalInput().value).toBe("3");
     expect(saveButton().disabled).toBe(true);
-    expect(screen.queryByText(de["settings.update.saved"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "settings.update.saved"))).toBeNull();
     fetchState.mockRestore();
   });
 });
