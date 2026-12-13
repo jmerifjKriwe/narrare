@@ -121,6 +121,7 @@ test workers="":
     uv run pytest app scripts/tests -v -n "$(uv run python -m scripts.worker_count --mode test --workers "{{workers}}")"
 
 # One file or one node: just test-file app/capabilities/chat/tests/test_chat.py
+# E2E files go through `just test-e2e-file` so the machine guard applies.
 [group("Tests")]
 test-file file:
     uv run pytest "{{file}}" -v
@@ -144,6 +145,9 @@ test-docs:
 # that made the default conservative on a shared host.
 # The per-test timeout is each module's own marker (35 modules at 240 s, 3 at 120 s, 1 at 180 s); the CLI value is the floor for a module without one.
 # Tracing and screenshots keep every failure in test-results/ — CI-only: _e2e.yml sets NARRE_E2E_TRACE=1; a local run opts in by exporting it.
+# Local runs are one at a time per machine: a second start exits 3 naming the
+# holder, ports are allocated per run, orphans from a killed run are reaped by
+# the next run, and attach mode is exempt.
 # Run the capability E2E suites in a real browser, real API and real Postgres, for the affected capabilities by default.
 [group("E2E/fuzz")]
 test-e2e scope="affected" workers="":

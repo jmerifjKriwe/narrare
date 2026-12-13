@@ -132,6 +132,12 @@ development switch `NARRE_ALLOW_FAKE=1` (`app/conftest.py`); a stack without the
 switch is the honest-state leg, where every AI surface reports that no model is
 configured.
 
+Local E2E runs are one at a time per machine: a second start exits 3 naming
+the holder (wait for it or stop it first), ports are allocated per run, and
+orphans from a killed run are reaped by the next run; attach mode is exempt.
+The guard lives in `$XDG_RUNTIME_DIR/narrare-e2e` (or the tempdir's
+`narrare-e2e` when that is unset).
+
 All of them must pass. No new gate or tool is introduced here: it states
 expectations, not mechanisms. Adding a gate is governed by
 [docs/_shared/CONSTRAINTS.md#changing-a-rule](docs/_shared/CONSTRAINTS.md#changing-a-rule).
