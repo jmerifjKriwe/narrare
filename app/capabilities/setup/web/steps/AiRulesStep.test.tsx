@@ -26,7 +26,6 @@ vi.mock("@shell/lib/api/client", () => ({
   },
 }));
 
-import type { Catalog } from "@shell/lib/generated/catalogs";
 import { t } from "@shell/lib/i18n";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
@@ -74,7 +73,7 @@ function renderAiRules(entry = "/setup/ai-rules") {
 const continueButton = () => screen.getByRole("button", { name: catalogText(de, "setup.aiRules.continue") });
 const backButton = () => screen.getByRole("link", { name: catalogText(de, "setup.aiRules.back") });
 const roleRadio = (key: "archivar" | "lektor" | "coautor" | "sparring") =>
-  screen.getByRole("radio", { name: catalogText(de, `setup.aiRules.role.${key}.label` as keyof Catalog) });
+  screen.getByRole("radio", { name: catalogText(de, `setup.aiRules.role.${key}.label`) });
 const canonSlider = () => screen.getByRole("slider", { name: catalogText(de, "setup.aiRules.canon.label") });
 /** A native range speaks its stop through the value property, not an attribute. */
 const canonValue = () => (canonSlider() as HTMLInputElement).value;

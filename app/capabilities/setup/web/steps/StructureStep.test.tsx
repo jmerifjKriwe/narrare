@@ -26,7 +26,6 @@ vi.mock("@shell/lib/api/client", () => ({
   },
 }));
 
-import type { Catalog } from "@shell/lib/generated/catalogs";
 import { demos } from "@shell/lib/generated/demos";
 import { t } from "@shell/lib/i18n";
 import { applyLocale } from "@shell/lib/locale";
@@ -75,9 +74,9 @@ function renderStructure(entry = "/setup/structure") {
 const continueButton = () => screen.getByRole("button", { name: catalogText(de, "setup.structure.continue") });
 const backButton = () => screen.getByRole("link", { name: catalogText(de, "setup.structure.back") });
 const typologyRadio = (key: "plotter" | "pantser" | "plantser") =>
-  screen.getByRole("radio", { name: catalogText(de, `setup.structure.typology.${key}.label` as keyof Catalog) });
+  screen.getByRole("radio", { name: catalogText(de, `setup.structure.typology.${key}.label`) });
 const formRadio = (key: "threeAct" | "herosJourney" | "sevenPoint" | "fiveAct" | "saveTheCat") =>
-  screen.getByRole("radio", { name: catalogText(de, `setup.structure.form.${key}.label` as keyof Catalog) });
+  screen.getByRole("radio", { name: catalogText(de, `setup.structure.form.${key}.label`) });
 
 /** The address as the wizard's seam reads it. */
 function address(router: ReturnType<typeof renderStructure>): Record<string, unknown> {

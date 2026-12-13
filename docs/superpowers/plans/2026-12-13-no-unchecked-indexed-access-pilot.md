@@ -73,7 +73,7 @@ In `PromptsPage.test.tsx`, replace every flagged catalog index access (`de["..."
 
 Run: `pnpm --dir web exec vitest run lib/catalogs.test.ts` — PASS (3 tests).
 Run: `just test-frontend` — PASS (full web unit suite; the helper is shared test support).
-Run: `pnpm --dir web exec tsc --noEmit --noUncheckedIndexedAccess 2>&1 | grep 'error TS' | grep -c 'capabilities/prompts/web'` — prints `0` (grep exits 1 on a zero count; judge by the printed number). Accept `0` only if (a) that same run shows no path-less `error TS` diagnostics, and (b) the repo-wide total in the same flag run is `3707`, the expected checkpoint after Task 1 — a filtered `0` alone does not prove the compiler ran (a config failure before checking also prints `0`).
+Run: `pnpm --dir web exec tsc --noEmit --noUncheckedIndexedAccess > /tmp/tsc-check.txt 2>&1; grep -c 'capabilities/prompts/web' /tmp/tsc-check.txt` — prints `0` (grep exits 1 on a zero count; judge by the printed number). From that same capture, `grep -c 'error TS' /tmp/tsc-check.txt` prints `3707` and `grep 'error TS' /tmp/tsc-check.txt | grep -vcE '\([0-9]+,[0-9]+\): error TS'` prints `0`. Accept `0` only if (a) the path-less count from that capture is `0`, and (b) the repo-wide total from that capture is `3707`, the expected checkpoint after Task 1 — a filtered `0` alone does not prove the compiler ran (a config failure before checking also prints `0`).
 Run: `just check` — PASS.
 Run: `just test-e2e-file app/capabilities/prompts/e2e/test_prompts_e2e.py` — PASS.
 
@@ -102,7 +102,7 @@ git commit -m "refactor(web): add throwing catalog lookup and migrate prompts te
 
 - [ ] **Step 1: Confirm the RED baseline**
 
-Run: `pnpm --dir web exec tsc --noEmit --noUncheckedIndexedAccess 2>&1 | grep 'error TS' | grep -c 'capabilities/setup/web'` — prints `257`. Accept `257` only if (a) that same run shows no path-less `error TS` diagnostics, and (b) the repo-wide total in the same flag run is `3707`, the checkpoint after Task 1 (before Task 2) — a filtered count alone does not prove the compiler ran.
+Run: `pnpm --dir web exec tsc --noEmit --noUncheckedIndexedAccess > /tmp/tsc-check.txt 2>&1; grep -c 'capabilities/setup/web' /tmp/tsc-check.txt` — prints `257`. From that same capture, `grep -c 'error TS' /tmp/tsc-check.txt` prints `3707` and `grep 'error TS' /tmp/tsc-check.txt | grep -vcE '\([0-9]+,[0-9]+\): error TS'` prints `0`. Accept `257` only if (a) the path-less count from that capture is `0`, and (b) the repo-wide total from that capture is `3707`, the checkpoint after Task 1 (before Task 2) — a filtered count alone does not prove the compiler ran.
 
 - [ ] **Step 2: Migrate catalog accesses in the six setup test files**
 
@@ -124,11 +124,11 @@ No other production change.
 
 - [ ] **Step 5: Verify GREEN and checkpoint recount**
 
-Run: filtered typecheck for `capabilities/setup/web` (command from Step 1) — prints `0`. Accept `0` only if (a) that same run shows no path-less `error TS` diagnostics, and (b) the repo-wide total equals `3450`, the expected checkpoint after Task 2 (the recount line below) — a filtered `0` alone does not prove the compiler ran.
+Run: `pnpm --dir web exec tsc --noEmit --noUncheckedIndexedAccess > /tmp/tsc-check.txt 2>&1; grep -c 'capabilities/setup/web' /tmp/tsc-check.txt` — prints `0`. From that same capture, `grep -c 'error TS' /tmp/tsc-check.txt` prints `3450` and `grep 'error TS' /tmp/tsc-check.txt | grep -vcE '\([0-9]+,[0-9]+\): error TS'` prints `0`. Accept `0` only if (a) the path-less count from that capture is `0`, and (b) the repo-wide total from that capture equals `3450`, the expected checkpoint after Task 2 — a filtered `0` alone does not prove the compiler ran.
 Run: `just test-frontend` — PASS.
 Run: `just check` — PASS.
 Run: `just test-e2e-file` on each of `test_setup_e2e.py`, `test_connection_e2e.py`, `test_no_ai_e2e.py`, `test_no_ai_ai_rules_e2e.py` under `app/capabilities/setup/e2e/` — PASS each.
-Run: `pnpm --dir web exec tsc --noEmit --noUncheckedIndexedAccess 2>&1 | grep -c 'error TS'` — prints `3450` (checkpoint; record the actual number in the report).
+Run: `grep -c 'error TS' /tmp/tsc-check.txt` — prints `3450` from the capture above (checkpoint; record the actual number in the report).
 
 - [ ] **Step 6: Commit**
 
@@ -151,7 +151,7 @@ git commit -m "refactor(web): migrate setup tests to catalogText and guard step 
 
 - [ ] **Step 1: Confirm the RED baseline**
 
-Run: `pnpm --dir video exec tsc --noEmit --noUncheckedIndexedAccess 2>&1 | grep -c 'error TS'` — prints `15`. Accept `15` only if (a) that same run shows no path-less `error TS` diagnostics, and (b) the printed number is the direct total for this run (the expected baseline `15`), not a filtered count — a compiler that fails before checking can also produce a plausible-looking count.
+Run: `pnpm --dir video exec tsc --noEmit --noUncheckedIndexedAccess > /tmp/tsc-check.txt 2>&1; grep -c 'error TS' /tmp/tsc-check.txt` — prints `15`. From that same capture, `grep 'error TS' /tmp/tsc-check.txt | grep -vcE '\([0-9]+,[0-9]+\): error TS'` prints `0`. Accept `15` only if (a) the path-less count from that capture is `0`, and (b) the printed number is the direct total for this run (the expected baseline `15`), not a filtered count — a compiler that fails before checking can also produce a plausible-looking count.
 
 - [ ] **Step 2: Fix the three files**
 
@@ -159,7 +159,7 @@ At each flagged site, narrow before use with a guard that throws an `Error` nami
 
 - [ ] **Step 3: Verify GREEN, then enable the flag**
 
-Run: the Step 1 command — prints `0`. Accept `0` only if (a) that same run shows no path-less `error TS` diagnostics, and (b) the direct typecheck total itself is `0` — a filtered `0` alone does not prove the compiler ran; the plain `pnpm --dir video typecheck` below must then PASS with the flag on.
+Run: `pnpm --dir video exec tsc --noEmit --noUncheckedIndexedAccess > /tmp/tsc-check.txt 2>&1; grep -c 'error TS' /tmp/tsc-check.txt` — prints `0`. From that same capture, `grep 'error TS' /tmp/tsc-check.txt | grep -vcE '\([0-9]+,[0-9]+\): error TS'` prints `0`. Accept `0` only if (a) the path-less count from that capture is `0`, and (b) the direct typecheck total from that capture itself is `0` — a filtered `0` alone does not prove the compiler ran; the plain `pnpm --dir video typecheck` below must then PASS with the flag on.
 Then add `"noUncheckedIndexedAccess": true` to `compilerOptions` in `video/tsconfig.json`.
 Run: `pnpm --dir video typecheck` — PASS.
 Run: `pnpm --dir video test` — PASS.
