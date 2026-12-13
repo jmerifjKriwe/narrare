@@ -395,7 +395,7 @@ def _assert_publish_script_order() -> None:
     assert "git merge-base" in script
     assert "--is-ancestor" in script
     assert "stale screenshot run" in script
-    assert script.count("Captured-from: $capture_head") == 2
+    assert script.count("Captured-from: $capture_head") == 3
     assert "grep '^Captured-from: '" in script
     assert "selection_is_full" in script
     assert "subset screenshot capture" in script
@@ -1370,3 +1370,84 @@ def test_a_malformed_captured_from_trailer_fails_loud_without_touching_pending(
     assert completed.returncode != 0
     assert "Malformed Captured-from trailer" in output
     assert _remote_tip(repo, remote, "chore/screenshots-1234") == previous
+
+
+def test_unchanged_newer_capture_advances_captured_from_and_stale_retry_skips(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # C1 captured from M1 carries tree T. An identical capture at M1
+    # stacks nothing (equal base). An identical capture at descendant M3
+    # must still advance the recorded source with an empty commit
+    # (trailer M3, tree unchanged), or a later retry at M2 -- descendant
+    # of M1 but ancestor of M3 -- would pass the stale guard and
+    # overwrite the pending frames.
+    _assert_publish_script_order()
+    remote = tmp_path / "remote.git"
+    repo, _base, m1 = _scenario_repo(tmp_path, remote)
+    assets = repo / "assets" / "screenshots"
+    index_file = repo / "docs" / "screenshots" / "README.md"
+    frame = assets / "27-causality.png"
+
+    def write_tree(frame_bytes: bytes, index_text: str) -> None:
+        frame.write_bytes(frame_bytes)
+        index_file.write_text(index_text, encoding="utf-8")
+
+    def run_publish(payload: list[dict[str, object]]) -> subprocess.CompletedProcess[str]:
+        bin_dir, args_file, token_file = _fake_gh(tmp_path, payload)  # type: ignore[arg-type]
+        _use_fake_gh(monkeypatch, bin_dir, args_file, token_file)
+        return _run_publish_step(repo, _publish_env(args_file=args_file, token_file=token_file))
+
+    pending_payload = [{"number": 42, "headRefName": PENDING_BRANCH, "isCrossRepository": False}]
+    write_tree(b"same-frame", "same index\n")
+    run_publish([])
+    c1 = _remote_tip(repo, remote, PENDING_BRANCH)
+    assert _captured_from(_remote_body(repo, remote, PENDING_BRANCH)) == m1
+    _git(repo, "checkout", "main")
+    _git(repo, "branch", "-D", PENDING_BRANCH)
+
+    # Identical capture at the recorded base: no commit at all.
+    write_tree(b"same-frame", "same index\n")
+    completed = run_publish(pending_payload)  # type: ignore[arg-type]
+    assert "already match" in completed.stdout
+    assert _remote_tip(repo, remote, PENDING_BRANCH) == c1
+    _git(repo, "checkout", "main")
+    _git(repo, "branch", "-D", PENDING_BRANCH)
+
+    # Identical capture at a descendant: empty commit advancing the trailer.
+    _commit_touch(repo, TIMELINE_PAGE, "chore: touch timeline")
+    m3 = _commit_touch(repo, "docs/m3.md", "docs: m3")
+    _git(repo, "push", str(remote), "HEAD:refs/heads/main")
+    write_tree(b"same-frame", "same index\n")
+    completed = run_publish(pending_payload)  # type: ignore[arg-type]
+    advanced = _remote_tip(repo, remote, PENDING_BRANCH)
+    assert advanced != c1
+    parent = _git(
+        repo, "--git-dir", str(remote), "rev-parse", f"refs/heads/{PENDING_BRANCH}^"
+    ).stdout.strip()
+    assert parent == c1
+    assert _captured_from(_remote_body(repo, remote, PENDING_BRANCH)) == m3
+    assert (
+        _remote_file(repo, remote, PENDING_BRANCH, "assets/screenshots/27-causality.png")
+        == "same-frame"
+    )
+    changed = _git(
+        repo, "--git-dir", str(remote), "diff", "--name-only", c1, advanced
+    ).stdout.strip()
+    assert changed == ""
+    _git(repo, "checkout", "main")
+    _git(repo, "branch", "-D", PENDING_BRANCH)
+
+    # Retry at M2 (between M1 and M3): strict ancestor of the recorded
+    # base M3, so the stale guard skips and the tip/tree stay untouched.
+    m2 = _git(repo, "rev-parse", "HEAD^").stdout.strip()
+    _git(repo, "checkout", m2)
+    write_tree(b"retry-frame", "retry index\n")
+    completed = run_publish(pending_payload)  # type: ignore[arg-type]
+    assert completed.returncode == 0
+    assert "stale" in completed.stdout.lower()
+    assert _remote_tip(repo, remote, PENDING_BRANCH) == advanced
+    assert (
+        _remote_file(repo, remote, PENDING_BRANCH, "assets/screenshots/27-causality.png")
+        == "same-frame"
+    )

@@ -362,7 +362,19 @@ jobs:
             rm -rf "$capture_dir"
             git add assets/screenshots docs/screenshots/README.md
             if git diff --cached --quiet; then
-              echo "newest captures already match the pending branch; nothing to stack"
+              if [ "$capture_head" = "$pending_base" ]; then
+                echo "newest captures already match the pending branch; nothing to stack"
+                exit 0
+              fi
+              # The tree is unchanged but this capture is newer than the
+              # recorded base: advance the trailer with an empty commit,
+              # or a retry between the old base and this capture would
+              # pass the stale guard and overwrite the pending frames.
+              echo "newest captures already match the pending branch; advancing its capture base to $capture_head"
+              # No `Screenshots: regenerate` footer: the merge back to main
+              # must not retrigger this workflow.
+              git commit --allow-empty -m "chore(screenshots): regenerate README images" -m "Captured-from: $capture_head"
+              git push "$push_url" "HEAD:refs/heads/${pending_branch}"
               exit 0
             fi
             # No `Screenshots: regenerate` footer: the merge back to main
