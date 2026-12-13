@@ -310,18 +310,18 @@ describe("the findings face reads the real queue", () => {
     await renderDock();
     const cards = await screen.findAllByTestId("knowledge-finding");
     expect(cards).toHaveLength(2);
-    expect(within(cards[0]).getByText("Stationsbezeichnung uneinheitlich")).toBeTruthy();
+    expect(within(cards[0]!).getByText("Stationsbezeichnung uneinheitlich")).toBeTruthy();
     expect(
-      within(cards[0]).getByText("Die Bezeichnung schwankt zwischen „Forschungsstation 7“ und „Station 9“."),
+      within(cards[0]!).getByText("Die Bezeichnung schwankt zwischen „Forschungsstation 7“ und „Station 9“."),
     ).toBeTruthy();
-    expect(within(cards[0]).getByText(catalogText(de, "knowledge.dock.conflict"))).toBeTruthy();
+    expect(within(cards[0]!).getByText(catalogText(de, "knowledge.dock.conflict"))).toBeTruthy();
     // The draft's severity shaping: the warning rail and the warning ink.
     // FindingRead carries no severity field — every finding is a
     // consistency conflict, so the draft's conflict tone stands for all.
-    expect(cards[0].querySelector("[data-severity-rail]")?.className).toContain("bg-warning");
+    expect(cards[0]!.querySelector("[data-severity-rail]")?.className).toContain("bg-warning");
     // A null detail renders no paragraph — never an invented evidence.
-    expect(within(cards[1]).getByText("Atemluft-Wert widerspricht sich")).toBeTruthy();
-    expect(within(cards[1]).queryByText(/schwankt/)).toBeNull();
+    expect(within(cards[1]!).getByText("Atemluft-Wert widerspricht sich")).toBeTruthy();
+    expect(within(cards[1]!).queryByText(/schwankt/)).toBeNull();
     // The ask carries the novel and the pending question.
     const call = api.GET.mock.calls.find(([path]) => path === "/api/knowledge/novels/{novel_id}/findings");
     expect(call?.[1]).toEqual({
@@ -389,7 +389,7 @@ describe("the two review decisions are real mutations", () => {
     // queue the refetch reads already lacks it — no race between the
     // decision and the answer it moves.
     queue = [F2];
-    fireEvent.click(within(cards[0]).getByRole("button", { name: catalogText(de, "knowledge.dock.acknowledge") }));
+    fireEvent.click(within(cards[0]!).getByRole("button", { name: catalogText(de, "knowledge.dock.acknowledge") }));
     await waitFor(() => {
       const call = api.POST.mock.calls.find(
         ([path]) => path === "/api/knowledge/findings/{finding_id}/acknowledge",
@@ -407,7 +407,7 @@ describe("the two review decisions are real mutations", () => {
     await renderDock();
     const cards = await screen.findAllByTestId("knowledge-finding");
     queue = [findingRow()];
-    fireEvent.click(within(cards[1]).getByRole("button", { name: catalogText(de, "knowledge.dock.dismiss") }));
+    fireEvent.click(within(cards[1]!).getByRole("button", { name: catalogText(de, "knowledge.dock.dismiss") }));
     await waitFor(() => {
       const call = api.POST.mock.calls.find(
         ([path]) => path === "/api/knowledge/findings/{finding_id}/dismiss",
@@ -428,19 +428,19 @@ describe("the two review decisions are real mutations", () => {
     );
     await renderDock();
     const cards = await screen.findAllByTestId("knowledge-finding");
-    const ack = within(cards[0]).getByRole("button", { name: catalogText(de, "knowledge.dock.acknowledge") });
+    const ack = within(cards[0]!).getByRole("button", { name: catalogText(de, "knowledge.dock.acknowledge") });
     fireEvent.click(ack);
     await waitFor(() => expect((ack as HTMLButtonElement).disabled).toBe(true));
     expect(ack.getAttribute("aria-busy")).toBe("true");
     // The card's OTHER door locks with it — the server consumes the
     // finding once, so a sibling click would race the same row into a 409.
-    const ownDismiss = within(cards[0]).getByRole("button", { name: catalogText(de, "knowledge.dock.dismiss") });
+    const ownDismiss = within(cards[0]!).getByRole("button", { name: catalogText(de, "knowledge.dock.dismiss") });
     expect((ownDismiss as HTMLButtonElement).disabled).toBe(true);
     // The sibling card's decisions stay live — one pending ask locks one
     // card, never the whole queue.
-    const sibling = within(cards[1]).getByRole("button", { name: catalogText(de, "knowledge.dock.acknowledge") });
+    const sibling = within(cards[1]!).getByRole("button", { name: catalogText(de, "knowledge.dock.acknowledge") });
     expect((sibling as HTMLButtonElement).disabled).toBe(false);
-    const siblingDismiss = within(cards[1]).getByRole("button", { name: catalogText(de, "knowledge.dock.dismiss") });
+    const siblingDismiss = within(cards[1]!).getByRole("button", { name: catalogText(de, "knowledge.dock.dismiss") });
     expect((siblingDismiss as HTMLButtonElement).disabled).toBe(false);
     queue = [F2];
     resolveAck(reply.post("/api/knowledge/findings/{finding_id}/acknowledge", 200, findingRow({ status: "acknowledged" })));
@@ -457,16 +457,16 @@ describe("the two review decisions are real mutations", () => {
     );
     await renderDock();
     const cards = await screen.findAllByTestId("knowledge-finding");
-    const dismiss = within(cards[1]).getByRole("button", { name: catalogText(de, "knowledge.dock.dismiss") });
+    const dismiss = within(cards[1]!).getByRole("button", { name: catalogText(de, "knowledge.dock.dismiss") });
     fireEvent.click(dismiss);
     await waitFor(() => expect((dismiss as HTMLButtonElement).disabled).toBe(true));
     expect(dismiss.getAttribute("aria-busy")).toBe("true");
-    const ownAck = within(cards[1]).getByRole("button", { name: catalogText(de, "knowledge.dock.acknowledge") });
+    const ownAck = within(cards[1]!).getByRole("button", { name: catalogText(de, "knowledge.dock.acknowledge") });
     expect((ownAck as HTMLButtonElement).disabled).toBe(true);
     // The busy ink stays on the door whose ask is in flight — the locked
     // sibling is disabled, not busy.
     expect(ownAck.getAttribute("aria-busy")).toBe("false");
-    const otherAck = within(cards[0]).getByRole("button", { name: catalogText(de, "knowledge.dock.acknowledge") });
+    const otherAck = within(cards[0]!).getByRole("button", { name: catalogText(de, "knowledge.dock.acknowledge") });
     expect((otherAck as HTMLButtonElement).disabled).toBe(false);
     queue = [findingRow()];
     resolveDismiss(reply.post("/api/knowledge/findings/{finding_id}/dismiss", 200, findingRow({ id: "f2", status: "dismissed" })));
@@ -482,9 +482,9 @@ describe("the two review decisions are real mutations", () => {
     });
     await renderDock();
     const cards = await screen.findAllByTestId("knowledge-finding");
-    const ack = within(cards[0]).getByRole("button", { name: catalogText(de, "knowledge.dock.acknowledge") });
+    const ack = within(cards[0]!).getByRole("button", { name: catalogText(de, "knowledge.dock.acknowledge") });
     fireEvent.click(ack);
-    const alert = await within(cards[0]).findByRole("alert");
+    const alert = await within(cards[0]!).findByRole("alert");
     expect(within(alert).getByText(catalogText(de, "knowledge.dock.actionFailed"))).toBeTruthy();
     await waitFor(() => expect((ack as HTMLButtonElement).disabled).toBe(false));
     // The 409's refetch keeps the card standing — the queue is the truth.
@@ -506,8 +506,8 @@ describe("the two review decisions are real mutations", () => {
     );
     await renderDock();
     const cards = await screen.findAllByTestId("knowledge-finding");
-    const first = within(cards[0]).getByRole("button", { name: catalogText(de, "knowledge.dock.acknowledge") });
-    const second = within(cards[1]).getByRole("button", { name: catalogText(de, "knowledge.dock.acknowledge") });
+    const first = within(cards[0]!).getByRole("button", { name: catalogText(de, "knowledge.dock.acknowledge") });
+    const second = within(cards[1]!).getByRole("button", { name: catalogText(de, "knowledge.dock.acknowledge") });
     fireEvent.click(first);
     await waitFor(() => expect((first as HTMLButtonElement).disabled).toBe(true));
     fireEvent.click(second);
@@ -521,9 +521,9 @@ describe("the two review decisions are real mutations", () => {
     // The first card's refusal names its own card alone: the sibling
     // keeps its busy face and wears no alert it did not earn.
     answers.get("f1")?.(reply.post("/api/knowledge/findings/{finding_id}/acknowledge", 409, { detail: "finding already reviewed" }));
-    const refusal = await within(cards[0]).findByRole("alert");
+    const refusal = await within(cards[0]!).findByRole("alert");
     expect(within(refusal).getByText(catalogText(de, "knowledge.dock.actionFailed"))).toBeTruthy();
-    expect(within(cards[1]).queryByRole("alert")).toBeNull();
+    expect(within(cards[1]!).queryByRole("alert")).toBeNull();
     expect((second as HTMLButtonElement).disabled).toBe(true);
     expect(second.getAttribute("aria-busy")).toBe("true");
     // The sibling's answer settles its own card; the queue refetches.
@@ -915,12 +915,12 @@ describe("the entity chips read the novel's real rows", () => {
     await renderDock();
     const chips = await screen.findAllByTestId("knowledge-entity-chip");
     expect(chips).toHaveLength(2);
-    expect(within(chips[0]).getByText("ARIA")).toBeTruthy();
-    expect(within(chips[0]).getByText(catalogText(de, "knowledge.type.character"))).toBeTruthy();
-    expect(within(chips[1]).getByText("Horizon Station")).toBeTruthy();
-    expect(within(chips[1]).getByText(catalogText(de, "knowledge.type.location"))).toBeTruthy();
+    expect(within(chips[0]!).getByText("ARIA")).toBeTruthy();
+    expect(within(chips[0]!).getByText(catalogText(de, "knowledge.type.character"))).toBeTruthy();
+    expect(within(chips[1]!).getByText("Horizon Station")).toBeTruthy();
+    expect(within(chips[1]!).getByText(catalogText(de, "knowledge.type.location"))).toBeTruthy();
     // The type's glyph rides the chip (the draft's entity-pill icon).
-    expect(chips[0].querySelector("svg")).not.toBeNull();
+    expect(chips[0]!.querySelector("svg")).not.toBeNull();
     // The header counts the list in the locale's own plural.
     expect(screen.getByText("2 Entitäten")).toBeTruthy();
     // The ask carries the novel and no filter — the whole canon.
@@ -948,8 +948,8 @@ describe("the entity chips read the novel's real rows", () => {
     const chips = await screen.findAllByTestId("knowledge-entity-chip");
     // The inert interim retired: the chip is a button now, and its click
     // navigates to the graph with this row's id in the `entity` param.
-    expect(chips[0].tagName).toBe("BUTTON");
-    fireEvent.click(chips[0]);
+    expect(chips[0]!.tagName).toBe("BUTTON");
+    fireEvent.click(chips[0]!);
     const target = await screen.findByTestId("graph-target");
     expect(target.textContent).toBe("e1");
   });
@@ -1345,18 +1345,18 @@ describe("the suggestion review is real mutations", () => {
     await renderDock();
     const cards = await screen.findAllByTestId("knowledge-suggestion");
     expect(cards).toHaveLength(2);
-    expect(within(cards[0]).getByText("Dr. Maya Chen")).toBeTruthy();
-    expect(within(cards[0]).getByText(catalogText(de, "knowledge.dock.suggestion"))).toBeTruthy();
-    expect(within(cards[0]).getByText(catalogText(de, "knowledge.type.character"))).toBeTruthy();
-    expect(within(cards[0]).getByText("Chefingenieurin der Tiefraum-Mission.")).toBeTruthy();
+    expect(within(cards[0]!).getByText("Dr. Maya Chen")).toBeTruthy();
+    expect(within(cards[0]!).getByText(catalogText(de, "knowledge.dock.suggestion"))).toBeTruthy();
+    expect(within(cards[0]!).getByText(catalogText(de, "knowledge.type.character"))).toBeTruthy();
+    expect(within(cards[0]!).getByText("Chefingenieurin der Tiefraum-Mission.")).toBeTruthy();
     // The proposal's edges ride the card: the target's name and the
     // vocabulary's wording for the type.
-    expect(within(cards[0]).getByText(/Horizon Station/)).toBeTruthy();
-    expect(within(cards[0]).getByText(catalogText(de, "knowledge.relation.located_in"))).toBeTruthy();
+    expect(within(cards[0]!).getByText(/Horizon Station/)).toBeTruthy();
+    expect(within(cards[0]!).getByText(catalogText(de, "knowledge.relation.located_in"))).toBeTruthy();
     // A null description renders no paragraph; an empty edge list no block.
-    expect(within(cards[1]).getByText("Resonanz-Transmitter")).toBeTruthy();
-    expect(within(cards[1]).queryByText(/Chefingenieurin/)).toBeNull();
-    expect(within(cards[1]).queryByText(catalogText(de, "knowledge.dock.suggestionRelations"))).toBeNull();
+    expect(within(cards[1]!).getByText("Resonanz-Transmitter")).toBeTruthy();
+    expect(within(cards[1]!).queryByText(/Chefingenieurin/)).toBeNull();
+    expect(within(cards[1]!).queryByText(catalogText(de, "knowledge.dock.suggestionRelations"))).toBeNull();
     // The queue ask carries the pending question.
     const call = api.GET.mock.calls.find(([path]) => path === "/api/knowledge/novels/{novel_id}/suggestions");
     expect(call?.[1]).toEqual({
@@ -1391,7 +1391,7 @@ describe("the suggestion review is real mutations", () => {
     // optimistic insert; the consumed proposal leaves the queue.
     const chips = await screen.findAllByTestId("knowledge-entity-chip");
     expect(chips).toHaveLength(1);
-    expect(within(chips[0]).getByText("Dr. Maya Chen")).toBeTruthy();
+    expect(within(chips[0]!).getByText("Dr. Maya Chen")).toBeTruthy();
     await waitFor(() => expect(screen.queryByTestId("knowledge-suggestion")).toBeNull());
     expect(screen.getByText("1 Entität")).toBeTruthy();
   });
@@ -1425,20 +1425,20 @@ describe("the suggestion review is real mutations", () => {
     );
     await renderDock();
     const cards = await screen.findAllByTestId("knowledge-suggestion");
-    const accept = within(cards[0]).getByRole("button", { name: catalogText(de, "knowledge.dock.accept") });
+    const accept = within(cards[0]!).getByRole("button", { name: catalogText(de, "knowledge.dock.accept") });
     fireEvent.click(accept);
     await waitFor(() => expect((accept as HTMLButtonElement).disabled).toBe(true));
     expect(accept.getAttribute("aria-busy")).toBe("true");
     // The card's OTHER door locks with it — the server consumes the
     // suggestion once, so a sibling click would race the same row into a 409.
-    const ownDiscard = within(cards[0]).getByRole("button", { name: catalogText(de, "knowledge.dock.discard") });
+    const ownDiscard = within(cards[0]!).getByRole("button", { name: catalogText(de, "knowledge.dock.discard") });
     expect((ownDiscard as HTMLButtonElement).disabled).toBe(true);
     expect(ownDiscard.getAttribute("aria-busy")).toBe("false");
     // The sibling card's decisions stay live — one pending ask locks one
     // card, never the whole queue.
-    const siblingAccept = within(cards[1]).getByRole("button", { name: catalogText(de, "knowledge.dock.accept") });
+    const siblingAccept = within(cards[1]!).getByRole("button", { name: catalogText(de, "knowledge.dock.accept") });
     expect((siblingAccept as HTMLButtonElement).disabled).toBe(false);
-    const siblingDiscard = within(cards[1]).getByRole("button", { name: catalogText(de, "knowledge.dock.discard") });
+    const siblingDiscard = within(cards[1]!).getByRole("button", { name: catalogText(de, "knowledge.dock.discard") });
     expect((siblingDiscard as HTMLButtonElement).disabled).toBe(false);
     suggestions = [S2];
     resolveAccept(reply.post("/api/knowledge/suggestions/{suggestion_id}/accept", 200, { entity: entityRow({ id: "e-new" }), skipped_relations: [] }));
@@ -1456,14 +1456,14 @@ describe("the suggestion review is real mutations", () => {
     );
     await renderDock();
     const cards = await screen.findAllByTestId("knowledge-suggestion");
-    const discard = within(cards[1]).getByRole("button", { name: catalogText(de, "knowledge.dock.discard") });
+    const discard = within(cards[1]!).getByRole("button", { name: catalogText(de, "knowledge.dock.discard") });
     fireEvent.click(discard);
     await waitFor(() => expect((discard as HTMLButtonElement).disabled).toBe(true));
     expect(discard.getAttribute("aria-busy")).toBe("true");
-    const ownAccept = within(cards[1]).getByRole("button", { name: catalogText(de, "knowledge.dock.accept") });
+    const ownAccept = within(cards[1]!).getByRole("button", { name: catalogText(de, "knowledge.dock.accept") });
     expect((ownAccept as HTMLButtonElement).disabled).toBe(true);
     expect(ownAccept.getAttribute("aria-busy")).toBe("false");
-    const otherAccept = within(cards[0]).getByRole("button", { name: catalogText(de, "knowledge.dock.accept") });
+    const otherAccept = within(cards[0]!).getByRole("button", { name: catalogText(de, "knowledge.dock.accept") });
     expect((otherAccept as HTMLButtonElement).disabled).toBe(false);
     suggestions = [suggestionRow()];
     resolveDiscard(reply.post("/api/knowledge/suggestions/{suggestion_id}/discard", 200, suggestionRow({ id: "s2", status: "discarded" })));
@@ -1504,8 +1504,8 @@ describe("the suggestion review is real mutations", () => {
     );
     await renderDock();
     const cards = await screen.findAllByTestId("knowledge-suggestion");
-    const first = within(cards[0]).getByRole("button", { name: catalogText(de, "knowledge.dock.accept") });
-    const second = within(cards[1]).getByRole("button", { name: catalogText(de, "knowledge.dock.accept") });
+    const first = within(cards[0]!).getByRole("button", { name: catalogText(de, "knowledge.dock.accept") });
+    const second = within(cards[1]!).getByRole("button", { name: catalogText(de, "knowledge.dock.accept") });
     fireEvent.click(first);
     await waitFor(() => expect((first as HTMLButtonElement).disabled).toBe(true));
     fireEvent.click(second);
@@ -1517,9 +1517,9 @@ describe("the suggestion review is real mutations", () => {
     expect(second.getAttribute("aria-busy")).toBe("true");
     // The second card's refusal names its own card alone.
     answers.get("s2")?.(reply.post("/api/knowledge/suggestions/{suggestion_id}/accept", 409, { detail: "suggestion already reviewed" }));
-    const refusal = await within(cards[1]).findByRole("alert");
+    const refusal = await within(cards[1]!).findByRole("alert");
     expect(within(refusal).getByText(catalogText(de, "knowledge.dock.actionFailed"))).toBeTruthy();
-    expect(within(cards[0]).queryByRole("alert")).toBeNull();
+    expect(within(cards[0]!).queryByRole("alert")).toBeNull();
     expect((first as HTMLButtonElement).disabled).toBe(true);
     // The first card's answer settles its own card; the queue refetches.
     suggestions = [S2];
@@ -1543,7 +1543,7 @@ describe("the suggestion review is real mutations", () => {
     await renderDock();
     const cards = await screen.findAllByTestId("knowledge-suggestion");
     suggestions = [S2];
-    fireEvent.click(within(cards[0]).getByRole("button", { name: catalogText(de, "knowledge.dock.accept") }));
+    fireEvent.click(within(cards[0]!).getByRole("button", { name: catalogText(de, "knowledge.dock.accept") }));
     // The skip is transient (D8): announced once, naming the target the
     // accept could not reach — persisted nowhere. The literal is the
     // catalog's own one-form with the name filled in.
@@ -1634,7 +1634,7 @@ describe("the face speaks du-tone in every catalog — no German fallback", () =
     suggestions = [suggestionRow()];
     await renderDock();
     const chips = await screen.findAllByTestId("knowledge-entity-chip");
-    expect(within(chips[0]).getByText("Character")).toBeTruthy();
+    expect(within(chips[0]!).getByText("Character")).toBeTruthy();
     expect(screen.getByText("2 entities")).toBeTruthy();
     expect(screen.getByRole("button", { name: en["knowledge.dock.extract"] })).toBeTruthy();
     const card = await screen.findByTestId("knowledge-suggestion");
@@ -1671,7 +1671,9 @@ describe("the face speaks du-tone in every catalog — no German fallback", () =
   });
 
   it("the three catalogs carry the face's keys in parity, each translated", () => {
-    const keys = Object.keys(de).filter((key) => key.startsWith("knowledge."));
+    const deCatalog = de;
+    if (deCatalog === undefined) throw new Error("missing catalog");
+    const keys = Object.keys(deCatalog).filter((key) => key.startsWith("knowledge."));
     expect(keys.length).toBeGreaterThan(0);
     for (const key of keys) {
       for (const locale of ["en", "fr"] as const) {
@@ -1706,7 +1708,9 @@ describe("the face speaks du-tone in every catalog — no German fallback", () =
   });
 
   it("the German copy keeps the du register — no Sie form sneaks in", () => {
-    for (const [key, value] of Object.entries(de)) {
+    const deCatalog = de;
+    if (deCatalog === undefined) throw new Error("missing catalog");
+    for (const [key, value] of Object.entries(deCatalog)) {
       if (!key.startsWith("knowledge.")) continue;
       expect(value, key).not.toMatch(/\b(Sie|Ihnen|Ihr|Ihre)\b/);
     }

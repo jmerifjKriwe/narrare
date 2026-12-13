@@ -244,13 +244,13 @@ describe("the archive lists the library's real documents", () => {
     await renderSources();
     const rows = await screen.findAllByTestId("sources-document");
     expect(rows).toHaveLength(3);
-    expect(within(rows[0]).getByText(SURVEY.title)).toBeTruthy();
+    expect(within(rows[0]!).getByText(SURVEY.title)).toBeTruthy();
     // The reader's regional number format — de-DE speaks the comma.
-    expect(within(rows[0]).getByText("4,2 MB")).toBeTruthy();
-    expect(within(rows[0]).getByText(/Hochgeladen:/)).toBeTruthy();
-    expect(within(rows[0]).getByText("142 Chunks")).toBeTruthy();
-    expect(within(rows[1]).getByText("38 KB")).toBeTruthy();
-    expect(within(rows[1]).getByText("8 Chunks")).toBeTruthy();
+    expect(within(rows[0]!).getByText("4,2 MB")).toBeTruthy();
+    expect(within(rows[0]!).getByText(/Hochgeladen:/)).toBeTruthy();
+    expect(within(rows[0]!).getByText("142 Chunks")).toBeTruthy();
+    expect(within(rows[1]!).getByText("38 KB")).toBeTruthy();
+    expect(within(rows[1]!).getByText("8 Chunks")).toBeTruthy();
     // The read is the real list endpoint.
     expect(api.GET.mock.calls.some(([p]) => p === "/api/knowledge/documents")).toBe(true);
   });
@@ -460,7 +460,7 @@ describe("the delete confirms in the destructive family and refetches", () => {
   it("Löschen opens the alertdialog naming the document and its chunk consequence", async () => {
     await renderSources();
     const rows = await screen.findAllByTestId("sources-document");
-    fireEvent.click(within(rows[1]).getByTestId("sources-delete"));
+    fireEvent.click(within(rows[1]!).getByTestId("sources-delete"));
     const dialog = await screen.findByRole("alertdialog");
     expect(within(dialog).getByText(catalogText(de, "knowledge.sources.deleteTitle"))).toBeTruthy();
     expect(dialog.textContent).toContain(NOTES.title);
@@ -474,12 +474,12 @@ describe("the delete confirms in the destructive family and refetches", () => {
   it("the confirm DELETEs the real id and the list refetches without the row", async () => {
     await renderSources();
     const rows = await screen.findAllByTestId("sources-document");
-    fireEvent.click(within(rows[1]).getByTestId("sources-delete"));
+    fireEvent.click(within(rows[1]!).getByTestId("sources-delete"));
     const dialog = await screen.findByRole("alertdialog");
     documents = documents.filter((row) => row.id !== NOTES.id);
     fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, "knowledge.crud.deleteConfirm") }));
     await waitFor(() => expect(api.DELETE).toHaveBeenCalled());
-    const [path, init] = api.DELETE.mock.calls[0];
+    const [path, init] = api.DELETE.mock.calls[0]!;
     expect(path).toBe("/api/knowledge/documents/{document_id}");
     expect((init as { params: { path: { document_id: string } } }).params.path.document_id).toBe(NOTES.id);
     await waitFor(() => expect(screen.queryByText(NOTES.title)).toBeNull());
@@ -490,13 +490,13 @@ describe("the delete confirms in the destructive family and refetches", () => {
   it("cancel and Escape close without a DELETE", async () => {
     await renderSources();
     const rows = await screen.findAllByTestId("sources-document");
-    fireEvent.click(within(rows[0]).getByTestId("sources-delete"));
+    fireEvent.click(within(rows[0]!).getByTestId("sources-delete"));
     const dialog = await screen.findByRole("alertdialog");
     fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, "knowledge.crud.cancel") }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(api.DELETE).not.toHaveBeenCalled();
 
-    fireEvent.click(within(rows[0]).getByTestId("sources-delete"));
+    fireEvent.click(within(rows[0]!).getByTestId("sources-delete"));
     await screen.findByRole("alertdialog");
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
@@ -507,7 +507,7 @@ describe("the delete confirms in the destructive family and refetches", () => {
     api.DELETE.mockImplementation(() => Promise.resolve(reply.delete("/api/knowledge/documents/{document_id}", 500, undefined)));
     await renderSources();
     const rows = await screen.findAllByTestId("sources-document");
-    fireEvent.click(within(rows[0]).getByTestId("sources-delete"));
+    fireEvent.click(within(rows[0]!).getByTestId("sources-delete"));
     const dialog = await screen.findByRole("alertdialog");
     fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, "knowledge.crud.deleteConfirm") }));
     const alert = await within(dialog).findByRole("alert");
@@ -521,7 +521,7 @@ describe("the delete confirms in the destructive family and refetches", () => {
     await renderSources();
     const rows = await screen.findAllByTestId("sources-document");
     const readsBefore = api.GET.mock.calls.filter(([p]) => p === "/api/knowledge/documents").length;
-    fireEvent.click(within(rows[0]).getByTestId("sources-delete"));
+    fireEvent.click(within(rows[0]!).getByTestId("sources-delete"));
     const dialog = await screen.findByRole("alertdialog");
     fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, "knowledge.crud.deleteConfirm") }));
     await within(dialog).findByRole("alert");
@@ -546,11 +546,11 @@ describe("the semantic search round-trips the real query", () => {
     expect((init as { body: { query: string; limit: number } }).body).toEqual({ query: "seismische Echos", limit: 5 });
     const cards = await screen.findAllByTestId("sources-hit");
     expect(cards).toHaveLength(2);
-    expect(within(cards[0]).getByText("Rang 1")).toBeTruthy();
-    expect(within(cards[0]).getByText(H1.document_title)).toBeTruthy();
-    expect(within(cards[0]).getByText(new RegExp(H1.text))).toBeTruthy();
-    expect(within(cards[1]).getByText("Rang 2")).toBeTruthy();
-    expect(within(cards[1]).getByText(H2.document_title)).toBeTruthy();
+    expect(within(cards[0]!).getByText("Rang 1")).toBeTruthy();
+    expect(within(cards[0]!).getByText(H1.document_title)).toBeTruthy();
+    expect(within(cards[0]!).getByText(new RegExp(H1.text))).toBeTruthy();
+    expect(within(cards[1]!).getByText("Rang 2")).toBeTruthy();
+    expect(within(cards[1]!).getByText(H2.document_title)).toBeTruthy();
     // The count is the real number, in the locale's own plural.
     expect(screen.getByTestId("sources-hit-count").textContent).toContain("2 Treffer gefunden");
   });
@@ -708,14 +708,14 @@ describe("the honest disabled areas carry no fake content", () => {
   it("the view doors are disabled with the gap note — no endpoint serves the original", async () => {
     await renderSources();
     const rows = await screen.findAllByTestId("sources-document");
-    const view = within(rows[0]).getByTestId("sources-view") as HTMLButtonElement;
+    const view = within(rows[0]!).getByTestId("sources-view") as HTMLButtonElement;
     expect(view.disabled).toBe(true);
     expect(view.getAttribute("title")).toContain(catalogText(de, "knowledge.sources.viewNote"));
     // The search result's open-original door shares the honesty.
     fireEvent.change(screen.getByTestId("sources-search"), { target: { value: "Echo" } });
     fireEvent.click(screen.getByTestId("sources-search-button"));
     const cards = await screen.findAllByTestId("sources-hit");
-    const open = within(cards[0]).getByTestId("sources-open-original") as HTMLButtonElement;
+    const open = within(cards[0]!).getByTestId("sources-open-original") as HTMLButtonElement;
     expect(open.disabled).toBe(true);
     expect(open.getAttribute("title")).toContain(catalogText(de, "knowledge.sources.viewNote"));
   });
@@ -881,14 +881,14 @@ describe("the stale row carries only the mark", () => {
     };
     await renderSources();
     const rows = await screen.findAllByTestId("sources-document");
-    expect(within(rows[0]).queryByText(catalogText(de, "knowledge.sources.embedding.stale"))).toBeNull();
-    const marked = within(rows[1]).getByText(catalogText(de, "knowledge.sources.embedding.stale"));
+    expect(within(rows[0]!).queryByText(catalogText(de, "knowledge.sources.embedding.stale"))).toBeNull();
+    const marked = within(rows[1]!).getByText(catalogText(de, "knowledge.sources.embedding.stale"));
     expect(marked).toBeTruthy();
     // Decision 5's negatives: no per-document re-embed button, no „Aktuell“
     // chip, no „eingebettet vor …“ meta — the mark is the row's whole word.
-    expect(within(rows[1]).queryByText(/Aktuell/)).toBeNull();
-    expect(within(rows[1]).queryByText(/eingebettet/)).toBeNull();
-    expect(within(rows[1]).queryByTestId("sources-reembed")).toBeNull();
+    expect(within(rows[1]!).queryByText(/Aktuell/)).toBeNull();
+    expect(within(rows[1]!).queryByText(/eingebettet/)).toBeNull();
+    expect(within(rows[1]!).queryByTestId("sources-reembed")).toBeNull();
     expect(screen.getAllByTestId("sources-reembed")).toHaveLength(1);
   });
 });
@@ -1039,11 +1039,15 @@ describe("the embedding-state outage keeps the rows speaking", () => {
   });
 
   it("the three catalogs carry the embedding keys in parity, sorted and translated", () => {
-    const keys = Object.keys(de).filter((key) => key.startsWith("knowledge.sources.embedding."));
+    const deCatalog = de;
+    if (deCatalog === undefined) throw new Error("missing catalog");
+    const keys = Object.keys(deCatalog).filter((key) => key.startsWith("knowledge.sources.embedding."));
     expect(keys.length).toBeGreaterThan(0);
     expect(keys).toEqual([...keys].sort());
     for (const locale of ["en", "fr"] as const) {
-      const localeKeys = Object.keys(merged[locale]).filter((key) => key.startsWith("knowledge.sources.embedding."));
+      const localeCatalog = merged[locale];
+      if (localeCatalog === undefined) throw new Error("missing catalog");
+      const localeKeys = Object.keys(localeCatalog).filter((key) => key.startsWith("knowledge.sources.embedding."));
       expect(localeKeys, locale).toEqual(keys);
       expect(localeKeys, `${locale} sorted`).toEqual([...localeKeys].sort());
     }
@@ -1121,7 +1125,7 @@ describe("the face speaks du-tone in every catalog — no German fallback", () =
     applyLocale("en");
     await renderSources();
     const rows = await screen.findAllByTestId("sources-document");
-    expect(within(rows[0]).getByText("142 chunks")).toBeTruthy();
+    expect(within(rows[0]!).getByText("142 chunks")).toBeTruthy();
     expect(screen.getByTestId("sources-search").getAttribute("placeholder")).toBe(en["knowledge.sources.searchPlaceholder"]);
     expect(screen.getByTestId("sources-upload").textContent).toContain(en["knowledge.sources.upload"]);
     expect(screen.queryByText(catalogText(de, "knowledge.sources.upload"))).toBeNull();
@@ -1140,11 +1144,15 @@ describe("the face speaks du-tone in every catalog — no German fallback", () =
   });
 
   it("the three catalogs carry the sources' keys in parity, each translated and sorted", () => {
-    const keys = Object.keys(de).filter((key) => key.startsWith("knowledge.sources."));
+    const deCatalog = de;
+    if (deCatalog === undefined) throw new Error("missing catalog");
+    const keys = Object.keys(deCatalog).filter((key) => key.startsWith("knowledge.sources."));
     expect(keys.length).toBeGreaterThan(0);
     expect(keys).toEqual([...keys].sort());
     for (const locale of ["en", "fr"] as const) {
-      const localeKeys = Object.keys(merged[locale]).filter((key) => key.startsWith("knowledge.sources."));
+      const localeCatalog = merged[locale];
+      if (localeCatalog === undefined) throw new Error("missing catalog");
+      const localeKeys = Object.keys(localeCatalog).filter((key) => key.startsWith("knowledge.sources."));
       expect(localeKeys, locale).toEqual(keys);
       expect(localeKeys, `${locale} sorted`).toEqual([...localeKeys].sort());
     }
@@ -1162,7 +1170,9 @@ describe("the face speaks du-tone in every catalog — no German fallback", () =
   });
 
   it("the German copy keeps the du register — no Sie form sneaks in", () => {
-    for (const [key, value] of Object.entries(de)) {
+    const deCatalog = de;
+    if (deCatalog === undefined) throw new Error("missing catalog");
+    for (const [key, value] of Object.entries(deCatalog)) {
       if (!key.startsWith("knowledge.sources.")) continue;
       expect(value, key).not.toMatch(/\b(Sie|Ihnen|Ihr|Ihre)\b/);
     }

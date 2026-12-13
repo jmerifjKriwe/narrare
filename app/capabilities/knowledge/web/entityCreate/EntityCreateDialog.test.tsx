@@ -172,7 +172,7 @@ describe("EntityCreateDialog — create by hand", () => {
     expect(add.getAttribute("aria-describedby")).toBe(limitNote.id);
 
     // Removing a row reopens the door.
-    fireEvent.click(screen.getAllByLabelText(catalogText(de, "knowledge.create.removeRelation"))[0]);
+    fireEvent.click(screen.getAllByLabelText(catalogText(de, "knowledge.create.removeRelation"))[0]!);
     expect(add.disabled).toBe(false);
     expect(screen.queryByTestId("entity-create-relation-limit-note")).toBeNull();
     expect(add.getAttribute("aria-describedby")).toBeNull();
@@ -261,7 +261,9 @@ describe("EntityCreateDialog — create by hand", () => {
     fireEvent.change(tags, { target: { value: "  Ruine  " } });
     fireEvent.click(screen.getByTestId("entity-create-save"));
     await waitFor(() => expect(screen.queryByTestId("entity-create-dialog")).toBeNull());
-    expect(api.POST.mock.calls[0][1].body.tags).toEqual(["Ruine"]);
+    const call = api.POST.mock.calls[0];
+    expect(call).toBeDefined();
+    expect(call![1].body.tags).toEqual(["Ruine"]);
   });
 
   it("a blank target with a typed label is counted, not dropped silently", () => {
@@ -654,7 +656,9 @@ describe("EntityCreateDialog — from the interview", () => {
     );
     fireEvent.click(screen.getByTestId("entity-create-save"));
     await waitFor(() => expect(screen.queryByTestId("entity-create-dialog")).toBeNull());
-    expect(api.POST.mock.calls[0][1].body).toEqual({
+    const call = api.POST.mock.calls[0];
+    expect(call).toBeDefined();
+    expect(call![1].body).toEqual({
       novel_id: NOVEL_ID,
       name: "Resonanz-Transponder LC-89",
       type: "object",
@@ -702,7 +706,9 @@ describe("EntityCreateDialog — from the interview", () => {
 
     fireEvent.click(screen.getByTestId("entity-create-save"));
     await waitFor(() => expect(screen.queryByTestId("entity-create-dialog")).toBeNull());
-    expect(api.POST.mock.calls[0][1].body.relations).toEqual([
+    const call = api.POST.mock.calls[0];
+    expect(call).toBeDefined();
+    expect(call![1].body.relations).toEqual([
       { to_entity_id: "e5", relation_type: "related_to", note: null },
     ]);
   });
@@ -740,7 +746,9 @@ describe("EntityCreateDialog — from the interview", () => {
 
     fireEvent.click(screen.getByTestId("entity-create-save"));
     await waitFor(() => expect(screen.queryByTestId("entity-create-dialog")).toBeNull());
-    expect(api.POST.mock.calls[0][1].body.relations).toEqual([
+    const call = api.POST.mock.calls[0];
+    expect(call).toBeDefined();
+    expect(call![1].body.relations).toEqual([
       { to_entity_id: "e3", relation_type: "related_to", note: null },
     ]);
   });

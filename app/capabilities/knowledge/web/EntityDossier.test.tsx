@@ -192,7 +192,7 @@ describe("the quick-add relation door is live", () => {
     fireEvent.change(within(dialog).getByLabelText(catalogText(de, "knowledge.crud.relationTypeLabel")), { target: { value: "ally_of" } });
     fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, "knowledge.crud.save") }));
     await waitFor(() => expect(api.POST).toHaveBeenCalled());
-    expect(api.POST.mock.calls[0][1].params.path.entity_id).toBe("e1");
+    expect(api.POST.mock.calls[0]![1].params.path.entity_id).toBe("e1");
   });
 });
 
@@ -214,8 +214,8 @@ describe("each relation card carries edit and delete beside the select door", ()
     fireEvent.change(within(dialog).getByLabelText(catalogText(de, "knowledge.crud.relationTypeLabel")), { target: { value: "enemy_of" } });
     fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, "knowledge.crud.save") }));
     await waitFor(() => expect(api.PATCH).toHaveBeenCalled());
-    expect(api.PATCH.mock.calls[0][0]).toBe("/api/knowledge/relations/{relation_id}");
-    expect(api.PATCH.mock.calls[0][1].params.path.relation_id).toBe("r1");
+    expect(api.PATCH.mock.calls[0]![0]).toBe("/api/knowledge/relations/{relation_id}");
+    expect(api.PATCH.mock.calls[0]![1].params.path.relation_id).toBe("r1");
   });
 
   it("delete opens the relation confirm and fires the real DELETE on the edge", async () => {

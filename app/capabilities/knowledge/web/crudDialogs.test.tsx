@@ -163,7 +163,7 @@ describe("EditEntityDialog", () => {
     fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.descriptionLabel")), { target: { value: "" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.save") }));
     await waitFor(() => expect(api.PATCH).toHaveBeenCalled());
-    expect(api.PATCH.mock.calls[0][1].body.content).toBeNull();
+    expect(api.PATCH.mock.calls[0]![1].body.content).toBeNull();
   });
 
   it("a refusal keeps the answers and names the loss-free error with a retry", async () => {
@@ -232,7 +232,8 @@ describe("EditEntityDialog", () => {
     const focusables = Array.from(panel.querySelectorAll<HTMLElement>("button:not([disabled]), input, select, textarea"));
     const first = focusables[0];
     const last = focusables[focusables.length - 1];
-    last.focus();
+    expect(last).toBeDefined();
+    last!.focus();
     fireEvent.keyDown(document, { key: "Tab" });
     expect(document.activeElement).toBe(first);
     fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
@@ -371,7 +372,7 @@ describe("CreateRelationDialog", () => {
     fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.noteLabel")), { target: { value: "  Direkter Kanal  " } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.save") }));
     await waitFor(() => expect(api.POST).toHaveBeenCalled());
-    expect(api.POST.mock.calls[0][1].body).toEqual({
+    expect(api.POST.mock.calls[0]![1].body).toEqual({
       to_entity_id: "e3",
       relation_type: "Neuro-Link",
       note: "Direkter Kanal",
@@ -463,8 +464,8 @@ describe("EditRelationDialog", () => {
     expect((screen.getByLabelText(catalogText(de, "knowledge.crud.relationTypeLabel")) as HTMLInputElement).value).toBe(colliding);
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.save") }));
     await waitFor(() => expect(api.PATCH).toHaveBeenCalled());
-    expect(api.PATCH.mock.calls[0][1].body.relation_type).toBe(colliding);
-    expect(api.PATCH.mock.calls[0][1].body.relation_type).not.toBe("ally_of");
+    expect(api.PATCH.mock.calls[0]![1].body.relation_type).toBe(colliding);
+    expect(api.PATCH.mock.calls[0]![1].body.relation_type).not.toBe("ally_of");
   });
 });
 
@@ -687,7 +688,9 @@ describe("the face speaks du-tone in every catalog — no German fallback", () =
   });
 
   it("the three catalogs carry the crud keys in parity, each translated", () => {
-    const keys = Object.keys(de).filter((key) => key.startsWith("knowledge.crud."));
+    const deCatalog = de;
+    if (deCatalog === undefined) throw new Error("missing catalog");
+    const keys = Object.keys(deCatalog).filter((key) => key.startsWith("knowledge.crud."));
     expect(keys.length).toBeGreaterThan(0);
     for (const key of keys) {
       for (const locale of ["en", "fr"] as const) {
@@ -702,7 +705,9 @@ describe("the face speaks du-tone in every catalog — no German fallback", () =
   });
 
   it("the German copy keeps the du register — no Sie form sneaks in", () => {
-    for (const [key, value] of Object.entries(de)) {
+    const deCatalog = de;
+    if (deCatalog === undefined) throw new Error("missing catalog");
+    for (const [key, value] of Object.entries(deCatalog)) {
       if (!key.startsWith("knowledge.crud.")) continue;
       expect(value, key).not.toMatch(/\b(Sie|Ihnen|Ihr|Ihre)\b/);
     }

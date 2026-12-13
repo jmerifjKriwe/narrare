@@ -530,7 +530,7 @@ describe("only the newest standing suggestion is actionable", () => {
     await readySession();
     const cards = screen.getAllByTestId("entity-interview-suggestion");
     expect(cards).toHaveLength(1);
-    const card = cards[0];
+    const card = cards[0]!;
     expect(card.textContent).toContain("Der neuere Vorschlag.");
     for (const action of ["accept", "edit", "reject"]) {
       expect(within(card).getByTestId(`entity-interview-suggestion-${action}`)).toBeTruthy();
