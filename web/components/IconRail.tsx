@@ -401,7 +401,7 @@ export function IconRail({
   const authorName = settings.data?.author_name ?? null;
   const email = settings.data?.email ?? null;
   const userName = authorName ?? email ?? t("shell.rail.user");
-  const initials = initialsFrom(authorName ?? (email !== null ? (email.split("@")[0] ?? null) : null));
+  const initials = initialsFrom(authorName ?? (email !== null ? email.split("@").slice(0, 1).join("") : null));
   const userTitle =
     authorName !== null || email !== null
       ? t("shell.rail.user.named", { name: userName })
