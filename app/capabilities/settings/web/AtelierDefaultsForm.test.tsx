@@ -22,7 +22,7 @@ vi.mock("@shell/lib/api/client", () => ({
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import { apiMock, reply } from "@shell/lib/test/api";
-import { de } from "@shell/lib/test/catalogs";
+import { catalogText, de } from "@shell/lib/test/catalogs";
 import { settings } from "@shell/lib/test/fixtures";
 
 import { AtelierDefaultsForm, type AtelierRow } from "./AtelierDefaultsForm";
@@ -57,20 +57,20 @@ function radio(name: string): HTMLInputElement {
 }
 
 function canonInput(): HTMLInputElement {
-  return screen.getByLabelText(de["settings.atelier.canon.label"]) as HTMLInputElement;
+  return screen.getByLabelText(catalogText(de, "settings.atelier.canon.label")) as HTMLInputElement;
 }
 
 function formSelect(): HTMLSelectElement {
-  return screen.getByLabelText(de["settings.atelier.form.label"]) as HTMLSelectElement;
+  return screen.getByLabelText(catalogText(de, "settings.atelier.form.label")) as HTMLSelectElement;
 }
 
 function saveButton(): HTMLButtonElement {
-  return screen.getByRole("button", { name: de["settings.atelier.save"] }) as HTMLButtonElement;
+  return screen.getByRole("button", { name: catalogText(de, "settings.atelier.save") }) as HTMLButtonElement;
 }
 
 function clearButton(field: string): HTMLButtonElement {
   return screen.getByRole("button", {
-    name: de["settings.atelier.clearField"].replace("{field}", field),
+    name: catalogText(de, "settings.atelier.clearField").replace("{field}", field),
   }) as HTMLButtonElement;
 }
 
@@ -91,47 +91,47 @@ afterEach(() => {
 describe("the Atelier-Standard section", () => {
   it("renders the four controls under the draft's heading", () => {
     renderForm();
-    expect(screen.getByRole("heading", { name: de["settings.atelier.heading"] })).toBeTruthy();
-    expect(screen.getByRole("form", { name: de["settings.atelier.heading"] })).toBeTruthy();
-    expect(screen.getByText(de["settings.atelier.sub"])).toBeTruthy();
-    expect(screen.getByRole("radiogroup", { name: de["settings.atelier.typology.label"] })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: catalogText(de, "settings.atelier.heading") })).toBeTruthy();
+    expect(screen.getByRole("form", { name: catalogText(de, "settings.atelier.heading") })).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "settings.atelier.sub"))).toBeTruthy();
+    expect(screen.getByRole("radiogroup", { name: catalogText(de, "settings.atelier.typology.label") })).toBeTruthy();
     expect(formSelect()).toBeTruthy();
     expect(formSelect().name).toBe("dramatic_form");
-    expect(screen.getByRole("radiogroup", { name: de["settings.atelier.role.label"] })).toBeTruthy();
+    expect(screen.getByRole("radiogroup", { name: catalogText(de, "settings.atelier.role.label") })).toBeTruthy();
     expect(canonInput()).toBeTruthy();
-    expect(screen.getByText(de["settings.atelier.note"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "settings.atelier.note"))).toBeTruthy();
   });
 
   it("an unset row shows the honest neutral, not a guessed default", () => {
     renderForm();
     for (const name of [
-      de["settings.atelier.typology.plotter.label"],
-      de["settings.atelier.typology.pantser.label"],
-      de["settings.atelier.typology.plantser.label"],
-      de["settings.atelier.role.archivar.label"],
-      de["settings.atelier.role.coautor.label"],
-      de["settings.atelier.role.lektor.label"],
-      de["settings.atelier.role.sparring.label"],
+      catalogText(de, "settings.atelier.typology.plotter.label"),
+      catalogText(de, "settings.atelier.typology.pantser.label"),
+      catalogText(de, "settings.atelier.typology.plantser.label"),
+      catalogText(de, "settings.atelier.role.archivar.label"),
+      catalogText(de, "settings.atelier.role.coautor.label"),
+      catalogText(de, "settings.atelier.role.lektor.label"),
+      catalogText(de, "settings.atelier.role.sparring.label"),
     ]) {
       expect(radio(name).checked).toBe(false);
     }
     expect(formSelect().value).toBe("");
-    expect(screen.getByText(de["settings.atelier.canon.unset"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "settings.atelier.canon.unset"))).toBeTruthy();
     expect(saveButton().disabled).toBe(true);
   });
 
   it("marks the stored answers: cards, select, slider and the named canon stop", () => {
     renderForm(row({ author_typology: "plotter", dramatic_form: "three-act", ai_role: "lektor", canon_strictness: 3 }));
-    expect(radio(de["settings.atelier.typology.plotter.label"]).checked).toBe(true);
-    expect(radio(de["settings.atelier.typology.pantser.label"]).checked).toBe(false);
+    expect(radio(catalogText(de, "settings.atelier.typology.plotter.label")).checked).toBe(true);
+    expect(radio(catalogText(de, "settings.atelier.typology.pantser.label")).checked).toBe(false);
     expect(formSelect().value).toBe("three-act");
-    expect(radio(de["settings.atelier.role.lektor.label"]).checked).toBe(true);
+    expect(radio(catalogText(de, "settings.atelier.role.lektor.label")).checked).toBe(true);
     expect(canonInput().value).toBe("3");
     expect(
       screen.getByText(
-        de["settings.atelier.canon.badgeNamed"]
+        catalogText(de, "settings.atelier.canon.badgeNamed")
           .replace("{n}", "3")
-          .replace("{name}", de["settings.atelier.canon.balanced"]),
+          .replace("{name}", catalogText(de, "settings.atelier.canon.balanced")),
       ),
     ).toBeTruthy();
     expect(saveButton().disabled).toBe(true);
@@ -141,34 +141,34 @@ describe("the Atelier-Standard section", () => {
     renderForm(row({ author_typology: "plotter" }));
     // Submit the form directly: the disabled button is one guard, the save's
     // empty-diff early return is the other and must stand on its own.
-    fireEvent.submit(screen.getByRole("form", { name: de["settings.atelier.heading"] }));
+    fireEvent.submit(screen.getByRole("form", { name: catalogText(de, "settings.atelier.heading") }));
     expect(patches().length).toBe(0);
   });
 
   it("a value reverted to the stored one retires the badge and asks nothing", () => {
     renderForm(row({ author_typology: "plotter", canon_strictness: 3 }));
-    fireEvent.click(radio(de["settings.atelier.typology.pantser.label"]));
+    fireEvent.click(radio(catalogText(de, "settings.atelier.typology.pantser.label")));
     fireEvent.change(canonInput(), { target: { value: "5" } });
-    expect(screen.getByText(de["settings.atelier.dirty"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "settings.atelier.dirty"))).toBeTruthy();
     expect(saveButton().disabled).toBe(false);
 
-    fireEvent.click(radio(de["settings.atelier.typology.plotter.label"]));
+    fireEvent.click(radio(catalogText(de, "settings.atelier.typology.plotter.label")));
     fireEvent.change(canonInput(), { target: { value: "3" } });
-    expect(screen.queryByText(de["settings.atelier.dirty"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "settings.atelier.dirty"))).toBeNull();
     expect(saveButton().disabled).toBe(true);
-    fireEvent.submit(screen.getByRole("form", { name: de["settings.atelier.heading"] }));
+    fireEvent.submit(screen.getByRole("form", { name: catalogText(de, "settings.atelier.heading") }));
     expect(patches().length).toBe(0);
   });
 
   it("a dirty author type shows the badge; the save carries only that field", async () => {
     renderForm();
-    expect(screen.queryByText(de["settings.atelier.dirty"])).toBeNull();
-    fireEvent.click(radio(de["settings.atelier.typology.pantser.label"]));
-    expect(screen.getByText(de["settings.atelier.dirty"])).toBeTruthy();
+    expect(screen.queryByText(catalogText(de, "settings.atelier.dirty"))).toBeNull();
+    fireEvent.click(radio(catalogText(de, "settings.atelier.typology.pantser.label")));
+    expect(screen.getByText(catalogText(de, "settings.atelier.dirty"))).toBeTruthy();
     fireEvent.click(saveButton());
     await waitFor(() => expect(patches().length).toBe(1));
     expect(patches()[0][1].body).toEqual({ locale: "de", author_typology: "pantser" });
-    expect(radio(de["settings.atelier.typology.pantser.label"]).checked).toBe(true);
+    expect(radio(catalogText(de, "settings.atelier.typology.pantser.label")).checked).toBe(true);
   });
 
   it("the dramatic form select rides its own wire name", async () => {
@@ -184,7 +184,7 @@ describe("the Atelier-Standard section", () => {
     expect(formSelect().value).toBe("opera-cycle");
     expect(
       screen.getByRole("option", {
-        name: de["settings.atelier.form.custom"].replace("{form}", "opera-cycle"),
+        name: catalogText(de, "settings.atelier.form.custom").replace("{form}", "opera-cycle"),
       }),
     ).toBeTruthy();
 
@@ -196,7 +196,7 @@ describe("the Atelier-Standard section", () => {
 
   it("the AI role cards ride their own wire name", async () => {
     renderForm();
-    fireEvent.click(radio(de["settings.atelier.role.coautor.label"]));
+    fireEvent.click(radio(catalogText(de, "settings.atelier.role.coautor.label")));
     fireEvent.click(saveButton());
     await waitFor(() => expect(patches().length).toBe(1));
     expect(patches()[0][1].body).toEqual({ locale: "de", ai_role: "coautor" });
@@ -210,9 +210,9 @@ describe("the Atelier-Standard section", () => {
     expect(patches()[0][1].body).toEqual({ locale: "de", canon_strictness: 5 });
     expect(
       screen.getByText(
-        de["settings.atelier.canon.badgeNamed"]
+        catalogText(de, "settings.atelier.canon.badgeNamed")
           .replace("{n}", "5")
-          .replace("{name}", de["settings.atelier.canon.strict"]),
+          .replace("{name}", catalogText(de, "settings.atelier.canon.strict")),
       ),
     ).toBeTruthy();
   });
@@ -223,9 +223,9 @@ describe("the Atelier-Standard section", () => {
     expect(saveButton().disabled).toBe(false);
     expect(
       screen.getByText(
-        de["settings.atelier.canon.badgeNamed"]
+        catalogText(de, "settings.atelier.canon.badgeNamed")
           .replace("{n}", "3")
-          .replace("{name}", de["settings.atelier.canon.balanced"]),
+          .replace("{name}", catalogText(de, "settings.atelier.canon.balanced")),
       ),
     ).toBeTruthy();
 
@@ -240,17 +240,17 @@ describe("the Atelier-Standard section", () => {
     expect(saveButton().disabled).toBe(false);
     expect(
       screen.getByText(
-        de["settings.atelier.canon.badgeNamed"]
+        catalogText(de, "settings.atelier.canon.badgeNamed")
           .replace("{n}", "3")
-          .replace("{name}", de["settings.atelier.canon.balanced"]),
+          .replace("{name}", catalogText(de, "settings.atelier.canon.balanced")),
       ),
     ).toBeTruthy();
   });
 
   it("both cards dirtied ride together in one body", async () => {
     renderForm();
-    fireEvent.click(radio(de["settings.atelier.typology.plantser.label"]));
-    fireEvent.click(radio(de["settings.atelier.role.sparring.label"]));
+    fireEvent.click(radio(catalogText(de, "settings.atelier.typology.plantser.label")));
+    fireEvent.click(radio(catalogText(de, "settings.atelier.role.sparring.label")));
     fireEvent.click(saveButton());
     await waitFor(() => expect(patches().length).toBe(1));
     expect(patches()[0][1].body).toEqual({
@@ -269,10 +269,10 @@ describe("the Atelier-Standard section", () => {
         canon_strictness: 4,
       }),
     );
-    fireEvent.click(clearButton(de["settings.atelier.typology.label"]));
+    fireEvent.click(clearButton(catalogText(de, "settings.atelier.typology.label")));
     fireEvent.change(formSelect(), { target: { value: "" } });
-    fireEvent.click(clearButton(de["settings.atelier.role.label"]));
-    fireEvent.click(clearButton(de["settings.atelier.canon.label"]));
+    fireEvent.click(clearButton(catalogText(de, "settings.atelier.role.label")));
+    fireEvent.click(clearButton(catalogText(de, "settings.atelier.canon.label")));
     fireEvent.click(saveButton());
     await waitFor(() => expect(patches().length).toBe(1));
     expect(patches()[0][1].body).toEqual({
@@ -287,30 +287,30 @@ describe("the Atelier-Standard section", () => {
   it("clearing a field returns focus to its group's first control", async () => {
     renderForm(row({ author_typology: "plotter", ai_role: "lektor", canon_strictness: 4 }));
 
-    fireEvent.click(clearButton(de["settings.atelier.typology.label"]));
+    fireEvent.click(clearButton(catalogText(de, "settings.atelier.typology.label")));
     await waitFor(() =>
-      expect(document.activeElement).toBe(radio(de["settings.atelier.typology.plotter.label"])),
+      expect(document.activeElement).toBe(radio(catalogText(de, "settings.atelier.typology.plotter.label"))),
     );
 
-    fireEvent.click(clearButton(de["settings.atelier.role.label"]));
+    fireEvent.click(clearButton(catalogText(de, "settings.atelier.role.label")));
     await waitFor(() =>
-      expect(document.activeElement).toBe(radio(de["settings.atelier.role.archivar.label"])),
+      expect(document.activeElement).toBe(radio(catalogText(de, "settings.atelier.role.archivar.label"))),
     );
 
-    fireEvent.click(clearButton(de["settings.atelier.canon.label"]));
+    fireEvent.click(clearButton(catalogText(de, "settings.atelier.canon.label")));
     await waitFor(() => expect(document.activeElement).toBe(canonInput()));
   });
 
   it("Verwerfen returns the stored baseline and retires the badge", () => {
     renderForm(row({ author_typology: "plotter", canon_strictness: 3 }));
-    fireEvent.click(radio(de["settings.atelier.typology.pantser.label"]));
+    fireEvent.click(radio(catalogText(de, "settings.atelier.typology.pantser.label")));
     fireEvent.change(canonInput(), { target: { value: "5" } });
-    expect(screen.getByText(de["settings.atelier.dirty"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "settings.atelier.dirty"))).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: de["settings.atelier.discard"] }));
-    expect(radio(de["settings.atelier.typology.plotter.label"]).checked).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.atelier.discard") }));
+    expect(radio(catalogText(de, "settings.atelier.typology.plotter.label")).checked).toBe(true);
     expect(canonInput().value).toBe("3");
-    expect(screen.queryByText(de["settings.atelier.dirty"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "settings.atelier.dirty"))).toBeNull();
     expect(patches().length).toBe(0);
   });
 
@@ -326,25 +326,25 @@ describe("the Atelier-Standard section", () => {
       return reply.patch("/api/settings", 200, settings());
     });
     renderForm();
-    fireEvent.click(radio(de["settings.atelier.typology.plotter.label"]));
+    fireEvent.click(radio(catalogText(de, "settings.atelier.typology.plotter.label")));
     fireEvent.click(saveButton());
-    expect(await screen.findByText(de["settings.atelier.refused"])).toBeTruthy();
-    expect(radio(de["settings.atelier.typology.plotter.label"]).checked).toBe(true);
+    expect(await screen.findByText(catalogText(de, "settings.atelier.refused"))).toBeTruthy();
+    expect(radio(catalogText(de, "settings.atelier.typology.plotter.label")).checked).toBe(true);
 
     refuse = false;
-    fireEvent.click(screen.getByRole("button", { name: de["settings.atelier.retry"] }));
-    await waitFor(() => expect(screen.queryByText(de["settings.atelier.refused"])).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.atelier.retry") }));
+    await waitFor(() => expect(screen.queryByText(catalogText(de, "settings.atelier.refused"))).toBeNull());
     expect(patches().length).toBe(2);
-    expect(radio(de["settings.atelier.typology.plotter.label"]).checked).toBe(true);
+    expect(radio(catalogText(de, "settings.atelier.typology.plotter.label")).checked).toBe(true);
   });
 
   it("any other refusal wears the family's loss-free line", async () => {
     api.PATCH.mockResolvedValueOnce(reply.patch("/api/settings", 409, { detail: "refused" }));
     renderForm();
-    fireEvent.click(radio(de["settings.atelier.role.archivar.label"]));
+    fireEvent.click(radio(catalogText(de, "settings.atelier.role.archivar.label")));
     fireEvent.click(saveButton());
-    expect(await screen.findByText(de["settings.atelier.error"])).toBeTruthy();
-    expect(radio(de["settings.atelier.role.archivar.label"]).checked).toBe(true);
+    expect(await screen.findByText(catalogText(de, "settings.atelier.error"))).toBeTruthy();
+    expect(radio(catalogText(de, "settings.atelier.role.archivar.label")).checked).toBe(true);
   });
 
   it("the busy face holds both buttons while the write runs", async () => {
@@ -357,14 +357,14 @@ describe("the Atelier-Standard section", () => {
       return reply.patch("/api/settings", 200, settings());
     });
     renderForm();
-    fireEvent.click(radio(de["settings.atelier.typology.plotter.label"]));
+    fireEvent.click(radio(catalogText(de, "settings.atelier.typology.plotter.label")));
     fireEvent.click(saveButton());
     const busy = (await screen.findByRole("button", {
-      name: de["settings.atelier.saving"],
+      name: catalogText(de, "settings.atelier.saving"),
     })) as HTMLButtonElement;
     expect(busy.disabled).toBe(true);
     expect(
-      (screen.getByRole("button", { name: de["settings.atelier.discard"] }) as HTMLButtonElement)
+      (screen.getByRole("button", { name: catalogText(de, "settings.atelier.discard") }) as HTMLButtonElement)
         .disabled,
     ).toBe(true);
 
@@ -382,16 +382,16 @@ describe("the Atelier-Standard section", () => {
       return reply.patch("/api/settings", 200, settings());
     });
     renderForm();
-    fireEvent.click(radio(de["settings.atelier.typology.plotter.label"]));
+    fireEvent.click(radio(catalogText(de, "settings.atelier.typology.plotter.label")));
     fireEvent.click(saveButton());
-    await screen.findByRole("button", { name: de["settings.atelier.saving"] });
+    await screen.findByRole("button", { name: catalogText(de, "settings.atelier.saving") });
 
     // Mid-flight edits are refused, not recorded and then reverted: the
     // captured answer is the truth the save carries, and onSuccess lands it.
-    fireEvent.click(radio(de["settings.atelier.typology.pantser.label"]));
+    fireEvent.click(radio(catalogText(de, "settings.atelier.typology.pantser.label")));
     fireEvent.change(canonInput(), { target: { value: "5" } });
-    expect(radio(de["settings.atelier.typology.plotter.label"]).checked).toBe(true);
-    expect(radio(de["settings.atelier.typology.pantser.label"]).checked).toBe(false);
+    expect(radio(catalogText(de, "settings.atelier.typology.plotter.label")).checked).toBe(true);
+    expect(radio(catalogText(de, "settings.atelier.typology.pantser.label")).checked).toBe(false);
     expect(canonInput().value).toBe("3");
     expect(patches()[0][1].body).toEqual({ locale: "de", author_typology: "plotter" });
 
@@ -399,7 +399,7 @@ describe("the Atelier-Standard section", () => {
     await waitFor(() => expect(saveButton().disabled).toBe(false));
     expect(patches().length).toBe(1);
     expect(patches()[0][1].body).toEqual({ locale: "de", author_typology: "plotter" });
-    expect(radio(de["settings.atelier.typology.plotter.label"]).checked).toBe(true);
+    expect(radio(catalogText(de, "settings.atelier.typology.plotter.label")).checked).toBe(true);
     expect(canonInput().value).toBe("3");
   });
 });

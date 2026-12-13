@@ -38,7 +38,7 @@ import { applyLocale } from "@shell/lib/locale";
 import { adoptServerTheme } from "@shell/lib/theme";
 import { queryClient } from "@shell/lib/query";
 import { apiMock, reply } from "@shell/lib/test/api";
-import { de, en, fr } from "@shell/lib/test/catalogs";
+import { catalogText, de, en, fr } from "@shell/lib/test/catalogs";
 
 import { SettingsPage } from "./SettingsPage";
 
@@ -134,15 +134,15 @@ const settingsPatches = () => api.PATCH.mock.calls.filter(([path]) => path === "
 const themePatches = () => api.PATCH.mock.calls.filter(([path]) => path === "/api/settings/theme");
 
 function authorInput(): HTMLInputElement {
-  return screen.getByLabelText(de["settings.author.label"]) as HTMLInputElement;
+  return screen.getByLabelText(catalogText(de, "settings.author.label")) as HTMLInputElement;
 }
 
 function goalInput(): HTMLInputElement {
-  return screen.getByLabelText(de["settings.goal.label"]) as HTMLInputElement;
+  return screen.getByLabelText(catalogText(de, "settings.goal.label")) as HTMLInputElement;
 }
 
 function saveButton(): HTMLButtonElement {
-  return screen.getByRole("button", { name: de["settings.save"] }) as HTMLButtonElement;
+  return screen.getByRole("button", { name: catalogText(de, "settings.save") }) as HTMLButtonElement;
 }
 
 function localeRadio(name: string): HTMLInputElement {
@@ -195,41 +195,41 @@ describe("the Allgemein surface — the draft's geometry", () => {
 
   it("renders the real fields from the row: name, goal, email hint, offline note", async () => {
     renderSettings();
-    expect(await screen.findByLabelText(de["settings.author.label"])).toBeTruthy();
-    expect(screen.getByRole("heading", { name: de["settings.appearance.heading"] })).toBeTruthy();
-    expect(screen.getByRole("heading", { name: de["settings.profile.heading"] })).toBeTruthy();
+    expect(await screen.findByLabelText(catalogText(de, "settings.author.label"))).toBeTruthy();
+    expect(screen.getByRole("heading", { name: catalogText(de, "settings.appearance.heading") })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: catalogText(de, "settings.profile.heading") })).toBeTruthy();
     expect(authorInput().value).toBe("H. Calder");
     expect(goalInput().value).toBe("500");
     // The email answers as the fallback label — the hint names it.
     expect(screen.getByText(t("settings.author.hint.email", { email: "h.calder@station7.de" }))).toBeTruthy();
     // The offline note: the draft's card, title and body — it stands once
     // the driver read has answered the local fake driver for the instance.
-    expect(await screen.findByText(de["settings.offline.title"])).toBeTruthy();
-    expect(screen.getByText(de["settings.offline.body"])).toBeTruthy();
-    expect(screen.getByText(de["settings.subtitle"])).toBeTruthy();
-    expect(screen.getByText(de["settings.language.instant"])).toBeTruthy();
-    expect(screen.getByText(de["settings.profile.saveNote"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "settings.offline.title"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "settings.offline.body"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "settings.subtitle"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "settings.language.instant"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "settings.profile.saveNote"))).toBeTruthy();
   });
 
   it("the resolved language and theme mark their cards — the active faces", async () => {
     renderSettings();
-    await screen.findByLabelText(de["settings.author.label"]);
+    await screen.findByLabelText(catalogText(de, "settings.author.label"));
     expect(localeRadio("Deutsch").checked).toBe(true);
     expect(localeRadio("English").checked).toBe(false);
-    expect(themeRadio(de["settings.theme.light"]).checked).toBe(true);
-    expect(themeRadio(de["settings.theme.dark"]).checked).toBe(false);
-    expect(themeRadio(de["settings.theme.system"]).checked).toBe(false);
+    expect(themeRadio(catalogText(de, "settings.theme.light")).checked).toBe(true);
+    expect(themeRadio(catalogText(de, "settings.theme.dark")).checked).toBe(false);
+    expect(themeRadio(catalogText(de, "settings.theme.system")).checked).toBe(false);
     // „Dem Browser folgen“ is the stored null — the row holds de, so off.
     expect(
-      (screen.getByLabelText(de["settings.language.followBrowser"]) as HTMLInputElement).checked,
+      (screen.getByLabelText(catalogText(de, "settings.language.followBrowser")) as HTMLInputElement).checked,
     ).toBe(false);
   });
 
   it("the loading state answers with the honest line while the ask stands", async () => {
     api.GET.mockImplementation(async () => new Promise<ReturnType<typeof reply.get<"/api/settings", 200>>>(() => {}));
     renderSettings();
-    expect(await screen.findByText(de["settings.loading"])).toBeTruthy();
-    expect(screen.queryByLabelText(de["settings.author.label"])).toBeNull();
+    expect(await screen.findByText(catalogText(de, "settings.loading"))).toBeTruthy();
+    expect(screen.queryByLabelText(catalogText(de, "settings.author.label"))).toBeNull();
   });
 
   it("an outage names itself and the retry re-asks", async () => {
@@ -240,12 +240,12 @@ describe("the Allgemein surface — the draft's geometry", () => {
       return reply.get("/api/settings", 200, { ...settingsRow });
     });
     renderSettings();
-    expect(await screen.findByText(de["settings.loadFailed"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "settings.loadFailed"))).toBeTruthy();
     // The flag flips BEFORE the click: the refetch's ask leaves on the
     // click dispatch, synchronously through the mock.
     refuse = false;
-    fireEvent.click(screen.getByRole("button", { name: de["settings.retry"] }));
-    expect(await screen.findByLabelText(de["settings.author.label"])).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.retry") }));
+    expect(await screen.findByLabelText(catalogText(de, "settings.author.label"))).toBeTruthy();
   });
 
   it("a failed background refetch keeps the form and its typed answer — no outage face", async () => {
@@ -258,7 +258,7 @@ describe("the Allgemein surface — the draft's geometry", () => {
       throw new Error(`unexpected request: ${path}`);
     });
     renderSettings();
-    await screen.findByLabelText(de["settings.author.label"]);
+    await screen.findByLabelText(catalogText(de, "settings.author.label"));
     // The writer's unsaved answers — the local state an outage used to eat.
     fireEvent.change(authorInput(), { target: { value: "Ungespeichert" } });
     fireEvent.change(goalInput(), { target: { value: "750" } });
@@ -277,7 +277,7 @@ describe("the Allgemein surface — the draft's geometry", () => {
 
     expect(authorInput().value).toBe("Ungespeichert");
     expect(goalInput().value).toBe("750");
-    expect(screen.queryByText(de["settings.loadFailed"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "settings.loadFailed"))).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
@@ -291,7 +291,7 @@ describe("the Allgemein surface — the draft's geometry", () => {
       throw new Error(`unexpected request: ${path}`);
     });
     renderSettings("/settings#profil-sektion");
-    await screen.findByLabelText(de["settings.author.label"]);
+    await screen.findByLabelText(catalogText(de, "settings.author.label"));
     // The door landed on the field it names.
     await waitFor(() => expect(document.activeElement).toBe(authorInput()));
 
@@ -326,17 +326,17 @@ describe("the Allgemein surface — the draft's geometry", () => {
   it("the empty profile is no error: the neutral hint answers, the fields open empty", async () => {
     settingsRow = row({ author_name: null, daily_goal_words: null, email: null });
     renderSettings();
-    await screen.findByLabelText(de["settings.author.label"]);
+    await screen.findByLabelText(catalogText(de, "settings.author.label"));
     expect(authorInput().value).toBe("");
     expect(goalInput().value).toBe("");
-    expect(screen.getByText(de["settings.author.hint.neutral"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "settings.author.hint.neutral"))).toBeTruthy();
   });
 });
 
 describe("the immediate controls — the existing seams, no second mechanism", () => {
   it("a language choice applies at once and rides the language contract's one write", async () => {
     renderSettings();
-    await screen.findByLabelText(de["settings.author.label"]);
+    await screen.findByLabelText(catalogText(de, "settings.author.label"));
     expect(settingsPatches().length).toBe(0);
 
     fireEvent.click(localeRadio("English"));
@@ -353,8 +353,8 @@ describe("the immediate controls — the existing seams, no second mechanism", (
     settingsRow = row({ locale: null });
     adoptRow();
     renderSettings();
-    await screen.findByLabelText(de["settings.author.label"]);
-    const checkbox = screen.getByLabelText(de["settings.language.followBrowser"]) as HTMLInputElement;
+    await screen.findByLabelText(catalogText(de, "settings.author.label"));
+    const checkbox = screen.getByLabelText(catalogText(de, "settings.language.followBrowser")) as HTMLInputElement;
     expect(checkbox.checked).toBe(true);
     // The radio marks the RESOLVED language (the browser's de) while the
     // row holds no choice — the draft's own pairing.
@@ -385,30 +385,30 @@ describe("the immediate controls — the existing seams, no second mechanism", (
       throw new Error(`unexpected request: ${path}`);
     });
     renderSettings();
-    await screen.findByLabelText(de["settings.author.label"]);
+    await screen.findByLabelText(catalogText(de, "settings.author.label"));
 
     fireEvent.click(localeRadio("English"));
     // The refusal restores — the heading returns to German.
-    await waitFor(() => expect(screen.getByRole("heading", { name: de["settings.heading"] })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("heading", { name: catalogText(de, "settings.heading") })).toBeTruthy());
     expect(localeRadio("Deutsch").checked).toBe(true);
   });
 
   it("a theme card applies at once and rides the theme write's one door", async () => {
     renderSettings();
-    await screen.findByLabelText(de["settings.author.label"]);
+    await screen.findByLabelText(catalogText(de, "settings.author.label"));
 
-    fireEvent.click(themeRadio(de["settings.theme.dark"]));
+    fireEvent.click(themeRadio(catalogText(de, "settings.theme.dark")));
     expect(document.documentElement.dataset.theme).toBe("dark"); // at once
     await waitFor(() => expect(themePatches().length).toBe(1));
     expect(themePatches()[0][1].body).toEqual({ theme: "dark" });
     // The refreshed row marks the card — the write's own refetch.
-    await waitFor(() => expect(themeRadio(de["settings.theme.dark"]).checked).toBe(true));
+    await waitFor(() => expect(themeRadio(catalogText(de, "settings.theme.dark")).checked).toBe(true));
 
-    fireEvent.click(themeRadio(de["settings.theme.system"]));
+    fireEvent.click(themeRadio(catalogText(de, "settings.theme.system")));
     await waitFor(() => expect(themePatches().length).toBe(2));
     expect(themePatches()[1][1].body).toEqual({ theme: null });
     expect(document.documentElement.dataset.theme).toBeUndefined();
-    await waitFor(() => expect(themeRadio(de["settings.theme.system"]).checked).toBe(true));
+    await waitFor(() => expect(themeRadio(catalogText(de, "settings.theme.system")).checked).toBe(true));
     // One mechanism: a theme choice never touches the language door.
     expect(settingsPatches().length).toBe(0);
   });
@@ -421,18 +421,18 @@ describe("the immediate controls — the existing seams, no second mechanism", (
       throw new Error(`unexpected request: ${path}`);
     });
     renderSettings();
-    await screen.findByLabelText(de["settings.author.label"]);
+    await screen.findByLabelText(catalogText(de, "settings.author.label"));
 
-    fireEvent.click(themeRadio(de["settings.theme.dark"]));
+    fireEvent.click(themeRadio(catalogText(de, "settings.theme.dark")));
     await waitFor(() => expect(document.documentElement.dataset.theme).toBe("light"));
-    expect(themeRadio(de["settings.theme.light"]).checked).toBe(true);
+    expect(themeRadio(catalogText(de, "settings.theme.light")).checked).toBe(true);
   });
 });
 
 describe("the profile form — its own dirty form", () => {
   async function open() {
     renderSettings();
-    await screen.findByLabelText(de["settings.author.label"]);
+    await screen.findByLabelText(catalogText(de, "settings.author.label"));
   }
 
   it("a pristine save writes nothing — no diff, no ask", async () => {
@@ -443,14 +443,14 @@ describe("the profile form — its own dirty form", () => {
 
   it("a typed change shows the draft's dirty badge; Verwerfen returns the baseline", async () => {
     await open();
-    expect(screen.queryByText(de["settings.profile.dirty"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "settings.profile.dirty"))).toBeNull();
     fireEvent.change(authorInput(), { target: { value: "Neuer Name" } });
-    expect(screen.getByText(de["settings.profile.dirty"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "settings.profile.dirty"))).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: de["settings.discard"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.discard") }));
     expect(authorInput().value).toBe("H. Calder");
     expect(goalInput().value).toBe("500");
-    expect(screen.queryByText(de["settings.profile.dirty"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "settings.profile.dirty"))).toBeNull();
     expect(settingsPatches().length).toBe(0);
   });
 
@@ -464,7 +464,7 @@ describe("the profile form — its own dirty form", () => {
     expect("daily_goal_words" in body).toBe(false);
     // The saved truth stands in the fields; the badge retires.
     await waitFor(() => expect(authorInput().value).toBe("Neuer Name"));
-    expect(screen.queryByText(de["settings.profile.dirty"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "settings.profile.dirty"))).toBeNull();
   });
 
   it("a carried null clears the name — the email keeps answering as the label", async () => {
@@ -499,21 +499,21 @@ describe("the profile form — its own dirty form", () => {
     // A zero-padded retyping parses to the stored value: no badge, and the
     // save is the same silent no-op the badge now claims.
     fireEvent.change(goalInput(), { target: { value: "0500" } });
-    expect(screen.queryByText(de["settings.profile.dirty"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "settings.profile.dirty"))).toBeNull();
     fireEvent.click(saveButton());
     expect(settingsPatches().length).toBe(0);
     // A real change still shows it.
     fireEvent.change(goalInput(), { target: { value: "750" } });
-    expect(screen.getByText(de["settings.profile.dirty"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "settings.profile.dirty"))).toBeTruthy();
     // And the trimmed name: a trailing space is the stored name, no badge.
     fireEvent.change(goalInput(), { target: { value: "500" } });
     fireEvent.change(authorInput(), { target: { value: "H. Calder " } });
-    expect(screen.queryByText(de["settings.profile.dirty"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "settings.profile.dirty"))).toBeNull();
     // An unparseable field IS the dirty change it is — the save will
     // refuse it on the field, so the badge stands with it.
     fireEvent.change(authorInput(), { target: { value: "H. Calder" } });
     fireEvent.change(goalInput(), { target: { value: "abc" } });
-    expect(screen.getByText(de["settings.profile.dirty"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "settings.profile.dirty"))).toBeTruthy();
   });
 
   it("the goal clears with a carried null and the name stays absent", async () => {
@@ -699,12 +699,12 @@ describe("the profile form — its own dirty form", () => {
     fireEvent.change(goalInput(), { target: { value: "0" } });
     fireEvent.click(saveButton());
     expect(screen.getByRole("alert")).toBeTruthy();
-    expect(screen.getByText(de["settings.goal.invalid"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "settings.goal.invalid"))).toBeTruthy();
     expect(settingsPatches().length).toBe(0);
 
     fireEvent.change(goalInput(), { target: { value: "abc" } });
     fireEvent.click(saveButton());
-    expect(screen.getByText(de["settings.goal.invalid"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "settings.goal.invalid"))).toBeTruthy();
     expect(settingsPatches().length).toBe(0);
   });
 
@@ -724,19 +724,19 @@ describe("the profile form — its own dirty form", () => {
     fireEvent.click(saveButton());
     // While the write runs, the save button speaks the busy face and the
     // two buttons rest — no second click, no discard mid-flight.
-    const busy = await screen.findByRole("button", { name: de["settings.saving"] });
+    const busy = await screen.findByRole("button", { name: catalogText(de, "settings.saving") });
     expect((busy as HTMLButtonElement).disabled).toBe(true);
     expect(
-      (screen.getByRole("button", { name: de["settings.discard"] }) as HTMLButtonElement).disabled,
+      (screen.getByRole("button", { name: catalogText(de, "settings.discard") }) as HTMLButtonElement).disabled,
     ).toBe(true);
 
     release();
     await waitFor(() =>
       expect(
-        (screen.getByRole("button", { name: de["settings.save"] }) as HTMLButtonElement).disabled,
+        (screen.getByRole("button", { name: catalogText(de, "settings.save") }) as HTMLButtonElement).disabled,
       ).toBe(false),
     );
-    expect(screen.queryByText(de["settings.saving"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "settings.saving"))).toBeNull();
   });
 
   it("a 422 refusal names itself, keeps the answers, and the retry re-runs the ask", async () => {
@@ -754,14 +754,14 @@ describe("the profile form — its own dirty form", () => {
     await open();
     fireEvent.change(authorInput(), { target: { value: "Neuer Name" } });
     fireEvent.click(saveButton());
-    expect(await screen.findByText(de["settings.refused"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "settings.refused"))).toBeTruthy();
     // The answers stay in the fields — a refusal never eats the writer's work.
     expect(authorInput().value).toBe("Neuer Name");
 
     refuse = false;
-    fireEvent.click(screen.getByRole("button", { name: de["settings.retry"] }));
-    await waitFor(() => expect(screen.queryByText(de["settings.refused"])).toBeNull());
-    await waitFor(() => expect(screen.queryByText(de["settings.profile.dirty"])).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.retry") }));
+    await waitFor(() => expect(screen.queryByText(catalogText(de, "settings.refused"))).toBeNull());
+    await waitFor(() => expect(screen.queryByText(catalogText(de, "settings.profile.dirty"))).toBeNull());
     expect(authorInput().value).toBe("Neuer Name");
   });
 
@@ -770,7 +770,7 @@ describe("the profile form — its own dirty form", () => {
     await open();
     fireEvent.change(authorInput(), { target: { value: "Neuer Name" } });
     fireEvent.click(saveButton());
-    expect(await screen.findByText(de["settings.error"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "settings.error"))).toBeTruthy();
     expect(authorInput().value).toBe("Neuer Name");
   });
 });
@@ -778,18 +778,18 @@ describe("the profile form — its own dirty form", () => {
 describe("the two dirty forms — independent drafts", () => {
   async function open() {
     renderSettings();
-    await screen.findByLabelText(de["settings.author.label"]);
+    await screen.findByLabelText(catalogText(de, "settings.author.label"));
   }
 
   it("mounts Atelier-Standard between the profile and the offline card", async () => {
     await open();
-    const profile = screen.getByRole("heading", { name: de["settings.profile.heading"] });
-    const atelier = screen.getByRole("heading", { name: de["settings.atelier.heading"] });
+    const profile = screen.getByRole("heading", { name: catalogText(de, "settings.profile.heading") });
+    const atelier = screen.getByRole("heading", { name: catalogText(de, "settings.atelier.heading") });
     // Both dirty forms are named landmarks, not anonymous forms.
-    expect(screen.getByRole("form", { name: de["settings.profile.heading"] })).toBeTruthy();
-    expect(screen.getByRole("form", { name: de["settings.atelier.heading"] })).toBeTruthy();
+    expect(screen.getByRole("form", { name: catalogText(de, "settings.profile.heading") })).toBeTruthy();
+    expect(screen.getByRole("form", { name: catalogText(de, "settings.atelier.heading") })).toBeTruthy();
     // The offline card answers the driver read asynchronously.
-    const offline = await screen.findByRole("heading", { name: de["settings.offline.title"] });
+    const offline = await screen.findByRole("heading", { name: catalogText(de, "settings.offline.title") });
     expect(profile.compareDocumentPosition(atelier) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(atelier.compareDocumentPosition(offline) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
@@ -802,22 +802,22 @@ describe("the two dirty forms — independent drafts", () => {
       canon_strictness: 5,
     });
     renderSettings();
-    await screen.findByLabelText(de["settings.author.label"]);
+    await screen.findByLabelText(catalogText(de, "settings.author.label"));
     expect(
       (screen.getByRole("radio", {
-        name: de["settings.atelier.typology.plantser.label"],
+        name: catalogText(de, "settings.atelier.typology.plantser.label"),
       }) as HTMLInputElement).checked,
     ).toBe(true);
     expect(
-      (screen.getByLabelText(de["settings.atelier.form.label"]) as HTMLSelectElement).value,
+      (screen.getByLabelText(catalogText(de, "settings.atelier.form.label")) as HTMLSelectElement).value,
     ).toBe("five-act");
     expect(
       (screen.getByRole("radio", {
-        name: de["settings.atelier.role.sparring.label"],
+        name: catalogText(de, "settings.atelier.role.sparring.label"),
       }) as HTMLInputElement).checked,
     ).toBe(true);
     expect(
-      (screen.getByLabelText(de["settings.atelier.canon.label"]) as HTMLInputElement).value,
+      (screen.getByLabelText(catalogText(de, "settings.atelier.canon.label")) as HTMLInputElement).value,
     ).toBe("5");
   });
 
@@ -825,21 +825,21 @@ describe("the two dirty forms — independent drafts", () => {
     await open();
     fireEvent.change(authorInput(), { target: { value: "Ungespeichert" } });
     fireEvent.click(
-      screen.getByRole("radio", { name: de["settings.atelier.typology.plotter.label"] }),
+      screen.getByRole("radio", { name: catalogText(de, "settings.atelier.typology.plotter.label") }),
     );
-    fireEvent.click(screen.getByRole("button", { name: de["settings.atelier.save"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.atelier.save") }));
 
     await waitFor(() => expect(settingsPatches().length).toBe(1));
     expect(settingsPatches()[0][1].body).toEqual({ locale: "de", author_typology: "plotter" });
     // The other form's draft stands, badge and all.
     expect(authorInput().value).toBe("Ungespeichert");
-    expect(screen.getByText(de["settings.profile.dirty"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "settings.profile.dirty"))).toBeTruthy();
   });
 
   it("saving the profile never discards the atelier draft", async () => {
     await open();
     fireEvent.click(
-      screen.getByRole("radio", { name: de["settings.atelier.role.coautor.label"] }),
+      screen.getByRole("radio", { name: catalogText(de, "settings.atelier.role.coautor.label") }),
     );
     fireEvent.change(authorInput(), { target: { value: "Neuer Name" } });
     fireEvent.click(saveButton());
@@ -849,28 +849,28 @@ describe("the two dirty forms — independent drafts", () => {
     // The atelier answer stands and its own badge still claims the change.
     expect(
       (screen.getByRole("radio", {
-        name: de["settings.atelier.role.coautor.label"],
+        name: catalogText(de, "settings.atelier.role.coautor.label"),
       }) as HTMLInputElement).checked,
     ).toBe(true);
-    expect(screen.getByText(de["settings.atelier.dirty"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "settings.atelier.dirty"))).toBeTruthy();
   });
 });
 
 describe("the offline card — the driver read's word, not a printed claim", () => {
   it("stands while the driver read answers the local fake driver", async () => {
     renderSettings();
-    await screen.findByLabelText(de["settings.author.label"]);
-    expect(await screen.findByText(de["settings.offline.title"])).toBeTruthy();
-    expect(screen.getByText(de["settings.offline.body"])).toBeTruthy();
+    await screen.findByLabelText(catalogText(de, "settings.author.label"));
+    expect(await screen.findByText(catalogText(de, "settings.offline.title"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "settings.offline.body"))).toBeTruthy();
   });
 
   it("hides once the driver read names a configured instance", async () => {
     driverKind = "configured";
     renderSettings();
-    await screen.findByLabelText(de["settings.author.label"]);
+    await screen.findByLabelText(catalogText(de, "settings.author.label"));
     // Let the driver read settle, then assert the absence.
     await waitFor(() => expect(api.GET.mock.calls.filter(([path]) => path === "/api/settings/driver").length).toBeGreaterThan(0));
-    expect(screen.queryByText(de["settings.offline.title"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "settings.offline.title"))).toBeNull();
   });
 
   it("no answer, no claim — a failed driver read hides the card", async () => {
@@ -884,28 +884,28 @@ describe("the offline card — the driver read's word, not a printed claim", () 
       throw new Error(`unexpected request: ${path}`);
     });
     renderSettings();
-    await screen.findByLabelText(de["settings.author.label"]);
+    await screen.findByLabelText(catalogText(de, "settings.author.label"));
     await waitFor(() => expect(api.GET.mock.calls.filter(([path]) => path === "/api/settings/driver").length).toBeGreaterThan(0));
-    expect(screen.queryByText(de["settings.offline.title"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "settings.offline.title"))).toBeNull();
   });
 });
 
 describe("the section addresses — the menu's real doors", () => {
   it("#tagesziel-feld deep-links to the goal field's focus", async () => {
     renderSettings("/settings#tagesziel-feld");
-    await screen.findByLabelText(de["settings.author.label"]);
+    await screen.findByLabelText(catalogText(de, "settings.author.label"));
     await waitFor(() => expect(document.activeElement).toBe(goalInput()));
   });
 
   it("#profil-sektion deep-links to the author field's focus", async () => {
     renderSettings("/settings#profil-sektion");
-    await screen.findByLabelText(de["settings.author.label"]);
+    await screen.findByLabelText(catalogText(de, "settings.author.label"));
     await waitFor(() => expect(document.activeElement).toBe(authorInput()));
   });
 
   it("a same-page door navigation moves the focus — the menu while the page stands", async () => {
     const router = renderSettings("/settings");
-    await screen.findByLabelText(de["settings.author.label"]);
+    await screen.findByLabelText(catalogText(de, "settings.author.label"));
     expect(document.activeElement).not.toBe(goalInput());
 
     await router.navigate({ to: "/settings", hash: "tagesziel-feld" });
@@ -918,8 +918,8 @@ describe("the section addresses — the menu's real doors", () => {
 
 describe("du-tone — the catalogs speak to the writer", () => {
   it("de duzt, fr tutoie — the three catalogs carry the same keys", () => {
-    expect(de["settings.subtitle"]).toContain("deine");
-    expect(fr["settings.subtitle"]).toMatch(/\btes\b/);
+    expect(catalogText(de, "settings.subtitle")).toContain("deine");
+    expect(catalogText(fr, "settings.subtitle")).toMatch(/\btes\b/);
     expect(en["settings.subtitle"]).toContain("your");
     expect(Object.keys(de).filter((key) => key.startsWith("settings.")).sort()).toEqual(
       Object.keys(fr).filter((key) => key.startsWith("settings.")).sort(),
