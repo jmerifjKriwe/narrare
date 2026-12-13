@@ -69,7 +69,8 @@ vi.mock("./SceneEditor", async (importOriginal) => {
 import type { Activity, Chapter, Novel, Scene, Storyboard } from "@shell/lib/api/client";
 import { capabilityRoutes } from "@shell/lib/generated/routes";
 import { applyLocale } from "@shell/lib/locale";
-import { queryClient, takeNovelDeletedElsewhere } from "@shell/lib/query";
+import { queryClient } from "@shell/lib/query";
+import { takeNovelDeletedElsewhere } from "./writingQuery";
 import { rootRoute } from "@shell/routes/__root";
 import { apiMock, reply } from "@shell/lib/test/api";
 import { settings } from "@shell/lib/test/fixtures";

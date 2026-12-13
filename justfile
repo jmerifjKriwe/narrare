@@ -62,6 +62,8 @@ dev-setup:
     just dev-services
     just db-init
 
+# CI's lint-types job additionally runs check-generated (it writes files,
+# so it stays out of this fast gate) and gitleaks, on a clean checkout.
 # Fast gate: lint, types, the brand invariants and the portable design tokens.
 check:
     just lint
@@ -81,6 +83,7 @@ design-tokens:
 check-design-tokens:
     uv run python -m scripts.export_design_tokens --check
 
+# video-check stays out (see its own comment): required in CI, optional here.
 # check, the integration tests, the web unit suite, the production build and
 # the E2E — the E2E leg narrows like test-e2e's, one scope for both.
 # Full gate: check, every suite and the web build; the E2E narrows to affected capabilities unless `all`.
@@ -162,7 +165,7 @@ test-docs:
 # container gate) runs serially on one database. Issue #776 records the OOM
 # that made the default conservative on a shared host.
 # Run the capability E2E suites in a real browser, real API and real Postgres, for the affected capabilities by default.
-# The per-test timeout is each module's own marker (31 modules at 240 s, 3 at 120 s); the CLI value is the floor for a module without one.
+# The per-test timeout is each module's own marker (35 modules at 240 s, 3 at 120 s, 1 at 180 s); the CLI value is the floor for a module without one.
 # Tracing and screenshots keep every failure in test-results/ — CI-only: _e2e.yml sets NARRE_E2E_TRACE=1; a local run opts in by exporting it.
 test-e2e scope="affected" workers="":
     #!/usr/bin/env bash
@@ -193,7 +196,7 @@ test-e2e scope="affected" workers="":
 # One E2E file, node or `-k` selection with the suite's own marker and timeout
 # (no affected resolver): just test-e2e-file <file> --lf — setup's suite is
 # back; more return with each rebuilt wave.
-# The per-test timeout is each module's own marker (31 modules at 240 s, 3 at 120 s); the CLI value is the floor for a module without one.
+# The per-test timeout is each module's own marker (35 modules at 240 s, 3 at 120 s, 1 at 180 s); the CLI value is the floor for a module without one.
 # Tracing and screenshots keep every failure in test-results/ — CI-only: _e2e.yml sets NARRE_E2E_TRACE=1; a local run opts in by exporting it.
 [positional-arguments]
 test-e2e-file *args:
@@ -245,7 +248,9 @@ screenshots *args:
 demo-video *args:
     uv run python -m scripts.demo_video_cli {{args}}
 
-# Optional checks for the standalone demo-video renderer (not part of verify).
+# Checks for the standalone demo-video renderer: not part of verify locally
+# (its workspace installs separately), but required in CI via ci-required —
+# a red video-check here is a red PR there.
 video-check:
     uv run pyright scripts/demo_video_cli.py scripts/demo_video_manifest.py scripts/demo_video
     pnpm --dir video exec biome lint --config-path=biome.video.json --error-on-warnings

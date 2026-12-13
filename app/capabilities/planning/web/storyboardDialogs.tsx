@@ -32,7 +32,7 @@ import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } fr
 
 import type { RemapRead, StoryboardChapter } from "@shell/lib/api/client";
 import { useTranslation, type MessageKey } from "@shell/lib/i18n";
-import { useRemapStoryboard, type SceneDraft } from "@shell/lib/query";
+import { useRemapStoryboard, type SceneDraft } from "./planningQuery";
 import { FOCUS } from "@shell/ui/card";
 import { Icon } from "@shell/ui/icons";
 import { useEscapeRefusal, useModalKeys } from "@shell/ui/modalKeys";

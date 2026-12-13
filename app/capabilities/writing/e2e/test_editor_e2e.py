@@ -14,7 +14,6 @@ unload prompt. Every face clears the axe WCAG A/AA floor, light and dark.
 
 import re
 import tempfile
-import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -24,6 +23,7 @@ from playwright.sync_api import Dialog, Locator, Page, expect
 
 from app.capabilities.writing.e2e.helpers import (
     await_stored_body,
+    await_stored_body_containing,
     create_chapter,
     create_novel,
     set_theme,
@@ -759,10 +759,7 @@ def test_paste_and_drop_normalize_with_a_visible_report(page: Page, installed: S
     expect(drop_report).to_contain_text(t("writing.workspace.editor.pasteConstruct.heading"))
     expect(box).not_to_contain_text("##")
     expect(box).to_contain_text("Szene")
-    for _ in range(50):
-        if "Szene" in _stored_body(scene_id):
-            break
-        time.sleep(0.2)
+    await_stored_body_containing(scene_id, "Szene")
     assert "##" not in _stored_body(scene_id)
 
 
@@ -775,11 +772,7 @@ def test_a_drop_lands_where_it_is_released(page: Page, installed: Stack) -> None
     box.click(position={"x": 4, "y": 6})
     _drop(page, "## Szene\n\nText.", at_end=True)
     expect(page.get_by_test_id("paste-report")).to_be_visible()
-    for _ in range(50):
-        stored = _stored_body(scene_id)
-        if "Szene" in stored:
-            break
-        time.sleep(0.2)
+    await_stored_body_containing(scene_id, "Szene")
     stored = _stored_body(scene_id)
     assert stored.index("Anfang") < stored.index("Szene"), stored
     assert "##" not in stored

@@ -46,7 +46,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useTranslation } from "@shell/lib/i18n";
 import { usePageTitle } from "@shell/lib/pageTitle";
-import { useChaptersQuery, useNovelScenes, useTimelineEvents } from "@shell/lib/query";
+import { useChaptersQuery } from "@shell/lib/query";
+import { useNovelScenes, useTimelineEvents } from "./planningQuery";
 import { FOCUS } from "@shell/ui/card";
 import { Icon } from "@shell/ui/icons";
 

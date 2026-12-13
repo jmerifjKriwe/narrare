@@ -99,13 +99,12 @@ import { Icon } from "@shell/ui/icons";
 import { useModalKeys } from "@shell/ui/modalKeys";
 import {
   activeChapterFallback,
-  noteNovelDeletedElsewhere,
   queryClient,
-  useActivityQuery,
   useChaptersQuery,
   useNovelQuery,
   useSettingsQuery,
 } from "@shell/lib/query";
+import { noteNovelDeletedElsewhere, useActivityQuery } from "./writingQuery";
 
 import { BookSettings } from "./BookSettings";
 import { EditorColumn } from "./EditorColumn";

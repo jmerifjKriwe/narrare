@@ -65,15 +65,8 @@ import type { components } from "@shell/lib/api/schema";
 import { formatDate, formatNumber } from "@shell/lib/format";
 import { useTranslation, type MessageKey } from "@shell/lib/i18n";
 import { usePageTitle } from "@shell/lib/pageTitle";
-import {
-  invalidateSourceSearch,
-  queryClient,
-  refused,
-  useDocumentsQuery,
-  useNovelQuery,
-  useSourceSearch,
-  useUploadDocument,
-} from "@shell/lib/query";
+import { invalidateSourceSearch, useSourceSearch, useUploadDocument } from "./knowledgeQuery";
+import { queryClient, refused, useDocumentsQuery, useNovelQuery } from "@shell/lib/query";
 import { CARD_EYEBROW, FOCUS } from "@shell/ui/card";
 import { Icon } from "@shell/ui/icons";
 

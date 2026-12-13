@@ -42,7 +42,8 @@ import { Fragment, useMemo, type ReactNode } from "react";
 
 import { useTranslation, type MessageKey } from "@shell/lib/i18n";
 import { usePageTitle } from "@shell/lib/pageTitle";
-import { useChaptersQuery, useNovelScenes } from "@shell/lib/query";
+import { useChaptersQuery } from "@shell/lib/query";
+import { useNovelScenes } from "./planningQuery";
 import { FOCUS } from "@shell/ui/card";
 import { Icon, type IconName } from "@shell/ui/icons";
 
