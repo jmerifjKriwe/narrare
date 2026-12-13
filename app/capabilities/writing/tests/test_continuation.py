@@ -434,7 +434,7 @@ async def test_an_impossible_budget_pair_ends_the_stream_with_the_one_error_fram
             "no input room: max_output_tokens 5000 fills or exceeds context_window 4096"
         )
 
-    monkeypatch.setattr(writing_service, "allocate", _impossible)
+    monkeypatch.setattr("app.capabilities.writing.continuation.allocate", _impossible)
     async with _client() as client:
         scene_id = await _create_scene(client)
         response = await client.post(f"/api/writing/scenes/{scene_id}/continue")

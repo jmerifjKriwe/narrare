@@ -6,14 +6,31 @@ real API, real Postgres, never a database insert.
 """
 
 import time
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx
 
 from app.kernel.db import testsupport
 from app.kernel.testing.stack import API_URL, WEB_URL
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
 DATABASE = testsupport.test_database("narrare_v2_writing_e2e")
+
+
+def _await_stored_body(scene_id: str, predicate: Callable[[str], bool], timeout: float) -> str:
+    deadline = time.monotonic() + timeout
+    body = ""
+    while time.monotonic() < deadline:
+        with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+            response = client.get(f"/api/writing/scenes/{scene_id}")
+        response.raise_for_status()
+        body = str(response.json()["body"])
+        if predicate(body):
+            return body
+        time.sleep(0.05)
+    return body
 
 
 def await_stored_body(scene_id: str, expected: str, *, timeout: float = 10.0) -> None:
@@ -22,17 +39,21 @@ def await_stored_body(scene_id: str, expected: str, *, timeout: float = 10.0) ->
     API read observes the commit (the writing E2E race of 2026-12-01). Polls
     the row; the last body is raised when the timeout runs out, so a write that
     never lands still fails the test."""
-    deadline = time.monotonic() + timeout
-    body = ""
-    while time.monotonic() < deadline:
-        with httpx.Client(base_url=API_URL, timeout=30.0) as client:
-            response = client.get(f"/api/writing/scenes/{scene_id}")
-        response.raise_for_status()
-        body = str(response.json()["body"])
-        if body == expected:
-            return
-        time.sleep(0.05)
-    raise AssertionError(f"scene {scene_id} body stayed {body!r}, expected {expected!r}")
+    body = _await_stored_body(scene_id, lambda stored: stored == expected, timeout)
+    if body != expected:
+        raise AssertionError(f"scene {scene_id} body stayed {body!r}, expected {expected!r}")
+
+
+def await_stored_body_containing(scene_id: str, needle: str, *, timeout: float = 10.0) -> None:
+    """Wait for the scene's row to contain ``needle`` — the drop tests' form
+    of `await_stored_body`, for a body whose exact text the flattened paste
+    decides and the report, not the row, spells. Same poll, same failure: the
+    last body is raised when the timeout runs out."""
+    body = _await_stored_body(scene_id, lambda stored: needle in stored, timeout)
+    if needle not in body:
+        raise AssertionError(
+            f"scene {scene_id} body stayed {body!r}, expected it to contain {needle!r}"
+        )
 
 
 # The blank path's known answers — the wizard's step-1 defaults and one of

@@ -29,7 +29,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { SceneAggregate, StoryboardChapter } from "@shell/lib/api/client";
 import { formatNumber } from "@shell/lib/format";
 import { useTranslation, type MessageKey } from "@shell/lib/i18n";
-import { SceneVersionConflict, useSaveChapterScenes, type SceneDraft } from "@shell/lib/query";
+import { SceneVersionConflict, useSaveChapterScenes, type SceneDraft } from "./planningQuery";
 import { FOCUS } from "@shell/ui/card";
 import { Icon } from "@shell/ui/icons";
 

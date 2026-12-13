@@ -31,6 +31,7 @@ def test_reads_every_pin_from_the_tree() -> None:
         "actionlint-digest",
         "zizmor",
         "pip-audit",
+        "syft",
         "pgvector",
         "pgvector-pg18",
         "postgres",
@@ -39,7 +40,8 @@ def test_reads_every_pin_from_the_tree() -> None:
     assert states["actionlint-digest"].current.startswith("sha256:")
     assert re.fullmatch(r"\d+\.\d+\.\d+", states["zizmor"].current)
     assert re.fullmatch(r"\d+\.\d+\.\d+", states["pip-audit"].current)
-    # Eleven blocks across eight files, one digest: read_pins raises otherwise.
+    assert re.fullmatch(r"v\d+\.\d+\.\d+", states["syft"].current)
+    # Eleven blocks across nine files, one digest: read_pins raises otherwise.
     assert states["pgvector"].current.startswith("sha256:")
     assert states["postgres"].current.startswith("sha256:")
 
@@ -188,8 +190,7 @@ def test_the_pgvector_pin_reads_every_live_carrier() -> None:
         ".github/workflows/mutation.yml",
         ".github/workflows/_e2e.yml",
         ".github/workflows/screenshots.yml",
-        ".github/workflows/publish.yml",
-        ".github/workflows/release-gates.yml",
+        ".github/workflows/_container-gates.yml",
         ".github/actions/container-smoke/action.yml",
         ".github/actions/container-upgrade/action.yml",
         "docker-compose.dev.yml",
@@ -221,7 +222,7 @@ def test_the_prepared_server_ref_is_read_by_its_own_pin() -> None:
     states = {state.pin.name: state for state in check_pins.read_pins(ROOT)}
     marked = re.findall(
         _pg18_pin().pattern,
-        (ROOT / ".github/workflows/publish.yml").read_text(encoding="utf-8"),
+        (ROOT / ".github/workflows/_container-gates.yml").read_text(encoding="utf-8"),
         flags=re.MULTILINE,
     )
 
@@ -229,15 +230,17 @@ def test_the_prepared_server_ref_is_read_by_its_own_pin() -> None:
     assert states["pgvector-pg18"].current == marked[0]
     assert states["pgvector"].current != states["pgvector-pg18"].current
     assert {name for name, _expected in _pg18_pin().files} == {
-        ".github/workflows/publish.yml",
-        ".github/workflows/release-gates.yml",
+        ".github/workflows/_container-gates.yml",
     }
 
 
-def test_a_drifted_pg18_ref_is_reported_by_its_pin(tmp_path: Path) -> None:
+def test_a_drifted_pg18_ref_is_read_as_the_drifted_value(tmp_path: Path) -> None:
+    # The pg18 pin has one carrier since the gates deduplicated into
+    # _container-gates.yml, so there is no second carrier to disagree with:
+    # drift shows as the read value departing from the live tree's.
     pin = _pg18_pin()
     _copy_pin_files(pin, tmp_path)
-    carrier = tmp_path / ".github/workflows/publish.yml"
+    carrier = tmp_path / ".github/workflows/_container-gates.yml"
     carrier.write_text(
         re.sub(
             r"sha256:[0-9a-f]{64} # pg18",
@@ -248,8 +251,10 @@ def test_a_drifted_pg18_ref_is_reported_by_its_pin(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    with pytest.raises(check_pins.PinError, match="disagreeing"):
-        check_pins.read_pins(tmp_path, pins=(pin,))
+    drifted = check_pins.read_pins(tmp_path, pins=(pin,))[0].current
+    live = {state.pin.name: state for state in check_pins.read_pins(ROOT)}["pgvector-pg18"].current
+    assert drifted == "sha256:" + "0" * 64
+    assert drifted != live
 
 
 @pytest.mark.parametrize("marker", ["# pg18", "#pg18", "#\tpg18"])
@@ -274,7 +279,7 @@ def test_a_marker_less_ref_would_enter_the_pg17_pin(tmp_path: Path) -> None:
     """Without its marker the prepared-server ref reads as pg17 drift."""
     pin = _pgvector_pin()
     _copy_pin_files(pin, tmp_path)
-    carrier = tmp_path / ".github/workflows/publish.yml"
+    carrier = tmp_path / ".github/workflows/_container-gates.yml"
     carrier.write_text(
         re.sub(r" # pg18[^\n]*", "", carrier.read_text(encoding="utf-8")),
         encoding="utf-8",
@@ -315,12 +320,12 @@ def test_a_quoted_image_value_is_read_by_read_pins_and_the_guard(
             "image: " + quote + r"\1" + quote,
         ),
         (
-            ".github/workflows/publish.yml",
+            ".github/workflows/_container-gates.yml",
             r"^([ \t]+)(pgvector/pgvector@sha256:[0-9a-f]{64})([ \t]+# pg18\b.*)$",
             r"\1" + quote + r"\2" + quote + r"\3",
         ),
         (
-            ".github/workflows/publish.yml",
+            ".github/workflows/_container-gates.yml",
             r"^([ \t]+)(postgres:17@sha256:[0-9a-f]{64})$",
             r"\1" + quote + r"\2" + quote,
         ),

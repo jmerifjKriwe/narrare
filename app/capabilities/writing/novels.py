@@ -1,0 +1,356 @@
+"""Writing novels seam, split out of the service module: one mixin of
+WritingService, which the facade in service.py composes. Methods here are
+verbatim moves; the shared session, repositories and setup guard stay in
+base.py.
+"""
+
+from collections.abc import Sequence  # noqa: TC003
+from datetime import UTC, date, datetime, timedelta
+from uuid import UUID  # noqa: TC003
+
+from sqlalchemy import delete
+from sqlalchemy.exc import IntegrityError
+
+from app.capabilities.writing.base import WritingServiceBase
+from app.capabilities.writing.errors import (
+    DuplicateSeriesError,
+    FieldRefusedError,
+    NotFoundError,
+)
+from app.capabilities.writing.metadata import (
+    InvalidNovelUpdateError,
+    duplicated_title,
+    normalized_novel_updates,
+)
+from app.capabilities.writing.schemas import (
+    ActivityNovel,
+    ActivityPoint,
+    ActivityRead,
+    NovelRead,
+    NovelUpdate,
+)
+from app.kernel.contracts.models import Novel, Series, User
+from app.kernel.db.sqlstate import UNIQUE_VIOLATION
+
+MIN_ACTIVITY_DAYS = 1
+
+MAX_ACTIVITY_DAYS = 365
+"""The activity window's inclusive bounds. The route's query validation and
+the service's own guard both read them, so a caller that bypasses the route
+cannot hand the points loop an unbounded window (CWE-606)."""
+
+
+class NovelShelfMixin(WritingServiceBase):
+    async def create_novel(
+        self,
+        title: str,
+        genre: str | None = None,
+        blurb: str | None = None,
+        target_words: int | None = None,
+    ) -> Novel:
+        """Commit a novel with optional genre, blurb and word target; return
+        the created row.
+
+        The new-book dialog's inheritance note is the row's truth: the four
+        wizard settings — author typology, dramatic form, AI role and canon
+        strictness — are copied from the atelier's answers on the user row,
+        the explicit source the settings surface owns. ``_require_user()``
+        already read it, and a create never writes it: the copy is a read of
+        the source, so editing a book (the oldest or any other) leaves the
+        atelier's answers where they are. A column without an answer stays
+        without one; an unanswered atelier leaves all four NULL. The
+        atelier's standard author name rides the same promise (W4 Task 19,
+        D22 — the book-settings note „wird automatisch in neue Manuskripte
+        eingesetzt"): the user row's ``author_name`` becomes the new book's
+        author, the unset name stays unset — the email label is the chrome's
+        rendering, never a guessed book author.
+
+        Raise SetupRequiredError if setup has not created the owning user.
+        """
+        user = await self._require_user()
+        # Fold an empty/whitespace genre to None at the create boundary, the
+        # way PATCH does, so "no genre" is one value everywhere.
+        genre = (genre or "").strip() or None
+        novel = await self.novels.create(
+            title,
+            genre=genre,
+            blurb=blurb,
+            target_words=target_words,
+            author=user.author_name,
+            author_typology=user.author_typology,
+            dramatic_form=user.dramatic_form,
+            ai_role=user.ai_role,
+            canon_strictness=user.canon_strictness,
+        )
+        await self.session.commit()
+        return novel
+
+    async def list_novels(self, *, include_archived: bool = False) -> Sequence[NovelRead]:
+        """The shelf's rows, each carrying its derived counts and series.
+
+        The counts arrive as one grouped query (never one per novel, the
+        bodies never in Python) and the series titles as one scoped
+        lookup; the rows are the response shape because only they can
+        carry what the raw novel has no column for. Archived books stay
+        out unless ``include_archived`` asks for them.
+        """
+        novels = await self.novels.list(include_archived=include_archived)
+        counts = await self.novels.counts()
+        titles = await self.novels.series_titles(novels)
+        return [
+            self._with_counts(novel, counts.get(novel.id, (0, 0)), titles.get(novel.id))
+            for novel in novels
+        ]
+
+    async def get_novel(self, novel_id: UUID) -> NovelRead:
+        novel = await self.novels.get(novel_id)
+        if novel is None:
+            raise NotFoundError("novel not found")
+        titles = await self.novels.series_titles([novel])
+        return self._with_counts(
+            novel,
+            (await self.novels.counts(novel_id)).get(novel_id, (0, 0)),
+            titles.get(novel.id),
+        )
+
+    def _with_counts(
+        self, novel: Novel, counts: tuple[int, int], series_title: str | None = None
+    ) -> NovelRead:
+        """One novel row as the response shape, its derived facts filled in."""
+        chapter_count, word_count = counts
+        return NovelRead.model_validate(novel).model_copy(
+            update={
+                "chapter_count": chapter_count,
+                "word_count": word_count,
+                "series_title": series_title,
+            }
+        )
+
+    async def update_novel(self, novel_id: UUID, changes: NovelUpdate) -> NovelRead:
+        """Correct a novel's metadata fields: only the fields the body carries.
+
+        The values are checked by ``metadata.normalized_novel_updates``, so a
+        hand-written call cannot skip the contract: it normalizes only the
+        carried fields and refuses an invalid one by name. The series link
+        is checked here, where the database is: a carried ``series_id``
+        must name a series the user owns, a carried ``series_volume``
+        needs a series to belong to after the update, and leaving a
+        series takes the volume number with it — the number belongs to
+        the link, not the book.
+        ``model_fields_set`` is what makes the update partial: a field the
+        body does not carry is not a change, and a carried ``null`` is one —
+        the cleared state. The write is one UPDATE through the repository's
+        save, and ``updated_at`` rides it through the column's ``onupdate``,
+        so an edit makes the export trace honestly stale; an empty body
+        carries no field and writes nothing.
+
+        Commit and return the novel, its derived facts filled the way the
+        read paths fill them. Raise NotFoundError if it is absent or
+        unowned, or InvalidNovelUpdateError for an invalid field, named.
+        """
+        novel = await self.novels.get(novel_id)
+        if novel is None:
+            raise NotFoundError("novel not found")
+        updates = normalized_novel_updates(changes)
+        if changes.series_id is not None and await self.series.get(changes.series_id) is None:
+            raise InvalidNovelUpdateError("series_id")
+        if changes.series_volume is not None:
+            linked = updates.get("series_id", novel.series_id)
+            if linked is None:
+                raise InvalidNovelUpdateError("series_volume")
+        if "series_id" in updates and updates["series_id"] is None:
+            updates["series_volume"] = None
+        # An empty body carries no field and must not advance updated_at:
+        # save nothing, commit nothing, so "last written" stays where it was.
+        if updates:
+            novel = await self.novels.save(novel, updates)
+            await self.session.commit()
+        titles = await self.novels.series_titles([novel])
+        return self._with_counts(
+            novel,
+            (await self.novels.counts(novel_id)).get(novel_id, (0, 0)),
+            titles.get(novel.id),
+        )
+
+    async def create_series(self, title: str) -> Series:
+        """Commit a new series for this user: the name trimmed like a
+        book's, a whitespace-only one refused by field (the schema carries
+        the width), a name the user already carries refused as a duplicate
+        (409) — the select resolves a book's link by title, so one atelier
+        holds one series per name, case-insensitively. The check is the
+        cheap answer and reads the same ``lower(title)`` rule the table's
+        unique index enforces; the index is the last word, so only a create
+        that raced another past the check reaches the insert's backstop —
+        the same named refusal instead of a bare ``IntegrityError`` (#902).
+        The book-settings link rides the novel PATCH's own series check.
+
+        Raise SetupRequiredError if setup has not created the owning user.
+        """
+        await self._require_user()
+        name = title.strip()
+        if not name:
+            raise FieldRefusedError(("title",), "a series needs a name")
+        if await self.series.find_by_title(name) is not None:
+            raise DuplicateSeriesError
+        try:
+            series = await self.series.create(name)
+        except IntegrityError as error:
+            # The failed flush aborts the transaction; the caller answers
+            # 409, so roll back first and leave the session usable. Only the
+            # unique violation is the duplicate verdict — a vanished user's
+            # foreign key is not, and surfaces as itself.
+            await self.session.rollback()
+            if getattr(error.orig, "sqlstate", None) != UNIQUE_VIOLATION:
+                raise
+            raise DuplicateSeriesError from None
+        await self.session.commit()
+        return series
+
+    async def list_series(self) -> Sequence[Series]:
+        """The user's own series, alphabetical — the settings select's list."""
+        return await self.series.list()
+
+    async def delete_novel(self, novel_id: UUID) -> None:
+        """Delete a novel: the row goes, and everything it carried goes with it.
+
+        The novel-scoped foreign keys cascade in the database — chapters,
+        entities, suggestions, findings, and the entities' relations ride
+        their ends — so one delete of the root row is the whole book, and
+        the export is the safety net. Documents are the library's, not the
+        novel's, and survive. Commit the deletion; raise NotFoundError for
+        an absent or unowned novel.
+        """
+        result = await self.session.execute(
+            delete(Novel).where(Novel.id == novel_id, Novel.user_id == self.user_id)
+        )
+        if getattr(result, "rowcount", 0) == 0:
+            raise NotFoundError("novel not found")
+        await self.session.commit()
+
+    async def duplicate_novel(self, novel_id: UUID) -> NovelRead:
+        """Copy a novel and all its chapters as one new book, in one transaction.
+
+        The copy carries the book's own facts — genre, blurb, the export's
+        front matter, the wizard's settings, status and the series link —
+        under the name ``„<title> (Kopie)"``. The shelf's tracking starts
+        fresh: no volume (the number belongs to the original's place in
+        the series), no archive stamp (the copy is on the shelf) and no
+        export trace (it has never been exported). The chapters ride with
+        titles and positions as read, and each chapter's scenes with their
+        prose, overline and in-story label; each scene's attached passages
+        (the same chunks at the same attach positions) re-link onto the
+        copied scenes; the new novel has no other
+        writers yet, so the positions need no allocator's lock. Novel,
+        chapters and scenes commit together or not at all.
+
+        Return the copy with its derived facts, the read paths' shape.
+        Raise SetupRequiredError if setup has not created the owning user,
+        or NotFoundError for an absent or unowned novel.
+        """
+        await self._require_user()
+        novel = await self.novels.get(novel_id)
+        if novel is None:
+            raise NotFoundError("novel not found")
+        chapters = await self.chapters.list_for_novel(novel_id)
+        copy = await self.novels.duplicate(novel, duplicated_title(novel.title))
+        copied_chapters = await self.chapters.copy_into(copy.id, chapters)
+        # The prose rides the scenes now: each original chapter's scenes
+        # copy into its own copy, positions and labels preserved.
+        for original, copied in zip(chapters, copied_chapters, strict=True):
+            scenes = await self.scenes.list_for_chapter(original.id)
+            await self.scenes.copy_into(copied.id, scenes)
+            # The scene passages ride the copy too: the same chunks at the
+            # same attach positions, re-linked onto the copied scenes.
+            # ``copy_into`` returns None, so the copied scenes are re-read
+            # by chapter and matched to their originals by position —
+            # unique per chapter, so the mapping is exact.
+            copied_by_position = {
+                scene.position: scene.id for scene in await self.scenes.list_for_chapter(copied.id)
+            }
+            for scene in scenes:
+                for link in await self.passages.list_for_scene(scene.id):
+                    await self.passages.create(
+                        copied_by_position[scene.position], link.chunk_id, position=link.position
+                    )
+        await self.session.commit()
+        titles = await self.novels.series_titles([copy])
+        return self._with_counts(
+            copy,
+            (await self.novels.counts(copy.id)).get(copy.id, (0, 0)),
+            titles.get(copy.id),
+        )
+
+    async def activity(self, days: int = 30) -> ActivityRead:
+        """The atelier's activity across all the user's novels.
+
+        ``points`` cover the requested window oldest-first, zero-days
+        included; ``streak_days`` counts consecutive days with a nonzero
+        net ending today — or yesterday, which keeps the streak alive
+        until the day after tomorrow without writing; ``weekly_average``
+        is the mean net words per day over ALL days of the window, one
+        decimal; ``today_words`` is today's net. The day boundary is the
+        server's UTC date, the clock every other timestamp here rides.
+
+        The daily goal (W4 row 25) is the user's stored answer — the
+        settings PATCH owns the write; an absent user row or a null
+        column is the honest unset, never a book target standing in.
+        The progress is derived here the way the streak and the average
+        are: met when today's net reaches the goal, remaining what the
+        day still owes (a negative day owes the removal too).
+        ``novels`` breaks the window down per book from the same single
+        read the totals derive from, titles joined in that read.
+        """
+        if not MIN_ACTIVITY_DAYS <= days <= MAX_ACTIVITY_DAYS:
+            raise FieldRefusedError(
+                ("days",),
+                f"days must be between {MIN_ACTIVITY_DAYS} and {MAX_ACTIVITY_DAYS}",
+            )
+        today = datetime.now(UTC).date()
+        by_novel = await self.daily_words.daily_by_novel(today)
+        totals: dict[date, int] = {}
+        for _title, day_words in by_novel.values():
+            for day, words in day_words.items():
+                totals[day] = totals.get(day, 0) + words
+        start = today - timedelta(days=days - 1)
+        window = [start + timedelta(days=offset) for offset in range(days)]
+        points = [ActivityPoint(date=day, words=totals.get(day, 0)) for day in window]
+        novels = [
+            ActivityNovel(
+                novel_id=novel_id,
+                title=by_novel[novel_id][0],
+                points=[
+                    ActivityPoint(date=day, words=by_novel[novel_id][1].get(day, 0))
+                    for day in window
+                ],
+            )
+            for novel_id in sorted(by_novel)
+            if any(day in by_novel[novel_id][1] for day in window)
+        ]
+        # The streak anchors on today when today has a nonzero net, else on
+        # yesterday — a streak survives until the day after tomorrow without
+        # writing — and walks back through consecutive nonzero days. A day
+        # nets across novels first: +50 in one book and -50 in another is a
+        # zero day, not two active ones. The walk is not bounded by the
+        # window: a 40-day streak reads 40 on a 7-day window.
+        anchor = today if totals.get(today, 0) != 0 else today - timedelta(days=1)
+        streak = 0
+        day = anchor
+        while totals.get(day, 0) != 0:
+            streak += 1
+            day -= timedelta(days=1)
+        # The average's basis is every day of the window, zero-days included:
+        # the honest daily rate, rest days and all. The net is the numerator,
+        # so a window that removed more than it wrote averages negative.
+        today_words = totals.get(today, 0)
+        user = await self.session.get(User, self.user_id)
+        goal = user.daily_goal_words if user is not None else None
+        return ActivityRead(
+            points=points,
+            streak_days=streak,
+            weekly_average=round(sum(point.words for point in points) / days, 1),
+            today_words=today_words,
+            daily_goal_words=goal,
+            goal_met=goal is not None and today_words >= goal,
+            goal_remaining=max(0, goal - today_words) if goal is not None else 0,
+            novels=novels,
+        )

@@ -95,12 +95,19 @@ describe("the one failure shape", () => {
     // constructor keyword is optional in this scan.
     const bare =
       /\b(?:new\s+)?(?:Error|TypeError|RangeError|ReferenceError|SyntaxError|EvalError|URIError|AggregateError)\s*\(/;
-    for (const file of ["lib/query.ts", "lib/updates.ts"]) {
+    for (const file of [
+      "lib/query.ts",
+      "lib/updates.ts",
+      "../app/capabilities/writing/web/writingQuery.ts",
+      "../app/capabilities/knowledge/web/knowledgeQuery.ts",
+      "../app/capabilities/planning/web/planningQuery.ts",
+      "../app/capabilities/settings/web/settingsQuery.ts",
+    ]) {
       const source = readFileSync(join(WEB, file), "utf8");
       expect(
         source,
-        `${file} must not construct a bare Error — request clients ` +
-          "(web/lib/query.ts, web/lib/updates.ts) use refused() from web/lib/query.ts",
+        `${file} must not construct a bare Error — request clients use ` +
+          "refused() from web/lib/query.ts",
       ).not.toMatch(bare);
     }
   });
