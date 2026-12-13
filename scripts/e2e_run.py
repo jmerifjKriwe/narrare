@@ -226,16 +226,17 @@ def run_full(
     worker_resolver: Callable[[str], WorkerDecision] | None = None,
     now: datetime | None = None,
 ) -> int:
-    """Rename aside, resolve the scope, size by ``worker_count``, run pytest.
+    """Resolve the scope, size by ``worker_count``, run pytest under the guard.
 
-    The rename comes first, where the recipes' ``rm`` stood: even a run that
-    owes no suite (empty scope, exit 0) preserves the previous results
-    instead of deleting them. ``runner``/``path_resolver``/``worker_resolver``
-    are the injection seams the unit tests stub; by default the real
-    subprocess and the public ``scripts.worker_count`` API decide.
+    The previous results are renamed aside inside the guard, after the
+    machine lock is held and where the recipes' ``rm`` stood, so a busy run
+    (exit 3) never touches the active run's results and a run that owes no
+    suite (empty scope, exit 0 before the guard) renames nothing.
+    ``runner``/``path_resolver``/``worker_resolver`` are the injection seams
+    the unit tests stub; by default the real subprocess and the public
+    ``scripts.worker_count`` API decide.
     """
     run: Runner = runner if runner is not None else subprocess.run
-    rename_aside(results_dir, now=now)
     try:
         paths = (
             list(path_resolver(scope))
@@ -253,6 +254,7 @@ def run_full(
     print(echo_text("e2e", decision), flush=True)
     try:
         with _run_guard(decision.workers) as env:
+            rename_aside(results_dir, now=now)
             return run(
                 build_full_command(paths, decision.workers, trace_flags()), env=env
             ).returncode
@@ -268,11 +270,11 @@ def run_passthrough(
     runner: Runner | None = None,
     now: datetime | None = None,
 ) -> int:
-    """Rename aside, then run pytest with the caller's args ahead of the flags."""
+    """Rename aside under the guard, then run pytest with caller's args first."""
     run: Runner = runner if runner is not None else subprocess.run
-    rename_aside(results_dir, now=now)
     try:
         with _run_guard(_passthrough_workers(args)) as env:
+            rename_aside(results_dir, now=now)
             return run(build_passthrough_command(args, trace_flags()), env=env).returncode
     except E2eRunBusyError as exc:
         print(_busy_message(exc), file=sys.stderr)

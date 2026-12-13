@@ -67,6 +67,20 @@ def _explicit(workers: int) -> Callable[[str], WorkerDecision]:
     return decide
 
 
+@pytest.fixture(autouse=True)
+def _isolated_guard_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Isolate every test from the host machine guard.
+
+    Both entry points now run ``_run_guard``: without this, tests would
+    acquire the host's real ``$XDG_RUNTIME_DIR/narrare-e2e/e2e.lock``, reap
+    against live records and probe live ports — racing under xdist and
+    failing while a real E2E suite holds the lock. Tests that need attach
+    or their own guard dir override both locally, after this fixture.
+    """
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path / "xdg-runtime"))
+    monkeypatch.delenv("NARRE_E2E_ATTACH", raising=False)
+
+
 # --- trace flags -----------------------------------------------------------
 
 
@@ -252,9 +266,10 @@ def test_run_full_renames_aside_then_runs_pytest(
     assert "E2E on 2 worker(s)" in capsys.readouterr().out
 
 
-def test_run_full_empty_scope_exits_zero_without_pytest_but_still_renames(
+def test_run_full_empty_scope_exits_zero_without_pytest_and_without_renaming(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    """Empty scope returns before the guard, so the deferred rename never runs."""
     results = tmp_path / "test-results"
     _seed_results(results)
     runner = FakeRunner()
@@ -269,7 +284,8 @@ def test_run_full_empty_scope_exits_zero_without_pytest_but_still_renames(
     )
     assert code == 0
     assert runner.calls == []
-    assert len(list(tmp_path.glob("test-results.prev-*"))) == 1
+    assert (results / "sentinel.txt").read_text(encoding="utf-8") == "first run traces"
+    assert list(tmp_path.glob("test-results.prev-*")) == []
     assert "no capability touched — no browser suite owed" in capsys.readouterr().out
 
 
@@ -428,6 +444,49 @@ def test_busy_run_returns_3_without_invoking_runner(
 ) -> None:
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
     monkeypatch.delenv("NARRE_E2E_ATTACH", raising=False)
+    results = tmp_path / "test-results"
+    _seed_results(results)
+    runner = FakeRunner()
+    with run_lock(environ={"XDG_RUNTIME_DIR": str(tmp_path)}):
+        code = e2e_run.run_full(
+            "all",
+            "1",
+            results_dir=results,
+            runner=runner,
+            path_resolver=lambda scope: ["e2e/shell"],
+            worker_resolver=_explicit(1),
+        )
+    assert code == 3
+    assert runner.calls == []
+    # Busy under the lock: the deferred rename must not have run.
+    assert (results / "sentinel.txt").read_text(encoding="utf-8") == "first run traces"
+    assert list(tmp_path.glob("test-results.prev-*")) == []
+    err = capsys.readouterr().err
+    assert "another local E2E run is active" in err
+    assert len(err.strip().splitlines()) == 1
+
+
+def test_attach_mode_bypasses_guard(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Attached: no lock (succeeds while held), no reap, no allocate, no identity."""
+    guard_keys = (
+        "NARRE_E2E_RUN_ID",
+        "NARRE_E2E_RUN_OWNER_PID",
+        "NARRE_E2E_API_PORT",
+        "NARRE_E2E_WEB_PORT",
+    )
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("NARRE_E2E_ATTACH", "http://127.0.0.1:8080")
+    for key in guard_keys:
+        monkeypatch.delenv(key, raising=False)
+
+    def _refuse_allocate(*args: object, **kwargs: object) -> tuple[int, int]:
+        raise AssertionError("allocate_port_pair reached in attach mode")
+
+    def _refuse_reap(*args: object, **kwargs: object) -> int:
+        raise AssertionError("reap_orphaned_stacks reached in attach mode")
+
+    monkeypatch.setattr(e2e_run, "allocate_port_pair", _refuse_allocate)
+    monkeypatch.setattr(e2e_run, "reap_orphaned_stacks", _refuse_reap)
     runner = FakeRunner()
     with run_lock(environ={"XDG_RUNTIME_DIR": str(tmp_path)}):
         code = e2e_run.run_full(
@@ -438,35 +497,11 @@ def test_busy_run_returns_3_without_invoking_runner(
             path_resolver=lambda scope: ["e2e/shell"],
             worker_resolver=_explicit(1),
         )
-    assert code == 3
-    assert runner.calls == []
-    err = capsys.readouterr().err
-    assert "another local E2E run is active" in err
-    assert len(err.strip().splitlines()) == 1
-
-
-def test_attach_mode_bypasses_guard(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setenv("NARRE_E2E_ATTACH", "http://127.0.0.1:8080")
-    monkeypatch.delenv("NARRE_E2E_RUN_ID", raising=False)
-    monkeypatch.delenv("NARRE_E2E_RUN_OWNER_PID", raising=False)
-
-    def _refuse(*args: object, **kwargs: object) -> tuple[int, int]:
-        raise AssertionError("allocate_port_pair reached in attach mode")
-
-    monkeypatch.setattr(e2e_run, "allocate_port_pair", _refuse)
-    runner = FakeRunner()
-    code = e2e_run.run_full(
-        "all",
-        "1",
-        results_dir=tmp_path / "test-results",
-        runner=runner,
-        path_resolver=lambda scope: ["e2e/shell"],
-        worker_resolver=_explicit(1),
-    )
     assert code == 0
     assert runner.calls != []
     assert runner.env is not None
-    assert "NARRE_E2E_RUN_ID" not in runner.env
+    for key in guard_keys:
+        assert key not in runner.env
     assert runner.env["NARRE_E2E_ATTACH"] == "http://127.0.0.1:8080"
 
 
@@ -553,18 +588,106 @@ def test_passthrough_busy_run_returns_3_without_invoking_runner(
 ) -> None:
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
     monkeypatch.delenv("NARRE_E2E_ATTACH", raising=False)
+    results = tmp_path / "test-results"
+    _seed_results(results)
     runner = FakeRunner()
     with run_lock(environ={"XDG_RUNTIME_DIR": str(tmp_path)}):
         code = e2e_run.run_passthrough(
             ["some_test.py"],
-            results_dir=tmp_path / "test-results",
+            results_dir=results,
             runner=runner,
         )
     assert code == 3
     assert runner.calls == []
+    # Busy under the lock: the deferred rename must not have run.
+    assert (results / "sentinel.txt").read_text(encoding="utf-8") == "first run traces"
+    assert list(tmp_path.glob("test-results.prev-*")) == []
     err = capsys.readouterr().err
     assert "another local E2E run is active" in err
     assert len(err.strip().splitlines()) == 1
+
+
+def test_full_run_holds_lock_during_runner_execution(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The machine lock stays held while pytest runs: a nested acquire is busy."""
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.delenv("NARRE_E2E_ATTACH", raising=False)
+
+    def _allocate(workers: int, environ: object = None) -> tuple[int, int]:
+        return (8100, 3200)
+
+    monkeypatch.setattr(e2e_run, "allocate_port_pair", _allocate)
+    runner = FakeRunner()
+    seen: dict[str, str] = {}
+
+    def _run_and_probe(cmd: Sequence[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        try:
+            with run_lock(environ={"XDG_RUNTIME_DIR": str(tmp_path)}):
+                seen["nested"] = "acquired"
+        except E2eRunBusyError:
+            seen["nested"] = "busy"
+        return runner(cmd, **kwargs)
+
+    code = e2e_run.run_full(
+        "all",
+        "1",
+        results_dir=tmp_path / "test-results",
+        runner=_run_and_probe,
+        path_resolver=lambda scope: ["e2e/shell"],
+        worker_resolver=_explicit(1),
+    )
+    assert code == 0
+    assert seen == {"nested": "busy"}
+
+
+def test_reap_runs_inside_lock_before_allocate(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Order under the held lock: reap (nested acquire busy) -> allocate -> run."""
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.delenv("NARRE_E2E_ATTACH", raising=False)
+    events: list[str] = []
+    run_ids: list[str] = []
+    worker_counts: list[int] = []
+    seen: dict[str, str] = {}
+
+    def _reap(run_id: str, environ: object = None) -> int:
+        events.append("reap")
+        run_ids.append(run_id)
+        try:
+            with run_lock(environ={"XDG_RUNTIME_DIR": str(tmp_path)}):
+                seen["nested"] = "acquired"
+        except E2eRunBusyError:
+            seen["nested"] = "busy"
+        return 0
+
+    def _allocate(workers: int, environ: object = None) -> tuple[int, int]:
+        events.append("allocate")
+        worker_counts.append(workers)
+        return (8100, 3200)
+
+    runner = FakeRunner()
+
+    def _run(cmd: Sequence[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        events.append("run")
+        return runner(cmd, **kwargs)
+
+    monkeypatch.setattr(e2e_run, "reap_orphaned_stacks", _reap)
+    monkeypatch.setattr(e2e_run, "allocate_port_pair", _allocate)
+    code = e2e_run.run_full(
+        "all",
+        "1",
+        results_dir=tmp_path / "test-results",
+        runner=_run,
+        path_resolver=lambda scope: ["e2e/shell"],
+        worker_resolver=_explicit(1),
+    )
+    assert code == 0
+    assert events == ["reap", "allocate", "run"]
+    assert seen == {"nested": "busy"}
+    assert worker_counts == [1]
+    assert run_ids[0].startswith(str(os.getpid()) + "-")
 
 
 # --- CLI forms ------------------------------------------------------------------
