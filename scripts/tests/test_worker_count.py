@@ -336,8 +336,9 @@ def test_the_real_probe_returns_a_non_negative_int_or_none() -> None:
 def test_public_api_returns_the_e2e_attached_echo_decision(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Task 4 imports resolve_workers/echo_text publicly: attached beats an
-    explicit count, the decision is not explicit, HEAD string verbatim."""
+    """``scripts.e2e_run`` imports resolve_workers/echo_text publicly: attached
+    beats an explicit count, the decision is not explicit, the recipes'
+    string verbatim."""
     monkeypatch.setenv("NARRE_E2E_ATTACH", "http://127.0.0.1:8000")
     decision = worker_count.resolve_workers("e2e", "2")
     assert decision.workers == 0

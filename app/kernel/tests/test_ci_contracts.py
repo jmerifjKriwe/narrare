@@ -415,7 +415,9 @@ def test_the_heavy_jobs_skip_only_for_docs_only() -> None:
 
 def test_the_lint_job_runs_the_docs_gate_only_for_docs_only() -> None:
     lint = _load_yaml(WORKFLOWS / "_lint.yml")["jobs"]["lint-types"]
-    by_run = {str(step.get("run")): step for step in _steps(lint) if step.get("run")}
+    run_steps = [step for step in _steps(lint) if step.get("run")]
+    by_run = {str(step.get("run")): step for step in run_steps}
+    assert len(run_steps) == len(by_run)
     # P-02: the fast gate is single-sourced — one 'just check' step carries
     # the lint/typecheck/brand/token legs on the code path; the replicated
     # per-leg run lines must not return.

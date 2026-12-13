@@ -11,8 +11,8 @@ This module is the one tested home for that job control, stdlib
 - ``just dev-api`` and ``just dev-web`` then start as children;
 - SIGINT or SIGTERM to the supervisor, or either child exiting for any
   reason, terminates both children and waits for them; the supervisor
-  exits with the first exiting child's code (on the signal path, the
-  first child's code after termination);
+  exits with the first exiting child's code
+  (on the signal path, 128 + signum for the first received signal);
 - termination escalates: SIGTERM (to the child's process group where
   POSIX sessions make one — see below), a bounded wait, then SIGKILL.
   On POSIX a child therefore cannot outlive the supervisor on a port;

@@ -1,4 +1,4 @@
-"""Guarded ``check-generated`` gate (P-06): pre-flight, generate, re-check.
+"""Guarded ``check-generated`` gate: pre-flight, generate, re-check.
 
 ``scripts.check_generated`` replaces the mutating shebang body the
 ``check-generated`` recipe used to carry: it ran ``just generate`` first and
@@ -9,7 +9,7 @@ indistinguishable from the check's output (F-21). The guarded entry instead:
 1. pre-flights the identical scoped ``git status``; a dirty generated tree
    prints its paths and exits 1 without generating at all;
 2. runs ``just generate`` as a shell-free subprocess list, by recipe name
-   (the P-10 mid-body exclusion this task owns);
+   (the deliberate mid-body exclusion);
 3. re-runs the scoped status and exits 1 with the recipe's stale message
    when regeneration changed committed files, else 0.
 
@@ -29,7 +29,7 @@ from scripts import check_generated
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-# The generated-path set copied verbatim from the HEAD recipe body
+# The generated-path set copied verbatim from the previous recipe body
 # (justfile:304-306 at audit time). The gate must scope its status to
 # exactly these paths — no more, no fewer.
 EXPECTED_PATHS: tuple[str, ...] = (
@@ -122,7 +122,7 @@ def test_clean_tree_generates_and_exits_zero() -> None:
 
 
 def test_every_call_is_anchored_at_the_repo_root(capsys: pytest.CaptureFixture[str]) -> None:
-    """A-02 cwd anchoring: no ``--no-cd``; every subprocess runs with cwd at
+    """Cwd anchoring: no ``--no-cd``; every subprocess runs with cwd at
     the justfile directory (the repo root), wherever the entry was launched."""
     runner = FakeRunner(["", ""])
     assert check_generated.check_generated(runner=runner) == 0
@@ -192,7 +192,7 @@ def test_stale_after_generate_exits_one_with_the_head_message(
 
 
 def test_generate_failure_propagates_its_code_without_a_second_status() -> None:
-    """``set -e`` semantics of the HEAD shebang: a failing generate stops
+    """``set -e`` semantics of the previous shebang recipe: a failing generate stops
     the gate with generate's own exit code."""
     runner = FakeRunner([""], generate_code=7)
     assert check_generated.check_generated(runner=runner) == 7

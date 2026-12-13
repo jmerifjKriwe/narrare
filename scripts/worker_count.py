@@ -189,9 +189,9 @@ def decide_workers(
 class WorkerDecision:
     """A resolved worker count plus the context its echo line needs.
 
-    Public for Task 4's E2E entry, which imports this module and must print
+    Public for ``scripts.e2e_run``, which imports this module and must print
     the recipes' echo strings itself: ``resolve_workers`` probes and
-    decides, ``echo_text`` renders the HEAD line for the decision."""
+    decides, ``echo_text`` renders the recipes' echo line for the decision."""
 
     workers: int
     """The count to hand to pytest's ``-n``."""
@@ -236,7 +236,7 @@ def resolve_workers(mode: Mode, workers: str = "") -> WorkerDecision:
 
 def worker_count(mode: Mode, workers: str = "") -> int:
     """The worker count for ``mode``, probing memory, cpus and the
-    ``NARRE_E2E_ATTACH`` environment as the recipes did. Task 4's E2E entry
+    ``NARRE_E2E_ATTACH`` environment as the recipes did. ``scripts.e2e_run``
     imports this (or ``resolve_workers`` + ``echo_text`` when it needs the
     echo line too) rather than shelling out to the CLI."""
     return resolve_workers(mode, workers).workers
@@ -245,7 +245,7 @@ def worker_count(mode: Mode, workers: str = "") -> int:
 def echo_text(mode: Mode, decision: WorkerDecision) -> str:
     """The recipes' human line for a decision, without the trailing newline.
 
-    Public for Task 4's E2E entry: the e2e strings (attached instance and
+    Public for ``scripts.e2e_run``: the e2e strings (attached instance and
     auto-sized memory) are reachable here, not only through the CLI."""
     if decision.attached_value:
         if mode == "test":
@@ -261,11 +261,6 @@ def echo_text(mode: Mode, decision: WorkerDecision) -> str:
 def _echo(mode: Mode, decision: WorkerDecision) -> None:
     """Print the decision's line on stderr so stdout stays the bare count."""
     print(echo_text(mode, decision), file=sys.stderr)
-
-
-# Backwards-compatible private aliases for existing internal callers/tests.
-_Decision = WorkerDecision
-_resolve = resolve_workers
 
 
 def main(argv: Sequence[str] | None = None) -> int:

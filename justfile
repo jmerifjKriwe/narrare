@@ -100,7 +100,7 @@ typecheck:
     uv run pyright
     pnpm --dir web typecheck
 
-# Measure embedding retrieval quality (advisory, not a gate)
+# Measure embedding retrieval quality (advisory, not a gate).
 [positional-arguments]
 [group("Tests")]
 embed-eval *args:
@@ -149,7 +149,7 @@ test-docs:
 test-e2e scope="affected" workers="":
     uv run python -m scripts.e2e_run --scope "{{scope}}" --workers "{{workers}}"
 
-# Example: just test-e2e-file <file> --lf — setup's suite is back; more return with each rebuilt wave.
+# Example: just test-e2e-file <file> --lf.
 # The per-test timeout is each module's own marker (35 modules at 240 s, 3 at 120 s, 1 at 180 s); the CLI value is the floor for a module without one.
 # Tracing and screenshots keep every failure in test-results/ — CI-only: _e2e.yml sets NARRE_E2E_TRACE=1; a local run opts in by exporting it.
 # One E2E file, node or `-k` selection with the suite's own marker and timeout (no affected resolver).
@@ -232,7 +232,6 @@ db-init:
 [confirm("Drop narrare_v2_dev and recreate it?")]
 [group("DB")]
 db-reset:
-    @echo "This drops narrare_v2_dev. Ctrl+C to cancel."
     docker compose -f docker-compose.dev.yml exec -T postgres \
         psql -U narrare -d postgres -c "DROP DATABASE IF EXISTS narrare_v2_dev WITH (FORCE)"
     docker compose -f docker-compose.dev.yml exec -T postgres \

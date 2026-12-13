@@ -1,4 +1,4 @@
-"""Guarded ``check-generated`` gate (P-06): pre-flight, generate, re-check.
+"""Guarded ``check-generated`` gate: pre-flight, generate, re-check.
 
 Replaces the shebang body the ``check-generated`` recipe used to carry, which
 ran ``just generate`` before its ``git status`` comparison: a local run of a
@@ -14,7 +14,7 @@ stale/fresh verdict (F-21). The guarded entry instead:
    commit or stash them first`` — ``just generate`` never runs, so the
    user's tree is left exactly as found;
 2. runs ``just generate`` as a subprocess list with no shell, by recipe
-   name (the deliberate P-10 mid-body exclusion: inlining the three
+   name (the deliberate mid-body exclusion: inlining the three
    generation legs here would fork the ``generate`` recipe);
 3. re-runs the scoped status: output prints and exits 1 with the recipe's
    message (``committed generated files are stale: ...``), empty exits 0.
@@ -24,7 +24,7 @@ or a failing ``just generate`` stops the gate with that command's exit code.
 Generation output streams through (the generate call captures nothing), as
 the recipe's own output did.
 
-A-02 anchoring: recipes run with cwd at the justfile's directory, and so does
+Anchoring: recipes run with cwd at the justfile's directory, and so does
 every subprocess here — ``REPO_ROOT`` (this file's grandparent) is passed as
 ``cwd`` throughout, so ``just`` finds the same justfile the recipe ran from
 wherever the entry was launched. No ``--no-cd`` anywhere.
@@ -80,7 +80,7 @@ def build_generate_command(just: str = "just") -> list[str]:
 def _scoped_status(runner: Runner, paths: Sequence[str]) -> tuple[int, str]:
     """Run the scoped status; ``(exit code, stdout)`` — stdout only on success.
 
-    Only stdout is captured — the bash ``$(...)`` shape the HEAD recipe used
+    Only stdout is captured — the bash ``$(...)`` shape the previous recipe used
     (and ``scripts.e2e_run``'s pattern): git's own stderr streams through
     uncaptured on warnings and failures alike, so a failing status is never
     a silent exit code.

@@ -459,6 +459,12 @@ def test_main_bad_workers_exits_two(
 ) -> None:
     """Through the real worker sizing: an unparseable count is exit 2, named."""
     monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("NARRE_E2E_ATTACH", raising=False)
+
+    def _fail_run(cmd: Sequence[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        raise AssertionError("subprocess.run reached: bad workers must exit 2 first")
+
+    monkeypatch.setattr(e2e_run.subprocess, "run", _fail_run)
 
     def fake_resolve(scope: str, runner: e2e_run.Runner | None = None) -> list[str]:
         return ["app/capabilities/settings/e2e"]
