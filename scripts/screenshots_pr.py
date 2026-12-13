@@ -49,8 +49,8 @@ def _gh_binary() -> str:
     return resolved
 
 
-def pending_screenshot_pr(repository: str, token: str) -> int | None:
-    """The oldest open same-repository ``chore/screenshots-*`` PR against main.
+def pending_pr_for_prefix(repository: str, token: str, prefix: str) -> int | None:
+    """The oldest open same-repository PR with ``prefix`` branches against main.
 
     Existence only: the PR may be stale and is never updated or closed here.
     """
@@ -85,10 +85,15 @@ def pending_screenshot_pr(repository: str, token: str) -> int | None:
     numbers = [
         int(str(pull_request["number"]))
         for pull_request in pull_requests
-        if str(pull_request.get("headRefName", "")).startswith(SCREENSHOT_BRANCH_PREFIX)
+        if str(pull_request.get("headRefName", "")).startswith(prefix)
         and not pull_request.get("isCrossRepository", False)
     ]
     return min(numbers) if numbers else None
+
+
+def pending_screenshot_pr(repository: str, token: str) -> int | None:
+    """The oldest open same-repository ``chore/screenshots-*`` PR against main."""
+    return pending_pr_for_prefix(repository, token, SCREENSHOT_BRANCH_PREFIX)
 
 
 def main(argv: Sequence[str] | None = None) -> int:

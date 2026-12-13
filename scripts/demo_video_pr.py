@@ -6,47 +6,25 @@ after newer UI changes. This module only detects that one exists; it never
 updates, closes or force-pushes it. The workflow defers to it, and a human
 closes or replaces the old PR when the newer films matter.
 
-Only a same-repository PR counts: a fork may use the same branch name without
-being the workflow's branch. ``gh`` is invoked with a fixed argv and no shell,
-and the token is passed through its environment. The repository is accepted
-only as ``owner/name``: GitHub supplies exactly that, and checking before the
-call keeps a crafted CLI value from being read as a ``gh`` option. The CLI
-prints ``pending=<positive number>`` or ``pending=none`` for the workflow;
-finding a PR is a successful outcome, not a failure. The workflow treats any
-other output, including ``pending=0``, as a broken lookup and fails before
-creating a branch.
+The lookup itself is the shared one in `scripts/screenshots_pr.py` (fixed
+``gh`` argv, token through the environment, ``owner/name`` validation); this
+module binds it to the ``chore/demo-videos-`` branch prefix and keeps the
+``pending=<number>|none`` CLI shape the workflow consumes.
 """
 
 from __future__ import annotations
 
 import argparse
-import json
 import os
-import re
-import shutil
-import subprocess  # nosec B404 - fixed argv gh query, no shell
 from typing import TYPE_CHECKING
+
+from scripts.screenshots_pr import InvalidRepositoryError, pending_pr_for_prefix
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
 DEMO_VIDEO_BRANCH_PREFIX = "chore/demo-videos-"
-BASE_BRANCH = "main"
-JSON_FIELDS = "number,headRefName,isCrossRepository"
 NONE = "pending=none"
-REPOSITORY = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_.][A-Za-z0-9_.-]*")
-
-
-class InvalidRepositoryError(ValueError):
-    """The repository argument is not a plain ``owner/name``."""
-
-
-def _gh_binary() -> str:
-    """Resolve ``gh`` to an absolute path; the workflow runner always has it."""
-    resolved = shutil.which("gh")
-    if resolved is None:
-        raise RuntimeError("gh is required to look up pending demo-video pull requests")
-    return resolved
 
 
 def pending_demo_video_pr(repository: str, token: str) -> int | None:
@@ -54,41 +32,7 @@ def pending_demo_video_pr(repository: str, token: str) -> int | None:
 
     Existence only: the PR may be stale and is never updated or closed here.
     """
-    if not REPOSITORY.fullmatch(repository):
-        raise InvalidRepositoryError(f"--repository must be owner/name, got {repository!r}")
-    completed = subprocess.run(  # noqa: S603  # nosec  # fixed argv, no shell
-        [
-            _gh_binary(),
-            "pr",
-            "list",
-            "--repo",
-            repository,
-            "--base",
-            BASE_BRANCH,
-            "--state",
-            "open",
-            "--limit",
-            "100",
-            "--json",
-            JSON_FIELDS,
-        ],
-        check=False,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        env={**os.environ, "GH_TOKEN": token},
-    )
-    if completed.returncode != 0:
-        detail = completed.stderr.strip()
-        raise RuntimeError(f"gh pr list failed ({completed.returncode}): {detail}")
-    pull_requests: list[dict[str, object]] = json.loads(completed.stdout)
-    numbers = [
-        int(str(pull_request["number"]))
-        for pull_request in pull_requests
-        if str(pull_request.get("headRefName", "")).startswith(DEMO_VIDEO_BRANCH_PREFIX)
-        and not pull_request.get("isCrossRepository", False)
-    ]
-    return min(numbers) if numbers else None
+    return pending_pr_for_prefix(repository, token, DEMO_VIDEO_BRANCH_PREFIX)
 
 
 def main(argv: Sequence[str] | None = None) -> int:

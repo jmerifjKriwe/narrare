@@ -25,6 +25,7 @@ import pytest
 import yaml  # pyright: ignore[reportMissingTypeStubs]
 
 from scripts.demo_video_decide import decide, load_recipes, recipes_for_paths
+from scripts.demo_video_decide import main as decide_main
 
 ROOT = Path(__file__).resolve().parents[3]
 WORKFLOW = ROOT / ".github" / "workflows" / "demo-videos.yml"
@@ -275,6 +276,7 @@ def test_pending_pr_lookup_filters_to_same_repo_demo_branch(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import scripts.demo_video_pr as pr_module
+    import scripts.screenshots_pr as shared_pr_module
 
     payload = json.dumps(
         [
@@ -288,8 +290,8 @@ def test_pending_pr_lookup_filters_to_same_repo_demo_branch(
     def fake_run(*_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
         return subprocess.CompletedProcess(args=[], returncode=0, stdout=payload, stderr="")
 
-    monkeypatch.setattr(pr_module, "_gh_binary", lambda: "gh")
-    monkeypatch.setattr(pr_module.subprocess, "run", fake_run)
+    monkeypatch.setattr(shared_pr_module, "_gh_binary", lambda: "gh")
+    monkeypatch.setattr(shared_pr_module.subprocess, "run", fake_run)
     assert pr_module.pending_demo_video_pr("owner/repo", "token") == 4
 
 
@@ -439,3 +441,129 @@ def test_pr_main_prints_both_pending_shapes(
     monkeypatch.setattr(pr_module, "pending_demo_video_pr", fake_seven)
     assert pr_module.main(["--repository", "owner/repo", "--token", "t"]) == 0
     assert capsys.readouterr().out.strip() == "pending=7"
+
+
+# --- decide CLI, recipe-shape and git-failure coverage ---
+
+
+def test_main_prints_run_reason_and_recipes_for_both_shapes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = _init_repo(tmp_path)
+    _seed_two_recipes(repo)
+    before = _head(repo)
+    sha = _commit_change(repo, "docs/notes.md")
+
+    assert (
+        decide_main(
+            [
+                "--event",
+                "push",
+                "--before",
+                before,
+                "--sha",
+                sha,
+                "--root",
+                str(repo),
+            ]
+        )
+        == 0
+    )
+    out = capsys.readouterr().out
+    assert "run=false" in out
+    assert "recipes=" in out
+    assert "recipes_json=[]" in out
+
+    assert (
+        decide_main(
+            [
+                "--event",
+                "schedule",
+                "--before",
+                ZERO_SHA,
+                "--sha",
+                sha,
+                "--root",
+                str(repo),
+            ]
+        )
+        == 0
+    )
+    out = capsys.readouterr().out
+    assert "run=true" in out
+    assert "recipes=entity-interview,first-start" in out
+    assert 'recipes_json=["entity-interview", "first-start"]' in out
+
+
+def test_main_rejects_a_malformed_sha_with_usage_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = _init_repo(tmp_path)
+    _seed_two_recipes(repo)
+    with pytest.raises(SystemExit) as excinfo:
+        decide_main(
+            [
+                "--event",
+                "push",
+                "--before",
+                _head(repo),
+                "--sha",
+                "not-a-sha",
+                "--root",
+                str(repo),
+            ]
+        )
+    assert excinfo.value.code == 2
+    assert "40-character hex" in capsys.readouterr().err
+
+
+def test_load_recipes_rejects_invalid_shapes(tmp_path: Path) -> None:
+    cases = [
+        ("[1, 2]", "file.json", "recipe must be a JSON object"),
+        (
+            json.dumps({"id": "Bad Id", "packages": ["x"]}),
+            "x.json",
+            "recipe id must be a slug",
+        ),
+        (
+            json.dumps({"id": "x", "packages": "y"}),
+            "x.json",
+            "packages must be a non-empty list",
+        ),
+        (json.dumps({"id": "x", "packages": []}), "x.json", "non-empty list"),
+        (
+            json.dumps({"id": "x", "packages": ["Bad-Pkg"]}),
+            "x.json",
+            "invalid capture package",
+        ),
+    ]
+    for index, (content, filename, message) in enumerate(cases):
+        root = tmp_path / f"case{index}"
+        demos = root / "docs" / "demos"
+        demos.mkdir(parents=True)
+        (demos / filename).write_text(content, encoding="utf-8")
+        with pytest.raises(ValueError, match=message):
+            load_recipes(root)
+
+
+def test_decide_requires_git(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo = _init_repo(tmp_path)
+    _seed_two_recipes(repo)
+
+    def _missing_git(name: str) -> None:
+        return None
+
+    monkeypatch.setattr("scripts.demo_video_decide.shutil.which", _missing_git)
+    with pytest.raises(RuntimeError, match="git is required"):
+        decide("push", "1" * 40, "2" * 40, repo)
+
+
+def test_decide_surfaces_a_failed_git_query(tmp_path: Path) -> None:
+    demos = tmp_path / "docs" / "demos"
+    demos.mkdir(parents=True)
+    (demos / "first-start.json").write_text(
+        json.dumps({"id": "first-start", "packages": ["first_start"]}),
+        encoding="utf-8",
+    )
+    with pytest.raises(RuntimeError, match=r"git log .* failed"):
+        decide("push", "1" * 40, "2" * 40, tmp_path)
