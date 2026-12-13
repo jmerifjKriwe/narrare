@@ -190,11 +190,14 @@ jobs:
           # The exported GH_TOKEN authenticates the query without putting
           # it in argv.
           pending=$(python3 -m scripts.screenshots_pr --repository "$REPOSITORY")
-          # The lookup has exactly two valid shapes: pending=none, or a
-          # positive PR number (GitHub starts at 1) with its
-          # chore/screenshots-<run id> branch. Anything else means the
-          # lookup broke; fail loudly instead of mistaking it for "no PR"
-          # and publishing again.
+          # The lookup has two valid shapes: pending=none, or a positive
+          # PR number (GitHub starts at 1) with its chore/screenshots-<run
+          # id> branch. A dispatch from a feature branch checks out main's
+          # older screenshots_pr CLI, which prints only the number
+          # (pending=<number>); that branchless shape is accepted too and
+          # its branch is resolved through gh pr view before validation.
+          # Anything else means the lookup broke; fail loudly instead of
+          # mistaking it for "no PR" and publishing again.
           fail_lookup() {
             local detail=${pending//$'\n'/ }
             echo "::error::Screenshot PR lookup returned an unexpected value: '$detail' (expected pending=none or pending=<positive number> branch=chore/screenshots-<run id>)"
@@ -205,30 +208,42 @@ jobs:
           case "$pending" in
             pending=none)
               ;;
-            pending=[1-9]*)
+            pending=[1-9]*" branch="*)
               pending_number=${pending#pending=}
               pending_number=${pending_number%% *}
               pending_branch=${pending#* branch=}
-              case "$pending_number" in
-                ''|*[!0-9]*) fail_lookup ;;
-              esac
-              case "$pending_branch" in
-                chore/screenshots-[0-9]*)
-                  pending_suffix=${pending_branch#chore/screenshots-}
-                  case "$pending_suffix" in
-                    ''|*[!0-9]*) fail_lookup ;;
-                  esac
-                  ;;
-                *) fail_lookup ;;
-              esac
-              if [ "$pending" != "pending=$pending_number branch=$pending_branch" ]; then
-                fail_lookup
-              fi
+              ;;
+            pending=[1-9]*)
+              pending_number=${pending#pending=}
               ;;
             *)
               fail_lookup
               ;;
           esac
+          if [ -n "$pending_number" ]; then
+            case "$pending_number" in
+              ''|*[!0-9]*) fail_lookup ;;
+            esac
+            if [ -z "$pending_branch" ]; then
+              if ! pending_branch=$(gh pr view "$pending_number" --repo "$REPOSITORY" --json headRefName --jq .headRefName); then
+                fail_lookup
+              fi
+            fi
+            case "$pending_branch" in
+              chore/screenshots-[0-9]*)
+                pending_suffix=${pending_branch#chore/screenshots-}
+                case "$pending_suffix" in
+                  ''|*[!0-9]*) fail_lookup ;;
+                esac
+                ;;
+              *) fail_lookup ;;
+            esac
+            case "$pending" in
+              "pending=$pending_number branch=$pending_branch"|"pending=$pending_number")
+                ;;
+              *) fail_lookup ;;
+            esac
+          fi
           # The token reaches git through the credential helper's environment
           # (checkout runs with persist-credentials: false), never the URL
           # or argv. Single quotes are the point: the helper's own shell
@@ -253,12 +268,34 @@ jobs:
             # non-fast-forward push (the branch moved concurrently)
             # fails this run loud, and the next run (pending-open
             # forces every shot) stacks correctly on the moved branch.
+            capture_head=$(git rev-parse HEAD)
             capture_dir=$(mktemp -d)
             cp -a assets/screenshots "$capture_dir/screenshots"
             cp docs/screenshots/README.md "$capture_dir/README.md"
             git reset --hard HEAD
-            git fetch "$push_url" "refs/heads/${pending_branch}"
-            git checkout -b "$pending_branch" FETCH_HEAD
+            # Stale-run guard: the pending branch's bot commits stack on a
+            # main commit (its capture base, the merge-base of the fetched
+            # pending tip with main). When this run captured from a strict
+            # ancestor of that base, the pending captures were made from a
+            # newer main commit than this run's, so mirroring this run's
+            # older frames over them would silently revert the newer ones
+            # (a retried old-sha run, or a PR opened during capture).
+            # Equal or descendant capture bases proceed as before. The
+            # fetch unshallows first when the checkout is shallow, so the
+            # merge-base is computed from complete history.
+            if [ "$(git rev-parse --is-shallow-repository)" = "true" ]; then
+              git fetch --unshallow "$push_url" "refs/heads/main:refs/remotes/origin/main" "refs/heads/${pending_branch}:refs/remotes/origin/${pending_branch}"
+            else
+              git fetch "$push_url" "refs/heads/main:refs/remotes/origin/main" "refs/heads/${pending_branch}:refs/remotes/origin/${pending_branch}"
+            fi
+            pending_tip=$(git rev-parse "refs/remotes/origin/${pending_branch}")
+            pending_base=$(git merge-base "$pending_tip" refs/remotes/origin/main)
+            if [ "$capture_head" != "$pending_base" ] && git merge-base --is-ancestor "$capture_head" "$pending_base"; then
+              echo "stale screenshot run: captures from $capture_head predate the pending branch base $pending_base; leaving $pending_branch untouched"
+              rm -rf "$capture_dir"
+              exit 0
+            fi
+            git checkout -b "$pending_branch" "$pending_tip"
             rm -rf assets/screenshots
             cp -a "$capture_dir/screenshots" assets/screenshots
             cp "$capture_dir/README.md" docs/screenshots/README.md
