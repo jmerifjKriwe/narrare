@@ -21,7 +21,7 @@ import { type Entity, type Relation } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import { apiMock, reply } from "@shell/lib/test/api";
-import { de, merged } from "@shell/lib/test/catalogs";
+import { catalogText, de, merged } from "@shell/lib/test/catalogs";
 
 import { EntityDossier } from "./EntityDossier";
 
@@ -43,7 +43,7 @@ describe("the bookmark and export notes speak to the reader", () => {
         "knowledge.dossier.bookmarkNote",
         "knowledge.dossier.exportNote",
       ] as const) {
-        const note = merged[locale][key];
+        const note = catalogText(merged[locale], key);
         expect(note).toBe(STATUS_NOTE[locale]);
         expect(note).not.toMatch(FUTURE_PROMISE);
       }
@@ -130,13 +130,13 @@ describe("the footer's edit and delete doors are live", () => {
   it("edit opens the prefilled edit dialog and save fires the real PATCH", async () => {
     api.PATCH.mockResolvedValue(reply.patch("/api/knowledge/entities/{entity_id}", 200, MAYA));
     mountDossier();
-    const edit = screen.getByRole("button", { name: de["knowledge.dossier.edit"] });
+    const edit = screen.getByRole("button", { name: catalogText(de, "knowledge.dossier.edit") });
     expect((edit as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(edit);
     const dialog = await screen.findByRole("dialog");
-    expect((within(dialog).getByLabelText(de["knowledge.crud.nameLabel"]) as HTMLInputElement).value).toBe("Dr. Maya Chen");
-    fireEvent.change(within(dialog).getByLabelText(de["knowledge.crud.nameLabel"]), { target: { value: "Maya" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: de["knowledge.crud.save"] }));
+    expect((within(dialog).getByLabelText(catalogText(de, "knowledge.crud.nameLabel")) as HTMLInputElement).value).toBe("Dr. Maya Chen");
+    fireEvent.change(within(dialog).getByLabelText(catalogText(de, "knowledge.crud.nameLabel")), { target: { value: "Maya" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, "knowledge.crud.save") }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(api.PATCH).toHaveBeenCalledWith("/api/knowledge/entities/{entity_id}", {
       params: { path: { entity_id: "e1" } },
@@ -150,7 +150,7 @@ describe("the footer's edit and delete doors are live", () => {
     fireEvent.click(document.getElementById("dossier-delete") as HTMLElement);
     const confirm = await screen.findByRole("alertdialog");
     expect(within(confirm).getByText(/2 Relationen/)).toBeTruthy();
-    fireEvent.click(within(confirm).getByRole("button", { name: de["knowledge.crud.deleteConfirm"] }));
+    fireEvent.click(within(confirm).getByRole("button", { name: catalogText(de, "knowledge.crud.deleteConfirm") }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(api.DELETE).toHaveBeenCalledWith("/api/knowledge/entities/{entity_id}", {
       params: { path: { entity_id: "e1" } },
@@ -160,7 +160,7 @@ describe("the footer's edit and delete doors are live", () => {
 
   it("jump stays an honest disabled gap", () => {
     mountDossier();
-    const jump = screen.getByRole("button", { name: new RegExp(de["knowledge.dossier.jump"]) });
+    const jump = screen.getByRole("button", { name: new RegExp(catalogText(de, "knowledge.dossier.jump")) });
     expect((jump as HTMLButtonElement).disabled).toBe(true);
   });
 
@@ -171,7 +171,7 @@ describe("the footer's edit and delete doors are live", () => {
     mountDossier();
     fireEvent.click(document.getElementById("dossier-delete") as HTMLElement);
     const confirm = await screen.findByRole("alertdialog");
-    fireEvent.click(within(confirm).getByRole("button", { name: de["knowledge.crud.deleteConfirm"] }));
+    fireEvent.click(within(confirm).getByRole("button", { name: catalogText(de, "knowledge.crud.deleteConfirm") }));
     await waitFor(() => {
       expect(screen.queryByRole("alertdialog")).toBeNull();
       expect(document.activeElement).toBe(document.getElementById("entity-dossier"));
@@ -185,12 +185,12 @@ describe("the quick-add relation door is live", () => {
     mountDossier();
     fireEvent.click(document.getElementById("dossier-add-relation") as HTMLElement);
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText(de["knowledge.crud.addRelationTitle"])).toBeTruthy();
+    expect(within(dialog).getByText(catalogText(de, "knowledge.crud.addRelationTitle"))).toBeTruthy();
     // From is fixed (no from select).
-    expect(within(dialog).queryByLabelText(de["knowledge.crud.fromLabel"])).toBeNull();
-    fireEvent.change(within(dialog).getByLabelText(de["knowledge.crud.toLabel"]), { target: { value: "e2" } });
-    fireEvent.change(within(dialog).getByLabelText(de["knowledge.crud.relationTypeLabel"]), { target: { value: "ally_of" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: de["knowledge.crud.save"] }));
+    expect(within(dialog).queryByLabelText(catalogText(de, "knowledge.crud.fromLabel"))).toBeNull();
+    fireEvent.change(within(dialog).getByLabelText(catalogText(de, "knowledge.crud.toLabel")), { target: { value: "e2" } });
+    fireEvent.change(within(dialog).getByLabelText(catalogText(de, "knowledge.crud.relationTypeLabel")), { target: { value: "ally_of" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, "knowledge.crud.save") }));
     await waitFor(() => expect(api.POST).toHaveBeenCalled());
     expect(api.POST.mock.calls[0][1].params.path.entity_id).toBe("e1");
   });
@@ -208,11 +208,11 @@ describe("each relation card carries edit and delete beside the select door", ()
     mountDossier();
     fireEvent.click(document.getElementById("dossier-relation-edit-r1") as HTMLElement);
     const dialog = await screen.findByRole("dialog");
-    expect((within(dialog).getByLabelText(de["knowledge.crud.relationTypeLabel"]) as HTMLInputElement).value).toBe(
-      de["knowledge.relation.ally_of"],
+    expect((within(dialog).getByLabelText(catalogText(de, "knowledge.crud.relationTypeLabel")) as HTMLInputElement).value).toBe(
+      catalogText(de, "knowledge.relation.ally_of"),
     );
-    fireEvent.change(within(dialog).getByLabelText(de["knowledge.crud.relationTypeLabel"]), { target: { value: "enemy_of" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: de["knowledge.crud.save"] }));
+    fireEvent.change(within(dialog).getByLabelText(catalogText(de, "knowledge.crud.relationTypeLabel")), { target: { value: "enemy_of" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, "knowledge.crud.save") }));
     await waitFor(() => expect(api.PATCH).toHaveBeenCalled());
     expect(api.PATCH.mock.calls[0][0]).toBe("/api/knowledge/relations/{relation_id}");
     expect(api.PATCH.mock.calls[0][1].params.path.relation_id).toBe("r1");
@@ -224,7 +224,7 @@ describe("each relation card carries edit and delete beside the select door", ()
     fireEvent.click(document.getElementById("dossier-relation-delete-r2") as HTMLElement);
     const confirm = await screen.findByRole("alertdialog");
     expect(within(confirm).getByText(/Station 7/)).toBeTruthy();
-    fireEvent.click(within(confirm).getByRole("button", { name: de["knowledge.crud.deleteConfirm"] }));
+    fireEvent.click(within(confirm).getByRole("button", { name: catalogText(de, "knowledge.crud.deleteConfirm") }));
     await waitFor(() => expect(api.DELETE).toHaveBeenCalled());
     expect(api.DELETE).toHaveBeenCalledWith("/api/knowledge/relations/{relation_id}", {
       params: { path: { relation_id: "r2" } },
@@ -254,7 +254,7 @@ describe("each relation card carries edit and delete beside the select door", ()
     mountDossier();
     fireEvent.click(document.getElementById("dossier-relation-delete-r2") as HTMLElement);
     const confirm = await screen.findByRole("alertdialog");
-    fireEvent.click(within(confirm).getByRole("button", { name: de["knowledge.crud.deleteConfirm"] }));
+    fireEvent.click(within(confirm).getByRole("button", { name: catalogText(de, "knowledge.crud.deleteConfirm") }));
     await waitFor(() => {
       expect(screen.queryByRole("alertdialog")).toBeNull();
       expect(document.activeElement).toBe(document.getElementById("dossier-relations"));
@@ -268,7 +268,7 @@ describe("each relation card carries edit and delete beside the select door", ()
     const view = render(dossierUi([R1]));
     fireEvent.click(document.getElementById("dossier-relation-delete-r1") as HTMLElement);
     const confirm = await screen.findByRole("alertdialog");
-    fireEvent.click(within(confirm).getByRole("button", { name: de["knowledge.crud.deleteConfirm"] }));
+    fireEvent.click(within(confirm).getByRole("button", { name: catalogText(de, "knowledge.crud.deleteConfirm") }));
     // The write landed: focus sits on the surviving container, not on the
     // list the refetch is about to retire.
     await waitFor(() => {
@@ -289,23 +289,23 @@ describe("the invented fields stay honest disabled gaps", () => {
     // Both doors carry the same status note, so anchor the full accessible
     // name instead of the shared note regex.
     const bookmark = screen.getByRole("button", {
-      name: `${de["knowledge.dossier.bookmark"]} (${de["knowledge.dossier.bookmarkNote"]})`,
+      name: `${catalogText(de, "knowledge.dossier.bookmark")} (${catalogText(de, "knowledge.dossier.bookmarkNote")})`,
     });
     expect((bookmark as HTMLButtonElement).disabled).toBe(true);
-    expect(bookmark.getAttribute("title")).toContain(de["knowledge.dossier.bookmarkNote"]);
-    expect(bookmark.getAttribute("aria-label")).toContain(de["knowledge.dossier.bookmarkNote"]);
+    expect(bookmark.getAttribute("title")).toContain(catalogText(de, "knowledge.dossier.bookmarkNote"));
+    expect(bookmark.getAttribute("aria-label")).toContain(catalogText(de, "knowledge.dossier.bookmarkNote"));
     const exportDoor = screen.getByRole("button", {
-      name: `${de["knowledge.dossier.export"]} (${de["knowledge.dossier.exportNote"]})`,
+      name: `${catalogText(de, "knowledge.dossier.export")} (${catalogText(de, "knowledge.dossier.exportNote")})`,
     });
     expect((exportDoor as HTMLButtonElement).disabled).toBe(true);
-    expect(exportDoor.getAttribute("title")).toContain(de["knowledge.dossier.exportNote"]);
-    expect(exportDoor.getAttribute("aria-label")).toContain(de["knowledge.dossier.exportNote"]);
-    expect(screen.getByText(de["knowledge.dossier.excerptsGap"])).toBeTruthy();
+    expect(exportDoor.getAttribute("title")).toContain(catalogText(de, "knowledge.dossier.exportNote"));
+    expect(exportDoor.getAttribute("aria-label")).toContain(catalogText(de, "knowledge.dossier.exportNote"));
+    expect(screen.getByText(catalogText(de, "knowledge.dossier.excerptsGap"))).toBeTruthy();
     // The jump door's tooltip carries the same status note — no dead promise.
     const jump = screen.getByRole("button", {
-      name: `${de["knowledge.dossier.jump"]} (${de["knowledge.dossier.jumpNote"]})`,
+      name: `${catalogText(de, "knowledge.dossier.jump")} (${catalogText(de, "knowledge.dossier.jumpNote")})`,
     });
     expect((jump as HTMLButtonElement).disabled).toBe(true);
-    expect(jump.getAttribute("title")).toContain(de["knowledge.dossier.jumpNote"]);
+    expect(jump.getAttribute("title")).toContain(catalogText(de, "knowledge.dossier.jumpNote"));
   });
 });
