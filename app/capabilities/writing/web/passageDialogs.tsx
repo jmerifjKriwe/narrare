@@ -35,9 +35,9 @@ import {
   useAttachScenePassage,
   useDetachScenePassage,
   useDocumentChunksQuery,
-  useDocumentsQuery,
   usePassageSearch,
-} from "@shell/lib/query";
+} from "./writingQuery";
+import { useDocumentsQuery } from "@shell/lib/query";
 import { FOCUS } from "@shell/ui/card";
 import { Icon } from "@shell/ui/icons";
 import { useEscapeRefusal, useModalKeys } from "@shell/ui/modalKeys";

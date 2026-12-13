@@ -53,7 +53,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useLocalizedError } from "@shell/lib/api/errors";
 import { BookCover } from "@shell/lib/cover/BookCover";
 import { useTranslation, type MessageKey } from "@shell/lib/i18n";
-import { useCreateNovel } from "@shell/lib/query";
+import { useCreateNovel } from "./writingQuery";
 import { formatWordCount } from "@shell/lib/words";
 import { Icon } from "@shell/ui/icons";
 import { useEscapeRefusal, useModalKeys } from "@shell/ui/modalKeys";

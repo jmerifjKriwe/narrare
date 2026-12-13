@@ -160,7 +160,7 @@ def tmp_model_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 @pytest.fixture
-def test_catalog(tmp_model_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def pinned_catalog(tmp_model_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A catalog carrying the pinned tiny entry, named per test."""
     monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(_catalog_file(tmp_path, [_PINNED])))
 
@@ -319,7 +319,7 @@ async def test_activation_answers_the_stale_count_and_starts_no_job(
 async def test_a_failed_catalog_activation_leaves_the_previous_profile_active(
     client: AsyncClient,
     tmp_model_dir: Path,
-    test_catalog: None,
+    pinned_catalog: None,
     vendor: FilesVendor,
     active_profile: EmbeddingProfile,
 ) -> None:
@@ -373,7 +373,7 @@ async def test_an_unpinned_entry_refuses_activation_naming_the_catalog(
     )
 
 
-async def test_an_unknown_entry_answers_404(client: AsyncClient, test_catalog: None) -> None:
+async def test_an_unknown_entry_answers_404(client: AsyncClient, pinned_catalog: None) -> None:
     """An activation for an entry no catalog carries is the scoped absence."""
     response = await client.post("/api/settings/embedding-catalog/nope/activate", json={})
     assert response.status_code == 404 and "nope" in response.text
@@ -386,7 +386,7 @@ async def test_an_unknown_entry_answers_404(client: AsyncClient, test_catalog: N
 
 
 async def test_an_absent_entry_refuses_activation_naming_the_state_and_the_files(
-    client: AsyncClient, test_catalog: None
+    client: AsyncClient, pinned_catalog: None
 ) -> None:
     """Nothing under the model directory: a 409 naming the state and every
     missing file — the download's own configuration_problems list."""
@@ -445,7 +445,7 @@ async def test_a_downloaded_gated_entry_activates_and_copies_the_acceptance(
 async def test_an_activation_copies_the_acceptance_without_a_gate(
     client: AsyncClient,
     tmp_model_dir: Path,
-    test_catalog: None,
+    pinned_catalog: None,
     vendor: FilesVendor,
     profile: EmbeddingProfile,
 ) -> None:
@@ -901,7 +901,7 @@ async def test_the_probe_says_the_store_problem_before_anything_is_stored(
 async def test_a_ready_catalogue_entry_probes_green_by_value(
     client: AsyncClient,
     tmp_model_dir: Path,
-    test_catalog: None,
+    pinned_catalog: None,
     vendor: FilesVendor,
     profile: EmbeddingProfile,
 ) -> None:
@@ -926,7 +926,7 @@ async def test_a_ready_catalogue_entry_probes_green_by_value(
 
 
 async def test_an_unknown_catalogue_entry_answers_404(
-    client: AsyncClient, test_catalog: None
+    client: AsyncClient, pinned_catalog: None
 ) -> None:
     """An entry no catalog carries is the activation's scoped absence."""
     response = await client.post(
@@ -968,7 +968,7 @@ async def test_a_gated_catalogue_entry_refuses_the_licence(
 
 
 async def test_a_not_downloaded_catalogue_entry_refuses_not_ready(
-    client: AsyncClient, test_catalog: None
+    client: AsyncClient, pinned_catalog: None
 ) -> None:
     """Nothing under the model directory: the 409 names the state and the files."""
     response = await client.post(
@@ -986,7 +986,7 @@ async def test_a_not_downloaded_catalogue_entry_refuses_not_ready(
 async def test_a_broken_graph_refuses_the_catalogue_probe_as_a_422(
     client: AsyncClient,
     tmp_model_dir: Path,
-    test_catalog: None,
+    pinned_catalog: None,
     vendor: FilesVendor,
 ) -> None:
     """A ready install whose graph cannot load fails the check with the
@@ -1006,7 +1006,7 @@ async def test_a_broken_graph_refuses_the_catalogue_probe_as_a_422(
 
 
 async def test_the_malformed_probe_and_activation_422s_are_declared(
-    client: AsyncClient, test_catalog: None
+    client: AsyncClient, pinned_catalog: None
 ) -> None:
     """Framework validation items carry input/ctx — the declared item keys."""
     declared = SPEC["components"]["schemas"]["SettingsValidationItem"]["properties"]

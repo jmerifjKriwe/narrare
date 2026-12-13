@@ -1,6 +1,6 @@
 """The committed OpenAPI document is the contract the typed web client builds on.
 
-`web/lib/api/openapi.json` feeds `openapi-typescript`, so a stale document means
+`web/lib/api/openapi.json` feeds `openapi-typesafe`, so a stale document means
 a silently stale client. This test fails the moment the app and the committed
 document disagree, which makes forgetting `just generate` a red suite instead
 of a wrong UI.
