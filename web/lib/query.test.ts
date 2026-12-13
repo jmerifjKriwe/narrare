@@ -1,17 +1,19 @@
 // @vitest-environment jsdom
+
 /**
- * The entity list's placeholder patience (the pure part), and the two
- * workspace hooks: a 200 fills the cache under the key the workbench and the
- * palette read; a 404 is kept as the failure it is — an answer that is not ok
- * throws, so the cache holds either the answer or the error, never an empty
- * book dressed up as data. The client is mocked at its module boundary — the
- * requests themselves are the backend's and the E2Es' to verify.
+ * The shell query hooks' tests (the #1261 split): the reads the chrome and
+ * every capability mount through the shell module — novels/chapters lists,
+ * settings reads, theme, assistant sessions — plus the placeholder rule.
+ * Capability-owned hooks are tested beside their modules
+ * (`writingQuery.test.ts`, `knowledgeQuery.test.ts`, `planningQuery.test.ts`,
+ * `settingsQuery.test.ts`); cross-capability cache contracts assert through
+ * the shared cache's public keys there.
  */
+
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createElement, type ReactNode } from "react";
 import { renderHook, waitFor, act } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-
 vi.mock("./api/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./api/client")>();
   return {
@@ -25,39 +27,32 @@ vi.mock("./api/client", async (importOriginal) => {
     },
   };
 });
-
-import { isModelChange } from "./api/client";
-import { ApiError } from "./api/errors";
 import {
   queryClient,
   sameNovelPlaceholder,
-  useActivityQuery,
-  useArchiveNovel,
   useAssistantSessionsQuery,
   useChaptersQuery,
-  useCreateTimelineEvent,
-  useDeleteDocument,
-  useDeleteTimelineEvent,
-  useDocumentsQuery,
   useNovelQuery,
-  useNovelScenes,
   useNovelsQuery,
-  usePassageSearch,
-  useScenePassagesQuery,
   useSettings,
   useSettingsQuery,
-  useSourceSearch,
   useTheme,
-  useTimelineEvents,
-  useUpdateSettings,
-  useUpdateTimelineEvent,
-  useUploadDocument,
-  invalidateChapterScenes,
 } from "./query";
 import { apiMock, reply } from "./test/api";
 import { novel, settings } from "./test/fixtures";
 
 const api = apiMock();
+
+/** The provider the app mounts everything under — the one real client, so
+ *  the hooks run with the defaults they run with in the app (`retry: false`). */
+function wrapper({ children }: { children: ReactNode }) {
+  return createElement(QueryClientProvider, { client: queryClient }, children);
+}
+
+afterEach(() => {
+  queryClient.clear();
+  vi.clearAllMocks();
+});
 
 const NOVEL_ID = "6f1c2a52-9d3e-4f6e-8df5-7db9df0f4a52";
 
@@ -82,16 +77,7 @@ const CHAPTERS = [
   },
 ];
 
-/** The provider the app mounts everything under — the one real client, so
- *  the hooks run with the defaults they run with in the app (`retry: false`). */
-function wrapper({ children }: { children: ReactNode }) {
-  return createElement(QueryClientProvider, { client: queryClient }, children);
-}
 
-afterEach(() => {
-  queryClient.clear();
-  vi.clearAllMocks();
-});
 
 describe("useNovelQuery", () => {
   it("fills [\"novels\", id] with the row a 200 carried", async () => {
@@ -212,378 +198,6 @@ describe("useChaptersQuery", () => {
     await waitFor(() => expect(hook.result.current.isError).toBe(true));
     expect(hook.result.current.data).toBeUndefined();
     expect(hook.result.current.error?.message).toContain("404");
-  });
-});
-
-describe("useActivityQuery — the atelier's aggregate, the banner's read", () => {
-  const ACTIVITY = {
-    points: [
-      { date: "2026-11-15", words: 0 },
-      { date: "2026-11-16", words: 412 },
-    ],
-    streak_days: 1,
-    weekly_average: 13.7,
-    today_words: 412,
-    daily_goal_words: 750,
-    goal_met: false,
-    goal_remaining: 338,
-    novels: [],
-  };
-
-  it("the default ask keeps its bare shape and caches under the days key", async () => {
-    api.GET.mockResolvedValue(reply.get("/api/writing/activity", 200, ACTIVITY));
-    const hook = renderHook(() => useActivityQuery(), { wrapper });
-
-    await waitFor(() => expect(hook.result.current.isSuccess).toBe(true));
-    expect(hook.result.current.data).toEqual(ACTIVITY);
-    // days=30 is the server's own default — the ask sends no parameter,
-    // the novels list's bare-shape convention.
-    expect(api.GET).toHaveBeenCalledWith("/api/writing/activity");
-    expect(queryClient.getQueryState(["activity", { days: 30 }])?.status).toBe("success");
-  });
-
-  it("a narrower window asks its parameter and caches under its own key", async () => {
-    api.GET.mockResolvedValue(reply.get("/api/writing/activity", 200, ACTIVITY));
-    const hook = renderHook(() => useActivityQuery(7), { wrapper });
-
-    await waitFor(() => expect(hook.result.current.isSuccess).toBe(true));
-    expect(api.GET).toHaveBeenCalledWith("/api/writing/activity", {
-      params: { query: { days: 7 } },
-    });
-    expect(queryClient.getQueryState(["activity", { days: 7 }])?.status).toBe("success");
-  });
-
-  it("keeps a refusal as an error with its status — never an empty window", async () => {
-    api.GET.mockResolvedValue(
-      reply.get("/api/writing/activity", 422, {
-        detail: [{ loc: ["query", "days"], msg: "down", type: "value_error" }],
-      }),
-    );
-    const hook = renderHook(() => useActivityQuery(), { wrapper });
-
-    await waitFor(() => expect(hook.result.current.isError).toBe(true));
-    expect(hook.result.current.data).toBeUndefined();
-    expect(hook.result.current.error?.message).toContain("422");
-  });
-});
-
-describe("the shelf's invalidation family — the list and the aggregate move together", () => {
-  it("a novel write invalidates the activity key beside the novels prefix", async () => {
-    // Both reads stand cached, then unmount — an invalidated query holds
-    // its state instead of refetching it away, the prefix-reach pin's shape.
-    api.GET.mockImplementation(async (path: string) => {
-      if (path === "/api/writing/activity") {
-        return reply.get("/api/writing/activity", 200, {
-          points: [],
-          streak_days: 0,
-          weekly_average: 0,
-          today_words: 0,
-          daily_goal_words: null,
-          goal_met: false,
-          goal_remaining: 0,
-          novels: [],
-        });
-      }
-      return reply.get("/api/writing/novels", 200, []);
-    });
-    const activity = renderHook(() => useActivityQuery(), { wrapper });
-    const novels = renderHook(() => useNovelsQuery(), { wrapper });
-    await waitFor(() => expect(activity.result.current.isSuccess).toBe(true));
-    await waitFor(() => expect(novels.result.current.isSuccess).toBe(true));
-    activity.unmount();
-    novels.unmount();
-
-    // A shelf write through the family's door: the archive PATCH succeeds.
-    api.PATCH.mockResolvedValue(
-      reply.patch("/api/writing/novels/{novel_id}", 200, { ...NOVEL, archived_at: "2026-11-16T08:00:00Z" }),
-    );
-    const archive = renderHook(() => useArchiveNovel(), { wrapper });
-    await archive.result.current.mutateAsync({ novelId: NOVEL_ID, archived: true });
-
-    // The banner's aggregate is asked again — a chapter write moves it the
-    // same way, through the same door (the workspace wave's save hook).
-    expect(queryClient.getQueryState(["activity", { days: 30 }])?.isInvalidated).toBe(true);
-    expect(queryClient.getQueryState(["novels", { include_archived: false }])?.isInvalidated).toBe(true);
-  });
-});
-
-describe("the shared [\"knowledge\", \"passages\"] family — one cache, one refusal shape", () => {
-  /** The 409 the corpus answers when its embeddings are another model's. */
-  function mismatch() {
-    return reply.post("/api/knowledge/search", 409, {
-      detail: { code: "embedding-mismatch", stored: 1536, found: 768 },
-    });
-  }
-
-  it("the dock's door throws the enriched refusal — a cached 409 is the mismatch, never an outage", async () => {
-    api.POST.mockResolvedValue(mismatch());
-    const dock = renderHook(() => usePassageSearch("Echo"), { wrapper });
-
-    await waitFor(() => expect(dock.result.current.isError).toBe(true));
-    // The refusal carries its status, code and detail — `isModelChange` is
-    // the very predicate the sources face keys its mismatch face on.
-    expect(dock.result.current.error).toBeInstanceOf(ApiError);
-    expect((dock.result.current.error as ApiError).code).toBe("embedding-mismatch");
-    expect(isModelChange(dock.result.current.error)).toBe(true);
-    expect((dock.result.current.error as { status?: number }).status).toBe(409);
-    // The failure is cached under the family key both doors read.
-    expect(queryClient.getQueryState(["knowledge", "passages", "Echo"])?.status).toBe("error");
-
-    // The sources door, mounted on the same cached entry, meets the same
-    // enriched refusal — whichever door asked, the face names the mismatch.
-    dock.unmount();
-    const sources = renderHook(() => useSourceSearch("Echo"), { wrapper });
-    await waitFor(() => expect(sources.result.current.isError).toBe(true));
-    expect(isModelChange(sources.result.current.error)).toBe(true);
-  });
-});
-
-describe("the document mutations' invalidation family — the archive and the corpus move together", () => {
-  it("a settled delete refetches a standing passage query — a deleted document must not survive a same-string resubmit", async () => {
-    api.POST.mockResolvedValue(reply.post("/api/knowledge/search", 200, []));
-    api.GET.mockImplementation((path: string) =>
-      path === "/api/writing/scenes/{scene_id}/passages"
-        ? Promise.resolve(reply.get("/api/writing/scenes/{scene_id}/passages", 200, []))
-        : Promise.resolve(reply.get("/api/knowledge/documents", 200, [])),
-    );
-    api.DELETE.mockResolvedValue(reply.delete("/api/knowledge/documents/{document_id}", 204, undefined));
-    const passages = renderHook(() => useSourceSearch("Echo"), { wrapper });
-    await waitFor(() => expect(passages.result.current.isSuccess).toBe(true));
-    const asks = () => api.POST.mock.calls.filter(([path]) => path === "/api/knowledge/search").length;
-    expect(asks()).toBe(1);
-    // A dock's scene-passages list stands in the same cache: the chunk
-    // cascade empties it server-side, so the settle must invalidate it
-    // too — unmounted, the entry holds the invalidated state.
-    const scenePassages = renderHook(() => useScenePassagesQuery("s1"), { wrapper });
-    await waitFor(() => expect(scenePassages.result.current.isSuccess).toBe(true));
-    scenePassages.unmount();
-
-    const del = renderHook(() => useDeleteDocument(), { wrapper });
-    await del.result.current.mutateAsync("d1");
-    // The settle invalidates the passages family: the standing same-string
-    // query asks the corpus again, so a just-deleted document's chunks are
-    // not replayed from the cache.
-    await waitFor(() => expect(asks()).toBeGreaterThan(1));
-    expect(queryClient.getQueryState(["writing", "scene-passages", "s1"])?.isInvalidated).toBe(true);
-  });
-
-  it("a settled upload invalidates the passages family beside the documents list", async () => {
-    api.POST.mockImplementation((path: string) => {
-      if (path === "/api/knowledge/documents") {
-        return Promise.resolve(
-          reply.post("/api/knowledge/documents", 201, {
-            id: "d1",
-            title: "Neue Quelle.txt",
-            created_at: "2026-11-19T10:00:00Z",
-            byte_size: 1,
-            chunk_count: 0,
-            stale: false,
-          }),
-        );
-      }
-      return Promise.resolve(reply.post("/api/knowledge/search", 200, []));
-    });
-    api.GET.mockResolvedValue(reply.get("/api/knowledge/documents", 200, []));
-    const passages = renderHook(() => useSourceSearch("Echo"), { wrapper });
-    const documents = renderHook(() => useDocumentsQuery(), { wrapper });
-    await waitFor(() => expect(passages.result.current.isSuccess).toBe(true));
-    // Unmounted, the entries hold the invalidated state instead of
-    // refetching it away — the prefix-reach pin's shape.
-    passages.unmount();
-    documents.unmount();
-
-    const upload = renderHook(() => useUploadDocument(), { wrapper });
-    await upload.result.current.mutateAsync(new File(["x"], "Neue Quelle.txt", { type: "text/plain" }));
-    expect(queryClient.getQueryState(["knowledge", "passages", "Echo"])?.isInvalidated).toBe(true);
-    expect(queryClient.getQueryState(["knowledge", "documents"])?.isInvalidated).toBe(true);
-  });
-});
-
-/**
- * The planning read family (W6 Task 3): the timeline's event list under
- * the planning capability's own key, and the novel-wide scene fan-out —
- * one ask per chapter, each cached under the per-chapter key the
- * aggregate save invalidates (`invalidateChapterScenes`, the seam Task
- * 4's drill-in writes through).
- */
-describe("the planning reads", () => {
-  const EVENT = {
-    id: "ev1",
-    novel_id: NOVEL_ID,
-    chapter_id: null,
-    title: "Der Große Bruch",
-    description: "",
-    position: 1,
-    date_label: "2278",
-    character_names: ["Maya Chen"],
-    created_at: "2026-11-19T10:00:00Z",
-    updated_at: "2026-11-19T10:00:00Z",
-  };
-  const SECOND_CHAPTER = { ...CHAPTERS[0], id: "c2", position: 1 };
-  const AGGREGATE_C1 = {
-    chapter_id: CHAPTERS[0].id,
-    manuscript_scenes: [],
-    scenes: [],
-    counts: { written: 0, planned: 0, unplanned: 0, planned_only: 0, backfill: 0 },
-    version_updated_at: "2026-11-19T10:00:00Z",
-  };
-  const AGGREGATE_C2 = {
-    chapter_id: SECOND_CHAPTER.id,
-    manuscript_scenes: [],
-    scenes: [],
-    counts: { written: 0, planned: 0, unplanned: 0, planned_only: 0, backfill: 0 },
-    version_updated_at: "2026-11-19T10:00:00Z",
-  };
-
-  it("useTimelineEvents fills [\"planning\",\"timeline\", id] with the list", async () => {
-    api.GET.mockResolvedValue(reply.get("/api/planning/novels/{novel_id}/timeline-events", 200, [EVENT]));
-    const hook = renderHook(() => useTimelineEvents(NOVEL_ID), { wrapper });
-
-    await waitFor(() => expect(hook.result.current.isSuccess).toBe(true));
-    expect(hook.result.current.data).toEqual([EVENT]);
-    expect(api.GET).toHaveBeenCalledWith("/api/planning/novels/{novel_id}/timeline-events", {
-      params: { path: { novel_id: NOVEL_ID } },
-    });
-    expect(queryClient.getQueryState(["planning", "timeline", NOVEL_ID])?.status).toBe("success");
-  });
-
-  it("keeps a 404 as the error it is — never an invented empty timeline", async () => {
-    api.GET.mockResolvedValue(
-      reply.get("/api/planning/novels/{novel_id}/timeline-events", 404, { detail: "novel not found" }),
-    );
-    const hook = renderHook(() => useTimelineEvents(NOVEL_ID), { wrapper });
-
-    await waitFor(() => expect(hook.result.current.isError).toBe(true));
-    expect(hook.result.current.data).toBeUndefined();
-  });
-
-  it("a settled create invalidates the timeline key the page reads", async () => {
-    api.GET.mockResolvedValue(reply.get("/api/planning/novels/{novel_id}/timeline-events", 200, []));
-    api.POST.mockResolvedValue(reply.post("/api/planning/novels/{novel_id}/timeline-events", 201, EVENT));
-    const list = renderHook(() => useTimelineEvents(NOVEL_ID), { wrapper });
-    await waitFor(() => expect(list.result.current.isSuccess).toBe(true));
-    list.unmount();
-
-    const create = renderHook(() => useCreateTimelineEvent(NOVEL_ID), { wrapper });
-    await create.result.current.mutateAsync({
-      title: "Der Große Bruch",
-      description: "",
-      chapter_id: null,
-      position: 1,
-      date_label: "2278",
-      character_names: ["Maya Chen"],
-    });
-    expect(queryClient.getQueryState(["planning", "timeline", NOVEL_ID])?.isInvalidated).toBe(true);
-  });
-
-  it("the edit carries only the dirtied fields — a null clears, an absent field stays", async () => {
-    api.PUT.mockResolvedValue(
-      reply.put("/api/planning/novels/{novel_id}/timeline-events/{event_id}", 200, EVENT),
-    );
-    api.GET.mockResolvedValue(reply.get("/api/planning/novels/{novel_id}/timeline-events", 200, []));
-    const edit = renderHook(() => useUpdateTimelineEvent(NOVEL_ID), { wrapper });
-    await edit.result.current.mutateAsync({
-      eventId: "ev1",
-      changes: { title: "Der Große Bruch (korrigiert)", chapter_id: null },
-    });
-    // The client's mirror of the server's model_fields_set contract: only
-    // the carried fields reach the wire, so an absent description or
-    // position leaves the stored row alone.
-    expect(api.PUT).toHaveBeenCalledWith(
-      "/api/planning/novels/{novel_id}/timeline-events/{event_id}",
-      {
-        params: { path: { novel_id: NOVEL_ID, event_id: "ev1" } },
-        body: { title: "Der Große Bruch (korrigiert)", chapter_id: null },
-      },
-    );
-  });
-
-  it("a refused 422 carries its detail across the mutation boundary", async () => {
-    api.PUT.mockResolvedValue(
-      reply.put("/api/planning/novels/{novel_id}/timeline-events/{event_id}", 422, {
-        detail: "title must not be blank",
-      }),
-    );
-    api.GET.mockResolvedValue(reply.get("/api/planning/novels/{novel_id}/timeline-events", 200, []));
-    const edit = renderHook(() => useUpdateTimelineEvent(NOVEL_ID), { wrapper });
-    await expect(
-      edit.result.current.mutateAsync({ eventId: "ev1", changes: { title: "  " } }),
-    ).rejects.toThrow();
-    await waitFor(() => expect(edit.result.current.error).not.toBeNull());
-    const thrown = edit.result.current.error;
-    expect(thrown).toBeInstanceOf(ApiError);
-    expect((thrown as ApiError).code).toBeNull();
-    expect((thrown as { status?: number }).status).toBe(422);
-    expect((thrown as { detail?: unknown }).detail).toBe("title must not be blank");
-  });
-
-  it("the delete asks the 204 route and settles the list key on failure too", async () => {
-    api.DELETE.mockResolvedValue(
-      reply.delete("/api/planning/novels/{novel_id}/timeline-events/{event_id}", 204, undefined),
-    );
-    api.GET.mockResolvedValue(reply.get("/api/planning/novels/{novel_id}/timeline-events", 200, []));
-    const list = renderHook(() => useTimelineEvents(NOVEL_ID), { wrapper });
-    await waitFor(() => expect(list.result.current.isSuccess).toBe(true));
-    list.unmount();
-
-    const remove = renderHook(() => useDeleteTimelineEvent(NOVEL_ID), { wrapper });
-    await remove.result.current.mutateAsync("ev1");
-    expect(api.DELETE).toHaveBeenCalledWith(
-      "/api/planning/novels/{novel_id}/timeline-events/{event_id}",
-      { params: { path: { novel_id: NOVEL_ID, event_id: "ev1" } } },
-    );
-    expect(queryClient.getQueryState(["planning", "timeline", NOVEL_ID])?.isInvalidated).toBe(true);
-  });
-
-  it("the scene fan-out asks every chapter in parallel under its own key", async () => {
-    api.GET.mockImplementation(async (path: string) => {
-      if (path === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes") {
-        return reply.get("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 200, AGGREGATE_C1);
-      }
-      throw new Error(`unexpected GET: ${path}`);
-    });
-    const hook = renderHook(() => useNovelScenes([CHAPTERS[0], SECOND_CHAPTER]), { wrapper });
-
-    await waitFor(() => expect(hook.result.current.isSuccess).toBe(true));
-    expect(hook.result.current.data).toEqual([AGGREGATE_C1, AGGREGATE_C1]);
-    // One ask per chapter, each carrying its own path param — the fan-out
-    // the plan pins, never one invented bulk endpoint.
-    const asks = api.GET.mock.calls.filter(
-      ([path]) => path === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes",
-    );
-    expect(asks).toHaveLength(2);
-    expect(asks[0][1]).toMatchObject({ params: { path: { chapter_id: CHAPTERS[0].id } } });
-    expect(asks[1][1]).toMatchObject({ params: { path: { chapter_id: SECOND_CHAPTER.id } } });
-    expect(queryClient.getQueryState(["planning", "scenes", CHAPTERS[0].id])?.status).toBe("success");
-    expect(queryClient.getQueryState(["planning", "scenes", SECOND_CHAPTER.id])?.status).toBe("success");
-  });
-
-  it("a chapter whose aggregate read fails answers the fan-out with an error", async () => {
-    api.GET.mockImplementation(async (_path: string, init?: { params?: { path?: { chapter_id?: string } } }) => {
-      if (init?.params?.path?.chapter_id === CHAPTERS[0].id) {
-        return reply.get("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 404, {
-          detail: "chapter not found",
-        });
-      }
-      return reply.get("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 200, AGGREGATE_C2);
-    });
-    const hook = renderHook(() => useNovelScenes([CHAPTERS[0], SECOND_CHAPTER]), { wrapper });
-
-    await waitFor(() => expect(hook.result.current.isError).toBe(true));
-    expect(hook.result.current.data).toBeUndefined();
-  });
-
-  it("invalidateChapterScenes marks exactly its chapter's key, not its siblings'", async () => {
-    api.GET.mockResolvedValue(
-      reply.get("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 200, AGGREGATE_C1),
-    );
-    const hook = renderHook(() => useNovelScenes([CHAPTERS[0], SECOND_CHAPTER]), { wrapper });
-    await waitFor(() => expect(hook.result.current.isSuccess).toBe(true));
-    hook.unmount();
-
-    invalidateChapterScenes(SECOND_CHAPTER.id);
-    expect(queryClient.getQueryState(["planning", "scenes", SECOND_CHAPTER.id])?.isInvalidated).toBe(true);
-    expect(queryClient.getQueryState(["planning", "scenes", CHAPTERS[0].id])?.isInvalidated).toBe(false);
   });
 });
 
@@ -733,87 +347,6 @@ describe("useSettings — the settings surface's strict read", () => {
         before,
       ),
     );
-  });
-});
-
-describe("useUpdateSettings — the preference write, the novel-update rule", () => {
-  it("carries the locale always and only the dirtied profile fields", async () => {
-    api.PATCH.mockResolvedValueOnce(reply.patch("/api/settings", 200, SETTINGS_WIRE));
-    const { result } = renderHook(() => useUpdateSettings(), { wrapper });
-    result.current.mutate({ locale: "de", authorName: "Neuer Name" });
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    const call = api.PATCH.mock.calls.find(([path]) => path === "/api/settings");
-    expect(call?.[1].body).toEqual({ locale: "de", author_name: "Neuer Name" });
-    // Absent keeps: the body names no goal key at all — the server's
-    // model_fields_set reads the absence as "no change".
-    expect("daily_goal_words" in (call?.[1].body ?? {})).toBe(false);
-  });
-
-  it("carries the update check's interval under its wire name", async () => {
-    api.PATCH.mockResolvedValueOnce(reply.patch("/api/settings", 200, SETTINGS_WIRE));
-    const { result } = renderHook(() => useUpdateSettings(), { wrapper });
-    result.current.mutate({ locale: "de", update_check_interval_days: 3 });
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    const call = api.PATCH.mock.calls.find(([path]) => path === "/api/settings");
-    expect(call?.[1].body).toEqual({ locale: "de", update_check_interval_days: 3 });
-    expect("author_name" in (call?.[1].body ?? {})).toBe(false);
-    expect("daily_goal_words" in (call?.[1].body ?? {})).toBe(false);
-  });
-
-  it("a carried null clears — the name back to the email label, the goal to no goal", async () => {
-    api.PATCH.mockResolvedValueOnce(
-      reply.patch("/api/settings", 200, { ...SETTINGS_WIRE, author_name: null }),
-    );
-    const { result } = renderHook(() => useUpdateSettings(), { wrapper });
-    result.current.mutate({ locale: null, authorName: null, dailyGoalWords: null });
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    const call = api.PATCH.mock.calls.find(([path]) => path === "/api/settings");
-    expect(call?.[1].body).toEqual({ locale: null, author_name: null, daily_goal_words: null });
-  });
-
-  it("a settled write invalidates the settings prefix beside the activity key", async () => {
-    api.GET.mockImplementation(async (path: string) => {
-      if (path === "/api/settings") return reply.get("/api/settings", 200, SETTINGS_WIRE);
-      if (path === "/api/writing/activity") {
-        return reply.get("/api/writing/activity", 200, {
-          points: [],
-          streak_days: 0,
-          weekly_average: 0,
-          today_words: 0,
-          daily_goal_words: null,
-          goal_met: false,
-          goal_remaining: 0,
-          novels: [],
-        });
-      }
-      throw new Error(`unexpected request: ${path}`);
-    });
-    api.PATCH.mockResolvedValue(reply.patch("/api/settings", 200, SETTINGS_WIRE));
-    const settings = renderHook(() => useSettings(), { wrapper });
-    const activity = renderHook(() => useActivityQuery(), { wrapper });
-    await waitFor(() => expect(settings.result.current.isSuccess).toBe(true));
-    await waitFor(() => expect(activity.result.current.isSuccess).toBe(true));
-    const reads = () => api.GET.mock.calls.length;
-    const before = reads();
-    const { result } = renderHook(() => useUpdateSettings(), { wrapper });
-    result.current.mutate({ locale: "de", dailyGoalWords: 750 });
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    await waitFor(() => expect(reads()).toBeGreaterThan(before + 1));
-  });
-
-  it("a 422 refusal carries status and detail across the mutation boundary", async () => {
-    api.PATCH.mockResolvedValueOnce(
-      reply.patch("/api/settings", 422, {
-        detail: [{ loc: ["body", "daily_goal_words"], msg: "out of bounds", type: "value_error" }],
-      }),
-    );
-    const { result } = renderHook(() => useUpdateSettings(), { wrapper });
-    result.current.mutate({ locale: "de", dailyGoalWords: 0 });
-    await waitFor(() => expect(result.current.isError).toBe(true));
-    expect((result.current.error as Error & { status?: number }).status).toBe(422);
-    expect((result.current.error as Error & { detail?: unknown }).detail).toEqual([
-      { loc: ["body", "daily_goal_words"], msg: "out of bounds", type: "value_error" },
-    ]);
   });
 });
 

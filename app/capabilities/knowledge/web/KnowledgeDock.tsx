@@ -66,18 +66,20 @@ import { useTranslation } from "@shell/lib/i18n";
 import {
   activeChapterFallback,
   queryClient,
+  useChaptersQuery,
+  useEntitiesQuery,
+  useFindingsQuery,
+} from "@shell/lib/query";
+import {
   useAcceptSuggestion,
   useAcknowledgeFinding,
-  useChaptersQuery,
   useDiscardSuggestion,
   useDismissFinding,
   useEnqueueCheck,
   useEnqueueExtraction,
-  useEntitiesQuery,
-  useFindingsQuery,
   useJobQuery,
   usePendingSuggestionsQuery,
-} from "@shell/lib/query";
+} from "./knowledgeQuery";
 import { CODE_KEY, aiSetupPath, codeOf } from "@shell/lib/api/errors";
 import type { ErrorCode } from "@shell/lib/generated/errorCodes";
 import { CARD_EYEBROW, FOCUS } from "@shell/ui/card";

@@ -37,7 +37,8 @@ import type { Chapter, SceneAggregate, Storyboard } from "@shell/lib/api/client"
 import { ApiError } from "@shell/lib/api/errors";
 import { structures } from "@shell/lib/generated/structures";
 import { applyLocale } from "@shell/lib/locale";
-import { queryClient, useSaveChapterScenes } from "@shell/lib/query";
+import { queryClient } from "@shell/lib/query";
+import { useSaveChapterScenes } from "./planningQuery";
 import { apiMock, reply } from "@shell/lib/test/api";
 import { de, en, fr, merged } from "@shell/lib/test/catalogs";
 import { novel } from "@shell/lib/test/fixtures";

@@ -34,7 +34,8 @@
 import { useEffect, useRef, useState } from "react";
 
 import { useTranslation, type MessageKey } from "@shell/lib/i18n";
-import { queryClient, useUpdateSettings } from "@shell/lib/query";
+import { queryClient } from "@shell/lib/query";
+import { useUpdateSettings } from "./settingsQuery";
 import { FOCUS } from "@shell/ui/card";
 import { DramaticFormSelect } from "@shell/ui/dramaticFormSelect";
 import { Icon } from "@shell/ui/icons";
