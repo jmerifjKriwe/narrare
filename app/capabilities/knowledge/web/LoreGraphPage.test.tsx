@@ -687,6 +687,31 @@ describe("the edges speak to the keyboard (review fix — the a11y finding)", ()
     expect(document.activeElement).toBe(edge);
   });
 
+  it("Shift+Tab at the first control wraps to the last, and Tab at the last wraps back", async () => {
+    await renderGraph();
+    const edges = await screen.findAllByTestId("graph-edge");
+    const edge = edges[0]!;
+    edge.focus();
+    fireEvent.keyDown(edge, { key: "Enter" });
+    const popover = await screen.findByTestId("edge-popover");
+    const close = within(popover).getByRole("button", {
+      name: catalogText(de, "knowledge.graph.closeNote"),
+    });
+    // The shipped popover carries a single control, so its first and last
+    // control are one and the same; a second control in the test DOM makes
+    // the wrap between them observable (jsdom runs no native Tab traversal).
+    const last = document.createElement("button");
+    last.type = "button";
+    popover.appendChild(last);
+    // Shift+Tab at the first control wraps backwards to the last.
+    close.focus();
+    fireEvent.keyDown(close, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(last);
+    // Tab at the last control wraps forwards back to the first.
+    fireEvent.keyDown(last, { key: "Tab" });
+    expect(document.activeElement).toBe(close);
+  });
+
   it("Tab in the interview composer is not stolen by an open edge popover", async () => {
     api.GET.mockImplementation((path: string) => {
       if (path === "/api/chat/sessions/{session_id}") {
