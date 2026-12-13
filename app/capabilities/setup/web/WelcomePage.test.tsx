@@ -37,7 +37,7 @@ import { rootRoute } from "@shell/routes/__root";
 import { apiMock, reply } from "@shell/lib/test/api";
 
 import { readPreSetupLocale, storePreSetupLocale } from "@shell/lib/preSetupLocale";
-import { de, en, merged } from "@shell/lib/test/catalogs";
+import { catalogText, de, en, merged } from "@shell/lib/test/catalogs";
 import { settings } from "@shell/lib/test/fixtures";
 import { routes } from "./routes";
 
@@ -56,7 +56,7 @@ const FUTURE_PROMISE =
 describe("the disabled import note speaks to the reader", () => {
   it("is status-only in every catalog, never a future promise", () => {
     for (const locale of ["en", "de", "fr"] as const) {
-      const note = merged[locale]["setup.welcome.comingSoon"];
+      const note = catalogText(merged[locale], "setup.welcome.comingSoon");
       expect(note).toBe(STATUS_NOTE[locale]);
       expect(note).not.toMatch(FUTURE_PROMISE);
     }
@@ -130,8 +130,8 @@ describe("the welcome screen", () => {
     // paint. The expectation reads the German catalog itself — t() at call
     // time would still speak the browser's language, the pre-adoption state.
     const heading = await screen.findByRole("heading", { level: 1 });
-    expect(heading.textContent).toBe(de["setup.welcome.heroTitle"]);
-    expect(screen.getByText(de["setup.welcome.heroBody"])).toBeTruthy();
+    expect(heading.textContent).toBe(catalogText(de, "setup.welcome.heroTitle"));
+    expect(screen.getByText(catalogText(de, "setup.welcome.heroBody"))).toBeTruthy();
     // The du-tone is the copy's own: "deiner", not "Ihrer".
     expect(screen.getByText(/zu deiner eigenen Erzählarchitektur/)).toBeTruthy();
     // The tab's name is pushed by `usePageTitle`'s effect, one commit after the
@@ -140,7 +140,7 @@ describe("the welcome screen", () => {
     // locale). Under load either lands a tick after `findByRole` returns, so
     // the title is awaited instead of racing the effect.
     await waitFor(() =>
-      expect(document.title).toBe(`${de["setup.welcome"]} — ${t("app.title")}`),
+      expect(document.title).toBe(`${catalogText(de, "setup.welcome")} — ${t("app.title")}`),
     );
     expect(screen.getByRole("radio", { name: "Deutsch" }).getAttribute("aria-checked")).toBe("true");
   });
@@ -150,15 +150,15 @@ describe("the welcome screen", () => {
     await screen.findByRole("heading", { level: 1 });
 
     // The wizard's door, and the demo card's lead CTA after the first demo.
-    const wizard = screen.getByRole("link", { name: de["setup.welcome.card1.cta"] });
+    const wizard = screen.getByRole("link", { name: catalogText(de, "setup.welcome.card1.cta") });
     expect(wizard.getAttribute("href")).toBe("/setup/basis");
-    const lead = screen.getByRole("link", { name: de["setup.welcome.card2.cta"] });
+    const lead = screen.getByRole("link", { name: catalogText(de, "setup.welcome.card2.cta") });
     expect(lead.getAttribute("href")).toBe(`/setup/basis?demo=${demos[0].slug}`);
 
     // The import entry is honestly disabled, and says why.
-    const importButton = screen.getByRole("button", { name: de["setup.welcome.card3.cta"] });
+    const importButton = screen.getByRole("button", { name: catalogText(de, "setup.welcome.card3.cta") });
     expect(importButton.hasAttribute("disabled")).toBe(true);
-    expect(screen.getByText(de["setup.welcome.comingSoon"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.welcome.comingSoon"))).toBeTruthy();
   });
 
   it("carries the three real demos — title, genre, chapters, and their doors", async () => {
@@ -246,7 +246,7 @@ describe("the language switcher", () => {
     // The generated order is the compiler's (en first); the design's is not.
     expect(locales[0]).toBe("en");
     const group = screen.getByRole("radiogroup", {
-      name: de["shell.language"],
+      name: catalogText(de, "shell.language"),
     });
     const radios = within(group).getAllByRole("radio");
     expect(radios.map((radio) => radio.textContent)).toEqual(["DE", "EN", "FR"]);
@@ -360,7 +360,7 @@ describe("the language switcher", () => {
     expect(chosenLocale()).toBe("de");
     expect(readPreSetupLocale()).toBe("de");
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
-      de["setup.welcome.heroTitle"],
+      catalogText(de, "setup.welcome.heroTitle"),
     );
     expect(screen.getByRole("radio", { name: "Deutsch" }).getAttribute("aria-checked")).toBe("true");
   });

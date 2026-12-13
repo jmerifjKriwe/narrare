@@ -17,8 +17,9 @@ from app.kernel.db.base import ScopedRepository
 
 # The shelf's word counting, mirrored for per-chapter reads: a word is a
 # whitespace-separated token of the trimmed body, an empty trim worth zero.
-# The canonical definition lives in app/capabilities/writing/repository.py
-# (NovelRepository.counts) — a capability never imports another (rule 1), so
+# The canonical definition lives in
+# app/capabilities/writing/novel_repository.py (NovelRepository.counts) —
+# a capability never imports another (rule 1), so
 # this repeats the identical whitespace class and expression, and the two
 # move together. The whitespace is PostgreSQL's ``[[:space:]]`` plus the
 # three near spaces the browser counts: NBSP, figure space, narrow no-break

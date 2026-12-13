@@ -23,7 +23,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
 from app.api.main import app
-from app.capabilities.writing import router as writing_router
+from app.capabilities.writing import continuation_routes
 from app.capabilities.writing import service as writing_service
 from app.capabilities.writing.passages import PASSAGES_HEADING, PASSAGES_INTRO
 from app.capabilities.writing.prompts import (
@@ -338,7 +338,7 @@ async def test_a_provider_that_dies_mid_stream_ends_with_its_coded_frame(
     async def _dying(session: AsyncSession, user_id: UUID, task_key: str) -> ResolvedProvider:
         return _resolved(_DyingProvider(failure))
 
-    monkeypatch.setattr(writing_router, "resolve_provider", _dying)
+    monkeypatch.setattr(continuation_routes, "resolve_provider", _dying)
     async with _client() as client:
         scene_id = await _create_scene(client)
         response = await client.post(f"/api/writing/scenes/{scene_id}/continue")
@@ -361,7 +361,7 @@ async def test_a_provider_that_dies_mid_stream_errors_and_audits_the_failure(
     async def _dying(session: AsyncSession, user_id: UUID, task_key: str) -> ResolvedProvider:
         return _resolved(_DyingProvider(RuntimeError("the provider died")))
 
-    monkeypatch.setattr(writing_router, "resolve_provider", _dying)
+    monkeypatch.setattr(continuation_routes, "resolve_provider", _dying)
     async with _client() as client:
         scene_id = await _create_scene(client)
         response = await client.post(f"/api/writing/scenes/{scene_id}/continue")
@@ -555,7 +555,7 @@ async def test_the_continuation_request_carries_the_reservation_and_set_facts_on
     ) -> ResolvedProvider:
         return resolved
 
-    monkeypatch.setattr(writing_router, "resolve_provider", _resolved_probe)
+    monkeypatch.setattr(continuation_routes, "resolve_provider", _resolved_probe)
     async with _client() as client:
         scene_id = await _create_scene(client, body="Der Nebel kam von See.")
         response = await client.post(f"/api/writing/scenes/{scene_id}/continue")
@@ -1772,7 +1772,7 @@ async def test_the_prompt_flows_into_the_provider_call(monkeypatch: pytest.Monke
     ) -> ResolvedProvider:
         return _resolved(probe)
 
-    monkeypatch.setattr(writing_router, "resolve_provider", _probe_resolved)
+    monkeypatch.setattr(continuation_routes, "resolve_provider", _probe_resolved)
     async with _client() as client:
         scene_id = await _create_scene(client, body="Der Nebel kam von See.")
         response = await client.post(
@@ -1797,7 +1797,7 @@ async def test_the_prompt_is_not_trimmed(monkeypatch: pytest.MonkeyPatch) -> Non
     ) -> ResolvedProvider:
         return _resolved(probe)
 
-    monkeypatch.setattr(writing_router, "resolve_provider", _probe_resolved)
+    monkeypatch.setattr(continuation_routes, "resolve_provider", _probe_resolved)
     async with _client() as client:
         scene_id = await _create_scene(client, body="Der Nebel kam von See.")
         response = await client.post(
@@ -1823,7 +1823,7 @@ async def test_absent_null_and_empty_bodies_are_todays_prompt(
     ) -> ResolvedProvider:
         return _resolved(probe)
 
-    monkeypatch.setattr(writing_router, "resolve_provider", _probe_resolved)
+    monkeypatch.setattr(continuation_routes, "resolve_provider", _probe_resolved)
     async with _client() as client:
         scene_id = await _create_scene(client, body="Der Nebel kam von See.")
         if body is None:
@@ -1916,7 +1916,7 @@ async def test_a_prompt_the_window_cannot_hold_is_the_budget_frame(
     ) -> ResolvedProvider:
         return resolved
 
-    monkeypatch.setattr(writing_router, "resolve_provider", _small_window)
+    monkeypatch.setattr(continuation_routes, "resolve_provider", _small_window)
     async with _client() as client:
         scene_id = await _create_scene(client, body="Der Nebel kam von See.")
         bare = await client.post(f"/api/writing/scenes/{scene_id}/continue")
@@ -1976,7 +1976,7 @@ async def test_a_dying_provider_with_a_prompt_keeps_the_coded_frame(
     async def _dying(session: AsyncSession, user_id: UUID, task_key: str) -> ResolvedProvider:
         return _resolved(_DyingProvider(RuntimeError("the provider died")))
 
-    monkeypatch.setattr(writing_router, "resolve_provider", _dying)
+    monkeypatch.setattr(continuation_routes, "resolve_provider", _dying)
     async with _client() as client:
         scene_id = await _create_scene(client)
         response = await client.post(
@@ -2002,7 +2002,7 @@ async def test_a_continuation_without_a_provider_ends_the_stream_with_the_code(
     async def _missing(session: AsyncSession, user_id: UUID, task_key: str) -> None:
         return None
 
-    monkeypatch.setattr(writing_router, "resolve_provider", _missing)
+    monkeypatch.setattr(continuation_routes, "resolve_provider", _missing)
     async with _client() as client:
         scene_id = await _create_scene(client)
         response = await client.post(
