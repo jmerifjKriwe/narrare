@@ -1,8 +1,9 @@
 """The local E2E machine guard: one run at a time, its own ports, reaping.
 
-Everything here runs against fakes or a throwaway ``XDG_RUNTIME_DIR``: no
-test signals a real process, binds a stack port beyond an ephemeral probe,
-or reads the developer's real environment.
+Most tests run against fakes or a throwaway ``XDG_RUNTIME_DIR``. The
+real-subprocess tests exist and signal only process groups they spawned
+themselves; no test reads the developer's real environment or binds a
+stack port beyond an ephemeral probe.
 """
 
 import contextlib
@@ -13,6 +14,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from typing import TYPE_CHECKING
 
@@ -557,6 +559,11 @@ def test_reap_real_group_when_leader_alive_but_child_carries_marker(env: dict[st
             owner_pid=_dead_pid(), pid=leader.pid, pgid=pgid, port=3200, kind="web", marker="vite"
         )
         record_process(record, environ=env)
+        # Reap the leader promptly when it dies: an unwaited zombie keeps
+        # ``killpg(pgid, 0)`` succeeding, so reap would burn its full grace
+        # timeout and escalate to SIGKILL instead of exiting gracefully.
+        reaper = threading.Thread(target=leader.wait, daemon=True)
+        reaper.start()
         terminated = reap_orphaned_stacks("999-1", environ=env, shutdown_timeout=5.0)
         assert terminated == 1
         assert _wait_proc_dead(child_pid)

@@ -72,16 +72,15 @@ def _explicit(workers: int) -> Callable[[str], WorkerDecision]:
 def _isolated_guard_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Isolate every test from the host machine guard.
 
-    Both entry points now run ``_run_guard``: without this, tests would
-    acquire the host's real ``$XDG_RUNTIME_DIR/narrare-e2e/e2e.lock``, reap
-    against live records and probe live ports — racing under xdist and
-    failing while a real E2E suite holds the lock. Tests that need attach
-    or their own guard dir override both locally, after this fixture.
-
-    Explicit host API/web ports are cleared so allocation starts from the
-    historical candidates. Live bind probes still run against those
-    candidate ports unless a test stubs ``allocate_port_pair``; that is
-    accurate isolation of the guard directory, not of the host port space.
+    This fixture points ``XDG_RUNTIME_DIR`` at a throwaway directory and
+    clears ``NARRE_E2E_ATTACH``, ``NARRE_E2E_API_PORT`` and
+    ``NARRE_E2E_WEB_PORT``, so tests do not acquire the host's real
+    ``$XDG_RUNTIME_DIR/narrare-e2e/e2e.lock`` or reap against live records
+    — racing under xdist and failing while a real E2E suite holds the lock.
+    Live bind probes still run against the historical candidate ports
+    unless a test stubs ``allocate_port_pair``; this isolates the guard
+    directory, not the host port space. Tests that need attach or their
+    own guard dir override both locally, after this fixture.
     """
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path / "xdg-runtime"))
     monkeypatch.delenv("NARRE_E2E_ATTACH", raising=False)

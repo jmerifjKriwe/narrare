@@ -7,6 +7,7 @@ leader is not enough: the group is what keeps the port (#449). The second
 test is the other half of "only its own": a neighbouring group must survive.
 """
 
+import signal
 import subprocess
 import sys
 import time
@@ -328,7 +329,22 @@ def test_run_identity_rejects_blank_run_id_and_nonpositive_owner(
 def test_spawn_records_real_records_and_stop_removes_them(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Unmocked seam: spawn writes real registry files; _stop removes them."""
+    """Unmocked seam: spawn writes real registry files; _stop removes them.
+
+    Only group signalling is stubbed: the fake pids (31401/31402) name no
+    process this test spawned, so a real ``killpg`` could signal a stranger's
+    group (or hang) on the host. Records stay unmocked — that seam is the point.
+    """
+    signals: list[tuple[int, signal.Signals]] = []
+
+    def _signal_group(pgid: int, sig: signal.Signals) -> None:
+        signals.append((pgid, sig))
+
+    def _group_gone(_pgid: int) -> bool:
+        return False
+
+    monkeypatch.setattr(stack, "_signal_group", _signal_group)
+    monkeypatch.setattr(stack, "_group_exists", _group_gone)
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
     monkeypatch.setenv("NARRE_E2E_RUN_ID", "4242-1")
     monkeypatch.setenv("NARRE_E2E_RUN_OWNER_PID", "4242")
@@ -365,8 +381,10 @@ def test_spawn_records_real_records_and_stop_removes_them(
         assert web_record.marker == "vite"
 
         stack._stop(proc_api)  # pyright: ignore[reportPrivateUsage]
+        assert (31401, signal.SIGTERM) in signals
         assert [record.kind for record in read_records(environ=env)] == ["web"]
         stack._stop(proc_web)  # pyright: ignore[reportPrivateUsage]
+        assert (31402, signal.SIGTERM) in signals
         assert read_records(environ=env) == []
     finally:
         _close_log_file(proc_api)
@@ -377,7 +395,21 @@ def test_spawn_records_real_records_and_stop_removes_them(
 def test_stop_without_identity_creates_and_forgets_no_record(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Unmocked seam: without a run identity nothing is recorded or forgotten."""
+    """Unmocked seam: without a run identity nothing is recorded or forgotten.
+
+    Only group signalling is stubbed (fake pid 31403 names no spawned group);
+    records stay unmocked — that seam is the point.
+    """
+    signals: list[tuple[int, signal.Signals]] = []
+
+    def _signal_group(pgid: int, sig: signal.Signals) -> None:
+        signals.append((pgid, sig))
+
+    def _group_gone(_pgid: int) -> bool:
+        return False
+
+    monkeypatch.setattr(stack, "_signal_group", _signal_group)
+    monkeypatch.setattr(stack, "_group_exists", _group_gone)
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
     monkeypatch.delenv("NARRE_E2E_RUN_ID", raising=False)
     monkeypatch.delenv("NARRE_E2E_RUN_OWNER_PID", raising=False)
@@ -389,6 +421,7 @@ def test_stop_without_identity_creates_and_forgets_no_record(
         assert read_records(environ=env) == []
         assert not records_dir.exists() or list(records_dir.iterdir()) == []
         stack._stop(proc)  # pyright: ignore[reportPrivateUsage]
+        assert (31403, signal.SIGTERM) in signals
         assert read_records(environ=env) == []
         assert not records_dir.exists() or list(records_dir.iterdir()) == []
     finally:
