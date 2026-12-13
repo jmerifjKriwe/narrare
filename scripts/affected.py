@@ -12,18 +12,23 @@ api, the generated views, the web shell, i18n, both conftests, the justfile,
 ``pyproject.toml`` and the locks. CI definitions owe the ``settings`` harness
 smoke. The narrow ``web/scripts/`` and ``web/lib/test/`` tooling paths are
 checked before the shared web surface and owe nothing. Unit test files
-inside a ``SHARED`` surface — ``test_*.py``, or a web basename ending in a
-Vitest suffix (``.test.ts``, ``.test.tsx``, ``.test.js``, ``.test.jsx``,
-``.test.mts``, ``.test.cts``, ``.test.mjs``, ``.test.cjs``) with a non-empty
-stem — likewise owe nothing: they run in the unit jobs and no browser leg
-executes them. A test-named file under an unknown root is not covered and
-fails open like any unknown path. Files under ``tests/`` that are not
-test-named (conftest, fakes) stay deliberately fail-open ``SHARED`` — the
-resolver is a pure path function and does not inspect imports. Docs, other
-tooling and release bookkeeping owe nothing. ``--docs-only`` reports whether a change
-is documentation alone, and fails closed to ``false`` when the range cannot
-be read. Unknown changed paths fail open to every suite; an explicitly
-unknown ``--paths`` scope is bad usage and exits 2.
+inside a ``SHARED`` surface and under their runner's collection root —
+``test_*.py`` under ``app/`` (pytest collects ``app`` in ``pyproject.toml``;
+its second root, ``scripts/tests``, is already inert), or a basename under
+``web/`` ending in a Vitest suffix (``.test.ts``, ``.test.tsx``,
+``.test.js``, ``.test.jsx``, ``.test.mts``, ``.test.cts``, ``.test.mjs``,
+``.test.cjs``) with a non-empty stem (Vitest collects under ``web/`` in
+``web/vite.config.ts``) — likewise owe nothing: they run in the unit jobs
+and no browser leg executes them. A test name outside its runner's root,
+or under an unknown root, runs in no unit job and is not covered: it
+fails open like any other shared or unknown path. Files under ``tests/``
+that are not test-named (conftest, fakes) stay deliberately fail-open
+``SHARED`` — the resolver is a pure path function and does not inspect
+imports. Docs, other tooling and release bookkeeping owe nothing.
+``--docs-only`` reports whether a change is documentation alone, and fails
+closed to ``false`` when the range cannot be read. Unknown changed paths
+fail open to every suite; an explicitly unknown ``--paths`` scope is bad
+usage and exits 2.
 
 Every resolution prints its reason to stderr. A checkout with no capability
 E2E suite answers with the empty set and the interim reason. Stdlib only: CI
@@ -47,14 +52,19 @@ CAPABILITY_MARKER = "capability.yaml"
 # These narrow exceptions are checked before the shared web/ surface.
 TOOLING: tuple[str, ...] = ("web/scripts/", "web/lib/test/")
 
-# Unit test files inside a SHARED surface (``test_*.py``, or a web basename
-# with a Vitest suffix — see WEB_UNIT_TEST_SUFFIXES) are the other narrow
-# exception checked before SHARED: they run in the unit jobs and are
-# executed by no browser leg, so they owe nothing. The guard in resolve()
-# keeps a capability's own tests and the shell leg's files in their
-# classes, and the SHARED match keeps test-named files under unknown
-# roots fail-open; files under tests/ that are not test-named (conftest,
-# fakes) stay deliberately fail-open SHARED.
+# Unit test files inside a SHARED surface and under their runner's
+# collection root (``test_*.py`` under ``app/`` — pytest's root in
+# pyproject.toml, its ``scripts/tests`` root being already inert; a
+# basename under ``web/`` with a Vitest suffix, see
+# WEB_UNIT_TEST_SUFFIXES) are the other narrow exception checked before
+# SHARED: they run in the unit jobs and are executed by no browser leg,
+# so they owe nothing. The guard in resolve() keeps a capability's own
+# tests and the shell leg's files in their classes, the SHARED match
+# keeps test-named files under unknown roots fail-open, and the root
+# binding in _is_unit_test_file keeps a test name no runner collects
+# (web/test_example.py, i18n/catalog.test.ts) fail-open; files under
+# tests/ that are not test-named (conftest, fakes) stay deliberately
+# fail-open SHARED.
 
 # A change here can break any suite, so it owes all of them.
 SHARED: tuple[str, ...] = (
@@ -207,9 +217,10 @@ def _is_shell_path(path: str) -> bool:
     return path == SHELL_DIR.rstrip("/") or path.startswith(SHELL_DIR) or path == "e2e/__init__.py"
 
 
-# The suffixes Vitest runs as web unit tests. A lookalike that merely
-# contains ".test." (foo.test.py, config.test.yaml, foo.test.d.ts) is
-# none of them and stays fail-open.
+# The suffixes Vitest runs as web unit tests under web/ (its include in
+# web/vite.config.ts). A lookalike that merely contains ".test."
+# (foo.test.py, config.test.yaml, foo.test.d.ts) is none of them and
+# stays fail-open.
 WEB_UNIT_TEST_SUFFIXES: tuple[str, ...] = (
     ".test.ts",
     ".test.tsx",
@@ -223,18 +234,23 @@ WEB_UNIT_TEST_SUFFIXES: tuple[str, ...] = (
 
 
 def _is_unit_test_file(path: str) -> bool:
-    """A unit test file: a ``test_*.py`` basename, or a web basename ending
+    """A unit test file under its runner's collection root: a ``test_*.py``
+    basename under ``app/`` — pytest collects ``app`` (pyproject.toml) and
+    ``scripts/tests``, the latter already inert as ``scripts/``, so the
+    ``app/`` root alone decides here — or a basename under ``web/`` ending
     in a Vitest suffix (see WEB_UNIT_TEST_SUFFIXES) with a non-empty stem.
 
-    A path with an ``e2e`` segment is never a unit test file — it belongs
-    to a browser leg. The resolver stays a pure path function: it reads
-    the name only, never the file or its imports."""
+    A test name outside its runner's root runs in no unit job and is not
+    a unit test file for this resolver. A path with an ``e2e`` segment is
+    never a unit test file — it belongs to a browser leg. The resolver
+    stays a pure path function: it reads the name only, never the file
+    or its imports."""
     if "e2e" in path.split("/"):
         return False
     basename = path.rsplit("/", 1)[-1]
     if basename.startswith("test_") and basename.endswith(".py"):
-        return True
-    return any(
+        return path.startswith("app/")
+    return path.startswith("web/") and any(
         len(basename) > len(suffix) and basename.endswith(suffix)
         for suffix in WEB_UNIT_TEST_SUFFIXES
     )

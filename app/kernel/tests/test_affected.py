@@ -561,6 +561,24 @@ def test_a_test_named_file_under_an_unknown_root_owes_every_suite():
         assert "is not recognized" in resolution.reason, path
 
 
+def test_a_python_test_name_outside_the_pytest_root_owes_every_suite():
+    """pytest collects test_*.py under app/ (and scripts/tests, already
+    inert as scripts/) — a Python test name under web/ runs in no unit
+    job, so the shared web surface still owes every suite."""
+    resolution = resolve(["web/test_example.py"])
+    assert resolution.capabilities is None
+    assert "web/test_example.py is a shared surface" in resolution.reason
+
+
+def test_a_vitest_suffix_outside_the_web_root_owes_every_suite():
+    """Vitest collects under web/ — a Vitest-suffixed file under i18n/
+    runs in no unit job, so the shared i18n surface still owes every
+    suite."""
+    resolution = resolve(["i18n/catalog.test.ts"])
+    assert resolution.capabilities is None
+    assert "i18n/catalog.test.ts is a shared surface" in resolution.reason
+
+
 def test_an_explicit_unknown_scope_is_a_usage_error():
     completed = run_status(["--paths", "chatt"])
     assert completed.returncode == 2
