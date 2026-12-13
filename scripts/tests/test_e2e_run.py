@@ -14,12 +14,14 @@ injection rather than by patching privates.
 
 from __future__ import annotations
 
+import os
 import subprocess
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import pytest
 
+from app.kernel.testing.e2e_guard import E2eRunBusyError, run_lock
 from scripts import e2e_run, worker_count
 from scripts.worker_count import WorkerDecision
 
@@ -38,9 +40,12 @@ class FakeRunner:
         self.returncode = returncode
         self.stdout = stdout
         self.calls: list[tuple[list[str], dict[str, object]]] = []
+        self.env: dict[str, str] | None = None
 
     def __call__(self, cmd: Sequence[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
         self.calls.append((list(cmd), kwargs))
+        env = kwargs.get("env")
+        self.env = dict(cast("dict[str, str]", env)) if isinstance(env, dict) else None
         return subprocess.CompletedProcess(
             list(cmd), self.returncode, stdout=self.stdout, stderr=""
         )
@@ -388,6 +393,178 @@ def test_run_passthrough_renames_aside_and_propagates_exit_code(
     prev = list(tmp_path.glob("test-results.prev-*"))
     assert len(prev) == 1
     assert (prev[0] / "sentinel.txt").exists()
+
+
+# --- machine guard wiring -------------------------------------------------------
+
+
+def test_full_run_exports_guard_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.delenv("NARRE_E2E_ATTACH", raising=False)
+
+    def _allocate(workers: int, environ: object = None) -> tuple[int, int]:
+        return (8100, 3200)
+
+    monkeypatch.setattr(e2e_run, "allocate_port_pair", _allocate)
+    runner = FakeRunner()
+    code = e2e_run.run_full(
+        "all",
+        "1",
+        results_dir=tmp_path / "test-results",
+        runner=runner,
+        path_resolver=lambda scope: ["e2e/shell"],
+        worker_resolver=_explicit(1),
+    )
+    assert code == 0
+    assert runner.env is not None
+    assert runner.env["NARRE_E2E_API_PORT"] == "8100"
+    assert runner.env["NARRE_E2E_WEB_PORT"] == "3200"
+    assert runner.env["NARRE_E2E_RUN_OWNER_PID"] == str(os.getpid())
+    assert runner.env["NARRE_E2E_RUN_ID"].startswith(str(os.getpid()) + "-")
+
+
+def test_busy_run_returns_3_without_invoking_runner(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.delenv("NARRE_E2E_ATTACH", raising=False)
+    runner = FakeRunner()
+    with run_lock(environ={"XDG_RUNTIME_DIR": str(tmp_path)}):
+        code = e2e_run.run_full(
+            "all",
+            "1",
+            results_dir=tmp_path / "test-results",
+            runner=runner,
+            path_resolver=lambda scope: ["e2e/shell"],
+            worker_resolver=_explicit(1),
+        )
+    assert code == 3
+    assert runner.calls == []
+    err = capsys.readouterr().err
+    assert "another local E2E run is active" in err
+    assert len(err.strip().splitlines()) == 1
+
+
+def test_attach_mode_bypasses_guard(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("NARRE_E2E_ATTACH", "http://127.0.0.1:8080")
+    monkeypatch.delenv("NARRE_E2E_RUN_ID", raising=False)
+    monkeypatch.delenv("NARRE_E2E_RUN_OWNER_PID", raising=False)
+
+    def _refuse(*args: object, **kwargs: object) -> tuple[int, int]:
+        raise AssertionError("allocate_port_pair reached in attach mode")
+
+    monkeypatch.setattr(e2e_run, "allocate_port_pair", _refuse)
+    runner = FakeRunner()
+    code = e2e_run.run_full(
+        "all",
+        "1",
+        results_dir=tmp_path / "test-results",
+        runner=runner,
+        path_resolver=lambda scope: ["e2e/shell"],
+        worker_resolver=_explicit(1),
+    )
+    assert code == 0
+    assert runner.calls != []
+    assert runner.env is not None
+    assert "NARRE_E2E_RUN_ID" not in runner.env
+    assert runner.env["NARRE_E2E_ATTACH"] == "http://127.0.0.1:8080"
+
+
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        (["-n", "3"], 3),
+        (["-n3"], 3),
+        (["--numprocesses=2"], 2),
+        (["--numprocesses", "4"], 4),
+        ([], 1),
+        (["-k", "x"], 1),
+        (["-n", "bad"], 1),
+        (["-n"], 1),
+    ],
+)
+def test_passthrough_workers(args: list[str], expected: int) -> None:
+    result = e2e_run._passthrough_workers(args)  # pyright: ignore[reportPrivateUsage]
+    assert result == expected
+
+
+def test_passthrough_run_exports_guard_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.delenv("NARRE_E2E_ATTACH", raising=False)
+    seen: dict[str, object] = {}
+
+    def _allocate(workers: int, environ: object = None) -> tuple[int, int]:
+        seen["workers"] = workers
+        return (8100, 3200)
+
+    monkeypatch.setattr(e2e_run, "allocate_port_pair", _allocate)
+    runner = FakeRunner()
+    code = e2e_run.run_passthrough(
+        ["some_test.py"],
+        results_dir=tmp_path / "test-results",
+        runner=runner,
+    )
+    assert code == 0
+    assert seen["workers"] == 1
+    assert runner.env is not None
+    assert runner.env["NARRE_E2E_API_PORT"] == "8100"
+    assert runner.env["NARRE_E2E_WEB_PORT"] == "3200"
+    assert runner.env["NARRE_E2E_RUN_OWNER_PID"] == str(os.getpid())
+    assert runner.env["NARRE_E2E_RUN_ID"].startswith(str(os.getpid()) + "-")
+
+
+@pytest.mark.parametrize(
+    ("holder_pid", "holder_started_at", "expected"),
+    [
+        (
+            123,
+            "2026-12-13T10:00:00+00:00",
+            "e2e_run: another local E2E run is active "
+            "(pid 123, since 2026-12-13T10:00:00+00:00); wait for it or stop it first",
+        ),
+        (
+            123,
+            None,
+            "e2e_run: another local E2E run is active (pid 123); wait for it or stop it first",
+        ),
+        (
+            None,
+            "2026-12-13T10:00:00+00:00",
+            "e2e_run: another local E2E run is active "
+            "(since 2026-12-13T10:00:00+00:00); wait for it or stop it first",
+        ),
+        (
+            None,
+            None,
+            "e2e_run: another local E2E run is active; wait for it or stop it first",
+        ),
+    ],
+)
+def test_busy_message_drops_missing_parts(
+    holder_pid: int | None, holder_started_at: str | None, expected: str
+) -> None:
+    exc = E2eRunBusyError(holder_pid=holder_pid, holder_started_at=holder_started_at)
+    message = e2e_run._busy_message(exc)  # pyright: ignore[reportPrivateUsage]
+    assert message == expected
+
+
+def test_passthrough_busy_run_returns_3_without_invoking_runner(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.delenv("NARRE_E2E_ATTACH", raising=False)
+    runner = FakeRunner()
+    with run_lock(environ={"XDG_RUNTIME_DIR": str(tmp_path)}):
+        code = e2e_run.run_passthrough(
+            ["some_test.py"],
+            results_dir=tmp_path / "test-results",
+            runner=runner,
+        )
+    assert code == 3
+    assert runner.calls == []
+    err = capsys.readouterr().err
+    assert "another local E2E run is active" in err
+    assert len(err.strip().splitlines()) == 1
 
 
 # --- CLI forms ------------------------------------------------------------------

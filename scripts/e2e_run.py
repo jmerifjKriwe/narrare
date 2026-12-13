@@ -19,7 +19,12 @@ that logic:
   message;
 - the passthrough entry puts the caller's arguments first — each one argv
   entry, spaces included — then the same flags with no ``-n``, and propagates
-  pytest's exit code.
+  pytest's exit code;
+- both entries run under the machine guard in
+  ``app.kernel.testing.e2e_guard`` (one local run at a time, its own port
+  pair, orphaned stacks reaped first), exporting the run identity and ports
+  to the pytest child; an attached run bypasses the guard, and a busy
+  machine exits 3 with one stderr line naming the holder.
 
 Relative paths resolve against the working directory: just runs recipes
 from the justfile's directory (the repo root), as it did for the bash
@@ -38,14 +43,24 @@ import shutil
 import subprocess  # nosec B404 - fixed argv pytest/affected invocations, no shell
 import sys
 from collections.abc import Callable
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from app.kernel.testing.e2e_guard import (
+    RUN_ID_ENV,
+    RUN_OWNER_ENV,
+    E2eRunBusyError,
+    allocate_port_pair,
+    new_run_id,
+    reap_orphaned_stacks,
+    run_lock,
+)
 from scripts.worker_count import WorkerDecision, echo_text, resolve_workers
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Generator, Mapping, Sequence
 
 Runner = Callable[..., subprocess.CompletedProcess[str]]
 
@@ -144,6 +159,63 @@ def resolve_affected(scope: str, *, runner: Runner | None = None) -> list[str]:
     return (completed.stdout or "").split()
 
 
+def _attached(environ: Mapping[str, str]) -> bool:
+    return bool(environ.get("NARRE_E2E_ATTACH", "").strip())
+
+
+def _busy_message(exc: E2eRunBusyError) -> str:
+    details: list[str] = []
+    if exc.holder_pid is not None:
+        details.append(f"pid {exc.holder_pid}")
+    if exc.holder_started_at:
+        details.append(f"since {exc.holder_started_at}")
+    parenthetical = f" ({', '.join(details)})" if details else ""
+    return f"e2e_run: another local E2E run is active{parenthetical}; wait for it or stop it first"
+
+
+def _passthrough_workers(args: Sequence[str]) -> int:
+    for index, arg in enumerate(args):
+        if arg in ("-n", "--numprocesses"):
+            if index + 1 >= len(args):
+                return 1
+            try:
+                return int(args[index + 1])
+            except ValueError:
+                return 1
+        if arg.startswith("--numprocesses="):
+            try:
+                return int(arg.partition("=")[2])
+            except ValueError:
+                return 1
+        if arg.startswith("-n") and len(arg) > 2:
+            try:
+                return int(arg[2:])
+            except ValueError:
+                return 1
+    return 1
+
+
+@contextmanager
+def _run_guard(
+    workers: int, *, environ: Mapping[str, str] | None = None
+) -> Generator[dict[str, str]]:
+    env: Mapping[str, str] = environ or os.environ
+    if _attached(env):
+        yield dict(env)
+        return
+    with run_lock(environ=env):
+        run_id = new_run_id(os.getpid())
+        reap_orphaned_stacks(run_id, environ=env)
+        api, web = allocate_port_pair(workers, environ=env)
+        yield {
+            **env,
+            RUN_ID_ENV: run_id,
+            RUN_OWNER_ENV: str(os.getpid()),
+            "NARRE_E2E_API_PORT": str(api),
+            "NARRE_E2E_WEB_PORT": str(web),
+        }
+
+
 def run_full(
     scope: str,
     workers: str = "",
@@ -179,7 +251,14 @@ def run_full(
         worker_resolver(workers) if worker_resolver is not None else resolve_workers("e2e", workers)
     )
     print(echo_text("e2e", decision), flush=True)
-    return run(build_full_command(paths, decision.workers, trace_flags())).returncode
+    try:
+        with _run_guard(decision.workers) as env:
+            return run(
+                build_full_command(paths, decision.workers, trace_flags()), env=env
+            ).returncode
+    except E2eRunBusyError as exc:
+        print(_busy_message(exc), file=sys.stderr)
+        return 3
 
 
 def run_passthrough(
@@ -192,7 +271,12 @@ def run_passthrough(
     """Rename aside, then run pytest with the caller's args ahead of the flags."""
     run: Runner = runner if runner is not None else subprocess.run
     rename_aside(results_dir, now=now)
-    return run(build_passthrough_command(args, trace_flags())).returncode
+    try:
+        with _run_guard(_passthrough_workers(args)) as env:
+            return run(build_passthrough_command(args, trace_flags()), env=env).returncode
+    except E2eRunBusyError as exc:
+        print(_busy_message(exc), file=sys.stderr)
+        return 3
 
 
 def main(argv: Sequence[str] | None = None) -> int:
