@@ -33,7 +33,7 @@ import {
   useTimelineEvents,
   useUpdateTimelineEvent,
 } from "./planningQuery";
-import { apiMock, reply } from "../../../../web/lib/test/api";
+import { apiMock, reply } from "@shell/lib/test/api";
 
 const api = apiMock();
 

@@ -29,7 +29,7 @@ import { isModelChange } from "@shell/lib/api/client";
 import { ApiError } from "@shell/lib/api/errors";
 import { queryClient, useDocumentsQuery } from "@shell/lib/query";
 import { useDeleteDocument, useSourceSearch, useUploadDocument } from "./knowledgeQuery";
-import { apiMock, reply } from "../../../../web/lib/test/api";
+import { apiMock, reply } from "@shell/lib/test/api";
 
 
 

@@ -25,8 +25,8 @@ vi.mock("@shell/lib/api/client", async (importOriginal) => {
 });
 import { queryClient, useSettings } from "@shell/lib/query";
 import { useUpdateSettings } from "./settingsQuery";
-import { apiMock, reply } from "../../../../web/lib/test/api";
-import { settings } from "../../../../web/lib/test/fixtures";
+import { apiMock, reply } from "@shell/lib/test/api";
+import { settings } from "@shell/lib/test/fixtures";
 
 const SETTINGS_ROW = {
   locale: "de",

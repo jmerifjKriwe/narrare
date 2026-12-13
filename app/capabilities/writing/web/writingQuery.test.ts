@@ -28,9 +28,14 @@ vi.mock("@shell/lib/api/client", async (importOriginal) => {
 import { isModelChange } from "@shell/lib/api/client";
 import { ApiError } from "@shell/lib/api/errors";
 import { queryClient, useNovelsQuery } from "@shell/lib/query";
-import { useActivityQuery, useArchiveNovel, usePassageSearch } from "./writingQuery";
-import { apiMock, reply } from "../../../../web/lib/test/api";
-import { novel } from "../../../../web/lib/test/fixtures";
+import {
+  useActivityQuery,
+  useArchiveNovel,
+  usePassageSearch,
+  useScenePassagesQuery,
+} from "./writingQuery";
+import { apiMock, reply } from "@shell/lib/test/api";
+import { novel } from "@shell/lib/test/fixtures";
 
 const api = apiMock();
 
@@ -172,5 +177,17 @@ describe("the shared [\"knowledge\", \"passages\"] family — one cache, one ref
     // The sources door meets this same cached refusal under the same key —
     // its half of the family contract is asserted in knowledgeQuery.test.ts
     // beside useSourceSearch, through the shared cache entry.
+  });
+});
+
+describe("useScenePassagesQuery — the lore dock's cache key", () => {
+  it("populates the [\"writing\", \"scene-passages\", sceneId] entry the knowledge delete settles against", async () => {
+    api.GET.mockResolvedValue(reply.get("/api/writing/scenes/{scene_id}/passages", 200, []));
+    const hook = renderHook(() => useScenePassagesQuery("s1"), { wrapper });
+    await waitFor(() => expect(hook.result.current.isSuccess).toBe(true));
+    // The knowledge-side invalidation test seeds and asserts this exact
+    // public key; if the hook's key ever moves, this side fails instead
+    // of the delete settling against a stale entry nobody reads.
+    expect(queryClient.getQueryState(["writing", "scene-passages", "s1"])?.status).toBe("success");
   });
 });

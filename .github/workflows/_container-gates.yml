@@ -23,8 +23,9 @@ on:
       checkout-ref:
         description: >-
           Ref the gate checkouts run at. Callers must supply a trusted ref:
-          publish.yml passes its resolve-validated release tag and
-          release-gates.yml passes nothing (the review's own merge ref).
+          publish.yml passes the commit its resolve job bound to the
+          release tag, release-gates.yml passes nothing (the review's own
+          merge ref).
           Each gate job format-allowlists the value (empty or vX.Y.Z)
           before checkout; that is a shape check, not a trust decision —
           CodeQL still tracks this input into the checkout, and the alerts
@@ -75,10 +76,10 @@ jobs:
           REF_INPUT: ${{ inputs.checkout-ref }}
         run: |
           set -euo pipefail
-          if [ -z "$REF_INPUT" ] || [[ "$REF_INPUT" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          if [ -z "$REF_INPUT" ] || [[ "$REF_INPUT" =~ ^([0-9a-f]{40}|v[0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
             echo "ref=$REF_INPUT" >> "$GITHUB_OUTPUT"
           else
-            echo "::error::unexpected checkout-ref '$REF_INPUT' (want a release tag like v1.2.3, or empty)"
+            echo "::error::unexpected checkout-ref '$REF_INPUT' (want a full commit SHA or a release tag like v1.2.3, or empty)"
             exit 1
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -162,10 +163,10 @@ jobs:
           REF_INPUT: ${{ inputs.checkout-ref }}
         run: |
           set -euo pipefail
-          if [ -z "$REF_INPUT" ] || [[ "$REF_INPUT" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          if [ -z "$REF_INPUT" ] || [[ "$REF_INPUT" =~ ^([0-9a-f]{40}|v[0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
             echo "ref=$REF_INPUT" >> "$GITHUB_OUTPUT"
           else
-            echo "::error::unexpected checkout-ref '$REF_INPUT' (want a release tag like v1.2.3, or empty)"
+            echo "::error::unexpected checkout-ref '$REF_INPUT' (want a full commit SHA or a release tag like v1.2.3, or empty)"
             exit 1
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -276,10 +277,10 @@ jobs:
           REF_INPUT: ${{ inputs.checkout-ref }}
         run: |
           set -euo pipefail
-          if [ -z "$REF_INPUT" ] || [[ "$REF_INPUT" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          if [ -z "$REF_INPUT" ] || [[ "$REF_INPUT" =~ ^([0-9a-f]{40}|v[0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
             echo "ref=$REF_INPUT" >> "$GITHUB_OUTPUT"
           else
-            echo "::error::unexpected checkout-ref '$REF_INPUT' (want a release tag like v1.2.3, or empty)"
+            echo "::error::unexpected checkout-ref '$REF_INPUT' (want a full commit SHA or a release tag like v1.2.3, or empty)"
             exit 1
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

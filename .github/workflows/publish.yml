@@ -73,6 +73,17 @@ jobs:
           esac
           version="${tag#v}"
           commit=$(git rev-parse HEAD)
+          # The event commit must be the tag's commit: on a tag push it is
+          # the sha the tag pointed at when the push landed, and on a manual
+          # dispatch it is the branch commit the maintainer dispatched from.
+          # attest-build-provenance records that sha as the source commit,
+          # and the build checks out the tag by name further down — if the
+          # tag moved since, both would attest a commit that produced
+          # nothing. Refuse here, before any candidate is built or queued.
+          if [ "$GITHUB_SHA" != "$commit" ]; then
+            echo "::error::event commit $GITHUB_SHA is not $tag's commit $commit; refusing to publish a provenance that would name the wrong source"
+            exit 1
+          fi
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
           major_minor="${version%.*}"
           # The tag push and the draft Release are two events, and either may
@@ -123,7 +134,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.resolve.outputs.tag }}
+          # By the commit resolve bound to the tag, not the tag name: a tag
+          # moved after resolve must not silently change the built source.
+          ref: ${{ needs.resolve.outputs.commit }}
           persist-credentials: false
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
@@ -180,7 +193,7 @@ jobs:
     uses: ./.github/workflows/_container-gates.yml # zizmor: ignore[self-repository]
     with:
       image: ${{ needs.resolve.outputs.source }}
-      checkout-ref: ${{ needs.resolve.outputs.tag }}
+      checkout-ref: ${{ needs.resolve.outputs.commit }}
       previous-mode: walk
       image-base: ${{ needs.resolve.outputs.image }}
 
@@ -216,22 +229,6 @@ jobs:
       cancel-in-progress: false
     timeout-minutes: 20
     steps:
-      # A manual dispatch must run from the tag's own commit: the build
-      # provenance attestation records `github.sha` as the source commit,
-      # and dispatching an older tag from a newer branch would attest a
-      # commit that did not produce the image. Fail here, before any tag
-      # moves; a tag push always satisfies this by construction.
-      - name: The dispatch commit is the tag commit
-        if: github.event_name == 'workflow_dispatch'
-        env:
-          TAG_COMMIT: ${{ needs.resolve.outputs.commit }}
-        run: |
-          set -euo pipefail
-          if [ "$GITHUB_SHA" != "$TAG_COMMIT" ]; then
-            echo "::error::workflow_dispatch ran from $GITHUB_SHA, but the tag points at $TAG_COMMIT; dispatch from the tag commit itself so build provenance attests the source that produced the image"
-            exit 1
-          fi
-
       - name: Log in to GHCR
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}

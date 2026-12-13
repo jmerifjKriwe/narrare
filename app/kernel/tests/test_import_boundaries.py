@@ -93,9 +93,10 @@ def _resolve_relative(source: Path, level: int, module: str | None) -> str:
     return ".".join(parts)
 
 
-def _dynamic_import_calls(tree: ast.AST) -> list[tuple[int, str | None]]:
-    """Every `import_module` call site, alias-resolved, with its literal
-    target when the first argument is a string constant (else None)."""
+def _dynamic_import_calls(tree: ast.AST) -> list[tuple[int, str | None, str | None]]:
+    """Every `import_module` call site, alias-resolved: (lineno, literal
+    target or None, literal package or None). The target may arrive
+    positionally or as `name=`; the package positionally or as `package=`."""
     loaders = {
         (alias.asname or alias.name)
         for node in ast.walk(tree)
@@ -103,20 +104,51 @@ def _dynamic_import_calls(tree: ast.AST) -> list[tuple[int, str | None]]:
         for alias in node.names
         if alias.name == "import_module"
     }
-    found: list[tuple[int, str | None]] = []
+    found: list[tuple[int, str | None, str | None]] = []
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
         func = node.func
-        if (isinstance(func, ast.Name) and func.id in loaders) or (
-            isinstance(func, ast.Attribute) and func.attr == "import_module"
+        if not (
+            (isinstance(func, ast.Name) and func.id in loaders)
+            or (isinstance(func, ast.Attribute) and func.attr == "import_module")
         ):
-            arg = node.args[0] if node.args else None
-            literal = (
-                arg.value if isinstance(arg, ast.Constant) and isinstance(arg.value, str) else None
-            )
-            found.append((node.lineno, literal))
+            continue
+        literal: str | None = None
+        package: str | None = None
+        if (
+            node.args
+            and isinstance(node.args[0], ast.Constant)
+            and isinstance(node.args[0].value, str)
+        ):
+            literal = node.args[0].value
+        if (
+            len(node.args) > 1
+            and isinstance(node.args[1], ast.Constant)
+            and isinstance(node.args[1].value, str)
+        ):
+            package = node.args[1].value
+        for kw in node.keywords:
+            if isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str):
+                if kw.arg == "name":
+                    literal = kw.value.value
+                elif kw.arg == "package":
+                    package = kw.value.value
+        found.append((node.lineno, literal, package))
     return found
+
+
+def _resolve_dynamic(source: Path, literal: str, package: str | None) -> str:
+    """Resolve a relative dynamic-import literal against its package: the
+    explicit `package` argument when given, else the source module's own
+    package (what a bare `__package__` lookup would compute)."""
+    dots = len(literal) - len(literal.lstrip("."))
+    rest = literal.lstrip(".")
+    if package is None:
+        return _resolve_relative(source, dots, rest or None)
+    parts = package.split(".")
+    keep = max(0, len(parts) - (dots - 1))
+    return ".".join(parts[:keep] + (rest.split(".") if rest else []))
 
 
 def _python_imports(path: Path) -> list[tuple[int, str]]:
@@ -137,9 +169,13 @@ def _python_imports(path: Path) -> list[tuple[int, str]]:
             found.extend((node.lineno, f"{base}.{alias.name}") for alias in node.names)
     # Dynamic loads with a literal target are imports too: a capability
     # loading a sibling by string must meet the same layering rules.
-    found.extend(
-        (lineno, literal) for lineno, literal in _dynamic_import_calls(tree) if literal is not None
-    )
+    for lineno, literal, package in _dynamic_import_calls(tree):
+        if literal is None:
+            continue
+        if literal.startswith("."):
+            found.append((lineno, _resolve_dynamic(path, literal, package)))
+        else:
+            found.append((lineno, literal))
     return [(lineno, module) for lineno, module in found if module.startswith("app")]
 
 
@@ -185,6 +221,9 @@ def test_kernel_dynamic_imports_stay_within_the_shrink_only_admissions() -> None
         "kernel dynamic-loading sites changed; the admitted set is shrink-only — "
         f"admitted {ADMITTED_KERNEL_DYNAMIC_IMPORTS}, found {found}"
     )
+
+
+_TS_GLOB_ARRAY = re.compile(r"""\bimport\.meta\.glob\s*\(\s*\[([^\]]*)\]""")
 
 
 _TS_SPECIFIER = re.compile(
@@ -238,16 +277,37 @@ def _resolve_specifier(source: Path, specifier: str) -> Path | None:
 
 
 def _strip_ts_comments(text: str) -> str:
-    """Blank out `//` and `/* */` comments outside string/template literals.
+    """Blank out `//` and `/* */` comments outside strings and regex literals.
 
     A heuristic scanner, not a parser: template-literal interpolations are
     treated as opaque string content, so a comment marker inside `${...}`
-    is missed rather than mis-stripped. A commented-out import is not a
+    is missed rather than mis-stripped. Regex literals are recognised by
+    the usual heuristic (a `/` where an operand is expected, tracked from
+    the last significant token), so a `/*` inside a regex character class
+    does not swallow the rest of the file. A commented-out import is not a
     dependency and must not fail the gate.
     """
     out: list[str] = []
     i = 0
     quote: str | None = None
+    last_sig = ""
+    last_word = ""
+    regex_preceders = "(,=:[!&|?{};+-*%<>^~"
+    keywords = {
+        "return",
+        "typeof",
+        "case",
+        "do",
+        "else",
+        "in",
+        "of",
+        "new",
+        "delete",
+        "void",
+        "yield",
+        "await",
+        "instanceof",
+    }
     while i < len(text):
         ch = text[i]
         nxt = text[i + 1] if i + 1 < len(text) else ""
@@ -263,9 +323,44 @@ def _strip_ts_comments(text: str) -> str:
                 i += 2
                 out.append(" ")
                 continue
+            if ch == "/" and (not last_sig or last_sig in regex_preceders or last_word in keywords):
+                # Regex literal: consume to the closing unescaped `/`
+                # outside a character class, then its flags.
+                out.append(ch)
+                i += 1
+                in_class = False
+                while i < len(text):
+                    c = text[i]
+                    out.append(c)
+                    if c == "\\" and i + 1 < len(text):
+                        out.append(text[i + 1])
+                        i += 2
+                        continue
+                    if c == "[":
+                        in_class = True
+                    elif c == "]":
+                        in_class = False
+                    elif c == "/" and not in_class:
+                        i += 1
+                        break
+                    elif c == "\n":
+                        break
+                    i += 1
+                while i < len(text) and text[i].isalpha():
+                    out.append(text[i])
+                    i += 1
+                last_sig = ")"
+                last_word = ""
+                continue
             if ch in "'\"`":
                 quote = ch
             out.append(ch)
+            if not ch.isspace():
+                if ch.isalnum() or ch in "_$":
+                    last_word += ch
+                else:
+                    last_word = ""
+                last_sig = ch
             i += 1
             continue
         out.append(ch)
@@ -275,6 +370,8 @@ def _strip_ts_comments(text: str) -> str:
             continue
         if ch == quote:
             quote = None
+            last_sig = ch
+            last_word = ""
         i += 1
     return "".join(out)
 
@@ -284,34 +381,59 @@ def _typescript_violations_for(path: Path, text: str) -> list[str]:
     source = _area(relative.parts)
     in_generated = relative.parts[:3] == ("web", "lib", "generated")
     violations: list[str] = []
-    for match in _TS_SPECIFIER.finditer(_strip_ts_comments(text)):
-        specifier = next(group for group in match.groups() if group is not None)
-        target_path = _resolve_specifier(path, specifier)
-        if target_path is None:
-            continue
-        try:
-            target_relative = target_path.relative_to(ROOT)
-        except ValueError:
-            continue
-        target = _area(target_relative.parts)
-        cross_capability = (
-            source.startswith("capability:")
-            and target.startswith("capability:")
-            and source != target
-        )
-        shell_by_relative_escape = (
-            source.startswith("capability:")
-            and target == "web"
-            and not specifier.startswith(("@shell", "@/"))
-        )
-        shell_names_capability = (
-            source == "web" and target.startswith("capability:") and not in_generated
-        )
-        if cross_capability or shell_by_relative_escape or shell_names_capability:
-            violations.append(
-                f"{relative}: imports {specifier!r} ({target}); capabilities use "
-                "@shell/*, the shell reaches capabilities only through web/lib/generated/"
+    stripped = _strip_ts_comments(text)
+    specs: list[tuple[str, bool]] = []
+    for match in _TS_SPECIFIER.finditer(stripped):
+        groups = match.groups()
+        specs.append((next(group for group in groups if group is not None), groups[0] is not None))
+    for match in _TS_GLOB_ARRAY.finditer(stripped):
+        for quoted in re.finditer(r"""["'`]([^"'`]+)["'`]""", match.group(1)):
+            if not quoted.group(1).startswith("!"):
+                specs.append((quoted.group(1), True))
+    for specifier, is_glob in specs:
+        if is_glob:
+            # Classify the files the pattern actually selects: a wildcard
+            # before the capability directory must not hide the area.
+            resolved = _resolve_specifier(path, specifier)
+            if resolved is None:
+                continue
+            try:
+                pattern = str(resolved.relative_to(ROOT))
+            except ValueError:
+                continue
+            targets = [
+                _area(match.relative_to(ROOT).parts)
+                for match in sorted(ROOT.glob(pattern))
+                if match.is_file()
+            ]
+        else:
+            target_path = _resolve_specifier(path, specifier)
+            if target_path is None:
+                continue
+            try:
+                target_relative = target_path.relative_to(ROOT)
+            except ValueError:
+                continue
+            targets = [_area(target_relative.parts)]
+        for target in targets:
+            cross_capability = (
+                source.startswith("capability:")
+                and target.startswith("capability:")
+                and source != target
             )
+            shell_by_relative_escape = (
+                source.startswith("capability:")
+                and target == "web"
+                and not specifier.startswith(("@shell", "@/"))
+            )
+            shell_names_capability = (
+                source == "web" and target.startswith("capability:") and not in_generated
+            )
+            if cross_capability or shell_by_relative_escape or shell_names_capability:
+                violations.append(
+                    f"{relative}: imports {specifier!r} ({target}); capabilities use "
+                    "@shell/*, the shell reaches capabilities only through web/lib/generated/"
+                )
     return violations
 
 
@@ -330,15 +452,25 @@ def test_dynamic_import_aliases_and_literals_are_seen() -> None:
     tree = ast.parse(
         "from importlib import import_module as load\n"
         "load('app.capabilities.knowledge.service')\n"
+        "load(name='app.capabilities.planning.service')\n"
         "import importlib\n"
         "importlib.import_module(name)\n"
-        "importlib.import_module('app.capabilities.writing.jobs')\n"
+        "importlib.import_module('..knowledge.service', 'app.capabilities.writing')\n"
     )
-    assert [literal for _lineno, literal in _dynamic_import_calls(tree)] == [
-        "app.capabilities.knowledge.service",
-        None,
-        "app.capabilities.writing.jobs",
+    assert [(literal, package) for _lineno, literal, package in _dynamic_import_calls(tree)] == [
+        ("app.capabilities.knowledge.service", None),
+        ("app.capabilities.planning.service", None),
+        (None, None),
+        ("..knowledge.service", "app.capabilities.writing"),
     ]
+    probe = ROOT / "app" / "capabilities" / "writing" / "probe.py"
+    assert (
+        _resolve_dynamic(probe, "..knowledge.service", "app.capabilities.writing")
+        == "app.capabilities.knowledge.service"
+    )
+    assert (
+        _resolve_dynamic(probe, "..knowledge.service", None) == "app.capabilities.knowledge.service"
+    )
 
 
 def test_typescript_violations_ignore_comments_and_see_globs() -> None:
@@ -356,3 +488,11 @@ def test_typescript_violations_ignore_comments_and_see_globs() -> None:
     assert _typescript_violations_for(shell, shell_glob)
     clean = 'import { client } from "@shell/lib/api/client";\nexport const c = client;\n'
     assert _typescript_violations_for(writing, clean) == []
+    # A regex literal holding `/*` must not swallow the import after it.
+    regex_case = 'const re = /[/*]/;\nimport { x } from "../../knowledge/web/knowledgeQuery";\n'
+    assert _typescript_violations_for(writing, regex_case)
+    # Glob arrays and leading-wildcard globs classify by the files selected.
+    array_glob = 'import.meta.glob(["./*.ts", "../../knowledge/web/*.ts"]);\n'
+    assert _typescript_violations_for(writing, array_glob)
+    deep_glob = 'import.meta.glob("../../**/knowledgeQuery.ts");\n'
+    assert _typescript_violations_for(shell, deep_glob)

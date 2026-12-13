@@ -400,14 +400,15 @@ def test_every_gate_pulls_the_one_candidate_and_the_tag() -> None:
         assert checkout["with"]["ref"] == "${{ steps.ref.outputs.ref }}"
         resolve_ref = _step(gates[job], "Resolve the checkout ref")
         assert resolve_ref.get("id") == "ref"
-        assert r"^v[0-9]+\.[0-9]+\.[0-9]+$" in str(resolve_ref["run"])
+        assert r"^([0-9a-f]{40}|v[0-9]+\.[0-9]+\.[0-9]+)$" in str(resolve_ref["run"])
+        assert resolve_ref["env"]["REF_INPUT"] == "${{ inputs.checkout-ref }}"
         assert 'echo "ref=$REF_INPUT" >> "$GITHUB_OUTPUT"' in str(resolve_ref["run"])
         pull = _step(gates[job], "Pull the image the smoke passed")
         assert pull["env"]["SOURCE"] == "${{ inputs.image }}"
     publish_gates = jobs["container-gates"]
     assert str(publish_gates["uses"]).startswith("./.github/workflows/_container-gates.yml")
     assert publish_gates["with"]["image"] == "${{ needs.resolve.outputs.source }}"
-    assert publish_gates["with"]["checkout-ref"] == "${{ needs.resolve.outputs.tag }}"
+    assert publish_gates["with"]["checkout-ref"] == "${{ needs.resolve.outputs.commit }}"
     assert publish_gates["with"]["previous-mode"] == "walk"
     assert publish_gates["with"]["image-base"] == "${{ needs.resolve.outputs.image }}"
     release_gates = _load_yaml(RELEASE_GATES)["jobs"]["container-gates"]
@@ -757,6 +758,7 @@ def _run_resolve(
     attempts: int = 2,
     tag_input: str = "",
     ref_name: str = "v1.2.3",
+    event_sha: str | None = None,
 ) -> tuple[subprocess.CompletedProcess[str], Path, str]:
     step = _step(_load_yaml(PUBLISH)["jobs"]["resolve"], "Resolve the tag and wait for its draft")
     run = step.get("run")
@@ -780,6 +782,7 @@ def _run_resolve(
         "DRAFT_WAIT_INTERVAL_SECONDS": "0",
         "FAKE_VIEW_STATUS": str(view_status),
         "FAKE_DRAFT": draft,
+        "GITHUB_SHA": sha if event_sha is None else event_sha,
     }
     completed = subprocess.run(  # noqa: S603  # nosec  # fixed argv, trusted workflow script
         [bash, "-c", run],
@@ -994,20 +997,20 @@ def test_publish_attests_the_promoted_digest() -> None:
     assert order == sorted(order), "attestations must sit between signing and the notes"
 
 
-def test_manual_dispatch_must_run_from_the_tag_commit() -> None:
-    # attest-build-provenance records github.sha as the source commit; a
-    # dispatch from any other commit would attest a source that did not
-    # produce the image. The publish job refuses before anything moves.
-    publish = _load_yaml(PUBLISH)["jobs"]["publish"]
-    guard = _step(publish, "The dispatch commit is the tag commit")
-    assert guard.get("if") == "github.event_name == 'workflow_dispatch'"
-    assert guard["env"]["TAG_COMMIT"] == "${{ needs.resolve.outputs.commit }}"
-    run = str(guard.get("run", ""))
-    assert '"$GITHUB_SHA" != "$TAG_COMMIT"' in run
-    names = [str(step.get("name", "")) for step in _steps(publish)]
-    assert names.index("The dispatch commit is the tag commit") < names.index(
-        "Promote the tested digest to the version tags"
-    )
+def test_resolve_refuses_an_event_commit_that_is_not_the_tag_commit() -> None:
+    # attest-build-provenance records github.sha as the source commit; an
+    # event whose sha is not the tag's commit would attest a source that
+    # did not produce the image. Resolve refuses before anything builds.
+    resolve = _load_yaml(PUBLISH)["jobs"]["resolve"]
+    run = str(_step(resolve, "Resolve the tag and wait for its draft").get("run", ""))
+    assert '"$GITHUB_SHA" != "$commit"' in run
+    assert "refusing to publish a provenance that would name the wrong source" in run
+
+
+def test_a_moved_tag_fails_resolve_before_any_build(tmp_path: Path) -> None:
+    completed, _output, _sha = _run_resolve(tmp_path, event_sha="0" * 40)
+    assert completed.returncode != 0
+    assert "event commit" in completed.stdout + completed.stderr
 
 
 def test_a_successful_retry_drops_stale_workflow_blocks_first() -> None:
