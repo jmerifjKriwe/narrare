@@ -80,16 +80,18 @@ def test_resolve_before_keeps_before_when_previous_run_is_no_ancestor(
     assert "status=success" in gh_argv[2]
     assert "secret-token" not in " ".join(gh_argv)
     assert calls["kwargs"][0]["env"]["GH_TOKEN"] == "secret-token"
+    assert calls["argv"][1] == ["/usr/bin/fake", "merge-base", "--is-ancestor", PREVIOUS_RUN, SHA]
 
 
 def test_resolve_before_widens_to_an_ancestor_previous_run(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _mock_gh_and_git(monkeypatch, previous_run=PREVIOUS_RUN, is_ancestor=True)
+    calls = _mock_gh_and_git(monkeypatch, previous_run=PREVIOUS_RUN, is_ancestor=True)
 
     resolved = resolve_before(BEFORE, SHA, "screenshots.yml", "owner/repo", "secret-token")
 
     assert resolved == PREVIOUS_RUN
+    assert calls["argv"][1] == ["/usr/bin/fake", "merge-base", "--is-ancestor", PREVIOUS_RUN, SHA]
 
 
 def test_resolve_before_keeps_before_when_previous_run_is_this_push(
