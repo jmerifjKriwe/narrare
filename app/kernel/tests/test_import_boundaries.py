@@ -21,7 +21,7 @@ TypeScript — the shell split:
 Dynamic loading is the one deliberate crossing: ``app.api.main`` mounts
 capabilities by folder convention, and two kernel discovery sites load
 capability modules through the generated registry / the filesystem
-(``app/kernel/db/migrate.py`` model registration, ``app/kernel/prompts/
+(``app/kernel/db/revisions.py`` model registration, ``app/kernel/prompts/
 registry.py`` prompt discovery). The api shell is exempt as the composition
 root; the kernel sites are admitted by exact count below, shrink-only —
 removing one must remove its admission in the same change.
@@ -48,7 +48,7 @@ ROOT = Path(__file__).resolve().parents[3]
 # with the exact number of `import_module` call sites (bare or attribute
 # form) each may keep.
 ADMITTED_KERNEL_DYNAMIC_IMPORTS = {
-    "app/kernel/db/migrate.py": 1,
+    "app/kernel/db/revisions.py": 1,
     "app/kernel/prompts/registry.py": 1,
 }
 
