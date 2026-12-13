@@ -462,7 +462,8 @@ describe("the mini-graph centres the selected entity and lists its neighbours on
     const router = await renderFace(`/novels/${NOVEL_ID}/lore?entity=${STATION.id}`);
     const card = await screen.findByTestId("lore-graph");
     const chips = await within(card).findAllByTestId("lore-neighbour-chip");
-    fireEvent.click(chips[1]); // ARIA
+    expect(chips[1]).toBeDefined();
+    fireEvent.click(chips[1]!); // ARIA
     await waitFor(() =>
       expect(router.state.location.search).toEqual({ entity: ARIA.id }),
     );
@@ -922,7 +923,8 @@ describe("the context-sources card carries the scene's attached passages (#1312)
     );
     const card = await screen.findByTestId("lore-graph");
     const chips = await within(card).findAllByTestId("lore-neighbour-chip");
-    fireEvent.click(chips[1]); // ARIA
+    expect(chips[1]).toBeDefined();
+    fireEvent.click(chips[1]!); // ARIA
     await waitFor(() =>
       expect(router.state.location.search).toEqual({ entity: ARIA.id, scene: SCENE_ID }),
     );
@@ -983,7 +985,7 @@ describe("the passage picker attaches from search and from browse", () => {
     const chunks = await within(dialog).findAllByTestId("passage-chunk");
     expect(chunks).toHaveLength(2);
     fireEvent.click(
-      within(chunks[1]).getByRole("button", { name: catalogText(de, "writing.loreDock.attachSource") }),
+      within(chunks[1]!).getByRole("button", { name: catalogText(de, "writing.loreDock.attachSource") }),
     );
     await waitFor(() =>
       expect(api.POST).toHaveBeenCalledWith("/api/writing/scenes/{scene_id}/passages", {
@@ -1017,9 +1019,9 @@ describe("the passage picker attaches from search and from browse", () => {
     // The browse column marks the same chunk the same way.
     fireEvent.click(await within(dialog).findByRole("button", { name: "Field Notes" }));
     const chunks = await within(dialog).findAllByTestId("passage-chunk");
-    expect(within(chunks[0]).getByText(catalogText(de, "writing.loreDock.passageAlreadyAttached"))).toBeTruthy();
+    expect(within(chunks[0]!).getByText(catalogText(de, "writing.loreDock.passageAlreadyAttached"))).toBeTruthy();
     expect(
-      within(chunks[0])
+      within(chunks[0]!)
         .getByRole("button", { name: catalogText(de, "writing.loreDock.attachSource") })
         .hasAttribute("disabled"),
     ).toBe(true);

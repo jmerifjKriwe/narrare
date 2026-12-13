@@ -389,8 +389,8 @@ describe("the save round-trip", () => {
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
 
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
-    expect(api.PATCH.mock.calls[0][0]).toBe("/api/writing/novels/{novel_id}");
-    expect(api.PATCH.mock.calls[0][1].body).toEqual({
+    expect(api.PATCH.mock.calls[0]![0]).toBe("/api/writing/novels/{novel_id}");
+    expect(api.PATCH.mock.calls[0]![1].body).toEqual({
       title: "Dead Signal II",
       target_words: 70000,
       status: "revision",
@@ -404,8 +404,8 @@ describe("the save round-trip", () => {
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
 
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
-    expect(api.PATCH.mock.calls[0][0]).toBe("/api/writing/novels/{novel_id}");
-    expect(api.PATCH.mock.calls[0][1].body).toEqual({ title: "Dead Signal II" });
+    expect(api.PATCH.mock.calls[0]![0]).toBe("/api/writing/novels/{novel_id}");
+    expect(api.PATCH.mock.calls[0]![1].body).toEqual({ title: "Dead Signal II" });
     // The settings PATCH left with the atelier section (W7): the profile's
     // home is /settings, and no second write family stands here.
     expect(api.PATCH.mock.calls.every((call) => call[0] !== "/api/settings")).toBe(true);
@@ -418,8 +418,8 @@ describe("the save round-trip", () => {
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
 
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
-    expect(api.PATCH.mock.calls[0][0]).toBe("/api/writing/novels/{novel_id}");
-    expect(api.PATCH.mock.calls[0][1].body).toEqual({ target_words: null });
+    expect(api.PATCH.mock.calls[0]![0]).toBe("/api/writing/novels/{novel_id}");
+    expect(api.PATCH.mock.calls[0]![1].body).toEqual({ target_words: null });
     expect(api.PATCH.mock.calls.every((call) => call[0] !== "/api/settings")).toBe(true);
   });
 
@@ -428,7 +428,7 @@ describe("the save round-trip", () => {
     fireEvent.change(screen.getByLabelText(catalogText(de, "writing.settings.authorLabel")), { target: { value: "  " } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
-    expect(api.PATCH.mock.calls[0][1].body).toEqual({ author: null });
+    expect(api.PATCH.mock.calls[0]![1].body).toEqual({ author: null });
   });
 
   it("a pristine save closes without a wire ask", async () => {
@@ -447,7 +447,7 @@ describe("the save round-trip", () => {
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
 
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
-    expect(api.PATCH.mock.calls[0][1].body).toEqual({
+    expect(api.PATCH.mock.calls[0]![1].body).toEqual({
       author_typology: "plotter",
       ai_role: "lektor",
       canon_strictness: 5,
@@ -468,7 +468,7 @@ describe("the save round-trip", () => {
     fireEvent.change(select, { target: { value: "" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
-    expect(api.PATCH.mock.calls[0][1].body).toEqual({ dramatic_form: null });
+    expect(api.PATCH.mock.calls[0]![1].body).toEqual({ dramatic_form: null });
   });
 
   it("a refetch landing mid-draft never rides the save — only the typed diff", async () => {
@@ -487,10 +487,10 @@ describe("the save round-trip", () => {
 
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
-    expect(api.PATCH.mock.calls[0][0]).toBe("/api/writing/novels/{novel_id}");
+    expect(api.PATCH.mock.calls[0]![0]).toBe("/api/writing/novels/{novel_id}");
     // The PATCH carries the writer's one change alone: the arriving status
     // is not reverted into the diff, and no unchanged field rides along.
-    expect(api.PATCH.mock.calls[0][1].body).toEqual({ author: "Eigene Feder" });
+    expect(api.PATCH.mock.calls[0]![1].body).toEqual({ author: "Eigene Feder" });
   });
 });
 
@@ -503,13 +503,13 @@ describe("the series section", () => {
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.settings.seriesCreateConfirm") }));
 
     await waitFor(() => expect(api.POST).toHaveBeenCalledTimes(1));
-    expect(api.POST.mock.calls[0][1].body).toEqual({ title: "Neue Chroniken" });
+    expect(api.POST.mock.calls[0]![1].body).toEqual({ title: "Neue Chroniken" });
     // The fresh row is selected at once; the list refetch carries it.
     await waitFor(() => expect(valueOf(screen.getByLabelText(catalogText(de, "writing.settings.seriesLabel")))).toBe("se3"));
 
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
-    expect(api.PATCH.mock.calls[0][1].body).toEqual({ series_id: "se3" });
+    expect(api.PATCH.mock.calls[0]![1].body).toEqual({ series_id: "se3" });
   });
 
   it("linking another series carries the id and the volume together", async () => {
@@ -518,7 +518,7 @@ describe("the series section", () => {
     fireEvent.change(screen.getByLabelText(catalogText(de, "writing.settings.volumeLabel")), { target: { value: "3" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
-    expect(api.PATCH.mock.calls[0][1].body).toEqual({ series_id: "se1", series_volume: 3 });
+    expect(api.PATCH.mock.calls[0]![1].body).toEqual({ series_id: "se1", series_volume: 3 });
   });
 
   it("unlinking takes the volume with it — the number belongs to the link", async () => {
@@ -526,7 +526,7 @@ describe("the series section", () => {
     fireEvent.change(screen.getByLabelText(catalogText(de, "writing.settings.seriesLabel")), { target: { value: "" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
-    expect(api.PATCH.mock.calls[0][1].body).toEqual({ series_id: null, series_volume: null });
+    expect(api.PATCH.mock.calls[0]![1].body).toEqual({ series_id: null, series_volume: null });
   });
 
   it("a duplicate name answers with its own note — the link stands unchanged", async () => {
@@ -634,11 +634,22 @@ describe("the modal discipline", () => {
     );
     const first = focusables[0];
     const last = focusables[focusables.length - 1];
-    last.focus();
+    expect(last).toBeDefined();
+    last!.focus();
     fireEvent.keyDown(document, { key: "Tab" });
     expect(document.activeElement).toBe(first);
     fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
     expect(document.activeElement).toBe(last);
+  });
+
+  it("arrow keys cycle the segmented radios and focus follows", async () => {
+    await openDialog();
+    const draft = screen.getByRole("radio", { name: "Entwurf" });
+    expect(checked(draft)).toBe("true");
+    fireEvent.keyDown(draft, { key: "ArrowRight" });
+    const revision = screen.getByRole("radio", { name: "Überarbeitung" });
+    expect(checked(revision)).toBe("true");
+    expect(document.activeElement).toBe(revision);
   });
 
   it("pristine: Escape and the scrim close; dirty: both are held and the cross waits", async () => {

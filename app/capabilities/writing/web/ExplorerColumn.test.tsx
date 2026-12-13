@@ -535,32 +535,34 @@ describe("the row menus — the shelf quick menu's discipline on the tree", () =
 
   it("the chapter menu hands the row to the page's rename and delete dialogs", async () => {
     const props = await renderExplorer();
-    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "writing.workspace.tree.chapterOptions") })[1]);
+    const chapterOptions = screen.getAllByRole("button", { name: catalogText(de, "writing.workspace.tree.chapterOptions") });
+    expect(chapterOptions[1]).toBeDefined();
+    fireEvent.click(chapterOptions[1]!);
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.rename") }));
     expect(props.onEditChapter).toHaveBeenCalledTimes(1);
-    expect(mock(props.onEditChapter).mock.calls[0][0]).toMatchObject({ id: "c2" });
-    expect(typeof mock(props.onEditChapter).mock.calls[0][1]).toBe("string");
-    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "writing.workspace.tree.chapterOptions") })[1]);
+    expect(mock(props.onEditChapter).mock.calls[0]![0]).toMatchObject({ id: "c2" });
+    expect(typeof mock(props.onEditChapter).mock.calls[0]![1]).toBe("string");
+    fireEvent.click(chapterOptions[1]!);
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.delete") }));
     expect(props.onDeleteChapter).toHaveBeenCalledTimes(1);
-    expect(mock(props.onDeleteChapter).mock.calls[0][0]).toMatchObject({ id: "c2" });
+    expect(mock(props.onDeleteChapter).mock.calls[0]![0]).toMatchObject({ id: "c2" });
   });
 
   it("the scene menu hands the entry to the page's edit and delete dialogs", async () => {
     const props = await renderExplorer();
-    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "writing.workspace.tree.sceneOptions") })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "writing.workspace.tree.sceneOptions") })[0]!);
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.editScene") }));
     expect(props.onEditScene).toHaveBeenCalledTimes(1);
-    expect(mock(props.onEditScene).mock.calls[0][0]).toMatchObject({ scene: { id: "s11" }, chapter: { id: "c1" } });
-    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "writing.workspace.tree.sceneOptions") })[0]);
+    expect(mock(props.onEditScene).mock.calls[0]![0]).toMatchObject({ scene: { id: "s11" }, chapter: { id: "c1" } });
+    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "writing.workspace.tree.sceneOptions") })[0]!);
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.delete") }));
     expect(props.onDeleteScene).toHaveBeenCalledTimes(1);
-    expect(mock(props.onDeleteScene).mock.calls[0][0]).toMatchObject({ scene: { id: "s11" } });
+    expect(mock(props.onDeleteScene).mock.calls[0]![0]).toMatchObject({ scene: { id: "s11" } });
   });
 
   it("the scene menu carries the split row between edit and delete; a chapter menu does not", async () => {
     const props = await renderExplorer();
-    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "writing.workspace.tree.sceneOptions") })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "writing.workspace.tree.sceneOptions") })[0]!);
     const sceneMenu = screen.getByRole("dialog");
     expect(
       within(sceneMenu)
@@ -579,7 +581,7 @@ describe("the row menus — the shelf quick menu's discipline on the tree", () =
       expect.objectContaining({ scene: expect.objectContaining({ id: "s11" }) }),
     );
 
-    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "writing.workspace.tree.chapterOptions") })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "writing.workspace.tree.chapterOptions") })[0]!);
     expect(
       within(screen.getByRole("dialog")).queryByRole("button", {
         name: catalogText(de, "writing.workspace.tree.splitScene"),

@@ -150,7 +150,7 @@ describe("the chapter rename dialog", () => {
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "   " } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
-    expect(api.PUT.mock.calls[0][1].body).toEqual({ title: "" });
+    expect(api.PUT.mock.calls[0]![1].body).toEqual({ title: "" });
   });
 
   it("a refusal keeps the dialog and the answer, names the loss-free error, retries", async () => {
@@ -257,7 +257,7 @@ describe("the scene edit dialog — title, setting, story_time", () => {
     renderDialog();
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
-    expect(api.PUT.mock.calls[0][1].body).not.toHaveProperty("body");
+    expect(api.PUT.mock.calls[0]![1].body).not.toHaveProperty("body");
   });
 });
 

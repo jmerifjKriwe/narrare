@@ -629,9 +629,11 @@ describe("the Lore & Graph tab — the registry's second row (#870)", () => {
   });
 
   it("the lore catalog family stands in parity, each language its own words", () => {
+    const deCatalog = de;
+    if (deCatalog === undefined) throw new Error("missing catalog");
     const keys = [
       "writing.loreDockTitle",
-      ...Object.keys(de).filter((key) => key.startsWith("writing.loreDock.")),
+      ...Object.keys(deCatalog).filter((key) => key.startsWith("writing.loreDock.")),
     ];
     expect(keys.length).toBeGreaterThan(1);
     for (const key of keys) {
@@ -688,7 +690,9 @@ describe("the dock speaks du-tone in every catalog — no German fallback", () =
     // The global i18n gate pins whole-catalog parity; this pins the dock's
     // family specifically — every key present in all three, and the note
     // copy actually translated (a copied German string would pass parity).
-    const keys = Object.keys(de).filter((key) => key.startsWith("writing.workspace.dock."));
+    const deCatalog = de;
+    if (deCatalog === undefined) throw new Error("missing catalog");
+    const keys = Object.keys(deCatalog).filter((key) => key.startsWith("writing.workspace.dock."));
     expect(keys.length).toBeGreaterThan(0);
     for (const key of keys) {
       for (const locale of ["en", "fr"] as const) {

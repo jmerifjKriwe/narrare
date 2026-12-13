@@ -63,7 +63,7 @@ describe("the open menu", () => {
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.rename") }));
     expect(props.onEdit).toHaveBeenCalledTimes(1);
     // The opener id names the trigger — the dialog's focus return.
-    const openerId = (props.onEdit as ReturnType<typeof vi.fn>).mock.calls[0][0] as string;
+    const openerId = (props.onEdit as ReturnType<typeof vi.fn>).mock.calls[0]![0] as string;
     expect(document.getElementById(openerId)).toBe(trigger);
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(props.onDelete).not.toHaveBeenCalled();

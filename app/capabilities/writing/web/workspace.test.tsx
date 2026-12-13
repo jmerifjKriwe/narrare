@@ -168,8 +168,8 @@ describe("orderedSceneEntries", () => {
     ]);
     const entries = orderedSceneEntries([CH1, CH2], byChapter);
     expect(entries.map((entry) => entry.scene.id)).toEqual(["s11", "s12", "s21"]);
-    expect(entries[0].chapter.id).toBe("c1");
-    expect(entries[2].chapter.id).toBe("c2");
+    expect(entries[0]!.chapter.id).toBe("c1");
+    expect(entries[2]!.chapter.id).toBe("c2");
   });
 
   it("an empty chapter contributes no entries but keeps its place", () => {
@@ -210,8 +210,10 @@ describe("lastEditedEntry", () => {
 describe("sceneCodeNumbers", () => {
   it("counts chapters and scenes from one, the draft's K1-S2 badge", () => {
     const entries = orderedSceneEntries([CH1, CH2], new Map([["c1", [S11, S12]], ["c2", [S21]]]));
-    expect(sceneCodeNumbers(entries[1])).toEqual({ chapter: 1, scene: 2 });
-    expect(sceneCodeNumbers(entries[2])).toEqual({ chapter: 2, scene: 1 });
+    expect(entries[1]).toBeDefined();
+    expect(entries[2]).toBeDefined();
+    expect(sceneCodeNumbers(entries[1]!)).toEqual({ chapter: 1, scene: 2 });
+    expect(sceneCodeNumbers(entries[2]!)).toEqual({ chapter: 2, scene: 1 });
   });
 });
 
@@ -219,7 +221,9 @@ describe("tensionCodes", () => {
   const entries = orderedSceneEntries([CH1, CH2], new Map([["c1", [S11, S12]], ["c2", [S21]]]));
 
   it("names the first, the active and the last scene — the active marked", () => {
-    const codes = tensionCodes(entries, entries[1]);
+    const active = entries[1];
+    expect(active).toBeDefined();
+    const codes = tensionCodes(entries, active!);
     expect(codes).toEqual([
       { chapter: 1, scene: 1, active: false },
       { chapter: 1, scene: 2, active: true },
@@ -228,11 +232,13 @@ describe("tensionCodes", () => {
   });
 
   it("deduplicates when the active scene is the first or the last", () => {
-    expect(tensionCodes(entries, entries[0])).toEqual([
+    expect(entries[0]).toBeDefined();
+    expect(entries[2]).toBeDefined();
+    expect(tensionCodes(entries, entries[0]!)).toEqual([
       { chapter: 1, scene: 1, active: true },
       { chapter: 2, scene: 1, active: false },
     ]);
-    expect(tensionCodes(entries, entries[2])).toEqual([
+    expect(tensionCodes(entries, entries[2]!)).toEqual([
       { chapter: 1, scene: 1, active: false },
       { chapter: 2, scene: 1, active: true },
     ]);
@@ -240,7 +246,9 @@ describe("tensionCodes", () => {
 
   it("a single scene stands once, active", () => {
     const one = orderedSceneEntries([CH1], new Map([["c1", [S11]]]));
-    expect(tensionCodes(one, one[0])).toEqual([{ chapter: 1, scene: 1, active: true }]);
+    const only = one[0];
+    expect(only).toBeDefined();
+    expect(tensionCodes(one, only!)).toEqual([{ chapter: 1, scene: 1, active: true }]);
   });
 
   it("no scenes, no codes — the card keeps its neutral", () => {
@@ -260,9 +268,11 @@ describe("stageTitleKey", () => {
   });
 
   it("an unknown title key never reaches the message function", () => {
+    const firstStage = STORYBOARD.stages[0];
+    expect(firstStage).toBeDefined();
     const drifted: Storyboard = {
       ...STORYBOARD,
-      stages: [{ ...STORYBOARD.stages[0], title_key: "storyboard.stage.unknown" }],
+      stages: [{ ...firstStage!, title_key: "storyboard.stage.unknown" }],
     };
     expect(stageTitleKey(drifted, "c1")).toBeNull();
   });
@@ -291,8 +301,8 @@ describe("the scene reads", () => {
 
   it("a one-chapter list asks the chapter's scenes and caches under the chapter", async () => {
     const { result } = renderHook(() => useChapterScenes([CH1]), { wrapper });
-    await waitFor(() => expect(result.current[0].isSuccess).toBe(true));
-    expect(result.current[0].data?.map((scene) => scene.id)).toEqual(["s11", "s12"]);
+    await waitFor(() => expect(result.current[0]!.isSuccess).toBe(true));
+    expect(result.current[0]!.data?.map((scene) => scene.id)).toEqual(["s11", "s12"]);
     expect(api.GET).toHaveBeenCalledWith("/api/writing/chapters/{chapter_id}/scenes", {
       params: { path: { chapter_id: "c1" } },
     });
@@ -302,7 +312,7 @@ describe("the scene reads", () => {
   it("a refusal throws — never a half-current list", async () => {
     api.GET.mockImplementation(async () => reply.get("/api/writing/chapters/{chapter_id}/scenes", 404, { detail: "chapter not found" }));
     const { result } = renderHook(() => useChapterScenes([CH1]), { wrapper });
-    await waitFor(() => expect(result.current[0].isError).toBe(true));
+    await waitFor(() => expect(result.current[0]!.isError).toBe(true));
   });
 
   it("useChapterScenes asks one question per chapter, aligned with the list", async () => {
@@ -369,14 +379,14 @@ describe("rowsInOrder — the cache write an arrangement asks for", () => {
     const rows = rowsInOrder([CH1, CH2], ["c2", "c1"], 0);
     expect(rows?.map((row) => row.id)).toEqual(["c2", "c1"]);
     expect(rows?.map((row) => row.position)).toEqual([0, 1]);
-    expect(rows?.[0].title).toBe("Nevada Echoes");
-    expect(rows?.[0].word_count).toBe(CH2.word_count);
+    expect(rows?.[0]!.title).toBe("Nevada Echoes");
+    expect(rows?.[0]!.word_count).toBe(CH2.word_count);
   });
 
   it("renumbers scenes from one — the position IS the ordinal", () => {
     const rows = rowsInOrder([S11, S12], ["s12", "s11"], 1);
     expect(rows?.map((row) => row.position)).toEqual([1, 2]);
-    expect(rows?.[0].id).toBe("s12");
+    expect(rows?.[0]!.id).toBe("s12");
   });
 
   it("an id the cache lacks answers null — the caller refetches, never invents", () => {
@@ -955,7 +965,7 @@ describe("useContinuation — the ghost's lifecycle", () => {
     const { result, unmount } = mount();
     act(() => result.current.start());
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    const signal = fetchMock.mock.calls[0][1].signal as AbortSignal;
+    const signal = fetchMock.mock.calls[0]![1].signal as AbortSignal;
     expect(signal.aborted).toBe(false);
     unmount();
     expect(signal.aborted).toBe(true);
@@ -1122,8 +1132,8 @@ describe("sentenceSpans — the sentence focus's geometry", () => {
     const text = "»Quelle triangulieren«, befahl ich. „Gut“, sagte sie.";
     const spans = sentenceSpans(text);
     expect(spans).toHaveLength(2);
-    expect(text.slice(spans[0][0], spans[0][1])).toBe("»Quelle triangulieren«, befahl ich.");
-    expect(text.slice(spans[1][0], spans[1][1])).toBe("„Gut“, sagte sie.");
+    expect(text.slice(spans[0]![0], spans[0]![1])).toBe("»Quelle triangulieren«, befahl ich.");
+    expect(text.slice(spans[1]![0], spans[1]![1])).toBe("„Gut“, sagte sie.");
   });
 
   it("a run of terminals and an ellipsis end one sentence, not several", () => {

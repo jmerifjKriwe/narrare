@@ -100,8 +100,8 @@ describe("the daily goal setter", () => {
     fireEvent.change(field, { target: { value: "750" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
-    expect(api.PATCH.mock.calls[0][0]).toBe("/api/settings");
-    expect(api.PATCH.mock.calls[0][1].body).toEqual({ locale: "de", daily_goal_words: 750 });
+    expect(api.PATCH.mock.calls[0]![0]).toBe("/api/settings");
+    expect(api.PATCH.mock.calls[0]![1].body).toEqual({ locale: "de", daily_goal_words: 750 });
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "opener" })));
   });
 
@@ -114,7 +114,7 @@ describe("the daily goal setter", () => {
     fireEvent.change(field, { target: { value: "" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
-    expect(api.PATCH.mock.calls[0][1].body).toEqual({ locale: "de", daily_goal_words: null });
+    expect(api.PATCH.mock.calls[0]![1].body).toEqual({ locale: "de", daily_goal_words: null });
   });
 
   it("an unset goal opens empty and stays unset on a pristine save", async () => {
@@ -148,8 +148,8 @@ describe("the chapter goal setter", () => {
     fireEvent.change(field, { target: { value: "1000" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     await waitFor(() => expect(api.PUT).toHaveBeenCalledTimes(1));
-    expect(api.PUT.mock.calls[0][0]).toBe("/api/writing/chapters/{chapter_id}");
-    expect(api.PUT.mock.calls[0][1].body).toEqual({ target_words: 1000 });
+    expect(api.PUT.mock.calls[0]![0]).toBe("/api/writing/chapters/{chapter_id}");
+    expect(api.PUT.mock.calls[0]![1].body).toEqual({ target_words: 1000 });
   });
 });
 
@@ -194,7 +194,7 @@ describe("the locale the daily save carries — #933", () => {
     fireEvent.change(field, { target: { value: "750" } });
     fireEvent.click(saveButton());
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
-    expect(api.PATCH.mock.calls[0][1].body).toEqual({ locale: null, daily_goal_words: 750 });
+    expect(api.PATCH.mock.calls[0]![1].body).toEqual({ locale: null, daily_goal_words: 750 });
   });
 
   it("the save carries the freshest cached locale, not the rendered answer", async () => {
@@ -216,7 +216,7 @@ describe("the locale the daily save carries — #933", () => {
     });
     fireEvent.click(saveButton());
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
-    expect(api.PATCH.mock.calls[0][1].body).toEqual({ locale: "en", daily_goal_words: 750 });
+    expect(api.PATCH.mock.calls[0]![1].body).toEqual({ locale: "en", daily_goal_words: 750 });
   });
 
   it("a language choice made before the save rides it — the seam's optimistic patch", async () => {

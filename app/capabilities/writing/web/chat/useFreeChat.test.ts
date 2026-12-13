@@ -99,7 +99,7 @@ describe("the creation guard (I2)", () => {
       create.resolve({ id: "s1" });
     });
     expect(mocks.fetchFn).toHaveBeenCalledTimes(1);
-    expect(String(mocks.fetchFn.mock.calls[0][0])).toContain("/s1/");
+    expect(String(mocks.fetchFn.mock.calls[0]![0])).toContain("/s1/");
     expect(result.current.creating).toBe(false);
     expect(result.current.sessionId).toBe("s1");
   });
@@ -196,7 +196,9 @@ function sseFetch(frames: string[]) {
 }
 
 function fetchInit(call = 0): { body: string; signal: AbortSignal } {
-  return mocks.fetchFn.mock.calls[call][1] as { body: string; signal: AbortSignal };
+  const init = mocks.fetchFn.mock.calls[call];
+  expect(init).toBeDefined();
+  return init![1] as { body: string; signal: AbortSignal };
 }
 
 const SOURCE = { chunk_id: "c1", document_title: "Notizen", text: "Beleg eins" };
@@ -636,7 +638,7 @@ describe("regenerate", () => {
     mocks.fetchFn.mockResolvedValue({ ok: true, status: 200, body: wire.stream, json: async () => null });
     act(() => result.current.regenerate());
     expect(mocks.fetchFn).toHaveBeenCalledTimes(1);
-    expect(String(mocks.fetchFn.mock.calls[0][0])).toContain("/s1/turns/stream");
+    expect(String(mocks.fetchFn.mock.calls[0]![0])).toContain("/s1/turns/stream");
     expect(JSON.parse(fetchInit().body)).toEqual({ text: "", regenerate: true });
     expect(result.current.stream?.regenerate).toBe(true);
     expect(result.current.stream?.question).toBeNull();
@@ -665,7 +667,9 @@ describe("the first send on a fresh conversation", () => {
     await waitFor(() => expect(result.current.finishedAnswer?.text).toBe("Antwort."));
     expect(mocks.open).toHaveBeenCalledTimes(2);
     expect(result.current.sessionId).toBe("s-new");
-    expect(String(mocks.fetchFn.mock.calls[0][0])).toContain("/s-new/");
+    const sentCall = mocks.fetchFn.mock.calls[0];
+    expect(sentCall).toBeDefined();
+    expect(String(sentCall![0])).toContain("/s-new/");
   });
 
   it("send stands down on a blank, overlong or closed conversation", () => {

@@ -196,8 +196,8 @@ describe("the editing surface", () => {
     await waitFor(() => expect(screen.getByRole("textbox").querySelectorAll("p")).toHaveLength(2));
     const box = screen.getByRole("textbox");
     const paragraphs = box.querySelectorAll("p");
-    expect(paragraphs[0].textContent).toBe("Erster Absatz.");
-    expect(paragraphs[1].textContent).toBe("Zweiter Absatz.");
+    expect(paragraphs[0]!.textContent).toBe("Erster Absatz.");
+    expect(paragraphs[1]!.textContent).toBe("Zweiter Absatz.");
     // The drop cap is the wrapper's first-paragraph rule (globals.css).
     expect(box.className).toContain("ProseMirror");
   });
@@ -1214,13 +1214,13 @@ describe("the ghost's pending face — the light draft's preview + keycap pill",
     // bodyToHtml's split): two paragraphs, the second with the hard break.
     const preview = screen.getByTestId("ghost-preview").querySelectorAll("p");
     expect(preview).toHaveLength(2);
-    expect(preview[0].textContent).toBe("Erster Vorschlag.");
-    expect(preview[1].querySelectorAll("br")).toHaveLength(1);
-    expect(preview[1].textContent).toContain("Zweiter Vorschlag.");
-    expect(preview[1].textContent).toContain("Mit harter Zeile.");
+    expect(preview[0]!.textContent).toBe("Erster Vorschlag.");
+    expect(preview[1]!.querySelectorAll("br")).toHaveLength(1);
+    expect(preview[1]!.textContent).toContain("Zweiter Vorschlag.");
+    expect(preview[1]!.textContent).toContain("Mit harter Zeile.");
     // The pill rides inline after the LAST paragraph — the one-block geometry.
     const pill = screen.getByRole("button", { name: /Vorschlag übernehmen/ });
-    expect(preview[1].contains(pill)).toBe(true);
+    expect(preview[1]!.contains(pill)).toBe(true);
 
     act(() => {
       editor.commands.focus("end");
@@ -1233,9 +1233,9 @@ describe("the ghost's pending face — the light draft's preview + keycap pill",
     // body's own paragraph plus the proposal's two, the hard break intact.
     const inserted = screen.getByRole("textbox").querySelectorAll("p");
     expect(inserted).toHaveLength(3);
-    expect(inserted[1].textContent).toBe("Erster Vorschlag.");
-    expect(inserted[2].querySelectorAll("br")).toHaveLength(1);
-    expect(inserted[2].textContent).toBe("Zweiter Vorschlag.Mit harter Zeile.");
+    expect(inserted[1]!.textContent).toBe("Erster Vorschlag.");
+    expect(inserted[2]!.querySelectorAll("br")).toHaveLength(1);
+    expect(inserted[2]!.textContent).toBe("Zweiter Vorschlag.Mit harter Zeile.");
   });
 
   it("the preview trims and drops blank blocks exactly as the insertion does", async () => {
@@ -1255,7 +1255,7 @@ describe("the ghost's pending face — the light draft's preview + keycap pill",
     // The whitespace-only block is no paragraph — the shared split's rule.
     const preview = screen.getByTestId("ghost-preview").querySelectorAll("p");
     expect(preview).toHaveLength(2);
-    expect(preview[0].textContent).toBe("Erster.");
+    expect(preview[0]!.textContent).toBe("Erster.");
     act(() => {
       editor.commands.focus("end");
     });
@@ -1760,9 +1760,9 @@ describe("the zen focus dimming (W4 Task 18) — the presets dim honestly", () =
     // The default selection sits at the document start — the first paragraph.
     await waitFor(() => {
       const paragraphs = box.querySelectorAll("p");
-      expect(paragraphs[0].className).toContain("zen-active-block");
-      expect(paragraphs[1].className).toContain("zen-dim-block");
-      expect(paragraphs[2].className).toContain("zen-dim-block");
+      expect(paragraphs[0]!.className).toContain("zen-active-block");
+      expect(paragraphs[1]!.className).toContain("zen-dim-block");
+      expect(paragraphs[2]!.className).toContain("zen-dim-block");
     });
     // Move the caret into the second paragraph — the dimming follows.
     act(() => {
@@ -1771,9 +1771,9 @@ describe("the zen focus dimming (W4 Task 18) — the presets dim honestly", () =
     });
     await waitFor(() => {
       const paragraphs = box.querySelectorAll("p");
-      expect(paragraphs[0].className).toContain("zen-dim-block");
-      expect(paragraphs[1].className).toContain("zen-active-block");
-      expect(paragraphs[2].className).toContain("zen-dim-block");
+      expect(paragraphs[0]!.className).toContain("zen-dim-block");
+      expect(paragraphs[1]!.className).toContain("zen-active-block");
+      expect(paragraphs[2]!.className).toContain("zen-dim-block");
     });
   });
 
@@ -1785,12 +1785,14 @@ describe("the zen focus dimming (W4 Task 18) — the presets dim honestly", () =
     });
     await waitFor(() => {
       const first = box.querySelectorAll("p")[0];
-      const dimmed = first.querySelectorAll(".zen-dim-inline");
+      expect(first).toBeDefined();
+      const dimmed = first!.querySelectorAll(".zen-dim-inline");
       expect(dimmed.length).toBeGreaterThan(0);
-      expect(dimmed[0].textContent).toBe("Eins zwei. ");
+      expect(dimmed[0]!.textContent).toBe("Eins zwei. ");
     });
     const second = box.querySelectorAll("p")[1];
-    expect(second.querySelector(".zen-dim-inline")?.textContent).toBe("Fünf sechs.");
+    expect(second).toBeDefined();
+    expect(second!.querySelector(".zen-dim-inline")?.textContent).toBe("Fünf sechs.");
     expect(box.querySelector(".zen-active-block")).toBeNull();
   });
 
@@ -1802,7 +1804,7 @@ describe("the zen focus dimming (W4 Task 18) — the presets dim honestly", () =
     await waitFor(() => {
       const dimmed = box.querySelectorAll(".zen-dim-inline");
       expect(dimmed.length).toBeGreaterThan(0);
-      expect(dimmed[0].textContent).toBe("Eins");
+      expect(dimmed[0]!.textContent).toBe("Eins");
     });
     // The hard break itself is not text — the second line's fragment dims
     // as its own span, never swallowing the break.
@@ -1828,8 +1830,8 @@ describe("the zen focus dimming (W4 Task 18) — the presets dim honestly", () =
       const paragraphs = box.querySelectorAll("p");
       expect(paragraphs).toHaveLength(4);
       // The insertion leaves the caret in the new paragraph — it stands.
-      expect(paragraphs[3].className).toContain("zen-active-block");
-      expect(paragraphs[0].className).toContain("zen-dim-block");
+      expect(paragraphs[3]!.className).toContain("zen-active-block");
+      expect(paragraphs[0]!.className).toContain("zen-dim-block");
     });
   });
 });
@@ -2030,7 +2032,7 @@ describe("typing converts — Q1", () => {
     // the literal characters the writer typed.
     render(<SceneEditor body={"(\\*x\\*)"} onChange={() => {}} label="Prosa" />);
     const reloaded = await screen.findAllByRole("textbox", { name: "Prosa" });
-    expect(reloaded[reloaded.length - 1].textContent).toBe("(*x*)");
+    expect(reloaded[reloaded.length - 1]!.textContent).toBe("(*x*)");
   });
 
   it("un*glaublich* stays literal — a star glued to word characters pairs with nothing", async () => {
@@ -2719,8 +2721,9 @@ describe("the sink proposal preview — doc-untouched ghost, exact reject (stage
     // The ghost ends with inline content (its last child is not a
     // block wrapping p2): the suffix after the widget shares p2's line.
     const lastChild = children[children.length - 1];
-    expect(lastChild.nodeName).not.toBe("P");
-    expect(lastChild.nodeName).not.toBe("DIV");
+    expect(lastChild).toBeDefined();
+    expect(lastChild!.nodeName).not.toBe("P");
+    expect(lastChild!.nodeName).not.toBe("DIV");
     expect(sceneTextFromDoc(editor.getJSON())).toBe(SINK_BODY);
   });
 
@@ -2749,14 +2752,14 @@ describe("the sink proposal preview — doc-untouched ghost, exact reject (stage
     // with the block gap spacer between the interior <p> and it.
     const paragraphs = ghost.querySelectorAll("p");
     expect(paragraphs).toHaveLength(1);
-    expect(paragraphs[0].textContent).toBe("Mitte.");
+    expect(paragraphs[0]!.textContent).toBe("Mitte.");
     expect(ghost.querySelectorAll("br")).toHaveLength(0);
     const gap = ghost.querySelector("[data-sink-ghost-gap]");
     expect(gap).not.toBeNull();
     expect(gap?.tagName).toBe("DIV");
     const children = [...ghost.childNodes];
     const gapIndex = children.indexOf(gap as ChildNode);
-    const interiorIndex = children.indexOf(paragraphs[0]);
+    const interiorIndex = children.indexOf(paragraphs[0]!);
     expect(interiorIndex).toBeGreaterThan(0);
     expect(gapIndex).toBeGreaterThan(interiorIndex);
     const textAfterGap = children

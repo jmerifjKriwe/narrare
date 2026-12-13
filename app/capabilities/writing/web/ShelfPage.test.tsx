@@ -49,6 +49,7 @@ import { settings } from "@shell/lib/test/fixtures";
 import { formatRelative } from "@shell/lib/time";
 import { rootRoute } from "@shell/routes/__root";
 import { catalogText, de, en, merged } from "@shell/lib/test/catalogs";
+import type { Catalog } from "@shell/lib/generated/catalogs";
 
 import { ShelfPage } from "./ShelfPage";
 
@@ -659,7 +660,9 @@ describe("the shelf — the language switcher writes the row", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Sprache/ }));
     const menu = await screen.findByRole("menu", { name: catalogText(de, "shell.language") });
-    fireEvent.click(within(menu).getAllByRole("menuitemradio")[1]);
+    const menuItems = within(menu).getAllByRole("menuitemradio");
+    expect(menuItems[1]).toBeDefined();
+    fireEvent.click(menuItems[1]!);
     await waitFor(() =>
       expect(api.PATCH).toHaveBeenCalledWith("/api/settings", { body: { locale: "en" } }),
     );
@@ -674,7 +677,9 @@ describe("the shelf — the language switcher writes the row", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Sprache/ }));
     const menu = await screen.findByRole("menu");
-    fireEvent.click(within(menu).getAllByRole("menuitemradio")[2]);
+    const menuItems = within(menu).getAllByRole("menuitemradio");
+    expect(menuItems[2]).toBeDefined();
+    fireEvent.click(menuItems[2]!);
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
     await waitFor(() =>
       expect(screen.getByRole("link", { name: catalogText(de, "writing.shelf.hero.write") })).toBeTruthy(),
@@ -812,7 +817,7 @@ describe("the shelf — loading, error and empty answer per the drafts", () => {
     const doors = screen.getAllByRole("button", { name: catalogText(de, "writing.shelf.newBook") });
     expect(doors).toHaveLength(2);
     for (const door of doors) expect(door.hasAttribute("disabled")).toBe(false);
-    fireEvent.click(doors[1]);
+    fireEvent.click(doors[1]!);
     expect(screen.getByRole("dialog").getAttribute("aria-modal")).toBe("true");
     fireEvent.keyDown(document, { key: "Escape" });
     const imported = screen.getByRole("button", { name: catalogText(de, "writing.shelf.empty.import") });
@@ -2209,7 +2214,7 @@ describe("the shelf — the hero book acts through the same quick menu", () => {
 /** The new-book dialog (Task 9) — the picked draft's modal over the scrimmed
  *  shelf. Opened from either door; the create is the real POST seam, the
  *  shelf's refetch the honest insert (the hook invalidates `["novels"]`). */
-const topNewBook = () => screen.getAllByRole("button", { name: catalogText(de, "writing.shelf.newBook") })[0];
+const topNewBook = () => screen.getAllByRole("button", { name: catalogText(de, "writing.shelf.newBook") })[0]!;
 function openNewBook(from: HTMLElement = topNewBook()): HTMLElement {
   fireEvent.click(from);
   return screen.getByRole("dialog");
@@ -2309,7 +2314,7 @@ describe("the shelf — the new-book dialog is the drafted modal", () => {
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
 
     const dialog = openNewBook();
-    const pill = (key: keyof typeof de) => within(dialog).getByRole("button", { name: catalogText(de, key) });
+    const pill = (key: keyof Catalog) => within(dialog).getByRole("button", { name: catalogText(de, key) });
     const scifi = pill("writing.shelf.dialog.genre.scifi");
     const mystery = pill("writing.shelf.dialog.genre.mystery");
     const historical = pill("writing.shelf.dialog.genre.historical");
@@ -2617,12 +2622,14 @@ describe("the shelf — the streak chip and the banner ride the real aggregate",
     activityAnswer = async () => {
       calls += 1;
       const today = calls === 1 ? 412 : 900;
+      const lastPoint = ACTIVITY_POINTS[29];
+      expect(lastPoint).toBeDefined();
       return reply.get(
         "/api/writing/activity",
         200,
         activityRow({
           today_words: today,
-          points: [...ACTIVITY_POINTS.slice(0, 29), { date: ACTIVITY_POINTS[29].date, words: today }],
+          points: [...ACTIVITY_POINTS.slice(0, 29), { date: lastPoint!.date, words: today }],
         }),
       );
     };

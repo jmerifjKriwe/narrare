@@ -322,12 +322,12 @@ describe("the focus presets — dim honestly, cycle honestly", () => {
     await waitFor(() => {
       const paragraphs = box.querySelectorAll("p");
       expect(paragraphs).toHaveLength(3);
-      expect(paragraphs[2].className).toContain("zen-active-block");
+      expect(paragraphs[2]!.className).toContain("zen-active-block");
     });
     const paragraphs = box.querySelectorAll("p");
-    expect(paragraphs[0].className).toContain("zen-dim-block");
-    expect(paragraphs[1].className).toContain("zen-dim-block");
-    expect(paragraphs[2].className).not.toContain("zen-dim-block");
+    expect(paragraphs[0]!.className).toContain("zen-dim-block");
+    expect(paragraphs[1]!.className).toContain("zen-dim-block");
+    expect(paragraphs[2]!.className).not.toContain("zen-dim-block");
     expect(
       screen.getByRole("button", { name: catalogText(de, "writing.workspace.zen.focus.paragraph") }).getAttribute("aria-pressed"),
     ).toBe("true");
@@ -343,13 +343,13 @@ describe("the focus presets — dim honestly, cycle honestly", () => {
       const paragraphs = box.querySelectorAll("p");
       // The caret rests at the tail: the last sentence stands, the earlier
       // ones in the same paragraph dim inline, the first paragraph wholly.
-      expect(paragraphs[0].querySelectorAll(".zen-dim-inline").length).toBeGreaterThan(0);
-      expect(paragraphs[1].querySelectorAll(".zen-dim-inline").length).toBeGreaterThan(0);
-      expect(paragraphs[1].textContent).toContain("Sieben acht.");
+      expect(paragraphs[0]!.querySelectorAll(".zen-dim-inline").length).toBeGreaterThan(0);
+      expect(paragraphs[1]!.querySelectorAll(".zen-dim-inline").length).toBeGreaterThan(0);
+      expect(paragraphs[1]!.textContent).toContain("Sieben acht.");
     });
     const paragraphs = box.querySelectorAll("p");
-    expect(paragraphs[1].querySelector(".zen-dim-inline")?.textContent).toContain("Drei vier.");
-    expect(paragraphs[1].querySelector(".zen-dim-inline")?.textContent).not.toContain("Sieben acht.");
+    expect(paragraphs[1]!.querySelector(".zen-dim-inline")?.textContent).toContain("Drei vier.");
+    expect(paragraphs[1]!.querySelector(".zen-dim-inline")?.textContent).not.toContain("Sieben acht.");
     expect(box.querySelector(".zen-active-block")).toBeNull();
     expect(
       screen.getByRole("button", { name: catalogText(de, "writing.workspace.zen.focus.sentence") }).getAttribute("aria-pressed"),
@@ -445,7 +445,8 @@ describe("the room's keyboard discipline", () => {
     );
     const first = focusable[0];
     const last = focusable[focusable.length - 1];
-    last.focus();
+    expect(last).toBeDefined();
+    last!.focus();
     fireEvent.keyDown(document, { key: "Tab" });
     expect(document.activeElement).toBe(first);
     fireEvent.keyDown(document, { key: "Tab", shiftKey: true });

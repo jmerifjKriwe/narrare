@@ -765,7 +765,7 @@ describe("the leave guard (Kachel 10) — flush first, ask only on a failed writ
     await typeIntoScene(" Ein neuer Satz.");
     fireEvent.click(screen.getByRole("button", { name: /Szene 1 · Sub-Basement/ }));
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
-    expect(api.PUT.mock.calls[0][1].body.body).toContain("Ein neuer Satz.");
+    expect(api.PUT.mock.calls[0]![1].body.body).toContain("Ein neuer Satz.");
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(await screen.findByRole("heading", { level: 1, name: "Sub-Basement" })).toBeTruthy();
   });
@@ -848,8 +848,8 @@ describe("the create flow — D16's canonical new chapter", () => {
     chapterCreated = true;
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.emptyBook.action") }));
     await waitFor(() => expect(api.POST).toHaveBeenCalled());
-    expect(api.POST.mock.calls[0][0]).toBe("/api/writing/novels/{novel_id}/chapters");
-    expect(api.POST.mock.calls[0][1].body).toEqual({ title: "" });
+    expect(api.POST.mock.calls[0]![0]).toBe("/api/writing/novels/{novel_id}/chapters");
+    expect(api.POST.mock.calls[0]![1].body).toEqual({ title: "" });
     expect(
       await screen.findByRole("heading", { level: 1, name: catalogText(de, "writing.workspace.emptyChapter.title") }),
     ).toBeTruthy();
@@ -860,9 +860,9 @@ describe("the create flow — D16's canonical new chapter", () => {
     sceneCreated = true;
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.emptyChapter.action") }));
     await waitFor(() => expect(api.POST).toHaveBeenCalledTimes(2));
-    expect(api.POST.mock.calls[1][0]).toBe("/api/writing/chapters/{chapter_id}/scenes");
-    expect(api.POST.mock.calls[1][1].params.path.chapter_id).toBe("c-new");
-    expect(api.POST.mock.calls[1][1].body).toEqual({ title: "", body: "" });
+    expect(api.POST.mock.calls[1]![0]).toBe("/api/writing/chapters/{chapter_id}/scenes");
+    expect(api.POST.mock.calls[1]![1].params.path.chapter_id).toBe("c-new");
+    expect(api.POST.mock.calls[1]![1].body).toEqual({ title: "", body: "" });
     expect(await screen.findByRole("textbox", { name: catalogText(de, "writing.workspace.editor.proseLabel") })).toBeTruthy();
     expect(
       screen.getByRole("heading", { level: 1, name: catalogText(de, "writing.workspace.untitledScene") }),
@@ -879,7 +879,7 @@ describe("the create flow — D16's canonical new chapter", () => {
     scenesAnswer = async (chapterId) => reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, chapterId === "c1" ? [S11, S12, { ...NEW_SCENE, id: "s-new", chapter_id: "c1" }] : [S21]);
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.newScene") }));
     await waitFor(() => expect(api.POST).toHaveBeenCalled());
-    expect(api.POST.mock.calls[0][1].params.path.chapter_id).toBe("c1");
+    expect(api.POST.mock.calls[0]![1].params.path.chapter_id).toBe("c1");
     expect(
       await screen.findByRole("heading", { level: 1, name: catalogText(de, "writing.workspace.untitledScene") }),
     ).toBeTruthy();
@@ -933,7 +933,7 @@ describe("the delete flows — always allowed, the cascade honest", () => {
     scenesAnswer = async () => reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, []);
     fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, "writing.workspace.crud.deleteConfirm") }));
     await waitFor(() => expect(api.DELETE).toHaveBeenCalled());
-    expect(api.DELETE.mock.calls[0][0]).toBe("/api/writing/scenes/{scene_id}");
+    expect(api.DELETE.mock.calls[0]![0]).toBe("/api/writing/scenes/{scene_id}");
     expect(
       await screen.findByRole("heading", { level: 1, name: catalogText(de, "writing.workspace.emptyChapter.title") }),
     ).toBeTruthy();
@@ -992,8 +992,9 @@ describe("the delete flows — always allowed, the cascade honest", () => {
       );
       expect(deleteCall, "the s12 DELETE").toBeGreaterThanOrEqual(0);
       const deleteOrder = api.DELETE.mock.invocationCallOrder[deleteCall];
+      expect(deleteOrder).toBeDefined();
       const putsAfterDelete = api.PUT.mock.calls.filter(
-        (_call, index) => api.PUT.mock.invocationCallOrder[index] > deleteOrder,
+        (_call, index) => api.PUT.mock.invocationCallOrder[index]! > deleteOrder!,
       );
       // The named contract: no PUT for the dead scene after the DELETE.
       const deadPutsAfterDelete = putsAfterDelete.filter(
@@ -1014,7 +1015,7 @@ describe("the delete flows — always allowed, the cascade honest", () => {
   it("deleting a chapter cascades its scenes and opens the neighbour — the last chapter leaves the empty book", async () => {
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
-    const trigger = screen.getAllByRole("button", { name: catalogText(de, "writing.workspace.tree.chapterOptions") })[0];
+    const trigger = screen.getAllByRole("button", { name: catalogText(de, "writing.workspace.tree.chapterOptions") })[0]!;
     fireEvent.click(trigger);
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.delete") }));
     const dialog = await screen.findByRole("alertdialog");
@@ -1025,7 +1026,7 @@ describe("the delete flows — always allowed, the cascade honest", () => {
     scenesAnswer = async () => reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, [S21]);
     fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, "writing.workspace.crud.deleteConfirm") }));
     await waitFor(() => expect(api.DELETE).toHaveBeenCalled());
-    expect(api.DELETE.mock.calls[0][0]).toBe("/api/writing/chapters/{chapter_id}");
+    expect(api.DELETE.mock.calls[0]![0]).toBe("/api/writing/chapters/{chapter_id}");
     // The neighbour chapter's first scene opens; the dead chapter's scene
     // list is retired from the cache.
     expect(await screen.findByRole("heading", { level: 1, name: "Sub-Basement" })).toBeTruthy();
@@ -1048,7 +1049,7 @@ describe("the delete flows — always allowed, the cascade honest", () => {
   it("Abbrechen keeps the chapter — no write, the tree stands", async () => {
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
-    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "writing.workspace.tree.chapterOptions") })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "writing.workspace.tree.chapterOptions") })[0]!);
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.delete") }));
     fireEvent.click(await screen.findByRole("button", { name: catalogText(de, "writing.workspace.crud.cancel") }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
@@ -1061,15 +1062,15 @@ describe("rename and metadata — the dialog round-trips", () => {
   it("a chapter rename lands the title and the tree speaks it", async () => {
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
-    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "writing.workspace.tree.chapterOptions") })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "writing.workspace.tree.chapterOptions") })[0]!);
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.rename") }));
     const input = await screen.findByRole("textbox", { name: catalogText(de, "writing.workspace.crud.titleLabel") });
     fireEvent.change(input, { target: { value: "Der neue Name" } });
     chaptersAnswer = async () => reply.get("/api/writing/novels/{novel_id}/chapters", 200, [{ ...CH1, title: "Der neue Name" }, CH2]);
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
-    expect(api.PUT.mock.calls[0][0]).toBe("/api/writing/chapters/{chapter_id}");
-    expect(api.PUT.mock.calls[0][1].body).toEqual({ title: "Der neue Name" });
+    expect(api.PUT.mock.calls[0]![0]).toBe("/api/writing/chapters/{chapter_id}");
+    expect(api.PUT.mock.calls[0]![1].body).toEqual({ title: "Der neue Name" });
     expect(await screen.findByText("Kapitel 1 — Der neue Name")).toBeTruthy();
   });
 
@@ -1089,7 +1090,7 @@ describe("rename and metadata — the dialog round-trips", () => {
     scenesAnswer = async (chapterId) => reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, chapterId === "c1" ? [S11, { ...S12, setting: null, story_time: null }] : [S21]);
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
-    expect(api.PUT.mock.calls[0][1].body).toEqual({
+    expect(api.PUT.mock.calls[0]![1].body).toEqual({
       title: "Das Signal im Permafrost",
       setting: null,
       story_time: null,
@@ -1106,7 +1107,7 @@ describe("rename and metadata — the dialog round-trips", () => {
     scenesAnswer = async (chapterId) => reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, chapterId === "c1" ? [S11, { ...S12, setting: "Hafen bei Nacht", story_time: null }] : [S21]);
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     await waitFor(() => expect(api.PUT).toHaveBeenCalledTimes(2));
-    expect(api.PUT.mock.calls[1][1].body.setting).toBe("Hafen bei Nacht");
+    expect(api.PUT.mock.calls[1]![1].body.setting).toBe("Hafen bei Nacht");
     expect(await screen.findByTestId("workspace-overline")).toBeTruthy();
     expect(screen.getByText("Hafen bei Nacht")).toBeTruthy();
   });
@@ -1137,8 +1138,8 @@ describe("the reorder contract — optimistic, the 409 honest, the retry real", 
       expect(chapterOrderOnScreen()).toEqual(["Nevada Echoes", "Ghost in the Machine"]),
     );
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
-    expect(api.PUT.mock.calls[0][0]).toBe("/api/writing/novels/{novel_id}/chapter-order");
-    expect(api.PUT.mock.calls[0][1].body).toEqual({ chapter_ids: ["c2", "c1"] });
+    expect(api.PUT.mock.calls[0]![0]).toBe("/api/writing/novels/{novel_id}/chapter-order");
+    expect(api.PUT.mock.calls[0]![1].body).toEqual({ chapter_ids: ["c2", "c1"] });
     release?.();
     await waitFor(() => expect(screen.queryByTestId("explorer-notice")).toBeNull());
   });
@@ -1150,9 +1151,9 @@ describe("the reorder contract — optimistic, the 409 honest, the retry real", 
       key: "ArrowDown",
     });
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
-    expect(api.PUT.mock.calls[0][0]).toBe("/api/writing/chapters/{chapter_id}/scene-order");
-    expect(api.PUT.mock.calls[0][1].params.path.chapter_id).toBe("c1");
-    expect(api.PUT.mock.calls[0][1].body).toEqual({ ids: ["s12", "s11"] });
+    expect(api.PUT.mock.calls[0]![0]).toBe("/api/writing/chapters/{chapter_id}/scene-order");
+    expect(api.PUT.mock.calls[0]![1].params.path.chapter_id).toBe("c1");
+    expect(api.PUT.mock.calls[0]![1].body).toEqual({ ids: ["s12", "s11"] });
   });
 
   it("a 409 whose stored ids the cache holds reverts to them — no refetch, the notice stands", async () => {
@@ -1223,7 +1224,7 @@ describe("the reorder contract — optimistic, the 409 honest, the retry real", 
     expect(chapterOrderOnScreen()).toEqual(["Ghost in the Machine", "Nevada Echoes"]);
     fireEvent.click(within(notice).getByRole("button", { name: catalogText(de, "writing.shelf.error.retry") }));
     await waitFor(() => expect(api.PUT).toHaveBeenCalledTimes(2));
-    expect(api.PUT.mock.calls[1][1].body).toEqual({ chapter_ids: ["c2", "c1"] });
+    expect(api.PUT.mock.calls[1]![1].body).toEqual({ chapter_ids: ["c2", "c1"] });
     await waitFor(() => expect(screen.queryByTestId("explorer-notice")).toBeNull());
     expect(chapterOrderOnScreen()).toEqual(["Nevada Echoes", "Ghost in the Machine"]);
   });
@@ -1321,7 +1322,7 @@ describe("the continuation wiring (Task 16) — the page's own doors", () => {
   it("an open row menu owns Esc — it closes first, the ghost waits (#1012)", async () => {
     await openWithPendingGhost();
     fireEvent.click(
-      screen.getAllByRole("button", { name: catalogText(de, "writing.workspace.tree.chapterOptions") })[0],
+      screen.getAllByRole("button", { name: catalogText(de, "writing.workspace.tree.chapterOptions") })[0]!,
     );
     expect(await screen.findByRole("dialog")).toBeTruthy();
     fireEvent.keyDown(document.activeElement ?? document, { key: "Escape" });
@@ -1528,7 +1529,7 @@ describe("the continuation wiring (Task 16) — the page's own doors", () => {
     expect(await screen.findByRole("button", { name: PILL })).toBeTruthy();
     expect(order).toEqual(["put", "continue"]);
     expect(api.PUT).toHaveBeenCalledTimes(1);
-    expect(api.PUT.mock.calls[0][1].body.body).toContain("Neue Worte.");
+    expect(api.PUT.mock.calls[0]![1].body.body).toContain("Neue Worte.");
     expect(fetchMock).toHaveBeenCalledWith(
       `/api/writing/scenes/${S12.id}/continue`,
       expect.objectContaining({ method: "POST" }),
@@ -2048,7 +2049,7 @@ describe("book settings and the goal setters (Task 19) — the page's doors", ()
     fireEvent.change(title, { target: { value: "Dead Signal II" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
-    expect(api.PATCH.mock.calls[0][1].body).toEqual({ title: "Dead Signal II" });
+    expect(api.PATCH.mock.calls[0]![1].body).toEqual({ title: "Dead Signal II" });
     // The dialog closes; the refetched row speaks the new title.
     await waitFor(() => expect(screen.queryByRole("heading", { name: catalogText(de, "writing.settings.title") })).toBeNull());
     expect((await screen.findAllByText("Dead Signal II")).length).toBeGreaterThan(0);
@@ -2066,8 +2067,8 @@ describe("book settings and the goal setters (Task 19) — the page's doors", ()
     fireEvent.change(field, { target: { value: "750" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
-    expect(api.PATCH.mock.calls[0][0]).toBe("/api/settings");
-    expect(api.PATCH.mock.calls[0][1].body).toEqual({ locale: "de", daily_goal_words: 750 });
+    expect(api.PATCH.mock.calls[0]![0]).toBe("/api/settings");
+    expect(api.PATCH.mock.calls[0]![1].body).toEqual({ locale: "de", daily_goal_words: 750 });
   }, 15000);
 
   it("the daily setter opens on the stored goal while the aggregate is pending", async () => {
@@ -2306,7 +2307,7 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
     );
     expect(api.PUT).toHaveBeenCalledTimes(1);
     expect(
-      api.PUT.mock.invocationCallOrder[0] < api.POST.mock.invocationCallOrder[0],
+      api.PUT.mock.invocationCallOrder[0]! < api.POST.mock.invocationCallOrder[0]!,
     ).toBe(true);
   }, 20000);
 

@@ -312,8 +312,8 @@ describe("the scene face", () => {
     expect(box.getAttribute("aria-multiline")).toBe("true");
     await waitFor(() => expect(box.querySelectorAll("p")).toHaveLength(2));
     const paragraphs = box.querySelectorAll("p");
-    expect(paragraphs[0].textContent).toBe("Ich war gerade dabei, die Sensoren zu kalibrieren.");
-    expect(paragraphs[1].textContent).toBe("»Quelle triangulieren«, befahl ich leise.");
+    expect(paragraphs[0]!.textContent).toBe("Ich war gerade dabei, die Sensoren zu kalibrieren.");
+    expect(paragraphs[1]!.textContent).toBe("»Quelle triangulieren«, befahl ich leise.");
     // The live prose wears the drop-cap wrapper class (globals.css).
     expect(box.closest(".workspace-prose-live")).not.toBeNull();
   });
@@ -540,8 +540,8 @@ describe("the prompt bar and the ghost (Task 16)", () => {
     box.focus();
     await user.keyboard("X");
     await waitFor(() => expect(onBodyChange).toHaveBeenCalled());
-    expect(onBodyChange.mock.calls[0][0]).toContain("Ich war gerade dabei");
-    expect(onBodyChange.mock.calls[0][0]).toContain("X");
+    expect(onBodyChange.mock.calls[0]![0]).toContain("Ich war gerade dabei");
+    expect(onBodyChange.mock.calls[0]![0]).toContain("X");
   });
 
   it("the streaming ghost renders at the tail with the Narratrix chip", async () => {
@@ -562,7 +562,7 @@ describe("the prompt bar and the ghost (Task 16)", () => {
     // At rest the ghost region stands empty and mounted; the bar is no live
     // region of its own.
     expect(screen.getAllByRole("status")).toHaveLength(1);
-    expect(screen.getAllByRole("status")[0].textContent).toBe("");
+    expect(screen.getAllByRole("status")[0]!.textContent).toBe("");
     rerender(
       <EditorColumn
         novel={novelRow()}
@@ -582,7 +582,7 @@ describe("the prompt bar and the ghost (Task 16)", () => {
     // busy face is visual chrome and adds no second announcement.
     const live = screen.getAllByRole("status");
     expect(live).toHaveLength(1);
-    expect(live[0].textContent).toBe(catalogText(de, "writing.workspace.ghost.writing"));
+    expect(live[0]!.textContent).toBe(catalogText(de, "writing.workspace.ghost.writing"));
     expect(screen.getByTestId("promptbar-busy").getAttribute("role")).toBeNull();
   });
 });
