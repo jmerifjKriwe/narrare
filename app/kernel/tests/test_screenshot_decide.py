@@ -32,10 +32,39 @@ ZERO_SHA = "0" * 40
 
 UI_PATHS = (
     "web/src/App.tsx",
+    "web/globals.css",
+    "web/index.html",
+    "web/vite.config.ts",
+    "web/postcss.config.mjs",
+    "web/package.json",
+    "web/public/fonts/plus-jakarta-sans-latin-400.woff2",
     "app/capabilities/writing/web/i18n/en.json",
+    "app/capabilities/writing/web/help/en/workspace.md",
     "i18n/en.json",
     "scripts/screenshots.py",
     "scripts/screenshot_manifest.py",
+)
+
+# Paths that live under a UI prefix but cannot change a captured frame:
+# non-English catalogs (capture is en-US), test/spec files, test helpers,
+# typecheck-only config and generated non-English catalogs.
+NON_UI_PATHS = (
+    "i18n/de.json",
+    "i18n/fr.json",
+    "app/capabilities/writing/web/i18n/de.json",
+    "app/capabilities/writing/web/i18n/fr.json",
+    "i18n/overlays/formality/de.json",
+    "i18n/registry/locales.json",
+    "web/lib/generated/catalogs/de.ts",
+    "web/lib/generated/catalogs/fr.ts",
+    "web/components/ChromeFrame.test.tsx",
+    "web/lib/i18n.test.ts",
+    "app/capabilities/writing/web/SceneEditor.test.tsx",
+    "web/lib/test/setup.ts",
+    "web/lib/test/api.ts",
+    "web/tsconfig.json",
+    "web/.gitignore",
+    "web/public/fonts/OFL.txt",
 )
 
 SKIP_REASON = "no UI path changed and no regenerate override; skipping"
@@ -114,6 +143,14 @@ def test_a_ui_relevant_push_regenerates(tmp_path: Path, path: str) -> None:
     after = _commit(repo, {path: "changed\n"}, f"chore: touch {path}")
 
     assert decide("push", before, after, repo) == (True, "UI path changed: regenerate")
+
+
+@pytest.mark.parametrize("path", NON_UI_PATHS, ids=lambda path: path)
+def test_a_non_ui_push_skips(tmp_path: Path, path: str) -> None:
+    repo, before = _repo_with_base(tmp_path)
+    after = _commit(repo, {path: "changed\n"}, f"chore: touch {path}")
+
+    assert decide("push", before, after, repo) == (False, SKIP_REASON)
 
 
 def test_a_regenerate_footer_on_a_normal_commit_wins(tmp_path: Path) -> None:

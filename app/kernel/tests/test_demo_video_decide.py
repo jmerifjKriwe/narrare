@@ -140,6 +140,120 @@ def test_docs_and_asset_changes_regenerate_nothing() -> None:
         assert recipes_for_paths([path], recipes) == (), path
 
 
+def test_non_en_catalog_changes_regenerate_nothing() -> None:
+    # Capture is en-US for every recipe, so a de/fr-only catalog change
+    # (shared, per-capability, overlay, or the generated lazy catalog
+    # module) cannot alter a film frame.
+    recipes = load_recipes(ROOT)
+    for path in (
+        "i18n/de.json",
+        "i18n/fr.json",
+        "app/capabilities/writing/web/i18n/de.json",
+        "app/capabilities/writing/web/i18n/fr.json",
+        "i18n/overlays/formality/de.json",
+        "i18n/overlays/formality/fr.json",
+        "i18n/registry/locales.json",
+        "web/lib/generated/catalogs/de.ts",
+        "web/lib/generated/catalogs/fr.ts",
+    ):
+        assert recipes_for_paths([path], recipes) == (), path
+
+
+def test_web_test_and_non_pixel_changes_regenerate_nothing() -> None:
+    recipes = load_recipes(ROOT)
+    for path in (
+        "web/components/ChromeFrame.test.tsx",
+        "web/lib/i18n.test.ts",
+        "app/capabilities/writing/web/SceneEditor.test.tsx",
+        "web/lib/test/setup.ts",
+        "web/lib/test/api.ts",
+        "web/lib/test/workers.ts",
+        "web/tsconfig.json",
+        "web/tsconfig.tsbuildinfo",
+        "web/.gitignore",
+        "web/public/fonts/OFL.txt",
+    ):
+        assert recipes_for_paths([path], recipes) == (), path
+
+
+def test_web_production_sources_still_regenerate_all() -> None:
+    recipes = load_recipes(ROOT)
+    for path in (
+        "web/globals.css",
+        "web/index.html",
+        "web/vite.config.ts",
+        "web/postcss.config.mjs",
+        "web/package.json",
+        "web/public/fonts/plus-jakarta-sans-latin-400.woff2",
+        "web/lib/generated/catalogs.ts",
+        "app/capabilities/writing/web/help/en/workspace.md",
+    ):
+        assert recipes_for_paths([path], recipes) == ALL_RECIPES, path
+
+
+def test_video_test_doc_and_tooling_changes_regenerate_nothing() -> None:
+    recipes = load_recipes(ROOT)
+    for path in (
+        "video/src/camera.test.ts",
+        "video/src/copy.test.ts",
+        "video/vitest.config.ts",
+        "video/biome.video.json",
+        "video/tsconfig.json",
+        "video/.gitignore",
+        "video/README.md",
+    ):
+        assert recipes_for_paths([path], recipes) == (), path
+
+
+def test_video_renderer_sources_still_regenerate_all() -> None:
+    recipes = load_recipes(ROOT)
+    for path in (
+        "video/src/DemoVideo.tsx",
+        "video/remotion.config.ts",
+        "video/package.json",
+        "video/pnpm-lock.yaml",
+        "video/public/fonts/plus-jakarta-sans-latin-400.woff2",
+    ):
+        assert recipes_for_paths([path], recipes) == ALL_RECIPES, path
+
+
+def test_review_and_shutdown_helpers_regenerate_nothing() -> None:
+    # review.py feeds only the contact sheets and timing table, and
+    # shutdown.py only bounds process teardown; neither reaches the MP4.
+    # The capture modules beside them still select every recipe.
+    recipes = load_recipes(ROOT)
+    for path in (
+        "scripts/demo_video/review.py",
+        "scripts/demo_video/shutdown.py",
+    ):
+        assert recipes_for_paths([path], recipes) == (), path
+    for path in (
+        "scripts/demo_video/alignment.py",
+        "scripts/demo_video/focus.py",
+        "scripts/demo_video/overlay.py",
+        "scripts/demo_video/recorder.py",
+    ):
+        assert recipes_for_paths([path], recipes) == ALL_RECIPES, path
+
+
+def test_unused_demo_archives_regenerate_nothing() -> None:
+    # Every shipped recipe names dead-signal; the other bundled novels
+    # are not captured into a film.
+    recipes = load_recipes(ROOT)
+    for path in (
+        "app/kernel/interchange/demos/echoes-of-the-thornwall/metadata.json",
+        "app/kernel/interchange/demos/im-stillen-wald/metadata.json",
+    ):
+        assert recipes_for_paths([path], recipes) == (), path
+    assert (
+        recipes_for_paths(
+            ["app/kernel/interchange/demos/dead-signal/chapters/01-ghost-in-the-machine.md"],
+            recipes,
+        )
+        == ALL_RECIPES
+    )
+
+
 # --- decide() against real git history ---
 
 
@@ -152,6 +266,27 @@ def test_push_without_a_trigger_path_skips(tmp_path: Path) -> None:
     assert run is False
     assert reason == "no film path changed and no regenerate override; skipping"
     assert recipes == ()
+
+
+def test_push_with_de_catalog_change_skips(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path)
+    _seed_two_recipes(repo)
+    before = _head(repo)
+    sha = _commit_change(repo, "i18n/de.json")
+    run, reason, recipes = decide("push", before, sha, repo)
+    assert run is False
+    assert reason == "no film path changed and no regenerate override; skipping"
+    assert recipes == ()
+
+
+def test_push_with_en_catalog_change_selects_all(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path)
+    _seed_two_recipes(repo)
+    before = _head(repo)
+    sha = _commit_change(repo, "i18n/en.json")
+    run, _reason, recipes = decide("push", before, sha, repo)
+    assert run is True
+    assert recipes == ("entity-interview", "first-start")
 
 
 def test_push_with_package_change_selects_that_recipe(tmp_path: Path) -> None:

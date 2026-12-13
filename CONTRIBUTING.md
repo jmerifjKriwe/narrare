@@ -215,8 +215,11 @@ regenerates the masters, and a run that changes no frame opens no PR.
 
 The same recipe runs as the `Screenshots` workflow. Every push to `main` starts
 its short `decide` job, which skips capture unless a UI-relevant path changed
-(`web/`, `app/capabilities/*/web/`, `i18n/`, `scripts/screenshots.py` or
-`scripts/screenshot_manifest.py`) or a commit footer overrides the decision.
+(`web/` or `app/capabilities/*/web/` — except the files under those prefixes
+that cannot change a frame: test and spec files, the `web/lib/test/` helpers,
+typecheck-only config and non-English catalogs — `i18n/en.json`,
+`scripts/screenshots.py` or `scripts/screenshot_manifest.py`) or a commit
+footer overrides the decision.
 Manual dispatch and the Sunday schedule (`0 6 * * 0`) always capture. When a run
 changes a frame or the index it opens a pull request; if a screenshot update
 pull request is already open, the run leaves that PR untouched instead of
@@ -237,12 +240,17 @@ review sheets. The same recipe
 set runs as the `Demo videos` workflow, advisory like `Screenshots` and never
 a required check. Every push to `main` starts its short `decide` job
 (`scripts/demo_video_decide.py`), which names the affected recipes: a change
-under `web/`, `app/capabilities/*/web/`, `i18n/`, the capture/render core
-(`scripts/demo_video_cli.py`, `scripts/demo_video_manifest.py`,
-`scripts/demo_video/*.py`), the `video/` renderer, the scripted demo replies
-(`app/kernel/llm/fake.py`) or the bundled demo novels
-(`app/kernel/interchange/demos/`) selects every film; a capture package
-or a recipe file selects only the recipes that use it. Manual dispatch and
+under `web/` or `app/capabilities/*/web/` that can change a frame (the test
+and spec files, test helpers, typecheck-only config and non-English catalogs
+under those prefixes cannot, so they select nothing), in `i18n/en.json`, in
+the capture/render core (`scripts/demo_video_cli.py`,
+`scripts/demo_video_manifest.py`, `scripts/demo_video/*.py` except
+`review.py` and `shutdown.py`, which feed only the review sheets and
+process teardown), in the `video/` renderer (except its tests, docs and
+test/lint/typecheck config), in the scripted demo replies
+(`app/kernel/llm/fake.py`) or in the bundled novel every recipe captures
+(`app/kernel/interchange/demos/dead-signal/`) selects every film; a capture
+package or a recipe file selects only the recipes that use it. Manual dispatch and
 the Sunday schedule (`0 7 * * 0`) always render every shipped film. Each recipe
 renders in its own matrix job; the publish job collects the films, opens a
 pull request when one changed, and defers to an already-open demo-video

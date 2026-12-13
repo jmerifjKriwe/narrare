@@ -7,13 +7,18 @@ GitHub, and it names the affected recipes so a package-only change renders
 one film instead of four.
 
 The mapping is the contract the workflow documents in CONTRIBUTING.md and
-`docs/demos/README.md`: a web, capability-web or i18n change can alter any
-recorded frame and selects every recipe; the shared capture/render core
-(`demo_video_cli`, the manifest, the modules beside them, the `video/`
-renderer), the scripted demo replies (`app/kernel/llm/fake.py`) and the
-bundled demo novels (`app/kernel/interchange/demos/`) likewise select all;
-a capture package or a recipe file selects only the recipes that use it.
-Documentation and the committed films themselves never trigger a run.
+`docs/demos/README.md`: a web or capability-web production change, or the
+English catalog, can alter any recorded frame and selects every recipe;
+the shared capture/render core (`demo_video_cli`, the manifest, the
+capture modules beside them, the `video/` renderer), the scripted demo
+replies (`app/kernel/llm/fake.py`) and the bundled novel every recipe
+captures (`app/kernel/interchange/demos/dead-signal/`) likewise select
+all; a capture package or a recipe file selects only the recipes that use
+it. Files that cannot change a film never trigger a run: test and spec
+files, test helpers, typecheck-only config, non-English catalogs, the
+renderer's tests, docs and tooling-only config, the review-sheet and
+shutdown-watchdog helpers, the other bundled novels, documentation and
+the committed films themselves.
 
 Two details are shared with `scripts/screenshots_decide.py` through
 `scripts/regeneration_decide.py`, deliberately. Footer scanning uses
@@ -52,12 +57,27 @@ _SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 _PACKAGE = re.compile(r"[a-z][a-z0-9_]*")
 
 # A path whose change can alter any film: the app surface the capture walks,
-# the shared capture/render core and the renderer itself.
+# the shared capture/render core and the renderer itself. The negative
+# lookaheads drop the paths under those prefixes that provably cannot
+# change a frame: test/spec files and test helpers, typecheck-only config,
+# non-English catalogs (every capture runs en-US), the renderer's tests,
+# docs and tooling-only config, and the demo_video helpers that feed only
+# the review sheets or process teardown. `vite.config.ts`, `package.json`
+# and the lockfile stay triggering: they shape the served bundle.
 GLOBAL_PATH = re.compile(
-    r"^(?:web/|app/capabilities/[^/]+/web/|i18n/|video/"
-    r"|app/kernel/llm/fake\.py$|app/kernel/interchange/demos/"
+    r"^(?:web/(?!.*\.(?:test|spec)\.[^/]+$|lib/test/"
+    r"|lib/generated/catalogs/(?!en\.ts$)[^/]+\.ts$"
+    r"|tsconfig(?:\.json|\.tsbuildinfo)$|\.gitignore$"
+    r"|public/fonts/[^/]+\.txt$)"
+    r"|app/capabilities/[^/]+/web/(?!.*\.(?:test|spec)\.[^/]+$"
+    r"|i18n/(?!en\.json$)[^/]+\.json$)"
+    r"|i18n/en\.json$"
+    r"|video/(?!.*\.(?:test|spec)\.[^/]+$|.*\.md$"
+    r"|vitest\.config\.[^/]+$|biome\.video\.json$|tsconfig\.json$"
+    r"|\.gitignore$)"
+    r"|app/kernel/llm/fake\.py$|app/kernel/interchange/demos/dead-signal/"
     r"|scripts/demo_video_cli\.py$|scripts/demo_video_manifest\.py$"
-    r"|scripts/demo_video/[^/]+\.py$)"
+    r"|scripts/demo_video/(?!review\.py$|shutdown\.py$)[^/]+\.py$)"
 )
 PACKAGE_PATH = re.compile(r"^scripts/demo_video/packages/([^/]+)\.py$")
 RECIPE_PATH = re.compile(r"^docs/demos/([^/]+)\.json$")

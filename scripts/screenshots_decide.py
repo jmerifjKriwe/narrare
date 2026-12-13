@@ -41,10 +41,21 @@ from scripts.regeneration_decide import (
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-# A path whose change can alter a captured frame. The list is the contract the
-# workflow documents in CONTRIBUTING.md.
+# A path whose change can alter a captured frame. The list is the contract
+# the workflow documents in CONTRIBUTING.md. The negative lookaheads drop
+# the paths under the web prefixes that provably cannot change a frame:
+# test/spec files and test helpers, typecheck-only config, and
+# non-English catalogs (capture runs en-US). `vite.config.ts`,
+# `package.json` and `postcss.config.mjs` stay triggering: they shape
+# the served bundle.
 UI_PATH = re.compile(
-    r"^(?:web/|app/capabilities/[^/]+/web/|i18n/"
+    r"^(?:web/(?!.*\.(?:test|spec)\.[^/]+$|lib/test/"
+    r"|lib/generated/catalogs/(?!en\.ts$)[^/]+\.ts$"
+    r"|tsconfig(?:\.json|\.tsbuildinfo)$|\.gitignore$"
+    r"|public/fonts/[^/]+\.txt$)"
+    r"|app/capabilities/[^/]+/web/(?!.*\.(?:test|spec)\.[^/]+$"
+    r"|i18n/(?!en\.json$)[^/]+\.json$)"
+    r"|i18n/en\.json$"
     r"|scripts/screenshots\.py$|scripts/screenshot_manifest\.py$)"
 )
 
