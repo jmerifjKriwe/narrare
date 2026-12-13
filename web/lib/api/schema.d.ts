@@ -6053,7 +6053,7 @@ export interface components {
          * DownloadAccepted
          * @description The 202's answer: the job the UI polls for progress.
          */
-        app__capabilities__settings__schemas__DownloadAccepted: {
+        app__capabilities__settings__embedding_schemas__DownloadAccepted: {
             /**
              * Job Id
              * Format: uuid
@@ -6065,8 +6065,8 @@ export interface components {
          * @description The download lane's wire body: the facts nested under ``detail``,
          *     as every ``HTTPException`` body is.
          */
-        app__capabilities__settings__schemas__JobLaneBusyBody: {
-            detail: components["schemas"]["app__capabilities__settings__schemas__JobLaneBusyDetail"];
+        app__capabilities__settings__settings_schemas__JobLaneBusyBody: {
+            detail: components["schemas"]["app__capabilities__settings__settings_schemas__JobLaneBusyDetail"];
         };
         /**
          * JobLaneBusyDetail
@@ -6074,7 +6074,7 @@ export interface components {
          *     the coded detail the surfaces localize (the knowledge capability's
          *     own copy declares the re-embed door's same shape).
          */
-        app__capabilities__settings__schemas__JobLaneBusyDetail: {
+        app__capabilities__settings__settings_schemas__JobLaneBusyDetail: {
             /**
              * Code
              * @constant
@@ -8793,7 +8793,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["app__capabilities__settings__schemas__DownloadAccepted"];
+                    "application/json": components["schemas"]["app__capabilities__settings__embedding_schemas__DownloadAccepted"];
                 };
             };
             /** @description The catalog carries no such entry */
@@ -8811,7 +8811,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["app__capabilities__settings__schemas__JobLaneBusyBody"];
+                    "application/json": components["schemas"]["app__capabilities__settings__settings_schemas__JobLaneBusyBody"];
                 };
             };
             /** @description A framework field list, or an unaccepted licence or unpinned entry */

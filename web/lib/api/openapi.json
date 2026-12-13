@@ -8267,7 +8267,7 @@
         "title": "SceneRead",
         "type": "object"
       },
-      "app__capabilities__settings__schemas__DownloadAccepted": {
+      "app__capabilities__settings__embedding_schemas__DownloadAccepted": {
         "description": "The 202's answer: the job the UI polls for progress.",
         "properties": {
           "job_id": {
@@ -8282,11 +8282,11 @@
         "title": "DownloadAccepted",
         "type": "object"
       },
-      "app__capabilities__settings__schemas__JobLaneBusyBody": {
+      "app__capabilities__settings__settings_schemas__JobLaneBusyBody": {
         "description": "The download lane's wire body: the facts nested under ``detail``,\nas every ``HTTPException`` body is.",
         "properties": {
           "detail": {
-            "$ref": "#/components/schemas/app__capabilities__settings__schemas__JobLaneBusyDetail"
+            "$ref": "#/components/schemas/app__capabilities__settings__settings_schemas__JobLaneBusyDetail"
           }
         },
         "required": [
@@ -8295,7 +8295,7 @@
         "title": "JobLaneBusyBody",
         "type": "object"
       },
-      "app__capabilities__settings__schemas__JobLaneBusyDetail": {
+      "app__capabilities__settings__settings_schemas__JobLaneBusyDetail": {
         "description": "The download lane's refusal facts: the code and the running job —\nthe coded detail the surfaces localize (the knowledge capability's\nown copy declares the re-embed door's same shape).",
         "properties": {
           "code": {
@@ -12242,7 +12242,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/app__capabilities__settings__schemas__DownloadAccepted"
+                  "$ref": "#/components/schemas/app__capabilities__settings__embedding_schemas__DownloadAccepted"
                 }
               }
             },
@@ -12262,7 +12262,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/app__capabilities__settings__schemas__JobLaneBusyBody"
+                  "$ref": "#/components/schemas/app__capabilities__settings__settings_schemas__JobLaneBusyBody"
                 }
               }
             },
