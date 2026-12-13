@@ -57,6 +57,7 @@ NON_UI_PATHS = (
     "i18n/registry/locales.json",
     "web/lib/generated/catalogs/de.ts",
     "web/lib/generated/catalogs/fr.ts",
+    "web/lib/generated/overlays.ts",
     "web/components/ChromeFrame.test.tsx",
     "web/lib/i18n.test.ts",
     "app/capabilities/writing/web/SceneEditor.test.tsx",

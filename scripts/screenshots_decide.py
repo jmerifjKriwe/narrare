@@ -51,6 +51,7 @@ if TYPE_CHECKING:
 UI_PATH = re.compile(
     r"^(?:web/(?!.*\.(?:test|spec)\.[^/]+$|lib/test/"
     r"|lib/generated/catalogs/(?!en\.ts$)[^/]+\.ts$"
+    r"|lib/generated/overlays\.ts$"
     r"|tsconfig(?:\.json|\.tsbuildinfo)$|\.gitignore$"
     r"|public/fonts/[^/]+\.txt$)"
     r"|app/capabilities/[^/]+/web/(?!.*\.(?:test|spec)\.[^/]+$"

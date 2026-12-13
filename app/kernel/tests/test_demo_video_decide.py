@@ -155,6 +155,7 @@ def test_non_en_catalog_changes_regenerate_nothing() -> None:
         "i18n/registry/locales.json",
         "web/lib/generated/catalogs/de.ts",
         "web/lib/generated/catalogs/fr.ts",
+        "web/lib/generated/overlays.ts",
     ):
         assert recipes_for_paths([path], recipes) == (), path
 
