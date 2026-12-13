@@ -229,7 +229,7 @@ def test_a_malformed_revision_is_refused_before_git_runs(
     def _no_git(*args: object, **kwargs: object) -> None:
         raise AssertionError("git must not run for a malformed revision")
 
-    monkeypatch.setattr("scripts.screenshots_decide.subprocess.run", _no_git)
+    monkeypatch.setattr("scripts.regeneration_decide.subprocess.run", _no_git)
 
     with pytest.raises(ValueError, match=r"40-character hex commit id"):
         decide("push", before, sha, tmp_path)

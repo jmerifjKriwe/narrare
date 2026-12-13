@@ -4,7 +4,8 @@ The workflow asks one question on every push to ``main``: did a UI-relevant
 path change, or did a commit ask for a run explicitly? This module answers it
 from git history so the decision is testable without GitHub.
 
-Two details are deliberate. Footer scanning uses ``git log --no-merges``:
+Two details are deliberate, both in the shared core
+`scripts/regeneration_decide.py`. Footer scanning uses ``git log --no-merges``:
 GitHub writes an editable pull request title into the merge commit's body, and
 a title is not a footer the pushed commits' author wrote, so it must not force
 or suppress a capture. Changed paths are copied out whole and matched in
@@ -27,10 +28,15 @@ from __future__ import annotations
 
 import argparse
 import re
-import shutil
-import subprocess  # nosec B404 - fixed argv git queries, no shell
 from pathlib import Path
 from typing import TYPE_CHECKING
+
+from scripts.regeneration_decide import (
+    changed_files,
+    commit_messages,
+    footer_action,
+    validate_range,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -42,37 +48,8 @@ UI_PATH = re.compile(
     r"|scripts/screenshots\.py$|scripts/screenshot_manifest\.py$)"
 )
 
-REGENERATE_FOOTER = re.compile(
-    r"^Screenshots:[ \t]*regenerate[ \t\r]*$",
-    re.IGNORECASE | re.MULTILINE,
-)
-SKIP_FOOTER = re.compile(
-    r"^Screenshots:[ \t]*skip[ \t\r]*$",
-    re.IGNORECASE | re.MULTILINE,
-)
-
 SKIP_REASON = "no UI path changed and no regenerate override; skipping"
-COMMIT_ID = re.compile(r"[0-9a-fA-F]{40}")
-
-
-def _git(root: Path, *args: str) -> str:
-    """Run one git query in ``root`` and return its complete output."""
-    executable = shutil.which("git")
-    if executable is None:
-        raise RuntimeError("git is required to decide whether to regenerate screenshots")
-    completed = subprocess.run(  # noqa: S603  # nosec  # fixed argv, no shell
-        [executable, *args],
-        cwd=root,
-        check=False,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="surrogateescape",
-    )
-    if completed.returncode != 0:
-        detail = completed.stderr.strip()
-        raise RuntimeError(f"git {' '.join(args)} failed ({completed.returncode}): {detail}")
-    return completed.stdout
+_GIT_REQUIRED = "git is required to decide whether to regenerate screenshots"
 
 
 def decide(event: str, before: str, sha: str, root: Path) -> tuple[bool, str]:
@@ -84,24 +61,23 @@ def decide(event: str, before: str, sha: str, root: Path) -> tuple[bool, str]:
 
     # Validate at the boundary before the values reach argv: a leading dash or
     # option text in a revision would otherwise become a git option, not a ref.
-    if not COMMIT_ID.fullmatch(before):
-        raise ValueError(f"--before must be a 40-character hex commit id, got {before!r}")
-    if not COMMIT_ID.fullmatch(sha):
-        raise ValueError(f"--sha must be a 40-character hex commit id, got {sha!r}")
+    validate_range(before, sha)
 
     # A merge commit's body carries GitHub's editable PR title; only commits
-    # an author wrote may override the path decision.
-    commits = _git(root, "log", "--no-merges", "--format=%B", f"{before}..{sha}")
-    if REGENERATE_FOOTER.search(commits):
+    # an author wrote may override the path decision. The shared core scans
+    # with --no-merges; the changed paths are NUL-separated there so a
+    # filename containing a newline stays one path, and they are read to
+    # completion instead of through an early-closing reader.
+    commits = commit_messages(before, sha, root, git_required_message=_GIT_REQUIRED)
+    action = footer_action(commits, "Screenshots")
+    if action == "regenerate":
         return True, "override: regenerate requested"
 
-    # NUL-separated so a filename containing a newline stays one path, and
-    # read to completion instead of through an early-closing reader.
-    changed = _git(root, "diff", "--name-only", "-z", before, sha)
-    if any(UI_PATH.match(path) for path in changed.split("\0") if path):
+    changed = changed_files(before, sha, root, git_required_message=_GIT_REQUIRED)
+    if any(UI_PATH.match(path) for path in changed):
         return True, "UI path changed: regenerate"
 
-    if SKIP_FOOTER.search(commits):
+    if action == "skip":
         return False, "override: skip requested and no UI path changed"
     return False, SKIP_REASON
 

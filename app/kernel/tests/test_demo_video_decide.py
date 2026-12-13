@@ -614,7 +614,7 @@ def test_decide_requires_git(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     def _missing_git(name: str) -> None:
         return None
 
-    monkeypatch.setattr("scripts.demo_video_decide.shutil.which", _missing_git)
+    monkeypatch.setattr("scripts.regeneration_decide.shutil.which", _missing_git)
     with pytest.raises(RuntimeError, match="git is required"):
         decide("push", "1" * 40, "2" * 40, repo)
 
