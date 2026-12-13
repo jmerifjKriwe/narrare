@@ -1,0 +1,154 @@
+// @vitest-environment jsdom
+
+/**
+ * The settings write seam (#1261 split): useUpdateSettings beside
+ * settingsQuery. The settled-write test seeds the activity entry under
+ * its public key instead of mounting writing's hook.
+ */
+
+import { QueryClientProvider } from "@tanstack/react-query";
+import { createElement, type ReactNode } from "react";
+import { renderHook, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+vi.mock("@shell/lib/api/client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@shell/lib/api/client")>();
+  return {
+    ...actual,
+    client: {
+      GET: vi.fn(),
+      POST: vi.fn(),
+      PATCH: vi.fn(),
+      PUT: vi.fn(),
+      DELETE: vi.fn(),
+    },
+  };
+});
+import { queryClient, useSettings } from "@shell/lib/query";
+import { useUpdateSettings } from "./settingsQuery";
+import { apiMock, reply } from "../../../../web/lib/test/api";
+import { settings } from "../../../../web/lib/test/fixtures";
+
+const SETTINGS_ROW = {
+  locale: "de",
+  theme: "light",
+  author_name: "H. Calder",
+  daily_goal_words: 500,
+  update_check_interval_days: 7,
+  email: "h.calder@station7.de",
+  author_typology: null,
+  dramatic_form: null,
+  ai_role: null,
+  canon_strictness: null,
+};
+
+/** The wire row behind SETTINGS_ROW: the full SettingsRead the server sends
+ *  (the mapped expectations above pick their fields from it). */
+const SETTINGS_WIRE = settings({ ...SETTINGS_ROW });
+
+
+
+const api = apiMock();
+
+/** The provider the app mounts everything under — the one real client, so
+ *  the hooks run with the defaults they run with in the app (`retry: false`). */
+function wrapper({ children }: { children: ReactNode }) {
+  return createElement(QueryClientProvider, { client: queryClient }, children);
+}
+
+afterEach(() => {
+  queryClient.clear();
+  vi.clearAllMocks();
+});
+
+describe("useUpdateSettings — the preference write, the novel-update rule", () => {
+  it("carries the locale always and only the dirtied profile fields", async () => {
+    api.PATCH.mockResolvedValueOnce(reply.patch("/api/settings", 200, SETTINGS_WIRE));
+    const { result } = renderHook(() => useUpdateSettings(), { wrapper });
+    result.current.mutate({ locale: "de", authorName: "Neuer Name" });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    const call = api.PATCH.mock.calls.find(([path]) => path === "/api/settings");
+    expect(call?.[1].body).toEqual({ locale: "de", author_name: "Neuer Name" });
+    // Absent keeps: the body names no goal key at all — the server's
+    // model_fields_set reads the absence as "no change".
+    expect("daily_goal_words" in (call?.[1].body ?? {})).toBe(false);
+  });
+
+  it("carries the update check's interval under its wire name", async () => {
+    api.PATCH.mockResolvedValueOnce(reply.patch("/api/settings", 200, SETTINGS_WIRE));
+    const { result } = renderHook(() => useUpdateSettings(), { wrapper });
+    result.current.mutate({ locale: "de", update_check_interval_days: 3 });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    const call = api.PATCH.mock.calls.find(([path]) => path === "/api/settings");
+    expect(call?.[1].body).toEqual({ locale: "de", update_check_interval_days: 3 });
+    expect("author_name" in (call?.[1].body ?? {})).toBe(false);
+    expect("daily_goal_words" in (call?.[1].body ?? {})).toBe(false);
+  });
+
+  it("a carried null clears — the name back to the email label, the goal to no goal", async () => {
+    api.PATCH.mockResolvedValueOnce(
+      reply.patch("/api/settings", 200, { ...SETTINGS_WIRE, author_name: null }),
+    );
+    const { result } = renderHook(() => useUpdateSettings(), { wrapper });
+    result.current.mutate({ locale: null, authorName: null, dailyGoalWords: null });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    const call = api.PATCH.mock.calls.find(([path]) => path === "/api/settings");
+    expect(call?.[1].body).toEqual({ locale: null, author_name: null, daily_goal_words: null });
+  });
+
+  it("a settled write invalidates the settings prefix beside the activity key", async () => {
+    api.GET.mockImplementation(async (path: string) => {
+      if (path === "/api/settings") return reply.get("/api/settings", 200, SETTINGS_WIRE);
+      if (path === "/api/writing/activity") {
+        return reply.get("/api/writing/activity", 200, {
+          points: [],
+          streak_days: 0,
+          weekly_average: 0,
+          today_words: 0,
+          daily_goal_words: null,
+          goal_met: false,
+          goal_remaining: 0,
+          novels: [],
+        });
+      }
+      throw new Error(`unexpected request: ${path}`);
+    });
+    api.PATCH.mockResolvedValue(reply.patch("/api/settings", 200, SETTINGS_WIRE));
+    const settings = renderHook(() => useSettings(), { wrapper });
+    await waitFor(() => expect(settings.result.current.isSuccess).toBe(true));
+    // The activity aggregate stands seeded under its public key (writing's
+    // hook stays writing's own test surface): the settled write must mark
+    // it invalidated beside the settings prefix it refetches.
+    queryClient.setQueryData(["activity", { days: 30 }], {
+      points: [],
+      streak_days: 0,
+      weekly_average: 0,
+      today_words: 0,
+      daily_goal_words: null,
+      goal_met: false,
+      goal_remaining: 0,
+      novels: [],
+    });
+    const reads = () => api.GET.mock.calls.length;
+    const before = reads();
+    const { result } = renderHook(() => useUpdateSettings(), { wrapper });
+    result.current.mutate({ locale: "de", dailyGoalWords: 750 });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
+    expect(queryClient.getQueryState(["activity", { days: 30 }])?.isInvalidated).toBe(true);
+  });
+
+  it("a 422 refusal carries status and detail across the mutation boundary", async () => {
+    api.PATCH.mockResolvedValueOnce(
+      reply.patch("/api/settings", 422, {
+        detail: [{ loc: ["body", "daily_goal_words"], msg: "out of bounds", type: "value_error" }],
+      }),
+    );
+    const { result } = renderHook(() => useUpdateSettings(), { wrapper });
+    result.current.mutate({ locale: "de", dailyGoalWords: 0 });
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect((result.current.error as Error & { status?: number }).status).toBe(422);
+    expect((result.current.error as Error & { detail?: unknown }).detail).toEqual([
+      { loc: ["body", "daily_goal_words"], msg: "out of bounds", type: "value_error" },
+    ]);
+  });
+});

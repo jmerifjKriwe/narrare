@@ -36,7 +36,8 @@ import { useState } from "react";
 
 import { formatNumber } from "@shell/lib/format";
 import { useTranslation } from "@shell/lib/i18n";
-import { queryClient, useUpdateSettings } from "@shell/lib/query";
+import { queryClient } from "@shell/lib/query";
+import { useUpdateSettings } from "./settingsQuery";
 import { Icon } from "@shell/ui/icons";
 
 import { useDriver } from "./driverQuery";

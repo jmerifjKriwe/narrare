@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useLocalizedError } from "@shell/lib/api/errors";
 import { useTranslation } from "@shell/lib/i18n";
 import { usePageTitle } from "@shell/lib/pageTitle";
-import { useActivityQuery } from "@shell/lib/query";
+import { useActivityQuery } from "./writingQuery";
 import { Icon } from "@shell/ui/icons";
 
 import { seriesFor, type WindowDays } from "./statistics";

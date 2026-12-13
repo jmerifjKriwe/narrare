@@ -42,7 +42,7 @@ import type { Activity, ActivityPoint } from "@shell/lib/api/client";
 import { useLocalizedError } from "@shell/lib/api/errors";
 import { formatNumber } from "@shell/lib/format";
 import { useTranslation } from "@shell/lib/i18n";
-import { useActivityQuery } from "@shell/lib/query";
+import { useActivityQuery } from "./writingQuery";
 import { Icon } from "@shell/ui/icons";
 
 import { activityIsEmpty, goalState, sparkline, todayState } from "./activity";

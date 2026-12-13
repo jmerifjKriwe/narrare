@@ -3,7 +3,8 @@ import { useCallback, useEffect, useId, useRef, useState, type MouseEvent, type 
 import { type Novel } from "@shell/lib/api/client";
 import { useTranslation } from "@shell/lib/i18n";
 import { usePageTitle } from "@shell/lib/pageTitle";
-import { useActivityQuery, useNovelsQuery, takeNovelDeletedElsewhere } from "@shell/lib/query";
+import { useActivityQuery, takeNovelDeletedElsewhere } from "./writingQuery";
+import { useNovelsQuery } from "@shell/lib/query";
 import { formatWordCount } from "@shell/lib/words";
 import { Icon, type IconName } from "@shell/ui/icons";
 

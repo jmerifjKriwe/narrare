@@ -526,7 +526,7 @@ async def test_import_path_os_error_does_not_disclose_the_backend_detail(
     def denied(_path: Path) -> None:
         raise PermissionError(13, "Permission denied", str(_path))
 
-    monkeypatch.setattr("app.capabilities.writing.service.open_directory", denied)
+    monkeypatch.setattr("app.capabilities.writing.interchange.open_directory", denied)
     async with _client() as client:
         response = await client.post("/api/writing/novels/import", data={"path": str(existing)})
 
