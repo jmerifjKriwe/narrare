@@ -331,9 +331,9 @@ describe("createFormState", () => {
     );
     const rows = createFormState({ source: "interview", prefill }).relations;
     expect(rows).toHaveLength(1);
-    expect(rows[0].target).toBe("May");
+    expect(rows[0]!.target).toBe("May");
 
-    const resolution = resolveRelationTarget(rows[0].target, ENTITIES);
+    const resolution = resolveRelationTarget(rows[0]!.target, ENTITIES);
     expect(resolution.kind).toBe("many");
     if (resolution.kind !== "many") throw new Error("expected many");
     expect(resolution.entities.map((row) => row.name)).toEqual(["Dr. Maya Chen", "ARIA"]);

@@ -27,7 +27,7 @@ import type { Chapter, TimelineEvent } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import { apiMock, reply } from "@shell/lib/test/api";
-import { de } from "@shell/lib/test/catalogs";
+import { catalogText, de } from "@shell/lib/test/catalogs";
 
 import { CreateEventDialog, DeleteEventDialog, EditEventDialog } from "./timelineDialogs";
 
@@ -128,9 +128,9 @@ describe("CreateEventDialog", () => {
       <CreateEventDialog novelId={NOVEL_ID} chapters={CHAPTERS} openerId="opener" onClose={onClose} />
     )));
     openDialog();
-    const title = field(de["planning.crud.titleLabel"]);
+    const title = field(catalogText(de, "planning.crud.titleLabel"));
     expect(document.activeElement).toBe(title);
-    fireEvent.click(screen.getByRole("button", { name: de["planning.crud.cancel"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.cancel") }));
     const opener = document.getElementById("opener");
     expect(opener).not.toBeNull();
     expect(document.activeElement).toBe(opener);
@@ -159,9 +159,9 @@ describe("CreateEventDialog", () => {
       <CreateEventDialog novelId={NOVEL_ID} chapters={CHAPTERS} openerId="opener" onClose={onClose} />
     )));
     openDialog();
-    fireEvent.click(screen.getByRole("button", { name: de["planning.crud.save"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.save") }));
     const guard = await screen.findByRole("alert");
-    expect(within(guard).getByText(de["planning.crud.titleRequired"])).toBeTruthy();
+    expect(within(guard).getByText(catalogText(de, "planning.crud.titleRequired"))).toBeTruthy();
     expect(api.POST).not.toHaveBeenCalled();
   });
 
@@ -170,21 +170,21 @@ describe("CreateEventDialog", () => {
       <CreateEventDialog novelId={NOVEL_ID} chapters={CHAPTERS} openerId="opener" onClose={onClose} />
     )));
     openDialog();
-    fireEvent.change(field(de["planning.crud.titleLabel"]), { target: { value: "  Empfang des Notfall-Signals " } });
-    fireEvent.change(field(de["planning.crud.dateLabel"]), { target: { value: "Tag 03 (04:12 Uhr)" } });
-    fireEvent.change(field(de["planning.crud.descriptionLabel"]), {
+    fireEvent.change(field(catalogText(de, "planning.crud.titleLabel")), { target: { value: "  Empfang des Notfall-Signals " } });
+    fireEvent.change(field(catalogText(de, "planning.crud.dateLabel")), { target: { value: "Tag 03 (04:12 Uhr)" } });
+    fireEvent.change(field(catalogText(de, "planning.crud.descriptionLabel")), {
       target: { value: "Das Signal moduliert auf 14.2 Hz." },
     });
     // The names box commits a chip on Enter, the draft's comma-separated way.
-    const names = field(de["planning.crud.namesLabel"]) as HTMLInputElement;
+    const names = field(catalogText(de, "planning.crud.namesLabel")) as HTMLInputElement;
     fireEvent.change(names, { target: { value: "Maya Chen" } });
     fireEvent.keyDown(names, { key: "Enter" });
     fireEvent.change(names, { target: { value: "ARIA" } });
     fireEvent.keyDown(names, { key: "," });
-    fireEvent.change(field(de["planning.crud.positionLabel"]), { target: { value: "7" } });
-    fireEvent.change(field(de["planning.crud.chapterLabel"]), { target: { value: CHAPTER_ID } });
+    fireEvent.change(field(catalogText(de, "planning.crud.positionLabel")), { target: { value: "7" } });
+    fireEvent.change(field(catalogText(de, "planning.crud.chapterLabel")), { target: { value: CHAPTER_ID } });
 
-    fireEvent.click(screen.getByRole("button", { name: de["planning.crud.save"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.save") }));
     await waitFor(() => expect(api.POST).toHaveBeenCalled());
     expect(api.POST).toHaveBeenCalledWith("/api/planning/novels/{novel_id}/timeline-events", {
       params: { path: { novel_id: NOVEL_ID } },
@@ -204,18 +204,18 @@ describe("CreateEventDialog", () => {
       <CreateEventDialog novelId={NOVEL_ID} chapters={CHAPTERS} openerId="opener" onClose={onClose} />
     )));
     openDialog();
-    fireEvent.change(field(de["planning.crud.titleLabel"]), { target: { value: "Verlegung Transmitter L2" } });
-    fireEvent.change(field(de["planning.crud.positionLabel"]), { target: { value: "2.5" } });
-    fireEvent.click(screen.getByRole("button", { name: de["planning.crud.save"] }));
+    fireEvent.change(field(catalogText(de, "planning.crud.titleLabel")), { target: { value: "Verlegung Transmitter L2" } });
+    fireEvent.change(field(catalogText(de, "planning.crud.positionLabel")), { target: { value: "2.5" } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.save") }));
     const guard = await screen.findByRole("alert");
-    expect(within(guard).getByText(de["planning.crud.positionInteger"])).toBeTruthy();
+    expect(within(guard).getByText(catalogText(de, "planning.crud.positionInteger"))).toBeTruthy();
     expect(api.POST).not.toHaveBeenCalled();
 
     // A whole number passes the guard and crosses the wire.
-    fireEvent.change(field(de["planning.crud.positionLabel"]), { target: { value: "3" } });
-    fireEvent.click(screen.getByRole("button", { name: de["planning.crud.save"] }));
+    fireEvent.change(field(catalogText(de, "planning.crud.positionLabel")), { target: { value: "3" } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.save") }));
     await waitFor(() => expect(api.POST).toHaveBeenCalled());
-    expect(api.POST.mock.calls[0][1].body).toMatchObject({ position: 3 });
+    expect(api.POST.mock.calls[0]![1].body).toMatchObject({ position: 3 });
   });
 
   it("an empty position and chapter POST as the honest nulls", async () => {
@@ -223,10 +223,10 @@ describe("CreateEventDialog", () => {
       <CreateEventDialog novelId={NOVEL_ID} chapters={CHAPTERS} openerId="opener" onClose={onClose} />
     )));
     openDialog();
-    fireEvent.change(field(de["planning.crud.titleLabel"]), { target: { value: "Öffnung von Sektor D-4" } });
-    fireEvent.click(screen.getByRole("button", { name: de["planning.crud.save"] }));
+    fireEvent.change(field(catalogText(de, "planning.crud.titleLabel")), { target: { value: "Öffnung von Sektor D-4" } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.save") }));
     await waitFor(() => expect(api.POST).toHaveBeenCalled());
-    expect(api.POST.mock.calls[0][1].body).toMatchObject({
+    expect(api.POST.mock.calls[0]![1].body).toMatchObject({
       chapter_id: null,
       position: null,
       character_names: [],
@@ -238,14 +238,14 @@ describe("CreateEventDialog", () => {
       <CreateEventDialog novelId={NOVEL_ID} chapters={CHAPTERS} openerId="opener" onClose={onClose} />
     )));
     openDialog();
-    fireEvent.change(field(de["planning.crud.titleLabel"]), { target: { value: "Notruf der Artemis" } });
-    const names = field(de["planning.crud.namesLabel"]) as HTMLInputElement;
+    fireEvent.change(field(catalogText(de, "planning.crud.titleLabel")), { target: { value: "Notruf der Artemis" } });
+    const names = field(catalogText(de, "planning.crud.namesLabel")) as HTMLInputElement;
     fireEvent.change(names, { target: { value: "ARIA" } });
     // Straight to save — no Enter, no comma, no blur: the draft is an
     // answer in progress and must cross the wire with the row.
-    fireEvent.click(screen.getByRole("button", { name: de["planning.crud.save"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.save") }));
     await waitFor(() => expect(api.POST).toHaveBeenCalled());
-    expect(api.POST.mock.calls[0][1].body).toMatchObject({ character_names: ["ARIA"] });
+    expect(api.POST.mock.calls[0]![1].body).toMatchObject({ character_names: ["ARIA"] });
   });
 
   it("holds every close path while busy, then closes on the landing", async () => {
@@ -260,17 +260,17 @@ describe("CreateEventDialog", () => {
       <CreateEventDialog novelId={NOVEL_ID} chapters={CHAPTERS} openerId="opener" onClose={onClose} />
     )));
     openDialog();
-    fireEvent.change(field(de["planning.crud.titleLabel"]), { target: { value: "Neues Ereignis" } });
-    fireEvent.click(screen.getByRole("button", { name: de["planning.crud.save"] }));
-    const busy = await screen.findByRole("button", { name: de["planning.crud.busy"] });
+    fireEvent.change(field(catalogText(de, "planning.crud.titleLabel")), { target: { value: "Neues Ereignis" } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.save") }));
+    const busy = await screen.findByRole("button", { name: catalogText(de, "planning.crud.busy") });
     expect((busy as HTMLButtonElement).disabled).toBe(true);
     expect(
-      (screen.getByRole("button", { name: de["planning.crud.cancel"] }) as HTMLButtonElement).disabled,
+      (screen.getByRole("button", { name: catalogText(de, "planning.crud.cancel") }) as HTMLButtonElement).disabled,
     ).toBe(true);
     // Escape holds too — the write is engaged — and says so (#1024).
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.getByRole("dialog")).toBeTruthy();
-    expect(screen.getByTestId("modal-hold").textContent).toBe(de["shell.modal.busyHold"]);
+    expect(screen.getByTestId("modal-hold").textContent).toBe(catalogText(de, "shell.modal.busyHold"));
 
     resolvePost(reply.post("/api/planning/novels/{novel_id}/timeline-events", 201, EVENT));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -284,14 +284,14 @@ describe("CreateEventDialog", () => {
       <CreateEventDialog novelId={NOVEL_ID} chapters={CHAPTERS} openerId="opener" onClose={onClose} />
     )));
     openDialog();
-    fireEvent.change(field(de["planning.crud.titleLabel"]), { target: { value: "Neues Ereignis" } });
-    fireEvent.click(screen.getByRole("button", { name: de["planning.crud.save"] }));
+    fireEvent.change(field(catalogText(de, "planning.crud.titleLabel")), { target: { value: "Neues Ereignis" } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.save") }));
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(de["planning.crud.error"])).toBeTruthy();
+    expect(within(alert).getByText(catalogText(de, "planning.crud.error"))).toBeTruthy();
     // The answers stay on the fields.
-    expect((field(de["planning.crud.titleLabel"]) as HTMLInputElement).value).toBe("Neues Ereignis");
+    expect((field(catalogText(de, "planning.crud.titleLabel")) as HTMLInputElement).value).toBe("Neues Ereignis");
 
-    fireEvent.click(screen.getByRole("button", { name: de["planning.crud.retry"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.retry") }));
     await waitFor(() => expect(api.POST).toHaveBeenCalledTimes(2));
   });
 
@@ -310,10 +310,10 @@ describe("CreateEventDialog", () => {
       <CreateEventDialog novelId={NOVEL_ID} chapters={CHAPTERS} openerId="opener-2" onClose={onClose} />
     )));
     fireEvent.click(screen.getByText("opener"));
-    fireEvent.change(field(de["planning.crud.titleLabel"]), { target: { value: "x" } });
+    fireEvent.change(field(catalogText(de, "planning.crud.titleLabel")), { target: { value: "x" } });
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.getByRole("dialog")).toBeTruthy();
-    expect(screen.getByTestId("modal-hold").textContent).toBe(de["shell.modal.dirtyHold"]);
+    expect(screen.getByTestId("modal-hold").textContent).toBe(catalogText(de, "shell.modal.dirtyHold"));
   });
 
   it("a typed-but-uncommitted name holds every silent close path", () => {
@@ -321,14 +321,14 @@ describe("CreateEventDialog", () => {
       <CreateEventDialog novelId={NOVEL_ID} chapters={CHAPTERS} openerId="opener" onClose={onClose} />
     )));
     openDialog();
-    const names = field(de["planning.crud.namesLabel"]) as HTMLInputElement;
+    const names = field(catalogText(de, "planning.crud.namesLabel")) as HTMLInputElement;
     fireEvent.change(names, { target: { value: "ARIA" } });
     // The draft is an answer in progress, not nothing: Escape holds, the
     // cross dims, the scrim holds the same line.
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.getByRole("dialog")).toBeTruthy();
     expect(
-      (screen.getByRole("button", { name: de["planning.crud.close"] }) as HTMLButtonElement).disabled,
+      (screen.getByRole("button", { name: catalogText(de, "planning.crud.close") }) as HTMLButtonElement).disabled,
     ).toBe(true);
     fireEvent.mouseDown(screen.getByTestId("modal-scrim-create-event"));
     expect(screen.getByRole("dialog")).toBeTruthy();
@@ -374,18 +374,18 @@ describe("EditEventDialog", () => {
       />
     )));
     openDialog();
-    expect((field(de["planning.crud.titleLabel"]) as HTMLInputElement).value).toBe("Unglück auf Station 7");
-    expect((field(de["planning.crud.dateLabel"]) as HTMLInputElement).value).toBe("14. Nov 2284");
-    expect((field(de["planning.crud.chapterLabel"]) as HTMLSelectElement).value).toBe(CHAPTER_ID);
+    expect((field(catalogText(de, "planning.crud.titleLabel")) as HTMLInputElement).value).toBe("Unglück auf Station 7");
+    expect((field(catalogText(de, "planning.crud.dateLabel")) as HTMLInputElement).value).toBe("14. Nov 2284");
+    expect((field(catalogText(de, "planning.crud.chapterLabel")) as HTMLSelectElement).value).toBe(CHAPTER_ID);
     // The chips render as the row's names, each removable.
     expect(screen.getByText("Maya Chen")).toBeTruthy();
     expect(screen.getByText("Lin Chen")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: de["planning.crud.saveChanges"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.saveChanges") }));
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
     // Pristine in every field: the PUT carries an empty change set — the
     // server's exclude_unset leaves the row exactly as it stands.
-    expect(api.PUT.mock.calls[0][1].body).toEqual({});
+    expect(api.PUT.mock.calls[0]![1].body).toEqual({});
   });
 
   it("carries ONLY the dirtied fields — a cleared chapter and position ride as null", async () => {
@@ -399,13 +399,13 @@ describe("EditEventDialog", () => {
       />
     )));
     openDialog();
-    fireEvent.change(field(de["planning.crud.titleLabel"]), { target: { value: "Unglück auf Station 7 (überarbeitet)" } });
+    fireEvent.change(field(catalogText(de, "planning.crud.titleLabel")), { target: { value: "Unglück auf Station 7 (überarbeitet)" } });
     // Clearing the chapter: the placeholder option is the empty value.
-    fireEvent.change(field(de["planning.crud.chapterLabel"]), { target: { value: "" } });
+    fireEvent.change(field(catalogText(de, "planning.crud.chapterLabel")), { target: { value: "" } });
     // Clearing the position: the empty input is the carried null.
-    fireEvent.change(field(de["planning.crud.positionLabel"]), { target: { value: "" } });
+    fireEvent.change(field(catalogText(de, "planning.crud.positionLabel")), { target: { value: "" } });
 
-    fireEvent.click(screen.getByRole("button", { name: de["planning.crud.saveChanges"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.saveChanges") }));
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
     expect(api.PUT).toHaveBeenCalledWith(
       "/api/planning/novels/{novel_id}/timeline-events/{event_id}",
@@ -431,10 +431,10 @@ describe("EditEventDialog", () => {
       />
     )));
     openDialog();
-    fireEvent.click(screen.getByRole("button", { name: de["planning.crud.removeName"].replace("{name}", "Lin Chen") }));
-    fireEvent.click(screen.getByRole("button", { name: de["planning.crud.saveChanges"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.removeName").replace("{name}", "Lin Chen") }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.saveChanges") }));
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
-    expect(api.PUT.mock.calls[0][1].body).toEqual({ character_names: ["Maya Chen"] });
+    expect(api.PUT.mock.calls[0]![1].body).toEqual({ character_names: ["Maya Chen"] });
   });
 
   it("the edit's save commits a pending name draft into the PUT", async () => {
@@ -448,13 +448,13 @@ describe("EditEventDialog", () => {
       />
     )));
     openDialog();
-    const names = field(de["planning.crud.namesLabel"]) as HTMLInputElement;
+    const names = field(catalogText(de, "planning.crud.namesLabel")) as HTMLInputElement;
     fireEvent.change(names, { target: { value: "Rike" } });
     // Save straight from the focused name field: the row's names ride the
     // PUT with the draft committed — never silently dropped.
-    fireEvent.click(screen.getByRole("button", { name: de["planning.crud.saveChanges"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.saveChanges") }));
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
-    expect(api.PUT.mock.calls[0][1].body).toMatchObject({
+    expect(api.PUT.mock.calls[0]![1].body).toMatchObject({
       character_names: ["Maya Chen", "Lin Chen", "Rike"],
     });
   });
@@ -469,7 +469,7 @@ describe("EditEventDialog", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
 
     fireEvent.click(screen.getByText("opener"));
-    const names = field(de["planning.crud.namesLabel"]) as HTMLInputElement;
+    const names = field(catalogText(de, "planning.crud.namesLabel")) as HTMLInputElement;
     fireEvent.change(names, { target: { value: "Rike" } });
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.getByRole("dialog")).toBeTruthy();
@@ -492,11 +492,11 @@ describe("EditEventDialog", () => {
       <EditEventDialog event={EVENT} chapters={CHAPTERS} openerId="opener" onClose={onClose} onRemove={onRemove} />
     )));
     openDialog();
-    const remove = screen.getByRole("button", { name: de["planning.crud.remove"] });
+    const remove = screen.getByRole("button", { name: catalogText(de, "planning.crud.remove") });
     expect(remove).toBeTruthy();
-    fireEvent.change(field(de["planning.crud.titleLabel"]), { target: { value: "Geändert" } });
-    fireEvent.click(screen.getByRole("button", { name: de["planning.crud.saveChanges"] }));
-    await waitFor(() => expect(screen.getByRole("button", { name: de["planning.crud.busy"] })).toBeTruthy());
+    fireEvent.change(field(catalogText(de, "planning.crud.titleLabel")), { target: { value: "Geändert" } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.saveChanges") }));
+    await waitFor(() => expect(screen.getByRole("button", { name: catalogText(de, "planning.crud.busy") })).toBeTruthy());
     expect((remove as HTMLButtonElement).disabled).toBe(true);
 
     resolvePut(reply.put("/api/planning/novels/{novel_id}/timeline-events/{event_id}", 200, EVENT));
@@ -507,7 +507,7 @@ describe("EditEventDialog", () => {
       <EditEventDialog event={EVENT} chapters={CHAPTERS} openerId="opener" onClose={onClose} onRemove={onRemove} />
     )));
     fireEvent.click(screen.getByText("opener"));
-    fireEvent.click(screen.getByRole("button", { name: de["planning.crud.remove"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.remove") }));
     expect(onRemove).toHaveBeenCalledWith(EVENT);
   });
 });
@@ -525,16 +525,16 @@ describe("DeleteEventDialog", () => {
     )));
     openDialog();
     const dialog = screen.getByRole("alertdialog");
-    expect(within(dialog).getByText(de["planning.crud.deleteTitle"])).toBeTruthy();
-    expect(within(dialog).getByText(de["planning.crud.deleteBody"].replace("{title}", EVENT.title))).toBeTruthy();
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: de["planning.crud.cancel"] }));
+    expect(within(dialog).getByText(catalogText(de, "planning.crud.deleteTitle"))).toBeTruthy();
+    expect(within(dialog).getByText(catalogText(de, "planning.crud.deleteBody").replace("{title}", EVENT.title))).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: catalogText(de, "planning.crud.cancel") }));
 
     const scrim = screen.getByTestId("modal-scrim-delete-event");
     expect(scrim.getAttribute("role")).toBe("presentation");
     fireEvent.mouseDown(scrim);
     expect(screen.getByRole("alertdialog")).toBeTruthy();
 
-    fireEvent.click(within(dialog).getByRole("button", { name: de["planning.crud.deleteConfirm"] }));
+    fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, "planning.crud.deleteConfirm") }));
     await waitFor(() => expect(api.DELETE).toHaveBeenCalledWith(
       "/api/planning/novels/{novel_id}/timeline-events/{event_id}",
       { params: { path: { novel_id: NOVEL_ID, event_id: EVENT.id } } },
@@ -556,11 +556,11 @@ describe("DeleteEventDialog", () => {
       />
     )));
     openDialog();
-    fireEvent.click(screen.getByRole("button", { name: de["planning.crud.deleteConfirm"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.deleteConfirm") }));
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(de["planning.crud.deleteError"])).toBeTruthy();
+    expect(within(alert).getByText(catalogText(de, "planning.crud.deleteError"))).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: de["planning.crud.retry"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.retry") }));
     await waitFor(() => expect(api.DELETE).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   });
