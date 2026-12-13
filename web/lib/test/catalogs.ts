@@ -26,6 +26,14 @@ export const de = merged.de;
 export const en = merged.en;
 export const fr = merged.fr;
 
+export function catalogText(catalog: Catalog | undefined, key: string): string {
+  const value = catalog?.[key as keyof Catalog];
+  if (value === undefined) {
+    throw new Error(`Missing catalog key: ${key}`);
+  }
+  return value;
+}
+
 /**
  * Puts every language's catalog in the store. The setup file calls this once
  * per test file; a test that resets the module registry calls it again after
