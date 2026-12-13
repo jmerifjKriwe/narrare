@@ -310,7 +310,11 @@ def _run_publish_step(
 def _assert_publish_script_order() -> None:
     script = _step_script("screenshots", "Open pull request if images changed")
     pending_at = script.index("python3 -m scripts.screenshots_pr")
-    assert script.index("git diff --cached --quiet") < pending_at
+    # Staging comes first, then the pending lookup, then any
+    # no-changes exit: a capture matching main may still need to stack
+    # a revert onto the pending branch.
+    assert script.index("git add assets/screenshots") < pending_at
+    assert pending_at < script.index("git diff --cached --quiet")
     assert pending_at < script.index("git checkout -b")
     assert pending_at < script.index("git push")
     # Updating the pending branch stacks a normal commit on its fetched
@@ -620,6 +624,86 @@ def test_a_stacked_update_mirrors_reverts_and_removals_onto_the_pending_tip(
     ).stdout
     assert "assets/screenshots/50-new.png" not in tree.splitlines()
     assert "assets/screenshots/27-causality.png" in tree.splitlines()
+
+
+def test_a_revert_to_main_bytes_still_stacks_onto_the_pending_branch(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Run 1 opens the pending PR with frame A updated (stale -> new1).
+    # Run 2 reverts that UI change: the full capture byte-matches main,
+    # so the staged diff against main is empty. The publish step must
+    # still stack a commit restoring main bytes onto the pending
+    # branch instead of exiting early and leaving v1 ready to merge.
+    _assert_publish_script_order()
+    remote = tmp_path / "remote.git"
+    repo, base, m1 = _scenario_repo(tmp_path, remote)
+    assets = repo / "assets" / "screenshots"
+    index_file = repo / "docs" / "screenshots" / "README.md"
+
+    _run, _reason, shots_a = decide("push", base, m1, repo)
+    for name in shots_a:
+        (assets / f"{name}.png").write_bytes(b"new1-" + name.encode())
+    index_file.write_text("new1 index\n", encoding="utf-8")
+
+    bin_dir, args_file, token_file = _fake_gh(tmp_path, [])
+    _use_fake_gh(monkeypatch, bin_dir, args_file, token_file)
+    _run_publish_step(repo, _publish_env(args_file=args_file, token_file=token_file))
+    run1_tip = _git(
+        repo, "--git-dir", str(remote), "rev-parse", f"refs/heads/{PENDING_BRANCH}"
+    ).stdout.strip()
+    assert _remote_file(repo, remote, PENDING_BRANCH, "assets/screenshots/27-causality.png") == (
+        "new1-27-causality"
+    )
+
+    # Back on main the capture tree is exactly main's bytes again: the
+    # staged diff against main is empty, yet the pending PR is stale.
+    _git(repo, "checkout", "main")
+    _git(repo, "branch", "-D", PENDING_BRANCH)
+
+    payload = [{"number": 42, "headRefName": PENDING_BRANCH, "isCrossRepository": False}]
+    bin_dir, args_file, token_file = _fake_gh(tmp_path, payload)
+    _use_fake_gh(monkeypatch, bin_dir, args_file, token_file)
+    completed = _run_publish_step(
+        repo,
+        _publish_env(args_file=args_file, token_file=token_file),
+    )
+
+    assert "stacking" in completed.stdout
+    assert _remote_file(repo, remote, PENDING_BRANCH, "assets/screenshots/27-causality.png") == (
+        "stale-27-causality"
+    )
+    assert _remote_file(repo, remote, PENDING_BRANCH, "docs/screenshots/README.md") == (
+        "old index\n"
+    )
+    parent = _git(
+        repo, "--git-dir", str(remote), "rev-parse", f"refs/heads/{PENDING_BRANCH}^"
+    ).stdout.strip()
+    assert parent == run1_tip
+
+
+def test_the_workflow_exits_without_a_branch_when_captures_match_main_and_no_pr_is_open(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The no-pending quiet exit stays: captures byte-match main and no
+    # update PR is open, so there is nothing to publish or stack.
+    bin_dir, args_file, token_file = _fake_gh(tmp_path, [])
+    _use_fake_gh(monkeypatch, bin_dir, args_file, token_file)
+    _assert_publish_script_order()
+
+    remote = tmp_path / "remote.git"
+    repo = _publish_repo(tmp_path, remote=remote)
+    (repo / "assets" / "screenshots" / "20-workspace.png").write_bytes(b"old")
+    (repo / "docs" / "screenshots" / "README.md").write_text("old\n", encoding="utf-8")
+
+    completed = _run_publish_step(
+        repo,
+        _publish_env(args_file=args_file, token_file=token_file),
+    )
+
+    assert "no screenshot changes" in completed.stdout
+    _assert_no_branch(repo, remote)
 
 
 def test_the_workflow_stacks_nothing_when_captures_match_the_pending_tip(

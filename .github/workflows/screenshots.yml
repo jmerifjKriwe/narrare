@@ -181,16 +181,14 @@ jobs:
           set -euo pipefail
           branch="chore/screenshots-${RUN_ID}"
           git add assets/screenshots docs/screenshots/README.md
-          if git diff --cached --quiet; then
-            echo "no screenshot changes; nothing to do"
-            exit 0
-          fi
-          # A real diff is worth publishing. A previous run may already
-          # have an update PR waiting: update that PR's branch with the
-          # newest captures instead of discarding them (a later subset
-          # run might never recapture a frame deferred by this one) or
-          # duplicating the PR. The exported GH_TOKEN authenticates the
-          # query without putting it in argv.
+          # A previous run may already have an update PR waiting. Look it
+          # up before any no-changes exit: a capture that byte-matches
+          # main (a revert of the pending change) still has to stack onto
+          # the pending branch, while with no PR open an empty staged
+          # diff means nothing to publish. The lookup runs first either
+          # way, so a broken lookup fails loud even with nothing to do.
+          # The exported GH_TOKEN authenticates the query without putting
+          # it in argv.
           pending=$(python3 -m scripts.screenshots_pr --repository "$REPOSITORY")
           # The lookup has exactly two valid shapes: pending=none, or a
           # positive PR number (GitHub starts at 1) with its
@@ -231,17 +229,18 @@ jobs:
               fail_lookup
               ;;
           esac
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           # The token reaches git through the credential helper's environment
           # (checkout runs with persist-credentials: false), never the URL
           # or argv. Single quotes are the point: the helper's own shell
-          # expands the token when git asks, not this script.
-          # shellcheck disable=SC2016
-          git config credential.helper '!f() { echo username=x-access-token; echo password="$GITHUB_TOKEN"; }; f'
+          # expands the token when git asks, not this script. Each branch
+          # below sets its identity and helper only once it publishes.
           push_url="https://github.com/${REPOSITORY}.git"
           if [ -n "$pending_branch" ]; then
             echo "screenshot update PR #$pending_number is already open; stacking the newest captures on $pending_branch"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            # shellcheck disable=SC2016
+            git config credential.helper '!f() { echo username=x-access-token; echo password="$GITHUB_TOKEN"; }; f'
             # Mirror the whole captured output onto the pending tip,
             # then stack a normal commit and push fast-forward. A
             # pending-open run always captures every frame, so the
@@ -274,6 +273,14 @@ jobs:
             git commit -m "chore(screenshots): regenerate README images"
             git push "$push_url" "HEAD:refs/heads/${pending_branch}"
           else
+            if git diff --cached --quiet; then
+              echo "no screenshot changes; nothing to do"
+              exit 0
+            fi
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            # shellcheck disable=SC2016
+            git config credential.helper '!f() { echo username=x-access-token; echo password="$GITHUB_TOKEN"; }; f'
             git checkout -b "$branch"
             # No `Screenshots: regenerate` footer: the merge back to main must not
             # retrigger this workflow.
