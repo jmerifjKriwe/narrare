@@ -154,13 +154,23 @@ SHA>`, falling back to `origin/main` only when the payload SHA is absent;
 push to main: `--none`, dispatch: `--all`) and by the nightly gate
 (`--all`). Fail-open throughout: an unreadable range answers *every* suite,
 never none; an unrecognized path owes every suite — an unknown change is a
-reason to run more, not less. Stdlib only, so it runs before any `uv sync`.
+reason to run more, not less. The one narrow, name-based exception *inside*
+a `SHARED` surface is the unit test file below (`test_*.py`, or a web
+basename with a Vitest suffix and a non-empty stem): it runs in the unit
+jobs and is executed by no browser leg, so it owes nothing even though the
+surface around it owes every suite. Outside `SHARED` there is no exception
+— a test-named file under an unknown root still fails open like any
+unrecognized path, and a file under `tests/` that is not test-named
+(conftest, fakes) still fails open to every suite: the resolver is a pure
+path function and does not inspect imports. Stdlib only, so it runs before
+any `uv sync`.
 The classes:
 
 | Class | Paths | Owes |
 | --- | --- | --- |
 | `HARNESS` | `.github/workflows/`, `.github/actions/` | the smoke suite `settings` alone — proof the harness still works. Settings was fastest in the pre-rebuild PR #594 measurement; the tree now carries seven suites and those old timings are history. Fails open to every suite when no suite-owning capability carries the smoke |
-| `TOOLING` | `web/scripts/`, `web/lib/test/` | nothing; checked before `SHARED` so build/test helpers do not masquerade as the web shell |
+| `TOOLING` | `web/scripts/`, `web/lib/test/` | nothing; checked before `SHARED` so build/test helpers do not masquerade as the web shell; the same narrow before-`SHARED` position holds for unit test files (next row) |
+| *(a unit test file)* | `test_*.py`, or a web basename ending in a Vitest suffix (`.test.ts`, `.test.tsx`, `.test.js`, `.test.jsx`, `.test.mts`, `.test.cts`, `.test.mjs`, `.test.cjs`) with a non-empty stem; inside a `SHARED` surface, with no `e2e` segment, outside `app/capabilities/` and not a shell-leg path | nothing; checked before `SHARED` — unit test files run in the unit jobs and no browser leg executes them. A file under `tests/` that is not test-named (conftest, fakes) is not covered and still fails open `SHARED`, and a test-named file under an unknown root fails open unrecognized |
 | `SHARED` | the `SHARED` tuple in `scripts/affected.py` — this table keeps no copy | every suite |
 | `RELEASE` | `pyproject.toml`, `uv.lock`, `CHANGELOG.md`, `.release-please-manifest.json`, `package.json`, `web/package.json`, `app/kernel/version.py`, `web/lib/api/openapi.json` | nothing, but only when a change touches *only* release files (checked first, before the shared overlaps) |
 | `INERT` | `.bestpractices.json`, `docs/`, `README*`, `CHANGELOG.md`, `LICENSE`, `AGENTS.md`, `CONTRIBUTING.md`, `TESTING.md`, `scripts/`, `docker-compose*.yml`, `.pre-commit-config.yaml`, `.release-please-manifest.json`, `.github/` | nothing |

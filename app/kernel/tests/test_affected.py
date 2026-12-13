@@ -444,6 +444,123 @@ def test_web_tooling_beside_a_shared_web_path_owes_every_suite():
     assert resolve(["web/scripts/generate-notices.mjs", "web/vite.config.ts"]).capabilities is None
 
 
+def test_a_unit_test_file_owes_no_suite():
+    """Unit test files run in the unit jobs and are executed by no browser
+    leg, so they owe no suite — even under a shared surface (kernel, api,
+    the web shell) that would otherwise owe every suite."""
+    for path in (
+        "app/kernel/tests/test_catalog.py",
+        "app/api/test_main.py",
+        "web/components/ChromeFrame.test.tsx",
+    ):
+        assert resolve([path]).capabilities == [], path
+
+
+def test_a_unit_test_file_beside_a_harness_change_owes_only_the_smoke_suite():
+    """The inert unit test file does not win beside a harness path: the
+    harness answer — the smoke suite — decides, as with inert beside
+    harness above."""
+    resolution = resolve(
+        [
+            "app/kernel/tests/test_screenshot_pr.py",
+            ".github/workflows/screenshots.yml",
+        ]
+    )
+    assert resolution.capabilities == ["settings"]
+    assert resolution.reason == "harness change: smoke suite only"
+
+
+def test_a_unit_test_file_beside_a_shared_surface_owes_every_suite():
+    """Fail toward more suites: beside a shared surface, the shared answer
+    decides — an inert unit test file never turns an all-suites answer
+    into a lesser one."""
+    assert (
+        resolve(["app/kernel/tests/test_catalog.py", "app/kernel/testing/stack.py"]).capabilities
+        is None
+    )
+
+
+def test_a_non_test_named_file_under_tests_owes_every_suite():
+    """Files under tests/ that are not test-named — conftest, fakes — stay
+    deliberately fail-open SHARED: the resolver is a pure path function and
+    does not inspect imports, so it cannot know what they feed."""
+    for path in (
+        "app/kernel/tests/conftest.py",
+        "app/kernel/tests/demo_video_fakes.py",
+    ):
+        assert resolve([path]).capabilities is None, path
+
+
+def test_a_capability_test_file_still_owes_its_capability_suite():
+    """The capability prefix guards the exemption: a capability's own test
+    files — unit tests and e2e specs alike — still owe its suite."""
+    for path, owed in (
+        ("app/capabilities/chat/tests/test_chat.py", "chat"),
+        ("app/capabilities/chat/e2e/test_chat_e2e.py", "chat"),
+        ("app/capabilities/writing/web/EditorColumn.test.tsx", "writing"),
+    ):
+        assert resolve([path]).capabilities == [owed], path
+
+
+def test_a_shell_leg_test_file_still_owes_the_shell_suite(tmp_path: Path) -> None:
+    """The shell leg's own test file owes the shell suite, as in the shell
+    pins above — the shell-path guard keeps it out of the unit-test
+    exemption (the e2e-segment guard is pinned by its own cases)."""
+    _make_shell_suite(tmp_path)
+    assert resolve(["e2e/shell/test_help_centre_e2e.py"]).capabilities == ["shell"]
+
+
+def test_an_e2e_segment_is_never_a_unit_test_file():
+    """An e2e segment means a browser leg's own file, never a unit test
+    file — even outside a capability or the shell leg, where the segment
+    guard alone keeps the path from being inert (shared surfaces then
+    answer every suite, an unknown e2e tree fails open)."""
+    for path in (
+        "app/kernel/e2e/test_stack.py",
+        "web/e2e/smoke.test.ts",
+        "e2e/other/test_other.py",
+    ):
+        assert resolve([path]).capabilities is None, path
+
+
+def test_a_test_lookalike_is_not_a_unit_test_file():
+    """Only test_*.py and the Vitest suffixes (.test.ts/.tsx/.js/.jsx/
+    .mts/.cts/.mjs/.cjs, with a non-empty stem) are unit test files.
+    Lookalikes that merely contain .test. stay fail-open SHARED."""
+    for path in (
+        "app/kernel/foo.test.py",
+        "app/kernel/config.test.yaml",
+        "web/lib/foo.test.d.ts",
+        "web/.test.ts",
+    ):
+        assert resolve([path]).capabilities is None, path
+
+
+def test_a_vitest_suffixed_unit_test_file_owes_no_suite():
+    """A Vitest suffix on a shared surface owes nothing, and an e2e-looking
+    filename is not an e2e segment: test_e2e_guard.py is a unit test file
+    under a shared surface, so it owes nothing either."""
+    for path in (
+        "web/lib/catalog.test.ts",
+        "app/kernel/tests/test_e2e_guard.py",
+    ):
+        assert resolve([path]).capabilities == [], path
+
+
+def test_a_test_named_file_under_an_unknown_root_owes_every_suite():
+    """The exemption only holds inside SHARED surfaces: a test-named file
+    under an unknown root is unrecognized and fails open to every suite,
+    exactly like any other unknown path."""
+    for path in (
+        "video/src/camera.test.ts",
+        "newdir/test_something.py",
+        "test_top_level.py",
+    ):
+        resolution = resolve([path])
+        assert resolution.capabilities is None, path
+        assert "is not recognized" in resolution.reason, path
+
+
 def test_an_explicit_unknown_scope_is_a_usage_error():
     completed = run_status(["--paths", "chatt"])
     assert completed.returncode == 2
