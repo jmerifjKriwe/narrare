@@ -55,11 +55,15 @@ import { useEscapeRefusal, useModalKeys } from "@shell/ui/modalKeys";
 
 import {
   formatGoalInput,
+  genreFromBaseline,
   genresFromNovel,
   joinGenresWithRest,
+  novelBaseline,
   parseVolume,
   parseWordGoal,
+  sameNovelBaseline,
   seriesIdForTitle,
+  type NovelBaseline,
 } from "./bookSettings";
 import { GENRE_PILL_DEFS, GENRE_CAP, wordBand, wouldOverflow, type Band } from "./newBook";
 import { progress } from "./shelf";
@@ -148,6 +152,7 @@ function radioKey<T extends string>(
   else return;
   event.preventDefault();
   const id = order[next];
+  if (id === undefined) return;
   choose(id);
   refs.current[id]?.focus();
 }
@@ -282,27 +287,28 @@ function SettingsForm({
   const navigate = useNavigate();
 
   // --- The answers, transient against the stored baseline ---------------
-  // The wizard baselines normalize undefined to null — the server's JSON
-  // always carries the keys, the client's optional types may not.
-  const baseTypology = novel.author_typology ?? null;
-  const baseForm = novel.dramatic_form ?? null;
-  const baseRole = novel.ai_role ?? null;
-  const baseCanon = novel.canon_strictness ?? null;
-  const genreSplit = genresFromNovel(novel.genre);
-  const [title, setTitle] = useState(novel.title);
-  const [author, setAuthor] = useState(novel.author ?? "");
+  // The stored answers are FROZEN at mount (#1360): the dirty rule and the
+  // save diff measure against this snapshot, never the live `novel` prop.
+  // The workspace keeps refetching the row under the open dialog; a save's
+  // refetch landing after a reopen used to move the comparison side while
+  // the form state stayed at its seed — forever dirty, every clean-only
+  // door dead. A late row is adopted below, only while the draft is clean.
+  const [baseline, setBaseline] = useState<NovelBaseline>(() => novelBaseline(novel));
+  const genreSplit = genresFromNovel(baseline.genre);
+  const [title, setTitle] = useState(baseline.title);
+  const [author, setAuthor] = useState(baseline.author ?? "");
   const [pills, setPills] = useState<readonly string[]>(genreSplit.pills);
   // A free-text genre part no pill names rides verbatim — a save never
   // silently drops what the pills cannot show.
-  const genreRest = useRef(genreSplit.rest);
-  const [language, setLanguage] = useState<string | null>(novel.language ?? null);
-  const [blurb, setBlurb] = useState(novel.blurb ?? "");
-  const [status, setStatus] = useState<string | null>(novel.status ?? null);
-  const [targetRaw, setTargetRaw] = useState(formatGoalInput(novel.target_words ?? null));
-  const [typology, setTypology] = useState<string | null>(baseTypology);
-  const [form, setForm] = useState(baseForm ?? "");
-  const [role, setRole] = useState<string | null>(baseRole);
-  const [canon, setCanon] = useState<number | null>(baseCanon);
+  const [genreRest, setGenreRest] = useState(genreSplit.rest);
+  const [language, setLanguage] = useState<string | null>(baseline.language);
+  const [blurb, setBlurb] = useState(baseline.blurb ?? "");
+  const [status, setStatus] = useState<string | null>(baseline.status);
+  const [targetRaw, setTargetRaw] = useState(formatGoalInput(baseline.target_words));
+  const [typology, setTypology] = useState<string | null>(baseline.author_typology);
+  const [form, setForm] = useState(baseline.dramatic_form ?? "");
+  const [role, setRole] = useState<string | null>(baseline.ai_role);
+  const [canon, setCanon] = useState<number | null>(baseline.canon_strictness);
   const [seriesId, setSeriesId] = useState<string | null>(
     seriesIdForTitle(series.data ?? [], novel.series_title ?? null),
   );
@@ -311,7 +317,9 @@ function SettingsForm({
   // a late list never reads as a typed change.
   const seriesBaseline = useRef(seriesId);
   const seriesTouched = useRef(false);
-  const [volumeRaw, setVolumeRaw] = useState(novel.series_volume != null ? String(novel.series_volume) : "");
+  const [volumeRaw, setVolumeRaw] = useState(
+    baseline.series_volume != null ? String(baseline.series_volume) : "",
+  );
 
   // The series list may land after the form mounted (a retry after a
   // refusal): adopt the book's link once, until the writer touches the
@@ -339,22 +347,47 @@ function SettingsForm({
 
   const targetValue = parseWordGoal(targetRaw);
   const volumeValue = parseVolume(volumeRaw);
-  const genreValue = joinGenresWithRest(pills, genreRest.current);
+  const genreValue = joinGenresWithRest(pills, genreRest);
+  const baselineGenre = genreFromBaseline(baseline);
 
   const dirty =
-    title !== novel.title ||
-    author !== (novel.author ?? "") ||
-    genreValue !== novel.genre ||
-    language !== novel.language ||
-    blurb !== (novel.blurb ?? "") ||
-    status !== novel.status ||
-    targetValue !== novel.target_words ||
-    typology !== baseTypology ||
-    (form === "" ? null : form) !== baseForm ||
-    role !== baseRole ||
-    canon !== baseCanon ||
+    title !== baseline.title ||
+    author !== (baseline.author ?? "") ||
+    genreValue !== baselineGenre ||
+    language !== baseline.language ||
+    blurb !== (baseline.blurb ?? "") ||
+    status !== baseline.status ||
+    targetValue !== baseline.target_words ||
+    typology !== baseline.author_typology ||
+    (form === "" ? null : form) !== baseline.dramatic_form ||
+    role !== baseline.ai_role ||
+    canon !== baseline.canon_strictness ||
     seriesId !== seriesBaseline.current ||
-    (seriesId !== null && volumeValue !== novel.series_volume);
+    (seriesId !== null && volumeValue !== baseline.series_volume);
+
+  // A refetch that lands while the dialog stands (#1360): adopt the newer
+  // row into the snapshot and the answers ONLY while the draft still reads
+  // clean against the old snapshot — the UpdatesSection pattern. A typed
+  // answer stands; once the writer returns it to clean, the next render
+  // adopts the row the server settled on.
+  const arriving = novelBaseline(novel);
+  if (!sameNovelBaseline(arriving, baseline) && !dirty) {
+    const nextGenre = genresFromNovel(arriving.genre);
+    setBaseline(arriving);
+    setTitle(arriving.title);
+    setAuthor(arriving.author ?? "");
+    setPills(nextGenre.pills);
+    setGenreRest(nextGenre.rest);
+    setLanguage(arriving.language);
+    setBlurb(arriving.blurb ?? "");
+    setStatus(arriving.status);
+    setTargetRaw(formatGoalInput(arriving.target_words));
+    setTypology(arriving.author_typology);
+    setForm(arriving.dramatic_form ?? "");
+    setRole(arriving.ai_role);
+    setCanon(arriving.canon_strictness);
+    setVolumeRaw(arriving.series_volume != null ? String(arriving.series_volume) : "");
+  }
 
   const panelRef = useRef<HTMLDivElement | null>(null);
   const titleRef = useRef<HTMLInputElement | null>(null);
@@ -394,29 +427,32 @@ function SettingsForm({
     const target = targetValue as number | null;
     const volume = volumeValue as number | null;
 
+    // The diff is measured against the FROZEN baseline, the answers the
+    // writer actually edited from — never the live prop a refetch may have
+    // moved under a dirty draft (#1360).
     const changes: NovelChanges = {};
     const trimmedTitle = title.trim();
-    if (trimmedTitle !== novel.title) changes.title = trimmedTitle;
+    if (trimmedTitle !== baseline.title) changes.title = trimmedTitle;
     const trimmedAuthor = author.trim() === "" ? null : author.trim();
-    if (trimmedAuthor !== novel.author) changes.author = trimmedAuthor;
-    if (genreValue !== novel.genre) changes.genre = genreValue;
-    if (language !== novel.language) changes.language = language;
+    if (trimmedAuthor !== baseline.author) changes.author = trimmedAuthor;
+    if (genreValue !== baselineGenre) changes.genre = genreValue;
+    if (language !== baseline.language) changes.language = language;
     const trimmedBlurb = blurb.trim() === "" ? null : blurb.trim();
-    if (trimmedBlurb !== novel.blurb) changes.blurb = trimmedBlurb;
-    if (status !== novel.status) changes.status = status;
-    if (target !== novel.target_words) changes.target_words = target;
-    if (typology !== baseTypology) changes.author_typology = typology;
+    if (trimmedBlurb !== baseline.blurb) changes.blurb = trimmedBlurb;
+    if (status !== baseline.status) changes.status = status;
+    if (target !== baseline.target_words) changes.target_words = target;
+    if (typology !== baseline.author_typology) changes.author_typology = typology;
     const formValue = form === "" ? null : form;
-    if (formValue !== baseForm) changes.dramatic_form = formValue;
-    if (role !== baseRole) changes.ai_role = role;
-    if (canon !== baseCanon) changes.canon_strictness = canon;
+    if (formValue !== baseline.dramatic_form) changes.dramatic_form = formValue;
+    if (role !== baseline.ai_role) changes.ai_role = role;
+    if (canon !== baseline.canon_strictness) changes.canon_strictness = canon;
     if (seriesId !== seriesBaseline.current) {
       changes.series_id = seriesId;
       // Leaving a series takes the volume with it — the number belongs
       // to the link (the service's own rule, mirrored).
       if (seriesId === null) changes.series_volume = null;
-      else if (volume !== novel.series_volume) changes.series_volume = volume;
-    } else if (seriesId !== null && volume !== novel.series_volume) {
+      else if (volume !== baseline.series_volume) changes.series_volume = volume;
+    } else if (seriesId !== null && volume !== baseline.series_volume) {
       changes.series_volume = volume;
     }
 

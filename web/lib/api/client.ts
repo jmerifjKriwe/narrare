@@ -51,8 +51,7 @@ export type Driver = components["schemas"]["DriverRead"];
 /** One saved provider endpoint as every read shows it: the mask
  *  (`sk-…` plus the last four characters), never the key. */
 export type Provider = components["schemas"]["ProviderRead"];
-/** The provider create's one answer: the full key rides exactly once,
- *  `null` when nothing was stored (a local endpoint without one). */
+/** The provider create's answer: the read shape — the mask, never the key. */
 export type ProviderCreated = components["schemas"]["ProviderCreated"];
 /** One saved model as every read shows it: its provider named, no key
  *  anywhere, the `in_catalog`/`last_error_code` marks read-only facts. */

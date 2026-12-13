@@ -62,6 +62,7 @@ import {
 } from "./locale";
 import { readPreSetupLocale, storePreSetupLocale } from "./preSetupLocale";
 import { queryClient, settingsReadRow, settingsRow, type SettingsPayload } from "./query";
+import { requireDefined } from "./requireDefined";
 import { Icon } from "../ui/icons";
 import { useOptionalToast } from "../ui/toast";
 
@@ -262,7 +263,7 @@ function beginLocaleLayer(next: Locale | null, preSetup: boolean): LocaleLayer {
   // a refetch brought the row), so the next click may replace it as the floor;
   // a dead layer under a live one still carries that live layer's floor.
   let end = localeLayers.length;
-  while (end > 0 && !liveLayer(localeLayers[end - 1].status)) end -= 1;
+  while (end > 0 && !liveLayer(requireDefined(localeLayers[end - 1], "language: locale layer").status)) end -= 1;
   localeLayers = localeLayers.slice(0, end);
   const layer: LocaleLayer = {
     next,
@@ -345,9 +346,10 @@ async function askLocaleFloorOnce(): Promise<void> {
   // sequence. A refetch that lands in the ask's own millisecond still
   // increments its counter, so sequence — not wall clock — decides whether
   // the ask was overtaken.
-  const askedCounts = ([["settings"], ["settings", "read"]] as const).map(
-    (key) => queryClient.getQueryState(key)?.dataUpdateCount ?? 0,
-  );
+  const askedCounts = ([["settings"], ["settings", "read"]] as const).map((key) => ({
+    key,
+    count: queryClient.getQueryState(key)?.dataUpdateCount ?? 0,
+  }));
   let response: Response;
   let data: SettingsPayload | undefined;
   try {
@@ -361,8 +363,8 @@ async function askLocaleFloorOnce(): Promise<void> {
   // fresher than this answer, and the answer may not put an older state back.
   // A refetch still in flight when the answer arrives does not count — its own
   // landing overtakes the write.
-  const overtaken = ([["settings"], ["settings", "read"]] as const).some(
-    (key, at) => (queryClient.getQueryState(key)?.dataUpdateCount ?? 0) > askedCounts[at],
+  const overtaken = askedCounts.some(
+    ({ key, count }) => (queryClient.getQueryState(key)?.dataUpdateCount ?? 0) > count,
   );
   if (overtaken) return;
   // Each entry in the shape its own query function answers with — the same
@@ -458,7 +460,7 @@ export function LanguageSwitcher({
     else if (event.key === " " || event.key === "Enter") next = at;
     else return;
     event.preventDefault();
-    const code = localeOrder[next];
+    const code = requireDefined(localeOrder.at(next), "language: locale");
     void choose(code);
     radioRefs.current[code]?.focus();
   }
@@ -554,7 +556,8 @@ export function LanguageChip() {
   // choice closes the menu, so the active row only moves while it stands
   // if another face switched the language — the focus follows the check.
   useEffect(() => {
-    if (open) itemRefs.current[localeOrder[activeAt]]?.focus();
+    const code = activeAt >= 0 ? localeOrder.at(activeAt) : undefined;
+    if (open && code !== undefined) itemRefs.current[code]?.focus();
   }, [open, activeAt]);
 
   /** The trigger's keyboard: ArrowDown/ArrowUp open the menu; Enter/Space
@@ -576,7 +579,7 @@ export function LanguageChip() {
     else if (event.key === "End") next = span - 1;
     else if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
-      pick(localeOrder[at]);
+      pick(requireDefined(localeOrder.at(at), "language: locale"));
       return;
     } else if (event.key === "Tab") {
       // Close and hand focus back to the trigger; the default Tab action
@@ -585,7 +588,8 @@ export function LanguageChip() {
       return;
     } else return;
     event.preventDefault();
-    itemRefs.current[localeOrder[next]]?.focus();
+    const code = localeOrder.at(next);
+    if (code !== undefined) itemRefs.current[code]?.focus();
   }
 
   return (

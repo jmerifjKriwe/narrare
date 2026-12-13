@@ -46,7 +46,7 @@ describe("DramaticFormSelect", () => {
       "three-act",
       "heros-journey",
     ]);
-    expect(select.options[1].label).toBe("Drei Akte");
+    expect(select.options[1]!.label).toBe("Drei Akte");
   });
 
   it("keeps a stored value outside the canonical list as its own option", () => {
@@ -57,7 +57,7 @@ describe("DramaticFormSelect", () => {
       "heros-journey",
       "kishotenketsu",
     ]);
-    expect(select.options[3].label).toBe("Eigene Form: kishotenketsu");
+    expect(select.options[3]!.label).toBe("Eigene Form: kishotenketsu");
     expect(select.value).toBe("kishotenketsu");
   });
 

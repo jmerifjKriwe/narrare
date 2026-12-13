@@ -86,7 +86,7 @@ class Rig:
         def fake_set_theme(_page: Page, theme: str) -> None:
             self.calls.append(("theme", theme))
 
-        def fake_shot(_page: Page, _out: Path, name: str) -> Path:
+        def fake_shot(_page: Page, _out: Path, name: str, *, only: Any = None) -> Path:
             self.calls.append(("shot", name))
             return _out / f"{name}.png"
 
@@ -110,7 +110,7 @@ def test_dark_twin_switches_reopens_shoots_and_restores(
     def reopen() -> None:
         rig.calls.append(("reopen",))
 
-    _capture_dark_twin(cast("Page", rig.page), tmp_path, "46-dossiers-dark", reopen)
+    written_path = _capture_dark_twin(cast("Page", rig.page), tmp_path, "46-dossiers-dark", reopen)
 
     assert rig.calls == [
         ("theme", "dark"),
@@ -118,6 +118,38 @@ def test_dark_twin_switches_reopens_shoots_and_restores(
         ("shot", "46-dossiers-dark"),
         ("theme", "light"),
     ]
+    assert written_path == tmp_path / "46-dossiers-dark.png"
+
+
+def test_dark_twin_limited_to_its_shot_returns_the_written_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    rig = Rig(monkeypatch)
+
+    def reopen() -> None:
+        rig.calls.append(("reopen",))
+
+    written_path = _capture_dark_twin(
+        cast("Page", rig.page), tmp_path, "46-dossiers-dark", reopen, only={"46-dossiers-dark"}
+    )
+
+    assert written_path == tmp_path / "46-dossiers-dark.png"
+
+
+def test_dark_twin_outside_the_selection_returns_none_and_never_shoots(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    rig = Rig(monkeypatch)
+
+    def reopen() -> None:
+        rig.calls.append(("reopen",))
+
+    written_path = _capture_dark_twin(
+        cast("Page", rig.page), tmp_path, "46-dossiers-dark", reopen, only={"27-causality"}
+    )
+
+    assert written_path is None
+    assert rig.calls == []
 
 
 def test_reopen_dossiers_dark_reopens_and_reselects(

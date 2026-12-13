@@ -44,7 +44,8 @@ export function sparkline(
     round2(max === min ? height / 2 : pad + (1 - (count - min) / (max - min)) * (height - pad * 2));
   const d = words.map((count, at) => `${at === 0 ? "M" : "L"} ${x(at)},${y(count)}`).join(" ");
   const last = words.length - 1;
-  return { d, today: { x: x(last), y: y(words[last]) } };
+  const lastWords = words[last];
+  return { d, today: { x: x(last), y: y(lastWords ?? 0) } };
 }
 
 /** The window that holds nothing: every day zero, no live streak, no today.

@@ -30,7 +30,7 @@ import { t } from "@shell/lib/i18n";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import { apiMock, reply } from "@shell/lib/test/api";
-import { de } from "@shell/lib/test/catalogs";
+import { catalogText, de } from "@shell/lib/test/catalogs";
 import { settings } from "@shell/lib/test/fixtures";
 import { rootRoute } from "@shell/routes/__root";
 
@@ -123,7 +123,7 @@ type WindowKey = `writing.statistics.window.${7 | 30 | 90 | 365}`;
 
 async function pick(days: number) {
   fireEvent.click(
-    await screen.findByRole("button", { name: de[`writing.statistics.window.${days}` as WindowKey] }),
+    await screen.findByRole("button", { name: catalogText(de, `writing.statistics.window.${days}` as WindowKey) }),
   );
 }
 
@@ -132,7 +132,7 @@ const chart = () => document.querySelector("[data-statistics-chart]") as HTMLEle
 const readout = () => document.querySelector("[data-readout]") as HTMLElement;
 const dayColumns = () => document.querySelectorAll("[data-day]");
 const column = (day: string) => document.querySelector(`[data-day='${day}']`) as HTMLElement;
-const table = () => screen.getByRole("table", { name: de["writing.statistics.books.label"] });
+const table = () => screen.getByRole("table", { name: catalogText(de, "writing.statistics.books.label") });
 
 function figure(label: string): string {
   const dt = [...(strip()?.querySelectorAll("dt") ?? [])].find((node) => node.textContent === label);
@@ -174,7 +174,7 @@ afterEach(() => {
 describe("the statistics page", () => {
   it("asks for the window the reader picks", async () => {
     renderPage();
-    await screen.findByRole("heading", { level: 1, name: de["writing.statistics.title"] });
+    await screen.findByRole("heading", { level: 1, name: catalogText(de, "writing.statistics.title") });
     await pick(7);
     await waitFor(() =>
       expect(api.GET).toHaveBeenCalledWith("/api/writing/activity", {
@@ -187,15 +187,15 @@ describe("the statistics page", () => {
     answers = { 7: row(WEEK, [DEAD], 200) };
     renderPage();
     await pick(7);
-    await shows(de["writing.statistics.strip.total"], "900");
-    expect(figure(de["writing.statistics.strip.meanPerDay"])).toBe("128,6");
-    expect(figure(de["writing.statistics.strip.activeDays"])).toBe("5");
-    expect(figure(de["writing.statistics.strip.goalMetDays"])).toBe("3");
-    expect(figure(de["writing.statistics.strip.streak"])).toBe("3");
-    expect(figure(de["writing.statistics.strip.bestDay"])).toContain(
+    await shows(catalogText(de, "writing.statistics.strip.total"), "900");
+    expect(figure(catalogText(de, "writing.statistics.strip.meanPerDay"))).toBe("128,6");
+    expect(figure(catalogText(de, "writing.statistics.strip.activeDays"))).toBe("5");
+    expect(figure(catalogText(de, "writing.statistics.strip.goalMetDays"))).toBe("3");
+    expect(figure(catalogText(de, "writing.statistics.strip.streak"))).toBe("3");
+    expect(figure(catalogText(de, "writing.statistics.strip.bestDay"))).toContain(
       formatDay("2026-12-05", { day: "numeric", month: "long" }),
     );
-    expect(strip().textContent).toContain(de["writing.shelf.banner.dailyMet"]);
+    expect(strip().textContent).toContain(catalogText(de, "writing.shelf.banner.dailyMet"));
     expect(strip().textContent).toContain("unabhängig vom Zeitraum");
   });
 
@@ -242,7 +242,7 @@ describe("the statistics page", () => {
     renderPage();
     await pick(7);
     await waitFor(() => expect(dayColumns()).toHaveLength(7));
-    expect(strip().textContent).not.toContain(de["writing.statistics.strip.goalMetDays"]);
+    expect(strip().textContent).not.toContain(catalogText(de, "writing.statistics.strip.goalMetDays"));
     expect(document.querySelectorAll("[data-goal-line]")).toHaveLength(0);
   });
 
@@ -250,9 +250,9 @@ describe("the statistics page", () => {
     answers = { 30: row(points(zeros(30)), [], 200), 90: row(points(zeros(90, 11)), [], 200) };
     renderPage();
     await pick(90);
-    await shows(de["writing.statistics.strip.total"], "990");
+    await shows(catalogText(de, "writing.statistics.strip.total"), "990");
     expect(dayColumns()).toHaveLength(90);
-    expect(figure(de["writing.statistics.strip.streak"])).toBe("3");
+    expect(figure(catalogText(de, "writing.statistics.strip.streak"))).toBe("3");
   });
 
   it("the thirty-day mean is the reading's weekly average", async () => {
@@ -260,18 +260,18 @@ describe("the statistics page", () => {
       30: row(points(zeros(30).map((_, index) => (index === 29 ? 100 : 0))), [], null, 3.3),
     };
     renderPage();
-    await shows(de["writing.statistics.strip.meanPerDay"], "3,3");
+    await shows(catalogText(de, "writing.statistics.strip.meanPerDay"), "3,3");
   });
 
   it("a late answer for an earlier window never replaces the newer one", async () => {
     answers = { 30: row(points(zeros(30)), [], 200), 90: row(points(zeros(90, 11)), [], 200) };
     held = { 7: late.promise };
     renderPage();
-    await shows(de["writing.statistics.strip.total"], "0");
+    await shows(catalogText(de, "writing.statistics.strip.total"), "0");
     await pick(7);
     await pick(90);
     late.resolve(row(WEEK, [], 200));
-    await shows(de["writing.statistics.strip.total"], "990");
+    await shows(catalogText(de, "writing.statistics.strip.total"), "990");
     expect(dayColumns()).toHaveLength(90);
   });
 
@@ -279,13 +279,13 @@ describe("the statistics page", () => {
     answers = { 30: row(points(zeros(30)), [], null), 7: row(WEEK, [], null) };
     refused = [7];
     renderPage();
-    await shows(de["writing.statistics.strip.total"], "0");
+    await shows(catalogText(de, "writing.statistics.strip.total"), "0");
     await pick(7);
     expect(await screen.findByRole("alert")).toBeTruthy();
-    expect(screen.getByText(de["writing.shelf.banner.error.title"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "writing.shelf.banner.error.title"))).toBeTruthy();
     expect(dayColumns()).toHaveLength(0);
     refused = [];
-    fireEvent.click(screen.getByRole("button", { name: de["writing.shelf.error.retry"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.shelf.error.retry") }));
     await waitFor(() => expect(dayColumns()).toHaveLength(7));
   });
 
@@ -293,14 +293,14 @@ describe("the statistics page", () => {
     answers = { 7: row(WEEK, [DEAD], 200) };
     renderPage();
     await pick(7);
-    await shows(de["writing.statistics.strip.total"], "900");
-    fireEvent.change(screen.getByRole("combobox", { name: de["writing.statistics.books.pick"] }), {
+    await shows(catalogText(de, "writing.statistics.strip.total"), "900");
+    fireEvent.change(screen.getByRole("combobox", { name: catalogText(de, "writing.statistics.books.pick") }), {
       target: { value: DEAD.novel_id },
     });
     await waitFor(() => expect(column("2026-12-07").getAttribute("data-words")).toBe("0"));
     expect(document.querySelectorAll("[data-goal-line]")).toHaveLength(0);
     expect(table().textContent).toContain("600");
-    expect(figure(de["writing.statistics.strip.total"])).toBe("900");
+    expect(figure(catalogText(de, "writing.statistics.strip.total"))).toBe("900");
   });
 
   it("a window change returns to all books", async () => {
@@ -310,8 +310,8 @@ describe("the statistics page", () => {
     };
     renderPage();
     await pick(7);
-    await shows(de["writing.statistics.strip.total"], "900");
-    fireEvent.change(screen.getByRole("combobox", { name: de["writing.statistics.books.pick"] }), {
+    await shows(catalogText(de, "writing.statistics.strip.total"), "900");
+    fireEvent.change(screen.getByRole("combobox", { name: catalogText(de, "writing.statistics.books.pick") }), {
       target: { value: DEAD.novel_id },
     });
     await waitFor(() => expect(document.querySelectorAll("[data-goal-line]")).toHaveLength(0));
@@ -346,8 +346,8 @@ describe("the statistics page", () => {
     const series = points(zeros(30).map((_, i) => (i === 29 ? 40 : 0)));
     answers = { 30: row(series, [DEAD30], 200) };
     renderPage();
-    await shows(de["writing.statistics.strip.total"], "40");
-    fireEvent.change(screen.getByRole("combobox", { name: de["writing.statistics.books.pick"] }), {
+    await shows(catalogText(de, "writing.statistics.strip.total"), "40");
+    fireEvent.change(screen.getByRole("combobox", { name: catalogText(de, "writing.statistics.books.pick") }), {
       target: { value: DEAD.novel_id },
     });
     await waitFor(() => expect(document.querySelectorAll("[data-goal-line]")).toHaveLength(0));
@@ -404,9 +404,9 @@ describe("the statistics page", () => {
   it("the strip links to the settings where the goal is set", async () => {
     answers = { 30: row(points(zeros(30)), [], 200) };
     renderPage();
-    await shows(de["writing.statistics.strip.total"], "0");
+    await shows(catalogText(de, "writing.statistics.strip.total"), "0");
     expect(
-      screen.getByRole("link", { name: de["writing.statistics.strip.adjustGoal"] }).getAttribute("href"),
+      screen.getByRole("link", { name: catalogText(de, "writing.statistics.strip.adjustGoal") }).getAttribute("href"),
     ).toBe("/settings");
   });
 
@@ -421,8 +421,8 @@ describe("the statistics page", () => {
   it("a fresh atelier shows an honest zero window", async () => {
     answers = { 30: row(points(zeros(30)), [], null) };
     renderPage();
-    await shows(de["writing.statistics.strip.total"], "0");
-    expect(screen.getByText(de["writing.statistics.books.empty"])).toBeTruthy();
+    await shows(catalogText(de, "writing.statistics.strip.total"), "0");
+    expect(screen.getByText(catalogText(de, "writing.statistics.books.empty"))).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 });

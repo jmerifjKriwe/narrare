@@ -5,8 +5,8 @@
  * boundary; the queries and the query client are real.
  *
  * The pins hold the honest-state rules (the wave's binding contract): the
- * key-once create moment (the full key rides exactly one response and the
- * surface shows it exactly once, the mask after), the refusal families on
+ * key-once create moment (no response carries the full key; the surface
+ * shows the typed key exactly once from local state, the mask after), the refusal families on
  * their exact codes (the delete guard's 409, the discovery's 409/502, the
  * key store's 503), `settings.test` never a dropdown, the resolved number
  * shown as is (uncapped when no ceiling is stored, the cap noted when one
@@ -35,7 +35,7 @@ import { t } from "@shell/lib/i18n";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import { apiMock, reply } from "@shell/lib/test/api";
-import { de, en, fr } from "@shell/lib/test/catalogs";
+import { catalogText, de, en, fr } from "@shell/lib/test/catalogs";
 
 import { AiRulesPage } from "./AiRulesPage";
 
@@ -244,7 +244,7 @@ function taskRow(taskKey: string): HTMLElement {
  *  the Einbettung endpoint form's, and its title with the toggle button —
  *  the lookups scope to the form through its own subtitle. */
 function registerForm(): HTMLElement {
-  const form = screen.getByText(de["settings.ai.models.registerSub"]).closest("form");
+  const form = screen.getByText(catalogText(de, "settings.ai.models.registerSub")).closest("form");
   if (form === null) throw new Error("the register form is not open");
   return form;
 }
@@ -253,7 +253,7 @@ function registerForm(): HTMLElement {
  *  the alertdialog, and the write rides only its confirm answer. */
 function confirmDelete() {
   fireEvent.click(
-    within(screen.getByRole("alertdialog")).getByRole("button", { name: de["settings.ai.deleteConfirm"] }),
+    within(screen.getByRole("alertdialog")).getByRole("button", { name: catalogText(de, "settings.ai.deleteConfirm") }),
   );
 }
 
@@ -303,12 +303,12 @@ describe("the hub chrome — the three routes of the settings area", () => {
   it("carries Allgemein, KI-Regeln and Prompts, the active face on the route the page stands on", async () => {
     renderPage();
     await screen.findAllByTestId("task-row");
-    const nav = screen.getByRole("navigation", { name: de["shell.hub.label"] });
+    const nav = screen.getByRole("navigation", { name: catalogText(de, "shell.hub.label") });
     const links = Array.from(nav.querySelectorAll("a"));
     expect(links.map((link) => link.textContent)).toEqual([
-      de["shell.hub.general"],
-      de["shell.hub.aiRules"],
-      de["shell.hub.prompts"],
+      catalogText(de, "shell.hub.general"),
+      catalogText(de, "shell.hub.aiRules"),
+      catalogText(de, "shell.hub.prompts"),
     ]);
     expect(links[1]?.getAttribute("aria-current")).toBe("page");
     expect(links[0]?.getAttribute("aria-current")).toBeNull();
@@ -320,8 +320,8 @@ describe("the hub chrome — the three routes of the settings area", () => {
     // SettingsPage.test — here only the geometry's other half.
     renderPage();
     await screen.findAllByTestId("task-row");
-    const nav = screen.getByRole("navigation", { name: de["shell.hub.label"] });
-    expect(nav.textContent).toContain(de["shell.hub.general"]);
+    const nav = screen.getByRole("navigation", { name: catalogText(de, "shell.hub.label") });
+    expect(nav.textContent).toContain(catalogText(de, "shell.hub.general"));
   });
 });
 
@@ -329,7 +329,7 @@ describe("the honest gates — loading, outage, retry", () => {
   it("the loading line stands while the five reads ask", async () => {
     api.GET.mockImplementation(async () => new Promise<ReturnType<typeof reply.get<"/api/settings/models", 200>>>(() => {}));
     renderPage();
-    expect(await screen.findByText(de["settings.loading"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "settings.loading"))).toBeTruthy();
     // The chrome and hero stand; the sections do not — no rows answer
     // before the reads did.
     expect(screen.queryByTestId("task-row")).toBeNull();
@@ -351,7 +351,7 @@ describe("the honest gates — loading, outage, retry", () => {
       throw new Error(`unexpected GET: ${path}`);
     });
     renderPage();
-    expect(await screen.findByText(de["settings.loadFailed"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "settings.loadFailed"))).toBeTruthy();
     api.GET.mockImplementation(async (path: string) => {
       if (path === "/api/settings/models") return reply.get("/api/settings/models", 200, []);
       if (path === "/api/writing/novels") return reply.get("/api/writing/novels", 200, []);
@@ -365,8 +365,8 @@ describe("the honest gates — loading, outage, retry", () => {
       if (path === "/api/knowledge/embedding") return reply.get("/api/knowledge/embedding", 200, embeddingState);
       throw new Error(`unexpected GET: ${path}`);
     });
-    fireEvent.click(screen.getByRole("button", { name: de["settings.retry"] }));
-    expect(await screen.findByText(de["settings.ai.heading"])).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.retry") }));
+    expect(await screen.findByText(catalogText(de, "settings.ai.heading"))).toBeTruthy();
   });
 
   it("a failed background refetch keeps the sections and the typed create answer — no outage face", async () => {
@@ -391,7 +391,7 @@ describe("the honest gates — loading, outage, retry", () => {
     await screen.findAllByTestId("task-row");
     // The writer's unsaved create answer — the local state an outage used
     // to eat along with the whole standing page.
-    fireEvent.change(screen.getByLabelText(de["settings.ai.create.name"]), { target: { value: "Neu" } });
+    fireEvent.change(screen.getByLabelText(catalogText(de, "settings.ai.create.name")), { target: { value: "Neu" } });
 
     // A background refresh of the models read fails while its rows are
     // retained: the sections stay, the typed answer with them.
@@ -405,9 +405,9 @@ describe("the honest gates — loading, outage, retry", () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
 
-    expect((screen.getByLabelText(de["settings.ai.create.name"]) as HTMLInputElement).value).toBe("Neu");
+    expect((screen.getByLabelText(catalogText(de, "settings.ai.create.name")) as HTMLInputElement).value).toBe("Neu");
     expect(screen.getAllByTestId("task-row").length).toBeGreaterThan(0);
-    expect(screen.queryByText(de["settings.loadFailed"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "settings.loadFailed"))).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 });
@@ -427,7 +427,7 @@ describe("the pointer door — the Buch-Einstellungen's own deep link", () => {
     renderPage();
     await screen.findAllByTestId("task-row");
     expect(screen.queryByTestId("pointer-door")).toBeNull();
-    expect(screen.getByTestId("pointer-door-none").textContent).toBe(de["settings.ai.pointer.none"]);
+    expect(screen.getByTestId("pointer-door-none").textContent).toBe(catalogText(de, "settings.ai.pointer.none"));
   });
 });
 
@@ -455,27 +455,27 @@ describe("the Einbettung section's place on the page", () => {
       .filter((heading) => heading.tagName === "H2" && /^\d\. /.test(heading.textContent ?? ""))
       .map((heading) => heading.textContent);
     expect(headings).toEqual([
-      de["settings.ai.section.providers"],
-      de["settings.ai.section.models"],
-      de["settings.ai.section.embedding"],
-      de["settings.ai.section.tasks"],
-      de["settings.ai.section.diagnose"],
+      catalogText(de, "settings.ai.section.providers"),
+      catalogText(de, "settings.ai.section.models"),
+      catalogText(de, "settings.ai.section.embedding"),
+      catalogText(de, "settings.ai.section.tasks"),
+      catalogText(de, "settings.ai.section.diagnose"),
     ]);
   });
 
   it("the nav pill walks to the section's anchor", async () => {
     renderPage();
     await screen.findAllByTestId("task-row");
-    const pill = screen.getByRole("link", { name: de["settings.ai.nav.embedding"] });
+    const pill = screen.getByRole("link", { name: catalogText(de, "settings.ai.nav.embedding") });
     expect(pill.getAttribute("href")).toBe("#sektion-einbettung");
   });
 
   it("no Verwerfen and no Speichern exists — every ask lands at once (decision 4)", async () => {
     renderPage();
     await screen.findAllByTestId("task-row");
-    expect(screen.queryByText(de["settings.discard"])).toBeNull();
-    expect(screen.queryByText(de["settings.save"])).toBeNull();
-    expect(screen.queryByRole("button", { name: de["settings.save"] })).toBeNull();
+    expect(screen.queryByText(catalogText(de, "settings.discard"))).toBeNull();
+    expect(screen.queryByText(catalogText(de, "settings.save"))).toBeNull();
+    expect(screen.queryByRole("button", { name: catalogText(de, "settings.save") })).toBeNull();
   });
 });
 
@@ -488,12 +488,12 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     // No plaintext key shape anywhere: every read answers the mask, the
     // `sk-…` form — a full key (`sk-` followed by characters) never renders.
     expect(document.body.textContent?.match(/sk-[A-Za-z0-9]/)).toBeNull();
-    expect(screen.getByText(de["settings.ai.provider.key.none"])).toBeTruthy();
-    expect(screen.getByText(de["settings.ai.provider.noEndpoint"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "settings.ai.provider.key.none"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "settings.ai.provider.noEndpoint"))).toBeTruthy();
   });
 
   it("the create lands and the key shows EXACTLY ONCE — the mask answers after", async () => {
-    const created = { ...provider({ id: "prov-2", name: "Neu" }), api_key: "sk-test-keyonce-abc123" };
+    const created = provider({ id: "prov-2", name: "Neu" });
     api.POST.mockImplementation(async (path: string) => {
       if (path === "/api/settings/providers") {
         return reply.post("/api/settings/providers", 201, created);
@@ -505,8 +505,9 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     providers = [created];
     renderPage();
     await screen.findAllByTestId("task-row");
-    fireEvent.change(screen.getByLabelText(de["settings.ai.create.name"]), { target: { value: "Neu" } });
-    fireEvent.click(screen.getByRole("button", { name: de["settings.ai.create.submit"] }));
+    fireEvent.change(screen.getByLabelText(catalogText(de, "settings.ai.create.name")), { target: { value: "Neu" } });
+    fireEvent.change(screen.getByLabelText(catalogText(de, "settings.ai.create.apiKey")), { target: { value: "sk-test-keyonce-abc123" } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.create.submit") }));
     // The landed ask, then the face it renders — the wire first, the DOM
     // reads after (the flush-first pattern the settings suite pins).
     await waitFor(() => expect(posts().length).toBe(1));
@@ -520,7 +521,7 @@ describe("the provider section — masks, the key-once moment, the guards", () =
 
     // Fertig retires the face — the string is gone from the page, the
     // grid keeps the mask.
-    fireEvent.click(screen.getByRole("button", { name: de["settings.ai.created.done"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.created.done") }));
     expect(screen.queryByTestId("created-key")).toBeNull();
     expect(document.body.textContent).not.toContain("sk-test-keyonce-abc123");
     expect(screen.getByText("sk-…9xQz")).toBeTruthy();
@@ -529,14 +530,14 @@ describe("the provider section — masks, the key-once moment, the guards", () =
   it("a create without a key shows the honest no-key face, nothing invented", async () => {
     api.POST.mockImplementation(async (path: string) => {
       if (path === "/api/settings/providers") {
-        return reply.post("/api/settings/providers", 201, { ...provider({ id: "prov-2", name: "Lokal", api_key_mask: null }), api_key: null });
+        return reply.post("/api/settings/providers", 201, provider({ id: "prov-2", name: "Lokal", api_key_mask: null }));
       }
       throw new Error(`unexpected POST: ${path}`);
     });
     renderPage();
     await screen.findAllByTestId("task-row");
-    fireEvent.change(screen.getByLabelText(de["settings.ai.create.name"]), { target: { value: "Lokal" } });
-    fireEvent.click(screen.getByRole("button", { name: de["settings.ai.create.submit"] }));
+    fireEvent.change(screen.getByLabelText(catalogText(de, "settings.ai.create.name")), { target: { value: "Lokal" } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.create.submit") }));
     await waitFor(() => expect(posts().length).toBe(1));
     // The face's line rides beside the provider's name — a substring match.
     await waitFor(() => expect(screen.queryByText(/Ohne Schlüssel angelegt/)).not.toBeNull());
@@ -554,10 +555,10 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     });
     renderPage();
     await screen.findAllByTestId("task-row");
-    fireEvent.change(screen.getByLabelText(de["settings.ai.create.name"]), { target: { value: "Neu" } });
-    fireEvent.click(screen.getByRole("button", { name: de["settings.ai.create.submit"] }));
-    expect(await screen.findByText(de["settings.refused"])).toBeTruthy();
-    expect((screen.getByLabelText(de["settings.ai.create.name"]) as HTMLInputElement).value).toBe("Neu");
+    fireEvent.change(screen.getByLabelText(catalogText(de, "settings.ai.create.name")), { target: { value: "Neu" } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.create.submit") }));
+    expect(await screen.findByText(catalogText(de, "settings.refused"))).toBeTruthy();
+    expect((screen.getByLabelText(catalogText(de, "settings.ai.create.name")) as HTMLInputElement).value).toBe("Neu");
   });
 
   it("the cleartext refusal speaks its reason instead of the generic sentence", async () => {
@@ -585,12 +586,12 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     });
     renderPage();
     await screen.findAllByTestId("task-row");
-    fireEvent.change(screen.getByLabelText(de["settings.ai.create.name"]), { target: { value: "Neu" } });
-    fireEvent.click(screen.getByRole("button", { name: de["settings.ai.create.submit"] }));
-    expect(await screen.findByText(de["settings.ai.errors.cleartext"])).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(catalogText(de, "settings.ai.create.name")), { target: { value: "Neu" } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.create.submit") }));
+    expect(await screen.findByText(catalogText(de, "settings.ai.errors.cleartext"))).toBeTruthy();
     // The generic sentence no longer speaks for this refusal, and the wire's
     // English msg never reaches the face.
-    expect(screen.queryByText(de["settings.refused"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "settings.refused"))).toBeNull();
     expect(screen.queryByText(/refuses http/)).toBeNull();
   });
 
@@ -599,22 +600,22 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     api.DELETE.mockImplementation(async () => reply.delete("/api/settings/providers/{provider_id}", 204, undefined));
     renderPage();
     await screen.findAllByTestId("task-row");
-    const opener = screen.getAllByRole("button", { name: de["settings.ai.provider.remove"] })[0];
+    const opener = screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]!;
     opener.focus();
     fireEvent.click(opener);
 
     const dialog = await screen.findByRole("alertdialog");
     expect(within(dialog).getByText(t("settings.ai.provider.deleteBody", { name: "Cloud" }))).toBeTruthy();
     // The safe answer owns the focus, and the click wrote nothing.
-    expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: de["settings.ai.cancel"] }));
+    expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: catalogText(de, "settings.ai.cancel") }));
     expect(api.DELETE).not.toHaveBeenCalled();
 
-    fireEvent.click(within(dialog).getByRole("button", { name: de["settings.ai.deleteConfirm"] }));
+    fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, "settings.ai.deleteConfirm") }));
     await waitFor(() => expect(api.DELETE).toHaveBeenCalledTimes(1));
     expect(api.DELETE.mock.calls[0]?.[0]).toBe("/api/settings/providers/{provider_id}");
     // The card is gone after the write: focus lands on the section heading
     // (a tabindex the browser can focus), never back on body.
-    const heading = screen.getByRole("heading", { name: de["settings.ai.section.providers"] });
+    const heading = screen.getByRole("heading", { name: catalogText(de, "settings.ai.section.providers") });
     await waitFor(() => expect(document.activeElement).toBe(heading));
   });
 
@@ -622,7 +623,7 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     providers = [provider()];
     renderPage();
     await screen.findAllByTestId("task-row");
-    fireEvent.click(screen.getAllByRole("button", { name: de["settings.ai.provider.remove"] })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]!);
     const dialog = await screen.findByRole("alertdialog");
 
     fireEvent.click(dialog.parentElement as HTMLElement);
@@ -639,17 +640,17 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     );
     renderPage();
     await screen.findAllByTestId("task-row");
-    fireEvent.click(screen.getAllByRole("button", { name: de["settings.ai.provider.remove"] })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]!);
     confirmDelete();
-    expect(await screen.findByText(de["settings.ai.errors.guarded"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "settings.ai.errors.guarded"))).toBeTruthy();
 
     // A second visit to the question, answered with Abbrechen: no retry
     // happened, so the guard's cause must stay on the card.
-    fireEvent.click(screen.getAllByRole("button", { name: de["settings.ai.provider.remove"] })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]!);
     const dialog = await screen.findByRole("alertdialog");
-    fireEvent.click(within(dialog).getByRole("button", { name: de["settings.ai.cancel"] }));
+    fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, "settings.ai.cancel") }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-    expect(screen.getByText(de["settings.ai.errors.guarded"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "settings.ai.errors.guarded"))).toBeTruthy();
   });
 
   it("a refused delete keeps exactly one cause across a retry", async () => {
@@ -661,15 +662,15 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     );
     renderPage();
     await screen.findAllByTestId("task-row");
-    fireEvent.click(screen.getAllByRole("button", { name: de["settings.ai.provider.remove"] })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]!);
     confirmDelete();
-    expect(await screen.findByText(de["settings.ai.errors.guarded"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "settings.ai.errors.guarded"))).toBeTruthy();
 
     // The retry fails again: the cause is replaced, never duplicated.
-    fireEvent.click(screen.getAllByRole("button", { name: de["settings.ai.provider.remove"] })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]!);
     confirmDelete();
     await waitFor(() => expect(api.DELETE).toHaveBeenCalledTimes(2));
-    expect(screen.getAllByText(de["settings.ai.errors.guarded"]).length).toBe(1);
+    expect(screen.getAllByText(catalogText(de, "settings.ai.errors.guarded")).length).toBe(1);
   });
 
   it("a landed retry clears the refusal's cause", async () => {
@@ -686,25 +687,25 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     });
     renderPage();
     await screen.findAllByTestId("task-row");
-    fireEvent.click(screen.getAllByRole("button", { name: de["settings.ai.provider.remove"] })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]!);
     confirmDelete();
-    expect(await screen.findByText(de["settings.ai.errors.guarded"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "settings.ai.errors.guarded"))).toBeTruthy();
 
-    fireEvent.click(screen.getAllByRole("button", { name: de["settings.ai.provider.remove"] })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]!);
     confirmDelete();
     await waitFor(() => expect(api.DELETE).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(screen.queryByText(de["settings.ai.errors.guarded"])).toBeNull());
+    await waitFor(() => expect(screen.queryByText(catalogText(de, "settings.ai.errors.guarded"))).toBeNull());
   });
 
   it("cancelling the provider confirm writes nothing and returns the focus to the opener", async () => {
     providers = [provider()];
     renderPage();
     await screen.findAllByTestId("task-row");
-    const opener = screen.getAllByRole("button", { name: de["settings.ai.provider.remove"] })[0];
+    const opener = screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]!;
     opener.focus();
     fireEvent.click(opener);
     const dialog = await screen.findByRole("alertdialog");
-    fireEvent.click(within(dialog).getByRole("button", { name: de["settings.ai.cancel"] }));
+    fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, "settings.ai.cancel") }));
 
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(api.DELETE).not.toHaveBeenCalled();
@@ -715,7 +716,7 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     providers = [provider()];
     renderPage();
     await screen.findAllByTestId("task-row");
-    fireEvent.click(screen.getAllByRole("button", { name: de["settings.ai.provider.remove"] })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]!);
     await screen.findByRole("alertdialog");
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
@@ -734,9 +735,9 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     });
     renderPage();
     await screen.findAllByTestId("task-row");
-    fireEvent.click(screen.getAllByRole("button", { name: de["settings.ai.provider.remove"] })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]!);
     confirmDelete();
-    expect(await screen.findByText(de["settings.ai.errors.guarded"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "settings.ai.errors.guarded"))).toBeTruthy();
     expect(screen.queryByText("the provider still has models pointed at it: Cloud-Schreiber")).toBeNull();
     // The provider stands — the guard kept it.
     expect(screen.getByText("Cloud")).toBeTruthy();
@@ -767,7 +768,7 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     });
     renderPage();
     await screen.findAllByTestId("task-row");
-    fireEvent.click(screen.getAllByRole("button", { name: de["settings.ai.provider.remove"] })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]!);
     confirmDelete();
     expect(
       await screen.findByText(
@@ -776,7 +777,7 @@ describe("the provider section — masks, the key-once moment, the guards", () =
         }),
       ),
     ).toBeTruthy();
-    expect(screen.queryByText(de["settings.ai.errors.guarded"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "settings.ai.errors.guarded"))).toBeNull();
     // The provider stands — the guard kept it.
     expect(screen.getByText("Cloud")).toBeTruthy();
   });
@@ -804,7 +805,7 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     });
     renderPage();
     await screen.findAllByTestId("task-row");
-    fireEvent.click(screen.getAllByRole("button", { name: de["settings.ai.provider.remove"] })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]!);
     confirmDelete();
     expect(
       await screen.findByText(
@@ -824,9 +825,9 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     });
     renderPage();
     await screen.findAllByTestId("task-row");
-    fireEvent.click(screen.getAllByRole("button", { name: de["settings.ai.provider.remove"] })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]!);
     confirmDelete();
-    expect(await screen.findByText(de["settings.ai.errors.keystore"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "settings.ai.errors.keystore"))).toBeTruthy();
     expect(screen.queryByText("the key store refused")).toBeNull();
   });
 
@@ -840,16 +841,16 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     });
     renderPage();
     await screen.findAllByTestId("task-row");
-    fireEvent.click(screen.getByRole("button", { name: de["settings.ai.provider.edit"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.provider.edit") }));
     // The edit form's labels share their texts with the create form's —
     // scope the lookups to the card the edit stands in.
     const card = screen
       .getAllByTestId("provider-card")
-      .find((entry) => entry.textContent?.includes(de["settings.ai.provider.editKey"])) as HTMLElement;
-    fireEvent.change(within(card).getByLabelText(de["settings.ai.create.name"]), { target: { value: "Umbenannt" } });
-    fireEvent.click(within(card).getByRole("button", { name: de["settings.ai.save"] }));
+      .find((entry) => entry.textContent?.includes(catalogText(de, "settings.ai.provider.editKey"))) as HTMLElement;
+    fireEvent.change(within(card).getByLabelText(catalogText(de, "settings.ai.create.name")), { target: { value: "Umbenannt" } });
+    fireEvent.click(within(card).getByRole("button", { name: catalogText(de, "settings.ai.save") }));
     await waitFor(() => expect(patches().length).toBe(1));
-    const [, init] = patches()[0];
+    const [, init] = patches()[0]!;
     expect(init.body).toEqual({ name: "Umbenannt", base_url: "https://llm.example.com/v1" });
     expect("api_key" in (init.body as Record<string, unknown>)).toBe(false);
   });
@@ -872,18 +873,18 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     });
     renderPage();
     await screen.findAllByTestId("task-row");
-    fireEvent.click(screen.getByRole("button", { name: de["settings.ai.provider.edit"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.provider.edit") }));
     // The edit form's labels share their texts with the create form's —
     // scope the lookups to the card the edit stands in.
     const card = screen
       .getAllByTestId("provider-card")
-      .find((entry) => entry.textContent?.includes(de["settings.ai.provider.editKey"])) as HTMLElement;
-    fireEvent.change(within(card).getByLabelText(de["settings.ai.create.baseUrl"]), {
+      .find((entry) => entry.textContent?.includes(catalogText(de, "settings.ai.provider.editKey"))) as HTMLElement;
+    fireEvent.change(within(card).getByLabelText(catalogText(de, "settings.ai.create.baseUrl")), {
       target: { value: "http://api.vendor.example/v1" },
     });
-    fireEvent.click(within(card).getByRole("button", { name: de["settings.ai.save"] }));
-    expect(await screen.findByText(de["settings.ai.errors.cleartext"])).toBeTruthy();
-    expect(screen.queryByText(de["settings.refused"])).toBeNull();
+    fireEvent.click(within(card).getByRole("button", { name: catalogText(de, "settings.ai.save") }));
+    expect(await screen.findByText(catalogText(de, "settings.ai.errors.cleartext"))).toBeTruthy();
+    expect(screen.queryByText(catalogText(de, "settings.refused"))).toBeNull();
   });
 });
 
@@ -912,17 +913,17 @@ describe("the modelle section — defaults, test faces, discovery, the delete", 
     renderPage();
     await screen.findAllByTestId("task-row");
     const cards = screen.getAllByTestId("model-card");
-    expect(cards[0]?.textContent).toContain(de["settings.ai.models.default"]);
+    expect(cards[0]?.textContent).toContain(catalogText(de, "settings.ai.models.default"));
     // The default card owns no remove button; the freed one does.
-    expect(cards[0]?.textContent).not.toContain(de["settings.ai.models.remove"]);
-    expect(cards[1]?.textContent).toContain(de["settings.ai.models.remove"]);
+    expect(cards[0]?.textContent).not.toContain(catalogText(de, "settings.ai.models.remove"));
+    expect(cards[1]?.textContent).toContain(catalogText(de, "settings.ai.models.remove"));
     api.PATCH.mockImplementation(async (path: string) => {
       if (path === "/api/settings/models/{model_id}") return reply.patch("/api/settings/models/{model_id}", 200, model());
       throw new Error(`unexpected PATCH: ${path}`);
     });
-    fireEvent.click(screen.getByRole("button", { name: de["settings.ai.models.makeDefault"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.models.makeDefault") }));
     await waitFor(() => expect(patches().length).toBe(1));
-    const [path, init] = patches()[0];
+    const [path, init] = patches()[0]!;
     expect(path).toBe("/api/settings/models/{model_id}");
     expect(init?.body).toEqual({ is_default: true });
   });
@@ -941,9 +942,9 @@ describe("the modelle section — defaults, test faces, discovery, the delete", 
     });
     renderPage();
     await screen.findAllByTestId("task-row");
-    fireEvent.click(screen.getByRole("button", { name: de["settings.ai.models.makeDefault"] }));
-    expect(await screen.findByText(de["settings.ai.errors.defaultModel"])).toBeTruthy();
-    expect(screen.queryByText(de["settings.ai.errors.guarded"])).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.models.makeDefault") }));
+    expect(await screen.findByText(catalogText(de, "settings.ai.errors.defaultModel"))).toBeTruthy();
+    expect(screen.queryByText(catalogText(de, "settings.ai.errors.guarded"))).toBeNull();
   });
 
   it("the stat tiles answer the stored columns — the unset is the honest dash, the fake answers local", async () => {
@@ -951,10 +952,10 @@ describe("the modelle section — defaults, test faces, discovery, the delete", 
     await screen.findAllByTestId("task-row");
     const cards = screen.getAllByTestId("model-card");
     expect(cards[0]?.textContent).toContain("200.000");
-    expect(cards[0]?.textContent).toContain(de["settings.ai.stat.temperature"]);
+    expect(cards[0]?.textContent).toContain(catalogText(de, "settings.ai.stat.temperature"));
     // The freed model's unset columns: the dash, never a drafted number.
-    expect(cards[1]?.textContent).toContain(de["settings.ai.stat.local"]);
-    expect(cards[1]?.textContent).toContain(de["settings.ai.stat.localValue"]);
+    expect(cards[1]?.textContent).toContain(catalogText(de, "settings.ai.stat.local"));
+    expect(cards[1]?.textContent).toContain(catalogText(de, "settings.ai.stat.localValue"));
   });
 
   it("the test face: running, then ok with the wire's latency; a failure names itself", async () => {
@@ -968,13 +969,13 @@ describe("the modelle section — defaults, test faces, discovery, the delete", 
     });
     renderPage();
     await screen.findAllByTestId("task-row");
-    fireEvent.click(screen.getAllByRole("button", { name: de["settings.ai.models.test"] })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.models.test") })[0]!);
     expect(await screen.findByText(t("settings.ai.models.testOk", { ms: "234" }))).toBeTruthy();
     const [path] = posts().find(([callPath]) => callPath === "/api/settings/models/{model_id}/test") ?? [];
     expect(path).toBe("/api/settings/models/{model_id}/test");
 
     fail = true;
-    fireEvent.click(screen.getAllByRole("button", { name: de["settings.ai.models.test"] })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.models.test") })[0]!);
     expect(await screen.findByText(t("settings.ai.models.testFail", { error: "401 vom Endpunkt" }))).toBeTruthy();
   });
 
@@ -997,9 +998,9 @@ describe("the modelle section — defaults, test faces, discovery, the delete", 
     });
     renderPage();
     await screen.findAllByTestId("task-row");
-    fireEvent.click(screen.getByRole("button", { name: de["settings.ai.models.register"] }));
-    fireEvent.click(screen.getByRole("button", { name: de["settings.ai.models.discover"] }));
-    const note = await screen.findByText(de["settings.ai.models.discoverNote"]);
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.models.register") }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.models.discover") }));
+    const note = await screen.findByText(catalogText(de, "settings.ai.models.discoverNote"));
     expect(note).toBeTruthy();
 
     // The 502: the endpoint did not answer.
@@ -1019,11 +1020,11 @@ describe("the modelle section — defaults, test faces, discovery, the delete", 
       if (path === "/api/knowledge/embedding") return reply.get("/api/knowledge/embedding", 200, embeddingState);
       throw new Error(`unexpected GET: ${path}`);
     });
-    fireEvent.click(screen.getByRole("button", { name: de["settings.ai.models.discover"] }));
-    expect(await screen.findByText(de["settings.ai.errors.unreachable"])).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.models.discover") }));
+    expect(await screen.findByText(catalogText(de, "settings.ai.errors.unreachable"))).toBeTruthy();
 
     // The fake: no endpoint to ask — its own family, never the delete guard's.
-    fireEvent.change(screen.getByLabelText(de["settings.ai.models.registerProvider"]), { target: { value: "prov-local" } });
+    fireEvent.change(screen.getByLabelText(catalogText(de, "settings.ai.models.registerProvider")), { target: { value: "prov-local" } });
     api.GET.mockImplementation(async (path: string) => {
       if (path === "/api/settings/providers/{provider_id}/models") {
         return reply.get("/api/settings/providers/{provider_id}/models", 409, { detail: "a fake provider has no endpoint to discover models on" });
@@ -1040,9 +1041,9 @@ describe("the modelle section — defaults, test faces, discovery, the delete", 
       if (path === "/api/knowledge/embedding") return reply.get("/api/knowledge/embedding", 200, embeddingState);
       throw new Error(`unexpected GET: ${path}`);
     });
-    fireEvent.click(screen.getByRole("button", { name: de["settings.ai.models.discover"] }));
-    expect(await screen.findByText(de["settings.ai.errors.noEndpoint"])).toBeTruthy();
-    expect(screen.queryByText(de["settings.ai.errors.guarded"])).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.models.discover") }));
+    expect(await screen.findByText(catalogText(de, "settings.ai.errors.noEndpoint"))).toBeTruthy();
+    expect(screen.queryByText(catalogText(de, "settings.ai.errors.guarded"))).toBeNull();
   });
 
   it("a registered model rides POST /models and the cascade family re-asks", async () => {
@@ -1052,10 +1053,10 @@ describe("the modelle section — defaults, test faces, discovery, the delete", 
     });
     renderPage();
     await screen.findAllByTestId("task-row");
-    fireEvent.click(screen.getByRole("button", { name: de["settings.ai.models.register"] }));
-    fireEvent.change(screen.getByLabelText(de["settings.ai.models.registerName"]), { target: { value: "Neu" } });
-    fireEvent.change(within(registerForm()).getByLabelText(de["settings.ai.models.registerModel"]), { target: { value: "gpt-5.4" } });
-    fireEvent.click(screen.getByRole("button", { name: de["settings.ai.models.registerSubmit"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.models.register") }));
+    fireEvent.change(screen.getByLabelText(catalogText(de, "settings.ai.models.registerName")), { target: { value: "Neu" } });
+    fireEvent.change(within(registerForm()).getByLabelText(catalogText(de, "settings.ai.models.registerModel")), { target: { value: "gpt-5.4" } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.models.registerSubmit") }));
     await waitFor(() => expect(posts().some(([path]) => path === "/api/settings/models")).toBe(true));
     const entry = posts().find(([path]) => path === "/api/settings/models") as [
       string,
@@ -1073,12 +1074,12 @@ describe("the modelle section — defaults, test faces, discovery, the delete", 
     });
     renderPage();
     await screen.findAllByTestId("task-row");
-    fireEvent.click(screen.getByRole("button", { name: de["settings.ai.models.register"] }));
-    fireEvent.change(screen.getByLabelText(de["settings.ai.models.registerName"]), { target: { value: "Neu" } });
-    fireEvent.change(within(registerForm()).getByLabelText(de["settings.ai.models.registerModel"]), { target: { value: "gpt-5.4" } });
-    fireEvent.click(screen.getByRole("button", { name: de["settings.ai.models.registerSubmit"] }));
-    expect(await screen.findByText(de["settings.refused"])).toBeTruthy();
-    expect((screen.getByLabelText(de["settings.ai.models.registerName"]) as HTMLInputElement).value).toBe("Neu");
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.models.register") }));
+    fireEvent.change(screen.getByLabelText(catalogText(de, "settings.ai.models.registerName")), { target: { value: "Neu" } });
+    fireEvent.change(within(registerForm()).getByLabelText(catalogText(de, "settings.ai.models.registerModel")), { target: { value: "gpt-5.4" } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.models.registerSubmit") }));
+    expect(await screen.findByText(catalogText(de, "settings.refused"))).toBeTruthy();
+    expect((screen.getByLabelText(catalogText(de, "settings.ai.models.registerName")) as HTMLInputElement).value).toBe("Neu");
   });
 
   it("the register form resolves the provider the list answers — the first create lands a working select", async () => {
@@ -1089,29 +1090,29 @@ describe("the modelle section — defaults, test faces, discovery, the delete", 
     providers = [];
     api.POST.mockImplementation(async (path: string) => {
       if (path === "/api/settings/providers") {
-        return reply.post("/api/settings/providers", 201, { ...provider({ id: "prov-2", name: "Erster" }), api_key: "sk-first-key" });
+        return reply.post("/api/settings/providers", 201, provider({ id: "prov-2", name: "Erster" }));
       }
       if (path === "/api/settings/models") return reply.post("/api/settings/models", 201, model({ id: "m-9", name: "Neu" }));
       throw new Error(`unexpected POST: ${path}`);
     });
     renderPage();
     await screen.findAllByTestId("task-row");
-    fireEvent.click(screen.getByRole("button", { name: de["settings.ai.models.register"] }));
-    expect(screen.getByText(de["settings.ai.models.registerNoProvider"])).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.models.register") }));
+    expect(screen.getByText(catalogText(de, "settings.ai.models.registerNoProvider"))).toBeTruthy();
 
     // The first provider is created in the Provider section; the list's
     // next ask answers the new row.
     providers = [provider({ id: "prov-2", name: "Erster", api_key_mask: null })];
-    fireEvent.change(screen.getByLabelText(de["settings.ai.create.name"]), { target: { value: "Erster" } });
-    fireEvent.change(screen.getByLabelText(de["settings.ai.create.baseUrl"]), { target: { value: "https://llm.example.com/v1" } });
-    fireEvent.click(screen.getByRole("button", { name: de["settings.ai.create.submit"] }));
+    fireEvent.change(screen.getByLabelText(catalogText(de, "settings.ai.create.name")), { target: { value: "Erster" } });
+    fireEvent.change(screen.getByLabelText(catalogText(de, "settings.ai.create.baseUrl")), { target: { value: "https://llm.example.com/v1" } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.create.submit") }));
     // The register form's select now shows the created provider — and the
     // submit rides exactly it: a shown selection that silently returns is
     // the face this surface does not wear.
-    await waitFor(() => expect(screen.getByText(de["settings.ai.models.registerProvider"])).toBeTruthy());
-    fireEvent.change(screen.getByLabelText(de["settings.ai.models.registerName"]), { target: { value: "Erstes Modell" } });
-    fireEvent.change(within(registerForm()).getByLabelText(de["settings.ai.models.registerModel"]), { target: { value: "gpt-5.4" } });
-    fireEvent.click(screen.getByRole("button", { name: de["settings.ai.models.registerSubmit"] }));
+    await waitFor(() => expect(screen.getByText(catalogText(de, "settings.ai.models.registerProvider"))).toBeTruthy());
+    fireEvent.change(screen.getByLabelText(catalogText(de, "settings.ai.models.registerName")), { target: { value: "Erstes Modell" } });
+    fireEvent.change(within(registerForm()).getByLabelText(catalogText(de, "settings.ai.models.registerModel")), { target: { value: "gpt-5.4" } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.models.registerSubmit") }));
     await waitFor(() => expect(posts().some(([path]) => path === "/api/settings/models")).toBe(true));
     const entry = posts().find(([path]) => path === "/api/settings/models") as [
       string,
@@ -1134,8 +1135,8 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     }
     const audit = taskRow("settings.test");
     expect(audit.querySelector("select")).toBeNull();
-    expect(audit.textContent).toContain(de["settings.ai.task.audit.badge"]);
-    expect(audit.textContent).toContain(de["settings.ai.task.auditNote"]);
+    expect(audit.textContent).toContain(catalogText(de, "settings.ai.task.audit.badge"));
+    expect(audit.textContent).toContain(catalogText(de, "settings.ai.task.auditNote"));
   });
 
   it("the fake floor: the resolved number with the fake mark — never the draft's 0-Tok. invention", async () => {
@@ -1143,7 +1144,7 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     await screen.findAllByTestId("task-row");
     const row = taskRow("chat.ask");
     expect(row.textContent).toContain(t("settings.ai.task.effective", { tokens: "4.096" }));
-    expect(row.textContent).toContain(de["settings.ai.task.fakeMark"]);
+    expect(row.textContent).toContain(catalogText(de, "settings.ai.task.fakeMark"));
     expect(row.textContent).not.toContain("0 Tok.");
     // The select opens on the cascade option, not a fake claim. The profile
     // select rests beside it — the backend stores no profile without a
@@ -1152,7 +1153,7 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     expect(Array.from(modelSelect(row).options).map((option) => option.value)).toEqual([""]);
     expect(profileSelect(row).value).toBe("balanced");
     expect(profileSelect(row).disabled).toBe(true);
-    expect(row.textContent).toContain(de["settings.ai.task.profileNeedsModel"]);
+    expect(row.textContent).toContain(catalogText(de, "settings.ai.task.profileNeedsModel"));
   });
 
   it("the selects show the stored assignment; the chip answers the effective read", async () => {
@@ -1179,18 +1180,18 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     });
     renderPage();
     await screen.findAllByTestId("task-row");
-    fireEvent.click(screen.getByRole("button", { name: de["settings.ai.models.remove"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.models.remove") }));
 
     const dialog = await screen.findByRole("alertdialog");
     expect(within(dialog).getByText(t("settings.ai.models.deleteBody", { name: "Zweit" }))).toBeTruthy();
     expect(api.DELETE).not.toHaveBeenCalled();
 
-    fireEvent.click(within(dialog).getByRole("button", { name: de["settings.ai.deleteConfirm"] }));
+    fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, "settings.ai.deleteConfirm") }));
     await waitFor(() => expect(api.DELETE).toHaveBeenCalledTimes(1));
     expect(api.DELETE.mock.calls[0]?.[0]).toBe("/api/settings/models/{model_id}");
     // The deleted card is gone: focus lands on the section heading (a
     // tabindex the browser can focus), never back on body.
-    const heading = screen.getByRole("heading", { name: de["settings.ai.section.models"] });
+    const heading = screen.getByRole("heading", { name: catalogText(de, "settings.ai.section.models") });
     await waitFor(() => expect(document.activeElement).toBe(heading));
   });
 
@@ -1207,23 +1208,23 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     });
     renderPage();
     await screen.findAllByTestId("task-row");
-    fireEvent.click(screen.getByRole("button", { name: de["settings.ai.models.remove"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.models.remove") }));
     confirmDelete();
-    expect(await screen.findByText(de["settings.ai.errors.generic"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "settings.ai.errors.generic"))).toBeTruthy();
 
     // Opening the question again and cancelling writes nothing, so the
     // stored refusal's cause must stay.
-    fireEvent.click(screen.getByRole("button", { name: de["settings.ai.models.remove"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.models.remove") }));
     const dialog = await screen.findByRole("alertdialog");
-    fireEvent.click(within(dialog).getByRole("button", { name: de["settings.ai.cancel"] }));
+    fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, "settings.ai.cancel") }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-    expect(screen.getByText(de["settings.ai.errors.generic"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "settings.ai.errors.generic"))).toBeTruthy();
 
     // The retry lands: the old cause goes with it.
-    fireEvent.click(screen.getByRole("button", { name: de["settings.ai.models.remove"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.models.remove") }));
     confirmDelete();
     await waitFor(() => expect(api.DELETE).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(screen.queryByText(de["settings.ai.errors.generic"])).toBeNull());
+    await waitFor(() => expect(screen.queryByText(catalogText(de, "settings.ai.errors.generic"))).toBeNull());
   });
 
   it("a deleted model's ghost cannot stand in the row — the selects fall to the stored answer", async () => {
@@ -1255,12 +1256,12 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
       task({ profile_id: "m-1", profile_name: "Cloud-Schreiber", kind: "openai-chat", output_profile: "balanced", resolved_output_tokens: 4_096 }),
       ...freshTasks().slice(1),
     ];
-    fireEvent.click(screen.getByRole("button", { name: de["settings.ai.models.remove"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.models.remove") }));
     confirmDelete();
     await waitFor(() => expect(profileSelect(row).disabled).toBe(true));
     expect(modelSelect(row).value).toBe("");
     expect(profileSelect(row).value).toBe("balanced");
-    expect(row.textContent).toContain(de["settings.ai.task.profileNeedsModel"]);
+    expect(row.textContent).toContain(catalogText(de, "settings.ai.task.profileNeedsModel"));
   });
 
   it("a refused row keeps its answers even when its model vanishes behind the refusal", async () => {
@@ -1288,7 +1289,7 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     await screen.findAllByTestId("task-row");
     const row = taskRow("writing.continuation");
     fireEvent.change(profileSelect(row), { target: { value: "comprehensive" } });
-    expect(await screen.findByText(de["settings.ai.errors.generic"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "settings.ai.errors.generic"))).toBeTruthy();
     expect(profileSelect(row).value).toBe("comprehensive"); // the refusal keeps the answers
 
     models = [model()];
@@ -1297,14 +1298,14 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
       task({ profile_id: "m-1", profile_name: "Cloud-Schreiber", kind: "openai-chat", output_profile: "balanced", resolved_output_tokens: 4_096 }),
       ...freshTasks().slice(1),
     ];
-    fireEvent.click(screen.getByRole("button", { name: de["settings.ai.models.remove"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.models.remove") }));
     confirmDelete();
     // The delete's re-ask landed (the select's vocabulary dropped to one
     // model); the refusal is on display, so reconciliation waits — the
     // writer's refused answers stand until their next action re-runs
     // the ask.
     await waitFor(() => expect(modelSelect(row).options.length).toBe(2));
-    expect(screen.getByText(de["settings.ai.errors.generic"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "settings.ai.errors.generic"))).toBeTruthy();
     expect(profileSelect(row).value).toBe("comprehensive");
     expect(profileSelect(row).disabled).toBe(false);
   });
@@ -1328,7 +1329,7 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     await screen.findAllByTestId("task-row");
     fireEvent.change(modelSelect(taskRow("writing.continuation")), { target: { value: "m-2" } });
     await waitFor(() => expect(puts().length).toBe(1));
-    const [path, init] = puts()[0];
+    const [path, init] = puts()[0]!;
     expect(path).toBe("/api/settings/assignments/{task_key}");
     expect(init.body).toEqual({ profile_id: "m-2", output_profile: "comprehensive" });
   });
@@ -1354,7 +1355,7 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     await screen.findAllByTestId("task-row");
     fireEvent.change(modelSelect(taskRow("chat.ask")), { target: { value: "" } });
     await waitFor(() => expect(puts().length).toBe(1));
-    expect(puts()[0][1].body).toEqual({ profile_id: null, output_profile: "quick" });
+    expect(puts()[0]![1].body).toEqual({ profile_id: null, output_profile: "quick" });
 
     // The row re-syncs to the wire's truth, not the carried wish: the
     // select opens on the cascade option, the profile reads the default,
@@ -1364,7 +1365,7 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     await waitFor(() => expect(modelSelect(row).value).toBe(""));
     expect(profileSelect(row).value).toBe("balanced");
     expect(profileSelect(row).disabled).toBe(true);
-    expect(row.textContent).toContain(de["settings.ai.task.profileNeedsModel"]);
+    expect(row.textContent).toContain(catalogText(de, "settings.ai.task.profileNeedsModel"));
   });
 
   it("an incomplete custom holds the model switch — balanced never rides in behind the writer's back", async () => {
@@ -1395,7 +1396,7 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     renderPage();
     await screen.findAllByTestId("task-row");
     const row = taskRow("writing.continuation");
-    const input = await screen.findByLabelText(de["settings.ai.profile.customInput"]);
+    const input = await screen.findByLabelText(catalogText(de, "settings.ai.profile.customInput"));
     fireEvent.change(input, { target: { value: "abc" } });
     fireEvent.change(modelSelect(row), { target: { value: "m-2" } });
     await waitFor(() => expect(modelSelect(row).value).toBe("m-2")); // the editor moved, the wire did not
@@ -1406,9 +1407,9 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     fireEvent.change(input, { target: { value: "7000" } });
     fireEvent.blur(input);
     await waitFor(() => expect(puts().length).toBe(1));
-    expect(puts()[0][1].body).toEqual({ profile_id: "m-2", output_profile: 7_000 });
+    expect(puts()[0]![1].body).toEqual({ profile_id: "m-2", output_profile: 7_000 });
     expect(profileSelect(row).value).toBe("custom");
-    expect((screen.getByLabelText(de["settings.ai.profile.customInput"]) as HTMLInputElement).value).toBe("7000");
+    expect((screen.getByLabelText(catalogText(de, "settings.ai.profile.customInput")) as HTMLInputElement).value).toBe("7000");
   });
 
   it("an over-limit custom holds the model switch too — the editor never stores the value its own face refuses", async () => {
@@ -1441,7 +1442,7 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     renderPage();
     await screen.findAllByTestId("task-row");
     const row = taskRow("writing.continuation");
-    const input = await screen.findByLabelText(de["settings.ai.profile.customInput"]);
+    const input = await screen.findByLabelText(catalogText(de, "settings.ai.profile.customInput"));
     fireEvent.change(input, { target: { value: "100000" } });
     fireEvent.change(modelSelect(row), { target: { value: "m-2" } });
     await waitFor(() => expect(modelSelect(row).value).toBe("m-2")); // the editor moved, the wire did not
@@ -1453,7 +1454,7 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     fireEvent.change(input, { target: { value: "64000" } });
     fireEvent.blur(input);
     await waitFor(() => expect(puts().length).toBe(1));
-    expect(puts()[0][1].body).toEqual({ profile_id: "m-2", output_profile: 64_000 });
+    expect(puts()[0]![1].body).toEqual({ profile_id: "m-2", output_profile: 64_000 });
     expect((input as HTMLInputElement).getAttribute("aria-invalid")).toBe("false");
   });
 
@@ -1486,7 +1487,7 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     renderPage();
     await screen.findAllByTestId("task-row");
     const row = taskRow("writing.continuation");
-    const input = await screen.findByLabelText(de["settings.ai.profile.customInput"]);
+    const input = await screen.findByLabelText(catalogText(de, "settings.ai.profile.customInput"));
     fireEvent.change(input, { target: { value: "100000" } });
     expect((input as HTMLInputElement).getAttribute("aria-invalid")).toBe("false"); // the source asks nothing
     fireEvent.change(modelSelect(row), { target: { value: "m-2" } });
@@ -1502,7 +1503,7 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     fireEvent.change(input, { target: { value: "64000" } });
     fireEvent.blur(input);
     await waitFor(() => expect(puts().length).toBe(1));
-    expect(puts()[0][1].body).toEqual({ profile_id: "m-2", output_profile: 64_000 });
+    expect(puts()[0]![1].body).toEqual({ profile_id: "m-2", output_profile: 64_000 });
   });
 
   it("a named profile change saves at once and carries the stored model beside it", async () => {
@@ -1524,7 +1525,7 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     await screen.findAllByTestId("task-row");
     fireEvent.change(profileSelect(taskRow("writing.continuation")), { target: { value: "long_texts" } });
     await waitFor(() => expect(puts().length).toBe(1));
-    expect(puts()[0][1].body).toEqual({ profile_id: "m-1", output_profile: "long_texts" });
+    expect(puts()[0]![1].body).toEqual({ profile_id: "m-1", output_profile: "long_texts" });
   });
 
   it("the custom profile rides as its NUMBER, never as the word", async () => {
@@ -1546,15 +1547,15 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     await screen.findAllByTestId("task-row");
     const row = taskRow("writing.continuation");
     fireEvent.change(profileSelect(row), { target: { value: "custom" } });
-    const input = await screen.findByLabelText(de["settings.ai.profile.customInput"]);
+    const input = await screen.findByLabelText(catalogText(de, "settings.ai.profile.customInput"));
     fireEvent.change(input, { target: { value: "2000" } });
     fireEvent.blur(input);
     await waitFor(() => expect(puts().length).toBe(1));
-    expect(puts()[0][1].body).toEqual({ profile_id: "m-1", output_profile: 2000 });
+    expect(puts()[0]![1].body).toEqual({ profile_id: "m-1", output_profile: 2000 });
     // The echo re-syncs the row: the stored choice rides back as the word
     // beside its number, and the editor faces exactly that.
     expect(profileSelect(row).value).toBe("custom");
-    expect((screen.getByLabelText(de["settings.ai.profile.customInput"]) as HTMLInputElement).value).toBe("2000");
+    expect((screen.getByLabelText(catalogText(de, "settings.ai.profile.customInput")) as HTMLInputElement).value).toBe("2000");
   });
 
   it("the cap note stands when the ceiling bounds the target — and never otherwise", async () => {
@@ -1568,10 +1569,10 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     await screen.findAllByTestId("task-row");
     const row = taskRow("writing.continuation");
     expect(row.textContent).toContain(t("settings.ai.task.effective", { tokens: "8.192" }));
-    expect(row.textContent).toContain(de["settings.ai.task.capped"]);
+    expect(row.textContent).toContain(catalogText(de, "settings.ai.task.capped"));
     // The uncapped row: no note (no ceiling, the target stands as is).
     const chat = taskRow("chat.ask");
-    expect(chat.textContent).not.toContain(de["settings.ai.task.capped"]);
+    expect(chat.textContent).not.toContain(catalogText(de, "settings.ai.task.capped"));
     expect(chat.textContent).toContain(t("settings.ai.task.effective", { tokens: "4.096" }));
   });
 
@@ -1595,9 +1596,9 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     await screen.findAllByTestId("task-row");
     const row = taskRow("writing.continuation");
     fireEvent.change(profileSelect(row), { target: { value: "comprehensive" } });
-    expect(await screen.findByText(de["settings.ai.errors.generic"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "settings.ai.errors.generic"))).toBeTruthy();
     expect(profileSelect(row).value).toBe("comprehensive"); // a refusal keeps the answers
-    expect(row.textContent).not.toContain(de["settings.ai.task.capped"]);
+    expect(row.textContent).not.toContain(catalogText(de, "settings.ai.task.capped"));
     expect(row.textContent).toContain(t("settings.ai.task.effective", { tokens: "4.096" }));
   });
 
@@ -1620,10 +1621,10 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     renderPage();
     await screen.findAllByTestId("task-row");
     const row = taskRow("writing.continuation");
-    expect(row.textContent).toContain(de["settings.ai.task.capped"]);
+    expect(row.textContent).toContain(catalogText(de, "settings.ai.task.capped"));
     fireEvent.change(profileSelect(row), { target: { value: "quick" } });
-    expect(await screen.findByText(de["settings.ai.errors.generic"])).toBeTruthy();
-    expect(row.textContent).toContain(de["settings.ai.task.capped"]);
+    expect(await screen.findByText(catalogText(de, "settings.ai.errors.generic"))).toBeTruthy();
+    expect(row.textContent).toContain(catalogText(de, "settings.ai.task.capped"));
   });
 
   it("a refused custom edit keeps the note honest about the stored number, not the typed one", async () => {
@@ -1647,12 +1648,12 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     renderPage();
     await screen.findAllByTestId("task-row");
     const row = taskRow("writing.continuation");
-    const input = await screen.findByLabelText(de["settings.ai.profile.customInput"]);
+    const input = await screen.findByLabelText(catalogText(de, "settings.ai.profile.customInput"));
     fireEvent.change(input, { target: { value: "40000" } });
     fireEvent.blur(input);
-    expect(await screen.findByText(de["settings.refused"])).toBeTruthy();
-    expect((screen.getByLabelText(de["settings.ai.profile.customInput"]) as HTMLInputElement).value).toBe("40000");
-    expect(row.textContent).not.toContain(de["settings.ai.task.capped"]);
+    expect(await screen.findByText(catalogText(de, "settings.refused"))).toBeTruthy();
+    expect((screen.getByLabelText(catalogText(de, "settings.ai.profile.customInput")) as HTMLInputElement).value).toBe("40000");
+    expect(row.textContent).not.toContain(catalogText(de, "settings.ai.task.capped"));
     expect(row.textContent).toContain(t("settings.ai.task.effective", { tokens: "6.000" }));
   });
 
@@ -1684,7 +1685,7 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     await screen.findAllByTestId("task-row");
     const row = taskRow("writing.continuation");
     expect(row.textContent).toContain(t("settings.ai.profile.knownMax", { tokens: "64.000" }));
-    const input = await screen.findByLabelText(de["settings.ai.profile.customInput"]);
+    const input = await screen.findByLabelText(catalogText(de, "settings.ai.profile.customInput"));
 
     // Above the known limit: the invalid face with the named refusal, and
     // the blur sends nothing.
@@ -1699,7 +1700,7 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     fireEvent.change(input, { target: { value: "64000" } });
     fireEvent.blur(input);
     await waitFor(() => expect(puts().length).toBe(1));
-    expect(puts()[0][1].body).toEqual({ profile_id: "m-1", output_profile: 64_000 });
+    expect(puts()[0]![1].body).toEqual({ profile_id: "m-1", output_profile: 64_000 });
   });
 
   it("a refused output profile names the model's limit and the ways out", async () => {
@@ -1735,7 +1736,7 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     expect(
       await screen.findByText(t("settings.ai.profile.refusedLimit", { tokens: "2.048" })),
     ).toBeTruthy();
-    expect(screen.queryByText(de["settings.refused"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "settings.refused"))).toBeNull();
     expect(modelSelect(row).value).toBe("m-1"); // the answers stand
   });
 
@@ -1757,11 +1758,11 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     await screen.findAllByTestId("task-row");
     const row = taskRow("writing.continuation");
     fireEvent.change(profileSelect(row), { target: { value: "custom" } });
-    const input = await screen.findByLabelText(de["settings.ai.profile.customInput"]);
+    const input = await screen.findByLabelText(catalogText(de, "settings.ai.profile.customInput"));
     fireEvent.change(input, { target: { value: "999999" } });
     fireEvent.blur(input);
-    expect(await screen.findByText(de["settings.refused"])).toBeTruthy();
-    expect((screen.getByLabelText(de["settings.ai.profile.customInput"]) as HTMLInputElement).value).toBe("999999");
+    expect(await screen.findByText(catalogText(de, "settings.refused"))).toBeTruthy();
+    expect((screen.getByLabelText(catalogText(de, "settings.ai.profile.customInput")) as HTMLInputElement).value).toBe("999999");
   });
 });
 
@@ -1769,8 +1770,8 @@ describe("the system diagnose — only what the reads answer", () => {
   it("fake: the offline card; configured: the configured card; no answer: no card", async () => {
     renderPage();
     await screen.findAllByTestId("task-row");
-    expect(await screen.findByTestId("driver-card").then(() => screen.getByText(de["settings.ai.diag.fakeTitle"]))).toBeTruthy();
-    expect(screen.getByText(de["settings.ai.diag.noAction"])).toBeTruthy();
+    expect(await screen.findByTestId("driver-card").then(() => screen.getByText(catalogText(de, "settings.ai.diag.fakeTitle")))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "settings.ai.diag.noAction"))).toBeTruthy();
 
     cleanup();
     queryClient.clear();
@@ -1778,7 +1779,7 @@ describe("the system diagnose — only what the reads answer", () => {
     scriptReads();
     renderPage();
     await screen.findAllByTestId("task-row");
-    expect(await screen.findByText(de["settings.ai.diag.configuredTitle"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "settings.ai.diag.configuredTitle"))).toBeTruthy();
 
     cleanup();
     queryClient.clear();
@@ -1818,18 +1819,18 @@ describe("the system diagnose — only what the reads answer", () => {
 
     const card = await screen.findByTestId("driver-card");
     expect(card.getAttribute("data-driver-kind")).toBe("unconfigured");
-    expect(card.textContent).toContain(de["settings.ai.diag.unconfiguredTitle"]);
+    expect(card.textContent).toContain(catalogText(de, "settings.ai.diag.unconfiguredTitle"));
     expect(within(card).getByRole("link").getAttribute("href")).toBe("#sektion-provider");
 
     const row = taskRow("writing.continuation");
-    expect(row.textContent).toContain(de["settings.ai.task.notConfigured"]);
+    expect(row.textContent).toContain(catalogText(de, "settings.ai.task.notConfigured"));
     expect(row.textContent).toContain("—");
-    expect(row.textContent).not.toContain(de["settings.ai.task.fakeMark"]);
+    expect(row.textContent).not.toContain(catalogText(de, "settings.ai.task.fakeMark"));
 
     // The screen no longer promises an offline driver anywhere: the old
     // guarantee sentence and the fake-driver wording are gone while the
     // unconfigured card stands.
-    expect(screen.getByText(de["settings.ai.guarantee.body"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "settings.ai.guarantee.body"))).toBeTruthy();
     expect(document.body.textContent).not.toContain("Offline-Fake-Treiber");
     expect(document.body.textContent).not.toContain("Offline-Treiber");
   });
@@ -1852,17 +1853,17 @@ describe("the system diagnose — only what the reads answer", () => {
     // The honest face (board 9): the user's own switch stands, so the
     // configured claim would lie while every AI action refuses. The body
     // is the board's own sentence, not the wire alert's.
-    expect(card.textContent).toContain(de["settings.ai.diag.disabledTitle"]);
-    expect(card.textContent).toContain(de["settings.ai.diag.disabledBody"]);
-    expect(card.textContent).not.toContain(de["settings.ai.diag.configuredTitle"]);
+    expect(card.textContent).toContain(catalogText(de, "settings.ai.diag.disabledTitle"));
+    expect(card.textContent).toContain(catalogText(de, "settings.ai.diag.disabledBody"));
+    expect(card.textContent).not.toContain(catalogText(de, "settings.ai.diag.configuredTitle"));
     // The switch mirrors the flag: unchecked, named for the way back.
     const switchControl = within(card).getByRole("switch", {
-      name: de["settings.ai.diag.switchOn"],
+      name: catalogText(de, "settings.ai.diag.switchOn"),
     });
     expect(switchControl.getAttribute("aria-checked")).toBe("false");
     // No provider link, no „no action required“.
     expect(within(card).queryByRole("link")).toBeNull();
-    expect(within(card).queryByText(de["settings.ai.diag.noAction"])).toBeNull();
+    expect(within(card).queryByText(catalogText(de, "settings.ai.diag.noAction"))).toBeNull();
   });
 
   it("a model's stored failure gets its card, with the code and the real retest", async () => {
@@ -1875,7 +1876,7 @@ describe("the system diagnose — only what the reads answer", () => {
     await screen.findAllByTestId("task-row");
     const card = await screen.findByTestId("diagnose-error-card");
     expect(card.textContent).toContain(t("settings.ai.diag.errorTitle", { code: "auth" }));
-    fireEvent.click(screen.getByRole("button", { name: de["settings.ai.diag.retest"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.diag.retest") }));
     await waitFor(() => expect(posts().some(([path]) => path === "/api/settings/models/{model_id}/test")).toBe(true));
   });
 
@@ -1903,11 +1904,11 @@ describe("the system diagnose — only what the reads answer", () => {
     const row = taskRow("writing.continuation");
     fireEvent.change(profileSelect(row), { target: { value: "custom" } });
     fireEvent.change(modelSelect(row), { target: { value: "m-2" } });
-    expect(screen.getByTestId("task-held-note").textContent).toContain(de["settings.ai.task.switchHeld"]);
+    expect(screen.getByTestId("task-held-note").textContent).toContain(catalogText(de, "settings.ai.task.switchHeld"));
     expect(puts()).toHaveLength(0);
     // Completing the target lands BOTH answers; the hold face retires.
-    fireEvent.change(within(row).getByLabelText(de["settings.ai.profile.customInput"]), { target: { value: "7000" } });
-    fireEvent.blur(within(row).getByLabelText(de["settings.ai.profile.customInput"]));
+    fireEvent.change(within(row).getByLabelText(catalogText(de, "settings.ai.profile.customInput")), { target: { value: "7000" } });
+    fireEvent.blur(within(row).getByLabelText(catalogText(de, "settings.ai.profile.customInput")));
     await waitFor(() => expect(puts().some(([, init]) => init.body.profile_id === "m-2")).toBe(true));
     await waitFor(() => expect(screen.queryByTestId("task-held-note")).toBeNull());
   });
@@ -1956,7 +1957,7 @@ describe("the system diagnose — only what the reads answer", () => {
     await screen.findAllByTestId("task-row");
     const row = taskRow("writing.continuation");
     fireEvent.change(profileSelect(row), { target: { value: "custom" } });
-    const input = within(row).getByLabelText(de["settings.ai.profile.customInput"]);
+    const input = within(row).getByLabelText(catalogText(de, "settings.ai.profile.customInput"));
     fireEvent.change(input, { target: { value: "30000" } });
     expect(row.textContent).not.toContain(t("settings.ai.profile.customOverLimit", { tokens: "4.096" }));
     fireEvent.blur(input);
@@ -1966,11 +1967,14 @@ describe("the system diagnose — only what the reads answer", () => {
 
 describe("du-tone — the catalogs speak to the writer", () => {
   it("de duzt, fr tutoie — the new keys carry the same shape in all three catalogs", () => {
-    expect(de["settings.ai.subtitle"]).toContain("deine");
-    expect(fr["settings.ai.subtitle"]).toMatch(/\bton\b/);
+    expect(catalogText(de, "settings.ai.subtitle")).toContain("deine");
+    expect(catalogText(fr, "settings.ai.subtitle")).toMatch(/\bton\b/);
     expect(en["settings.ai.subtitle"]).toContain("your");
     const keys = (catalog: typeof en) => Object.keys(catalog).filter((key) => key.startsWith("settings.ai.")).sort();
-    expect(keys(de)).toEqual(keys(en));
-    expect(keys(fr)).toEqual(keys(en));
+    const deCatalog = de;
+    const frCatalog = fr;
+    if (deCatalog === undefined || frCatalog === undefined) throw new Error("missing catalog");
+    expect(keys(deCatalog)).toEqual(keys(en));
+    expect(keys(frCatalog)).toEqual(keys(en));
   });
 });

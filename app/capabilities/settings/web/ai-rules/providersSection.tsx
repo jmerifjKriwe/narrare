@@ -8,9 +8,10 @@
  *
  * - No handshake, no heartbeat, no „zuletzt geprüft“: the backend answers
  *   no provider health, so the cards claim none. The mask (`sk-…xxxx`) is
- *   the only key face any read shows — the full key rode exactly one
- *   response, the create's, and the create form's success face is where the
- *   surface shows it once (the key-once moment); the grid re-asks the mask.
+ *   the only key face any read shows — no response carries the full key, and
+ *   the create form's success face is where the surface shows the typed
+ *   key once from local state (the key-once moment); the grid re-asks
+ *   the mask.
  * - The delete guard's 409 names the models still pointed at the provider;
  *   the family face renders the copy family's sentence in the reader's
  *   language — the wire's English detail stays out. The 503 key-store face
@@ -72,10 +73,8 @@ export function ProvidersSection({
   // its own answer, and no delete rides the button's first click.
   const [deleteTarget, setDeleteTarget] = useState<Provider | null>(null);
 
-  const selected: Selection =
-    presetId === ""
-      ? { kind: "custom" }
-      : { kind: "preset", preset: presets.find((entry) => entry.id === presetId) ?? presets[0] };
+  const preset = presetId === "" ? undefined : (presets.find((entry) => entry.id === presetId) ?? presets[0]);
+  const selected: Selection = presetId === "" || preset === undefined ? { kind: "custom" } : { kind: "preset", preset };
 
   function choosePreset(next: string) {
     setPresetId(next);
@@ -98,12 +97,13 @@ export function ProvidersSection({
       vendor: selected.kind === "preset" ? selected.preset.vendor : null,
       api_key: apiKey === "" ? null : apiKey,
     };
+    const submittedKey = apiKey === "" ? null : apiKey;
     createProvider.mutate(body, {
       onSuccess: (row) => {
-        // The key-once moment: the create's answer is the only carrier.
-        // The face holds the row until Fertig; the grid below already
-        // answers with the mask.
-        setCreated({ name: row.name, apiKey: row.api_key ?? null });
+        // The key-once moment: the form's own key, shown once from local
+        // state — the response never carries it. The face holds it until
+        // Fertig; the grid below already answers with the mask.
+        setCreated({ name: row.name, apiKey: submittedKey });
         setName("");
         setApiKey("");
         setBaseUrl(selected.kind === "preset" ? selected.preset.base_url : "");
@@ -168,6 +168,7 @@ export function ProvidersSection({
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {providers.map((provider) => {
             const local = provider.base_url === null || provider.kind === "fake";
+            const deleteError = deleteErrors[provider.id];
             return (
               <article
                 key={provider.id}
@@ -232,9 +233,9 @@ export function ProvidersSection({
                 </div>
 
                 <div className="flex items-center justify-end gap-2 border-t border-rule pt-2">
-                  {deleteErrors[provider.id] !== undefined && (
+                  {deleteError !== undefined && (
                     <div className="mr-auto">
-                      <FamilyFace error={deleteErrors[provider.id]} catalogue={models} />
+                      <FamilyFace error={deleteError} catalogue={models} />
                     </div>
                   )}
                   {editId === provider.id ? (

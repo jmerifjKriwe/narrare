@@ -276,6 +276,7 @@ export function LoreGraphDock() {
               >
                 {drawn.map((neighbour, index) => {
                   const slot = NEIGHBOUR_SLOTS[index];
+                  if (slot === undefined) return null;
                   return (
                     <line
                       key={neighbour.id}
@@ -290,6 +291,7 @@ export function LoreGraphDock() {
                 })}
                 {drawn.map((neighbour, index) => {
                   const slot = NEIGHBOUR_SLOTS[index];
+                  if (slot === undefined) return null;
                   return (
                     <circle
                       key={neighbour.id}
@@ -310,6 +312,7 @@ export function LoreGraphDock() {
                 />
                 {drawn.map((neighbour, index) => {
                   const slot = NEIGHBOUR_SLOTS[index];
+                  if (slot === undefined) return null;
                   const label = glanceLabel(neighbour.name);
                   const shrink = estimatedWidth(label, 10, 7.8, 6.5, 3.5) > slot.maxLabelWidth;
                   return (

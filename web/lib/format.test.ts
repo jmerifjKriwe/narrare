@@ -72,4 +72,10 @@ describe("formatDay", () => {
     expect(formatDay("2026-12-11", { day: "numeric", month: "short" })).toBe("Dec 11");
     expect(formatDay("2026-01-01", { day: "numeric", month: "short" })).toBe("Jan 1");
   });
+
+  it("refuses an incomplete calendar date by name", () => {
+    expect(() => formatDay("2026-12")).toThrowError(
+      new RangeError("malformed calendar date: 2026-12"),
+    );
+  });
 });

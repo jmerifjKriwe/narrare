@@ -50,7 +50,7 @@ from app.kernel.embeddings.openai_compat import (
     OpenAIEmbeddingSettings,
 )
 from app.kernel.errors import CLEARTEXT_REFUSAL_TYPE, DomainError, field_refusal_detail
-from app.kernel.network import is_private_endpoint
+from app.kernel.network import is_private_endpoint, is_strict_private_endpoint
 from app.kernel.secrets import (
     PROBE_KEY_STORE_REMEDY,
     NoKeyStoreError,
@@ -253,7 +253,10 @@ def gate_endpoint(*, base_url: str | None, has_key: bool) -> None:
     refused; a remote endpoint needs an ``api_key`` (a local server may
     answer without one); and an ``https://`` endpoint is required whenever
     the key would cross the network — except to a private target, where
-    plain http is the normal homelab layout. A present but unsupported
+    plain http is the normal homelab layout; once a key is carried, only a
+    private literal or an exact local name spares http (the strict
+    predicate in :mod:`app.kernel.network`), never a homelab suffix alone.
+    A present but unsupported
     scheme keeps the missing-field wording, and so does a scheme without an
     authority.
     """
@@ -268,7 +271,10 @@ def gate_endpoint(*, base_url: str | None, has_key: bool) -> None:
         if not url.host:
             messages["base_url"] = _missing_field("base_url")
         elif url.scheme == "http":
-            if not is_private_endpoint(url.host):
+            private = (
+                is_strict_private_endpoint(url.host) if has_key else is_private_endpoint(url.host)
+            )
+            if not private:
                 messages["base_url"] = _cleartext_message(has_key=has_key)
                 cleartext_fields.append("base_url")
         elif url.scheme != "https":

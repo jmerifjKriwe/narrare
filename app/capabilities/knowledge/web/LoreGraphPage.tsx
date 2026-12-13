@@ -410,12 +410,10 @@ export function LoreGraphPage() {
       if (focusables.length === 0) return;
       const first = focusables[0];
       const last = focusables[focusables.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
+      const wrapTarget = event.shiftKey ? (document.activeElement === first ? last : undefined) : document.activeElement === last ? first : undefined;
+      if (wrapTarget !== undefined) {
         event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
+        wrapTarget.focus();
       }
     }
     document.addEventListener("keydown", onKey);

@@ -49,11 +49,12 @@ vi.mock("@shell/lib/api/client", () => ({
 }));
 
 import type { Chapter, Finding, Novel, Scene } from "@shell/lib/api/client";
+import type { Catalog } from "@shell/lib/generated/catalogs";
 import { docks } from "@shell/lib/generated/docks";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import { apiMock, reply } from "@shell/lib/test/api";
-import { de, en, fr, merged } from "@shell/lib/test/catalogs";
+import { catalogText, de, en, fr, merged } from "@shell/lib/test/catalogs";
 
 import { InspectorDock } from "./InspectorDock";
 import type { SceneEntry } from "./workspace";
@@ -75,7 +76,7 @@ describe("the dock status notes speak to the reader", () => {
   it("are status-only in every catalog, never a future promise", () => {
     for (const locale of ["en", "de", "fr"] as const) {
       for (const key of ["writing.workspace.dock.layoutNote"] as const) {
-        const note = merged[locale][key];
+        const note = catalogText(merged[locale], key);
         expect(note).toBe(STATUS_NOTE[locale]);
         expect(note).not.toMatch(FUTURE_PROMISE);
       }
@@ -249,7 +250,7 @@ describe("the dock's geometry after the knowledge retirement", () => {
   it("the header names the consistency checker at heading level two", async () => {
     await renderDock();
     expect(
-      screen.getByRole("heading", { name: de["writing.workspace.dock.title"], level: 2 }),
+      screen.getByRole("heading", { name: catalogText(de, "writing.workspace.dock.title"), level: 2 }),
     ).toBeTruthy();
   });
 
@@ -271,8 +272,8 @@ describe("the dock's geometry after the knowledge retirement", () => {
   it("the atmosphere grid keeps its neutral values — no mock scene label (#868)", async () => {
     await renderDock();
     const card = screen.getByTestId("dock-atmosphere");
-    expect(within(card).getByText(de["writing.workspace.dock.light"])).toBeTruthy();
-    expect(within(card).getByText(de["writing.workspace.dock.acoustics"])).toBeTruthy();
+    expect(within(card).getByText(catalogText(de, "writing.workspace.dock.light"))).toBeTruthy();
+    expect(within(card).getByText(catalogText(de, "writing.workspace.dock.acoustics"))).toBeTruthy();
     expect(screen.queryByText("Permafrost Station 7")).toBeNull();
   });
 
@@ -296,9 +297,9 @@ describe("the dock's geometry after the knowledge retirement", () => {
         `/novels/${novelRow().id}/${narratrixDock?.path.split("/").pop() as string}`,
       ),
     );
-    const layout = within(foot).getByRole("button", { name: de["writing.workspace.dock.layout"] });
+    const layout = within(foot).getByRole("button", { name: catalogText(de, "writing.workspace.dock.layout") });
     expect(layout.hasAttribute("disabled")).toBe(true);
-    expect(layout.getAttribute("title")).toContain(de["writing.workspace.dock.layoutNote"]);
+    expect(layout.getAttribute("title")).toContain(catalogText(de, "writing.workspace.dock.layoutNote"));
   });
 });
 
@@ -320,8 +321,8 @@ describe("the badges read the real queue (#866 retired)", () => {
   it("the tab badge shows the count — and only when there is one", async () => {
     findingQueue = [findingRow(), findingRow({ id: "f2" })];
     await renderDock();
-    const group = screen.getByRole("group", { name: de["writing.workspace.dock.tabs"] });
-    const tab = within(group).getByRole("button", { name: de["knowledge.dockTitle"] });
+    const group = screen.getByRole("group", { name: catalogText(de, "writing.workspace.dock.tabs") });
+    const tab = within(group).getByRole("button", { name: catalogText(de, "knowledge.dockTitle") });
     const badge = await within(tab).findByTestId("dock-tab-badge");
     expect(badge.textContent).toBe("2");
     // The badge is the draft's warning circle; it never renames the tab.
@@ -465,8 +466,8 @@ describe("the cover miniature — the dock's one real card", () => {
 describe("the dock registry composition (W5 Task 1)", () => {
   it("the registry's tab stands on the default face — named, unpressed", async () => {
     await renderDock();
-    const group = screen.getByRole("group", { name: de["writing.workspace.dock.tabs"] });
-    const tab = within(group).getByRole("button", { name: de["knowledge.dockTitle"] });
+    const group = screen.getByRole("group", { name: catalogText(de, "writing.workspace.dock.tabs") });
+    const tab = within(group).getByRole("button", { name: catalogText(de, "knowledge.dockTitle") });
     expect(tab.getAttribute("aria-pressed")).toBe("false");
     // The knowledge region stands empty while no dock child is matched —
     // the interims retired; the writing-owned slots stand.
@@ -477,8 +478,8 @@ describe("the dock registry composition (W5 Task 1)", () => {
 
   it("opening the tab navigates to the dock route — the knowledge region yields to the Outlet", async () => {
     const router = await renderDock();
-    const group = screen.getByRole("group", { name: de["writing.workspace.dock.tabs"] });
-    fireEvent.click(within(group).getByRole("button", { name: de["knowledge.dockTitle"] }));
+    const group = screen.getByRole("group", { name: catalogText(de, "writing.workspace.dock.tabs") });
+    fireEvent.click(within(group).getByRole("button", { name: catalogText(de, "knowledge.dockTitle") }));
     // The matched child renders through the Outlet; the writing-owned
     // slots stand (content, never slots).
     expect(await screen.findByTestId("dock-face-marker")).toBeTruthy();
@@ -490,14 +491,14 @@ describe("the dock registry composition (W5 Task 1)", () => {
       `/novels/${novelRow().id}/${docks[0].path.split("/").pop() as string}`,
     );
     expect(
-      within(group).getByRole("button", { name: de["knowledge.dockTitle"] }).getAttribute("aria-pressed"),
+      within(group).getByRole("button", { name: catalogText(de, "knowledge.dockTitle") }).getAttribute("aria-pressed"),
     ).toBe("true");
   });
 
   it("the pressed tab closes the dock — the knowledge region empties again", async () => {
     const router = await renderDock();
-    const group = screen.getByRole("group", { name: de["writing.workspace.dock.tabs"] });
-    const tab = within(group).getByRole("button", { name: de["knowledge.dockTitle"] });
+    const group = screen.getByRole("group", { name: catalogText(de, "writing.workspace.dock.tabs") });
+    const tab = within(group).getByRole("button", { name: catalogText(de, "knowledge.dockTitle") });
     fireEvent.click(tab);
     expect(await screen.findByTestId("dock-face-marker")).toBeTruthy();
     fireEvent.click(tab);
@@ -512,9 +513,9 @@ describe("the dock registry composition (W5 Task 1)", () => {
     const novel = novelRow();
     await renderDock(novel, `/novels/${novel.id}/${docks[0].path.split("/").pop() as string}`);
     expect(screen.getByTestId("dock-face-marker")).toBeTruthy();
-    const group = screen.getByRole("group", { name: de["writing.workspace.dock.tabs"] });
+    const group = screen.getByRole("group", { name: catalogText(de, "writing.workspace.dock.tabs") });
     expect(
-      within(group).getByRole("button", { name: de["knowledge.dockTitle"] }).getAttribute("aria-pressed"),
+      within(group).getByRole("button", { name: catalogText(de, "knowledge.dockTitle") }).getAttribute("aria-pressed"),
     ).toBe("true");
   });
 });
@@ -525,12 +526,12 @@ describe("the Lore & Graph tab — the registry's second row (#870)", () => {
     const lore = docks.find((dock) => dock.id === "writing.lore");
     expect(lore).toBeTruthy();
     expect(lore?.path).toBe(`/novels/$novelId/lore`);
-    const group = screen.getByRole("group", { name: de["writing.workspace.dock.tabs"] });
+    const group = screen.getByRole("group", { name: catalogText(de, "writing.workspace.dock.tabs") });
     expect(within(group).getAllByRole("button")).toHaveLength(3);
-    const tab = within(group).getByRole("button", { name: de["writing.loreDockTitle"] });
+    const tab = within(group).getByRole("button", { name: catalogText(de, "writing.loreDockTitle") });
     expect(tab.getAttribute("aria-pressed")).toBe("false");
     const narratrix = within(group).getByRole("button", {
-      name: de["writing.narratrixDockTitle"],
+      name: catalogText(de, "writing.narratrixDockTitle"),
     });
     expect(narratrix.getAttribute("aria-pressed")).toBe("false");
     // No chip count rides the lore tab — no source data exists to count
@@ -540,15 +541,15 @@ describe("the Lore & Graph tab — the registry's second row (#870)", () => {
 
   it("opening the Lore & Graph tab navigates to its route — the URL is the open state", async () => {
     const router = await renderDock();
-    const group = screen.getByRole("group", { name: de["writing.workspace.dock.tabs"] });
-    fireEvent.click(within(group).getByRole("button", { name: de["writing.loreDockTitle"] }));
+    const group = screen.getByRole("group", { name: catalogText(de, "writing.workspace.dock.tabs") });
+    fireEvent.click(within(group).getByRole("button", { name: catalogText(de, "writing.loreDockTitle") }));
     expect(await screen.findByText("writing.lore face")).toBeTruthy();
     expect(router.state.location.pathname).toBe(`/novels/${novelRow().id}/lore`);
     expect(
-      within(group).getByRole("button", { name: de["writing.loreDockTitle"] }).getAttribute("aria-pressed"),
+      within(group).getByRole("button", { name: catalogText(de, "writing.loreDockTitle") }).getAttribute("aria-pressed"),
     ).toBe("true");
     expect(
-      within(group).getByRole("button", { name: de["knowledge.dockTitle"] }).getAttribute("aria-pressed"),
+      within(group).getByRole("button", { name: catalogText(de, "knowledge.dockTitle") }).getAttribute("aria-pressed"),
     ).toBe("false");
     // The writing-owned slots stand behind either tab's face.
     expect(screen.getByTestId("dock-atmosphere")).toBeTruthy();
@@ -558,8 +559,8 @@ describe("the Lore & Graph tab — the registry's second row (#870)", () => {
 
   it("the pressed Lore & Graph tab closes its dock again", async () => {
     const router = await renderDock(novelRow(), `/novels/${novelRow().id}/lore`);
-    const group = screen.getByRole("group", { name: de["writing.workspace.dock.tabs"] });
-    const tab = within(group).getByRole("button", { name: de["writing.loreDockTitle"] });
+    const group = screen.getByRole("group", { name: catalogText(de, "writing.workspace.dock.tabs") });
+    const tab = within(group).getByRole("button", { name: catalogText(de, "writing.loreDockTitle") });
     expect(tab.getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(tab);
     await waitFor(() => expect(screen.queryByText("writing.lore face")).toBeNull());
@@ -569,8 +570,8 @@ describe("the Lore & Graph tab — the registry's second row (#870)", () => {
 
   it("opening the Lore & Graph tab carries the active entry's scene in the search param", async () => {
     const router = await renderDock(novelRow(), undefined, K1S2);
-    const group = screen.getByRole("group", { name: de["writing.workspace.dock.tabs"] });
-    fireEvent.click(within(group).getByRole("button", { name: de["writing.loreDockTitle"] }));
+    const group = screen.getByRole("group", { name: catalogText(de, "writing.workspace.dock.tabs") });
+    fireEvent.click(within(group).getByRole("button", { name: catalogText(de, "writing.loreDockTitle") }));
     await waitFor(() =>
       expect(router.state.location.pathname).toBe(`/novels/${novelRow().id}/lore`),
     );
@@ -628,18 +629,20 @@ describe("the Lore & Graph tab — the registry's second row (#870)", () => {
   });
 
   it("the lore catalog family stands in parity, each language its own words", () => {
+    const deCatalog = de;
+    if (deCatalog === undefined) throw new Error("missing catalog");
     const keys = [
       "writing.loreDockTitle",
-      ...Object.keys(de).filter((key) => key.startsWith("writing.loreDock.")),
+      ...Object.keys(deCatalog).filter((key) => key.startsWith("writing.loreDock.")),
     ];
     expect(keys.length).toBeGreaterThan(1);
     for (const key of keys) {
       for (const locale of ["en", "fr"] as const) {
-        expect(merged[locale][key as keyof typeof en], `${locale}/${key}`).toBeTruthy();
+        expect(catalogText(merged[locale], key as keyof Catalog), `${locale}/${key}`).toBeTruthy();
       }
     }
-    expect(en["writing.loreDock.title"]).not.toBe(de["writing.loreDock.title"]);
-    expect(en["writing.loreDock.openGraph"]).not.toBe(de["writing.loreDock.openGraph"]);
+    expect(en["writing.loreDock.title"]).not.toBe(catalogText(de, "writing.loreDock.title"));
+    expect(en["writing.loreDock.openGraph"]).not.toBe(catalogText(de, "writing.loreDock.openGraph"));
   });
 });
 
@@ -687,11 +690,13 @@ describe("the dock speaks du-tone in every catalog — no German fallback", () =
     // The global i18n gate pins whole-catalog parity; this pins the dock's
     // family specifically — every key present in all three, and the note
     // copy actually translated (a copied German string would pass parity).
-    const keys = Object.keys(de).filter((key) => key.startsWith("writing.workspace.dock."));
+    const deCatalog = de;
+    if (deCatalog === undefined) throw new Error("missing catalog");
+    const keys = Object.keys(deCatalog).filter((key) => key.startsWith("writing.workspace.dock."));
     expect(keys.length).toBeGreaterThan(0);
     for (const key of keys) {
       for (const locale of ["en", "fr"] as const) {
-        expect(merged[locale][key as keyof typeof en], `${locale}/${key}`).toBeTruthy();
+        expect(catalogText(merged[locale], key as keyof Catalog), `${locale}/${key}`).toBeTruthy();
       }
     }
     const translated = [
@@ -700,8 +705,8 @@ describe("the dock speaks du-tone in every catalog — no German fallback", () =
       "writing.workspace.dock.title",
     ] as const;
     for (const key of translated) {
-      expect(en[key], key).not.toBe(de[key]);
-      expect(fr[key], key).not.toBe(de[key]);
+      expect(en[key], key).not.toBe(catalogText(de, key));
+      expect(catalogText(fr, key), key).not.toBe(catalogText(de, key));
     }
   });
 });
