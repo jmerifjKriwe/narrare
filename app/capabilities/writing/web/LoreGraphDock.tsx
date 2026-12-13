@@ -33,12 +33,8 @@ import { useId, useMemo, useState } from "react";
 
 import type { Entity, ScenePassage } from "@shell/lib/api/client";
 import { useTranslation } from "@shell/lib/i18n";
-import {
-  useChaptersQuery,
-  useEntitiesQuery,
-  useNovelRelationsQuery,
-  useScenePassagesQuery,
-} from "@shell/lib/query";
+import { useChaptersQuery, useEntitiesQuery, useNovelRelationsQuery } from "@shell/lib/query";
+import { useScenePassagesQuery } from "./writingQuery";
 import { FOCUS } from "@shell/ui/card";
 import { Icon } from "@shell/ui/icons";
 

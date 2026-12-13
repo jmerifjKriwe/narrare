@@ -16,7 +16,8 @@ vi.mock("@shell/lib/api/client", () => ({
 }));
 
 import { applyLocale } from "@shell/lib/locale";
-import { queryClient, type SceneDraft } from "@shell/lib/query";
+import { queryClient } from "@shell/lib/query";
+import { type SceneDraft } from "./planningQuery";
 import { apiMock } from "@shell/lib/test/api";
 import { de } from "@shell/lib/test/catalogs";
 

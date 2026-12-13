@@ -39,13 +39,8 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation, type MessageKey } from "@shell/lib/i18n";
 import { usePageTitle } from "@shell/lib/pageTitle";
 import { formatNumber } from "@shell/lib/format";
-import {
-  useChaptersQuery,
-  useNovelQuery,
-  useNovelScenes,
-  useSetChapterStage,
-  useStoryboard,
-} from "@shell/lib/query";
+import { useChaptersQuery, useNovelQuery } from "@shell/lib/query";
+import { useNovelScenes, useSetChapterStage, useStoryboard } from "./planningQuery";
 import { FOCUS } from "@shell/ui/card";
 import { Icon } from "@shell/ui/icons";
 

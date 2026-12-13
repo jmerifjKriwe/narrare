@@ -53,7 +53,7 @@ import {
   useMergeEntities,
   useUpdateEntity,
   useUpdateRelation,
-} from "@shell/lib/query";
+} from "./knowledgeQuery";
 import { FOCUS } from "@shell/ui/card";
 import { Icon } from "@shell/ui/icons";
 import { useEscapeRefusal, useModalKeys } from "@shell/ui/modalKeys";
