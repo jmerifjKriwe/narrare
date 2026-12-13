@@ -86,9 +86,9 @@ describe("the planning reads", () => {
     created_at: "2026-11-19T10:00:00Z",
     updated_at: "2026-11-19T10:00:00Z",
   };
-  const SECOND_CHAPTER = { ...CHAPTERS[0], id: "c2", position: 1 };
+  const SECOND_CHAPTER = { ...CHAPTERS[0]!, id: "c2", position: 1 };
   const AGGREGATE_C1 = {
-    chapter_id: CHAPTERS[0].id,
+    chapter_id: CHAPTERS[0]!.id,
     manuscript_scenes: [],
     scenes: [],
     counts: { written: 0, planned: 0, unplanned: 0, planned_only: 0, backfill: 0 },
@@ -209,7 +209,7 @@ describe("the planning reads", () => {
       }
       throw new Error(`unexpected GET: ${path}`);
     });
-    const hook = renderHook(() => useNovelScenes([CHAPTERS[0], SECOND_CHAPTER]), { wrapper });
+    const hook = renderHook(() => useNovelScenes([CHAPTERS[0]!, SECOND_CHAPTER]), { wrapper });
 
     await waitFor(() => expect(hook.result.current.isSuccess).toBe(true));
     expect(hook.result.current.data).toEqual([AGGREGATE_C1, AGGREGATE_C1]);
@@ -219,22 +219,22 @@ describe("the planning reads", () => {
       ([path]) => path === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes",
     );
     expect(asks).toHaveLength(2);
-    expect(asks[0][1]).toMatchObject({ params: { path: { chapter_id: CHAPTERS[0].id } } });
-    expect(asks[1][1]).toMatchObject({ params: { path: { chapter_id: SECOND_CHAPTER.id } } });
-    expect(queryClient.getQueryState(["planning", "scenes", CHAPTERS[0].id])?.status).toBe("success");
+    expect(asks[0]![1]).toMatchObject({ params: { path: { chapter_id: CHAPTERS[0]!.id } } });
+    expect(asks[1]![1]).toMatchObject({ params: { path: { chapter_id: SECOND_CHAPTER.id } } });
+    expect(queryClient.getQueryState(["planning", "scenes", CHAPTERS[0]!.id])?.status).toBe("success");
     expect(queryClient.getQueryState(["planning", "scenes", SECOND_CHAPTER.id])?.status).toBe("success");
   });
 
   it("a chapter whose aggregate read fails answers the fan-out with an error", async () => {
     api.GET.mockImplementation(async (_path: string, init?: { params?: { path?: { chapter_id?: string } } }) => {
-      if (init?.params?.path?.chapter_id === CHAPTERS[0].id) {
+      if (init?.params?.path?.chapter_id === CHAPTERS[0]!.id) {
         return reply.get("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 404, {
           detail: "chapter not found",
         });
       }
       return reply.get("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 200, AGGREGATE_C2);
     });
-    const hook = renderHook(() => useNovelScenes([CHAPTERS[0], SECOND_CHAPTER]), { wrapper });
+    const hook = renderHook(() => useNovelScenes([CHAPTERS[0]!, SECOND_CHAPTER]), { wrapper });
 
     await waitFor(() => expect(hook.result.current.isError).toBe(true));
     expect(hook.result.current.data).toBeUndefined();
@@ -244,12 +244,12 @@ describe("the planning reads", () => {
     api.GET.mockResolvedValue(
       reply.get("/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes", 200, AGGREGATE_C1),
     );
-    const hook = renderHook(() => useNovelScenes([CHAPTERS[0], SECOND_CHAPTER]), { wrapper });
+    const hook = renderHook(() => useNovelScenes([CHAPTERS[0]!, SECOND_CHAPTER]), { wrapper });
     await waitFor(() => expect(hook.result.current.isSuccess).toBe(true));
     hook.unmount();
 
     invalidateChapterScenes(SECOND_CHAPTER.id);
     expect(queryClient.getQueryState(["planning", "scenes", SECOND_CHAPTER.id])?.isInvalidated).toBe(true);
-    expect(queryClient.getQueryState(["planning", "scenes", CHAPTERS[0].id])?.isInvalidated).toBe(false);
+    expect(queryClient.getQueryState(["planning", "scenes", CHAPTERS[0]!.id])?.isInvalidated).toBe(false);
   });
 });
