@@ -60,7 +60,7 @@ jobs:
             --sha "$SHA" | tee -a "$GITHUB_OUTPUT"
 
   render:
-    name: render (${{ matrix.recipe }})
+    name: render
     needs: decide
     if: needs.decide.outputs.run == 'true'
     runs-on: ubuntu-latest

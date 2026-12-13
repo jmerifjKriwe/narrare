@@ -188,6 +188,7 @@ def test_the_pgvector_pin_reads_every_live_carrier() -> None:
         ".github/workflows/mutation.yml",
         ".github/workflows/_e2e.yml",
         ".github/workflows/screenshots.yml",
+        ".github/workflows/demo-videos.yml",
         ".github/workflows/publish.yml",
         ".github/workflows/release-gates.yml",
         ".github/actions/container-smoke/action.yml",

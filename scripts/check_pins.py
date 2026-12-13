@@ -110,6 +110,7 @@ PINS: tuple[Pin, ...] = (
             (".github/workflows/mutation.yml", 2),
             (".github/workflows/_e2e.yml", 1),
             (".github/workflows/screenshots.yml", 1),
+            (".github/workflows/demo-videos.yml", 1),
             # One ref in each workflow: the other carries the `# pg18`
             # marker and belongs to the pin below. The upgrade gate's
             # ref moved into the shared container-upgrade action.
