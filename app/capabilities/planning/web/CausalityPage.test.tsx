@@ -309,13 +309,13 @@ describe("the chain renders the novel's real scenes", () => {
     const track = await screen.findByTestId("causality-track");
     const groups = within(track).getAllByTestId("causality-chapter");
     expect(groups).toHaveLength(2);
-    expect(within(groups[0]).getByText(catalogText(de, "planning.storyboard.chapterCard").replace("{position}", "1"))).toBeTruthy();
-    expect(within(groups[0]).getByText("Ankunft")).toBeTruthy();
-    expect(within(groups[1]).getByText("Notfall-Code")).toBeTruthy();
+    expect(within(groups[0]!).getByText(catalogText(de, "planning.storyboard.chapterCard").replace("{position}", "1"))).toBeTruthy();
+    expect(within(groups[0]!).getByText("Ankunft")).toBeTruthy();
+    expect(within(groups[1]!).getByText("Notfall-Code")).toBeTruthy();
     // The label counts entries (written scenes plus planned-only plans),
     // not written scenes alone.
-    expect(within(groups[0]).getByText(format("planning.causality.entriesCount", { count: 2 }))).toBeTruthy();
-    expect(within(groups[1]).getByText(format("planning.causality.entriesCount", { count: 1 }))).toBeTruthy();
+    expect(within(groups[0]!).getByText(format("planning.causality.entriesCount", { count: 2 }))).toBeTruthy();
+    expect(within(groups[1]!).getByText(format("planning.causality.entriesCount", { count: 1 }))).toBeTruthy();
 
     // The fan-out asked each chapter once.
     const asks = api.GET.mock.calls.filter(
@@ -324,18 +324,18 @@ describe("the chain renders the novel's real scenes", () => {
     expect(asks).toHaveLength(2);
 
     // The scenes of chapter 1 in the server's own order — no client re-sort.
-    const firstGroupScenes = within(groups[0]).getAllByTestId("causality-scene");
+    const firstGroupScenes = within(groups[0]!).getAllByTestId("causality-scene");
     expect(firstGroupScenes).toHaveLength(2);
-    expect(firstGroupScenes[0].textContent).toContain("Kalibrierung der Messsonde");
-    expect(firstGroupScenes[1].textContent).toContain("Das Artefakt im Schacht");
-    const secondGroupScenes = within(groups[1]).getAllByTestId("causality-scene");
+    expect(firstGroupScenes[0]!.textContent).toContain("Kalibrierung der Messsonde");
+    expect(firstGroupScenes[1]!.textContent).toContain("Das Artefakt im Schacht");
+    const secondGroupScenes = within(groups[1]!).getAllByTestId("causality-scene");
     expect(secondGroupScenes).toHaveLength(1);
   });
 
   it("the scene cards carry only the real fields — title, Konflikt, Auflösung, status", async () => {
     await renderCausality();
     const cards = await screen.findAllByTestId("causality-scene");
-    const scene = cards[0];
+    const scene = cards[0]!;
     expect(within(scene).getByText(
       catalogText(de, "planning.storyboard.sceneLabel")
         .replace("{chapter}", "1")
@@ -362,7 +362,7 @@ describe("the chain renders the novel's real scenes", () => {
     const groups = await screen.findAllByTestId("causality-chapter");
     // Chapter 1's second written scene carries a plan whose conflict and
     // resolution are both still empty.
-    const scene = within(groups[0]).getAllByTestId("causality-scene")[1];
+    const scene = within(groups[0]!).getAllByTestId("causality-scene")[1]!;
     const dashes = within(scene).getAllByText("—");
     expect(dashes.length).toBeGreaterThanOrEqual(2);
     // The Konflikt and Auflösung labels still name the slots (each label
@@ -507,25 +507,25 @@ describe("the chain renders the novel's real scenes", () => {
     // chapter 2 (one scene).
     const links = within(track).getAllByTestId("causality-link");
     expect(links).toHaveLength(1);
-    expect(within(links[0]).getByText(catalogText(de, "planning.causality.forces"))).toBeTruthy();
+    expect(within(links[0]!).getByText(catalogText(de, "planning.causality.forces"))).toBeTruthy();
 
     // One chapter transition between the two scene-bearing groups, without
     // an invented summary sentence.
     const transitions = within(track).getAllByTestId("causality-transition");
     expect(transitions).toHaveLength(1);
-    expect(within(transitions[0]).getByText(catalogText(de, "planning.causality.chapterTransition"))).toBeTruthy();
+    expect(within(transitions[0]!).getByText(catalogText(de, "planning.causality.chapterTransition"))).toBeTruthy();
 
     // The connector labels are real content, not decor: they reach the
     // accessibility tree (only the glyphs stay hidden — a glyph is never
     // its own accessible name), and „Erzwingt" stands in reading order
     // between exactly the two scenes it holds together.
-    expect(links[0].getAttribute("aria-hidden")).toBeNull();
-    expect(transitions[0].getAttribute("aria-hidden")).toBeNull();
-    const forces = within(links[0]).getByText(catalogText(de, "planning.causality.forces"));
+    expect(links[0]!.getAttribute("aria-hidden")).toBeNull();
+    expect(transitions[0]!.getAttribute("aria-hidden")).toBeNull();
+    const forces = within(links[0]!).getByText(catalogText(de, "planning.causality.forces"));
     expect(forces.closest('[aria-hidden="true"]')).toBeNull();
     const scenes = within(track).getAllByTestId("causality-scene");
-    expect(scenes[0].compareDocumentPosition(forces) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(scenes[1].compareDocumentPosition(forces) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    expect(scenes[0]!.compareDocumentPosition(forces) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(scenes[1]!.compareDocumentPosition(forces) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
   });
 
   it("the header chips derive from real counts — chapters, scenes, gaps", async () => {
@@ -635,12 +635,12 @@ describe("the chain reads both sources", () => {
     const track = await screen.findByTestId("causality-track");
     const cards = within(track).getAllByTestId("causality-scene");
     expect(cards).toHaveLength(2);
-    expect(cards[0].textContent).toContain("Die geschriebene Szene");
-    expect(cards[0].textContent).not.toContain(catalogText(de, "planning.storyboard.plannedOnly"));
-    expect(cards[1].textContent).toContain("Der Plan ohne Szene");
-    expect(within(cards[1]).getByText(catalogText(de, "planning.storyboard.plannedOnly"))).toBeTruthy();
+    expect(cards[0]!.textContent).toContain("Die geschriebene Szene");
+    expect(cards[0]!.textContent).not.toContain(catalogText(de, "planning.storyboard.plannedOnly"));
+    expect(cards[1]!.textContent).toContain("Der Plan ohne Szene");
+    expect(within(cards[1]!).getByText(catalogText(de, "planning.storyboard.plannedOnly"))).toBeTruthy();
     expect(
-      cards[0].compareDocumentPosition(cards[1]) & Node.DOCUMENT_POSITION_FOLLOWING,
+      cards[0]!.compareDocumentPosition(cards[1]!) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
   });
 

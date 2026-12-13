@@ -183,8 +183,8 @@ function storyboardRow(structureId: StructureId, overrides: Partial<Storyboard> 
     stages: keys.map((key, index) => ({
       key,
       title_key: `storyboard.stage.${key}`,
-      from: ratios[index][0],
-      to: ratios[index][1],
+      from: ratios[index]![0],
+      to: ratios[index]![1],
       chapters: chapters.filter((chapter) => chapter.stage_key === key),
     })),
     ...overrides,
@@ -369,7 +369,7 @@ function remapAnswer(target: string, confirm: boolean) {
   const mapping = chapters.map((chapter) => ({
     chapter_id: chapter.chapter_id,
     from_stage: chapter.stage_key,
-    to_stage: keys[Math.min(keys.length - 1, Math.floor((chapter.position / 2) * keys.length))],
+    to_stage: keys[Math.min(keys.length - 1, Math.floor((chapter.position / 2) * keys.length))]!,
   }));
   if (remapForeignEntry) {
     // A row whose chapter no board list resolves — the dialog must omit
@@ -478,9 +478,9 @@ beforeEach(() => {
     if (_path === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/stage") {
       const chapterId = init?.params?.path?.chapter_id ?? "c1";
       const stageKey = init?.body?.stage_key ?? "resolution";
-      BOARD_CHAPTERS[chapterId] = { ...BOARD_CHAPTERS[chapterId], stage_key: stageKey, assignment_source: "assigned" };
+      BOARD_CHAPTERS[chapterId] = { ...BOARD_CHAPTERS[chapterId]!, stage_key: stageKey, assignment_source: "assigned" };
       return Promise.resolve(
-        reply.put("/api/planning/novels/{novel_id}/chapters/{chapter_id}/stage", 200, BOARD_CHAPTERS[chapterId]),
+        reply.put("/api/planning/novels/{novel_id}/chapters/{chapter_id}/stage", 200, BOARD_CHAPTERS[chapterId]!),
       );
     }
     if (_path === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes") {
@@ -493,9 +493,9 @@ beforeEach(() => {
       if (scenesPutConflict) {
         const chapterId = init?.params?.path?.chapter_id ?? "";
         const moved = sceneAggregate(chapterId, "2026-11-19T12:00:00Z");
-        moved.scenes[0] = { ...moved.scenes[0], title: "Vom Server nach dem Lesen geändert" };
+        moved.scenes[0] = { ...moved.scenes[0]!, title: "Vom Server nach dem Lesen geändert" };
         moved.manuscript_scenes[0] = {
-          ...moved.manuscript_scenes[0],
+          ...moved.manuscript_scenes[0]!,
           title: "Vom Server nach dem Lesen geändert",
         };
         // The server's truth behind the 409, so the face's reload and the
@@ -589,13 +589,13 @@ describe("the board stages the novel's real chapters", () => {
     await renderStoryboard();
     const stages = await screen.findAllByTestId("storyboard-stage");
     expect(stages).toHaveLength(3);
-    expect(stages[0].getAttribute("aria-label")).toBe(catalogText(de, "storyboard.stage.setup"));
-    expect(stages[1].getAttribute("aria-label")).toBe(catalogText(de, "storyboard.stage.confrontation"));
-    expect(stages[2].getAttribute("aria-label")).toBe(catalogText(de, "storyboard.stage.resolution"));
+    expect(stages[0]!.getAttribute("aria-label")).toBe(catalogText(de, "storyboard.stage.setup"));
+    expect(stages[1]!.getAttribute("aria-label")).toBe(catalogText(de, "storyboard.stage.confrontation"));
+    expect(stages[2]!.getAttribute("aria-label")).toBe(catalogText(de, "storyboard.stage.resolution"));
     // The chapters stand where their stage_key names.
-    expect(within(stages[0]).getByText("Ankunft auf Horizon Station")).toBeTruthy();
-    expect(within(stages[1]).getByText("Das Signal im Permafrost")).toBeTruthy();
-    expect(within(stages[2]).getByText("Konfrontation am Relais")).toBeTruthy();
+    expect(within(stages[0]!).getByText("Ankunft auf Horizon Station")).toBeTruthy();
+    expect(within(stages[1]!).getByText("Das Signal im Permafrost")).toBeTruthy();
+    expect(within(stages[2]!).getByText("Konfrontation am Relais")).toBeTruthy();
     // The reads carry the novel.
     expect(api.GET.mock.calls.some(([p]) => p === "/api/planning/novels/{novel_id}/storyboard")).toBe(true);
   });
@@ -605,8 +605,8 @@ describe("the board stages the novel's real chapters", () => {
     await renderStoryboard();
     const stages = await screen.findAllByTestId("storyboard-stage");
     expect(stages).toHaveLength(5);
-    expect(stages[0].getAttribute("aria-label")).toBe(catalogText(de, "storyboard.stage.exposition"));
-    expect(stages[4].getAttribute("aria-label")).toBe(catalogText(de, "storyboard.stage.resolution"));
+    expect(stages[0]!.getAttribute("aria-label")).toBe(catalogText(de, "storyboard.stage.exposition"));
+    expect(stages[4]!.getAttribute("aria-label")).toBe(catalogText(de, "storyboard.stage.resolution"));
     // The switcher marks the standing structure active.
     const active = screen.getByRole("button", { name: literal(catalogText(de, "storyboard.structure.five-act")) });
     expect(active.getAttribute("aria-pressed")).toBe("true");
@@ -636,7 +636,7 @@ describe("the board stages the novel's real chapters", () => {
     await renderStoryboard();
     const stages = await screen.findAllByTestId("storyboard-stage");
     // Akt II: 50 % of the unit interval, c2's 6.120 words standing in it.
-    expect(within(stages[1]).getByText("ca. 50 % · 6.120 W.")).toBeTruthy();
+    expect(within(stages[1]!).getByText("ca. 50 % · 6.120 W.")).toBeTruthy();
   });
 
   it("the word-total chip reads the novel's real target and totals", async () => {
@@ -703,12 +703,12 @@ describe("the stage assignment PUT", () => {
     // The board refetches: the card stands in its new column.
     const stages = await screen.findAllByTestId("storyboard-stage");
     await waitFor(() =>
-      expect(within(stages[2]).getByText("Ankunft auf Horizon Station")).toBeTruthy(),
+      expect(within(stages[2]!).getByText("Ankunft auf Horizon Station")).toBeTruthy(),
     );
   });
 
   it("an untitled chapter's stage select names the card's fallback title", async () => {
-    BOARD_CHAPTERS.c1 = { ...BOARD_CHAPTERS.c1, title: "   " };
+    BOARD_CHAPTERS.c1 = { ...BOARD_CHAPTERS.c1!, title: "   " };
     await renderStoryboard();
     const cards = await screen.findAllByTestId("storyboard-card");
     const untitled = cards.find(
@@ -895,7 +895,7 @@ describe("the scene drill-in", () => {
   it("selecting a chapter opens the dock with its real scenes", async () => {
     await renderStoryboard();
     const cards = await screen.findAllByTestId("storyboard-card");
-    fireEvent.click(within(cards[1]).getByText("Das Signal im Permafrost"));
+    fireEvent.click(within(cards[1]!).getByText("Das Signal im Permafrost"));
     const dock = await screen.findByTestId("drill-in");
     expect(within(dock).getByText(catalogText(de, "planning.storyboard.drillInTitle"))).toBeTruthy();
     expect(within(dock).getByText("KAPITEL 2 · 2 SZENEN")).toBeTruthy();
@@ -918,13 +918,13 @@ describe("the scene drill-in", () => {
   it("edits ride the aggregate PUT — fields, beats and status", async () => {
     await renderStoryboard();
     const cards = await screen.findAllByTestId("storyboard-card");
-    fireEvent.click(within(cards[1]).getByText("Das Signal im Permafrost"));
+    fireEvent.click(within(cards[1]!).getByText("Das Signal im Permafrost"));
     const dock = await screen.findByTestId("drill-in");
     const scenes = await within(dock).findAllByTestId("drill-in-scene");
     expect(scenes).toHaveLength(2);
 
     // Edit the first scene: purpose and a beat.
-    fireEvent.click(within(scenes[0]).getByRole("button", { name: catalogText(de, "planning.storyboard.editScene") }));
+    fireEvent.click(within(scenes[0]!).getByRole("button", { name: catalogText(de, "planning.storyboard.editScene") }));
     let dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText(catalogText(de, "planning.storyboard.purpose")), {
       target: { value: "Die Isolation des Außenpostens zeigen." },
@@ -959,22 +959,22 @@ describe("the scene drill-in", () => {
     const call = api.PUT.mock.calls.find(([, init]) => (init as { params?: { path?: { chapter_id?: string } } })?.params?.path?.chapter_id === "c2");
     const body = (call?.[1] as { body: { scenes: { id: string; purpose: string; beats: string[] }[] } }).body;
     expect(body.scenes.map((scene) => scene.id)).toEqual(["s-2-1", "s-2-2"]);
-    expect(body.scenes[0].purpose).toBe("Die Isolation des Außenpostens zeigen.");
-    expect(body.scenes[0].beats).toContain("Dritter Beat");
+    expect(body.scenes[0]!.purpose).toBe("Die Isolation des Außenpostens zeigen.");
+    expect(body.scenes[0]!.beats).toContain("Dritter Beat");
   });
 
   it("an added scene rides the PUT with a minted id; a removed one is absent", async () => {
     await renderStoryboard();
     const cards = await screen.findAllByTestId("storyboard-card");
-    fireEvent.click(within(cards[1]).getByText("Das Signal im Permafrost"));
+    fireEvent.click(within(cards[1]!).getByText("Das Signal im Permafrost"));
     const dock = await screen.findByTestId("drill-in");
     fireEvent.click(within(dock).getByRole("button", { name: /Szene zu Kapitel 2 hinzufügen/ }));
     let scenes = await within(dock).findAllByTestId("drill-in-scene");
     expect(scenes).toHaveLength(3);
-    expect(within(scenes[2]).getByText(/Ohne Titel/)).toBeTruthy();
+    expect(within(scenes[2]!).getByText(/Ohne Titel/)).toBeTruthy();
 
     // Remove the first scene through its confirm.
-    fireEvent.click(within(scenes[0]).getByRole("button", { name: catalogText(de, "planning.storyboard.removeLinkedPlan") }));
+    fireEvent.click(within(scenes[0]!).getByRole("button", { name: catalogText(de, "planning.storyboard.removeLinkedPlan") }));
     const confirm = await screen.findByRole("alertdialog");
     fireEvent.click(within(confirm).getByRole("button", { name: catalogText(de, "planning.storyboard.deleteSceneConfirm") }));
 
@@ -992,12 +992,12 @@ describe("the scene drill-in", () => {
   it("the stale version surfaces the conflict face — no silent clobber (Review Focus 1)", async () => {
     await renderStoryboard();
     const cards = await screen.findAllByTestId("storyboard-card");
-    fireEvent.click(within(cards[1]).getByText("Das Signal im Permafrost"));
+    fireEvent.click(within(cards[1]!).getByText("Das Signal im Permafrost"));
     const dock = await screen.findByTestId("drill-in");
     const scenes = await within(dock).findAllByTestId("drill-in-scene");
 
     // Dirty the draft through the edit dialog.
-    fireEvent.click(within(scenes[0]).getByRole("button", { name: catalogText(de, "planning.storyboard.editScene") }));
+    fireEvent.click(within(scenes[0]!).getByRole("button", { name: catalogText(de, "planning.storyboard.editScene") }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText(catalogText(de, "planning.storyboard.conflict")), {
       target: { value: "Ein anderer Konflikt." },
@@ -1031,10 +1031,10 @@ describe("the scene drill-in", () => {
   it("the conflict's fresh load adopts the server's copy and drops the draft", async () => {
     await renderStoryboard();
     const cards = await screen.findAllByTestId("storyboard-card");
-    fireEvent.click(within(cards[1]).getByText("Das Signal im Permafrost"));
+    fireEvent.click(within(cards[1]!).getByText("Das Signal im Permafrost"));
     const dock = await screen.findByTestId("drill-in");
     const scenes = await within(dock).findAllByTestId("drill-in-scene");
-    fireEvent.click(within(scenes[0]).getByRole("button", { name: catalogText(de, "planning.storyboard.editScene") }));
+    fireEvent.click(within(scenes[0]!).getByRole("button", { name: catalogText(de, "planning.storyboard.editScene") }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText(catalogText(de, "planning.storyboard.purpose")), {
       target: { value: "Lokale Antwort, die der Server nie sah." },
@@ -1057,10 +1057,10 @@ describe("the scene drill-in", () => {
   it("the save bar discards the draft without a write", async () => {
     await renderStoryboard();
     const cards = await screen.findAllByTestId("storyboard-card");
-    fireEvent.click(within(cards[1]).getByText("Das Signal im Permafrost"));
+    fireEvent.click(within(cards[1]!).getByText("Das Signal im Permafrost"));
     const dock = await screen.findByTestId("drill-in");
     const scenes = await within(dock).findAllByTestId("drill-in-scene");
-    fireEvent.click(within(scenes[0]).getByRole("button", { name: catalogText(de, "planning.storyboard.editScene") }));
+    fireEvent.click(within(scenes[0]!).getByRole("button", { name: catalogText(de, "planning.storyboard.editScene") }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText(catalogText(de, "planning.storyboard.purpose")), {
       target: { value: "Weg damit." },
@@ -1076,10 +1076,10 @@ describe("the storyboard modal scrim", () => {
   it("is a presentation layer, not a keyboard stop; a press outside closes the scene edit and returns focus", async () => {
     await renderStoryboard();
     const cards = await screen.findAllByTestId("storyboard-card");
-    fireEvent.click(within(cards[1]).getByText("Das Signal im Permafrost"));
+    fireEvent.click(within(cards[1]!).getByText("Das Signal im Permafrost"));
     const dock = await screen.findByTestId("drill-in");
     const scenes = await within(dock).findAllByTestId("drill-in-scene");
-    const editButton = within(scenes[0]).getByRole("button", { name: catalogText(de, "planning.storyboard.editScene") });
+    const editButton = within(scenes[0]!).getByRole("button", { name: catalogText(de, "planning.storyboard.editScene") });
     fireEvent.click(editButton);
 
     const scrim = await screen.findByTestId("modal-scrim-scene-edit");
@@ -1098,10 +1098,10 @@ describe("the storyboard modal scrim", () => {
   it("the destructive confirm's scrim does not dismiss", async () => {
     await renderStoryboard();
     const cards = await screen.findAllByTestId("storyboard-card");
-    fireEvent.click(within(cards[1]).getByText("Das Signal im Permafrost"));
+    fireEvent.click(within(cards[1]!).getByText("Das Signal im Permafrost"));
     const dock = await screen.findByTestId("drill-in");
     const scenes = await within(dock).findAllByTestId("drill-in-scene");
-    fireEvent.click(within(scenes[0]).getByRole("button", { name: catalogText(de, "planning.storyboard.removeLinkedPlan") }));
+    fireEvent.click(within(scenes[0]!).getByRole("button", { name: catalogText(de, "planning.storyboard.removeLinkedPlan") }));
 
     const scrim = await screen.findByTestId("modal-scrim-scene-remove");
     expect(scrim.getAttribute("role")).toBe("presentation");
@@ -1127,10 +1127,10 @@ describe("the review fixes", () => {
    *  preamble of the guard pins. */
   async function dirtySignalCopy() {
     const cards = await screen.findAllByTestId("storyboard-card");
-    fireEvent.click(within(cards[1]).getByText("Das Signal im Permafrost"));
+    fireEvent.click(within(cards[1]!).getByText("Das Signal im Permafrost"));
     const dock = await screen.findByTestId("drill-in");
     const scenes = await within(dock).findAllByTestId("drill-in-scene");
-    fireEvent.click(within(scenes[0]).getByRole("button", { name: catalogText(de, "planning.storyboard.editScene") }));
+    fireEvent.click(within(scenes[0]!).getByRole("button", { name: catalogText(de, "planning.storyboard.editScene") }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText(catalogText(de, "planning.storyboard.purpose")), {
       target: { value: "Wähle mich." },
@@ -1210,7 +1210,7 @@ describe("the review fixes", () => {
 
     // The second edit rides the seeded stamp: no conflict face, a second PUT.
     const scenes = await within(dock).findAllByTestId("drill-in-scene");
-    fireEvent.click(within(scenes[0]).getByRole("button", { name: catalogText(de, "planning.storyboard.editScene") }));
+    fireEvent.click(within(scenes[0]!).getByRole("button", { name: catalogText(de, "planning.storyboard.editScene") }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText(catalogText(de, "planning.storyboard.purpose")), {
       target: { value: "Zweite Antwort." },
@@ -1286,7 +1286,7 @@ describe("the review fixes", () => {
     // (and the unversioned overwrite its retry would re-send) must have
     // retired with the chapter it belonged to.
     const scenes = await within(screen.getByTestId("drill-in")).findAllByTestId("drill-in-scene");
-    fireEvent.click(within(scenes[0]).getByRole("button", { name: catalogText(de, "planning.storyboard.editScene") }));
+    fireEvent.click(within(scenes[0]!).getByRole("button", { name: catalogText(de, "planning.storyboard.editScene") }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText(catalogText(de, "planning.storyboard.purpose")), {
       target: { value: "Antwort des nächsten Kapitels." },
@@ -1309,7 +1309,7 @@ describe("the review fixes, second round", () => {
   /** Chapter 2 selected with its dock standing — the shared preamble. */
   async function openSignalDock() {
     const cards = await screen.findAllByTestId("storyboard-card");
-    fireEvent.click(within(cards[1]).getByText("Das Signal im Permafrost"));
+    fireEvent.click(within(cards[1]!).getByText("Das Signal im Permafrost"));
     const dock = await screen.findByTestId("drill-in");
     await within(dock).findAllByTestId("drill-in-scene");
     return dock;
@@ -1319,7 +1319,7 @@ describe("the review fixes, second round", () => {
    *  conflict pins must not survive the fresh load. */
   async function dirtySignalCopy(dock: HTMLElement, purpose: string) {
     const scenes = within(dock).getAllByTestId("drill-in-scene");
-    fireEvent.click(within(scenes[0]).getByRole("button", { name: catalogText(de, "planning.storyboard.editScene") }));
+    fireEvent.click(within(scenes[0]!).getByRole("button", { name: catalogText(de, "planning.storyboard.editScene") }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText(catalogText(de, "planning.storyboard.purpose")), {
       target: { value: purpose },
@@ -1431,14 +1431,14 @@ describe("the review fixes, second round", () => {
     const scenes = within(dock).getAllByTestId("drill-in-scene");
 
     // The scene edit's form panel.
-    fireEvent.click(within(scenes[0]).getByRole("button", { name: catalogText(de, "planning.storyboard.editScene") }));
+    fireEvent.click(within(scenes[0]!).getByRole("button", { name: catalogText(de, "planning.storyboard.editScene") }));
     const edit = await screen.findByRole("dialog");
     expect(edit.className).toContain("max-h-[calc(100vh-2rem)]");
     expect(edit.className).toContain("overflow-y-auto");
     fireEvent.click(within(edit).getByRole("button", { name: catalogText(de, "planning.crud.cancel") }));
 
     // The scene remove's confirm panel (the discard guard shares it).
-    fireEvent.click(within(scenes[0]).getByRole("button", { name: catalogText(de, "planning.storyboard.removeLinkedPlan") }));
+    fireEvent.click(within(scenes[0]!).getByRole("button", { name: catalogText(de, "planning.storyboard.removeLinkedPlan") }));
     const remove = await screen.findByRole("alertdialog");
     expect(remove.className).toContain("max-h-[calc(100vh-2rem)]");
     expect(remove.className).toContain("overflow-y-auto");
@@ -1493,7 +1493,7 @@ describe("the review fixes, second round", () => {
 
     // The drill-in names the outage instead of loading forever — and its
     // retry re-fetches the chapters read the fan arms through.
-    fireEvent.click(within(cards[1]).getByText("Das Signal im Permafrost"));
+    fireEvent.click(within(cards[1]!).getByText("Das Signal im Permafrost"));
     const dock = await screen.findByTestId("drill-in");
     expect(await within(dock).findByText(catalogText(de, "planning.storyboard.scenesUnavailable"))).toBeTruthy();
     chaptersFail = false;
@@ -1508,7 +1508,7 @@ describe("the Codacy re-analysis round", () => {
   /** Chapter 2 selected with its dock standing. */
   async function openSignalDock() {
     const cards = await screen.findAllByTestId("storyboard-card");
-    fireEvent.click(within(cards[1]).getByText("Das Signal im Permafrost"));
+    fireEvent.click(within(cards[1]!).getByText("Das Signal im Permafrost"));
     const dock = await screen.findByTestId("drill-in");
     await within(dock).findAllByTestId("drill-in-scene");
     return dock;
@@ -1531,7 +1531,7 @@ describe("the Codacy re-analysis round", () => {
     await renderStoryboard();
     const dock = await openSignalDock();
     const scenes = within(dock).getAllByTestId("drill-in-scene");
-    fireEvent.click(within(scenes[0]).getByRole("button", { name: catalogText(de, "planning.storyboard.editScene") }));
+    fireEvent.click(within(scenes[0]!).getByRole("button", { name: catalogText(de, "planning.storyboard.editScene") }));
     let dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText(catalogText(de, "planning.storyboard.purpose")), {
       target: { value: "Erste Antwort." },
@@ -1549,7 +1549,7 @@ describe("the Codacy re-analysis round", () => {
     // over it (its only doors are a reload of a clean copy and an
     // unversioned overwrite).
     const fresh = within(dock).getAllByTestId("drill-in-scene");
-    fireEvent.click(within(fresh[0]).getByRole("button", { name: catalogText(de, "planning.storyboard.editScene") }));
+    fireEvent.click(within(fresh[0]!).getByRole("button", { name: catalogText(de, "planning.storyboard.editScene") }));
     dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText(catalogText(de, "planning.storyboard.purpose")), {
       target: { value: "Zweite Antwort nach dem Neu laden." },
@@ -1619,19 +1619,19 @@ describe("the Codacy re-analysis round", () => {
     // forbids it — only the editor's own commit refuses new doubles) —
     // set BEFORE the render, so the fan reads it whenever it fires.
     const doubled = sceneAggregate("c2");
-    doubled.scenes[0].beats.push(doubled.scenes[0].beats[0]);
+    doubled.scenes[0]!.beats.push(doubled.scenes[0]!.beats[0]!);
     AGGREGATES.set("c2", doubled);
     await renderStoryboard();
     const dock = await openSignalDock();
     expect(within(dock).getAllByText("Sonde schlägt bei 14.2 Hz aus")).toHaveLength(2);
 
     const scenes = within(dock).getAllByTestId("drill-in-scene");
-    fireEvent.click(within(scenes[0]).getByRole("button", { name: catalogText(de, "planning.storyboard.editScene") }));
+    fireEvent.click(within(scenes[0]!).getByRole("button", { name: catalogText(de, "planning.storyboard.editScene") }));
     const dialog = await screen.findByRole("dialog");
     const removes = within(dialog).getAllByRole("button", {
       name: catalogText(de, "planning.crud.removeName").replace("{name}", "Sonde schlägt bei 14.2 Hz aus"),
     });
-    fireEvent.click(removes[0]);
+    fireEvent.click(removes[0]!);
     fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, "planning.crud.saveChanges") }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
@@ -1651,7 +1651,7 @@ describe("the manuscript scenes in the storyboard and the drill-in", () => {
   async function openSignalDock() {
     await renderStoryboard();
     const cards = await screen.findAllByTestId("storyboard-card");
-    fireEvent.click(within(cards[1]).getByText("Das Signal im Permafrost"));
+    fireEvent.click(within(cards[1]!).getByText("Das Signal im Permafrost"));
     return screen.findByTestId("drill-in");
   }
 
@@ -1694,11 +1694,11 @@ describe("the manuscript scenes in the storyboard and the drill-in", () => {
 
   it("the backfill notice names the summed count and the reason", async () => {
     const first = sceneAggregate("c1");
-    first.scenes[0] = { ...first.scenes[0], link_source: "backfill" };
+    first.scenes[0] = { ...first.scenes[0]!, link_source: "backfill" };
     first.counts = countsOf(first.manuscript_scenes, first.scenes);
     AGGREGATES.set("c1", first);
     const third = sceneAggregate("c3");
-    third.scenes[0] = { ...third.scenes[0], link_source: "backfill" };
+    third.scenes[0] = { ...third.scenes[0]!, link_source: "backfill" };
     third.counts = countsOf(third.manuscript_scenes, third.scenes);
     AGGREGATES.set("c3", third);
     await renderStoryboard();
@@ -1734,8 +1734,8 @@ describe("the manuscript scenes in the storyboard and the drill-in", () => {
     fireEvent.click(within(dock).getByRole("button", { name: catalogText(de, "planning.storyboard.saveAggregate") }));
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
     const [created] = savedScenes();
-    expect(created.scene_id).toBe("m-2-1");
-    expect(created.title).toBe("Die leere Station");
+    expect(created!.scene_id).toBe("m-2-1");
+    expect(created!.title).toBe("Die leere Station");
   });
 
   it("the drill-in links a plan to a written scene", async () => {
@@ -1745,7 +1745,7 @@ describe("the manuscript scenes in the storyboard and the drill-in", () => {
       [planRow("c2", { id: "s-2-1", title: "Plan ohne Szene" })],
     );
     const dock = await openSignalDock();
-    const plannedOnly = (await within(dock).findAllByTestId("drill-in-scene"))[0];
+    const plannedOnly = (await within(dock).findAllByTestId("drill-in-scene"))[0]!;
     expect(within(plannedOnly).getByText(catalogText(de, "planning.storyboard.plannedOnly"))).toBeTruthy();
 
     fireEvent.click(within(plannedOnly).getByTestId("link-scene-s-2-1"));
@@ -1767,11 +1767,11 @@ describe("the manuscript scenes in the storyboard and the drill-in", () => {
     // The pick dirties the copy; the save is what writes the link.
     fireEvent.click(within(dock).getByRole("button", { name: catalogText(de, "planning.storyboard.saveAggregate") }));
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
-    expect(savedScenes()[0].id).toBe("s-2-1");
-    expect(savedScenes()[0].scene_id).toBe("m-2-1");
+    expect(savedScenes()[0]!.id).toBe("s-2-1");
+    expect(savedScenes()[0]!.scene_id).toBe("m-2-1");
     // Decision #11 is a display rule: the linked row showed the manuscript
     // title, while the payload keeps the plan's own title for an unlink.
-    expect(savedScenes()[0].title).toBe("Plan ohne Szene");
+    expect(savedScenes()[0]!.title).toBe("Plan ohne Szene");
   });
 
   it("the drill-in links an unplanned scene to an existing plan", async () => {
@@ -1798,11 +1798,11 @@ describe("the manuscript scenes in the storyboard and the drill-in", () => {
 
     fireEvent.click(within(dock).getByRole("button", { name: catalogText(de, "planning.storyboard.saveAggregate") }));
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
-    expect(savedScenes()[0].id).toBe("s-2-1");
-    expect(savedScenes()[0].scene_id).toBe("m-2-1");
+    expect(savedScenes()[0]!.id).toBe("s-2-1");
+    expect(savedScenes()[0]!.scene_id).toBe("m-2-1");
     // The row displays the manuscript title; the plan's own title survives
     // in the payload, so an unlink can fall back to it.
-    expect(savedScenes()[0].title).toBe("Der geplante Ausfall");
+    expect(savedScenes()[0]!.title).toBe("Der geplante Ausfall");
   });
 
   it("confirming a backfill link clears the badge", async () => {
@@ -1818,15 +1818,15 @@ describe("the manuscript scenes in the storyboard and the drill-in", () => {
       ],
     );
     const dock = await openSignalDock();
-    const row = (await within(dock).findAllByTestId("drill-in-scene"))[0];
+    const row = (await within(dock).findAllByTestId("drill-in-scene"))[0]!;
     expect(within(row).getByText(catalogText(de, "planning.storyboard.autoLinked"))).toBeTruthy();
     expect(within(row).getByText(catalogText(de, "planning.storyboard.autoLinkedNote"))).toBeTruthy();
 
     fireEvent.click(within(row).getByTestId("confirm-link-s-2-1"));
     fireEvent.click(within(dock).getByRole("button", { name: catalogText(de, "planning.storyboard.saveAggregate") }));
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
-    expect(savedScenes()[0].scene_id).toBe("m-2-1");
-    expect(savedScenes()[0].confirm_link).toBe(true);
+    expect(savedScenes()[0]!.scene_id).toBe("m-2-1");
+    expect(savedScenes()[0]!.confirm_link).toBe(true);
 
     // The save made the link the writer's own — the badge folds with it.
     await waitFor(() =>
@@ -1847,7 +1847,7 @@ describe("the manuscript scenes in the storyboard and the drill-in", () => {
       ],
     );
     const dock = await openSignalDock();
-    const row = (await within(dock).findAllByTestId("drill-in-scene"))[0];
+    const row = (await within(dock).findAllByTestId("drill-in-scene"))[0]!;
     expect(within(row).getByText(catalogText(de, "planning.storyboard.autoLinked"))).toBeTruthy();
     expect(within(row).getByTestId("confirm-link-s-2-1")).toBeTruthy();
 
@@ -1862,7 +1862,7 @@ describe("the manuscript scenes in the storyboard and the drill-in", () => {
 
     fireEvent.click(within(dock).getByRole("button", { name: catalogText(de, "planning.storyboard.saveAggregate") }));
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
-    expect(savedScenes()[0].scene_id).toBeNull();
+    expect(savedScenes()[0]!.scene_id).toBeNull();
 
     // The saved row is a plan without a scene — the marker names it.
     await waitFor(() =>
@@ -1883,7 +1883,7 @@ describe("the manuscript scenes in the storyboard and the drill-in", () => {
       ],
     );
     const dock = await openSignalDock();
-    const row = (await within(dock).findAllByTestId("drill-in-scene"))[0];
+    const row = (await within(dock).findAllByTestId("drill-in-scene"))[0]!;
     fireEvent.click(within(row).getByRole("button", { name: catalogText(de, "planning.storyboard.editScene") }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText(catalogText(de, "planning.storyboard.purpose")), {
@@ -1892,8 +1892,8 @@ describe("the manuscript scenes in the storyboard and the drill-in", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, "planning.crud.saveChanges") }));
     fireEvent.click(within(dock).getByRole("button", { name: catalogText(de, "planning.storyboard.saveAggregate") }));
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
-    expect(savedScenes()[0].scene_id).toBe("m-2-1");
-    expect(savedScenes()[0].confirm_link).not.toBe(true);
+    expect(savedScenes()[0]!.scene_id).toBe("m-2-1");
+    expect(savedScenes()[0]!.confirm_link).not.toBe(true);
 
     // The pairing was not confirmed and the link did not move: it is still
     // the migration's, badge and all.
@@ -1919,10 +1919,10 @@ describe("the manuscript scenes in the storyboard and the drill-in", () => {
     );
     expect(entries).toHaveLength(2);
     // The manuscript leads: A (unplanned) before B (its linked plan).
-    expect(entries[0].getAttribute("data-testid")).toBe("drill-in-unplanned-m-2-1");
-    expect(entries[0].textContent).toContain("Zuerst geschrieben");
-    expect(entries[1].getAttribute("data-testid")).toBe("drill-in-scene");
-    expect(entries[1].textContent).toContain("Danach geschrieben");
+    expect(entries[0]!.getAttribute("data-testid")).toBe("drill-in-unplanned-m-2-1");
+    expect(entries[0]!.textContent).toContain("Zuerst geschrieben");
+    expect(entries[1]!.getAttribute("data-testid")).toBe("drill-in-scene");
+    expect(entries[1]!.textContent).toContain("Danach geschrieben");
   });
 
   it("puts a planned-only row after every written scene, whatever its plan position", async () => {
@@ -1948,9 +1948,9 @@ describe("the manuscript scenes in the storyboard and the drill-in", () => {
       '[data-testid="drill-in-scene"], [data-testid^="drill-in-unplanned-"]',
     );
     expect(entries).toHaveLength(3);
-    expect(entries[0].getAttribute("data-testid")).toBe("drill-in-unplanned-m-2-1");
-    expect(entries[1].textContent).toContain("Danach geschrieben");
-    expect(entries[2].textContent).toContain("Frueher Plan");
+    expect(entries[0]!.getAttribute("data-testid")).toBe("drill-in-unplanned-m-2-1");
+    expect(entries[1]!.textContent).toContain("Danach geschrieben");
+    expect(entries[2]!.textContent).toContain("Frueher Plan");
   });
 
   it("keeps the reorder doors on planned-only rows only, moving that subset", async () => {
@@ -1977,25 +1977,34 @@ describe("the manuscript scenes in the storyboard and the drill-in", () => {
         ),
       );
     expect(entries()).toHaveLength(3);
-    expect(entries()[1].textContent).toContain("Frueher Plan");
-    expect(entries()[2].textContent).toContain("Spaeter Plan");
+    expect(entries()[1]!.textContent).toContain("Frueher Plan");
+    expect(entries()[2]!.textContent).toContain("Spaeter Plan");
 
     const plans = await within(dock).findAllByTestId("drill-in-scene");
     // The subset's ends are held; its middle moves.
     expect(
-      (within(plans[0]).getByRole("button", { name: catalogText(de, "planning.storyboard.moveUp") }) as HTMLButtonElement)
+      (within(plans[0]!).getByRole("button", { name: catalogText(de, "planning.storyboard.moveUp") }) as HTMLButtonElement)
         .disabled,
     ).toBe(true);
     expect(
-      (within(plans[1]).getByRole("button", { name: catalogText(de, "planning.storyboard.moveDown") }) as HTMLButtonElement)
+      (within(plans[1]!).getByRole("button", { name: catalogText(de, "planning.storyboard.moveDown") }) as HTMLButtonElement)
         .disabled,
     ).toBe(true);
 
-    fireEvent.click(within(plans[0]).getByRole("button", { name: catalogText(de, "planning.storyboard.moveDown") }));
+    fireEvent.click(within(plans[0]!).getByRole("button", { name: catalogText(de, "planning.storyboard.moveDown") }));
     // The planned-only append order visibly moved before any write.
-    expect(entries()[1].textContent).toContain("Spaeter Plan");
-    expect(entries()[2].textContent).toContain("Frueher Plan");
+    expect(entries()[1]!.textContent).toContain("Spaeter Plan");
+    expect(entries()[2]!.textContent).toContain("Frueher Plan");
     expect(api.PUT).not.toHaveBeenCalled();
+
+    // Moving the second row back up restores the standing order, and
+    // moving it down again stands where the save below finds it.
+    const movedPlans = await within(dock).findAllByTestId("drill-in-scene");
+    fireEvent.click(within(movedPlans[1]!).getByRole("button", { name: catalogText(de, "planning.storyboard.moveUp") }));
+    expect(entries()[1]!.textContent).toContain("Frueher Plan");
+    expect(entries()[2]!.textContent).toContain("Spaeter Plan");
+    const restoredPlans = await within(dock).findAllByTestId("drill-in-scene");
+    fireEvent.click(within(restoredPlans[0]!).getByRole("button", { name: catalogText(de, "planning.storyboard.moveDown") }));
 
     fireEvent.click(within(dock).getByRole("button", { name: catalogText(de, "planning.storyboard.saveAggregate") }));
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
@@ -2021,7 +2030,7 @@ describe("the manuscript scenes in the storyboard and the drill-in", () => {
       [planRow("c2", { id: "s-2-1", title: "Plan aus der Struktur", scene_id: "m-2-1" })],
     );
     const dock = await openSignalDock();
-    const row = (await within(dock).findAllByTestId("drill-in-scene"))[0];
+    const row = (await within(dock).findAllByTestId("drill-in-scene"))[0]!;
     // The written scene's title is the entry's title; the plan's own title
     // never shows for a linked row.
     expect(within(row).getByText(/Szene 2\.1: Der Ausfall am Relais/)).toBeTruthy();
@@ -2040,7 +2049,7 @@ describe("the manuscript scenes in the storyboard and the drill-in", () => {
       [planRow("c2", { id: "s-2-1", title: "Plan aus der Struktur", scene_id: "m-2-1" })],
     );
     const dock = await openSignalDock();
-    const linkedRow = (await within(dock).findAllByTestId("drill-in-scene"))[0];
+    const linkedRow = (await within(dock).findAllByTestId("drill-in-scene"))[0]!;
     expect(within(linkedRow).getByText(/Szene 2\.1: Der Ausfall am Relais/)).toBeTruthy();
 
     // An ordinary content edit on the linked row: the PUT must keep the
@@ -2053,8 +2062,8 @@ describe("the manuscript scenes in the storyboard and the drill-in", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, "planning.crud.saveChanges") }));
     fireEvent.click(within(dock).getByRole("button", { name: catalogText(de, "planning.storyboard.saveAggregate") }));
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
-    expect(savedScenes()[0].title).toBe("Plan aus der Struktur");
-    expect(savedScenes()[0].scene_id).toBe("m-2-1");
+    expect(savedScenes()[0]!.title).toBe("Plan aus der Struktur");
+    expect(savedScenes()[0]!.scene_id).toBe("m-2-1");
 
     // After the save settles, unlink: the display falls back to the plan's
     // preserved title (the manuscript row stands unplanned beside it).
@@ -2063,9 +2072,9 @@ describe("the manuscript scenes in the storyboard and the drill-in", () => {
         within(dock).queryByRole("button", { name: catalogText(de, "planning.storyboard.saveAggregate") }),
       ).toBeNull(),
     );
-    const relinked = (await within(dock).findAllByTestId("drill-in-scene"))[0];
+    const relinked = (await within(dock).findAllByTestId("drill-in-scene"))[0]!;
     fireEvent.click(within(relinked).getByTestId("unlink-scene-s-2-1"));
-    const plannedOnly = (await within(dock).findAllByTestId("drill-in-scene"))[0];
+    const plannedOnly = (await within(dock).findAllByTestId("drill-in-scene"))[0]!;
     expect(within(plannedOnly).getByText(/Plan aus der Struktur/)).toBeTruthy();
 
     fireEvent.click(within(dock).getByRole("button", { name: catalogText(de, "planning.storyboard.saveAggregate") }));
@@ -2077,14 +2086,16 @@ describe("the manuscript scenes in the storyboard and the drill-in", () => {
     );
     const last = (calls.at(-1)?.[1] as { body: { scenes: { title: string; scene_id?: string | null }[] } })
       .body.scenes;
-    expect(last[0].title).toBe("Plan aus der Struktur");
-    expect(last[0].scene_id).toBeNull();
+    expect(last[0]!.title).toBe("Plan aus der Struktur");
+    expect(last[0]!.scene_id).toBeNull();
   });
 });
 
 describe("the catalogs", () => {
   it("carry the storyboard's keys in parity, sorted, in the du register", () => {
-    const deKeys = Object.keys(de).filter((key) => key.startsWith("planning.storyboard") || key.startsWith("planning.sync") || key.startsWith("planning.sceneStatus") || key.startsWith("storyboard."));
+    const deCatalog = de;
+    if (deCatalog === undefined) throw new Error("missing catalog");
+    const deKeys = Object.keys(deCatalog).filter((key) => key.startsWith("planning.storyboard") || key.startsWith("planning.sync") || key.startsWith("planning.sceneStatus") || key.startsWith("storyboard."));
     expect(deKeys.length).toBeGreaterThan(60);
     for (const locale of ["en", "fr"] as const) {
       for (const key of deKeys) {
@@ -2106,10 +2117,10 @@ describe("the route-leave guard (#928)", () => {
    *  preamble of the route-leave pins. */
   async function dirtySignalCopy() {
     const cards = await screen.findAllByTestId("storyboard-card");
-    fireEvent.click(within(cards[1]).getByText("Das Signal im Permafrost"));
+    fireEvent.click(within(cards[1]!).getByText("Das Signal im Permafrost"));
     const dock = await screen.findByTestId("drill-in");
     const scenes = await within(dock).findAllByTestId("drill-in-scene");
-    fireEvent.click(within(scenes[0]).getByRole("button", { name: catalogText(de, "planning.storyboard.editScene") }));
+    fireEvent.click(within(scenes[0]!).getByRole("button", { name: catalogText(de, "planning.storyboard.editScene") }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText(catalogText(de, "planning.storyboard.purpose")), {
       target: { value: "Wähle mich." },

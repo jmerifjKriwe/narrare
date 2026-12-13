@@ -215,7 +215,7 @@ describe("CreateEventDialog", () => {
     fireEvent.change(field(catalogText(de, "planning.crud.positionLabel")), { target: { value: "3" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.save") }));
     await waitFor(() => expect(api.POST).toHaveBeenCalled());
-    expect(api.POST.mock.calls[0][1].body).toMatchObject({ position: 3 });
+    expect(api.POST.mock.calls[0]![1].body).toMatchObject({ position: 3 });
   });
 
   it("an empty position and chapter POST as the honest nulls", async () => {
@@ -226,7 +226,7 @@ describe("CreateEventDialog", () => {
     fireEvent.change(field(catalogText(de, "planning.crud.titleLabel")), { target: { value: "Öffnung von Sektor D-4" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.save") }));
     await waitFor(() => expect(api.POST).toHaveBeenCalled());
-    expect(api.POST.mock.calls[0][1].body).toMatchObject({
+    expect(api.POST.mock.calls[0]![1].body).toMatchObject({
       chapter_id: null,
       position: null,
       character_names: [],
@@ -245,7 +245,7 @@ describe("CreateEventDialog", () => {
     // answer in progress and must cross the wire with the row.
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.save") }));
     await waitFor(() => expect(api.POST).toHaveBeenCalled());
-    expect(api.POST.mock.calls[0][1].body).toMatchObject({ character_names: ["ARIA"] });
+    expect(api.POST.mock.calls[0]![1].body).toMatchObject({ character_names: ["ARIA"] });
   });
 
   it("holds every close path while busy, then closes on the landing", async () => {
@@ -385,7 +385,7 @@ describe("EditEventDialog", () => {
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
     // Pristine in every field: the PUT carries an empty change set — the
     // server's exclude_unset leaves the row exactly as it stands.
-    expect(api.PUT.mock.calls[0][1].body).toEqual({});
+    expect(api.PUT.mock.calls[0]![1].body).toEqual({});
   });
 
   it("carries ONLY the dirtied fields — a cleared chapter and position ride as null", async () => {
@@ -434,7 +434,7 @@ describe("EditEventDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.removeName").replace("{name}", "Lin Chen") }));
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.saveChanges") }));
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
-    expect(api.PUT.mock.calls[0][1].body).toEqual({ character_names: ["Maya Chen"] });
+    expect(api.PUT.mock.calls[0]![1].body).toEqual({ character_names: ["Maya Chen"] });
   });
 
   it("the edit's save commits a pending name draft into the PUT", async () => {
@@ -454,7 +454,7 @@ describe("EditEventDialog", () => {
     // PUT with the draft committed — never silently dropped.
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.saveChanges") }));
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
-    expect(api.PUT.mock.calls[0][1].body).toMatchObject({
+    expect(api.PUT.mock.calls[0]![1].body).toMatchObject({
       character_names: ["Maya Chen", "Lin Chen", "Rike"],
     });
   });

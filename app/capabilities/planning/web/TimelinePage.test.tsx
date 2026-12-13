@@ -266,15 +266,15 @@ describe("the board renders the novel's real events", () => {
     const ordered = await screen.findByTestId("timeline-ordered");
     const cards = within(ordered).getAllByTestId("timeline-card");
     expect(cards).toHaveLength(2);
-    expect(within(cards[0]).getByText("Der Große Bruch")).toBeTruthy();
-    expect(within(cards[1]).getByText("Unglück auf Station 7")).toBeTruthy();
+    expect(within(cards[0]!).getByText("Der Große Bruch")).toBeTruthy();
+    expect(within(cards[1]!).getByText("Unglück auf Station 7")).toBeTruthy();
     expect(within(ordered).getByText(/eingeordnete Ereignisse/)).toBeTruthy();
     expect(ordered.textContent).toMatch(/2\b/);
 
     const unordered = screen.getByTestId("timeline-unordered");
     const drafts = within(unordered).getAllByTestId("timeline-card");
     expect(drafts).toHaveLength(1);
-    expect(within(drafts[0]).getByText("Öffnung von Sektor D-4")).toBeTruthy();
+    expect(within(drafts[0]!).getByText("Öffnung von Sektor D-4")).toBeTruthy();
     // The reads carry the novel.
     expect(api.GET.mock.calls.some(([p]) => p === "/api/planning/novels/{novel_id}/timeline-events")).toBe(true);
   });
@@ -306,7 +306,7 @@ describe("the board renders the novel's real events", () => {
       eventRow({ id: "ev-dead", position: 1, chapter_id: "c-gone", title: "Verwaistes Ereignis" }),
     ];
     await renderTimeline();
-    const card = (await screen.findAllByTestId("timeline-card"))[0];
+    const card = (await screen.findAllByTestId("timeline-card"))[0]!;
     expect(within(card).getByText(catalogText(de, "planning.timeline.noChapter"))).toBeTruthy();
 
     // The cached first answer must not out-live the scenario: the second
@@ -375,7 +375,7 @@ describe("the chapters outage on the card chips", () => {
     chaptersFail = true;
     events = [UNGLUECK];
     await renderTimeline();
-    const card = (await screen.findAllByTestId("timeline-card"))[0];
+    const card = (await screen.findAllByTestId("timeline-card"))[0]!;
     expect(within(card).getByText(catalogText(de, "planning.timeline.chapterUnknown"))).toBeTruthy();
     expect(within(card).queryByText(catalogText(de, "planning.timeline.noChapter"))).toBeNull();
     expect(within(card).queryByRole("link")).toBeNull();
@@ -664,7 +664,7 @@ describe("the CRUD round-trips through the page", () => {
   it("a card opens the edit; the remove hands off to the confirm and DELETEs", async () => {
     await renderTimeline();
     const cards = await screen.findAllByTestId("timeline-card");
-    fireEvent.click(within(cards[0]).getByText("Der Große Bruch"));
+    fireEvent.click(within(cards[0]!).getByText("Der Große Bruch"));
     const edit = await screen.findByRole("dialog");
     expect(within(edit).getByText(catalogText(de, "planning.crud.editTitle"))).toBeTruthy();
 
@@ -682,7 +682,7 @@ describe("the CRUD round-trips through the page", () => {
   it("a confirmed delete lands focus on the surviving page, never the dead card's opener", async () => {
     await renderTimeline();
     const cards = await screen.findAllByTestId("timeline-card");
-    fireEvent.click(within(cards[0]).getByText("Der Große Bruch"));
+    fireEvent.click(within(cards[0]!).getByText("Der Große Bruch"));
     const edit = await screen.findByRole("dialog");
     fireEvent.click(within(edit).getByRole("button", { name: catalogText(de, "planning.crud.remove") }));
     const confirm = await screen.findByRole("alertdialog");
@@ -697,7 +697,7 @@ describe("the CRUD round-trips through the page", () => {
   it("the destructive hand-off keeps the edit's answers — cancel restores them", async () => {
     await renderTimeline();
     const cards = await screen.findAllByTestId("timeline-card");
-    fireEvent.click(within(cards[0]).getByText("Der Große Bruch"));
+    fireEvent.click(within(cards[0]!).getByText("Der Große Bruch"));
     const edit = await screen.findByRole("dialog");
     fireEvent.change(within(edit).getByLabelText(catalogText(de, "planning.crud.titleLabel")), {
       target: { value: "Der Große Bruch (überarbeitet)" },
@@ -735,7 +735,7 @@ describe("the CRUD round-trips through the page", () => {
   it("an edit saves the dirtied fields through the page's card", async () => {
     await renderTimeline();
     const cards = await screen.findAllByTestId("timeline-card");
-    fireEvent.click(within(cards[0]).getByText("Der Große Bruch"));
+    fireEvent.click(within(cards[0]!).getByText("Der Große Bruch"));
     const edit = await screen.findByRole("dialog");
     fireEvent.change(within(edit).getByLabelText(catalogText(de, "planning.crud.dateLabel")), {
       target: { value: "2279" },
@@ -768,7 +768,7 @@ describe("the novel switch", () => {
 
     // An open dialog belongs to its book too — the switch closes it.
     const cards = screen.getAllByTestId("timeline-card");
-    fireEvent.click(within(cards[0]).getByText("Der Große Bruch"));
+    fireEvent.click(within(cards[0]!).getByText("Der Große Bruch"));
     await screen.findByRole("dialog");
     await router.navigate({ to: TIMELINE_PATH, params: { novelId: NOVEL_ID } });
     await screen.findAllByTestId("timeline-card");
@@ -802,7 +802,7 @@ describe("the novel switch", () => {
     );
     const router = await renderTimeline();
     const cards = await screen.findAllByTestId("timeline-card");
-    fireEvent.click(within(cards[0]).getByText("Der Große Bruch"));
+    fireEvent.click(within(cards[0]!).getByText("Der Große Bruch"));
     const edit = await screen.findByRole("dialog");
     expect(document.activeElement).toBe(within(edit).getByLabelText(catalogText(de, "planning.crud.titleLabel")));
 
@@ -834,7 +834,7 @@ describe("the novel switch", () => {
     );
     const router = await renderTimeline();
     const cards = await screen.findAllByTestId("timeline-card");
-    fireEvent.click(within(cards[0]).getByText("Der Große Bruch"));
+    fireEvent.click(within(cards[0]!).getByText("Der Große Bruch"));
     const edit = await screen.findByRole("dialog");
     fireEvent.click(within(edit).getByRole("button", { name: catalogText(de, "planning.crud.remove") }));
     await screen.findByRole("alertdialog");
