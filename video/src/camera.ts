@@ -203,11 +203,30 @@ export function cameraForFrame(
   const windows = chapterWindows({chapters});
   let index = 0;
   for (let candidate = windows.length - 1; candidate >= 0; candidate -= 1) {
-    if (frame >= windows[candidate].from) {
+    const candidateWindow = windows[candidate];
+    if (candidateWindow === undefined) {
+      throw new Error(`Missing chapter window at index ${candidate}`);
+    }
+    if (frame >= candidateWindow.from) {
       index = candidate;
       break;
     }
   }
-  const previous = index === 0 ? null : chapters[index - 1];
-  return chapterCamera(chapters[index], previous, frame - windows[index].from, width, height);
+  const chapter = chapters[index];
+  if (chapter === undefined) {
+    throw new Error(`Missing chapter at index ${index}`);
+  }
+  const currentWindow = windows[index];
+  if (currentWindow === undefined) {
+    throw new Error(`Missing chapter window at index ${index}`);
+  }
+  let previous: DemoChapter | null = null;
+  if (index !== 0) {
+    const previousChapter = chapters[index - 1];
+    if (previousChapter === undefined) {
+      throw new Error(`Missing chapter at index ${index - 1}`);
+    }
+    previous = previousChapter;
+  }
+  return chapterCamera(chapter, previous, frame - currentWindow.from, width, height);
 }
