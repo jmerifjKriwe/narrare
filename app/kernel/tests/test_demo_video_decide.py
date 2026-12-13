@@ -437,6 +437,43 @@ def test_pending_pr_lookup_filters_to_same_repo_demo_branch(
     assert pr_module.pending_demo_video_pr("owner/repo", "token") == 4
 
 
+def test_pending_pr_lookup_ignores_non_numeric_demo_branch_suffixes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import scripts.demo_video_pr as pr_module
+    import scripts.screenshots_pr as shared_pr_module
+
+    def fake_run_for(payload: list[dict[str, object]]):
+        encoded = json.dumps(payload)
+
+        def fake_run(*_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
+            return subprocess.CompletedProcess(args=[], returncode=0, stdout=encoded, stderr="")
+
+        return fake_run
+
+    monkeypatch.setattr(shared_pr_module, "_gh_binary", lambda: "gh")
+    monkeypatch.setattr(
+        shared_pr_module.subprocess,
+        "run",
+        fake_run_for(
+            [{"number": 1, "headRefName": "chore/demo-videos-docs", "isCrossRepository": False}]
+        ),
+    )
+    assert pr_module.pending_demo_video_pr("owner/repo", "token") is None
+
+    monkeypatch.setattr(
+        shared_pr_module.subprocess,
+        "run",
+        fake_run_for(
+            [
+                {"number": 1, "headRefName": "chore/demo-videos-docs", "isCrossRepository": False},
+                {"number": 4, "headRefName": "chore/demo-videos-2", "isCrossRepository": False},
+            ]
+        ),
+    )
+    assert pr_module.pending_demo_video_pr("owner/repo", "token") == 4
+
+
 def test_pending_pr_lookup_rejects_non_repository_values() -> None:
     import scripts.demo_video_pr as pr_module
 

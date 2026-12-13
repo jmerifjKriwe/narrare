@@ -18,6 +18,8 @@ from scripts.screenshots import (  # pyright: ignore[reportPrivateUsage]
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from playwright.sync_api import Page
 
 
@@ -407,3 +409,161 @@ def test_main_with_every_shot_name_routes_through_full_publish(
     assert not (out / "stale-extra.png").exists()
     for shot in SHOTS:
         assert (out / shot.filename).read_bytes() == b"new-" + shot.name.encode(), shot.name
+
+
+class _WalkLocator:
+    """A locator that chains to itself and reports one in-frame box."""
+
+    def __call__(self, *_args: Any, **_kwargs: Any) -> _WalkLocator:
+        return self
+
+    def __getattr__(self, name: str) -> Any:
+        if name == "bounding_box":
+            return lambda: {"x": 10.0, "y": 900.0, "width": 100.0, "height": 50.0}
+        return _WalkLocator()
+
+
+class _WalkExpectation:
+    """Every playwright expectation passes without touching the page."""
+
+    def __getattr__(self, _name: str) -> Callable[..., None]:
+        def _noop(*_args: Any, **_kwargs: Any) -> None:
+            return None
+
+        return _noop
+
+
+class _WalkClock:
+    def pause_at(self, _when: Any) -> None:
+        pass
+
+    def resume(self) -> None:
+        pass
+
+
+class _WalkKeyboard:
+    def press(self, _key: str) -> None:
+        pass
+
+
+class _WalkMouse:
+    def move(self, _x: int, _y: int) -> None:
+        pass
+
+
+class _WalkPage:
+    """The page surface the whole capture walk touches, writing fake PNGs."""
+
+    def __init__(self) -> None:
+        self.screenshots: list[str] = []
+        self.gotos: list[str] = []
+        self.mouse = _WalkMouse()
+        self.clock = _WalkClock()
+        self.keyboard = _WalkKeyboard()
+
+    def goto(self, url: str) -> None:
+        self.gotos.append(url)
+
+    def evaluate(self, script: str) -> Any:
+        if "new Date" in script:
+            return "2026-01-01T12:00:00+00:00"
+        return None
+
+    def wait_for_timeout(self, _timeout: float) -> None:
+        pass
+
+    def reload(self) -> None:
+        pass
+
+    def screenshot(self, *, path: str, animations: str, caret: str) -> None:
+        self.screenshots.append(path)
+        Path(path).write_bytes(b"png")
+
+    def get_by_test_id(self, _test_id: str) -> _WalkLocator:
+        return _WalkLocator()
+
+    def get_by_role(self, *_args: Any, **_kwargs: Any) -> _WalkLocator:
+        return _WalkLocator()
+
+    def get_by_text(self, *_args: Any, **_kwargs: Any) -> _WalkLocator:
+        return _WalkLocator()
+
+    def get_by_label(self, *_args: Any, **_kwargs: Any) -> _WalkLocator:
+        return _WalkLocator()
+
+    def locator(self, _selector: str) -> _WalkLocator:
+        return _WalkLocator()
+
+
+class _FakeVendor:
+    """The chat stand-in seam: the walk only ever queues answers on it."""
+
+    def set_answer(self, _answer: str) -> None:
+        return None
+
+
+@pytest.mark.parametrize(
+    "shot",
+    ["46-dossiers-dark", "47-causality-dark", "48-settings-hub-dark", "49-prompts-dark"],
+)
+def test_capture_walk_limited_to_a_dark_twin_returns_its_written_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, shot: str
+) -> None:
+    # The full walk runs against fakes (seeds and theme switches stubbed
+    # at their module seams, page/locators generic, _shot and
+    # _capture_dark_twin real): limiting the selection to one dark twin
+    # returns exactly that twin's written PNG, for every twin call site
+    # in the walk, and no other frame is shot.
+    page = _WalkPage()
+    vendor = _FakeVendor()
+    out = tmp_path / "masters"
+    out.mkdir()
+
+    def fake_set_theme(_page: Any, _theme: str) -> None:
+        return None
+
+    def fake_expect(_locator: Any) -> _WalkExpectation:
+        return _WalkExpectation()
+
+    def fake_seed_writing(_api: Any) -> tuple[str, str, str]:
+        return ("writing-novel", "arrival", "signal")
+
+    def fake_noop(*_args: Any, **_kwargs: Any) -> None:
+        return None
+
+    def fake_seed_canon(*_args: Any) -> str:
+        return "canon-novel"
+
+    def fake_seed_causality(_api: Any) -> str:
+        return "causality-novel"
+
+    def fake_seed_timeline(_api: Any) -> str:
+        return "timeline-novel"
+
+    def fake_seed_storyboard(_api: Any) -> str:
+        return "storyboard-novel"
+
+    monkeypatch.setattr(screenshots, "expect", fake_expect)
+    monkeypatch.setattr(screenshots, "_set_theme", fake_set_theme)
+    monkeypatch.setattr(screenshots, "_seed_writing", fake_seed_writing)
+    monkeypatch.setattr(screenshots, "_plant_contradiction", fake_noop)
+    monkeypatch.setattr(screenshots, "_run_check", fake_noop)
+    monkeypatch.setattr(screenshots, "_seed_canon", fake_seed_canon)
+    monkeypatch.setattr(screenshots, "_seed_causality", fake_seed_causality)
+    monkeypatch.setattr(screenshots, "_seed_timeline", fake_seed_timeline)
+    monkeypatch.setattr(screenshots, "_seed_storyboard", fake_seed_storyboard)
+    monkeypatch.setattr(screenshots, "_drop_local_endpoint", fake_noop)
+
+    written = screenshots._capture(  # pyright: ignore[reportPrivateUsage]
+        cast("Page", page),
+        out,
+        cast("Any", vendor),
+        cast("Any", object()),
+        ("provider-id", "model-id"),
+        shots={shot},
+    )
+
+    expected = out / f"{shot}.png"
+    assert written == [expected]
+    assert expected.read_bytes() == b"png"
+    assert page.screenshots == [str(expected)]
