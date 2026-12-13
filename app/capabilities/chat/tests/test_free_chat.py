@@ -53,7 +53,7 @@ QUESTION = "Wo war der Leuchtturm?"
 
 def _client() -> AsyncClient:
     """An HTTP client that drives the real application through ASGI."""
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    return AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost")
 
 
 async def _seed_novel(

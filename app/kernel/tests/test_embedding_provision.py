@@ -403,3 +403,21 @@ def test_the_gate_refuses_a_half_configured_endpoint() -> None:
     assert cleartext.value.cleartext_fields == ("base_url",)
 
     gate_endpoint(base_url=LOCAL, has_key=False)  # local: no key needed
+
+
+def test_the_gate_refuses_a_keyed_suffix_named_cleartext_endpoint() -> None:
+    """A suffix name is no private proof once a key would ride cleartext; a
+    private IP literal with a key still passes."""
+    with pytest.raises(EmbeddingProvisionRefusedError) as refused:
+        gate_endpoint(base_url="http://embed.vendor.lan:8080/v1", has_key=True)
+    assert refused.value.cleartext_fields == ("base_url",)
+
+    gate_endpoint(base_url="http://192.168.1.42:8080/v1", has_key=True)
+
+
+def test_the_gate_keeps_refusing_a_keyless_suffix_named_endpoint_for_the_missing_key() -> None:
+    """Unchanged: keyless suffix-remote stays the missing-key refusal."""
+    with pytest.raises(EmbeddingProvisionRefusedError) as refused:
+        gate_endpoint(base_url="http://embed.vendor.lan:8080/v1", has_key=False)
+    assert refused.value.fields == ("api_key",)
+    assert refused.value.cleartext_fields == ()

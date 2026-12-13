@@ -266,7 +266,7 @@ async def test_a_refused_override_ends_the_stream_with_the_one_error_frame(
     try:
         with caplog.at_level(logging.ERROR, logger="narrare"):
             async with AsyncClient(
-                transport=ASGITransport(app=app), base_url="http://test"
+                transport=ASGITransport(app=app), base_url="http://localhost"
             ) as client:
                 response = await client.post("/api/chat/ask", json={"question": QUESTION})
     finally:

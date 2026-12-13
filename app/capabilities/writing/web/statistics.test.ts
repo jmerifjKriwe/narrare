@@ -114,10 +114,12 @@ describe("the page's figures", () => {
   });
 
   it("orders the books by window total and shares the atelier total", () => {
-    const [first, second, third] = bookRows([NOTES, KLANG, DEAD], 1000);
-    expect([first.total, second.total, third.total]).toEqual([600, 300, 100]);
-    expect([first.share, second.share, third.share]).toEqual([60, 30, 10]);
-    expect([first.title, first.activeDays, first.bestDay?.words]).toEqual([
+    const rows = bookRows([NOTES, KLANG, DEAD], 1000);
+    expect(rows).toHaveLength(3);
+    const [first, second, third] = rows;
+    expect([first!.total, second!.total, third!.total]).toEqual([600, 300, 100]);
+    expect([first!.share, second!.share, third!.share]).toEqual([60, 30, 10]);
+    expect([first!.title, first!.activeDays, first!.bestDay?.words]).toEqual([
       "Dead Signal",
       1,
       600,
@@ -125,13 +127,15 @@ describe("the page's figures", () => {
   });
 
   it("withholds the share when it would mislead", () => {
-    expect(bookRows([DEAD], 0)[0].share).toBeNull();
-    expect(
-      bookRows(
-        [novel("44444444-4444-4444-8444-444444444444", "Kürzungen", [0, -50, 0, 0, 0, 0, 0])],
-        40,
-      )[0].share,
-    ).toBeNull();
+    const deadOnly = bookRows([DEAD], 0);
+    expect(deadOnly[0]).toBeDefined();
+    expect(deadOnly[0]!.share).toBeNull();
+    const shortened = bookRows(
+      [novel("44444444-4444-4444-8444-444444444444", "Kürzungen", [0, -50, 0, 0, 0, 0, 0])],
+      40,
+    );
+    expect(shortened[0]).toBeDefined();
+    expect(shortened[0]!.share).toBeNull();
   });
 
   it("reads the atelier's series for all books and the book's own for one", () => {

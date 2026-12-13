@@ -7,16 +7,22 @@ GitHub, and it names the affected recipes so a package-only change renders
 one film instead of four.
 
 The mapping is the contract the workflow documents in CONTRIBUTING.md and
-`docs/demos/README.md`: a web, capability-web or i18n change can alter any
-recorded frame and selects every recipe; the shared capture/render core
-(`demo_video_cli`, the manifest, the modules beside them, the `video/`
-renderer), the scripted demo replies (`app/kernel/llm/fake.py`) and the
-bundled demo novels (`app/kernel/interchange/demos/`) likewise select all;
-a capture package or a recipe file selects only the recipes that use it.
-Documentation and the committed films themselves never trigger a run.
+`docs/demos/README.md`: a web or capability-web production change, or the
+English catalog, can alter any recorded frame and selects every recipe;
+the shared capture/render core (`demo_video_cli`, the manifest, the
+capture modules beside them, the `video/` renderer), the scripted demo
+replies (`app/kernel/llm/fake.py`) and the bundled novel every recipe
+captures (`app/kernel/interchange/demos/dead-signal/`) likewise select
+all; a capture package or a recipe file selects only the recipes that use
+it. Files that cannot change a film never trigger a run: test and spec
+files, test helpers, typecheck-only config, non-English catalogs, the
+renderer's tests, docs and tooling-only config, the review-sheet and
+shutdown-watchdog helpers, the other bundled novels, documentation and
+the committed films themselves.
 
-Two details mirror `scripts/screenshots_decide.py`, deliberately. Footer
-scanning uses ``git log --no-merges``: GitHub writes an editable pull
+Two details are shared with `scripts/screenshots_decide.py` through
+`scripts/regeneration_decide.py`, deliberately. Footer scanning uses
+``git log --no-merges``: GitHub writes an editable pull
 request title into the merge commit's body, and a title must not force a
 multi-minute film render. Changed paths are copied out whole and matched
 in process, so a long path list cannot die of SIGPIPE under ``pipefail``.
@@ -33,11 +39,16 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import shutil
-import subprocess  # nosec B404 - fixed argv git queries, no shell
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
+
+from scripts.regeneration_decide import (
+    changed_files,
+    commit_messages,
+    footer_action,
+    validate_range,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -46,27 +57,34 @@ _SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 _PACKAGE = re.compile(r"[a-z][a-z0-9_]*")
 
 # A path whose change can alter any film: the app surface the capture walks,
-# the shared capture/render core and the renderer itself.
+# the shared capture/render core and the renderer itself. The negative
+# lookaheads drop the paths under those prefixes that provably cannot
+# change a frame: test/spec files and test helpers, typecheck-only config,
+# non-English catalogs (every capture runs en-US), the renderer's tests,
+# docs and tooling-only config, and the demo_video helpers that feed only
+# the review sheets or process teardown. `vite.config.ts`, `package.json`
+# and the lockfile stay triggering: they shape the served bundle.
 GLOBAL_PATH = re.compile(
-    r"^(?:web/|app/capabilities/[^/]+/web/|i18n/|video/"
-    r"|app/kernel/llm/fake\.py$|app/kernel/interchange/demos/"
+    r"^(?:web/(?!.*\.(?:test|spec)\.[^/]+$|lib/test/"
+    r"|lib/generated/catalogs/(?!en\.ts$)[^/]+\.ts$"
+    r"|lib/generated/overlays\.ts$"
+    r"|tsconfig(?:\.json|\.tsbuildinfo)$|\.gitignore$"
+    r"|public/fonts/[^/]+\.txt$)"
+    r"|app/capabilities/[^/]+/web/(?!.*\.(?:test|spec)\.[^/]+$"
+    r"|i18n/(?!en\.json$)[^/]+\.json$)"
+    r"|i18n/en\.json$"
+    r"|video/(?!.*\.(?:test|spec)\.[^/]+$|.*\.md$"
+    r"|vitest\.config\.[^/]+$|biome\.video\.json$|tsconfig\.json$"
+    r"|\.gitignore$)"
+    r"|app/kernel/llm/fake\.py$|app/kernel/interchange/demos/dead-signal/"
     r"|scripts/demo_video_cli\.py$|scripts/demo_video_manifest\.py$"
-    r"|scripts/demo_video/[^/]+\.py$)"
+    r"|scripts/demo_video/(?!review\.py$|shutdown\.py$)[^/]+\.py$)"
 )
 PACKAGE_PATH = re.compile(r"^scripts/demo_video/packages/([^/]+)\.py$")
 RECIPE_PATH = re.compile(r"^docs/demos/([^/]+)\.json$")
 
-REGENERATE_FOOTER = re.compile(
-    r"^Demo videos:[ \t]*regenerate[ \t\r]*$",
-    re.IGNORECASE | re.MULTILINE,
-)
-SKIP_FOOTER = re.compile(
-    r"^Demo videos:[ \t]*skip[ \t\r]*$",
-    re.IGNORECASE | re.MULTILINE,
-)
-
 SKIP_REASON = "no film path changed and no regenerate override; skipping"
-COMMIT_ID = re.compile(r"[0-9a-fA-F]{40}")
+_GIT_REQUIRED = "git is required to decide whether to regenerate demo videos"
 
 
 @dataclass(frozen=True)
@@ -136,26 +154,6 @@ def recipes_for_paths(paths: Iterable[str], recipes: tuple[RecipeRef, ...]) -> t
     )
 
 
-def _git(root: Path, *args: str) -> str:
-    """Run one git query in ``root`` and return its complete output."""
-    executable = shutil.which("git")
-    if executable is None:
-        raise RuntimeError("git is required to decide whether to regenerate demo videos")
-    completed = subprocess.run(  # noqa: S603  # nosec  # fixed argv, no shell
-        [executable, *args],
-        cwd=root,
-        check=False,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="surrogateescape",
-    )
-    if completed.returncode != 0:
-        detail = completed.stderr.strip()
-        raise RuntimeError(f"git {' '.join(args)} failed ({completed.returncode}): {detail}")
-    return completed.stdout
-
-
 def decide(event: str, before: str, sha: str, root: Path) -> tuple[bool, str, tuple[str, ...]]:
     """Whether this event regenerates films, why, and which recipes."""
     recipes = load_recipes(root)
@@ -169,23 +167,22 @@ def decide(event: str, before: str, sha: str, root: Path) -> tuple[bool, str, tu
 
     # Validate at the boundary before the values reach argv: a leading dash
     # or option text in a revision would otherwise become a git option.
-    if not COMMIT_ID.fullmatch(before):
-        raise ValueError(f"--before must be a 40-character hex commit id, got {before!r}")
-    if not COMMIT_ID.fullmatch(sha):
-        raise ValueError(f"--sha must be a 40-character hex commit id, got {sha!r}")
+    validate_range(before, sha)
 
     # Only commits an author wrote may override the path decision; a merge
-    # commit's body carries GitHub's editable pull request title.
-    commits = _git(root, "log", "--no-merges", "--format=%B", f"{before}..{sha}")
-    if REGENERATE_FOOTER.search(commits):
+    # commit's body carries GitHub's editable pull request title. The shared
+    # core scans with --no-merges and reads the changed paths whole.
+    commits = commit_messages(before, sha, root, git_required_message=_GIT_REQUIRED)
+    action = footer_action(commits, "Demo videos")
+    if action == "regenerate":
         return True, "override: regenerate requested", all_ids
 
-    changed = _git(root, "diff", "--name-only", "-z", before, sha)
-    selected = recipes_for_paths((path for path in changed.split("\0") if path), recipes)
+    changed = changed_files(before, sha, root, git_required_message=_GIT_REQUIRED)
+    selected = recipes_for_paths(changed, recipes)
     if selected:
         return True, f"film path changed: regenerate {', '.join(selected)}", selected
 
-    if SKIP_FOOTER.search(commits):
+    if action == "skip":
         return False, "override: skip requested and no film path changed", ()
     return False, SKIP_REASON, ()
 

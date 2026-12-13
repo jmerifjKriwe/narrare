@@ -8,9 +8,9 @@ name: Screenshots
 # a UI path changed too. The decision itself lives in
 # `scripts/screenshots_decide.py`: it reads complete git output and ignores
 # merge-commit bodies, where GitHub writes an editable pull request title. An
-# open screenshot update PR is left untouched instead of being duplicated; it
-# may be stale after newer UI changes, and a human closes or replaces it when
-# the newer captures matter. This workflow is deliberately not a required
+# open screenshot update PR's branch is updated with the newest captures
+# instead of opening a duplicate, so frames captured while it was pending
+# are never discarded. This workflow is deliberately not a required
 # check: a flaky screenshot run must never block a merge.
 
 on:
@@ -33,26 +33,67 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+      actions: read
+      pull-requests: read
     outputs:
       run: ${{ steps.decide.outputs.run }}
       reason: ${{ steps.decide.outputs.reason }}
+      shots: ${{ steps.decide.outputs.shots }}
+      shots_json: ${{ steps.decide.outputs.shots_json }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Widen the push range to the last successful run
+        id: widen
+        if: github.event_name == 'push'
+        env:
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+          REPOSITORY: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # A queued push can be displaced by a newer one (one pending run
+          # per concurrency group), which would shrink the decide range to
+          # the surviving push alone. Widen the range to the last successful
+          # run on this workflow when it is an ancestor of this sha, so a
+          # UI change in a displaced push still selects its shots. A
+          # dispatch or schedule decides from the event alone, so this
+          # lookup runs on push only; the decide step then reads an empty
+          # before from the skipped step's output.
+          widened=$(python3 -m scripts.regeneration_decide widen \
+            --before "$BEFORE" \
+            --sha "$SHA" \
+            --workflow-file screenshots.yml \
+            --repository "$REPOSITORY")
+          printf 'before=%s\n' "$widened" >> "$GITHUB_OUTPUT"
       - name: Decide whether to regenerate
         id: decide
         env:
           EVENT: ${{ github.event_name }}
-          BEFORE: ${{ github.event.before }}
+          BEFORE: ${{ steps.widen.outputs.before }}
           SHA: ${{ github.sha }}
+          REPOSITORY: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          # While a screenshot update PR is open, capture every shot: a
+          # subset based on this tree would revert the pending branch's
+          # earlier frames to stale main bytes when it is updated. A
+          # dispatch or schedule already captures every shot, so the
+          # lookup runs on push only. The decider parses the lookup's
+          # printed shape strictly; a malformed shape fails the step.
+          pending="pending=none"
+          if [ "$EVENT" = "push" ]; then
+            pending=$(python3 -m scripts.screenshots_pr --repository "$REPOSITORY")
+          fi
           python3 -m scripts.screenshots_decide \
             --event "$EVENT" \
             --before "$BEFORE" \
-            --sha "$SHA" | tee -a "$GITHUB_OUTPUT"
+            --sha "$SHA" \
+            --pending "$pending" | tee -a "$GITHUB_OUTPUT"
 
   screenshots:
     name: screenshots
@@ -81,6 +122,28 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # A push captures the commit the decide job selected shots
+          # against; checking out a newer main could rename or remove a
+          # shot in that selection (or omit one it added) before capture.
+          # A dispatch or schedule captures every frame from main, even
+          # from a feature branch: the update PR then proposes only the
+          # frames against main, never feature-branch commits.
+          ref: ${{ github.event_name == 'push' && github.sha || 'main' }}
+      - name: Note the capture source
+        env:
+          TRIGGER_EVENT: ${{ github.event_name }}
+          TRIGGER_REF: ${{ github.ref_name }}
+          TRIGGER_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          captured_sha=$(git rev-parse HEAD)
+          if [ "$TRIGGER_EVENT" = "push" ]; then
+            printf 'capture source: pushed commit %s (%s from %s at %s)\n' \
+              "$captured_sha" "$TRIGGER_EVENT" "$TRIGGER_REF" "$TRIGGER_SHA"
+          else
+            printf 'capture source: main at %s (%s from %s at %s)\n' \
+              "$captured_sha" "$TRIGGER_EVENT" "$TRIGGER_REF" "$TRIGGER_SHA"
+          fi
       - uses: ./.github/actions/setup # zizmor: ignore[self-repository]
         with:
           python: "true"
@@ -94,69 +157,294 @@ jobs:
       - name: Install Playwright browser
         run: uv run playwright install chromium
       - name: Regenerate screenshots
-        run: just screenshots --out assets/screenshots --index docs/screenshots/README.md
+        env:
+          SHOTS: ${{ needs.decide.outputs.shots }}
+          EVENT: ${{ github.event_name }}
+        # Only a push carries a shot selection, computed against the
+        # pushed commit this job checked out. A dispatch or schedule
+        # captures every frame on main (no --shots): the decide job
+        # checked out its own ref, whose manifest may not match main's,
+        # so its selection must never reach main's capture.
+        run: |
+          if [ "$EVENT" = "push" ]; then
+            just screenshots --out assets/screenshots --index docs/screenshots/README.md --shots "$SHOTS"
+          else
+            just screenshots --out assets/screenshots --index docs/screenshots/README.md
+          fi
       - name: Open pull request if images changed
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPOSITORY: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
+          EVENT: ${{ github.event_name }}
+          SHOTS: ${{ needs.decide.outputs.shots }}
         run: |
           set -euo pipefail
           branch="chore/screenshots-${RUN_ID}"
+          # The capture checkout commit: stamped on every bot commit as
+          # its Captured-from trailer and compared with the pending base.
+          capture_head=$(git rev-parse HEAD)
           git add assets/screenshots docs/screenshots/README.md
-          if git diff --cached --quiet; then
-            echo "no screenshot changes; nothing to do"
-            exit 0
-          fi
-          # A real diff is worth publishing, but a previous run may already
-          # have an update PR waiting. Defer to that PR before creating a
-          # branch; it is left untouched and may be stale after newer UI
-          # changes. The exported GH_TOKEN authenticates the query without
-          # putting it in argv.
+          # A previous run may already have an update PR waiting. Look it
+          # up before any no-changes exit: a capture that byte-matches
+          # main (a revert of the pending change) still has to stack onto
+          # the pending branch, while with no PR open an empty staged
+          # diff means nothing to publish. The lookup runs first either
+          # way, so a broken lookup fails loud even with nothing to do.
+          # The exported GH_TOKEN authenticates the query without putting
+          # it in argv.
           pending=$(python3 -m scripts.screenshots_pr --repository "$REPOSITORY")
-          # The lookup has exactly two valid shapes: pending=none, or a
-          # positive PR number (GitHub starts at 1). Anything else means the
-          # lookup broke; fail loudly instead of mistaking it for "no PR" and
-          # publishing again.
+          # The lookup has two valid shapes: pending=none, or a positive
+          # PR number (GitHub starts at 1) with its chore/screenshots-<run
+          # id> branch. A dispatch from a feature branch checks out main's
+          # older screenshots_pr CLI, which prints only the number
+          # (pending=<number>); that branchless shape is accepted too and
+          # its branch is resolved through gh pr view before validation.
+          # Anything else means the lookup broke; fail loudly instead of
+          # mistaking it for "no PR" and publishing again.
           fail_lookup() {
             local detail=${pending//$'\n'/ }
-            echo "::error::Screenshot PR lookup returned an unexpected value: '$detail' (expected pending=none or pending=<positive number>)"
+            if [ -n "${pending_branch:-}" ]; then
+              detail="$detail pending_branch=$pending_branch"
+            fi
+            echo "::error::Screenshot PR lookup returned an unexpected value: '$detail' (expected pending=none or pending=<positive number> branch=chore/screenshots-<run id>)"
             exit 1
           }
+          pending_number=""
+          pending_branch=""
           case "$pending" in
             pending=none)
               ;;
-            pending=*[!0-9]*|pending=)
-              fail_lookup
+            pending=[1-9]*" branch="*)
+              pending_number=${pending#pending=}
+              pending_number=${pending_number%% *}
+              pending_branch=${pending#* branch=}
               ;;
             pending=[1-9]*)
-              echo "screenshot update PR #${pending#pending=} is already open; leaving it in place"
-              exit 0
+              pending_number=${pending#pending=}
               ;;
             *)
               fail_lookup
               ;;
           esac
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -b "$branch"
-          # No `Screenshots: regenerate` footer: the merge back to main must not
-          # retrigger this workflow.
-          git commit -m "chore(screenshots): regenerate README images"
+          if [ -n "$pending_number" ]; then
+            case "$pending_number" in
+              ''|*[!0-9]*) fail_lookup ;;
+            esac
+            if [ -z "$pending_branch" ]; then
+              if ! pending_branch=$(gh pr view "$pending_number" --repo "$REPOSITORY" --json headRefName --jq .headRefName); then
+                fail_lookup
+              fi
+            fi
+            case "$pending_branch" in
+              chore/screenshots-[0-9]*)
+                pending_suffix=${pending_branch#chore/screenshots-}
+                case "$pending_suffix" in
+                  ''|*[!0-9]*) fail_lookup ;;
+                esac
+                ;;
+              *) fail_lookup ;;
+            esac
+            case "$pending" in
+              "pending=$pending_number branch=$pending_branch"|"pending=$pending_number")
+                ;;
+              *) fail_lookup ;;
+            esac
+          fi
           # The token reaches git through the credential helper's environment
           # (checkout runs with persist-credentials: false), never the URL
           # or argv. Single quotes are the point: the helper's own shell
-          # expands the token when git asks, not this script.
-          # shellcheck disable=SC2016
-          git config credential.helper '!f() { echo username=x-access-token; echo password="$GITHUB_TOKEN"; }; f'
-          git push "https://github.com/${REPOSITORY}.git" "HEAD:refs/heads/${branch}"
-          gh pr create \
-            --repo "$REPOSITORY" \
-            --base main \
-            --head "$branch" \
-            --title "Regenerated README screenshots" \
-            --body "Automated screenshot regeneration from the Screenshots workflow. Review the updated frames and docs/screenshots/README.md, and merge if they look right."
+          # expands the token when git asks, not this script. Each branch
+          # below sets its identity and helper only once it publishes.
+          push_url="https://github.com/${REPOSITORY}.git"
+          if [ -n "$pending_branch" ]; then
+            # A capture is full when no --shots was passed (EVENT is not
+            # push: a dispatch or schedule captures every frame) or when
+            # the decide selection covers this checkout's whole manifest
+            # (selection_is_full, compared against the manifest imported
+            # from the capture checkout, never by counting output files:
+            # a subset capture writes into a pre-populated directory).
+            # Decide forces every shot when a PR is already open at decide
+            # time, so a non-full capture here means the pending PR was
+            # discovered only at publish. Such a subset capture stacks its
+            # selected frames onto the pending tip below instead of
+            # mirroring the whole tree (which would revert frames outside
+            # the selection) or discarding the capture (which would
+            # advance the successful-run checkpoint over frames that were
+            # never published).
+            capture_full=true
+            if [ "$EVENT" = "push" ]; then
+              capture_full=$(python3 -c 'import sys; from scripts.screenshot_manifest import selection_is_full; print("true" if selection_is_full(sys.argv[1]) else "false")' "$SHOTS")
+            fi
+            if [ "$capture_full" != "true" ]; then
+              echo "subset screenshot capture discovered pending update PR #$pending_number at publish; stacking its selected frames on $pending_branch"
+            else
+              echo "screenshot update PR #$pending_number is already open; stacking the newest captures on $pending_branch"
+            fi
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            # shellcheck disable=SC2016
+            git config credential.helper '!f() { echo username=x-access-token; echo password="$GITHUB_TOKEN"; }; f'
+            # Mirror the whole captured output onto the pending tip,
+            # then stack a normal commit and push fast-forward. A
+            # pending-open run always captures every frame, so the
+            # captured directory is the complete current output: a
+            # frame reverted to its main bytes, or a shot removed from
+            # the manifest since the pending run, must drop out of the
+            # pending tree instead of lingering stale or orphaned —
+            # restoring only files changed against this checkout would
+            # miss both. Force pushes are forbidden here; a rejected
+            # non-fast-forward push (the branch moved concurrently)
+            # fails this run loud, and the next run (pending-open
+            # forces every shot) stacks correctly on the moved branch.
+            capture_dir=$(mktemp -d)
+            cp -a assets/screenshots "$capture_dir/screenshots"
+            cp docs/screenshots/README.md "$capture_dir/README.md"
+            git reset --hard HEAD
+            # Stale-run guard: the pending tip's newest bot commit names
+            # its capture base in a Captured-from trailer (the main commit
+            # that commit was captured from). When this run captured from
+            # a strict ancestor of that base, the pending captures were
+            # made from a newer main commit than this run's, so mirroring
+            # this run's older frames over them would silently revert the
+            # newer ones (a retried old-sha run, or a PR opened during
+            # capture). Equal or descendant capture bases proceed as
+            # before. The fetch unshallows first when the checkout is
+            # shallow, so the fetched history is complete.
+            if [ "$(git rev-parse --is-shallow-repository)" = "true" ]; then
+              git fetch --unshallow "$push_url" "refs/heads/main:refs/remotes/origin/main" "refs/heads/${pending_branch}:refs/remotes/origin/${pending_branch}"
+            else
+              git fetch "$push_url" "refs/heads/main:refs/remotes/origin/main" "refs/heads/${pending_branch}:refs/remotes/origin/${pending_branch}"
+            fi
+            pending_tip=$(git rev-parse "refs/remotes/origin/${pending_branch}")
+            # The trailer, not the merge-base, is the base of a stacked
+            # branch: for C3->C2->C1->M1 the merge-base against main is
+            # always M1 (branch creation), never the M2/M3 a later stack
+            # was captured from -- which is why an unmarked tip cannot
+            # fall back to it (see below). A present-but-malformed or
+            # duplicated trailer, or a base that is not a fetched commit,
+            # fails loud instead of mirroring.
+            pending_base=""
+            pending_trailers=$(git log -1 --format=%B "$pending_tip" | grep '^Captured-from: ' || true)
+            if [ -n "$pending_trailers" ]; then
+              case "$pending_trailers" in
+                *$'\n'*)
+                  echo "::error::Pending screenshot tip carries multiple Captured-from trailers; refusing to update $pending_branch"
+                  exit 1
+                  ;;
+              esac
+              pending_base=${pending_trailers#Captured-from: }
+              if [ "${#pending_base}" -ne 40 ]; then
+                echo "::error::Malformed Captured-from trailer on pending screenshot tip: '$pending_base' (expected a 40-character commit id); refusing to update $pending_branch"
+                exit 1
+              fi
+              case "$pending_base" in
+                *[!0-9a-f]*)
+                  echo "::error::Malformed Captured-from trailer on pending screenshot tip: '$pending_base' (expected a 40-character commit id); refusing to update $pending_branch"
+                  exit 1
+                  ;;
+              esac
+            else
+              # No trailer: provenance unknown. The merge-base against
+              # main cannot help -- for a stacked unmarked branch it
+              # always returns the branch-creation commit, never the
+              # newest stack's base, so it would let an intermediate
+              # retry overwrite newer frames. Only a capture made at the
+              # current main tip safely supersedes an unmarked tip (and
+              # stamps it); anything older skips, leaving the branch
+              # untouched.
+              pending_base=""
+              main_tip=$(git rev-parse refs/remotes/origin/main)
+              if [ "$capture_head" != "$main_tip" ]; then
+                echo "stale screenshot run: pending tip carries no Captured-from trailer and capture $capture_head is not the current main tip $main_tip; leaving $pending_branch untouched"
+                rm -rf "$capture_dir"
+                exit 0
+              fi
+            fi
+            if [ -n "$pending_base" ] && ! git rev-parse --verify -q "${pending_base}^{commit}" >/dev/null; then
+              echo "::error::Pending screenshot capture base $pending_base is not a fetched commit; refusing to update $pending_branch"
+              exit 1
+            fi
+            if [ -n "$pending_base" ] && [ "$capture_head" != "$pending_base" ] && git merge-base --is-ancestor "$capture_head" "$pending_base"; then
+              echo "stale screenshot run: captures from $capture_head predate the pending branch base $pending_base; leaving $pending_branch untouched"
+              rm -rf "$capture_dir"
+              exit 0
+            fi
+            # The capture checkout's manifest, read before checking out
+            # the pending tip replaces the working tree. Only the subset
+            # path needs it, for orphan cleanup: a shot the manifest no
+            # longer lists must drop out of the pending tree.
+            manifest_shots=""
+            if [ "$capture_full" != "true" ]; then
+              manifest_shots=$(python3 -c 'from scripts.screenshot_manifest import SHOTS; print(" ".join(shot.name for shot in SHOTS))')
+            fi
+            git checkout -b "$pending_branch" "$pending_tip"
+            if [ "$capture_full" = "true" ]; then
+              rm -rf assets/screenshots
+              cp -a "$capture_dir/screenshots" assets/screenshots
+            else
+              # Subset stack: copy only the selected frames over the
+              # pending tree; unselected frames keep their pending
+              # versions, and pending PNGs the capture manifest no
+              # longer lists are removed (deletion-only mirror).
+              IFS=',' read -ra selected_shots <<< "$SHOTS"
+              for shot_name in "${selected_shots[@]}"; do
+                cp "$capture_dir/screenshots/${shot_name}.png" "assets/screenshots/${shot_name}.png"
+              done
+              for pending_png in assets/screenshots/*.png; do
+                [ -e "$pending_png" ] || continue
+                shot_name=$(basename "$pending_png" .png)
+                case " $manifest_shots " in
+                  *" $shot_name "*) ;;
+                  *) rm -f "$pending_png" ;;
+                esac
+              done
+            fi
+            cp "$capture_dir/README.md" docs/screenshots/README.md
+            rm -rf "$capture_dir"
+            git add assets/screenshots docs/screenshots/README.md
+            if git diff --cached --quiet; then
+              if [ "$capture_head" = "$pending_base" ]; then
+                echo "newest captures already match the pending branch; nothing to stack"
+                exit 0
+              fi
+              # The tree is unchanged but this capture is newer than the
+              # recorded base: advance the trailer with an empty commit,
+              # or a retry between the old base and this capture would
+              # pass the stale guard and overwrite the pending frames.
+              echo "newest captures already match the pending branch; advancing its capture base to $capture_head"
+              # No `Screenshots: regenerate` footer: the merge back to main
+              # must not retrigger this workflow.
+              git commit --allow-empty -m "chore(screenshots): regenerate README images" -m "Captured-from: $capture_head"
+              git push "$push_url" "HEAD:refs/heads/${pending_branch}"
+              exit 0
+            fi
+            # No `Screenshots: regenerate` footer: the merge back to main
+            # must not retrigger this workflow.
+            git commit -m "chore(screenshots): regenerate README images" -m "Captured-from: $capture_head"
+            git push "$push_url" "HEAD:refs/heads/${pending_branch}"
+          else
+            if git diff --cached --quiet; then
+              echo "no screenshot changes; nothing to do"
+              exit 0
+            fi
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            # shellcheck disable=SC2016
+            git config credential.helper '!f() { echo username=x-access-token; echo password="$GITHUB_TOKEN"; }; f'
+            git checkout -b "$branch"
+            # No `Screenshots: regenerate` footer: the merge back to main must not
+            # retrigger this workflow.
+            git commit -m "chore(screenshots): regenerate README images" -m "Captured-from: $capture_head"
+            git push "$push_url" "HEAD:refs/heads/${branch}"
+            gh pr create \
+              --repo "$REPOSITORY" \
+              --base main \
+              --head "$branch" \
+              --title "Regenerated README screenshots" \
+              --body "Automated screenshot regeneration from the Screenshots workflow. Review the updated frames and docs/screenshots/README.md, and merge if they look right."
+          fi
 
   # A red screenshots run must not be discoverable only by scrolling through
   # Actions: one open issue labeled `ci/screenshots` carries the failed run,

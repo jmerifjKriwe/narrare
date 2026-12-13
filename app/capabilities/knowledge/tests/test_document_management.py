@@ -78,7 +78,9 @@ async def test_document_list_counts_chunks_in_one_query() -> None:
 
     event.listen(engine.sync_engine, "before_cursor_execute", _record)
     try:
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://localhost"
+        ) as client:
             listed = await client.get("/api/knowledge/documents")
     finally:
         event.remove(engine.sync_engine, "before_cursor_execute", _record)
@@ -97,7 +99,7 @@ async def test_document_list_counts_chunks_in_one_query() -> None:
 
 
 async def test_delete_document_cascades_chunks() -> None:
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         status, body = await _post_document(client, TEXT, "Notizen")
         assert status == 201
         document_id = body["id"]
@@ -117,7 +119,7 @@ async def test_delete_document_cascades_chunks() -> None:
 
 
 async def test_delete_document_removes_its_passages_from_search() -> None:
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         status, body = await _post_document(client, TEXT, "Notizen")
         assert status == 201
         document_id = body["id"]
@@ -145,7 +147,7 @@ async def test_delete_document_answers_404_for_a_foreign_document() -> None:
             "Fremd", "Leuchtturm am Horizont, ganz allein."
         )
 
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         deleted = await client.delete(f"/api/knowledge/documents/{theirs.id}")
         assert deleted.status_code == 404
         assert deleted.json()["detail"] == "document not found"
@@ -163,14 +165,14 @@ async def test_delete_document_answers_404_for_a_foreign_document() -> None:
 
 
 async def test_upload_answer_carries_the_real_chunk_count() -> None:
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         status, body = await _post_document(client, TEXT, "Notizen")
         assert status == 201
         assert body["chunk_count"] == 3
 
 
 async def test_chunk_list_returns_the_ingested_chunks_in_position_order() -> None:
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         status, body = await _post_document(client, TEXT, "Notizen")
         assert status == 201
         document_id = body["id"]
@@ -196,7 +198,7 @@ async def test_chunk_list_answers_404_for_a_foreign_document() -> None:
             "Fremd", "Leuchtturm am Horizont, ganz allein."
         )
 
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         refused = await client.get(f"/api/knowledge/documents/{theirs.id}/chunks")
         unknown = await client.get(
             "/api/knowledge/documents/00000000-0000-0000-0000-0000000000ff/chunks"

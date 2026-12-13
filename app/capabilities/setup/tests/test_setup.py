@@ -13,7 +13,7 @@ pytestmark = pytest.mark.timeout(60)
 
 
 def _client() -> AsyncClient:
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    return AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost")
 
 
 async def test_a_fresh_instance_is_not_set_up() -> None:
