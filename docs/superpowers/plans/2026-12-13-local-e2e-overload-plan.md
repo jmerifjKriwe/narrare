@@ -64,14 +64,14 @@
   - `def record_process(record: ProcessRecord, *, environ: Mapping[str, str] | None = None) -> Path | None`
   - `def forget_process(run_id: str, pid: int, *, environ: Mapping[str, str] | None = None) -> None`
   - `def read_records(*, environ: Mapping[str, str] | None = None) -> list[ProcessRecord]`
-  - `def reap_orphaned_stacks(current_run_id: str, *, environ: Mapping[str, str] | None = None, shutdown_timeout: float = 15.0) -> int` — returns number of process groups terminated; internal seams (`pid_alive`, `read_cmdline`, `kill_group`, `group_alive`) are keyword parameters with real defaults so tests inject fakes instead of signalling real processes.
+  - `def reap_orphaned_stacks(current_run_id: str, *, environ: Mapping[str, str] | None = None, shutdown_timeout: float = 15.0) -> int` — returns number of process groups terminated; internal seams (`pid_alive`, `read_cmdline`, `kill_group`, `group_alive`, `monotonic`, `sleep`) are keyword parameters with real defaults so tests inject fakes instead of signalling real processes.
 
 Behaviour pinned by these tasks:
 
 - `run_lock`: opens `<guard_dir>/e2e.lock`, `flock(LOCK_EX | LOCK_NB)`; on `BlockingIOError` reads the JSON holder line best-effort and raises `E2eRunBusyError(holder_pid=..., holder_started_at=...)`; on acquire writes `{"pid": os.getpid(), "started_at": datetime.now(timezone.utc).isoformat()}` and truncates first; unlock + close on exit. `environ=None` means `os.environ`.
 - `allocate_port_pair`: candidate indexes 0..19, api base `8000 + i*100`, web base `3100 + i*100`. Reserved offsets for a candidate: `range(max(1, worker_count))` times 10 on **both** bases; candidate passes only if every reserved port `is_free` and none equals a reserved port of an explicit pair. Explicit `NARRE_E2E_API_PORT`/`NARRE_E2E_WEB_PORT` in environ are returned verbatim per pair and exclude their reserved range from the other pair's candidates. No candidate -> `RuntimeError("no free E2E port pair")`.
 - `record_process`: writes `<guard_dir>/records/<run_id>-<pid>.json` via `dataclasses.asdict`. `read_records` skips files that fail JSON/shape parsing. `forget_process` unlinks with `missing_ok=True`.
-- `reap_orphaned_stacks`, per record where `run_id != current_run_id`: owner alive -> keep; owner dead and group gone -> `forget_process`; owner dead but matching fails -> forget only (`marker not in cmdline`, or for `kind == "api"` also `str(port) not in cmdline`, or readable `os.getpgid(pid) != record.pgid`); owner dead, group alive, matches -> `kill_group(pgid, SIGTERM)`, poll `group_alive` until `shutdown_timeout`, then `kill_group(pgid, SIGKILL)`, forget, count += 1. Current-run records are never touched. Default `read_cmdline` reads `/proc/<pid>/cmdline` (NUL-joined, decoded with errors="replace"); on `OSError` returns `""` (no match, no kill).
+- `reap_orphaned_stacks`, per record where `run_id != current_run_id`: owner alive -> keep; owner dead and group gone -> `forget_process`; owner dead but matching fails -> forget only (`marker not in cmdline`, or for `kind == "api"` also `str(port) not in cmdline`, or readable `os.getpgid(pid) != record.pgid`); owner dead, group alive, matches -> `kill_group(pgid, SIGTERM)`; then poll exactly: `deadline = monotonic() + shutdown_timeout`; `while group_alive(pgid) and monotonic() < deadline: sleep(0.05)`; after the loop, if `group_alive(pgid)` is still true, `kill_group(pgid, SIGKILL)`; forget, count += 1. Current-run records are never touched. Default `read_cmdline` reads `/proc/<pid>/cmdline` (NUL-joined, decoded with errors="replace"); on `OSError` returns `""` (no match, no kill).
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -88,9 +88,8 @@ def test_allocate_skips_occupied_candidate(env):
     assert allocate_port_pair(2, environ=env, is_free=lambda p: p not in occupied) == (8100, 3200)
 
 def test_allocate_explicit_api_wins_and_web_avoids_it(env):
-    env2 = {**env, "NARRE_E2E_API_PORT": "9100"}
-    api, web = allocate_port_pair(2, environ=env2, is_free=lambda p: True)
-    assert api == 9100 and web != 9100  # web allocated; explicit range excluded
+    env2 = {**env, "NARRE_E2E_API_PORT": "3100"}  # explicit range 3100/3110 overlaps first web candidate
+    assert allocate_port_pair(2, environ=env2, is_free=lambda p: True) == (3100, 3200)
 
 def test_reap_kills_only_dead_owner_matching_records(env):
     # records injected via record_process; seams: pid_alive, read_cmdline, kill_group, group_alive fakes
