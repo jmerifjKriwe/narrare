@@ -39,7 +39,7 @@ import { peekSecrets, resetSecrets, setSecrets } from "../connectionSecrets";
 
 import { storePreSetupLocale } from "@shell/lib/preSetupLocale";
 import { apiMock, reply } from "@shell/lib/test/api";
-import { de, en, fr } from "@shell/lib/test/catalogs";
+import { catalogText, de, en, fr } from "@shell/lib/test/catalogs";
 import { novel, settings } from "@shell/lib/test/fixtures";
 
 import { PROVISIONING_TIMEOUT_MS } from "./ProvisioningStep";
@@ -123,13 +123,13 @@ function renderProvisioning(entry: string, strict = false) {
 }
 
 /** The step's controls, named by the German catalog the mirror adopts. */
-const workspaceButton = () => screen.getByRole("button", { name: de["setup.provisioning.cta.workspace"] });
-const loreButton = () => screen.getByRole("button", { name: de["setup.provisioning.cta.lore"] });
+const workspaceButton = () => screen.getByRole("button", { name: catalogText(de, "setup.provisioning.cta.workspace") });
+const loreButton = () => screen.getByRole("button", { name: catalogText(de, "setup.provisioning.cta.lore") });
 /** The bound face's entry doors: links into the book the POST created. */
-const workspaceLink = () => screen.getByRole("link", { name: de["setup.provisioning.cta.workspace"] });
-const loreLink = () => screen.getByRole("link", { name: de["setup.provisioning.cta.lore"] });
-const retryButton = () => screen.getByRole("button", { name: de["setup.provisioning.retry"] });
-const backLink = () => screen.getByRole("link", { name: de["setup.provisioning.backToBasis"] });
+const workspaceLink = () => screen.getByRole("link", { name: catalogText(de, "setup.provisioning.cta.workspace") });
+const loreLink = () => screen.getByRole("link", { name: catalogText(de, "setup.provisioning.cta.lore") });
+const retryButton = () => screen.getByRole("button", { name: catalogText(de, "setup.provisioning.retry") });
+const backLink = () => screen.getByRole("link", { name: catalogText(de, "setup.provisioning.backToBasis") });
 
 /** The loading face renders from the initial `phase = "binding"` before the
  *  passive effect issues the POST — so the resolver a case holds exists only
@@ -194,7 +194,7 @@ describe("the provisioning step — the one POST", () => {
       signal: expect.any(AbortSignal),
     });
     // The address keeps the raw title — the trim happens at the POST boundary.
-    await screen.findByText(de["setup.provisioning.bound.item1"]);
+    await screen.findByText(catalogText(de, "setup.provisioning.bound.item1"));
   });
 
   it("the keyed connection posts the connection body — exactly one way forward", async () => {
@@ -229,7 +229,7 @@ describe("the provisioning step — the one POST", () => {
     expect(body.ai_disabled).toBe(false);
     // The keys are taken (read-and-clear): nothing of the secret outlives
     // the successful bind.
-    await screen.findByText(de["setup.provisioning.bound.item1"]);
+    await screen.findByText(catalogText(de, "setup.provisioning.bound.item1"));
     expect(peekSecrets()).toEqual({ ready: false });
   });
 
@@ -266,7 +266,7 @@ describe("the provisioning step — the one POST", () => {
     renderProvisioning(KEYED);
 
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain(de["setup.provisioning.failedTitle"]);
+    expect(alert.textContent).toContain(catalogText(de, "setup.provisioning.failedTitle"));
     // The read-and-clear happens on success only: the failed attempt keeps
     // the keys where the retry's next read finds them.
     expect(peekSecrets().llmKey).toBe("sk-keep");
@@ -300,7 +300,7 @@ describe("the provisioning step — the one POST", () => {
   it("posts exactly once under StrictMode's double effect", async () => {
     renderProvisioning(DEMO_ENTRY, true);
 
-    await screen.findByText(de["setup.provisioning.bound.item1"]);
+    await screen.findByText(catalogText(de, "setup.provisioning.bound.item1"));
     expect(api.POST).toHaveBeenCalledTimes(1);
   });
 
@@ -366,7 +366,7 @@ describe("the provisioning step — the one POST", () => {
 
     // The German face reads the archive title again.
     fireEvent.click(screen.getByRole("radio", { name: "Deutsch" }));
-    await screen.findByText(de["setup.provisioning.bound.item1"]);
+    await screen.findByText(catalogText(de, "setup.provisioning.bound.item1"));
     expect(
       screen.getByText(
         t("setup.provisioning.contextDemo", { genre: "Literary", title: "Im Stillen Wald" }),
@@ -380,7 +380,7 @@ describe("the provisioning step — the one POST", () => {
   it("an empty deep link falls back to the basis without posting", async () => {
     const { router } = renderProvisioning("/setup/provisioning");
 
-    await screen.findByRole("heading", { level: 1, name: de["setup.basis.heroTitle"] });
+    await screen.findByRole("heading", { level: 1, name: catalogText(de, "setup.basis.heroTitle") });
     expect(router.state.location.pathname).toBe("/setup/basis");
     expect(api.POST).not.toHaveBeenCalled();
   });
@@ -410,24 +410,24 @@ describe("the provisioning step — the checklist renders the response's facts",
   it("renders exactly the SetupResult facts — chapters, form label, role label, typography", async () => {
     renderProvisioning(DEMO_ENTRY);
 
-    expect(await screen.findByText(de["setup.provisioning.bound.item1"])).toBeTruthy();
-    expect(screen.getByText(de["setup.provisioning.bound.item2"])).toBeTruthy();
-    expect(screen.getByText(de["setup.provisioning.bound.item3"])).toBeTruthy();
-    expect(screen.getByText(de["setup.provisioning.bound.item4"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "setup.provisioning.bound.item1"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.provisioning.bound.item2"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.provisioning.bound.item3"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.provisioning.bound.item4"))).toBeTruthy();
 
     // Item 1: the effective genre and the localized form label.
     expect(
-      screen.getByText(`${RESULT.genre} • ${de["setup.structure.form.threeAct.label"]}`),
+      screen.getByText(`${RESULT.genre} • ${catalogText(de, "setup.structure.form.threeAct.label")}`),
     ).toBeTruthy();
     // Item 2: the response's chapter count, nothing invented.
     expect(screen.getByText(t("setup.provisioning.bound.item2Status", { count: 7 }))).toBeTruthy();
     // Item 3: the role label, localized from the response's id.
-    expect(screen.getByText(de["setup.aiRules.role.lektor.label"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.aiRules.role.lektor.label"))).toBeTruthy();
     // Item 4: the drafted typography constants — the prose surface's own.
-    expect(screen.getByText(de["setup.provisioning.bound.typography"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.provisioning.bound.typography"))).toBeTruthy();
     // The completion face: the bar is full only once the POST has landed.
-    expect(screen.getByText(de["setup.provisioning.bound.complete"])).toBeTruthy();
-    expect(screen.getByText(de["setup.provisioning.bound.ready"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.provisioning.bound.complete"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.provisioning.bound.ready"))).toBeTruthy();
   });
 
   it("the blank path's zero chapters and absent answers render honestly", async () => {
@@ -447,7 +447,7 @@ describe("the provisioning step — the checklist renders the response's facts",
     // Await the bound face by its catalog literal first: the step suspends
     // on the status ask, so the mirror's adoption (and with it the catalog
     // language `t` formats in) lands with the first paint, not before it.
-    expect(await screen.findByText(de["setup.provisioning.bound.item1"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "setup.provisioning.bound.item1"))).toBeTruthy();
     expect(screen.getByText(t("setup.provisioning.bound.item2Status", { count: 0 }))).toBeTruthy();
     // No genre, no form, no role: the two meta slots answer with a dash,
     // never with an invented label.
@@ -456,11 +456,11 @@ describe("the provisioning step — the checklist renders the response's facts",
 
   it("marks step five active and steps one to four done in the stepper", async () => {
     renderProvisioning(DEMO_ENTRY);
-    await screen.findByText(de["setup.provisioning.bound.item1"]);
+    await screen.findByText(catalogText(de, "setup.provisioning.bound.item1"));
 
-    const stepper = screen.getByRole("navigation", { name: de["setup.wizard.progress"] });
+    const stepper = screen.getByRole("navigation", { name: catalogText(de, "setup.wizard.progress") });
     expect(
-      within(stepper).getByText(de["setup.wizard.step5"]).closest("[aria-current]")?.getAttribute("aria-current"),
+      within(stepper).getByText(catalogText(de, "setup.wizard.step5")).closest("[aria-current]")?.getAttribute("aria-current"),
     ).toBe("step");
     for (const key of [
       "setup.wizard.step1",
@@ -468,7 +468,7 @@ describe("the provisioning step — the checklist renders the response's facts",
       "setup.wizard.step3",
       "setup.wizard.step4",
     ] as const) {
-      const done = within(stepper).getByText(de[key]);
+      const done = within(stepper).getByText(catalogText(de, key));
       expect(done.closest("[aria-current]")).toBeNull();
       expect(done.closest("a")).not.toBeNull();
     }
@@ -476,7 +476,7 @@ describe("the provisioning step — the checklist renders the response's facts",
 
   it("names the tab and speaks the du-tone", async () => {
     renderProvisioning(DEMO_ENTRY);
-    await screen.findByText(de["setup.provisioning.bound.item1"]);
+    await screen.findByText(catalogText(de, "setup.provisioning.bound.item1"));
 
     // The tab's name is pushed by `usePageTitle`'s effect, one commit after the
     // heading exists — and the shell's `applyBaseTitle` effect re-composes it
@@ -484,9 +484,9 @@ describe("the provisioning step — the checklist renders the response's facts",
     // locale). Under load either lands a tick after `findByText` returns, so
     // the title is awaited instead of racing the effect.
     await waitFor(() =>
-      expect(document.title).toBe(`${de["setup.provisioning"]} — ${t("app.title")}`),
+      expect(document.title).toBe(`${catalogText(de, "setup.provisioning")} — ${t("app.title")}`),
     );
-    expect(screen.getByText(de["setup.provisioning.heroBody"]).textContent).toContain("deine");
+    expect(screen.getByText(catalogText(de, "setup.provisioning.heroBody")).textContent).toContain("deine");
   });
 });
 
@@ -502,24 +502,24 @@ describe("the provisioning step — the loading state (states-reference panel 3)
     renderProvisioning(DEMO_ENTRY);
 
     // The active item spins with the drafted status; items four and five wait.
-    expect(await screen.findByText(de["setup.provisioning.loading.item3Status"])).toBeTruthy();
-    expect(screen.getByText(de["setup.provisioning.loading.item1"])).toBeTruthy();
-    expect(screen.getByText(de["setup.provisioning.loading.item2"])).toBeTruthy();
-    expect(screen.getByText(de["setup.provisioning.loading.item4"])).toBeTruthy();
-    expect(screen.getByText(de["setup.provisioning.loading.item5"])).toBeTruthy();
-    expect(screen.getAllByText(de["setup.provisioning.loading.pending"])).toHaveLength(2);
+    expect(await screen.findByText(catalogText(de, "setup.provisioning.loading.item3Status"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.provisioning.loading.item1"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.provisioning.loading.item2"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.provisioning.loading.item4"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.provisioning.loading.item5"))).toBeTruthy();
+    expect(screen.getAllByText(catalogText(de, "setup.provisioning.loading.pending"))).toHaveLength(2);
     // The chapter count pre-response comes from the demo manifest only.
     expect(screen.getByText(t("setup.basis.demoChapters", { count: 7 }))).toBeTruthy();
     // Honest progress: no percentage anywhere while the work is outstanding.
     expect(screen.queryByText(/%/)).toBeNull();
-    expect(screen.getByText(de["setup.provisioning.loading.sync"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.provisioning.loading.sync"))).toBeTruthy();
     // Both CTAs stay disabled during the binding.
     expect(workspaceButton().hasAttribute("disabled")).toBe(true);
     expect(loreButton().hasAttribute("disabled")).toBe(true);
 
     await waitForThePost();
     resolvePost(reply.post("/api/setup", 201, RESULT));
-    expect(await screen.findByText(de["setup.provisioning.bound.item1"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "setup.provisioning.bound.item1"))).toBeTruthy();
   });
 
   it("the blank path's pre-response chapter slot stays neutral", async () => {
@@ -532,13 +532,13 @@ describe("the provisioning step — the loading state (states-reference panel 3)
     );
     renderProvisioning(`/setup/provisioning?title=${encodeURIComponent("Der Klang des Eises")}&ohne-ki=1`);
 
-    expect(await screen.findByText(de["setup.provisioning.loading.item3Status"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "setup.provisioning.loading.item3Status"))).toBeTruthy();
     // No manifest, no count: the slot answers with a dash, not a guess.
     expect(screen.getByText("—")).toBeTruthy();
 
     await waitForThePost();
     resolvePost(reply.post("/api/setup", 201, RESULT));
-    await screen.findByText(de["setup.provisioning.bound.item1"]);
+    await screen.findByText(catalogText(de, "setup.provisioning.bound.item1"));
   });
 });
 
@@ -553,8 +553,8 @@ describe("the provisioning step — the header locks while the book binds", () =
     );
     renderProvisioning(DEMO_ENTRY);
 
-    expect(await screen.findByText(de["setup.provisioning.loading.item3Status"])).toBeTruthy();
-    const stepper = screen.getByRole("navigation", { name: de["setup.wizard.progress"] });
+    expect(await screen.findByText(catalogText(de, "setup.provisioning.loading.item3Status"))).toBeTruthy();
+    const stepper = screen.getByRole("navigation", { name: catalogText(de, "setup.wizard.progress") });
     // The POST commits the answers: walking back to edit them must wait.
     // The done steps keep their check and label but stop being links.
     expect(within(stepper).queryAllByRole("link")).toHaveLength(0);
@@ -564,17 +564,17 @@ describe("the provisioning step — the header locks while the book binds", () =
       "setup.wizard.step3",
       "setup.wizard.step4",
     ] as const) {
-      const done = within(stepper).getByText(de[key]);
+      const done = within(stepper).getByText(catalogText(de, key));
       expect(done.closest("[aria-disabled]")?.getAttribute("aria-disabled")).toBe("true");
     }
     // The lock is the stepper's alone: the switcher stays as it is.
-    expect(screen.getByRole("radiogroup", { name: de["shell.language"] })).toBeTruthy();
+    expect(screen.getByRole("radiogroup", { name: catalogText(de, "shell.language") })).toBeTruthy();
 
     // Once the POST lands, the done steps link again.
     await waitForThePost();
     resolvePost(reply.post("/api/setup", 201, RESULT));
-    await screen.findByText(de["setup.provisioning.bound.item1"]);
-    const unlocked = screen.getByRole("navigation", { name: de["setup.wizard.progress"] });
+    await screen.findByText(catalogText(de, "setup.provisioning.bound.item1"));
+    const unlocked = screen.getByRole("navigation", { name: catalogText(de, "setup.wizard.progress") });
     expect(within(unlocked).getAllByRole("link")).toHaveLength(4);
   });
 
@@ -585,7 +585,7 @@ describe("the provisioning step — the header locks while the book binds", () =
     renderProvisioning(DEMO_ENTRY);
 
     await screen.findByRole("alert");
-    const stepper = screen.getByRole("navigation", { name: de["setup.wizard.progress"] });
+    const stepper = screen.getByRole("navigation", { name: catalogText(de, "setup.wizard.progress") });
     expect(within(stepper).getAllByRole("link")).toHaveLength(4);
   });
 });
@@ -598,15 +598,15 @@ describe("the provisioning step — the failure card (states-reference panel 4)"
     renderProvisioning(`/setup/provisioning?title=${encodeURIComponent("Der Klang des Eises")}&role=lektor&ohne-ki=1`);
 
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain(de["setup.provisioning.failedTitle"]);
-    expect(alert.textContent).toContain(de["setup.provisioning.failedBody"]);
-    expect(alert.textContent).toContain(de["setup.provisioning.cause.network"]);
+    expect(alert.textContent).toContain(catalogText(de, "setup.provisioning.failedTitle"));
+    expect(alert.textContent).toContain(catalogText(de, "setup.provisioning.failedBody"));
+    expect(alert.textContent).toContain(catalogText(de, "setup.provisioning.cause.network"));
     // Nothing is marked complete: the POST is atomic, no stopped checklist
     // with false check marks.
-    expect(screen.queryByText(de["setup.provisioning.bound.item1"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "setup.provisioning.bound.item1"))).toBeNull();
 
     fireEvent.click(retryButton());
-    expect(await screen.findByText(de["setup.provisioning.bound.item1"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "setup.provisioning.bound.item1"))).toBeTruthy();
     expect(api.POST).toHaveBeenCalledTimes(2);
   });
 
@@ -616,7 +616,7 @@ describe("the provisioning step — the failure card (states-reference panel 4)"
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("503");
-    expect(alert.textContent).toContain(de["setup.provisioning.failedTitle"]);
+    expect(alert.textContent).toContain(catalogText(de, "setup.provisioning.failedTitle"));
   });
 
   it("back to step one keeps the accumulated state", async () => {
@@ -644,17 +644,21 @@ describe("the provisioning step — the locale seam and the bound actions", () =
     renderProvisioning(DEMO_ENTRY);
 
     // The mirror is adopted before paint: the checklist speaks French.
-    expect(await screen.findByText(fr["setup.provisioning.bound.item1"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(fr, "setup.provisioning.bound.item1"))).toBeTruthy();
     await waitFor(() =>
       expect(api.PATCH).toHaveBeenCalledWith("/api/settings", { body: { locale: "fr" } }),
     );
     // The seam runs after the POST, never before it.
-    expect(api.POST.mock.invocationCallOrder[0]).toBeLessThan(api.PATCH.mock.invocationCallOrder[0]);
+    const firstCallOrder = api.POST.mock.invocationCallOrder[0];
+    const patchCallOrder = api.PATCH.mock.invocationCallOrder[0];
+    expect(firstCallOrder).toBeDefined();
+    expect(patchCallOrder).toBeDefined();
+    expect(firstCallOrder!).toBeLessThan(patchCallOrder!);
     await waitFor(() => expect(localStorage.getItem("narrare.locale.preSetup")).toBeNull());
     // The row now holds the choice: the settings refetch adopts it, so the
     // checklist still speaks French — no flash back to the browser's language.
     await waitFor(() => expect(chosenLocale()).toBe("fr"));
-    expect(screen.getByText(fr["setup.provisioning.bound.item1"])).toBeTruthy();
+    expect(screen.getByText(catalogText(fr, "setup.provisioning.bound.item1"))).toBeTruthy();
   });
 
   it("a refused carry-over keeps the mirror — no locale flash", async () => {
@@ -666,22 +670,22 @@ describe("the provisioning step — the locale seam and the bound actions", () =
     );
     renderProvisioning(DEMO_ENTRY);
 
-    expect(await screen.findByText(fr["setup.provisioning.bound.item1"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(fr, "setup.provisioning.bound.item1"))).toBeTruthy();
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
     expect(localStorage.getItem("narrare.locale.preSetup")).toBe("fr");
   });
 
   it("the bound actions lead into the created book — the workspace and the lore graph", async () => {
     renderProvisioning(DEMO_ENTRY);
-    await screen.findByText(de["setup.provisioning.bound.item1"]);
+    await screen.findByText(catalogText(de, "setup.provisioning.bound.item1"));
 
     // Both entry doors are real now: each names the route it always meant,
     // scoped to the novel this POST created — no dead control, no promise of
     // "coming soon" on a face that just reported the book ready.
     expect(workspaceLink().getAttribute("href")).toBe(`/novels/${RESULT.novel_id}`);
     expect(loreLink().getAttribute("href")).toBe(`/novels/${RESULT.novel_id}/knowledge/graph`);
-    expect(screen.queryByText(de["setup.welcome.comingSoon"])).toBeNull();
-    const home = screen.getByRole("link", { name: de["setup.provisioning.cta.back"] });
+    expect(screen.queryByText(catalogText(de, "setup.welcome.comingSoon"))).toBeNull();
+    const home = screen.getByRole("link", { name: catalogText(de, "setup.provisioning.cta.back") });
     expect(home.getAttribute("href")).toBe("/");
   });
 
@@ -708,7 +712,7 @@ describe("the provisioning step — the locale seam and the bound actions", () =
     await waitFor(() => expect(askedStatus).toBe(2));
     // The refetch is still open, yet the bound face and its doors stand: the
     // status cache already answers complete.
-    expect(await screen.findByText(de["setup.provisioning.bound.item1"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "setup.provisioning.bound.item1"))).toBeTruthy();
     expect(workspaceLink().getAttribute("href")).toBe(`/novels/${RESULT.novel_id}`);
 
     // And the door really opens the book: the route's gate reads the published
@@ -761,8 +765,8 @@ describe("the provisioning step — the timeout", () => {
 
       // The deadline names the cause and hands the user the retry.
       const alert = screen.getByRole("alert");
-      expect(alert.textContent).toContain(de["setup.provisioning.cause.timeout"]);
-      expect(alert.textContent).toContain(de["setup.provisioning.failedTitle"]);
+      expect(alert.textContent).toContain(catalogText(de, "setup.provisioning.cause.timeout"));
+      expect(alert.textContent).toContain(catalogText(de, "setup.provisioning.failedTitle"));
 
       // The retry carries the wizard's own body — nothing is re-asked, and the
       // parameters survive the abandoned attempt.
@@ -774,7 +778,7 @@ describe("the provisioning step — the timeout", () => {
       await tick(0);
       expect(api.POST).toHaveBeenCalledTimes(2);
       expect(postedBodies()[1]).toEqual(postedBodies()[0]);
-      expect(screen.getByText(de["setup.provisioning.bound.item1"])).toBeTruthy();
+      expect(screen.getByText(catalogText(de, "setup.provisioning.bound.item1"))).toBeTruthy();
     } finally {
       vi.useRealTimers();
     }

@@ -45,7 +45,7 @@ import { rootRoute } from "@shell/routes/__root";
 
 import { storePreSetupLocale } from "@shell/lib/preSetupLocale";
 import { apiMock, reply } from "@shell/lib/test/api";
-import { de } from "@shell/lib/test/catalogs";
+import { catalogText, de } from "@shell/lib/test/catalogs";
 import { settings } from "@shell/lib/test/fixtures";
 import { peekSecrets, resetSecrets, setSecrets } from "../connectionSecrets";
 import { routes } from "../routes";
@@ -227,19 +227,19 @@ const llmSection = () =>
 const embedSection = () =>
   within(document.querySelector("section[aria-labelledby='connection-embed-title']") as HTMLElement);
 const providerSelect = () =>
-  screen.getByLabelText(de["setup.connection.llm.provider"]) as HTMLSelectElement;
+  screen.getByLabelText(catalogText(de, "setup.connection.llm.provider")) as HTMLSelectElement;
 const urlField = () =>
-  screen.getByLabelText(de["setup.connection.llm.baseUrl"]) as HTMLInputElement;
+  screen.getByLabelText(catalogText(de, "setup.connection.llm.baseUrl")) as HTMLInputElement;
 const keyField = () =>
-  screen.getByLabelText(de["setup.connection.llm.apiKey"]) as HTMLInputElement;
+  screen.getByLabelText(catalogText(de, "setup.connection.llm.apiKey")) as HTMLInputElement;
 const modelField = () =>
-  screen.getByLabelText(de["setup.connection.llm.model"]) as HTMLInputElement;
+  screen.getByLabelText(catalogText(de, "setup.connection.llm.model")) as HTMLInputElement;
 const probeButton = () =>
-  llmSection().getByRole("button", { name: de["setup.connection.llm.probe"] }) as HTMLButtonElement;
+  llmSection().getByRole("button", { name: catalogText(de, "setup.connection.llm.probe") }) as HTMLButtonElement;
 const retryButton = () =>
-  llmSection().getByRole("button", { name: de["setup.connection.llm.retry"] });
+  llmSection().getByRole("button", { name: catalogText(de, "setup.connection.llm.retry") });
 const continueButton = () =>
-  screen.getByRole("button", { name: de["setup.connection.continue"] }) as HTMLButtonElement;
+  screen.getByRole("button", { name: catalogText(de, "setup.connection.continue") }) as HTMLButtonElement;
 const withoutAiButton = () => screen.getByTestId("without-ai");
 
 /** The embedding face's controls, per the fixture's ids. */
@@ -250,7 +250,7 @@ const embedDownload = (id = GEMMA) =>
 const embedLicence = (id = GEMMA) => screen.getByTestId(`embed-licence-${id}`) as HTMLInputElement;
 const embedProbe = (id = GEMMA) => screen.getByTestId(`embed-probe-${id}`) as HTMLButtonElement;
 const endpointTab = () =>
-  screen.getByRole("button", { name: de["setup.connection.embed.mode.endpoint"] });
+  screen.getByRole("button", { name: catalogText(de, "setup.connection.embed.mode.endpoint") });
 
 /** The address as the wizard's seam reads it. */
 function address(router: ReturnType<typeof renderConnection>): Record<string, unknown> {
@@ -280,13 +280,13 @@ describe("the connection step — the frame", () => {
     renderConnection();
 
     expect(
-      await screen.findByRole("heading", { level: 1, name: de["setup.connection.heroTitle"] }),
+      await screen.findByRole("heading", { level: 1, name: catalogText(de, "setup.connection.heroTitle") }),
     ).toBeTruthy();
-    expect(screen.getByRole("heading", { name: de["setup.connection.llm.title"] })).toBeTruthy();
-    expect(screen.getByRole("heading", { name: de["setup.connection.embed.title"] })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: catalogText(de, "setup.connection.llm.title") })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: catalogText(de, "setup.connection.embed.title") })).toBeTruthy();
 
     // The five steps in the shared stepper: this one is the fourth.
-    const stepper = screen.getByRole("navigation", { name: de["setup.wizard.progress"] });
+    const stepper = screen.getByRole("navigation", { name: catalogText(de, "setup.wizard.progress") });
     for (const key of [
       "setup.wizard.step1",
       "setup.wizard.step2",
@@ -294,7 +294,7 @@ describe("the connection step — the frame", () => {
       "setup.wizard.step4",
       "setup.wizard.step5",
     ] as const) {
-      expect(stepper.textContent).toContain(de[key]);
+      expect(stepper.textContent).toContain(catalogText(de, key));
     }
   });
 
@@ -312,7 +312,7 @@ describe("the connection step — the frame", () => {
     expect(providerSelect().options).toHaveLength(PRESETS.length + 1);
     const own = providerSelect().options[PRESETS.length] as HTMLOptionElement;
     expect(own.value).toBe("custom");
-    expect(own.text).toBe(de["setup.connection.llm.custom"]);
+    expect(own.text).toBe(catalogText(de, "setup.connection.llm.custom"));
     expect(urlField().value).toBe("https://api.openai.com/v1");
     expect(modelField().value).toBe("gpt-5.4");
     expect(address(router)).toMatchObject({
@@ -424,7 +424,7 @@ describe("the connection step — the frame", () => {
     expect(providerSelect().value).toBe("custom");
     // The failure is said, in the app's usual notice form.
     expect(screen.getByRole("alert").textContent).toBe(
-      de["setup.connection.llm.presetsUnavailable"],
+      catalogText(de, "setup.connection.llm.presetsUnavailable"),
     );
   });
 
@@ -453,7 +453,7 @@ describe("the connection step — the embedding face", () => {
     await waitFor(() => expect(address(router)).toMatchObject({ catalog: GEMMA }), {
       timeout: 10000,
     });
-    const group = screen.getByRole("radiogroup", { name: de["setup.connection.embed.title"] });
+    const group = screen.getByRole("radiogroup", { name: catalogText(de, "setup.connection.embed.title") });
     // The selection control is the card's own radio — the dot beside the
     // title, named by it — not the whole card: a radio wrapping the card
     // would nest the licence link, the acceptance checkbox and the buttons
@@ -465,21 +465,21 @@ describe("the connection step — the embedding face", () => {
     ) as HTMLElement[];
     expect(radios).toHaveLength(2);
     expect(cards).toHaveLength(2);
-    expect(radios[0].getAttribute("aria-checked")).toBe("true");
+    expect(radios[0]!.getAttribute("aria-checked")).toBe("true");
 
     // The card's facts are the wire's own: the localized label, the variant
     // line, the languages, the minimums (the formatter reproduces the
     // boards' „2,4 GB · 599 MB"), the licence link — never draft numbers.
-    expect(cards[0].textContent).toContain("EmbeddingGemma 300M");
-    expect(cards[0].textContent).toContain("100+ Sprachen, darunter Deutsch, Englisch, Französisch");
-    expect(cards[0].textContent).toContain("int8 · 330 MB · 768 Dimensionen");
-    expect(cards[0].textContent).toContain(
+    expect(cards[0]!.textContent).toContain("EmbeddingGemma 300M");
+    expect(cards[0]!.textContent).toContain("100+ Sprachen, darunter Deutsch, Englisch, Französisch");
+    expect(cards[0]!.textContent).toContain("int8 · 330 MB · 768 Dimensionen");
+    expect(cards[0]!.textContent).toContain(
       t("setup.connection.embed.minimums", { ram: "2,4 GB", disk: "599 MB" }),
     );
-    expect(cards[0].textContent).toContain(de["settings.ai.embedding.license.gemma"]);
+    expect(cards[0]!.textContent).toContain(catalogText(de, "settings.ai.embedding.license.gemma"));
     // The second card waits unselected; the mode's default never reaches the
     // address (the serialize drops it).
-    expect(radios[1].getAttribute("aria-checked")).toBe("false");
+    expect(radios[1]!.getAttribute("aria-checked")).toBe("false");
     expect(address(router).embedMode).toBeUndefined();
   });
 
@@ -505,7 +505,7 @@ describe("the connection step — the embedding face", () => {
     renderConnection();
 
     // Catalogue mode: the notice says so.
-    expect(await screen.findByText(de["setup.connection.embed.readFailed"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "setup.connection.embed.readFailed"))).toBeTruthy();
 
     // The own entry: the notice goes, the form is typeable and the probe
     // answers by value.
@@ -514,16 +514,16 @@ describe("the connection step — the embedding face", () => {
       () =>
         expect(
           document.querySelector("section[aria-labelledby='connection-embed-title']")?.textContent,
-        ).toContain(de["setup.connection.embed.endpoint.baseUrl"]),
+        ).toContain(catalogText(de, "setup.connection.embed.endpoint.baseUrl")),
       { timeout: 10000 },
     );
-    expect(screen.queryByText(de["setup.connection.embed.readFailed"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "setup.connection.embed.readFailed"))).toBeNull();
     const embedUrl = embedSection().getByLabelText(
-      de["setup.connection.embed.endpoint.baseUrl"],
+      catalogText(de, "setup.connection.embed.endpoint.baseUrl"),
     ) as HTMLInputElement;
     fireEvent.change(embedUrl, { target: { value: "http://127.0.0.1:11434/v1" } });
     const embedModel = embedSection().getByLabelText(
-      de["setup.connection.embed.endpoint.model"],
+      catalogText(de, "setup.connection.embed.endpoint.model"),
     ) as HTMLInputElement;
     fireEvent.change(embedModel, { target: { value: "nomic-embed-text" } });
     scriptEmbedProbe({ ok: true, dim: 1024 });
@@ -546,7 +546,7 @@ describe("the connection step — the embedding face", () => {
     const licence = embedLicence();
     expect(licence).toBeTruthy();
     expect(embedDownload().hasAttribute("disabled")).toBe(true);
-    expect(screen.getByText(de["setup.connection.embed.licenceHint"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.connection.embed.licenceHint"))).toBeTruthy();
 
     fireEvent.click(embedLicence());
     expect(embedDownload().hasAttribute("disabled")).toBe(false);
@@ -593,8 +593,8 @@ describe("the connection step — the embedding face", () => {
             id: "job-1", kind: "embedding-download", status: "running", progress: 40, error: null, result: null,
           });
         }
-        catalogFixture[0].state = "ready";
-        catalogFixture[0].downloaded_bytes = 330_000_000;
+        catalogFixture[0]!.state = "ready";
+        catalogFixture[0]!.downloaded_bytes = 330_000_000;
         return reply.get("/api/setup/embeddings/downloads/{job_id}", 200, {
           id: "job-1", kind: "embedding-download", status: "done", progress: 100, error: null, result: null,
         });
@@ -682,14 +682,14 @@ describe("the connection step — the embedding face", () => {
     expect(screen.getByText(t("setup.connection.embed.progress", { done: 132, total: 330 })))
       .toBeTruthy();
     expect(screen.queryByTestId(`embed-downloading-${GRANITE}`)).toBeNull();
-    expect(screen.getByText(de["setup.connection.embed.notDownloaded"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.connection.embed.notDownloaded"))).toBeTruthy();
     const graniteDownload = screen.getByTestId(`embed-download-${GRANITE}`) as HTMLButtonElement;
     expect(graniteDownload.hasAttribute("disabled")).toBe(true);
   });
 
   it("probes the catalogue entry by value and shows the green face", async () => {
-    catalogFixture[0].state = "ready";
-    catalogFixture[0].license_accepted_at = "2026-12-08T00:00:00Z";
+    catalogFixture[0]!.state = "ready";
+    catalogFixture[0]!.license_accepted_at = "2026-12-08T00:00:00Z";
     let probeAsk: unknown = null;
     api.POST.mockImplementation(async (path: string, init?: { body?: unknown }) => {
       if (path === "/api/settings/embedding-profiles/probe") {
@@ -717,7 +717,7 @@ describe("the connection step — the embedding face", () => {
   });
 
   it("the red probe names the endpoint's own sentence and offers the retry", async () => {
-    catalogFixture[0].state = "ready";
+    catalogFixture[0]!.state = "ready";
     scriptEmbedProbe({ status: 422, detail: "der Eintrag ist nicht bereit" });
     const router = renderConnection();
     await waitFor(() => expect(address(router)).toMatchObject({ catalog: GEMMA }), {
@@ -729,9 +729,9 @@ describe("the connection step — the embedding face", () => {
 
     // The generic sentence rides with the endpoint's own — the probe's real
     // reason is data, not a guess.
-    expect(await screen.findByText(de["setup.connection.embed.failed"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "setup.connection.embed.failed"))).toBeTruthy();
     expect(screen.getByText("der Eintrag ist nicht bereit")).toBeTruthy();
-    expect(screen.getByRole("button", { name: de["setup.connection.embed.retry"] })).toBeTruthy();
+    expect(screen.getByRole("button", { name: catalogText(de, "setup.connection.embed.retry") })).toBeTruthy();
   });
 
   it("the endpoint form probes by value and its key lives only in the store", async () => {
@@ -751,13 +751,13 @@ describe("the connection step — the embedding face", () => {
       { timeout: 10000 },
     );
     const embedUrl = embedSection().getByLabelText(
-      de["setup.connection.embed.endpoint.baseUrl"],
+      catalogText(de, "setup.connection.embed.endpoint.baseUrl"),
     ) as HTMLInputElement;
     const embedKey = embedSection().getByLabelText(
-      de["setup.connection.embed.endpoint.apiKey"],
+      catalogText(de, "setup.connection.embed.endpoint.apiKey"),
     ) as HTMLInputElement;
     const embedModel = embedSection().getByLabelText(
-      de["setup.connection.embed.endpoint.model"],
+      catalogText(de, "setup.connection.embed.endpoint.model"),
     ) as HTMLInputElement;
     fireEvent.change(embedUrl, { target: { value: "http://127.0.0.1:11434/v1" } });
     fireEvent.change(embedKey, { target: { value: "sk-embed-9" } });
@@ -780,7 +780,7 @@ describe("the connection step — the embedding face", () => {
             model: "nomic-embed-text",
             // The create schema's name gate demands a non-empty label; the
             // localized own-entry name rides as the throwaway label.
-            name: de["setup.connection.embed.probeName"],
+            name: catalogText(de, "setup.connection.embed.probeName"),
           },
         }),
       ),
@@ -868,7 +868,7 @@ describe("the connection step — the embedding face", () => {
     // state ready with no acceptance on record: nothing to download, so no
     // checkbox and no hint stand waiting on a tick (F6); the card's probe
     // is the door and it answers.
-    catalogFixture[0].state = "ready";
+    catalogFixture[0]!.state = "ready";
     scriptEmbedProbe({ ok: true, dim: 768 });
     const router = renderConnection();
     await waitFor(() => expect(address(router)).toMatchObject({ catalog: GEMMA }), {
@@ -877,7 +877,7 @@ describe("the connection step — the embedding face", () => {
     await screen.findByTestId(`embed-card-${GEMMA}`, undefined, { timeout: 10000 });
 
     expect(screen.queryByTestId(`embed-licence-${GEMMA}`)).toBeNull();
-    expect(screen.queryByText(de["setup.connection.embed.licenceHint"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "setup.connection.embed.licenceHint"))).toBeNull();
     const probe = embedProbe();
     expect(probe.hasAttribute("disabled")).toBe(false);
     fireEvent.click(probe);
@@ -917,7 +917,7 @@ describe("the connection step — the by-value probe", () => {
     expect(JSON.stringify(address(router))).not.toContain("sk-green-1");
     // The LLM half is green; the embedding half is not — the gate stays shut.
     expect(continueButton().hasAttribute("disabled")).toBe(true);
-    expect(screen.getByText(de["setup.connection.gateHint"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.connection.gateHint"))).toBeTruthy();
   });
 
   it("names a gate refusal as such — a 422 means the endpoint was never contacted", async () => {
@@ -931,8 +931,8 @@ describe("the connection step — the by-value probe", () => {
 
     // The refusal's own sentence, not the unreachable-endpoint claim: the
     // check could not run, the details are the fault.
-    expect(await screen.findByText(de["setup.connection.llm.refused"])).toBeTruthy();
-    expect(screen.queryByText(de["setup.connection.llm.failed"])).toBeNull();
+    expect(await screen.findByText(catalogText(de, "setup.connection.llm.refused"))).toBeTruthy();
+    expect(screen.queryByText(catalogText(de, "setup.connection.llm.failed"))).toBeNull();
     // The retry stays real, the gate stays shut.
     expect(retryButton()).toBeTruthy();
     expect(continueButton().hasAttribute("disabled")).toBe(true);
@@ -949,8 +949,8 @@ describe("the connection step — the by-value probe", () => {
 
     // A 500 warrants no remedy clause: the boards' failure sentence is the
     // honest fallback, retry and shut gate included.
-    expect(await screen.findByText(de["setup.connection.llm.failed"])).toBeTruthy();
-    expect(screen.queryByText(de["setup.connection.llm.refused"])).toBeNull();
+    expect(await screen.findByText(catalogText(de, "setup.connection.llm.failed"))).toBeTruthy();
+    expect(screen.queryByText(catalogText(de, "setup.connection.llm.refused"))).toBeNull();
     expect(retryButton()).toBeTruthy();
     expect(continueButton().hasAttribute("disabled")).toBe(true);
   });
@@ -964,7 +964,7 @@ describe("the connection step — the by-value probe", () => {
 
     fireEvent.click(probeButton());
 
-    expect(await screen.findByText(de["setup.connection.llm.failed"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "setup.connection.llm.failed"))).toBeTruthy();
     expect(screen.getByText("401 from endpoint")).toBeTruthy();
     expect(retryButton()).toBeTruthy();
     expect(continueButton().hasAttribute("disabled")).toBe(true);
@@ -998,8 +998,8 @@ describe("the connection step — the by-value probe", () => {
 describe("the connection step — the walk-back", () => {
   it("a soft walk-back asks for the key again — the store empties on remount", async () => {
     scriptProbe({ ok: true });
-    catalogFixture[0].state = "ready";
-    catalogFixture[0].license_accepted_at = "2026-12-08T00:00:00Z";
+    catalogFixture[0]!.state = "ready";
+    catalogFixture[0]!.license_accepted_at = "2026-12-08T00:00:00Z";
     scriptEmbedProbe({ ok: true, dim: 768 });
     const router = renderConnection();
     await waitFor(() => expect(address(router)).toMatchObject({ preset: "openai" }), {
@@ -1027,7 +1027,7 @@ describe("the connection step — the walk-back", () => {
     // lazy route loads — walking back inside it would visit the same,
     // still-mounted instance), then walk back to a fresh mount.
     await waitFor(() => expect(router.state.location.pathname).not.toBe("/setup/connection"));
-    await screen.findByRole("heading", { name: de["setup.basis.heroTitle"] });
+    await screen.findByRole("heading", { name: catalogText(de, "setup.basis.heroTitle") });
     await router.navigate({ to: "/setup/connection" });
     await waitFor(() => expect(router.state.location.pathname).toBe("/setup/connection"));
     await waitFor(
@@ -1059,8 +1059,8 @@ describe("the connection step — the walk-back", () => {
 describe("the connection step — the gate", () => {
   it("opens Weiter only when both halves are green, and proceeding marks the store ready", async () => {
     scriptProbe({ ok: true });
-    catalogFixture[0].state = "ready";
-    catalogFixture[0].license_accepted_at = "2026-12-08T00:00:00Z";
+    catalogFixture[0]!.state = "ready";
+    catalogFixture[0]!.license_accepted_at = "2026-12-08T00:00:00Z";
     scriptEmbedProbe({ ok: true, dim: 768 });
     const router = renderConnection();
     await waitFor(() => expect(address(router)).toMatchObject({ preset: "openai" }), {
@@ -1079,7 +1079,7 @@ describe("the connection step — the gate", () => {
     fireEvent.click(probeButton());
     await screen.findByText(t("setup.connection.llm.ok", { ms: 214 }));
     await waitFor(() => expect(continueButton().hasAttribute("disabled")).toBe(false));
-    expect(screen.queryByText(de["setup.connection.gateHint"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "setup.connection.gateHint"))).toBeNull();
 
     fireEvent.click(continueButton());
 
@@ -1096,8 +1096,8 @@ describe("the connection step — the gate", () => {
 
   it("proceeding keyed clears a stale ohne-ki flag — the exception must not ride along", async () => {
     scriptProbe({ ok: true });
-    catalogFixture[0].state = "ready";
-    catalogFixture[0].license_accepted_at = "2026-12-08T00:00:00Z";
+    catalogFixture[0]!.state = "ready";
+    catalogFixture[0]!.license_accepted_at = "2026-12-08T00:00:00Z";
     scriptEmbedProbe({ ok: true, dim: 768 });
     const router = renderConnection("/setup/connection?ohne-ki=1");
     await waitFor(() => expect(address(router)).toMatchObject({ preset: "openai" }), {
@@ -1134,14 +1134,14 @@ describe("the connection step — the without-AI way", () => {
     fireEvent.click(withoutAiButton());
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toBeTruthy();
-    expect(screen.getByText(de["app.aiOff.title"])).toBeTruthy();
-    expect(screen.getByText(de["app.aiOff.warning"])).toBeTruthy();
-    expect(screen.getByText(de["app.aiOff.wayBack"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "app.aiOff.title"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "app.aiOff.warning"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "app.aiOff.wayBack"))).toBeTruthy();
 
     // The safe answer is on; „Weiter" waits for the acknowledged checkbox.
     const weiter = screen.getByTestId("ai-off-continue") as HTMLButtonElement;
     expect(weiter.hasAttribute("disabled")).toBe(true);
-    expect(screen.getByText(de["app.aiOff.continueHint"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "app.aiOff.continueHint"))).toBeTruthy();
 
     fireEvent.click(screen.getByTestId("ai-off-acknowledge"));
     expect(weiter.hasAttribute("disabled")).toBe(false);
@@ -1167,7 +1167,7 @@ describe("the connection step — the without-AI way", () => {
 
     fireEvent.click(withoutAiButton());
     await screen.findByRole("dialog");
-    fireEvent.click(screen.getByRole("button", { name: de["app.aiOff.back"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "app.aiOff.back") }));
 
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(router.state.location.pathname).toBe("/setup/connection");
