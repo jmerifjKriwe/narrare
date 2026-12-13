@@ -233,7 +233,7 @@ async function renderTimeline(entry = `/novels/${NOVEL_ID}/planning/timeline`) {
 /** The sibling doors — they must stand in every state (W5 #923). */
 function expectSiblingDoors() {
   const storyboardDoor = screen.getByTestId("timeline-storyboard-door");
-  expect(within(storyboardDoor).getByText(de["planning.sub.storyboard"])).toBeTruthy();
+  expect(within(storyboardDoor).getByText(de["planning.storyboard.title"])).toBeTruthy();
   const causalityDoor = screen.getByTestId("timeline-causality-door");
   expect(within(causalityDoor).getByText(de["planning.sub.causality"])).toBeTruthy();
   expect(screen.getByText(de["planning.timeline.title"])).toBeTruthy();
@@ -894,7 +894,7 @@ describe("the sub-nav doors", () => {
   it("walk to the storyboard and the causality stubs", async () => {
     const router = await renderTimeline();
     await screen.findAllByTestId("timeline-card");
-    fireEvent.click(within(screen.getByTestId("timeline-storyboard-door")).getByText(de["planning.sub.storyboard"]));
+    fireEvent.click(within(screen.getByTestId("timeline-storyboard-door")).getByText(de["planning.storyboard.title"]));
     await waitFor(() => expect(router.state.location.pathname).toContain("/planning/storyboard"));
 
     await renderTimeline();

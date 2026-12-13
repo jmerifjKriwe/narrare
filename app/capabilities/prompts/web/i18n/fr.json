@@ -31,6 +31,7 @@
   "prompts.editor.scope.global": "Global",
   "prompts.editor.scope.label": "Périmètre de l'éditeur",
   "prompts.editor.scope.novel": "Ce roman : {novel}",
+  "prompts.editor.variables.example": "« {example} »",
   "prompts.editor.variables.insert": "Insérer à la position du curseur",
   "prompts.editor.variables.label": "Variables (clic = insérer) :",
   "prompts.errors.generic": "Cela n'a pas pu être enregistré. Tes données restent inchangées.",

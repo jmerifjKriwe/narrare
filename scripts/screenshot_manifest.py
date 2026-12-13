@@ -193,6 +193,13 @@ SHOTS: tuple[Shot, ...] = (
         readme=True,
     ),
     Shot(
+        "46-dossiers-dark",
+        "Dossiers in dark",
+        "The novel's knowledge as dossiers with a character open, in dark",
+        "Knowledge",
+        "dark",
+    ),
+    Shot(
         "26-sources",
         "Sources",
         "The empty sources archive and its upload door",
@@ -208,12 +215,26 @@ SHOTS: tuple[Shot, ...] = (
         readme=True,
     ),
     Shot(
+        "47-causality-dark",
+        "Causality in dark",
+        "The planned chain of cause and effect behind the story, in the reader's stored dark theme",
+        "Planning",
+        "dark",
+    ),
+    Shot(
         "28-settings-hub",
         "The settings hub",
         "Language, appearance and the author profile",
         "Settings",
         "light",
         readme=True,
+    ),
+    Shot(
+        "48-settings-hub-dark",
+        "The settings hub in dark",
+        "Language, appearance and the author profile, in the reader's stored dark theme",
+        "Settings",
+        "dark",
     ),
     Shot(
         "29-ai-rules",
@@ -229,6 +250,13 @@ SHOTS: tuple[Shot, ...] = (
         "Settings",
         "light",
         readme=True,
+    ),
+    Shot(
+        "49-prompts-dark",
+        "Prompts in dark",
+        "The prompt catalog and editor, in the reader's stored dark theme",
+        "Settings",
+        "dark",
     ),
     Shot(
         "31-entity-create",

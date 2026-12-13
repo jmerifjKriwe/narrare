@@ -31,6 +31,7 @@
   "prompts.editor.scope.global": "Global",
   "prompts.editor.scope.label": "Geltungsbereich des Editors",
   "prompts.editor.scope.novel": "Dieser Roman: {novel}",
+  "prompts.editor.variables.example": "„{example}“",
   "prompts.editor.variables.insert": "In Cursor-Position einfügen",
   "prompts.editor.variables.label": "Variablen (Klick = Einfügen):",
   "prompts.errors.generic": "Das konnte nicht gespeichert werden. Deine Daten bleiben unverändert.",
