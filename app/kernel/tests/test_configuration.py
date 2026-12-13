@@ -7,7 +7,9 @@ import pytest
 
 from app.kernel.configuration import (
     DEFAULT_ALLOWED_ORIGINS,
+    allowed_hosts,
     allowed_origins,
+    normalize_host_header,
     normalize_origin,
     validate_configuration,
 )
@@ -175,6 +177,73 @@ def test_an_unknown_provider_fails_fast(monkeypatch: pytest.MonkeyPatch) -> None
 def test_loopback_origins_are_allowed_by_default() -> None:
     assert DEFAULT_ALLOWED_ORIGINS == LOOPBACK_ORIGINS
     assert allowed_origins() == LOOPBACK_ORIGINS
+
+
+def test_allowed_hosts_are_the_origin_hostnames(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert allowed_hosts() == {"127.0.0.1", "localhost"}
+    monkeypatch.setenv("NARRE_ALLOWED_ORIGINS", "https://Narrare.Example:8443,http://[::1]:3100")
+    assert allowed_hosts() == {"127.0.0.1", "localhost", "narrare.example", "::1"}
+
+
+def test_normalize_host_header_reads_the_hostname_only() -> None:
+    assert normalize_host_header("Example.LAN:8000") == "example.lan"
+    assert normalize_host_header("[::1]:3100") == "::1"
+    assert normalize_host_header("narrare.example.:8443") == "narrare.example"
+    assert normalize_host_header("127.0.0.1:8000") == "127.0.0.1"
+    assert normalize_host_header("xn--bcher-kva.example") == "xn--bcher-kva.example"
+    assert normalize_host_header("xn--fa-hia.de") == "xn--fa-hia.de"
+    assert normalize_host_header("[2001:0db8::0001]:8000") == "2001:db8::1"
+    assert normalize_host_header("localhost:65535") == "localhost"
+    for value in (
+        "",
+        "   ",
+        "http://x",
+        "x:abc",
+        "[::1",
+        "::1",
+        "localhost:0",
+        "localhost:65536",
+        "localhost:²",
+        "[localhost]",
+        "[127.0.0.1]",
+        "[::1.]",
+        "localhost....",
+        "localhost..",
+        "exam ple.com",
+        "\r\nlocalhost",
+        "local#host",
+        "a..b.example",
+    ):
+        with pytest.raises(ValueError):
+            normalize_host_header(value)
+
+
+def test_allowed_hosts_canonicalize_idn_trailing_dot_and_ipv6(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Origin side and Host side share one canonical form: A-labels, no
+    trailing dot, compressed IPv6 — a browser's Host always matches."""
+    monkeypatch.setenv(
+        "NARRE_ALLOWED_ORIGINS",
+        "https://bücher.example,https://xn--bcher-kva.example,"
+        "https://narrare.example.,http://[2001:0db8:0000:0000:0000:0000:0000:0001]:8000",
+    )
+    assert allowed_hosts() == {
+        "127.0.0.1",
+        "localhost",
+        "xn--bcher-kva.example",
+        "narrare.example",
+        "2001:db8::1",
+    }
+
+
+def test_allowed_hosts_match_the_browsers_punycode_for_sharp_s(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``ß`` is xn--fa-hia under IDNA2008 (httpx/browsers), never ``fass``:
+    the origin side must keep httpx's ASCII form, not the builtin idna codec's."""
+    monkeypatch.setenv("NARRE_ALLOWED_ORIGINS", "https://faß.de")
+    assert allowed_hosts() == {"127.0.0.1", "localhost", "xn--fa-hia.de"}
 
 
 def test_a_blank_setting_adds_no_origin(monkeypatch: pytest.MonkeyPatch) -> None:

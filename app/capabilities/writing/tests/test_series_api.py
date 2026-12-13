@@ -25,7 +25,7 @@ OTHER_USER = UUID("00000000-0000-0000-0000-000000000002")
 
 
 def _client() -> AsyncClient:
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    return AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost")
 
 
 async def test_a_series_is_created_for_the_current_user() -> None:
