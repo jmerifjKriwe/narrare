@@ -44,7 +44,7 @@ import type {
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import { apiMock, reply } from "@shell/lib/test/api";
-import { de, en } from "@shell/lib/test/catalogs";
+import { catalogText, de, en } from "@shell/lib/test/catalogs";
 
 import { LoreGraphDock } from "./LoreGraphDock";
 
@@ -462,7 +462,8 @@ describe("the mini-graph centres the selected entity and lists its neighbours on
     const router = await renderFace(`/novels/${NOVEL_ID}/lore?entity=${STATION.id}`);
     const card = await screen.findByTestId("lore-graph");
     const chips = await within(card).findAllByTestId("lore-neighbour-chip");
-    fireEvent.click(chips[1]); // ARIA
+    expect(chips[1]).toBeDefined();
+    fireEvent.click(chips[1]!); // ARIA
     await waitFor(() =>
       expect(router.state.location.search).toEqual({ entity: ARIA.id }),
     );
@@ -479,7 +480,7 @@ describe("the mini-graph centres the selected entity and lists its neighbours on
     const card = await screen.findByTestId("lore-graph");
     // Settled first: during the reads the door stands disabled.
     await within(card).findAllByTestId("lore-neighbour-chip");
-    fireEvent.click(within(card).getByRole("button", { name: de["writing.loreDock.openGraph"] }));
+    fireEvent.click(within(card).getByRole("button", { name: catalogText(de, "writing.loreDock.openGraph") }));
     expect(await screen.findByTestId("graph-stub")).toBeTruthy();
     expect(router.state.location.pathname).toBe(`/novels/${NOVEL_ID}/knowledge/graph`);
     expect(router.state.location.search).toEqual({ entity: STATION.id });
@@ -735,7 +736,7 @@ describe("the honest empties", () => {
       expect(card.querySelector("svg")?.textContent).toContain("Signalfrequenz"),
     );
     expect(within(card).queryAllByTestId("lore-neighbour-chip")).toHaveLength(0);
-    expect(within(card).getByText(de["writing.loreDock.noRelations"])).toBeTruthy();
+    expect(within(card).getByText(catalogText(de, "writing.loreDock.noRelations"))).toBeTruthy();
   });
 
   it("an empty novel owes the empty face — no glance, no invented centre, graph door still open", async () => {
@@ -743,13 +744,13 @@ describe("the honest empties", () => {
     relationQueue = [];
     const router = await renderFace();
     const card = await screen.findByTestId("lore-graph");
-    expect(await within(card).findByText(de["writing.loreDock.empty"])).toBeTruthy();
+    expect(await within(card).findByText(catalogText(de, "writing.loreDock.empty"))).toBeTruthy();
     // No glance drawn (the empty face's own glyph aside).
     expect(card.querySelector("svg[viewBox='0 0 260 180']")).toBeNull();
     expect(within(card).queryAllByTestId("lore-neighbour-chip")).toHaveLength(0);
     // The graph door stays enabled on a settled empty canon and navigates
     // with no selection — the graph page validates `entity` optional.
-    const open = within(card).getByRole("button", { name: de["writing.loreDock.openGraph"] });
+    const open = within(card).getByRole("button", { name: catalogText(de, "writing.loreDock.openGraph") });
     expect(open.hasAttribute("disabled")).toBe(false);
     fireEvent.click(open);
     expect(await screen.findByTestId("graph-stub")).toBeTruthy();
@@ -761,9 +762,9 @@ describe("the honest empties", () => {
     failEntities = true;
     await renderFace();
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain(de["writing.loreDock.failed"]);
+    expect(alert.textContent).toContain(catalogText(de, "writing.loreDock.failed"));
     failEntities = false;
-    fireEvent.click(within(alert).getByRole("button", { name: de["writing.loreDock.retry"] }));
+    fireEvent.click(within(alert).getByRole("button", { name: catalogText(de, "writing.loreDock.retry") }));
     const card = await screen.findByTestId("lore-graph");
     await waitFor(() =>
       expect(card.querySelector("svg")?.textContent).toContain("Forschungsstation 7"),
@@ -800,9 +801,9 @@ describe("the neighbour filter's edge paths", () => {
     failRelations = true;
     await renderFace(`/novels/${NOVEL_ID}/lore?entity=${STATION.id}`);
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain(de["writing.loreDock.failed"]);
+    expect(alert.textContent).toContain(catalogText(de, "writing.loreDock.failed"));
     failRelations = false;
-    fireEvent.click(within(alert).getByRole("button", { name: de["writing.loreDock.retry"] }));
+    fireEvent.click(within(alert).getByRole("button", { name: catalogText(de, "writing.loreDock.retry") }));
     const card = await screen.findByTestId("lore-graph");
     await waitFor(() =>
       expect(card.querySelector("svg")?.textContent).toContain("Forschungsstation 7"),
@@ -817,15 +818,15 @@ describe("the context-sources card carries the scene's attached passages (#1312)
     passageQueue = [];
     await renderFace(`/novels/${NOVEL_ID}/lore?scene=${SCENE_ID}`);
     const contexts = await screen.findByTestId("lore-contexts");
-    expect(within(contexts).getByText(de["writing.loreDock.contexts"])).toBeTruthy();
+    expect(within(contexts).getByText(catalogText(de, "writing.loreDock.contexts"))).toBeTruthy();
     const attach = within(contexts).getByRole("button", {
-      name: de["writing.loreDock.attachSource"],
+      name: catalogText(de, "writing.loreDock.attachSource"),
     });
     await waitFor(() => expect(attach.hasAttribute("disabled")).toBe(false));
     // The standing neutral placeholder — and no chip invented for an empty scene.
     expect(await within(contexts).findByText("—")).toBeTruthy();
     expect(within(contexts).queryAllByTestId("lore-passage-chip")).toHaveLength(0);
-    expect(within(contexts).queryByText(de["writing.loreDock.passageTargetUnavailable"])).toBeNull();
+    expect(within(contexts).queryByText(catalogText(de, "writing.loreDock.passageTargetUnavailable"))).toBeNull();
   });
 
   it("chips render the document title and a truncated excerpt, the full text on the chip", async () => {
@@ -851,7 +852,7 @@ describe("the context-sources card carries the scene's attached passages (#1312)
     const contexts = await screen.findByTestId("lore-contexts");
     expect(await within(contexts).findAllByTestId("lore-passage-chip")).toHaveLength(2);
     expect(
-      within(contexts).getByText(de["writing.loreDock.passageOverflowHint"]),
+      within(contexts).getByText(catalogText(de, "writing.loreDock.passageOverflowHint")),
     ).toBeTruthy();
   });
 
@@ -859,11 +860,11 @@ describe("the context-sources card carries the scene's attached passages (#1312)
     await renderFace(`/novels/${NOVEL_ID}/lore?entity=${STATION.id}`);
     const contexts = await screen.findByTestId("lore-contexts");
     const attach = within(contexts).getByRole("button", {
-      name: de["writing.loreDock.attachSource"],
+      name: catalogText(de, "writing.loreDock.attachSource"),
     });
     expect(attach.hasAttribute("disabled")).toBe(true);
     expect(
-      within(contexts).getByText(de["writing.loreDock.passageTargetUnavailable"]),
+      within(contexts).getByText(catalogText(de, "writing.loreDock.passageTargetUnavailable")),
     ).toBeTruthy();
     expect(within(contexts).queryAllByTestId("lore-passage-chip")).toHaveLength(0);
     const calls = api.GET.mock.calls.filter(
@@ -877,10 +878,10 @@ describe("the context-sources card carries the scene's attached passages (#1312)
     await renderFace(`/novels/${NOVEL_ID}/lore?scene=${SCENE_ID}`);
     const contexts = await screen.findByTestId("lore-contexts");
     expect(
-      await within(contexts).findByText(de["writing.loreDock.passageTargetUnavailable"]),
+      await within(contexts).findByText(catalogText(de, "writing.loreDock.passageTargetUnavailable")),
     ).toBeTruthy();
     const attach = within(contexts).getByRole("button", {
-      name: de["writing.loreDock.attachSource"],
+      name: catalogText(de, "writing.loreDock.attachSource"),
     });
     expect(attach.hasAttribute("disabled")).toBe(true);
     expect(within(contexts).queryAllByTestId("lore-passage-chip")).toHaveLength(0);
@@ -891,16 +892,16 @@ describe("the context-sources card carries the scene's attached passages (#1312)
     await renderFace(`/novels/${NOVEL_ID}/lore?scene=${SCENE_ID}`);
     const contexts = await screen.findByTestId("lore-contexts");
     const alert = await within(contexts).findByRole("alert");
-    expect(alert.textContent).toContain(de["writing.loreDock.passageFailed"]);
+    expect(alert.textContent).toContain(catalogText(de, "writing.loreDock.passageFailed"));
     expect(
-      within(contexts).queryByText(de["writing.loreDock.passageTargetUnavailable"]),
+      within(contexts).queryByText(catalogText(de, "writing.loreDock.passageTargetUnavailable")),
     ).toBeNull();
     const attach = within(contexts).getByRole("button", {
-      name: de["writing.loreDock.attachSource"],
+      name: catalogText(de, "writing.loreDock.attachSource"),
     });
     expect(attach.hasAttribute("disabled")).toBe(true);
     passageListErrorStatus = undefined;
-    fireEvent.click(within(alert).getByRole("button", { name: de["writing.loreDock.retry"] }));
+    fireEvent.click(within(alert).getByRole("button", { name: catalogText(de, "writing.loreDock.retry") }));
     expect(await within(contexts).findByText("—")).toBeTruthy();
   });
 
@@ -908,10 +909,10 @@ describe("the context-sources card carries the scene's attached passages (#1312)
     passageListPending = true;
     await renderFace(`/novels/${NOVEL_ID}/lore?scene=${SCENE_ID}`);
     const contexts = await screen.findByTestId("lore-contexts");
-    expect(await within(contexts).findByText(de["writing.loreDock.loading"])).toBeTruthy();
+    expect(await within(contexts).findByText(catalogText(de, "writing.loreDock.loading"))).toBeTruthy();
     expect(within(contexts).queryByText("—")).toBeNull();
     expect(
-      within(contexts).queryByText(de["writing.loreDock.passageTargetUnavailable"]),
+      within(contexts).queryByText(catalogText(de, "writing.loreDock.passageTargetUnavailable")),
     ).toBeNull();
   });
 
@@ -922,7 +923,8 @@ describe("the context-sources card carries the scene's attached passages (#1312)
     );
     const card = await screen.findByTestId("lore-graph");
     const chips = await within(card).findAllByTestId("lore-neighbour-chip");
-    fireEvent.click(chips[1]); // ARIA
+    expect(chips[1]).toBeDefined();
+    fireEvent.click(chips[1]!); // ARIA
     await waitFor(() =>
       expect(router.state.location.search).toEqual({ entity: ARIA.id, scene: SCENE_ID }),
     );
@@ -937,17 +939,17 @@ describe("the passage picker attaches from search and from browse", () => {
     const contexts = await screen.findByTestId("lore-contexts");
     fireEvent.click(
       await within(contexts).findByRole("button", {
-        name: de["writing.loreDock.attachSource"],
+        name: catalogText(de, "writing.loreDock.attachSource"),
       }),
     );
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText(de["writing.loreDock.pickPassageTitle"])).toBeTruthy();
-    const box = within(dialog).getByLabelText(de["writing.loreDock.passageSearchLabel"]);
+    expect(within(dialog).getByText(catalogText(de, "writing.loreDock.pickPassageTitle"))).toBeTruthy();
+    const box = within(dialog).getByLabelText(catalogText(de, "writing.loreDock.passageSearchLabel"));
     fireEvent.change(box, { target: { value: "Gezeiten" } });
     const hit = await within(dialog).findByTestId("passage-hit");
     expect(hit.textContent).toContain("Field Notes");
     fireEvent.click(
-      within(hit).getByRole("button", { name: de["writing.loreDock.attachSource"] }),
+      within(hit).getByRole("button", { name: catalogText(de, "writing.loreDock.attachSource") }),
     );
     await waitFor(() =>
       expect(api.POST).toHaveBeenCalledWith("/api/writing/scenes/{scene_id}/passages", {
@@ -972,18 +974,18 @@ describe("the passage picker attaches from search and from browse", () => {
     const contexts = await screen.findByTestId("lore-contexts");
     fireEvent.click(
       await within(contexts).findByRole("button", {
-        name: de["writing.loreDock.attachSource"],
+        name: catalogText(de, "writing.loreDock.attachSource"),
       }),
     );
     const dialog = await screen.findByRole("dialog");
     expect(
-      within(dialog).getByText(de["writing.loreDock.passageBrowseDocuments"]),
+      within(dialog).getByText(catalogText(de, "writing.loreDock.passageBrowseDocuments")),
     ).toBeTruthy();
     fireEvent.click(await within(dialog).findByRole("button", { name: "Field Notes" }));
     const chunks = await within(dialog).findAllByTestId("passage-chunk");
     expect(chunks).toHaveLength(2);
     fireEvent.click(
-      within(chunks[1]).getByRole("button", { name: de["writing.loreDock.attachSource"] }),
+      within(chunks[1]!).getByRole("button", { name: catalogText(de, "writing.loreDock.attachSource") }),
     );
     await waitFor(() =>
       expect(api.POST).toHaveBeenCalledWith("/api/writing/scenes/{scene_id}/passages", {
@@ -1002,25 +1004,25 @@ describe("the passage picker attaches from search and from browse", () => {
     const contexts = await screen.findByTestId("lore-contexts");
     fireEvent.click(
       await within(contexts).findByRole("button", {
-        name: de["writing.loreDock.attachSource"],
+        name: catalogText(de, "writing.loreDock.attachSource"),
       }),
     );
     const dialog = await screen.findByRole("dialog");
-    const box = within(dialog).getByLabelText(de["writing.loreDock.passageSearchLabel"]);
+    const box = within(dialog).getByLabelText(catalogText(de, "writing.loreDock.passageSearchLabel"));
     fireEvent.change(box, { target: { value: "Signal" } });
     const hit = await within(dialog).findByTestId("passage-hit");
-    expect(within(hit).getByText(de["writing.loreDock.passageAlreadyAttached"])).toBeTruthy();
+    expect(within(hit).getByText(catalogText(de, "writing.loreDock.passageAlreadyAttached"))).toBeTruthy();
     const hitAttach = within(hit).getByRole("button", {
-      name: de["writing.loreDock.attachSource"],
+      name: catalogText(de, "writing.loreDock.attachSource"),
     });
     expect(hitAttach.hasAttribute("disabled")).toBe(true);
     // The browse column marks the same chunk the same way.
     fireEvent.click(await within(dialog).findByRole("button", { name: "Field Notes" }));
     const chunks = await within(dialog).findAllByTestId("passage-chunk");
-    expect(within(chunks[0]).getByText(de["writing.loreDock.passageAlreadyAttached"])).toBeTruthy();
+    expect(within(chunks[0]!).getByText(catalogText(de, "writing.loreDock.passageAlreadyAttached"))).toBeTruthy();
     expect(
-      within(chunks[0])
-        .getByRole("button", { name: de["writing.loreDock.attachSource"] })
+      within(chunks[0]!)
+        .getByRole("button", { name: catalogText(de, "writing.loreDock.attachSource") })
         .hasAttribute("disabled"),
     ).toBe(true);
     const attachCalls = api.POST.mock.calls.filter(
@@ -1036,15 +1038,15 @@ describe("the passage picker attaches from search and from browse", () => {
     const contexts = await screen.findByTestId("lore-contexts");
     fireEvent.click(
       await within(contexts).findByRole("button", {
-        name: de["writing.loreDock.attachSource"],
+        name: catalogText(de, "writing.loreDock.attachSource"),
       }),
     );
     const dialog = await screen.findByRole("dialog");
-    const box = within(dialog).getByLabelText(de["writing.loreDock.passageSearchLabel"]);
+    const box = within(dialog).getByLabelText(catalogText(de, "writing.loreDock.passageSearchLabel"));
     fireEvent.change(box, { target: { value: "Gezeiten" } });
     const alert = await within(dialog).findByRole("alert");
-    expect(alert.textContent).toContain(de["writing.loreDock.passageFailed"]);
-    expect(alert.textContent).not.toContain(de["writing.loreDock.failed"]);
+    expect(alert.textContent).toContain(catalogText(de, "writing.loreDock.passageFailed"));
+    expect(alert.textContent).not.toContain(catalogText(de, "writing.loreDock.failed"));
   });
 
   it("a fresh 409 marks the row already-attached instead of crying outage", async () => {
@@ -1054,17 +1056,17 @@ describe("the passage picker attaches from search and from browse", () => {
     const contexts = await screen.findByTestId("lore-contexts");
     fireEvent.click(
       await within(contexts).findByRole("button", {
-        name: de["writing.loreDock.attachSource"],
+        name: catalogText(de, "writing.loreDock.attachSource"),
       }),
     );
     const dialog = await screen.findByRole("dialog");
-    const box = within(dialog).getByLabelText(de["writing.loreDock.passageSearchLabel"]);
+    const box = within(dialog).getByLabelText(catalogText(de, "writing.loreDock.passageSearchLabel"));
     fireEvent.change(box, { target: { value: "Gezeiten" } });
     const hit = await within(dialog).findByTestId("passage-hit");
     // The card does not carry this link: the row starts open, not marked.
-    expect(within(hit).queryByText(de["writing.loreDock.passageAlreadyAttached"])).toBeNull();
+    expect(within(hit).queryByText(catalogText(de, "writing.loreDock.passageAlreadyAttached"))).toBeNull();
     const hitAttach = within(hit).getByRole("button", {
-      name: de["writing.loreDock.attachSource"],
+      name: catalogText(de, "writing.loreDock.attachSource"),
     });
     expect(hitAttach.hasAttribute("disabled")).toBe(false);
     // The server names the duplicate the card had not seen yet.
@@ -1076,18 +1078,18 @@ describe("the passage picker attaches from search and from browse", () => {
     fireEvent.click(hitAttach);
     await waitFor(() =>
       expect(
-        within(hit).getByText(de["writing.loreDock.passageAlreadyAttached"]),
+        within(hit).getByText(catalogText(de, "writing.loreDock.passageAlreadyAttached")),
       ).toBeTruthy(),
     );
     expect(
       within(hit)
-        .getByRole("button", { name: de["writing.loreDock.attachSource"] })
+        .getByRole("button", { name: catalogText(de, "writing.loreDock.attachSource") })
         .hasAttribute("disabled"),
     ).toBe(true);
     // The duplicate is named; the generic outage line never takes its place.
     expect(screen.getByRole("dialog")).toBeTruthy();
     expect(within(dialog).queryByRole("alert")).toBeNull();
-    expect(within(dialog).queryByText(de["writing.loreDock.passageFailed"])).toBeNull();
+    expect(within(dialog).queryByText(catalogText(de, "writing.loreDock.passageFailed"))).toBeNull();
   });
 });
 
@@ -1117,7 +1119,7 @@ describe("the detach confirm removes only the link", () => {
     fireEvent.click(within(chip).getByTestId("lore-passage-detach"));
     const again = await screen.findByRole("alertdialog");
     fireEvent.click(
-      within(again).getByRole("button", { name: de["writing.workspace.crud.cancel"] }),
+      within(again).getByRole("button", { name: catalogText(de, "writing.workspace.crud.cancel") }),
     );
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(api.DELETE).not.toHaveBeenCalled();
@@ -1127,7 +1129,7 @@ describe("the detach confirm removes only the link", () => {
     fireEvent.click(within(chip).getByTestId("lore-passage-detach"));
     const third = await screen.findByRole("alertdialog");
     fireEvent.click(
-      within(third).getByRole("button", { name: de["writing.loreDock.passageDetachConfirm"] }),
+      within(third).getByRole("button", { name: catalogText(de, "writing.loreDock.passageDetachConfirm") }),
     );
     await waitFor(() =>
       expect(api.DELETE).toHaveBeenCalledWith(
@@ -1149,7 +1151,7 @@ describe("the detach confirm removes only the link", () => {
     fireEvent.click(within(chip).getByTestId("lore-passage-detach"));
     const dialog = await screen.findByRole("alertdialog");
     const cancel = within(dialog).getByRole("button", {
-      name: de["writing.workspace.crud.cancel"],
+      name: catalogText(de, "writing.workspace.crud.cancel"),
     });
     expect(document.activeElement).toBe(cancel);
   });

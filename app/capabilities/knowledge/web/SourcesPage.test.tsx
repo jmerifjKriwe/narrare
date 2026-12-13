@@ -36,7 +36,7 @@ import type { components } from "@shell/lib/api/schema";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import { apiMock, reply } from "@shell/lib/test/api";
-import { de, en, fr, merged } from "@shell/lib/test/catalogs";
+import { catalogText, de, en, fr, merged } from "@shell/lib/test/catalogs";
 
 import { SourcesPage } from "./SourcesPage";
 
@@ -71,7 +71,7 @@ describe("the sources gap notes speak to the reader", () => {
         "knowledge.sources.laterNote",
         "knowledge.sources.viewNote",
       ] as const) {
-        const note = merged[locale][key];
+        const note = catalogText(merged[locale], key);
         expect(note).toBe(STATUS_NOTE[locale]);
         expect(note).not.toMatch(FUTURE_PROMISE);
       }
@@ -244,13 +244,13 @@ describe("the archive lists the library's real documents", () => {
     await renderSources();
     const rows = await screen.findAllByTestId("sources-document");
     expect(rows).toHaveLength(3);
-    expect(within(rows[0]).getByText(SURVEY.title)).toBeTruthy();
+    expect(within(rows[0]!).getByText(SURVEY.title)).toBeTruthy();
     // The reader's regional number format — de-DE speaks the comma.
-    expect(within(rows[0]).getByText("4,2 MB")).toBeTruthy();
-    expect(within(rows[0]).getByText(/Hochgeladen:/)).toBeTruthy();
-    expect(within(rows[0]).getByText("142 Chunks")).toBeTruthy();
-    expect(within(rows[1]).getByText("38 KB")).toBeTruthy();
-    expect(within(rows[1]).getByText("8 Chunks")).toBeTruthy();
+    expect(within(rows[0]!).getByText("4,2 MB")).toBeTruthy();
+    expect(within(rows[0]!).getByText(/Hochgeladen:/)).toBeTruthy();
+    expect(within(rows[0]!).getByText("142 Chunks")).toBeTruthy();
+    expect(within(rows[1]!).getByText("38 KB")).toBeTruthy();
+    expect(within(rows[1]!).getByText("8 Chunks")).toBeTruthy();
     // The read is the real list endpoint.
     expect(api.GET.mock.calls.some(([p]) => p === "/api/knowledge/documents")).toBe(true);
   });
@@ -274,8 +274,8 @@ describe("the archive lists the library's real documents", () => {
   it("the header names the apparatus and the real project", async () => {
     await renderSources();
     // The title stands twice — the subbar's view label and the page h1.
-    expect((await screen.findAllByText(de["knowledge.sources.title"])).length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByText(de["knowledge.sources.eyebrow"])).toBeTruthy();
+    expect((await screen.findAllByText(catalogText(de, "knowledge.sources.title"))).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText(catalogText(de, "knowledge.sources.eyebrow"))).toBeTruthy();
     expect(await screen.findByText("Romanprojekt Dead Signal")).toBeTruthy();
   });
 });
@@ -315,7 +315,7 @@ describe("the upload fires the real multipart", () => {
     const door = await screen.findByTestId("sources-upload");
     await waitFor(() => expect(door.getAttribute("aria-busy")).toBe("true"));
     expect((door as HTMLButtonElement).disabled).toBe(true);
-    expect(door.textContent).toContain(de["knowledge.sources.uploadBusy"]);
+    expect(door.textContent).toContain(catalogText(de, "knowledge.sources.uploadBusy"));
     resolveUpload(reply.post("/api/knowledge/documents", 201, docRow({ id: "d4", title: "Neue Quelle.txt" })));
     await waitFor(() => expect((screen.getByTestId("sources-upload") as HTMLButtonElement).disabled).toBe(false));
   });
@@ -327,7 +327,7 @@ describe("the upload fires the real multipart", () => {
     Object.defineProperty(big, "size", { value: 1_000_001 });
     pickFile(big);
     const alert = await screen.findByTestId("sources-upload-error");
-    expect(within(alert).getByText(de["knowledge.sources.uploadTooLarge"])).toBeTruthy();
+    expect(within(alert).getByText(catalogText(de, "knowledge.sources.uploadTooLarge"))).toBeTruthy();
     expect(api.POST).not.toHaveBeenCalled();
   });
 
@@ -336,7 +336,7 @@ describe("the upload fires the real multipart", () => {
     await screen.findAllByTestId("sources-document");
     pickFile(new File(["%PDF-1.4"], "Survey.pdf", { type: "application/pdf" }));
     const alert = await screen.findByTestId("sources-upload-error");
-    expect(within(alert).getByText(de["knowledge.sources.uploadWrongType"])).toBeTruthy();
+    expect(within(alert).getByText(catalogText(de, "knowledge.sources.uploadWrongType"))).toBeTruthy();
     expect(api.POST).not.toHaveBeenCalled();
   });
 
@@ -351,7 +351,7 @@ describe("the upload fires the real multipart", () => {
     await screen.findAllByTestId("sources-document");
     pickFile(textFile());
     const alert = await screen.findByTestId("sources-upload-error");
-    expect(within(alert).getByText(de["knowledge.sources.uploadTooLarge"])).toBeTruthy();
+    expect(within(alert).getByText(catalogText(de, "knowledge.sources.uploadTooLarge"))).toBeTruthy();
   });
 
   it("the server's empty-document 422 names the empty refusal", async () => {
@@ -367,7 +367,7 @@ describe("the upload fires the real multipart", () => {
     await screen.findAllByTestId("sources-document");
     pickFile(textFile());
     const alert = await screen.findByTestId("sources-upload-error");
-    expect(within(alert).getByText(de["knowledge.sources.uploadEmpty"])).toBeTruthy();
+    expect(within(alert).getByText(catalogText(de, "knowledge.sources.uploadEmpty"))).toBeTruthy();
   });
 
   it("the embedding-mismatch 409 names the model change, not an outage", async () => {
@@ -383,7 +383,7 @@ describe("the upload fires the real multipart", () => {
     await screen.findAllByTestId("sources-document");
     pickFile(textFile());
     const alert = await screen.findByTestId("sources-upload-error");
-    expect(within(alert).getByText(de["knowledge.sources.mismatch"])).toBeTruthy();
+    expect(within(alert).getByText(catalogText(de, "knowledge.sources.mismatch"))).toBeTruthy();
   });
 
   it("a missing embedding model classifies as not configured — the notice, the link, no retry", async () => {
@@ -401,10 +401,10 @@ describe("the upload fires the real multipart", () => {
     const alert = await screen.findByTestId("sources-upload-error");
     // The notConfigured class reads the shared notice, not the generic
     // upload failure — and the same-file retry is not offered.
-    expect(within(alert).getByText(de["errors.embeddingNotConfigured"])).toBeTruthy();
-    expect(within(alert).queryByText(de["knowledge.sources.uploadFailed"])).toBeNull();
-    expect(within(alert).queryByRole("button", { name: de["knowledge.graph.retry"] })).toBeNull();
-    const link = within(alert).getByRole("link", { name: de["errors.aiSetup"] });
+    expect(within(alert).getByText(catalogText(de, "errors.embeddingNotConfigured"))).toBeTruthy();
+    expect(within(alert).queryByText(catalogText(de, "knowledge.sources.uploadFailed"))).toBeNull();
+    expect(within(alert).queryByRole("button", { name: catalogText(de, "knowledge.graph.retry") })).toBeNull();
+    const link = within(alert).getByRole("link", { name: catalogText(de, "errors.aiSetup") });
     expect(link.getAttribute("href")).toBe("/settings/ai-regeln");
   });
 
@@ -421,10 +421,10 @@ describe("the upload fires the real multipart", () => {
     await screen.findAllByTestId("sources-document");
     pickFile(textFile());
     const alert = await screen.findByTestId("sources-upload-error");
-    expect(within(alert).getByText(de["errors.aiDisabled"])).toBeTruthy();
-    expect(within(alert).queryByText(de["knowledge.sources.uploadFailed"])).toBeNull();
-    expect(within(alert).queryByRole("button", { name: de["knowledge.graph.retry"] })).toBeNull();
-    const link = within(alert).getByRole("link", { name: de["errors.aiSetup"] });
+    expect(within(alert).getByText(catalogText(de, "errors.aiDisabled"))).toBeTruthy();
+    expect(within(alert).queryByText(catalogText(de, "knowledge.sources.uploadFailed"))).toBeNull();
+    expect(within(alert).queryByRole("button", { name: catalogText(de, "knowledge.graph.retry") })).toBeNull();
+    const link = within(alert).getByRole("link", { name: catalogText(de, "errors.aiSetup") });
     expect(link.getAttribute("href")).toBe("/settings/ai-regeln");
   });
 
@@ -444,13 +444,13 @@ describe("the upload fires the real multipart", () => {
     await screen.findAllByTestId("sources-document");
     pickFile(textFile());
     const alert = await screen.findByTestId("sources-upload-error");
-    expect(within(alert).getByText(de["knowledge.sources.uploadFailed"])).toBeTruthy();
+    expect(within(alert).getByText(catalogText(de, "knowledge.sources.uploadFailed"))).toBeTruthy();
     // The failed write settles first: the archive refetches even on the
     // refusal (the delete family's discipline, both document mutations).
     await waitFor(() =>
       expect(api.GET.mock.calls.filter(([p]) => p === "/api/knowledge/documents").length).toBeGreaterThanOrEqual(2),
     );
-    fireEvent.click(within(alert).getByRole("button", { name: de["knowledge.graph.retry"] }));
+    fireEvent.click(within(alert).getByRole("button", { name: catalogText(de, "knowledge.graph.retry") }));
     expect(await screen.findByText("Neue Quelle.txt")).toBeTruthy();
     expect(uploads).toBe(2);
   });
@@ -460,26 +460,26 @@ describe("the delete confirms in the destructive family and refetches", () => {
   it("Löschen opens the alertdialog naming the document and its chunk consequence", async () => {
     await renderSources();
     const rows = await screen.findAllByTestId("sources-document");
-    fireEvent.click(within(rows[1]).getByTestId("sources-delete"));
+    fireEvent.click(within(rows[1]!).getByTestId("sources-delete"));
     const dialog = await screen.findByRole("alertdialog");
-    expect(within(dialog).getByText(de["knowledge.sources.deleteTitle"])).toBeTruthy();
+    expect(within(dialog).getByText(catalogText(de, "knowledge.sources.deleteTitle"))).toBeTruthy();
     expect(dialog.textContent).toContain(NOTES.title);
     expect(dialog.textContent).toContain("8 Chunks");
     // The safe answer holds the focus (the family's discipline).
     await waitFor(() =>
-      expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: de["knowledge.crud.cancel"] })),
+      expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: catalogText(de, "knowledge.crud.cancel") })),
     );
   });
 
   it("the confirm DELETEs the real id and the list refetches without the row", async () => {
     await renderSources();
     const rows = await screen.findAllByTestId("sources-document");
-    fireEvent.click(within(rows[1]).getByTestId("sources-delete"));
+    fireEvent.click(within(rows[1]!).getByTestId("sources-delete"));
     const dialog = await screen.findByRole("alertdialog");
     documents = documents.filter((row) => row.id !== NOTES.id);
-    fireEvent.click(within(dialog).getByRole("button", { name: de["knowledge.crud.deleteConfirm"] }));
+    fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, "knowledge.crud.deleteConfirm") }));
     await waitFor(() => expect(api.DELETE).toHaveBeenCalled());
-    const [path, init] = api.DELETE.mock.calls[0];
+    const [path, init] = api.DELETE.mock.calls[0]!;
     expect(path).toBe("/api/knowledge/documents/{document_id}");
     expect((init as { params: { path: { document_id: string } } }).params.path.document_id).toBe(NOTES.id);
     await waitFor(() => expect(screen.queryByText(NOTES.title)).toBeNull());
@@ -490,13 +490,13 @@ describe("the delete confirms in the destructive family and refetches", () => {
   it("cancel and Escape close without a DELETE", async () => {
     await renderSources();
     const rows = await screen.findAllByTestId("sources-document");
-    fireEvent.click(within(rows[0]).getByTestId("sources-delete"));
+    fireEvent.click(within(rows[0]!).getByTestId("sources-delete"));
     const dialog = await screen.findByRole("alertdialog");
-    fireEvent.click(within(dialog).getByRole("button", { name: de["knowledge.crud.cancel"] }));
+    fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, "knowledge.crud.cancel") }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(api.DELETE).not.toHaveBeenCalled();
 
-    fireEvent.click(within(rows[0]).getByTestId("sources-delete"));
+    fireEvent.click(within(rows[0]!).getByTestId("sources-delete"));
     await screen.findByRole("alertdialog");
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
@@ -507,11 +507,11 @@ describe("the delete confirms in the destructive family and refetches", () => {
     api.DELETE.mockImplementation(() => Promise.resolve(reply.delete("/api/knowledge/documents/{document_id}", 500, undefined)));
     await renderSources();
     const rows = await screen.findAllByTestId("sources-document");
-    fireEvent.click(within(rows[0]).getByTestId("sources-delete"));
+    fireEvent.click(within(rows[0]!).getByTestId("sources-delete"));
     const dialog = await screen.findByRole("alertdialog");
-    fireEvent.click(within(dialog).getByRole("button", { name: de["knowledge.crud.deleteConfirm"] }));
+    fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, "knowledge.crud.deleteConfirm") }));
     const alert = await within(dialog).findByRole("alert");
-    expect(within(alert).getByText(de["knowledge.crud.deleteError"])).toBeTruthy();
+    expect(within(alert).getByText(catalogText(de, "knowledge.crud.deleteError"))).toBeTruthy();
     expect(screen.getByRole("alertdialog")).toBeTruthy();
     expect(screen.getAllByTestId("sources-document")).toHaveLength(3);
   });
@@ -521,9 +521,9 @@ describe("the delete confirms in the destructive family and refetches", () => {
     await renderSources();
     const rows = await screen.findAllByTestId("sources-document");
     const readsBefore = api.GET.mock.calls.filter(([p]) => p === "/api/knowledge/documents").length;
-    fireEvent.click(within(rows[0]).getByTestId("sources-delete"));
+    fireEvent.click(within(rows[0]!).getByTestId("sources-delete"));
     const dialog = await screen.findByRole("alertdialog");
-    fireEvent.click(within(dialog).getByRole("button", { name: de["knowledge.crud.deleteConfirm"] }));
+    fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, "knowledge.crud.deleteConfirm") }));
     await within(dialog).findByRole("alert");
     // The settle invalidates the list even though the write failed — the
     // refetch is what makes the rows follow a server that may have changed
@@ -546,11 +546,11 @@ describe("the semantic search round-trips the real query", () => {
     expect((init as { body: { query: string; limit: number } }).body).toEqual({ query: "seismische Echos", limit: 5 });
     const cards = await screen.findAllByTestId("sources-hit");
     expect(cards).toHaveLength(2);
-    expect(within(cards[0]).getByText("Rang 1")).toBeTruthy();
-    expect(within(cards[0]).getByText(H1.document_title)).toBeTruthy();
-    expect(within(cards[0]).getByText(new RegExp(H1.text))).toBeTruthy();
-    expect(within(cards[1]).getByText("Rang 2")).toBeTruthy();
-    expect(within(cards[1]).getByText(H2.document_title)).toBeTruthy();
+    expect(within(cards[0]!).getByText("Rang 1")).toBeTruthy();
+    expect(within(cards[0]!).getByText(H1.document_title)).toBeTruthy();
+    expect(within(cards[0]!).getByText(new RegExp(H1.text))).toBeTruthy();
+    expect(within(cards[1]!).getByText("Rang 2")).toBeTruthy();
+    expect(within(cards[1]!).getByText(H2.document_title)).toBeTruthy();
     // The count is the real number, in the locale's own plural.
     expect(screen.getByTestId("sources-hit-count").textContent).toContain("2 Treffer gefunden");
   });
@@ -587,7 +587,7 @@ describe("the semantic search round-trips the real query", () => {
     fireEvent.click(screen.getByTestId("sources-search-button"));
     const face = await screen.findByTestId("sources-no-hits");
     expect(face.textContent).toContain("Quantenresonanz");
-    expect(within(face).getByText(de["knowledge.sources.noHitsNote"])).toBeTruthy();
+    expect(within(face).getByText(catalogText(de, "knowledge.sources.noHitsNote"))).toBeTruthy();
     expect(screen.queryByTestId("sources-hit")).toBeNull();
   });
 
@@ -598,9 +598,9 @@ describe("the semantic search round-trips the real query", () => {
     fireEvent.change(screen.getByTestId("sources-search"), { target: { value: "Echo" } });
     fireEvent.click(screen.getByTestId("sources-search-button"));
     const alert = await screen.findByTestId("sources-search-error");
-    expect(within(alert).getByText(de["knowledge.sources.searchFailed"])).toBeTruthy();
+    expect(within(alert).getByText(catalogText(de, "knowledge.sources.searchFailed"))).toBeTruthy();
     searchFailure = undefined;
-    fireEvent.click(within(alert).getByRole("button", { name: de["knowledge.graph.retry"] }));
+    fireEvent.click(within(alert).getByRole("button", { name: catalogText(de, "knowledge.graph.retry") }));
     expect(await screen.findAllByTestId("sources-hit")).toHaveLength(2);
   });
 
@@ -611,7 +611,7 @@ describe("the semantic search round-trips the real query", () => {
     fireEvent.change(screen.getByTestId("sources-search"), { target: { value: "Echo" } });
     fireEvent.click(screen.getByTestId("sources-search-button"));
     const alert = await screen.findByTestId("sources-search-error");
-    expect(within(alert).getByText(de["knowledge.sources.mismatch"])).toBeTruthy();
+    expect(within(alert).getByText(catalogText(de, "knowledge.sources.mismatch"))).toBeTruthy();
   });
 
   it("a search without an embedding model shows the notice and the way to the AI rules", async () => {
@@ -621,8 +621,8 @@ describe("the semantic search round-trips the real query", () => {
     fireEvent.change(screen.getByTestId("sources-search"), { target: { value: "Echo" } });
     fireEvent.click(screen.getByTestId("sources-search-button"));
     const alert = await screen.findByTestId("sources-search-error");
-    expect(within(alert).getByText(de["errors.embeddingNotConfigured"])).toBeTruthy();
-    const link = within(alert).getByRole("link", { name: de["errors.aiSetup"] });
+    expect(within(alert).getByText(catalogText(de, "errors.embeddingNotConfigured"))).toBeTruthy();
+    const link = within(alert).getByRole("link", { name: catalogText(de, "errors.aiSetup") });
     expect(link.getAttribute("href")).toBe("/settings/ai-regeln");
   });
 
@@ -633,8 +633,8 @@ describe("the semantic search round-trips the real query", () => {
     fireEvent.change(screen.getByTestId("sources-search"), { target: { value: "Echo" } });
     fireEvent.click(screen.getByTestId("sources-search-button"));
     const alert = await screen.findByTestId("sources-search-error");
-    expect(within(alert).getByText(de["errors.aiDisabled"])).toBeTruthy();
-    const link = within(alert).getByRole("link", { name: de["errors.aiSetup"] });
+    expect(within(alert).getByText(catalogText(de, "errors.aiDisabled"))).toBeTruthy();
+    const link = within(alert).getByRole("link", { name: catalogText(de, "errors.aiSetup") });
     expect(link.getAttribute("href")).toBe("/settings/ai-regeln");
   });
 
@@ -698,26 +698,26 @@ describe("the honest disabled areas carry no fake content", () => {
     const factCheck = screen.getByTestId("sources-factcheck-gap");
     for (const area of [footnote, factCheck]) {
       expect(area.getAttribute("aria-disabled")).toBe("true");
-      expect(area.textContent).toContain(de["knowledge.sources.laterNote"]);
+      expect(area.textContent).toContain(catalogText(de, "knowledge.sources.laterNote"));
       expect(area.querySelectorAll("button, a, input")).toHaveLength(0);
     }
-    expect(footnote.textContent).toContain(de["knowledge.sources.footnote"]);
-    expect(factCheck.textContent).toContain(de["knowledge.sources.factCheck"]);
+    expect(footnote.textContent).toContain(catalogText(de, "knowledge.sources.footnote"));
+    expect(factCheck.textContent).toContain(catalogText(de, "knowledge.sources.factCheck"));
   });
 
   it("the view doors are disabled with the gap note — no endpoint serves the original", async () => {
     await renderSources();
     const rows = await screen.findAllByTestId("sources-document");
-    const view = within(rows[0]).getByTestId("sources-view") as HTMLButtonElement;
+    const view = within(rows[0]!).getByTestId("sources-view") as HTMLButtonElement;
     expect(view.disabled).toBe(true);
-    expect(view.getAttribute("title")).toContain(de["knowledge.sources.viewNote"]);
+    expect(view.getAttribute("title")).toContain(catalogText(de, "knowledge.sources.viewNote"));
     // The search result's open-original door shares the honesty.
     fireEvent.change(screen.getByTestId("sources-search"), { target: { value: "Echo" } });
     fireEvent.click(screen.getByTestId("sources-search-button"));
     const cards = await screen.findAllByTestId("sources-hit");
-    const open = within(cards[0]).getByTestId("sources-open-original") as HTMLButtonElement;
+    const open = within(cards[0]!).getByTestId("sources-open-original") as HTMLButtonElement;
     expect(open.disabled).toBe(true);
-    expect(open.getAttribute("title")).toContain(de["knowledge.sources.viewNote"]);
+    expect(open.getAttribute("title")).toContain(catalogText(de, "knowledge.sources.viewNote"));
   });
 });
 
@@ -726,8 +726,8 @@ describe("the honest states", () => {
     documents = [];
     await renderSources();
     const empty = await screen.findByTestId("sources-empty");
-    expect(within(empty).getByText(de["knowledge.sources.empty"])).toBeTruthy();
-    expect(within(empty).getByText(de["knowledge.sources.emptyNote"])).toBeTruthy();
+    expect(within(empty).getByText(catalogText(de, "knowledge.sources.empty"))).toBeTruthy();
+    expect(within(empty).getByText(catalogText(de, "knowledge.sources.emptyNote"))).toBeTruthy();
     // The invitation is a live upload door.
     const door = within(empty).getByTestId("sources-empty-upload");
     expect((door as HTMLButtonElement).disabled).toBe(false);
@@ -760,9 +760,9 @@ describe("the honest states", () => {
     });
     await renderSources();
     const alert = await screen.findByTestId("sources-load-error");
-    expect(within(alert).getByText(de["knowledge.sources.loadFailed"])).toBeTruthy();
+    expect(within(alert).getByText(catalogText(de, "knowledge.sources.loadFailed"))).toBeTruthy();
     api.GET.mockImplementation(baseGet);
-    fireEvent.click(within(alert).getByRole("button", { name: de["knowledge.graph.retry"] }));
+    fireEvent.click(within(alert).getByRole("button", { name: catalogText(de, "knowledge.graph.retry") }));
     expect(await screen.findAllByTestId("sources-document")).toHaveLength(3);
   });
 });
@@ -786,7 +786,7 @@ describe("the mismatch alert counts the stale corpus", () => {
     profileState(1, 1);
     await renderSources();
     const alert = await screen.findByTestId("sources-reembed-alert");
-    expect(within(alert).getByText(de["knowledge.sources.embedding.mismatchTitle"])).toBeTruthy();
+    expect(within(alert).getByText(catalogText(de, "knowledge.sources.embedding.mismatchTitle"))).toBeTruthy();
     // The ICU plural's one category — the count is the state read's number.
     expect(within(alert).getByText(
       "1 Dokument steht auf dem alten Stand und wird von Suche und Chat ausgeschlossen.",
@@ -854,7 +854,7 @@ describe("the mismatch alert counts the stale corpus", () => {
     await screen.findByTestId("sources-reembed-alert");
     fireEvent.click(screen.getByTestId("sources-reembed"));
     const refusal = await screen.findByTestId("sources-reembed-error");
-    expect(within(refusal).getByText(de["errors.jobLaneBusy"])).toBeTruthy();
+    expect(within(refusal).getByText(catalogText(de, "errors.jobLaneBusy"))).toBeTruthy();
   });
 
   it("nothing stale answers no alert at all", async () => {
@@ -881,14 +881,14 @@ describe("the stale row carries only the mark", () => {
     };
     await renderSources();
     const rows = await screen.findAllByTestId("sources-document");
-    expect(within(rows[0]).queryByText(de["knowledge.sources.embedding.stale"])).toBeNull();
-    const marked = within(rows[1]).getByText(de["knowledge.sources.embedding.stale"]);
+    expect(within(rows[0]!).queryByText(catalogText(de, "knowledge.sources.embedding.stale"))).toBeNull();
+    const marked = within(rows[1]!).getByText(catalogText(de, "knowledge.sources.embedding.stale"));
     expect(marked).toBeTruthy();
     // Decision 5's negatives: no per-document re-embed button, no „Aktuell“
     // chip, no „eingebettet vor …“ meta — the mark is the row's whole word.
-    expect(within(rows[1]).queryByText(/Aktuell/)).toBeNull();
-    expect(within(rows[1]).queryByText(/eingebettet/)).toBeNull();
-    expect(within(rows[1]).queryByTestId("sources-reembed")).toBeNull();
+    expect(within(rows[1]!).queryByText(/Aktuell/)).toBeNull();
+    expect(within(rows[1]!).queryByText(/eingebettet/)).toBeNull();
+    expect(within(rows[1]!).queryByTestId("sources-reembed")).toBeNull();
     expect(screen.getAllByTestId("sources-reembed")).toHaveLength(1);
   });
 });
@@ -909,7 +909,7 @@ describe("the job faces render from the state key", () => {
     const face = await screen.findByTestId("sources-job-running");
     // The board's own arithmetic: the read's percentage against its total.
     expect(within(face).getByText("Neu einbetten läuft — 2 von 4 Dokumenten")).toBeTruthy();
-    expect(within(face).getByText(de["knowledge.sources.embedding.runningBody"])).toBeTruthy();
+    expect(within(face).getByText(catalogText(de, "knowledge.sources.embedding.runningBody"))).toBeTruthy();
     expect(face.querySelector('[data-testid="sources-job-progress"]')?.getAttribute("style")).toContain("50%");
     expect(screen.queryByTestId("sources-job-stopped")).toBeNull();
   });
@@ -962,7 +962,7 @@ describe("the job faces render from the state key", () => {
     expect(within(face).getByText(
       "Gestoppt bei „Erstes.md“ — 2 Dokumente sind umgestellt und bleiben es.",
     )).toBeTruthy();
-    fireEvent.click(within(face).getByRole("button", { name: de["knowledge.sources.embedding.restart"] }));
+    fireEvent.click(within(face).getByRole("button", { name: catalogText(de, "knowledge.sources.embedding.restart") }));
     await waitFor(() =>
       expect(api.POST.mock.calls.some(([p]) => p === "/api/knowledge/reembed")).toBe(true),
     );
@@ -993,9 +993,9 @@ describe("the not-configured alert links the catalogue", () => {
     embeddingState = { ...EMBEDDING_CLEAN, source: "none", stale_documents: 0, total_documents: 3 };
     await renderSources();
     const alert = await screen.findByTestId("sources-not-configured");
-    expect(within(alert).getByText(de["knowledge.sources.embedding.notConfiguredTitle"])).toBeTruthy();
-    expect(within(alert).getByText(de["knowledge.sources.embedding.notConfiguredBody"])).toBeTruthy();
-    const link = within(alert).getByRole("link", { name: de["knowledge.sources.embedding.chooseModel"] });
+    expect(within(alert).getByText(catalogText(de, "knowledge.sources.embedding.notConfiguredTitle"))).toBeTruthy();
+    expect(within(alert).getByText(catalogText(de, "knowledge.sources.embedding.notConfiguredBody"))).toBeTruthy();
+    const link = within(alert).getByRole("link", { name: catalogText(de, "knowledge.sources.embedding.chooseModel") });
     expect(link.getAttribute("href")).toBe("/settings/ai-regeln#sektion-einbettung");
     expect(screen.queryByTestId("sources-reembed-alert")).toBeNull();
   });
@@ -1022,11 +1022,11 @@ describe("the embedding-state outage keeps the rows speaking", () => {
     });
     await renderSources();
     const notice = await screen.findByTestId("sources-state-error");
-    expect(within(notice).getByText(de["knowledge.sources.embedding.stateUnavailable"])).toBeTruthy();
+    expect(within(notice).getByText(catalogText(de, "knowledge.sources.embedding.stateUnavailable"))).toBeTruthy();
     // The pattern's own retry is the only door — the read re-asks itself.
     const stateReads = () => api.GET.mock.calls.filter(([p]) => p === "/api/knowledge/embedding").length;
     const before = stateReads();
-    fireEvent.click(within(notice).getByRole("button", { name: de["knowledge.graph.retry"] }));
+    fireEvent.click(within(notice).getByRole("button", { name: catalogText(de, "knowledge.graph.retry") }));
     await waitFor(() => expect(stateReads()).toBeGreaterThan(before));
     // The rows' own mark does not depend on the state read.
     expect(await screen.findAllByTestId("sources-document")).toHaveLength(1);
@@ -1039,17 +1039,21 @@ describe("the embedding-state outage keeps the rows speaking", () => {
   });
 
   it("the three catalogs carry the embedding keys in parity, sorted and translated", () => {
-    const keys = Object.keys(de).filter((key) => key.startsWith("knowledge.sources.embedding."));
+    const deCatalog = de;
+    if (deCatalog === undefined) throw new Error("missing catalog");
+    const keys = Object.keys(deCatalog).filter((key) => key.startsWith("knowledge.sources.embedding."));
     expect(keys.length).toBeGreaterThan(0);
     expect(keys).toEqual([...keys].sort());
     for (const locale of ["en", "fr"] as const) {
-      const localeKeys = Object.keys(merged[locale]).filter((key) => key.startsWith("knowledge.sources.embedding."));
+      const localeCatalog = merged[locale];
+      if (localeCatalog === undefined) throw new Error("missing catalog");
+      const localeKeys = Object.keys(localeCatalog).filter((key) => key.startsWith("knowledge.sources.embedding."));
       expect(localeKeys, locale).toEqual(keys);
       expect(localeKeys, `${locale} sorted`).toEqual([...localeKeys].sort());
     }
     const key = "knowledge.sources.embedding.stateUnavailable" as const;
-    expect(en[key]).not.toBe(de[key]);
-    expect(fr[key]).not.toBe(de[key]);
+    expect(en[key]).not.toBe(catalogText(de, key));
+    expect(catalogText(fr, key)).not.toBe(catalogText(de, key));
   });
 });
 
@@ -1057,7 +1061,7 @@ describe("the subbar stands in every state — the sibling doors never vanish (P
   /** The view label stands beside the page's own h1 — the bar's pill and
    *  the heading speak the title, so both faces count it. */
   function expectViewLabel() {
-    expect(screen.getAllByText(de["knowledge.sources.title"]).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText(catalogText(de, "knowledge.sources.title")).length).toBeGreaterThanOrEqual(2);
   }
 
   it("the pending archive keeps both sibling doors", async () => {
@@ -1121,10 +1125,10 @@ describe("the face speaks du-tone in every catalog — no German fallback", () =
     applyLocale("en");
     await renderSources();
     const rows = await screen.findAllByTestId("sources-document");
-    expect(within(rows[0]).getByText("142 chunks")).toBeTruthy();
+    expect(within(rows[0]!).getByText("142 chunks")).toBeTruthy();
     expect(screen.getByTestId("sources-search").getAttribute("placeholder")).toBe(en["knowledge.sources.searchPlaceholder"]);
     expect(screen.getByTestId("sources-upload").textContent).toContain(en["knowledge.sources.upload"]);
-    expect(screen.queryByText(de["knowledge.sources.upload"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "knowledge.sources.upload"))).toBeNull();
   });
 
   it("the French face counts zero as one — the locale's own plural rule", async () => {
@@ -1135,16 +1139,20 @@ describe("the face speaks du-tone in every catalog — no German fallback", () =
     // CLDR fr puts 0 in the „one" category — the catalog's plural carries
     // the rule, never a hard-coded German zero.
     expect(within(row).getByText("0 chunk")).toBeTruthy();
-    expect(screen.getByTestId("sources-search").getAttribute("placeholder")).toBe(fr["knowledge.sources.searchPlaceholder"]);
-    expect(screen.queryByText(de["knowledge.sources.searchPlaceholder"])).toBeNull();
+    expect(screen.getByTestId("sources-search").getAttribute("placeholder")).toBe(catalogText(fr, "knowledge.sources.searchPlaceholder"));
+    expect(screen.queryByText(catalogText(de, "knowledge.sources.searchPlaceholder"))).toBeNull();
   });
 
   it("the three catalogs carry the sources' keys in parity, each translated and sorted", () => {
-    const keys = Object.keys(de).filter((key) => key.startsWith("knowledge.sources."));
+    const deCatalog = de;
+    if (deCatalog === undefined) throw new Error("missing catalog");
+    const keys = Object.keys(deCatalog).filter((key) => key.startsWith("knowledge.sources."));
     expect(keys.length).toBeGreaterThan(0);
     expect(keys).toEqual([...keys].sort());
     for (const locale of ["en", "fr"] as const) {
-      const localeKeys = Object.keys(merged[locale]).filter((key) => key.startsWith("knowledge.sources."));
+      const localeCatalog = merged[locale];
+      if (localeCatalog === undefined) throw new Error("missing catalog");
+      const localeKeys = Object.keys(localeCatalog).filter((key) => key.startsWith("knowledge.sources."));
       expect(localeKeys, locale).toEqual(keys);
       expect(localeKeys, `${locale} sorted`).toEqual([...localeKeys].sort());
     }
@@ -1156,17 +1164,19 @@ describe("the face speaks du-tone in every catalog — no German fallback", () =
       "knowledge.sources.footnote",
     ] as const;
     for (const key of translated) {
-      expect(en[key], key).not.toBe(de[key]);
-      expect(fr[key], key).not.toBe(de[key]);
+      expect(en[key], key).not.toBe(catalogText(de, key));
+      expect(catalogText(fr, key), key).not.toBe(catalogText(de, key));
     }
   });
 
   it("the German copy keeps the du register — no Sie form sneaks in", () => {
-    for (const [key, value] of Object.entries(de)) {
+    const deCatalog = de;
+    if (deCatalog === undefined) throw new Error("missing catalog");
+    for (const [key, value] of Object.entries(deCatalog)) {
       if (!key.startsWith("knowledge.sources.")) continue;
       expect(value, key).not.toMatch(/\b(Sie|Ihnen|Ihr|Ihre)\b/);
     }
-    expect(de["knowledge.sources.description"]).toContain("deine");
-    expect(de["knowledge.sources.emptyNote"]).toContain("dein");
+    expect(catalogText(de, "knowledge.sources.description")).toContain("deine");
+    expect(catalogText(de, "knowledge.sources.emptyNote")).toContain("dein");
   });
 });

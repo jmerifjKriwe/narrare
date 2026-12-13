@@ -195,11 +195,11 @@ export function ZenMode({
       if (event.shiftKey) {
         if (active === first || !room.contains(active)) {
           event.preventDefault();
-          last.focus();
+          last?.focus();
         }
       } else if (active === last || !room.contains(active)) {
         event.preventDefault();
-        first.focus();
+        first?.focus();
       }
     }
     document.addEventListener("keydown", onKey);

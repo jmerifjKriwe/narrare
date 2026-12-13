@@ -86,7 +86,7 @@ class Rig:
         def fake_set_theme(_page: Page, theme: str) -> None:
             self.calls.append(("theme", theme))
 
-        def fake_shot(_page: Page, _out: Path, name: str) -> Path:
+        def fake_shot(_page: Page, _out: Path, name: str, *, only: Any = None) -> Path:
             self.calls.append(("shot", name))
             return _out / f"{name}.png"
 

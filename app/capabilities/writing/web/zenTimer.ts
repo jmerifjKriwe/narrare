@@ -59,7 +59,11 @@ export function sentenceSpans(text: string): Array<readonly [number, number]> {
     const end = match.index + match[0].length;
     if (text.slice(start, end).trim() !== "") spans.push([start, end]);
     start = end;
-    while (start < text.length && /\s/.test(text[start])) start += 1;
+    while (start < text.length) {
+      const ch = text[start];
+      if (ch === undefined || !/\s/.test(ch)) break;
+      start += 1;
+    }
     terminal.lastIndex = start;
   }
   if (start < text.length && text.slice(start).trim() !== "") spans.push([start, text.length]);
@@ -79,7 +83,9 @@ export function activeSentence(text: string, offset: number): readonly [number, 
   for (const span of spans) {
     if (offset >= span[0] && offset <= span[1]) return span;
   }
-  let best = spans[0];
+  const firstSpan = spans[0];
+  if (firstSpan === undefined) return null;
+  let best = firstSpan;
   for (const span of spans) {
     if (span[1] <= offset) best = span;
   }

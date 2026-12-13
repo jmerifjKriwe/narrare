@@ -23,10 +23,11 @@ vi.mock("@shell/lib/api/client", () => ({
 }));
 
 import { type Entity, type Relation } from "@shell/lib/api/client";
+import type { Catalog } from "@shell/lib/generated/catalogs";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import { apiMock, reply } from "@shell/lib/test/api";
-import { de, en, fr, merged } from "@shell/lib/test/catalogs";
+import { catalogText, de, en, fr, merged } from "@shell/lib/test/catalogs";
 
 import {
   CreateRelationDialog,
@@ -121,23 +122,23 @@ describe("EditEntityDialog", () => {
   it("opens prefilled with the row's name, type and description; focus on the name", () => {
     mount(harnessEdit);
     openDialog();
-    const name = screen.getByLabelText(de["knowledge.crud.nameLabel"]) as HTMLInputElement;
+    const name = screen.getByLabelText(catalogText(de, "knowledge.crud.nameLabel")) as HTMLInputElement;
     expect(name.value).toBe("Dr. Maya Chen");
     expect(document.activeElement).toBe(name);
-    const type = screen.getByLabelText(de["knowledge.crud.typeLabel"]) as HTMLSelectElement;
+    const type = screen.getByLabelText(catalogText(de, "knowledge.crud.typeLabel")) as HTMLSelectElement;
     expect(type.value).toBe("character");
     // The type box offers the real eight, no invented type.
     expect(type.querySelectorAll("option")).toHaveLength(8);
-    const desc = screen.getByLabelText(de["knowledge.crud.descriptionLabel"]) as HTMLTextAreaElement;
+    const desc = screen.getByLabelText(catalogText(de, "knowledge.crud.descriptionLabel")) as HTMLTextAreaElement;
     expect(desc.value).toBe("Leitende Bio-Physikerin.");
   });
 
   it("a blank name is refused before the wire — the required guard", () => {
     mount(harnessEdit);
     openDialog();
-    fireEvent.change(screen.getByLabelText(de["knowledge.crud.nameLabel"]), { target: { value: "   " } });
-    fireEvent.click(screen.getByRole("button", { name: de["knowledge.crud.save"] }));
-    expect(screen.getByText(de["knowledge.crud.nameRequired"])).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.nameLabel")), { target: { value: "   " } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.save") }));
+    expect(screen.getByText(catalogText(de, "knowledge.crud.nameRequired"))).toBeTruthy();
     expect(api.PATCH).not.toHaveBeenCalled();
   });
 
@@ -145,9 +146,9 @@ describe("EditEntityDialog", () => {
     api.PATCH.mockResolvedValue(reply.patch("/api/knowledge/entities/{entity_id}", 200, { ...MAYA, name: "Maya" }));
     mount(harnessEdit);
     openDialog();
-    fireEvent.change(screen.getByLabelText(de["knowledge.crud.nameLabel"]), { target: { value: "Maya" } });
-    fireEvent.change(screen.getByLabelText(de["knowledge.crud.typeLabel"]), { target: { value: "location" } });
-    fireEvent.click(screen.getByRole("button", { name: de["knowledge.crud.save"] }));
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.nameLabel")), { target: { value: "Maya" } });
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.typeLabel")), { target: { value: "location" } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.save") }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(api.PATCH).toHaveBeenCalledWith("/api/knowledge/entities/{entity_id}", {
       params: { path: { entity_id: "e1" } },
@@ -159,26 +160,26 @@ describe("EditEntityDialog", () => {
     api.PATCH.mockResolvedValue(reply.patch("/api/knowledge/entities/{entity_id}", 200, MAYA));
     mount(harnessEdit);
     openDialog();
-    fireEvent.change(screen.getByLabelText(de["knowledge.crud.descriptionLabel"]), { target: { value: "" } });
-    fireEvent.click(screen.getByRole("button", { name: de["knowledge.crud.save"] }));
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.descriptionLabel")), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.save") }));
     await waitFor(() => expect(api.PATCH).toHaveBeenCalled());
-    expect(api.PATCH.mock.calls[0][1].body.content).toBeNull();
+    expect(api.PATCH.mock.calls[0]![1].body.content).toBeNull();
   });
 
   it("a refusal keeps the answers and names the loss-free error with a retry", async () => {
     api.PATCH.mockResolvedValue(reply.patch("/api/knowledge/entities/{entity_id}", 500, undefined));
     mount(harnessEdit);
     openDialog();
-    fireEvent.change(screen.getByLabelText(de["knowledge.crud.nameLabel"]), { target: { value: "Maya" } });
-    fireEvent.click(screen.getByRole("button", { name: de["knowledge.crud.save"] }));
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.nameLabel")), { target: { value: "Maya" } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.save") }));
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(de["knowledge.crud.error"])).toBeTruthy();
+    expect(within(alert).getByText(catalogText(de, "knowledge.crud.error"))).toBeTruthy();
     // The answer is kept, the dialog stands.
-    expect((screen.getByLabelText(de["knowledge.crud.nameLabel"]) as HTMLInputElement).value).toBe("Maya");
+    expect((screen.getByLabelText(catalogText(de, "knowledge.crud.nameLabel")) as HTMLInputElement).value).toBe("Maya");
     expect(screen.getByRole("dialog")).toBeTruthy();
     // The retry re-runs the very ask.
     api.PATCH.mockResolvedValue(reply.patch("/api/knowledge/entities/{entity_id}", 200, MAYA));
-    fireEvent.click(within(alert).getByRole("button", { name: de["knowledge.crud.retry"] }));
+    fireEvent.click(within(alert).getByRole("button", { name: catalogText(de, "knowledge.crud.retry") }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(api.PATCH).toHaveBeenCalledTimes(2);
   });
@@ -188,16 +189,16 @@ describe("EditEntityDialog", () => {
     api.PATCH.mockImplementation(() => new Promise((r) => { resolve = r; }));
     mount(harnessEdit);
     openDialog();
-    fireEvent.change(screen.getByLabelText(de["knowledge.crud.nameLabel"]), { target: { value: "Maya" } });
-    fireEvent.click(screen.getByRole("button", { name: de["knowledge.crud.save"] }));
-    await waitFor(() => expect(screen.getByRole("button", { name: de["knowledge.crud.busy"] })).toBeTruthy());
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.nameLabel")), { target: { value: "Maya" } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.save") }));
+    await waitFor(() => expect(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.busy") })).toBeTruthy());
     // Escape does not close while busy — and says why instead of going
     // silent (#1024).
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.getByRole("dialog")).toBeTruthy();
-    expect(screen.getByTestId("modal-hold").textContent).toBe(de["shell.modal.busyHold"]);
+    expect(screen.getByTestId("modal-hold").textContent).toBe(catalogText(de, "shell.modal.busyHold"));
     // The cross is unavailable while busy.
-    expect((screen.getByRole("button", { name: de["knowledge.crud.close"] }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: catalogText(de, "knowledge.crud.close") }) as HTMLButtonElement).disabled).toBe(true);
     resolve(reply.patch("/api/knowledge/entities/{entity_id}", 200, MAYA));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
@@ -214,12 +215,12 @@ describe("EditEntityDialog", () => {
     // Reopen, type a change — Escape now holds, and names the reason in the
     // dialog's own live region (#1024).
     openDialog();
-    fireEvent.change(screen.getByLabelText(de["knowledge.crud.nameLabel"]), { target: { value: "Maya" } });
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.nameLabel")), { target: { value: "Maya" } });
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.getByRole("dialog")).toBeTruthy();
-    expect(screen.getByTestId("modal-hold").textContent).toBe(de["shell.modal.dirtyHold"]);
+    expect(screen.getByTestId("modal-hold").textContent).toBe(catalogText(de, "shell.modal.dirtyHold"));
     // Cancel leaves with edits standing and returns focus.
-    fireEvent.click(screen.getByRole("button", { name: de["knowledge.crud.cancel"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.cancel") }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(screen.getByText("opener"));
   });
@@ -231,7 +232,8 @@ describe("EditEntityDialog", () => {
     const focusables = Array.from(panel.querySelectorAll<HTMLElement>("button:not([disabled]), input, select, textarea"));
     const first = focusables[0];
     const last = focusables[focusables.length - 1];
-    last.focus();
+    expect(last).toBeDefined();
+    last!.focus();
     fireEvent.keyDown(document, { key: "Tab" });
     expect(document.activeElement).toBe(first);
     fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
@@ -264,10 +266,10 @@ describe("DeleteEntityDialog — the destructive confirm family", () => {
     mount(harnessDelete);
     openDialog();
     const dialog = screen.getByRole("alertdialog");
-    expect(within(dialog).getByText(de["knowledge.crud.deleteEntityTitle"])).toBeTruthy();
+    expect(within(dialog).getByText(catalogText(de, "knowledge.crud.deleteEntityTitle"))).toBeTruthy();
     expect(within(dialog).getByText(/Dr\. Maya Chen/)).toBeTruthy();
     expect(within(dialog).getByText(/2 Relationen/)).toBeTruthy();
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: de["knowledge.crud.cancel"] }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.cancel") }));
   });
 
   it("confirm fires the real DELETE and closes; the scrim does not dismiss", async () => {
@@ -279,7 +281,7 @@ describe("DeleteEntityDialog — the destructive confirm family", () => {
     expect(scrim.getAttribute("role")).toBe("presentation");
     fireEvent.mouseDown(scrim);
     expect(screen.getByRole("alertdialog")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: de["knowledge.crud.deleteConfirm"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.deleteConfirm") }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(api.DELETE).toHaveBeenCalledWith("/api/knowledge/entities/{entity_id}", {
       params: { path: { entity_id: "e1" } },
@@ -298,9 +300,9 @@ describe("DeleteEntityDialog — the destructive confirm family", () => {
     api.DELETE.mockResolvedValue(reply.delete("/api/knowledge/entities/{entity_id}", 500, undefined));
     mount(harnessDelete);
     openDialog();
-    fireEvent.click(screen.getByRole("button", { name: de["knowledge.crud.deleteConfirm"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.deleteConfirm") }));
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(de["knowledge.crud.deleteError"])).toBeTruthy();
+    expect(within(alert).getByText(catalogText(de, "knowledge.crud.deleteError"))).toBeTruthy();
     expect(screen.getByRole("alertdialog")).toBeTruthy();
   });
 
@@ -323,9 +325,9 @@ describe("CreateRelationDialog", () => {
     mount(harnessAdd);
     openDialog();
     // From is fixed: no from select, the name shown as a read-only row.
-    expect(screen.queryByLabelText(de["knowledge.crud.fromLabel"])).toBeNull();
+    expect(screen.queryByLabelText(catalogText(de, "knowledge.crud.fromLabel"))).toBeNull();
     expect(screen.getAllByText("Dr. Maya Chen").length).toBeGreaterThan(0);
-    const to = screen.getByLabelText(de["knowledge.crud.toLabel"]) as HTMLSelectElement;
+    const to = screen.getByLabelText(catalogText(de, "knowledge.crud.toLabel")) as HTMLSelectElement;
     expect(document.activeElement).toBe(to);
     // Every entity of the novel is an option (self-relations allowed); the
     // empty placeholder is not an end.
@@ -336,12 +338,12 @@ describe("CreateRelationDialog", () => {
   it("a missing end or type is refused before the wire", () => {
     mount(harnessAdd);
     openDialog();
-    fireEvent.click(screen.getByRole("button", { name: de["knowledge.crud.save"] }));
-    expect(screen.getByText(de["knowledge.crud.toRequired"])).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.save") }));
+    expect(screen.getByText(catalogText(de, "knowledge.crud.toRequired"))).toBeTruthy();
     expect(api.POST).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText(de["knowledge.crud.toLabel"]), { target: { value: "e2" } });
-    fireEvent.click(screen.getByRole("button", { name: de["knowledge.crud.save"] }));
-    expect(screen.getByText(de["knowledge.crud.relationTypeRequired"])).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.toLabel")), { target: { value: "e2" } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.save") }));
+    expect(screen.getByText(catalogText(de, "knowledge.crud.relationTypeRequired"))).toBeTruthy();
     expect(api.POST).not.toHaveBeenCalled();
   });
 
@@ -349,11 +351,11 @@ describe("CreateRelationDialog", () => {
     api.POST.mockResolvedValue(reply.post("/api/knowledge/entities/{entity_id}/relations", 201, R1));
     mount(harnessAdd);
     openDialog();
-    fireEvent.change(screen.getByLabelText(de["knowledge.crud.toLabel"]), { target: { value: "e2" } });
-    fireEvent.change(screen.getByLabelText(de["knowledge.crud.relationTypeLabel"]), {
-      target: { value: de["knowledge.relation.ally_of"] },
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.toLabel")), { target: { value: "e2" } });
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.relationTypeLabel")), {
+      target: { value: catalogText(de, "knowledge.relation.ally_of") },
     });
-    fireEvent.click(screen.getByRole("button", { name: de["knowledge.crud.save"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.save") }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(api.POST).toHaveBeenCalledWith("/api/knowledge/entities/{entity_id}/relations", {
       params: { path: { entity_id: "e1" } },
@@ -365,12 +367,12 @@ describe("CreateRelationDialog", () => {
     api.POST.mockResolvedValue(reply.post("/api/knowledge/entities/{entity_id}/relations", 201, R1));
     mount(harnessAdd);
     openDialog();
-    fireEvent.change(screen.getByLabelText(de["knowledge.crud.toLabel"]), { target: { value: "e3" } });
-    fireEvent.change(screen.getByLabelText(de["knowledge.crud.relationTypeLabel"]), { target: { value: "Neuro-Link" } });
-    fireEvent.change(screen.getByLabelText(de["knowledge.crud.noteLabel"]), { target: { value: "  Direkter Kanal  " } });
-    fireEvent.click(screen.getByRole("button", { name: de["knowledge.crud.save"] }));
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.toLabel")), { target: { value: "e3" } });
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.relationTypeLabel")), { target: { value: "Neuro-Link" } });
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.noteLabel")), { target: { value: "  Direkter Kanal  " } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.save") }));
     await waitFor(() => expect(api.POST).toHaveBeenCalled());
-    expect(api.POST.mock.calls[0][1].body).toEqual({
+    expect(api.POST.mock.calls[0]![1].body).toEqual({
       to_entity_id: "e3",
       relation_type: "Neuro-Link",
       note: "Direkter Kanal",
@@ -381,11 +383,11 @@ describe("CreateRelationDialog", () => {
     api.POST.mockResolvedValue(reply.post("/api/knowledge/entities/{entity_id}/relations", 409, { detail: "this relation exists already" }));
     mount(harnessAdd);
     openDialog();
-    fireEvent.change(screen.getByLabelText(de["knowledge.crud.toLabel"]), { target: { value: "e2" } });
-    fireEvent.change(screen.getByLabelText(de["knowledge.crud.relationTypeLabel"]), { target: { value: "ally_of" } });
-    fireEvent.click(screen.getByRole("button", { name: de["knowledge.crud.save"] }));
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.toLabel")), { target: { value: "e2" } });
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.relationTypeLabel")), { target: { value: "ally_of" } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.save") }));
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(de["knowledge.crud.relationExists"])).toBeTruthy();
+    expect(within(alert).getByText(catalogText(de, "knowledge.crud.relationExists"))).toBeTruthy();
   });
 
   it("with no fixed end the from box appears and is required", () => {
@@ -394,12 +396,12 @@ describe("CreateRelationDialog", () => {
     ));
     mount(Harness);
     openDialog();
-    const from = screen.getByLabelText(de["knowledge.crud.fromLabel"]) as HTMLSelectElement;
+    const from = screen.getByLabelText(catalogText(de, "knowledge.crud.fromLabel")) as HTMLSelectElement;
     expect(document.activeElement).toBe(from);
-    fireEvent.change(screen.getByLabelText(de["knowledge.crud.toLabel"]), { target: { value: "e2" } });
-    fireEvent.change(screen.getByLabelText(de["knowledge.crud.relationTypeLabel"]), { target: { value: "ally_of" } });
-    fireEvent.click(screen.getByRole("button", { name: de["knowledge.crud.save"] }));
-    expect(screen.getByText(de["knowledge.crud.fromRequired"])).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.toLabel")), { target: { value: "e2" } });
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.relationTypeLabel")), { target: { value: "ally_of" } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.save") }));
+    expect(screen.getByText(catalogText(de, "knowledge.crud.fromRequired"))).toBeTruthy();
     expect(api.POST).not.toHaveBeenCalled();
   });
 });
@@ -412,25 +414,25 @@ describe("EditRelationDialog", () => {
   it("prefills the type's wording and the note; the ends are named and immutable", () => {
     mount(harnessEdit);
     openDialog();
-    expect((screen.getByLabelText(de["knowledge.crud.relationTypeLabel"]) as HTMLInputElement).value).toBe(
-      de["knowledge.relation.ally_of"],
+    expect((screen.getByLabelText(catalogText(de, "knowledge.crud.relationTypeLabel")) as HTMLInputElement).value).toBe(
+      catalogText(de, "knowledge.relation.ally_of"),
     );
-    expect((screen.getByLabelText(de["knowledge.crud.noteLabel"]) as HTMLTextAreaElement).value).toBe(
+    expect((screen.getByLabelText(catalogText(de, "knowledge.crud.noteLabel")) as HTMLTextAreaElement).value).toBe(
       "Symbiotische Co-Pilotin.",
     );
     expect(screen.getByText(/Dr\. Maya Chen → ARIA/)).toBeTruthy();
-    expect(screen.getByText(de["knowledge.crud.editRelationHint"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "knowledge.crud.editRelationHint"))).toBeTruthy();
     // No end selectors — the ends cannot move.
-    expect(screen.queryByLabelText(de["knowledge.crud.toLabel"])).toBeNull();
+    expect(screen.queryByLabelText(catalogText(de, "knowledge.crud.toLabel"))).toBeNull();
   });
 
   it("save fires the real PATCH with type and note only", async () => {
     api.PATCH.mockResolvedValue(reply.patch("/api/knowledge/relations/{relation_id}", 200, R1));
     mount(harnessEdit);
     openDialog();
-    fireEvent.change(screen.getByLabelText(de["knowledge.crud.relationTypeLabel"]), { target: { value: "enemy_of" } });
-    fireEvent.change(screen.getByLabelText(de["knowledge.crud.noteLabel"]), { target: { value: "" } });
-    fireEvent.click(screen.getByRole("button", { name: de["knowledge.crud.save"] }));
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.relationTypeLabel")), { target: { value: "enemy_of" } });
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.noteLabel")), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.save") }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(api.PATCH).toHaveBeenCalledWith("/api/knowledge/relations/{relation_id}", {
       params: { path: { relation_id: "r1" } },
@@ -442,15 +444,15 @@ describe("EditRelationDialog", () => {
     api.PATCH.mockResolvedValue(reply.patch("/api/knowledge/relations/{relation_id}", 409, { detail: "this relation exists already" }));
     mount(harnessEdit);
     openDialog();
-    fireEvent.change(screen.getByLabelText(de["knowledge.crud.relationTypeLabel"]), { target: { value: "rival_of" } });
-    fireEvent.click(screen.getByRole("button", { name: de["knowledge.crud.save"] }));
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.relationTypeLabel")), { target: { value: "rival_of" } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.save") }));
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(de["knowledge.crud.relationExists"])).toBeTruthy();
+    expect(within(alert).getByText(catalogText(de, "knowledge.crud.relationExists"))).toBeTruthy();
   });
 
   it("a label-colliding free-text type saves UNCHANGED on an untouched save (review fix)", async () => {
     // The stored type is free text that happens to spell the de label of ally_of.
-    const colliding = de["knowledge.relation.ally_of"];
+    const colliding = catalogText(de, "knowledge.relation.ally_of");
     const freeTextRelation = relationRow({ id: "r9", relation_type: colliding, note: null });
     api.PATCH.mockResolvedValue(reply.patch("/api/knowledge/relations/{relation_id}", 200, freeTextRelation));
     const Harness = harness((close) => (
@@ -459,11 +461,11 @@ describe("EditRelationDialog", () => {
     mount(Harness);
     openDialog();
     // The box opens on the free text itself; save without touching it.
-    expect((screen.getByLabelText(de["knowledge.crud.relationTypeLabel"]) as HTMLInputElement).value).toBe(colliding);
-    fireEvent.click(screen.getByRole("button", { name: de["knowledge.crud.save"] }));
+    expect((screen.getByLabelText(catalogText(de, "knowledge.crud.relationTypeLabel")) as HTMLInputElement).value).toBe(colliding);
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.save") }));
     await waitFor(() => expect(api.PATCH).toHaveBeenCalled());
-    expect(api.PATCH.mock.calls[0][1].body.relation_type).toBe(colliding);
-    expect(api.PATCH.mock.calls[0][1].body.relation_type).not.toBe("ally_of");
+    expect(api.PATCH.mock.calls[0]![1].body.relation_type).toBe(colliding);
+    expect(api.PATCH.mock.calls[0]![1].body.relation_type).not.toBe("ally_of");
   });
 });
 
@@ -477,15 +479,15 @@ describe("DeleteRelationDialog — the destructive confirm family", () => {
     openDialog();
     const dialog = screen.getByRole("alertdialog");
     expect(within(dialog).getByText(/Dr\. Maya Chen → ARIA/)).toBeTruthy();
-    expect(within(dialog).getByText(de["knowledge.crud.deleteRelationTitle"])).toBeTruthy();
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: de["knowledge.crud.cancel"] }));
+    expect(within(dialog).getByText(catalogText(de, "knowledge.crud.deleteRelationTitle"))).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.cancel") }));
   });
 
   it("confirm fires the real DELETE on the edge and closes", async () => {
     api.DELETE.mockResolvedValue(reply.delete("/api/knowledge/relations/{relation_id}", 204, undefined));
     mount(harnessDelete);
     openDialog();
-    fireEvent.click(screen.getByRole("button", { name: de["knowledge.crud.deleteConfirm"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.deleteConfirm") }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(api.DELETE).toHaveBeenCalledWith("/api/knowledge/relations/{relation_id}", {
       params: { path: { relation_id: "r1" } },
@@ -501,34 +503,34 @@ describe("MergeDialog — source → target, the confirm family", () => {
   it("names the fixed source and offers the others as target; focus on the safe answer", () => {
     mount(harnessMerge);
     openDialog();
-    expect(screen.getByText(de["knowledge.crud.mergeSourceLabel"])).toBeTruthy();
-    const target = screen.getByLabelText(de["knowledge.crud.mergeTargetLabel"]) as HTMLSelectElement;
+    expect(screen.getByText(catalogText(de, "knowledge.crud.mergeSourceLabel"))).toBeTruthy();
+    const target = screen.getByLabelText(catalogText(de, "knowledge.crud.mergeTargetLabel")) as HTMLSelectElement;
     // The source itself is not a target — an entity cannot merge into itself.
     const values = Array.from(target.querySelectorAll("option")).map((option) => option.value);
     expect(values).toContain("e2");
     expect(values).not.toContain("e1");
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: de["knowledge.crud.cancel"] }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.cancel") }));
   });
 
   it("the body names source → target and the loss before it happens", () => {
     mount(harnessMerge);
     openDialog();
-    fireEvent.change(screen.getByLabelText(de["knowledge.crud.mergeTargetLabel"]), { target: { value: "e2" } });
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.mergeTargetLabel")), { target: { value: "e2" } });
     const body = screen.getByRole("alertdialog");
     // The consequence paragraph (aria-describedby) names source → target.
     const para = document.getElementById(body.getAttribute("aria-describedby") ?? "");
     expect(para?.textContent).toContain("Dr. Maya Chen");
     expect(para?.textContent).toContain("ARIA");
-    expect(within(body).getByText(de["knowledge.crud.mergeNote"])).toBeTruthy();
+    expect(within(body).getByText(catalogText(de, "knowledge.crud.mergeNote"))).toBeTruthy();
   });
 
   it("confirm is held until a target stands; then the real merge POST fires", async () => {
     api.POST.mockResolvedValue(reply.post("/api/knowledge/entities/{entity_id}/merge", 200, ARIA));
     mount(harnessMerge);
     openDialog();
-    const confirm = screen.getByRole("button", { name: de["knowledge.crud.mergeConfirm"] }) as HTMLButtonElement;
+    const confirm = screen.getByRole("button", { name: catalogText(de, "knowledge.crud.mergeConfirm") }) as HTMLButtonElement;
     expect(confirm.disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText(de["knowledge.crud.mergeTargetLabel"]), { target: { value: "e2" } });
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.mergeTargetLabel")), { target: { value: "e2" } });
     expect(confirm.disabled).toBe(false);
     fireEvent.click(confirm);
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
@@ -544,9 +546,9 @@ describe("MergeDialog — source → target, the confirm family", () => {
     ));
     mount(Harness);
     openDialog();
-    const source = screen.getByLabelText(de["knowledge.crud.mergeSourceLabel"]) as HTMLSelectElement;
+    const source = screen.getByLabelText(catalogText(de, "knowledge.crud.mergeSourceLabel")) as HTMLSelectElement;
     fireEvent.change(source, { target: { value: "e3" } });
-    const target = screen.getByLabelText(de["knowledge.crud.mergeTargetLabel"]) as HTMLSelectElement;
+    const target = screen.getByLabelText(catalogText(de, "knowledge.crud.mergeTargetLabel")) as HTMLSelectElement;
     const values = Array.from(target.querySelectorAll("option")).map((option) => option.value);
     expect(values).not.toContain("e3");
     expect(values).toContain("e1");
@@ -560,13 +562,13 @@ describe("MergeDialog — source → target, the confirm family", () => {
     openDialog();
     // Pick a target while the source is still empty — the corner the old
     // prompt mislabeled as „choose the target".
-    fireEvent.change(screen.getByLabelText(de["knowledge.crud.mergeTargetLabel"]), { target: { value: "e2" } });
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.mergeTargetLabel")), { target: { value: "e2" } });
     const body = screen.getByRole("alertdialog");
     const para = document.getElementById(body.getAttribute("aria-describedby") ?? "");
-    expect(para?.textContent).toBe(de["knowledge.crud.mergeSourceRequired"]);
-    expect(para?.textContent).not.toBe(de["knowledge.crud.mergeTargetRequired"]);
+    expect(para?.textContent).toBe(catalogText(de, "knowledge.crud.mergeSourceRequired"));
+    expect(para?.textContent).not.toBe(catalogText(de, "knowledge.crud.mergeTargetRequired"));
     // Once the source stands too, the body names the fold.
-    fireEvent.change(screen.getByLabelText(de["knowledge.crud.mergeSourceLabel"]), { target: { value: "e1" } });
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.mergeSourceLabel")), { target: { value: "e1" } });
     expect(para?.textContent).toContain("Dr. Maya Chen");
   });
 
@@ -574,10 +576,10 @@ describe("MergeDialog — source → target, the confirm family", () => {
     api.POST.mockResolvedValue(reply.post("/api/knowledge/entities/{entity_id}/merge", 500, undefined));
     mount(harnessMerge);
     openDialog();
-    fireEvent.change(screen.getByLabelText(de["knowledge.crud.mergeTargetLabel"]), { target: { value: "e2" } });
-    fireEvent.click(screen.getByRole("button", { name: de["knowledge.crud.mergeConfirm"] }));
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.mergeTargetLabel")), { target: { value: "e2" } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.mergeConfirm") }));
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(de["knowledge.crud.mergeError"])).toBeTruthy();
+    expect(within(alert).getByText(catalogText(de, "knowledge.crud.mergeError"))).toBeTruthy();
     expect(screen.getByRole("alertdialog")).toBeTruthy();
   });
 
@@ -586,9 +588,9 @@ describe("MergeDialog — source → target, the confirm family", () => {
     api.POST.mockImplementation(() => new Promise((r) => { resolve = r; }));
     mount(harnessMerge);
     openDialog();
-    fireEvent.change(screen.getByLabelText(de["knowledge.crud.mergeTargetLabel"]), { target: { value: "e2" } });
-    fireEvent.click(screen.getByRole("button", { name: de["knowledge.crud.mergeConfirm"] }));
-    await waitFor(() => expect(screen.getByRole("button", { name: de["knowledge.crud.mergeBusy"] })).toBeTruthy());
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.mergeTargetLabel")), { target: { value: "e2" } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.mergeConfirm") }));
+    await waitFor(() => expect(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.mergeBusy") })).toBeTruthy());
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.getByRole("alertdialog")).toBeTruthy();
     resolve(reply.post("/api/knowledge/entities/{entity_id}/merge", 200, ARIA));
@@ -624,7 +626,7 @@ describe("the focus survivor contract — a write that retires its opener (revie
     );
     mount(Harness);
     openDialog();
-    fireEvent.click(screen.getByRole("button", { name: de["knowledge.crud.deleteConfirm"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.deleteConfirm") }));
     await waitFor(() => {
       expect(screen.queryByRole("alertdialog")).toBeNull();
       expect(document.activeElement).toBe(document.getElementById("survivor-list"));
@@ -641,7 +643,7 @@ describe("the focus survivor contract — a write that retires its opener (revie
     );
     mount(Harness);
     openDialog();
-    fireEvent.click(screen.getByRole("button", { name: de["knowledge.crud.deleteConfirm"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.deleteConfirm") }));
     await waitFor(() => {
       expect(screen.queryByRole("alertdialog")).toBeNull();
       expect(document.activeElement).toBe(document.getElementById("survivor-dossier"));
@@ -671,7 +673,7 @@ describe("the face speaks du-tone in every catalog — no German fallback", () =
     openDialog();
     expect(screen.getByText(en["knowledge.crud.editEntityTitle"])).toBeTruthy();
     expect(screen.getByRole("button", { name: en["knowledge.crud.save"] })).toBeTruthy();
-    expect(screen.queryByText(de["knowledge.crud.editEntityTitle"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "knowledge.crud.editEntityTitle"))).toBeNull();
   });
 
   it("the French merge dialog speaks the French catalog's own copy", () => {
@@ -681,32 +683,36 @@ describe("the face speaks du-tone in every catalog — no German fallback", () =
     ));
     mount(Harness);
     openDialog();
-    expect(screen.getByText(fr["knowledge.crud.mergeTitle"])).toBeTruthy();
-    expect(screen.queryByText(de["knowledge.crud.mergeTitle"])).toBeNull();
+    expect(screen.getByText(catalogText(fr, "knowledge.crud.mergeTitle"))).toBeTruthy();
+    expect(screen.queryByText(catalogText(de, "knowledge.crud.mergeTitle"))).toBeNull();
   });
 
   it("the three catalogs carry the crud keys in parity, each translated", () => {
-    const keys = Object.keys(de).filter((key) => key.startsWith("knowledge.crud."));
+    const deCatalog = de;
+    if (deCatalog === undefined) throw new Error("missing catalog");
+    const keys = Object.keys(deCatalog).filter((key) => key.startsWith("knowledge.crud."));
     expect(keys.length).toBeGreaterThan(0);
     for (const key of keys) {
       for (const locale of ["en", "fr"] as const) {
-        expect(merged[locale][key as keyof typeof en], `${locale}/${key}`).toBeTruthy();
+        expect(catalogText(merged[locale], key as keyof Catalog), `${locale}/${key}`).toBeTruthy();
       }
     }
     const translated = ["knowledge.crud.save", "knowledge.crud.cancel", "knowledge.crud.mergeTitle", "knowledge.crud.nameRequired"] as const;
     for (const key of translated) {
-      expect(en[key], key).not.toBe(de[key]);
-      expect(fr[key], key).not.toBe(de[key]);
+      expect(en[key], key).not.toBe(catalogText(de, key));
+      expect(catalogText(fr, key), key).not.toBe(catalogText(de, key));
     }
   });
 
   it("the German copy keeps the du register — no Sie form sneaks in", () => {
-    for (const [key, value] of Object.entries(de)) {
+    const deCatalog = de;
+    if (deCatalog === undefined) throw new Error("missing catalog");
+    for (const [key, value] of Object.entries(deCatalog)) {
       if (!key.startsWith("knowledge.crud.")) continue;
       expect(value, key).not.toMatch(/\b(Sie|Ihnen|Ihr|Ihre)\b/);
     }
-    expect(de["knowledge.crud.error"]).toContain("Deine");
-    expect(de["knowledge.crud.fromRequired"]).toContain("Wähle");
+    expect(catalogText(de, "knowledge.crud.error")).toContain("Deine");
+    expect(catalogText(de, "knowledge.crud.fromRequired")).toContain("Wähle");
   });
 });
 
