@@ -10,9 +10,10 @@ The mapping is the contract the workflow documents in CONTRIBUTING.md and
 `docs/demos/README.md`: a web, capability-web or i18n change can alter any
 recorded frame and selects every recipe; the shared capture/render core
 (`demo_video_cli`, the manifest, the modules beside them, the `video/`
-renderer) likewise selects all; a capture package or a recipe file selects
-only the recipes that use it. Documentation and the committed films
-themselves never trigger a run.
+renderer), the scripted demo replies (`app/kernel/llm/fake.py`) and the
+bundled demo novels (`app/kernel/interchange/demos/`) likewise select all;
+a capture package or a recipe file selects only the recipes that use it.
+Documentation and the committed films themselves never trigger a run.
 
 Two details mirror `scripts/screenshots_decide.py`, deliberately. Footer
 scanning uses ``git log --no-merges``: GitHub writes an editable pull
@@ -48,6 +49,7 @@ _PACKAGE = re.compile(r"[a-z][a-z0-9_]*")
 # the shared capture/render core and the renderer itself.
 GLOBAL_PATH = re.compile(
     r"^(?:web/|app/capabilities/[^/]+/web/|i18n/|video/"
+    r"|app/kernel/llm/fake\.py$|app/kernel/interchange/demos/"
     r"|scripts/demo_video_cli\.py$|scripts/demo_video_manifest\.py$"
     r"|scripts/demo_video/[^/]+\.py$)"
 )

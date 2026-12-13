@@ -36,6 +36,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+      actions: read
     outputs:
       run: ${{ steps.decide.outputs.run }}
       reason: ${{ steps.decide.outputs.reason }}
@@ -52,8 +53,19 @@ jobs:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
           SHA: ${{ github.sha }}
+          REPOSITORY: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          # A queued push can be displaced by a newer one (one pending run
+          # per concurrency group), which would shrink the decide range to
+          # the surviving push alone. Widen the range to the last successful
+          # run on this workflow when it is an ancestor of this sha, so a
+          # film change in a displaced push still selects its recipe.
+          prev=$(gh api "repos/${REPOSITORY}/actions/workflows/demo-videos.yml/runs?status=success&per_page=1" --jq '.workflow_runs[0].head_sha // ""')
+          if [ -n "$prev" ] && [ "$prev" != "$SHA" ] && git merge-base --is-ancestor "$prev" "$SHA" 2>/dev/null; then
+            BEFORE="$prev"
+          fi
           python3 -m scripts.demo_video_decide \
             --event "$EVENT" \
             --before "$BEFORE" \
@@ -148,7 +160,7 @@ jobs:
         with:
           name: demo-sheets-${{ matrix.recipe }}
           path: demo-sheets-tmp/narrare-demo-video-*/${{ matrix.recipe }}/**
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 30
 
   publish:
@@ -164,6 +176,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # Publication always bases its update branch on main, even for a
+          # manual dispatch from a feature branch (whose code rendered the
+          # films as a preview): the PR then proposes only the films.
+          ref: main
       - name: Collect the rendered films
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -218,7 +234,7 @@ jobs:
           # No `Demo videos: regenerate` footer: the merge back to main must
           # not retrigger this workflow.
           git commit -m "chore(demo-videos): regenerate demo films"
-          git push "https://x-access-token:${GITHUB_TOKEN}@github.com/${REPOSITORY}.git" "HEAD:refs/heads/${branch}"
+          git push --force-with-lease "https://x-access-token:${GITHUB_TOKEN}@github.com/${REPOSITORY}.git" "HEAD:refs/heads/${branch}"
           gh pr create \
             --repo "$REPOSITORY" \
             --base main \

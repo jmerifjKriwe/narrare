@@ -1,43 +1,43 @@
-# Screenshot- und Video-Audit — Design
+# Screenshot and video audit — Design
 
-**Datum:** 2026-12-12
-**Status:** freigegeben (Zweck, Sprache, Weg B und Greenfield-Klausel im Plan-Gespraech bestaetigt)
-**Zweck der Screenshots/Videos:** Hilfe fuer Nutzer in Doku und Onboarding sowie Aussenpraesentation — erster Eindruck fuer Interessierte. Interne E2E-Nachweise sind Sekundaerpruefungen, nicht der Massstab.
+**Date:** 2026-12-12
+**Status:** approved (purpose, language, Way B and the greenfield clause confirmed in the plan discussion)
+**Purpose of the screenshots/videos:** Help for users in documentation and onboarding as well as outward presentation — first impression for interested parties. Internal E2E evidence is secondary verification, not the yardstick.
 
-## Ziele
+## Goals
 
-- Alle vier Klassen getrennt bewerten: Produktscreenshots (assets/screenshots/, 26 PNG), Demo-Videos (assets/video/, 4 MP4), Stitch-Entwuerfe (docs/design/stitch/, 105 WebP, Design-Vorlagen keine Captures), fluechtige E2E-Traces/Screenshots-on-Failure.
-- Inhalte an ihrem Verbraucher messen: README-Hero (8 Bilder) und Filme an Wirkung fuer Erstbetrachter, User-Guide-Einbettungen (7) und Gesamtinventar an Ausfuehrbarkeit und Aktualitaet gegenueber der echten UI.
-- Tools und Methode an Reproduzierbarkeit messen (Python-Playwright, Remotion, System-ffmpeg/Pillow, Stitch-Download): gepinnte vs. Systemabhaengigkeiten, Versionsdrift, manuelle Schritte.
-- Prozess und Ort messen: Ausloeser (manuell, advisory CI-PR, Gate), Ablage/Namen/Manifest, fluechtige Review-Artefakte, Repo-Kosten.
-- Weg B: Befunde nach Zweckwirkung priorisieren und einen entscheidungsreifen Zielprozess entwerfen (behalten/ersetzen je Schicht, Inhaltsauswahl, Capture-Spezifikation, Ablage, Ausloeser). Keine Umsetzung im Audit.
+- Assess all four classes separately: product screenshots (assets/screenshots/, 26 PNG), demo videos (assets/video/, 4 MP4), Stitch drafts (docs/design/stitch/, 105 WebP, design templates, not captures), ephemeral E2E traces/screenshots-on-failure.
+- Measure contents at their consumer: README hero (8 images) and films by their effect on first-time viewers, user-guide embeds (7) and the overall inventory by executability and currency against the real UI.
+- Measure tools and method by reproducibility (Python Playwright, Remotion, system ffmpeg/Pillow, Stitch download): pinned vs. system dependencies, version drift, manual steps.
+- Measure process and place: triggers (manual, advisory CI PR, gate), storage/naming/manifest, ephemeral review artifacts, repo cost.
+- Way B: prioritise findings by effect on purpose and design a decision-ready target process (keep/replace per layer, content selection, capture specification, storage, trigger). No implementation in the audit.
 
-## Nicht-Ziele
+## Non-goals
 
-- Keine Umsetzung von Befunden, keine neuen Kanaele (Website, Store, Social ausser bestehender Social-OG-Pruefung), kein de/fr, kein Voice-over.
-- Keine Einfuehrung von Visual-Regression/Pixelvergleich ohne gesonderte Begruendung gegen die stehende Entscheidung in AGENTS.md und den Specs von 2026-10-22, 2026-10-30 und 2026-10-31.
-- Die Marken-/Favicon-Pipeline (scripts/brand_assets.py, Gate in just check) ist nicht Teil eines etwaigen Greenfield-Schnitts.
+- No implementation of findings, no new channels (website, store, social other than the existing social OG check), no de/fr, no voice-over.
+- No introduction of visual regression/pixel comparison without separate justification against the standing decision in AGENTS.md and the specs of 2026-10-22, 2026-10-30 and 2026-10-31.
+- The brand/favicon pipeline (scripts/brand_assets.py, gate in just check) is not part of any greenfield cut.
 
-## Randbedingungen
+## Constraints
 
-- Sprache der Assets: Englisch. en-US-Captures und en-Filme sind Soll; zu pruefen ist Konsistenz (UI-Texte, Alt-Texte, Captions, Doku-Terminologie).
-- Stehende Entscheidungen bleiben Ausgangslage, bis ein Befund sie kippt: kein dediziertes Visual-Regression-Tooling, Screenshot-/Demo-Tooling ohne E2E (Constraint 2 in docs/_shared/CONSTRAINTS.md), Advisory-Workflows statt Gates fuer Regenerierung.
-- Greenfield-Klausel: Das Audit darf Greenfield empfehlen, wenn Determinismus oder Wartbarkeit grundsaetzlich scheitern. Dann feste Reihenfolge: erst deaktivieren (Erzeugung/Workflows stoppen, Assets lesbar lassen), Verbraucher umstellen (README, Guide, Demo-Seite, Index), erst danach loeschen (Skripte, Manifeste, Workflows, Binaerdateien; Specs superseden). Die Umsetzung waere ein eigenes Lane-A-Vorhaben mit eigenem Design und Plan.
+- Language of the assets: English. en-US captures and en films are the target; what is to be checked is consistency (UI texts, alt texts, captions, documentation terminology).
+- Standing decisions remain the starting point until a finding overturns them: no dedicated visual-regression tooling, screenshot/demo tooling without E2E (constraint 2 in docs/_shared/CONSTRAINTS.md), advisory workflows instead of gates for regeneration.
+- Greenfield clause: the audit may recommend greenfield if determinism or maintainability fail in principle. Then a fixed order: first deactivate (stop generation/workflows, keep assets readable), switch consumers (README, guide, demo page, index), only then delete (scripts, manifests, workflows, binary files; supersede specs). Implementation would be a separate Lane A project with its own design and plan.
 
-## Ansaetze
+## Approaches
 
-- **A — Nur Ist-Audit:** Befundliste ohne Zielprozess. Verworfen: Der Auftrag umfasst ausdruecklich die Frage, wo und wie etwas entsteht.
-- **B — Ist-Audit plus Zielprozess (gewaehlt):** Bewertung plus entscheidungsreifer Zielprozess inklusive Greenfield-Tor 1. Empfehlung folgt aus der Inventur: Es gibt bereits deterministische Pipelines; ein Greenfield ohne deren Pruefung wuerde sie duplizieren.
-- **C — Reines Greenfield:** Bestands-Pipelines ignorieren und neu entwerfen. Verworfen: widerspricht der vorhandenen, teils gegateten Realitaet (Manifest, Asset-Tests, video-check).
+- **A — Current-state audit only:** finding list without a target process. Rejected: the brief explicitly covers the question of where and how something is produced.
+- **B — Current-state audit plus target process (chosen):** assessment plus decision-ready target process including greenfield Gate 1. The recommendation follows from the inventory: deterministic pipelines already exist; a greenfield without examining them would duplicate them.
+- **C — Pure greenfield:** ignore existing pipelines and redesign. Rejected: contradicts the existing, partly gated reality (manifest, asset tests, video-check).
 
-## Tore
+## Gates
 
-- **Tor 1** nach dem Ist-Audit: *behalten und haerten* vs. *Greenfield* (deaktivieren, umstellen, loeschen). Entscheidung beim Owner auf Basis der Befundliste.
-- **Tor 2** nach dem Zielprozess-Entwurf: Freigabe oder Verwerfen der Empfehlung, bevor irgendetwas umgesetzt wird.
+- **Gate 1** after the current-state audit: *keep and harden* vs. *greenfield* (deactivate, switch, delete). Decision by the owner based on the finding list.
+- **Gate 2** after the target-process design: approve or discard the recommendation before anything is implemented.
 
-## Bekannte Drift aus der Inventur (Ausgangslage, zu verifizieren)
+## Known drift from the inventory (starting point, to be verified)
 
-- Remotion-Version: Doku 4.0.540 (docs/demos/README.md:67) vs. installiert 4.0.548 (video/package.json).
-- docs/design/stitch/SCREENSHOT-COMPARISON.md verweist auf nicht existente Capture-Dateien.
-- Die kopierte Remotion-Skill unter .agents/skills/remotion/ beschreibt eine Stitch-Slideshow, nicht die reale Live-Aufnahme; die geplante recording-demo-videos-Skill existiert nicht im Baum.
-- Kein JS-Playwright, kein playwright.config.*, keine de/fr-Filme; E2E ohne Video-Flag.
+- Remotion version: docs 4.0.540 (docs/demos/README.md:67) vs. installed 4.0.548 (video/package.json).
+- docs/design/stitch/SCREENSHOT-COMPARISON.md references capture files that do not exist.
+- The copied Remotion skill under .agents/skills/remotion/ describes a Stitch slideshow, not the real live recording; the planned recording-demo-videos skill does not exist in the tree.
+- No JS Playwright, no playwright.config.*, no de/fr films; E2E without video flag.

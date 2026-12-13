@@ -123,6 +123,8 @@ def test_core_and_renderer_changes_regenerate_all_recipes() -> None:
         "video/src/DemoVideo.tsx",
         "i18n/en.json",
         "app/capabilities/writing/web/i18n/en.json",
+        "app/kernel/llm/fake.py",
+        "app/kernel/interchange/demos/dead-signal/index.json",
     ):
         assert recipes_for_paths([path], recipes) == ALL_RECIPES, path
 
@@ -222,10 +224,12 @@ def test_regenerate_footer_forces_all_recipes(tmp_path: Path) -> None:
 
 def test_skip_footer_suppresses_run_without_trigger_path(tmp_path: Path) -> None:
     repo = _init_repo(tmp_path)
+    _seed_two_recipes(repo)
     before = _head(repo)
     sha = _commit_change(repo, "docs/notes.md", "docs\n\nDemo videos: skip")
-    run, _reason, recipes = decide("push", before, sha, repo)
+    run, reason, recipes = decide("push", before, sha, repo)
     assert run is False
+    assert reason == "override: skip requested and no film path changed"
     assert recipes == ()
 
 
@@ -252,6 +256,7 @@ def test_non_push_event_always_regenerates_all(tmp_path: Path) -> None:
 
 def test_merge_commit_footer_does_not_force_a_run(tmp_path: Path) -> None:
     repo = _init_repo(tmp_path)
+    _seed_two_recipes(repo)
     before = _head(repo)
     _git(repo, "checkout", "-b", "feature")
     _commit_change(repo, "docs/notes.md", "docs change")
@@ -264,8 +269,9 @@ def test_merge_commit_footer_does_not_force_a_run(tmp_path: Path) -> None:
         "Merge branch feature\n\nDemo videos: regenerate",
         "feature",
     )
-    run, _reason, recipes = decide("push", before, _head(repo), repo)
+    run, reason, recipes = decide("push", before, _head(repo), repo)
     assert run is False
+    assert reason == "no film path changed and no regenerate override; skipping"
     assert recipes == ()
 
 

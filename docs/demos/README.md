@@ -66,8 +66,9 @@ lock.
 
 The `Demo videos` workflow keeps the committed films current: on every push
 to `main` its decide job (`scripts/demo_video_decide.py`) names the affected
-recipes — every film for a `web/`, capability-web, `i18n/`, capture-core or
-renderer change, only the using recipes for a package or recipe-file change —
+recipes — every film for a `web/`, capability-web, `i18n/`, capture-core,
+renderer, scripted-reply (`app/kernel/llm/fake.py`) or bundled-demo change,
+only the using recipes for a package or recipe-file change —
 and the run opens an advisory pull request with the re-rendered films when
 they differ; when an update PR is already open the run defers to it instead
 of opening a duplicate. The writing film's footer shows the same

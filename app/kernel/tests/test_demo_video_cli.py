@@ -676,8 +676,11 @@ def test_produce_removes_stale_sheets_roots_but_never_symlinks(
     temp_root = tmp_path / "temp"
     temp_root.mkdir()
     stale = temp_root / "narrare-demo-video-old123"
-    stale.mkdir()
-    (stale / "keep.txt").write_text("stale", encoding="utf-8")
+    (stale / "demo").mkdir(parents=True)
+    (stale / "demo" / "keep.txt").write_text("stale", encoding="utf-8")
+    other = temp_root / "narrare-demo-video-other1"
+    (other / "entity-interview").mkdir(parents=True)
+    (other / "entity-interview" / "keep.txt").write_text("other", encoding="utf-8")
     sentinel = tmp_path / "sentinel"
     sentinel.mkdir()
     marker = sentinel / "keep.txt"
@@ -699,6 +702,7 @@ def test_produce_removes_stale_sheets_roots_but_never_symlinks(
     demo_video_cli.produce(recipe_path, output)
 
     assert not stale.exists()
+    assert (other / "entity-interview" / "keep.txt").read_text(encoding="utf-8") == "other"
     assert marker.read_text(encoding="utf-8") == "keep"
     assert link.is_symlink()
 
@@ -711,8 +715,8 @@ def test_produce_keeps_sheets_roots_owned_by_another_user(
     temp_root = tmp_path / "temp"
     temp_root.mkdir()
     stale = temp_root / "narrare-demo-video-foreign1"
-    stale.mkdir()
-    (stale / "keep.txt").write_text("foreign", encoding="utf-8")
+    (stale / "demo").mkdir(parents=True)
+    (stale / "demo" / "keep.txt").write_text("foreign", encoding="utf-8")
 
     def record_sheets(
         ffmpeg: Path,
@@ -731,7 +735,7 @@ def test_produce_keeps_sheets_roots_owned_by_another_user(
 
     demo_video_cli.produce(recipe_path, output)
 
-    assert (stale / "keep.txt").read_text(encoding="utf-8") == "foreign"
+    assert (stale / "demo" / "keep.txt").read_text(encoding="utf-8") == "foreign"
 
 
 def test_failed_sheets_do_not_stop_publication(

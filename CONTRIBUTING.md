@@ -239,7 +239,9 @@ a required check. Every push to `main` starts its short `decide` job
 (`scripts/demo_video_decide.py`), which names the affected recipes: a change
 under `web/`, `app/capabilities/*/web/`, `i18n/`, the capture/render core
 (`scripts/demo_video_cli.py`, `scripts/demo_video_manifest.py`,
-`scripts/demo_video/*.py`) or the `video/` renderer selects every film; a capture package
+`scripts/demo_video/*.py`), the `video/` renderer, the scripted demo replies
+(`app/kernel/llm/fake.py`) or the bundled demo novels
+(`app/kernel/interchange/demos/`) selects every film; a capture package
 or a recipe file selects only the recipes that use it. Manual dispatch and
 the Sunday schedule (`0 7 * * 0`) always render every shipped film. Each recipe
 renders in its own matrix job; the publish job collects the films, opens a

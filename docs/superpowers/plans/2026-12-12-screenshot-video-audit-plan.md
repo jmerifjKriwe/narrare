@@ -1,77 +1,77 @@
-# Screenshot- und Video-Audit — Implementation Plan
+# Screenshot and video audit — Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox syntax for tracking.
 
-**Goal:** Audit aller Screenshot-/Video-Assets, ihrer Erzeugung und ihres Prozesses gegen die Zwecke Nutzerhilfe und Aussenpraesentation, mit entscheidungsreifem Zielprozess-Entwurf (Weg B, Greenfield-Tor 1).
+**Goal:** Audit of all screenshot/video assets, their generation and their process against the purposes of user help and outward presentation, with a decision-ready target-process design (Way B, greenfield Gate 1).
 
-**Architecture:** Coordinator-gefuehrtes Audit: explore-Subagenten liefern die Evidence (Inventar, visuelle Pruefung, Methoden-Tests), der Coordinator synthetisiert Befunde mit Pfad:Zeile-Evidence, ein unabhaengiger Reviewer-Subagent prueft den Report, dann landet der Report als Doku-Aenderung. Kein Produktionscode wird angefasst; die Umsetzung eines Zielprozesses ist eine separate Lane-A-Entscheidung nach Tor 2.
+**Architecture:** Coordinator-led audit: explore subagents deliver the evidence (inventory, visual review, method tests), the coordinator synthesises findings with path:line evidence, an independent reviewer subagent checks the report, then the report lands as a documentation change. No production code is touched; implementing a target process is a separate Lane A decision after Gate 2.
 
-**Tech Stack:** Python Playwright (scripts/screenshots.py), Remotion + System-ffmpeg/Pillow (scripts/demo_video_cli.py, video/), Stitch REST-Download (scripts/stitch_download.py), ffprobe, GitHub Actions Advisory-Workflows.
+**Tech Stack:** Python Playwright (scripts/screenshots.py), Remotion + system ffmpeg/Pillow (scripts/demo_video_cli.py, video/), Stitch REST download (scripts/stitch_download.py), ffprobe, GitHub Actions advisory workflows.
 
 **Spec:** docs/superpowers/specs/2026-12-12-screenshot-video-audit-design.md
 
 ## Global Constraints
 
-- Sprache der Assets: Englisch (en-US Captures, en Filme sind Soll).
-- Keine Umsetzung im Audit; Tor 1 (behalten vs. Greenfield) und Tor 2 (Zielprozess-Freigabe) entscheidet der Owner.
-- Stehende Entscheidung gegen Visual-Regression/Pixelvergleich nur mit Begruendung angreifen.
-- Research geht an explore-Subagenten; Coordinator entscheidet und reviewed, sucht nicht selbst (AGENTS.md Research).
-- Marken-/Favicon-Pipeline ist vom Greenfield-Schnitt ausgenommen.
-- Nichts wird committed, bevor das Review gruen ist; Commits enden mit Assisted-by-Trailer.
+- Language of the assets: English (en-US captures, en films are the target).
+- No implementation in the audit; the owner decides Gate 1 (keep vs. greenfield) and Gate 2 (target-process approval).
+- Attack the standing decision against visual regression/pixel comparison only with justification.
+- Research goes to explore subagents; the coordinator decides and reviews, it does not search itself (AGENTS.md Research).
+- The brand/favicon pipeline is exempt from the greenfield cut.
+- Nothing is committed before the review is green; commits end with the Assisted-by trailer.
 
 ## Review Focus
 
-- Ein Asset zeigt veraltete UI oder falsche Features — Guide-/README-Aussage wird falsch (Hero- und Guide-Assets zuerst visuell gegen aktuelle UI pruefen).
-- Englische Terminologie driftet zwischen UI-Text, Alt-Text, Captions und Doku — in jedem Befund die betroffene Kette nennen.
-- Demo-Daten in Captures/Filmen enthalten Geheimnisse oder realistische Fremddaten — Fundstellen mit Pfad melden, nichts davon im Report abdrucken.
-- Ein Verbraucher verlinkt ein totes oder nie erzeugtes Asset (README, Guide, docs/screenshots/README.md, Demo-Seite, Social-OG) — tote Referenzen sind Major-Befunde.
-- Mobile/GitHub-Kleinansicht macht Hero-Bilder und Captions unlesbar — Lesbarkeit bei verkleinerten Dimensionen pruefen, nicht nur bei 1600x1000 nativ.
+- An asset shows outdated UI or wrong features — the guide/README statement becomes wrong (check hero and guide assets visually against the current UI first).
+- English terminology drifts between UI text, alt text, captions and documentation — name the affected chain in every finding.
+- Demo data in captures/films contains secrets or realistic third-party data — report the locations with paths, print none of it in the report.
+- A consumer links a dead or never-generated asset (README, guide, docs/screenshots/README.md, demo page, social OG) — dead references are major findings.
+- Mobile/GitHub small view makes hero images and captions unreadable — check readability at reduced dimensions, not only at 1600x1000 native.
 
 ---
 
-### Task 1: Inventar formalisieren
+### Task 1: Formalise the inventory
 
-- [ ] **Step 1:** explore-Subagent re-verifiziert Zaehhlung und Verbraucher-Links (README, Guide, Index, Demo-Seite, web/index.html, Unraid-XML) mit Pfad:Zeile; Abweichungen zum Recon markieren.
-- [ ] **Step 2:** Ergebnis als Tabelle in den Audit-Report (Task 6) uebernehmen.
+- [ ] **Step 1:** explore subagent re-verifies the count and the consumer links (README, guide, index, demo page, web/index.html, Unraid XML) with path:line; mark deviations from the recon.
+- [ ] **Step 2:** Carry the result into the audit report (Task 6) as a table.
 
-### Task 2: Visuelles Inhalts-Audit Screenshots
+### Task 2: Visual content audit of screenshots
 
-- [ ] **Step 1:** explore-Subagent liest alle 26 PNGs als Bilder und bewertet je Asset: aktuelle UI (Abgleich mit Code/Routen wo noetig), Hell/Dunkel-Paarung, englische Terminologie, Demo-Daten ohne Geheimnisse, Lesbarkeit verkleinert.
-- [ ] **Step 2:** Hero-8 und Guide-7 strenger bewerten als Restinventar; Luecken (fehlende Flaechen, fehlende Dunkel-Variante, keine Mobile-Ansicht) als Befunde mit Schwere fuer den jeweiligen Zweck.
-- [ ] **Step 3:** Social-OG gegen die Hero-Aussage pruefen.
+- [ ] **Step 1:** explore subagent reads all 26 PNGs as images and assesses each asset: current UI (cross-check against code/routes where needed), light/dark pairing, English terminology, demo data without secrets, readability when scaled down.
+- [ ] **Step 2:** Assess the hero 8 and guide 7 more strictly than the rest of the inventory; record gaps (missing surfaces, missing dark variant, no mobile view) as findings with severity for the respective purpose.
+- [ ] **Step 3:** Check the social OG against the hero claim.
 
-### Task 3: Visuelles Inhalts-Audit Videos
+### Task 3: Visual content audit of videos
 
-- [ ] **Step 1:** explore-Subagent extrahiert Kontaktboegen (ffmpeg select/tile wie in scripts/demo_video/review.py, Ausgabe unter /tmp/opencode/) und liest sie als Bilder; ffprobe-Daten re-verifizieren.
-- [ ] **Step 2:** Captions gegen Manifest-Limits (scripts/demo_video_manifest.py:26-45) und gegen UI-Terminologie aus Task 2 pruefen; suggestions-Dateien einbeziehen.
+- [ ] **Step 1:** explore subagent extracts contact sheets (ffmpeg select/tile as in scripts/demo_video/review.py, output under /tmp/opencode/) and reads them as images; re-verifies the ffprobe data.
+- [ ] **Step 2:** Check captions against the manifest limits (scripts/demo_video_manifest.py:26-45) and against the UI terminology from Task 2; include the suggestions files.
 
-### Task 4: Methoden- und Reproduzierbarkeits-Audit
+### Task 4: Method and reproducibility audit
 
-- [ ] **Step 1:** Statische Pruefung per explore: Pinning (Python-Deps, video/package.json Remotion 4.0.548 vs. Doku 4.0.540, System-ffmpeg), Determinismus-Hebel (Fonts, srgb, Uhrzeit, Locale, animations=disabled) gegen Specs 2026-11-26/27.
-- [ ] **Step 2:** Ausfuehrbare Stichprobe durch Coordinator: just test-file app/kernel/tests/test_screenshot_assets.py ausfuehren und Output lesen; just video-check ausfuehren und Output lesen. Keine Regenerierung in den Baum schreiben.
-- [ ] **Step 3:** Drift-Liste fortschreiben: SCREENSHOT-COMPARISON.md tote Paare, fehlende recording-demo-videos-Skill, dc check nur in Plaenen, Remotion-Skill beschreibt falsche Methode.
+- [ ] **Step 1:** Static check via explore: pinning (Python deps, video/package.json Remotion 4.0.548 vs. docs 4.0.540, system ffmpeg), determinism levers (fonts, srgb, clock, locale, animations=disabled) against specs 2026-11-26/27.
+- [ ] **Step 2:** Executable spot check by the coordinator: run just test-file app/kernel/tests/test_screenshot_assets.py and read the output; run just video-check and read the output. Write no regeneration into the tree.
+- [ ] **Step 3:** Continue the drift list: SCREENSHOT-COMPARISON.md dead pairs, missing recording-demo-videos skill, dc check only in plans, Remotion skill describes the wrong method.
 
-### Task 5: Prozess-, Ort- und Governance-Audit
+### Task 5: Process, place and governance audit
 
-- [ ] **Step 1:** explore-Subagent kartiert je Pipeline: Ausloeser, Erzeugung, Ablage, Verbraucher, Gate mit Pfad:Zeile; Luecken (kein Trigger bei reiner Textaenderung, kein Besitzer) als Befunde.
-- [ ] **Step 2:** Abgleich gegen stehende Entscheidungen (kein Visual-Regression, Tooling ohne E2E) und gegen die Specs 2026-11-26, 2026-11-27, 2026-11-30, 2026-12-10; Abweichung Spec/Baum je Stelle benennen.
+- [ ] **Step 1:** explore subagent maps per pipeline: trigger, generation, storage, consumers, gate with path:line; record gaps (no trigger on a pure text change, no owner) as findings.
+- [ ] **Step 2:** Cross-check against standing decisions (no visual regression, tooling without E2E) and against specs 2026-11-26, 2026-11-27, 2026-11-30, 2026-12-10; name each spec/tree deviation at its place.
 
-### Task 6: Synthese — Audit-Report und Zielprozess-Entwurf
+### Task 6: Synthesis — audit report and target-process design
 
 **Files:** Create: docs/superpowers/specs/2026-12-12-screenshot-video-audit.md
 
-- [ ] **Step 1:** Report schreiben: je Klasse ein Abschnitt (Inhalt, Methode, Ort/Prozess), danach Befundtabelle, danach Zielprozess, danach offene Owner-Entscheidungen.
-- [ ] **Step 2:** Jeder Befund nennt Pfad:Zeile oder Asset; Behauptungen ohne Evidence streichen.
-- [ ] **Step 3:** Gate-Pruefung: just check ausfuehren, Output lesen.
+- [ ] **Step 1:** Write the report: one section per class (content, method, place/process), then the finding table, then the target process, then the open owner decisions.
+- [ ] **Step 2:** Every finding names path:line or an asset; strike claims without evidence.
+- [ ] **Step 3:** Gate check: run just check, read the output.
 
-### Task 7: Unabhaengiges Review und Abschluss
+### Task 7: Independent review and completion
 
-- [ ] **Step 1:** Reviewer-Subagent (read-only) prueft den Report gegen Tasks 1-5 und die Spec: fehlende Assets, unbelegte Behauptungen, verwechselte Klassen, falsche Schwere.
-- [ ] **Step 2:** Fixrunde einarbeiten, Review-Ausgabe erneut lesen.
-- [ ] **Step 3:** git diff --stat pruefen (nur Doku), Commit chore(docs) mit Assisted-by-Trailer, pushen auf docs/screenshot-video-audit. PR nur auf Owner-Wunsch.
+- [ ] **Step 1:** Reviewer subagent (read-only) checks the report against Tasks 1-5 and the spec: missing assets, unsupported claims, confused classes, wrong severity.
+- [ ] **Step 2:** Work in the fix round, read the review output again.
+- [ ] **Step 3:** Check git diff --stat (docs only), commit chore(docs) with the Assisted-by trailer, push to docs/screenshot-video-audit. PR only at the owner's request.
 
 ## Self-Review
 
-- Spec-Abdeckung: Ziele (Inhalt/Methode/Ort je Klasse, Weg B, Tore, Greenfield-Reihenfolge) zu Task 2/3 (Inhalt), Task 4 (Methode), Task 5 (Ort/Prozess), Task 6 (Synthese + Tore). Nicht-Ziele (keine Umsetzung, keine neuen Kanaele, kein Visual-Regression ohne Begruendung, Brand ausgenommen) in Global Constraints und Task 6.
-- Review Focus zu eigenen Tasks: veraltete UI zu Task 2; Sprachdrift zu Task 2+3; Geheimnisse in Demo-Daten zu Task 2 Step 1; tote Links zu Task 1; Kleinansicht zu Task 2 Step 1.
-- Proportion: Der Plan beschreibt Pruefschritte, keine Code-Bodies.
+- Spec coverage: goals (content/method/place per class, Way B, gates, greenfield order) map to Task 2/3 (content), Task 4 (method), Task 5 (place/process), Task 6 (synthesis + gates). Non-goals (no implementation, no new channels, no visual regression without justification, brand exempt) are in Global Constraints and Task 6.
+- Review Focus mapped to own tasks: outdated UI to Task 2; language drift to Task 2+3; secrets in demo data to Task 2 Step 1; dead links to Task 1; small view to Task 2 Step 1.
+- Proportion: the plan describes check steps, not code bodies.
