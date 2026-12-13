@@ -269,7 +269,7 @@ export function PromptEditor(props: {
                 className={`${MONO} inline-flex items-center gap-1 rounded border border-border bg-surface px-2 py-1 text-xs text-primary transition-colors hover:bg-soft disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
               >
                 <span className="font-bold">{`{{${variable.name}}}`}</span>
-                <span className="text-muted">„{variable.example}“</span>
+                <span className="text-muted">{t("prompts.editor.variables.example", {example: variable.example})}</span>
               </button>
             ))}
           </div>

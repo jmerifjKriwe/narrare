@@ -430,7 +430,7 @@ export function CausalityPage() {
               }}
               className={`flex items-center gap-1.5 rounded-full border border-rule bg-card px-3 py-1 text-meta text-foreground shadow-card transition-colors hover:bg-surface-container ${FOCUS}`}
             >
-              <Icon name="viewList" size={14} /> {t("planning.sub.storyboard")}
+              <Icon name="viewList" size={14} /> {t("planning.storyboard.title")}
             </button>
           </div>
           <div className="flex flex-wrap items-center gap-2">

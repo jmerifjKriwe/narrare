@@ -282,7 +282,7 @@ function expectSiblingDoors() {
   const timelineDoor = screen.getByTestId("causality-timeline-door");
   expect(within(timelineDoor).getByText(de["planning.timeline.title"])).toBeTruthy();
   const storyboardDoor = screen.getByTestId("causality-storyboard-door");
-  expect(within(storyboardDoor).getByText(de["planning.sub.storyboard"])).toBeTruthy();
+  expect(within(storyboardDoor).getByText(de["planning.storyboard.title"])).toBeTruthy();
   expect(screen.getByText(de["planning.sub.causality"])).toBeTruthy();
 }
 
@@ -812,7 +812,7 @@ describe("the sub-nav doors", () => {
     // The second face's own router answers its own navigation.
     const second = await renderCausality();
     await screen.findByTestId("causality-track");
-    fireEvent.click(within(screen.getByTestId("causality-storyboard-door")).getByText(de["planning.sub.storyboard"]));
+    fireEvent.click(within(screen.getByTestId("causality-storyboard-door")).getByText(de["planning.storyboard.title"]));
     await waitFor(() => expect(second.state.location.pathname).toContain("/planning/storyboard"));
   });
 

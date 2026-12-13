@@ -668,6 +668,41 @@ def test_produce_uses_a_private_sheets_root_instead_of_the_predictable_parent(
     assert f"review sheets: {destination}" in capsys.readouterr().out
 
 
+def test_produce_removes_stale_sheets_roots_but_never_symlinks(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    output, recipe_path, _events = _render_fixture(tmp_path, monkeypatch, _probe_payload())
+    temp_root = tmp_path / "temp"
+    temp_root.mkdir()
+    stale = temp_root / "narrare-demo-video-old123"
+    stale.mkdir()
+    (stale / "keep.txt").write_text("stale", encoding="utf-8")
+    sentinel = tmp_path / "sentinel"
+    sentinel.mkdir()
+    marker = sentinel / "keep.txt"
+    marker.write_text("keep", encoding="utf-8")
+    link = temp_root / "narrare-demo-video-link"
+    link.symlink_to(sentinel, target_is_directory=True)
+
+    def record_sheets(
+        ffmpeg: Path,
+        rendered: Path,
+        props: object,
+        destination: Path,
+    ) -> list[Path]:
+        return []
+
+    monkeypatch.setattr(demo_video_cli.tempfile, "gettempdir", lambda: str(temp_root))
+    monkeypatch.setattr(demo_video_cli, "write_sheets", record_sheets)
+
+    demo_video_cli.produce(recipe_path, output)
+
+    assert not stale.exists()
+    assert marker.read_text(encoding="utf-8") == "keep"
+    assert link.is_symlink()
+
+
 def test_failed_sheets_do_not_stop_publication(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

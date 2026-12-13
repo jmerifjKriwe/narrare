@@ -226,7 +226,9 @@ captured diff matters. The workflow is advisory and never a required check. The
 footer `Screenshots: regenerate` forces a run; `Screenshots: skip` suppresses one
 unless a UI path changed too. Footers are read from the pushed commits, never
 from a merge commit's generated body, so a pull request title cannot trigger a
-capture.
+capture. The workspace frames show the AI Assistant dock as not yet
+available; that is the real UI and stays visible in the captures — never
+crop it out to imply a feature the app does not have.
 
 **The demo films.** `just demo-video` captures and renders one recipe from
 `docs/demos/` into `assets/video/`; it boots the same real stack as the

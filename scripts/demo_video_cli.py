@@ -476,6 +476,28 @@ def capture(recipe: Recipe, staging: Path) -> tuple[Clip, ...]:
     return tuple(clips)
 
 
+def _remove_stale_sheets_roots(parent: Path) -> None:
+    """Remove previous private sheets roots this user owns in ``parent``.
+
+    The root itself stays a fresh mkdtemp (a predictable shared path is a
+    symlink-attack surface), but the roots of earlier runs are deleted
+    instead of accumulating: only real directories owned by this user and
+    matching the mkdtemp pattern are touched; symlinks are never followed.
+    Two concurrent local runs on one host can still delete each other's
+    sheets root — review artifacts only, never the published film.
+    """
+    if not hasattr(os, "geteuid"):
+        return
+    for entry in parent.glob("narrare-demo-video-*"):
+        try:
+            info = entry.stat(follow_symlinks=False)
+        except OSError:
+            continue
+        if entry.is_symlink() or not entry.is_dir() or info.st_uid != os.geteuid():
+            continue
+        shutil.rmtree(entry, ignore_errors=True)
+
+
 def produce(recipe_path: Path, output: Path | None = None) -> Path:
     """Capture, validate and render a recipe, replacing its output only on success."""
     recipe = load_recipe(recipe_path)
@@ -517,6 +539,8 @@ def produce(recipe_path: Path, output: Path | None = None) -> Path:
                 file=sys.stderr,
             )
         else:
+            sheets_parent = Path(tempfile.gettempdir())
+            _remove_stale_sheets_roots(sheets_parent)
             sheets_root = Path(tempfile.mkdtemp(prefix="narrare-demo-video-"))
             sheets_dir = sheets_root / recipe.id
             try:
