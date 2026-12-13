@@ -17,10 +17,10 @@ describe("catalogText", () => {
   });
 
   it("throws naming the key when the key is absent", () => {
-    expect(() => catalogText(catalog, "absent.key")).toThrow("absent.key");
+    expect(() => catalogText(catalog, "absent.key" as keyof Catalog)).toThrow("absent.key");
   });
 
   it("throws naming the requested key when the catalog is undefined", () => {
-    expect(() => catalogText(undefined, "absent.key")).toThrow("absent.key");
+    expect(() => catalogText(undefined, "absent.key" as keyof Catalog)).toThrow("absent.key");
   });
 });

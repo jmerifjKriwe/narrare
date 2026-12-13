@@ -63,7 +63,7 @@ smallest first, and flip the flag only when the repo-wide count reaches zero.
 
 ## Decisions
 
-- Helper `catalogText(catalog: Catalog | undefined, key: string): string` in
+- Helper `catalogText(catalog: Catalog | undefined, key: keyof Catalog): string` in
   `web/lib/test/catalogs.ts`. If the catalog or the entry is missing it throws
   `Missing catalog key: <key>` with the key verbatim. It is the only guard site
   for catalog access; no fallback value.

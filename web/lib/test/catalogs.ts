@@ -26,8 +26,8 @@ export const de = merged.de;
 export const en = merged.en;
 export const fr = merged.fr;
 
-export function catalogText(catalog: Catalog | undefined, key: string): string {
-  const value = catalog?.[key as keyof Catalog];
+export function catalogText(catalog: Catalog | undefined, key: keyof Catalog): string {
+  const value = catalog?.[key];
   if (value === undefined) {
     throw new Error(`Missing catalog key: ${key}`);
   }

@@ -32,6 +32,7 @@ vi.mock("@shell/lib/api/client", () => ({
 }));
 
 import type { Novel, PromptDetail, PromptPreview, PromptSummary } from "@shell/lib/api/client";
+import type { Catalog } from "@shell/lib/generated/catalogs";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import { apiMock, reply } from "@shell/lib/test/api";
@@ -87,7 +88,7 @@ function detail(overrides: Partial<PromptDetail> = {}): PromptDetail {
 
 /** The refusal face's localized headline for a known reason. */
 function refusalHeadline(reason: string): string {
-  return catalogText(de, "prompts.refusal.headline").replace("{reason}", catalogText(de, `prompts.refusal.reason.${reason}`));
+  return catalogText(de, "prompts.refusal.headline").replace("{reason}", catalogText(de, `prompts.refusal.reason.${reason}` as keyof Catalog));
 }
 
 let novelList: Novel[];
@@ -466,7 +467,7 @@ describe("the save gate's refusal family", () => {
     renderPage();
     await saveDraft();
     const face = await screen.findByTestId("refusal-face");
-    expect(face.textContent).toContain(catalogText(de, "prompts.refusal.headline").replace("{reason}", catalogText(de, `prompts.refusal.reason.${reason}`)));
+    expect(face.textContent).toContain(catalogText(de, "prompts.refusal.headline").replace("{reason}", catalogText(de, `prompts.refusal.reason.${reason}` as keyof Catalog)));
     expect(face.textContent).toContain(label);
     expect(face.textContent).not.toContain("die ehrliche Detail-Sentence des Backends");
   });

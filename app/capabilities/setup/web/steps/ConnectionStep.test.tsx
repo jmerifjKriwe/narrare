@@ -38,6 +38,7 @@ vi.mock("@shell/lib/api/client", () => ({
 }));
 
 import type { components } from "@shell/lib/api/schema";
+import type { Catalog } from "@shell/lib/generated/catalogs";
 import { t } from "@shell/lib/i18n";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
@@ -294,7 +295,7 @@ describe("the connection step — the frame", () => {
       "setup.wizard.step4",
       "setup.wizard.step5",
     ] as const) {
-      expect(stepper.textContent).toContain(catalogText(de, key));
+      expect(stepper.textContent).toContain(catalogText(de, key as keyof Catalog));
     }
   });
 

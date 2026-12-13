@@ -26,6 +26,7 @@ vi.mock("@shell/lib/api/client", () => ({
   },
 }));
 
+import type { Catalog } from "@shell/lib/generated/catalogs";
 import { demos } from "@shell/lib/generated/demos";
 import { t } from "@shell/lib/i18n";
 import { applyLocale } from "@shell/lib/locale";
@@ -126,7 +127,7 @@ describe("the basis step — the blank path", () => {
       "setup.wizard.step4",
       "setup.wizard.step5",
     ] as const) {
-      expect(within(stepper).getByText(catalogText(de, key))).toBeTruthy();
+      expect(within(stepper).getByText(catalogText(de, key as keyof Catalog))).toBeTruthy();
     }
     expect(within(stepper).getByText(catalogText(de, "setup.wizard.step1")).closest("[aria-current]")?.getAttribute("aria-current")).toBe("step");
 

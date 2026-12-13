@@ -26,6 +26,7 @@ vi.mock("@shell/lib/api/client", () => ({
   },
 }));
 
+import type { Catalog } from "@shell/lib/generated/catalogs";
 import { demos } from "@shell/lib/generated/demos";
 import { t } from "@shell/lib/i18n";
 import { applyLocale } from "@shell/lib/locale";
@@ -74,9 +75,9 @@ function renderStructure(entry = "/setup/structure") {
 const continueButton = () => screen.getByRole("button", { name: catalogText(de, "setup.structure.continue") });
 const backButton = () => screen.getByRole("link", { name: catalogText(de, "setup.structure.back") });
 const typologyRadio = (key: "plotter" | "pantser" | "plantser") =>
-  screen.getByRole("radio", { name: catalogText(de, `setup.structure.typology.${key}.label`) });
+  screen.getByRole("radio", { name: catalogText(de, `setup.structure.typology.${key}.label` as keyof Catalog) });
 const formRadio = (key: "threeAct" | "herosJourney" | "sevenPoint" | "fiveAct" | "saveTheCat") =>
-  screen.getByRole("radio", { name: catalogText(de, `setup.structure.form.${key}.label`) });
+  screen.getByRole("radio", { name: catalogText(de, `setup.structure.form.${key}.label` as keyof Catalog) });
 
 /** The address as the wizard's seam reads it. */
 function address(router: ReturnType<typeof renderStructure>): Record<string, unknown> {
@@ -154,7 +155,7 @@ describe("the structure step — the draft's catalog", () => {
 
     const stepper = screen.getByRole("navigation", { name: catalogText(de, "setup.wizard.progress") });
     for (const key of ["setup.wizard.step1", "setup.wizard.step2", "setup.wizard.step3", "setup.wizard.step4"] as const) {
-      expect(within(stepper).getByText(catalogText(de, key))).toBeTruthy();
+      expect(within(stepper).getByText(catalogText(de, key as keyof Catalog))).toBeTruthy();
     }
     expect(
       within(stepper).getByText(catalogText(de, "setup.wizard.step2")).closest("[aria-current]")?.getAttribute("aria-current"),

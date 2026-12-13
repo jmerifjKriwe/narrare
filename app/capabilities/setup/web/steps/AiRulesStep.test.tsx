@@ -26,6 +26,7 @@ vi.mock("@shell/lib/api/client", () => ({
   },
 }));
 
+import type { Catalog } from "@shell/lib/generated/catalogs";
 import { t } from "@shell/lib/i18n";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
@@ -73,7 +74,7 @@ function renderAiRules(entry = "/setup/ai-rules") {
 const continueButton = () => screen.getByRole("button", { name: catalogText(de, "setup.aiRules.continue") });
 const backButton = () => screen.getByRole("link", { name: catalogText(de, "setup.aiRules.back") });
 const roleRadio = (key: "archivar" | "lektor" | "coautor" | "sparring") =>
-  screen.getByRole("radio", { name: catalogText(de, `setup.aiRules.role.${key}.label`) });
+  screen.getByRole("radio", { name: catalogText(de, `setup.aiRules.role.${key}.label` as keyof Catalog) });
 const canonSlider = () => screen.getByRole("slider", { name: catalogText(de, "setup.aiRules.canon.label") });
 /** A native range speaks its stop through the value property, not an attribute. */
 const canonValue = () => (canonSlider() as HTMLInputElement).value;
@@ -147,7 +148,7 @@ describe("the AI-rules step — the draft's catalog", () => {
 
     const stepper = screen.getByRole("navigation", { name: catalogText(de, "setup.wizard.progress") });
     for (const key of ["setup.wizard.step1", "setup.wizard.step2", "setup.wizard.step3", "setup.wizard.step4"] as const) {
-      expect(within(stepper).getByText(catalogText(de, key))).toBeTruthy();
+      expect(within(stepper).getByText(catalogText(de, key as keyof Catalog))).toBeTruthy();
     }
     expect(
       within(stepper).getByText(catalogText(de, "setup.wizard.step3")).closest("[aria-current]")?.getAttribute("aria-current"),
