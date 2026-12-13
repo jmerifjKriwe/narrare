@@ -48,6 +48,13 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.db.init import reset_schema
 from app.kernel.db.testsupport import ensure_database, url_for
+from app.kernel.testing.e2e_guard import (
+    RUN_ID_ENV,
+    RUN_OWNER_ENV,
+    ProcessRecord,
+    forget_process,
+    record_process,
+)
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -267,6 +274,23 @@ async def _seed_local_user(database_url: str, seed_user: bool) -> None:
     await engine.dispose()
 
 
+def _run_identity() -> tuple[str, int] | None:
+    """This run's identity from the environment, or None without one.
+
+    A run identity is present only under the E2E runner; screenshots and
+    direct pytest runs carry none, and then nothing is recorded.
+    """
+    run_id = environ.get(RUN_ID_ENV)
+    owner_raw = environ.get(RUN_OWNER_ENV)
+    if not run_id or owner_raw is None:
+        return None
+    try:
+        owner_pid = int(owner_raw)
+    except ValueError:
+        return None
+    return (run_id, owner_pid)
+
+
 def _spawn_api(environment: dict[str, str]) -> subprocess.Popen[bytes]:
     _fd, _ = tempfile.mkstemp(prefix="narrare-api-")
     log_file = os.fdopen(_fd, "w+b")
@@ -279,6 +303,20 @@ def _spawn_api(environment: dict[str, str]) -> subprocess.Popen[bytes]:
         stderr=subprocess.STDOUT,
     )
     proc._log_file = log_file  # type: ignore[attr-defined]
+    identity = _run_identity()
+    if identity is not None:
+        run_id, owner_pid = identity
+        record_process(
+            ProcessRecord(
+                run_id=run_id,
+                owner_pid=owner_pid,
+                pid=proc.pid,
+                pgid=proc.pid,
+                port=API_PORT,
+                kind="api",
+                marker="uvicorn",
+            )
+        )
     return proc
 
 
@@ -350,6 +388,10 @@ def _stop(process: subprocess.Popen[bytes]) -> None:
     log_file = getattr(process, "_log_file", None)
     if log_file is not None:
         log_file.close()
+    identity = _run_identity()
+    if identity is not None:
+        run_id, _owner_pid = identity
+        forget_process(run_id, process.pid)
 
 
 def _web_environment() -> dict[str, str]:
@@ -383,6 +425,20 @@ def _spawn_web() -> subprocess.Popen[bytes]:
         stderr=subprocess.STDOUT,
     )
     proc._log_file = log_file  # type: ignore[attr-defined]
+    identity = _run_identity()
+    if identity is not None:
+        run_id, owner_pid = identity
+        record_process(
+            ProcessRecord(
+                run_id=run_id,
+                owner_pid=owner_pid,
+                pid=proc.pid,
+                pgid=proc.pid,
+                port=WEB_PORT,
+                kind="web",
+                marker="vite",
+            )
+        )
     return proc
 
 
