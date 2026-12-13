@@ -34,6 +34,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      pull-requests: read
     outputs:
       run: ${{ steps.decide.outputs.run }}
       reason: ${{ steps.decide.outputs.reason }}
@@ -62,23 +63,37 @@ jobs:
           # dispatch or schedule decides from the event alone, so this
           # lookup runs on push only; the decide step then reads an empty
           # before from the skipped step's output.
-          printf 'before=%s\n' "$(python3 -m scripts.regeneration_decide widen \
+          widened=$(python3 -m scripts.regeneration_decide widen \
             --before "$BEFORE" \
             --sha "$SHA" \
             --workflow-file screenshots.yml \
-            --repository "$REPOSITORY")" >> "$GITHUB_OUTPUT"
+            --repository "$REPOSITORY")
+          printf 'before=%s\n' "$widened" >> "$GITHUB_OUTPUT"
       - name: Decide whether to regenerate
         id: decide
         env:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ steps.widen.outputs.before }}
           SHA: ${{ github.sha }}
+          REPOSITORY: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          # While a screenshot update PR is open, capture every shot: a
+          # subset based on this tree would revert the pending branch's
+          # earlier frames to stale main bytes when it is updated. A
+          # dispatch or schedule already captures every shot, so the
+          # lookup runs on push only. The decider parses the lookup's
+          # printed shape strictly; a malformed shape fails the step.
+          pending="pending=none"
+          if [ "$EVENT" = "push" ]; then
+            pending=$(python3 -m scripts.screenshots_pr --repository "$REPOSITORY")
+          fi
           python3 -m scripts.screenshots_decide \
             --event "$EVENT" \
             --before "$BEFORE" \
-            --sha "$SHA" | tee -a "$GITHUB_OUTPUT"
+            --sha "$SHA" \
+            --pending "$pending" | tee -a "$GITHUB_OUTPUT"
 
   screenshots:
     name: screenshots

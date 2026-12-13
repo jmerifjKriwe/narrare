@@ -522,6 +522,54 @@ def test_demo_videos_decide_step_uses_the_shared_widening_core() -> None:
     assert checkout["with"]["ref"] == "main"
 
 
+def test_demo_videos_widen_step_fails_loudly_when_the_lookup_fails(tmp_path: Path) -> None:
+    # Mirror of the screenshots guard: the widened value is assigned on
+    # its own line before printf writes it, so a failing gh/widen lookup
+    # exits the step non-zero instead of writing an empty before that
+    # the decider would read as a first push.
+    workflow: dict[Any, Any] = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    widen = next(
+        s
+        for s in workflow["jobs"]["decide"]["steps"]
+        if s.get("name") == "Widen the push range to the last successful run"
+    )
+    script = widen["run"]
+    assert "widened=$(python3 -m scripts.regeneration_decide widen" in script
+    assert "printf 'before=%s\\n' \"$widened\"" in script
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    gh = bin_dir / "gh"
+    gh.write_text("#!/bin/sh\necho boom >&2\nexit 3\n", encoding="utf-8")
+    gh.chmod(0o755)
+    output = tmp_path / "github-output"
+    output.write_text("", encoding="utf-8")
+    env = {
+        **os.environ,
+        "BEFORE": "1" * 40,
+        "SHA": "2" * 40,
+        "REPOSITORY": "owner/repo",
+        "GH_TOKEN": "test-token",
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "GITHUB_OUTPUT": str(output),
+        "PYTHONPATH": str(ROOT),
+    }
+    bash = shutil.which("bash")
+    assert bash is not None, "bash is required to run the workflow step"
+
+    completed = subprocess.run(  # noqa: S603  # nosec  # fixed argv, trusted workflow script
+        [bash, "-c", script],
+        cwd=tmp_path,
+        check=False,
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+
+    assert completed.returncode != 0
+    assert "before=" not in output.read_text(encoding="utf-8")
+
+
 def test_render_job_installs_ffmpeg_before_the_version_gate() -> None:
     """The image ships no ffmpeg, so the render job installs it before the gate.
 

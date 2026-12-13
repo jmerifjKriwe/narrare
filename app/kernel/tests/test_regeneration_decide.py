@@ -255,8 +255,26 @@ def test_resolve_before_keeps_before_when_git_is_missing(
 
 @pytest.mark.parametrize(
     "repository",
-    ["-x/repo", "owner/repo/extra", "owner//repo", "owner/repo?x=1", "owner"],
-    ids=["leading-dash-owner", "extra-segment", "empty-name", "query-text", "no-slash"],
+    [
+        "-x/repo",
+        "owner/repo/extra",
+        "owner//repo",
+        "owner/repo?x=1",
+        "owner",
+        "owner/..",
+        "owner/.repo",
+        "./repo",
+    ],
+    ids=[
+        "leading-dash-owner",
+        "extra-segment",
+        "empty-name",
+        "query-text",
+        "no-slash",
+        "dot-dot-name",
+        "leading-dot-name",
+        "dot-owner",
+    ],
 )
 def test_resolve_before_rejects_a_malformed_repository_before_gh_runs(
     monkeypatch: pytest.MonkeyPatch, repository: str

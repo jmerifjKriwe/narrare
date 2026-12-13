@@ -28,6 +28,8 @@ from typing import Any
 import pytest
 import yaml  # pyright: ignore[reportMissingTypeStubs]
 
+from scripts.screenshot_manifest import SHOTS
+from scripts.screenshots_decide import decide
 from scripts.screenshots_pr import main, pending_screenshot_pr, pending_screenshot_pr_detailed
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -47,7 +49,7 @@ def _no_ambient_git_env(monkeypatch: pytest.MonkeyPatch) -> None:
 def _fake_gh(tmp_path: Path, payload: list[dict[str, Any]]) -> tuple[Path, Path, Path]:
     """A ``gh`` that answers every call and records the latest argv and token."""
     bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
+    bin_dir.mkdir(exist_ok=True)
     args_file = tmp_path / "gh-args"
     token_file = tmp_path / "gh-token"
     script = bin_dir / "gh"
@@ -409,6 +411,112 @@ def test_the_workflow_updates_the_open_pr_branch_with_the_newest_captures(
     assert args[:2] == ["pr", "list"], "no PR creation call may follow the lookup"
     assert args[args.index("--base") + 1] == "main"
     assert token_file.read_text(encoding="utf-8") == "token-123"
+
+
+CAUSALITY_PAGE = "app/capabilities/planning/web/CausalityPage.tsx"
+TIMELINE_PAGE = "app/capabilities/planning/web/TimelinePage.tsx"
+PENDING_BRANCH = "chore/screenshots-777"
+
+
+def _commit_touch(repo: Path, relpath: str, message: str) -> str:
+    path = repo / relpath
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("changed\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-m", message)
+    return _git(repo, "rev-parse", "HEAD").stdout.strip()
+
+
+def _scenario_repo(tmp_path: Path, remote: Path) -> tuple[Path, str, str]:
+    """Main history base -> M1 (causality), stale masters, bare remote wired."""
+    repo = tmp_path / "repo"
+    (repo / "assets" / "screenshots").mkdir(parents=True)
+    (repo / "docs" / "screenshots").mkdir(parents=True)
+    for shot in SHOTS:
+        (repo / "assets" / "screenshots" / shot.filename).write_bytes(
+            b"stale-" + shot.name.encode()
+        )
+    (repo / "docs" / "screenshots" / "README.md").write_text("old index\n", encoding="utf-8")
+    _git(repo, "init", "-b", "main")
+    _git(repo, "config", "user.name", "Test")
+    _git(repo, "config", "user.email", "test@example.com")
+    _git(repo, "config", "commit.gpgsign", "false")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-m", "chore: base")
+    base = _git(repo, "rev-parse", "HEAD").stdout.strip()
+    m1 = _commit_touch(repo, CAUSALITY_PAGE, "chore: touch causality")
+    remote.mkdir()
+    _git(remote, "init", "--bare", "-b", "main")
+    _git(repo, "config", "--add", f"url.file://{remote}.insteadOf", PUSH_URL)
+    return repo, base, m1
+
+
+def _remote_file(repo: Path, remote: Path, branch: str, relpath: str) -> str:
+    return _git(repo, "--git-dir", str(remote), "show", f"refs/heads/{branch}:{relpath}").stdout
+
+
+def test_two_runs_with_a_pending_pr_never_revert_each_others_frames(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Run 1 (push M1, subset A) opens the pending PR. Run 2 (push M2,
+    # subset B, PR still open) must not push a B-only tree based on M2
+    # over the pending branch: main's A frames there are stale, so A
+    # would silently revert and resolve_before would strand it. The
+    # decider therefore forces ALL shots while a PR is pending, and the
+    # full recapture supersedes run 1's frames instead of reverting them.
+    _assert_publish_script_order()
+    remote = tmp_path / "remote.git"
+    repo, base, m1 = _scenario_repo(tmp_path, remote)
+    assets = repo / "assets" / "screenshots"
+    index_file = repo / "docs" / "screenshots" / "README.md"
+
+    run, _reason, shots_a = decide("push", base, m1, repo)
+    assert run is True
+    assert shots_a == ("27-causality", "47-causality-dark")
+    for name in shots_a:
+        (assets / f"{name}.png").write_bytes(b"new1-" + name.encode())
+    index_file.write_text("new1 index\n", encoding="utf-8")
+
+    bin_dir, args_file, token_file = _fake_gh(tmp_path, [])
+    _use_fake_gh(monkeypatch, bin_dir, args_file, token_file)
+    _run_publish_step(repo, _publish_env(args_file=args_file, token_file=token_file))
+    assert _remote_file(repo, remote, PENDING_BRANCH, "assets/screenshots/27-causality.png") == (
+        "new1-27-causality"
+    )
+
+    _git(repo, "checkout", "main")
+    _git(repo, "branch", "-D", PENDING_BRANCH)
+    m2 = _commit_touch(repo, TIMELINE_PAGE, "chore: touch timeline")
+
+    _run2, _reason2, shots_b = decide("push", m1, m2, repo)
+    assert shots_b == ("41-timeline", "42-timeline-dark")
+    run_open, reason_open, shots_all = decide("push", m1, m2, repo, pending_open=True)
+    assert run_open is True
+    assert "update PR open" in reason_open
+    assert shots_all == tuple(shot.name for shot in SHOTS)
+
+    for name in shots_all:
+        (assets / f"{name}.png").write_bytes(b"new2-" + name.encode())
+    index_file.write_text("new2 index\n", encoding="utf-8")
+
+    payload = [{"number": 42, "headRefName": PENDING_BRANCH, "isCrossRepository": False}]
+    bin_dir, args_file, token_file = _fake_gh(tmp_path, payload)
+    _use_fake_gh(monkeypatch, bin_dir, args_file, token_file)
+    completed = _run_publish_step(
+        repo,
+        _publish_env(args_file=args_file, token_file=token_file),
+    )
+
+    assert "updating" in completed.stdout
+    # Both frames carry run 2's full recapture: A is superseded, not
+    # reverted to the stale main bytes run 1 had replaced.
+    assert _remote_file(repo, remote, PENDING_BRANCH, "assets/screenshots/27-causality.png") == (
+        "new2-27-causality"
+    )
+    assert _remote_file(repo, remote, PENDING_BRANCH, "assets/screenshots/41-timeline.png") == (
+        "new2-41-timeline"
+    )
 
 
 def test_the_workflow_publishes_when_no_screenshot_pr_is_open(

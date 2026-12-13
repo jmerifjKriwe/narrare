@@ -24,7 +24,13 @@ lines to ``$GITHUB_OUTPUT`` and hands shots to the capture step. Manual dispatch
 and the schedule always run every shot, a first push treats everything as
 changed, and the explicit commit footers keep their precedence:
 ``Screenshots: regenerate`` wins over everything, ``skip`` suppresses only when
-no shot was selected and no global path fired.
+no shot was selected and no global path fired. While a screenshot update PR is open, a
+subset capture would revert that PR's earlier frames to stale main bytes
+when its branch is updated from a newer tree, so a pending PR forces every
+shot whenever the push would capture at all. The workflow passes the
+`screenshots_pr` lookup's printed shape through `--pending`; anything but
+`pending=none` or `pending=<number> branch=chore/screenshots-<run id>`
+is refused before any git read.
 
 Push revisions are accepted only as plain 40-character commit ids. GitHub
 supplies exactly that; checking before any git call keeps a crafted CLI
@@ -35,6 +41,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -50,11 +57,45 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
 SKIP_REASON = "no UI path changed and no regenerate override; skipping"
+PENDING_REASON = "UI path changed: regenerate all shots (screenshot update PR open)"
 _GIT_REQUIRED = "git is required to decide whether to regenerate screenshots"
+_PENDING = re.compile(r"pending=[1-9][0-9]* branch=chore/screenshots-[0-9]+")
 
 
-def decide(event: str, before: str, sha: str, root: Path) -> tuple[bool, str, tuple[str, ...]]:
-    """Whether this event regenerates images, why, and which shots."""
+def pending_open_from_lookup(value: str) -> bool:
+    """Whether a ``--pending`` lookup shape reports an open update PR.
+
+    The only valid shapes are the ones ``scripts.screenshots_pr``
+    prints: ``pending=none``, or ``pending=<positive number>
+    branch=chore/screenshots-<run id>``. Anything else is a broken
+    lookup and raises, so it can never be misread as "no PR open" and
+    let a subset capture revert the pending branch's frames.
+    """
+    if value == "pending=none":
+        return False
+    if not _PENDING.fullmatch(value):
+        raise ValueError(
+            "--pending must be pending=none or "
+            f"pending=<positive number> branch=chore/screenshots-<run id>, got {value!r}"
+        )
+    return True
+
+
+def decide(
+    event: str,
+    before: str,
+    sha: str,
+    root: Path,
+    pending_open: bool = False,
+) -> tuple[bool, str, tuple[str, ...]]:
+    """Whether this event regenerates images, why, and which shots.
+
+    With ``pending_open``, a push that would capture anything captures
+    every shot: updating the pending PR's branch from a subset tree
+    would revert its earlier frames to stale main bytes. A push with
+    no frame-changing path still skips, leaving the pending branch
+    untouched.
+    """
     all_shots = tuple(shot.name for shot in SHOTS)
     if event != "push":
         return True, f"{event}: always regenerate", all_shots
@@ -77,6 +118,8 @@ def decide(event: str, before: str, sha: str, root: Path) -> tuple[bool, str, tu
 
     changed = changed_files(before, sha, root, git_required_message=_GIT_REQUIRED)
     selected = shots_for_paths(changed)
+    if pending_open and (selected is None or selected):
+        return True, PENDING_REASON, all_shots
     if selected is None:
         return True, "UI path changed: regenerate", all_shots
     if selected:
@@ -95,9 +138,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--before", required=True, help="the push's previous commit")
     parser.add_argument("--sha", required=True, help="the pushed commit")
     parser.add_argument("--root", type=Path, default=Path(), help="the repository root")
+    parser.add_argument(
+        "--pending",
+        default="pending=none",
+        help="the screenshots_pr lookup shape: pending=none or pending=<number> branch=<head>",
+    )
     args = parser.parse_args(argv)
     try:
-        run, reason, shots = decide(args.event, args.before, args.sha, args.root)
+        pending_open = pending_open_from_lookup(args.pending)
+        run, reason, shots = decide(
+            args.event, args.before, args.sha, args.root, pending_open=pending_open
+        )
     except ValueError as exc:
         parser.error(str(exc))
     print(f"run={'true' if run else 'false'}")

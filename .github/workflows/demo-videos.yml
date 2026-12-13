@@ -65,11 +65,12 @@ jobs:
           # dispatch or schedule decides from the event alone, so this
           # lookup runs on push only; the decide step then reads an empty
           # before from the skipped step's output.
-          printf 'before=%s\n' "$(python3 -m scripts.regeneration_decide widen \
+          widened=$(python3 -m scripts.regeneration_decide widen \
             --before "$BEFORE" \
             --sha "$SHA" \
             --workflow-file demo-videos.yml \
-            --repository "$REPOSITORY")" >> "$GITHUB_OUTPUT"
+            --repository "$REPOSITORY")
+          printf 'before=%s\n' "$widened" >> "$GITHUB_OUTPUT"
       - name: Decide which films to regenerate
         id: decide
         env:

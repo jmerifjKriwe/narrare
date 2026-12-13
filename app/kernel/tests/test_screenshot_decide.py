@@ -356,7 +356,12 @@ def test_the_workflow_decide_step_writes_run_and_reason_through_the_cli(
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     gh = bin_dir / "gh"
-    gh.write_text("#!/bin/sh\nprintf '\\n'\n", encoding="utf-8")
+    # The widen lookup (gh api) answers empty; the pending-PR lookup
+    # (gh pr list) answers an empty JSON list, so no PR is pending.
+    gh.write_text(
+        "#!/bin/sh\nif [ \"$1\" = \"pr\" ]; then printf '[]\\n'; else printf '\\n'; fi\n",
+        encoding="utf-8",
+    )
     gh.chmod(0o755)
     env = {
         **os.environ,
@@ -462,6 +467,46 @@ def test_the_workflow_decide_step_needs_no_lookup_for_a_manual_dispatch(
     assert "run=true" in output.read_text(encoding="utf-8").splitlines()
 
 
+def test_the_workflow_widen_step_fails_loudly_when_the_lookup_fails(tmp_path: Path) -> None:
+    # The widened value is assigned on its own line before printf writes
+    # it: embedding the command substitution in printf's arguments would
+    # discard its exit code under set -e, silently writing an empty
+    # before that the decider reads as a first push.
+    repo, before = _repo_with_base(tmp_path)
+    after = _git(repo, "rev-parse", "HEAD").stdout.strip()
+    output = tmp_path / "github-output"
+    output.write_text("", encoding="utf-8")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    gh = bin_dir / "gh"
+    gh.write_text("#!/bin/sh\necho boom >&2\nexit 3\n", encoding="utf-8")
+    gh.chmod(0o755)
+    env = {
+        **os.environ,
+        "BEFORE": before,
+        "SHA": after,
+        "REPOSITORY": "owner/repo",
+        "GH_TOKEN": "test-token",
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "GITHUB_OUTPUT": str(output),
+        "PYTHONPATH": str(ROOT),
+    }
+    bash = shutil.which("bash")
+    assert bash is not None, "bash is required to run the workflow step"
+
+    completed = subprocess.run(  # noqa: S603  # nosec  # fixed argv, trusted workflow script
+        [bash, "-c", _step_script("decide", "Widen the push range to the last successful run")],
+        cwd=repo,
+        check=False,
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+
+    assert completed.returncode != 0
+    assert "before=" not in output.read_text(encoding="utf-8")
+
+
 CAUSALITY_PAGE = "app/capabilities/planning/web/CausalityPage.tsx"
 CAUSALITY_SHOTS = ("27-causality", "47-causality-dark")
 
@@ -475,6 +520,106 @@ def test_a_specific_ui_path_selects_only_its_shots(tmp_path: Path) -> None:
         "UI path changed: regenerate",
         CAUSALITY_SHOTS,
     )
+
+
+def test_a_pending_update_pr_forces_all_shots_for_a_narrow_change(tmp_path: Path) -> None:
+    # While an update PR is open, a subset capture based on the current
+    # tree would revert the pending branch's earlier frames to stale main
+    # bytes when its branch is updated. Forcing every shot recaptures the
+    # whole set on the current tree, superseding the pending captures.
+    repo, before = _repo_with_base(tmp_path)
+    after = _commit(repo, {CAUSALITY_PAGE: "changed\n"}, "chore: touch the causality page")
+
+    assert decide("push", before, after, repo, pending_open=True) == (
+        True,
+        "UI path changed: regenerate all shots (screenshot update PR open)",
+        ALL_SHOTS,
+    )
+
+
+def test_without_a_pending_update_pr_a_narrow_change_keeps_its_subset(tmp_path: Path) -> None:
+    repo, before = _repo_with_base(tmp_path)
+    after = _commit(repo, {CAUSALITY_PAGE: "changed\n"}, "chore: touch the causality page")
+
+    assert decide("push", before, after, repo, pending_open=False) == (
+        True,
+        "UI path changed: regenerate",
+        CAUSALITY_SHOTS,
+    )
+    # The default (no pending input) is the closed case.
+    assert decide("push", before, after, repo) == (
+        True,
+        "UI path changed: regenerate",
+        CAUSALITY_SHOTS,
+    )
+
+
+def test_a_pending_update_pr_does_not_manufacture_a_run_without_ui_change(
+    tmp_path: Path,
+) -> None:
+    # No frame can change on a docs-only push, so there is nothing to
+    # recapture: skipping leaves the pending branch untouched and safe.
+    repo, before = _repo_with_base(tmp_path)
+    after = _commit(repo, {"docs/guide.md": "installed\n"}, "docs: add a guide")
+
+    assert decide("push", before, after, repo, pending_open=True) == (False, SKIP_REASON, ())
+
+
+def test_the_cli_forces_all_shots_when_a_pending_pr_is_reported(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, before = _repo_with_base(tmp_path)
+    after = _commit(repo, {CAUSALITY_PAGE: "changed\n"}, "chore: touch the causality page")
+
+    assert (
+        main(
+            [
+                "--event",
+                "push",
+                "--before",
+                before,
+                "--sha",
+                after,
+                "--root",
+                str(repo),
+                "--pending",
+                "pending=42 branch=chore/screenshots-1234",
+            ]
+        )
+        == 0
+    )
+    assert capsys.readouterr().out.splitlines() == [
+        "run=true",
+        "reason=UI path changed: regenerate all shots (screenshot update PR open)",
+        f"shots={','.join(ALL_SHOTS)}",
+        f"shots_json={json.dumps(list(ALL_SHOTS))}",
+    ]
+
+
+def test_the_cli_rejects_a_malformed_pending_value(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, before = _repo_with_base(tmp_path)
+    after = _git(repo, "rev-parse", "HEAD").stdout.strip()
+
+    with pytest.raises(SystemExit) as exit_info:
+        main(
+            [
+                "--event",
+                "push",
+                "--before",
+                before,
+                "--sha",
+                after,
+                "--root",
+                str(repo),
+                "--pending",
+                "pending=soon",
+            ]
+        )
+
+    assert exit_info.value.code == 2
+    assert "--pending" in capsys.readouterr().err
 
 
 def test_a_widened_before_still_sees_the_displaced_pushes_ui_change(tmp_path: Path) -> None:
@@ -617,7 +762,13 @@ def test_the_workflow_passes_the_shot_selection_to_the_capture_step() -> None:
 def test_the_workflow_widens_the_decide_range_and_pins_push_capture() -> None:
     workflow: Any = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     decide_job = workflow["jobs"]["decide"]
-    assert decide_job["permissions"] == {"contents": "read", "actions": "read"}
+    # The pending lookup lists pull requests, so the decide job also
+    # reads them; nothing here can write.
+    assert decide_job["permissions"] == {
+        "contents": "read",
+        "actions": "read",
+        "pull-requests": "read",
+    }
 
     widen = next(
         s
@@ -639,7 +790,15 @@ def test_the_workflow_widens_the_decide_range_and_pins_push_capture() -> None:
 
     step = next(s for s in decide_job["steps"] if s.get("name") == "Decide whether to regenerate")
     assert "steps.widen.outputs.before" in step["env"]["BEFORE"]
+    assert "github.repository" in step["env"]["REPOSITORY"]
+    assert "secrets.GITHUB_TOKEN" in step["env"]["GH_TOKEN"]
     assert "regeneration_decide widen" not in step["run"]
+    # The pending lookup runs on push only (a dispatch already captures
+    # every shot) and its raw output reaches the decider, which parses
+    # it strictly: a malformed shape fails instead of reading as closed.
+    assert "scripts.screenshots_pr" in step["run"]
+    assert '[ "$EVENT" = "push" ]' in step["run"]
+    assert '--pending "$pending"' in step["run"]
     assert "${{" not in step["run"]
 
     steps: list[dict[str, Any]] = workflow["jobs"]["screenshots"]["steps"]
