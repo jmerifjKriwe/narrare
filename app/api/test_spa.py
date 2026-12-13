@@ -37,7 +37,9 @@ def _dist(root: Path) -> Path:
 
 
 def _client(dist: Path) -> AsyncClient:
-    return AsyncClient(transport=ASGITransport(app=create_app(dist=dist)), base_url="http://test")
+    return AsyncClient(
+        transport=ASGITransport(app=create_app(dist=dist)), base_url="http://localhost"
+    )
 
 
 async def test_a_deep_link_returns_the_shell_uncached(tmp_path: Path) -> None:

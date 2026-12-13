@@ -46,7 +46,7 @@ SPEC = app.openapi()
 
 
 def _client() -> AsyncClient:
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    return AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost")
 
 
 @pytest.fixture(autouse=True)

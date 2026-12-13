@@ -94,7 +94,9 @@ async def test_audit_failure_does_not_truncate_the_response(
         media_type="text/event-stream",
         headers={},
     )
-    async with AsyncClient(transport=ASGITransport(app=response), base_url="http://test") as client:
+    async with AsyncClient(
+        transport=ASGITransport(app=response), base_url="http://localhost"
+    ) as client:
         result = await client.get("/")
     # ASGITransport asserts that more_body=False was received before returning.
     assert result.status_code == 200
@@ -199,7 +201,7 @@ async def test_disconnected_stream_is_audited_once(spec_version: str, frame: str
 
 def _client() -> AsyncClient:
     """Create an HTTP client that drives the real application through ASGI."""
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    return AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost")
 
 
 def _deltas(body: str) -> list[str]:
@@ -1476,7 +1478,7 @@ async def _ingest_one_chunk(text: str, title: str = "Recherche") -> UUID:
     (multipart upload plus its public chunk list) — the attach source.
     Writing tests never import knowledge's service; the door is the
     contract."""
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         uploaded = await client.post(
             "/api/knowledge/documents",
             files={"file": (f"{title}.txt", text.encode("utf-8"), "text/plain")},
