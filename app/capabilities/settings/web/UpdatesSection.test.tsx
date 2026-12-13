@@ -105,8 +105,8 @@ describe("the Updates section", () => {
     fireEvent.click(saveButton());
 
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
-    expect(api.PATCH.mock.calls[0][0]).toBe("/api/settings");
-    expect(api.PATCH.mock.calls[0][1].body).toEqual({
+    expect(api.PATCH.mock.calls[0]![0]).toBe("/api/settings");
+    expect(api.PATCH.mock.calls[0]![1].body).toEqual({
       locale: "de",
       update_check_interval_days: 3,
     });

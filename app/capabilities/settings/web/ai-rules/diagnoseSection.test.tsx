@@ -134,13 +134,13 @@ describe("the switch's two directions", () => {
     fireEvent.click(opener);
 
     await waitFor(() => expect(patches()).toHaveLength(1));
-    expect(patches()[0][0]).toBe("/api/settings");
+    expect(patches()[0]![0]).toBe("/api/settings");
     // The flag travels alone: no stored locale is read or re-sent, so a
     // concurrent language write in another tab can never be reverted. The
     // successful write's own invalidation refetch may follow; nothing may
     // precede the PATCH.
     expect(requests[atRest]).toBe("PATCH /api/settings");
-    expect(patches()[0][1].body).toEqual({ ai_disabled: false });
+    expect(patches()[0]![1].body).toEqual({ ai_disabled: false });
     await waitFor(() =>
       expect(screen.getByTestId("driver-card").getAttribute("data-driver-kind")).toBe("unconfigured"),
     );
@@ -199,10 +199,10 @@ describe("the switch's two directions", () => {
     fireEvent.click(screen.getByTestId("ai-off-continue"));
 
     await waitFor(() => expect(patches()).toHaveLength(1));
-    expect(patches()[0][0]).toBe("/api/settings");
+    expect(patches()[0]![0]).toBe("/api/settings");
     // Nothing is asked before the write: the PATCH is the very next request.
     expect(requests[atRest]).toBe("PATCH /api/settings");
-    expect(patches()[0][1].body).toEqual({ ai_disabled: true });
+    expect(patches()[0]![1].body).toEqual({ ai_disabled: true });
     await waitFor(() =>
       expect(screen.getByTestId("driver-card").getAttribute("data-driver-kind")).toBe("disabled"),
     );
@@ -248,7 +248,7 @@ describe("the switch's two directions", () => {
 
     await waitFor(() => expect(patches()).toHaveLength(1));
     expect(requests[atRest]).toBe("PATCH /api/settings");
-    expect(patches()[0][1].body).toEqual({ ai_disabled: false });
+    expect(patches()[0]![1].body).toEqual({ ai_disabled: false });
   });
 
   it("a refused write appears in the usual notice form, and the switch keeps its truth", async () => {

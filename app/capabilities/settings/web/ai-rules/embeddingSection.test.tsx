@@ -226,7 +226,7 @@ describe("the licence gate and the catalogue cards", () => {
     await screen.findByTestId("embedding-section");
     fireEvent.click(within(screen.getByTestId("embedding-catalog-gemma-test")).getByRole("button", { name: catalogText(de, "settings.ai.embedding.catalog.activate") }));
     await waitFor(() => expect(posts().length).toBe(1));
-    const [path, init] = posts()[0];
+    const [path, init] = posts()[0]!;
     expect(path).toBe("/api/settings/embedding-catalog/{entry_id}/activate");
     expect(init?.body).toEqual({ name: catalogText(de, "settings.ai.embedding.catalog.embeddinggemma.name") });
   });
@@ -483,7 +483,7 @@ describe("the stale and job faces — the one collected ask", () => {
     await screen.findByTestId("embedding-section");
     fireEvent.click(screen.getByRole("button", { name: "Neu einbetten (36)" }));
     await waitFor(() => expect(posts().length).toBe(1));
-    expect(posts()[0][0]).toBe("/api/knowledge/reembed");
+    expect(posts()[0]![0]).toBe("/api/knowledge/reembed");
   });
 
   it("a refused re-embed wears the notice form — the coded 409 is not a dead click", async () => {
@@ -534,7 +534,7 @@ describe("the endpoint form — probe by value, create once", () => {
     fillForm();
     fireEvent.click(screen.getByTestId("endpoint-probe"));
     await waitFor(() => expect(posts().length).toBe(1));
-    expect(posts()[0][0]).toBe("/api/settings/embedding-profiles/probe");
+    expect(posts()[0]![0]).toBe("/api/settings/embedding-profiles/probe");
     expect(screen.getByTestId("endpoint-probe-result").textContent).toContain(catalogText(de, "settings.ai.embedding.profiles.reached"));
     expect(posts().some(([path]) => path === "/api/settings/embedding-profiles")).toBe(false);
   });
@@ -836,8 +836,8 @@ describe("the rows' asks — test, flip, and the family's re-asks", () => {
     profiles = [profile({ id: "prof-1", is_active: true, last_checked_at: new Date(Date.now() - 60_000).toISOString(), last_check_ok: true })];
     fireEvent.click(within(row).getByRole("button", { name: catalogText(de, "settings.ai.embedding.profiles.activate") }));
     await waitFor(() => expect(patches().length).toBe(1));
-    expect(patches()[0][0]).toBe("/api/settings/embedding-profiles/{profile_id}");
-    expect(patches()[0][1]?.body).toEqual({ is_active: true });
+    expect(patches()[0]![0]).toBe("/api/settings/embedding-profiles/{profile_id}");
+    expect(patches()[0]![1]?.body).toEqual({ is_active: true });
     await waitFor(() => expect(within(row).getByText(catalogText(de, "settings.ai.embedding.profiles.active"))).toBeTruthy());
     expect(within(screen.getByTestId("embedding-environment-row")).getByText(catalogText(de, "settings.ai.embedding.profiles.environmentUnused"))).toBeTruthy();
   });
@@ -944,7 +944,7 @@ describe("the form's optional fields and the section's retry", () => {
     fireEvent.change(within(form).getByLabelText(catalogText(de, "settings.ai.embedding.endpoint.dimensions")), { target: { value: "384" } });
     fireEvent.click(within(form).getByTestId("endpoint-submit"));
     await waitFor(() => expect(posts().length).toBe(1));
-    expect(posts()[0][1]?.body).toEqual({
+    expect(posts()[0]![1]?.body).toEqual({
       name: "Mit allem",
       kind: "openai-compatible",
       base_url: "http://127.0.0.1:11434/v1",

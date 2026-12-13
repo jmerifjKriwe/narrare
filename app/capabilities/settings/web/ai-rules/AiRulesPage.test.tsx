@@ -599,7 +599,7 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     api.DELETE.mockImplementation(async () => reply.delete("/api/settings/providers/{provider_id}", 204, undefined));
     renderPage();
     await screen.findAllByTestId("task-row");
-    const opener = screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0];
+    const opener = screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]!;
     opener.focus();
     fireEvent.click(opener);
 
@@ -622,7 +622,7 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     providers = [provider()];
     renderPage();
     await screen.findAllByTestId("task-row");
-    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]!);
     const dialog = await screen.findByRole("alertdialog");
 
     fireEvent.click(dialog.parentElement as HTMLElement);
@@ -639,13 +639,13 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     );
     renderPage();
     await screen.findAllByTestId("task-row");
-    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]!);
     confirmDelete();
     expect(await screen.findByText(catalogText(de, "settings.ai.errors.guarded"))).toBeTruthy();
 
     // A second visit to the question, answered with Abbrechen: no retry
     // happened, so the guard's cause must stay on the card.
-    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]!);
     const dialog = await screen.findByRole("alertdialog");
     fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, "settings.ai.cancel") }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
@@ -661,12 +661,12 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     );
     renderPage();
     await screen.findAllByTestId("task-row");
-    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]!);
     confirmDelete();
     expect(await screen.findByText(catalogText(de, "settings.ai.errors.guarded"))).toBeTruthy();
 
     // The retry fails again: the cause is replaced, never duplicated.
-    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]!);
     confirmDelete();
     await waitFor(() => expect(api.DELETE).toHaveBeenCalledTimes(2));
     expect(screen.getAllByText(catalogText(de, "settings.ai.errors.guarded")).length).toBe(1);
@@ -686,11 +686,11 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     });
     renderPage();
     await screen.findAllByTestId("task-row");
-    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]!);
     confirmDelete();
     expect(await screen.findByText(catalogText(de, "settings.ai.errors.guarded"))).toBeTruthy();
 
-    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]!);
     confirmDelete();
     await waitFor(() => expect(api.DELETE).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.queryByText(catalogText(de, "settings.ai.errors.guarded"))).toBeNull());
@@ -700,7 +700,7 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     providers = [provider()];
     renderPage();
     await screen.findAllByTestId("task-row");
-    const opener = screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0];
+    const opener = screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]!;
     opener.focus();
     fireEvent.click(opener);
     const dialog = await screen.findByRole("alertdialog");
@@ -715,7 +715,7 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     providers = [provider()];
     renderPage();
     await screen.findAllByTestId("task-row");
-    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]!);
     await screen.findByRole("alertdialog");
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
@@ -734,7 +734,7 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     });
     renderPage();
     await screen.findAllByTestId("task-row");
-    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]!);
     confirmDelete();
     expect(await screen.findByText(catalogText(de, "settings.ai.errors.guarded"))).toBeTruthy();
     expect(screen.queryByText("the provider still has models pointed at it: Cloud-Schreiber")).toBeNull();
@@ -767,7 +767,7 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     });
     renderPage();
     await screen.findAllByTestId("task-row");
-    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]!);
     confirmDelete();
     expect(
       await screen.findByText(
@@ -804,7 +804,7 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     });
     renderPage();
     await screen.findAllByTestId("task-row");
-    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]!);
     confirmDelete();
     expect(
       await screen.findByText(
@@ -824,7 +824,7 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     });
     renderPage();
     await screen.findAllByTestId("task-row");
-    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.provider.remove") })[0]!);
     confirmDelete();
     expect(await screen.findByText(catalogText(de, "settings.ai.errors.keystore"))).toBeTruthy();
     expect(screen.queryByText("the key store refused")).toBeNull();
@@ -849,7 +849,7 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     fireEvent.change(within(card).getByLabelText(catalogText(de, "settings.ai.create.name")), { target: { value: "Umbenannt" } });
     fireEvent.click(within(card).getByRole("button", { name: catalogText(de, "settings.ai.save") }));
     await waitFor(() => expect(patches().length).toBe(1));
-    const [, init] = patches()[0];
+    const [, init] = patches()[0]!;
     expect(init.body).toEqual({ name: "Umbenannt", base_url: "https://llm.example.com/v1" });
     expect("api_key" in (init.body as Record<string, unknown>)).toBe(false);
   });
@@ -922,7 +922,7 @@ describe("the modelle section — defaults, test faces, discovery, the delete", 
     });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.models.makeDefault") }));
     await waitFor(() => expect(patches().length).toBe(1));
-    const [path, init] = patches()[0];
+    const [path, init] = patches()[0]!;
     expect(path).toBe("/api/settings/models/{model_id}");
     expect(init?.body).toEqual({ is_default: true });
   });
@@ -968,13 +968,13 @@ describe("the modelle section — defaults, test faces, discovery, the delete", 
     });
     renderPage();
     await screen.findAllByTestId("task-row");
-    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.models.test") })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.models.test") })[0]!);
     expect(await screen.findByText(t("settings.ai.models.testOk", { ms: "234" }))).toBeTruthy();
     const [path] = posts().find(([callPath]) => callPath === "/api/settings/models/{model_id}/test") ?? [];
     expect(path).toBe("/api/settings/models/{model_id}/test");
 
     fail = true;
-    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.models.test") })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "settings.ai.models.test") })[0]!);
     expect(await screen.findByText(t("settings.ai.models.testFail", { error: "401 vom Endpunkt" }))).toBeTruthy();
   });
 
@@ -1328,7 +1328,7 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     await screen.findAllByTestId("task-row");
     fireEvent.change(modelSelect(taskRow("writing.continuation")), { target: { value: "m-2" } });
     await waitFor(() => expect(puts().length).toBe(1));
-    const [path, init] = puts()[0];
+    const [path, init] = puts()[0]!;
     expect(path).toBe("/api/settings/assignments/{task_key}");
     expect(init.body).toEqual({ profile_id: "m-2", output_profile: "comprehensive" });
   });
@@ -1354,7 +1354,7 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     await screen.findAllByTestId("task-row");
     fireEvent.change(modelSelect(taskRow("chat.ask")), { target: { value: "" } });
     await waitFor(() => expect(puts().length).toBe(1));
-    expect(puts()[0][1].body).toEqual({ profile_id: null, output_profile: "quick" });
+    expect(puts()[0]![1].body).toEqual({ profile_id: null, output_profile: "quick" });
 
     // The row re-syncs to the wire's truth, not the carried wish: the
     // select opens on the cascade option, the profile reads the default,
@@ -1406,7 +1406,7 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     fireEvent.change(input, { target: { value: "7000" } });
     fireEvent.blur(input);
     await waitFor(() => expect(puts().length).toBe(1));
-    expect(puts()[0][1].body).toEqual({ profile_id: "m-2", output_profile: 7_000 });
+    expect(puts()[0]![1].body).toEqual({ profile_id: "m-2", output_profile: 7_000 });
     expect(profileSelect(row).value).toBe("custom");
     expect((screen.getByLabelText(catalogText(de, "settings.ai.profile.customInput")) as HTMLInputElement).value).toBe("7000");
   });
@@ -1453,7 +1453,7 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     fireEvent.change(input, { target: { value: "64000" } });
     fireEvent.blur(input);
     await waitFor(() => expect(puts().length).toBe(1));
-    expect(puts()[0][1].body).toEqual({ profile_id: "m-2", output_profile: 64_000 });
+    expect(puts()[0]![1].body).toEqual({ profile_id: "m-2", output_profile: 64_000 });
     expect((input as HTMLInputElement).getAttribute("aria-invalid")).toBe("false");
   });
 
@@ -1502,7 +1502,7 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     fireEvent.change(input, { target: { value: "64000" } });
     fireEvent.blur(input);
     await waitFor(() => expect(puts().length).toBe(1));
-    expect(puts()[0][1].body).toEqual({ profile_id: "m-2", output_profile: 64_000 });
+    expect(puts()[0]![1].body).toEqual({ profile_id: "m-2", output_profile: 64_000 });
   });
 
   it("a named profile change saves at once and carries the stored model beside it", async () => {
@@ -1524,7 +1524,7 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     await screen.findAllByTestId("task-row");
     fireEvent.change(profileSelect(taskRow("writing.continuation")), { target: { value: "long_texts" } });
     await waitFor(() => expect(puts().length).toBe(1));
-    expect(puts()[0][1].body).toEqual({ profile_id: "m-1", output_profile: "long_texts" });
+    expect(puts()[0]![1].body).toEqual({ profile_id: "m-1", output_profile: "long_texts" });
   });
 
   it("the custom profile rides as its NUMBER, never as the word", async () => {
@@ -1550,7 +1550,7 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     fireEvent.change(input, { target: { value: "2000" } });
     fireEvent.blur(input);
     await waitFor(() => expect(puts().length).toBe(1));
-    expect(puts()[0][1].body).toEqual({ profile_id: "m-1", output_profile: 2000 });
+    expect(puts()[0]![1].body).toEqual({ profile_id: "m-1", output_profile: 2000 });
     // The echo re-syncs the row: the stored choice rides back as the word
     // beside its number, and the editor faces exactly that.
     expect(profileSelect(row).value).toBe("custom");
@@ -1699,7 +1699,7 @@ describe("the aufgaben rows — the cascade's honest faces", () => {
     fireEvent.change(input, { target: { value: "64000" } });
     fireEvent.blur(input);
     await waitFor(() => expect(puts().length).toBe(1));
-    expect(puts()[0][1].body).toEqual({ profile_id: "m-1", output_profile: 64_000 });
+    expect(puts()[0]![1].body).toEqual({ profile_id: "m-1", output_profile: 64_000 });
   });
 
   it("a refused output profile names the model's limit and the ways out", async () => {
@@ -1970,7 +1970,10 @@ describe("du-tone — the catalogs speak to the writer", () => {
     expect(catalogText(fr, "settings.ai.subtitle")).toMatch(/\bton\b/);
     expect(en["settings.ai.subtitle"]).toContain("your");
     const keys = (catalog: typeof en) => Object.keys(catalog).filter((key) => key.startsWith("settings.ai.")).sort();
-    expect(keys(de)).toEqual(keys(en));
-    expect(keys(fr)).toEqual(keys(en));
+    const deCatalog = de;
+    const frCatalog = fr;
+    if (deCatalog === undefined || frCatalog === undefined) throw new Error("missing catalog");
+    expect(keys(deCatalog)).toEqual(keys(en));
+    expect(keys(frCatalog)).toEqual(keys(en));
   });
 });

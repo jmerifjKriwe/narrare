@@ -343,7 +343,7 @@ describe("the immediate controls — the existing seams, no second mechanism", (
     // AT ONCE: the page re-renders in English before the answer lands.
     expect(await screen.findByRole("heading", { name: en["settings.heading"] })).toBeTruthy();
     await waitFor(() => expect(settingsPatches().length).toBe(1));
-    expect(settingsPatches()[0][1].body).toEqual({ locale: "en" });
+    expect(settingsPatches()[0]![1].body).toEqual({ locale: "en" });
     // No second mechanism: the theme door is untouched by a language choice.
     expect(themePatches().length).toBe(0);
     expect(localeRadio("English").checked).toBe(true);
@@ -362,13 +362,17 @@ describe("the immediate controls — the existing seams, no second mechanism", (
 
     // Storing a choice ends the follow: the card writes the locale.
     fireEvent.click(localeRadio("English"));
-    await waitFor(() => expect(settingsPatches()[0][1].body).toEqual({ locale: "en" }));
+    await waitFor(() => {
+      const patch = settingsPatches()[0];
+      expect(patch).toBeDefined();
+      expect(patch![1].body).toEqual({ locale: "en" });
+    });
     await waitFor(() => expect(checkbox.checked).toBe(false));
 
     // Back to the browser: the checkbox writes the carried null.
     fireEvent.click(checkbox);
     await waitFor(() => expect(settingsPatches().length).toBe(2));
-    expect(settingsPatches()[1][1].body).toEqual({ locale: null });
+    expect(settingsPatches()[1]![1].body).toEqual({ locale: null });
     await waitFor(() => expect(checkbox.checked).toBe(true));
     expect(localeRadio("Deutsch").checked).toBe(true);
   });
@@ -400,13 +404,13 @@ describe("the immediate controls — the existing seams, no second mechanism", (
     fireEvent.click(themeRadio(catalogText(de, "settings.theme.dark")));
     expect(document.documentElement.dataset.theme).toBe("dark"); // at once
     await waitFor(() => expect(themePatches().length).toBe(1));
-    expect(themePatches()[0][1].body).toEqual({ theme: "dark" });
+    expect(themePatches()[0]![1].body).toEqual({ theme: "dark" });
     // The refreshed row marks the card — the write's own refetch.
     await waitFor(() => expect(themeRadio(catalogText(de, "settings.theme.dark")).checked).toBe(true));
 
     fireEvent.click(themeRadio(catalogText(de, "settings.theme.system")));
     await waitFor(() => expect(themePatches().length).toBe(2));
-    expect(themePatches()[1][1].body).toEqual({ theme: null });
+    expect(themePatches()[1]![1].body).toEqual({ theme: null });
     expect(document.documentElement.dataset.theme).toBeUndefined();
     await waitFor(() => expect(themeRadio(catalogText(de, "settings.theme.system")).checked).toBe(true));
     // One mechanism: a theme choice never touches the language door.
@@ -459,7 +463,7 @@ describe("the profile form — its own dirty form", () => {
     fireEvent.change(authorInput(), { target: { value: "Neuer Name" } });
     fireEvent.click(saveButton());
     await waitFor(() => expect(settingsPatches().length).toBe(1));
-    const body = settingsPatches()[0][1].body as Record<string, unknown>;
+    const body = settingsPatches()[0]![1].body as Record<string, unknown>;
     expect(body).toEqual({ locale: "de", author_name: "Neuer Name" });
     expect("daily_goal_words" in body).toBe(false);
     // The saved truth stands in the fields; the badge retires.
@@ -473,7 +477,7 @@ describe("the profile form — its own dirty form", () => {
     fireEvent.change(authorInput(), { target: { value: "" } });
     fireEvent.click(saveButton());
     await waitFor(() => expect(settingsPatches().length).toBe(1));
-    expect(settingsPatches()[0][1].body).toEqual({ locale: "de", author_name: null });
+    expect(settingsPatches()[0]![1].body).toEqual({ locale: "de", author_name: null });
     // The row answered the clear — and the email hint STILL stands: the
     // fallback label answers, no error and no invented name.
     await waitFor(() =>
@@ -491,7 +495,7 @@ describe("the profile form — its own dirty form", () => {
     fireEvent.change(authorInput(), { target: { value: "   " } });
     fireEvent.click(saveButton());
     await waitFor(() => expect(settingsPatches().length).toBe(1));
-    expect(settingsPatches()[0][1].body).toEqual({ locale: "de", author_name: null });
+    expect(settingsPatches()[0]![1].body).toEqual({ locale: "de", author_name: null });
   });
 
   it("the badge claims exactly what the wire would do — „0500“ is the stored 500", async () => {
@@ -521,7 +525,7 @@ describe("the profile form — its own dirty form", () => {
     fireEvent.change(goalInput(), { target: { value: "" } });
     fireEvent.click(saveButton());
     await waitFor(() => expect(settingsPatches().length).toBe(1));
-    const body = settingsPatches()[0][1].body as Record<string, unknown>;
+    const body = settingsPatches()[0]![1].body as Record<string, unknown>;
     expect(body).toEqual({ locale: "de", daily_goal_words: null });
     expect("author_name" in body).toBe(false);
   });
@@ -532,7 +536,7 @@ describe("the profile form — its own dirty form", () => {
     fireEvent.change(goalInput(), { target: { value: "1.000" } });
     fireEvent.click(saveButton());
     await waitFor(() => expect(settingsPatches().length).toBe(1));
-    expect(settingsPatches()[0][1].body).toEqual({
+    expect(settingsPatches()[0]![1].body).toEqual({
       locale: "de",
       author_name: "Maya Chen",
       daily_goal_words: 1000,
@@ -547,7 +551,7 @@ describe("the profile form — its own dirty form", () => {
     fireEvent.change(goalInput(), { target: { value: "750" } });
     fireEvent.click(saveButton());
     await waitFor(() => expect(settingsPatches().length).toBe(1));
-    expect(settingsPatches()[0][1].body).toEqual({ locale: "de", daily_goal_words: 750 });
+    expect(settingsPatches()[0]![1].body).toEqual({ locale: "de", daily_goal_words: 750 });
   });
 
   it("the save reads the row's freshest cache answer at click time — the language race", async () => {
@@ -568,7 +572,7 @@ describe("the profile form — its own dirty form", () => {
     queryClient.setQueryData(["settings", "read"], { ...cached, locale: "en" });
     fireEvent.click(saveButton());
     await waitFor(() => expect(settingsPatches().length).toBe(1));
-    expect(settingsPatches()[0][1].body).toEqual({ locale: "en", author_name: "Neuer Name" });
+    expect(settingsPatches()[0]![1].body).toEqual({ locale: "en", author_name: "Neuer Name" });
   });
 
   it("a save right after a language choice carries the chosen locale — the in-flight window", async () => {
@@ -596,7 +600,7 @@ describe("the profile form — its own dirty form", () => {
 
     fireEvent.click(localeRadio("English"));
     await waitFor(() => expect(settingsPatches().length).toBe(1));
-    expect(settingsPatches()[0][1].body).toEqual({ locale: "en" });
+    expect(settingsPatches()[0]![1].body).toEqual({ locale: "en" });
 
     // The page speaks the choice at once; the form's typed answer stands.
     fireEvent.change(screen.getByLabelText(en["settings.author.label"]), {
@@ -604,7 +608,7 @@ describe("the profile form — its own dirty form", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: en["settings.save"] }));
     await waitFor(() => expect(settingsPatches().length).toBe(2));
-    expect(settingsPatches()[1][1].body).toEqual({ locale: "en", author_name: "Neuer Name" });
+    expect(settingsPatches()[1]![1].body).toEqual({ locale: "en", author_name: "Neuer Name" });
   });
 
   it("a settings read already in flight cannot land its older answer over the choice", async () => {
@@ -684,7 +688,7 @@ describe("the profile form — its own dirty form", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: en["settings.save"] }));
     await waitFor(() => expect(settingsPatches().length).toBe(2));
-    expect(settingsPatches()[1][1].body).toEqual({ locale: "en", author_name: "Neuer Name" });
+    expect(settingsPatches()[1]![1].body).toEqual({ locale: "en", author_name: "Neuer Name" });
 
     // The choice's write commits behind the save; its refetch follows.
     await act(async () => {
@@ -830,7 +834,7 @@ describe("the two dirty forms — independent drafts", () => {
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.atelier.save") }));
 
     await waitFor(() => expect(settingsPatches().length).toBe(1));
-    expect(settingsPatches()[0][1].body).toEqual({ locale: "de", author_typology: "plotter" });
+    expect(settingsPatches()[0]![1].body).toEqual({ locale: "de", author_typology: "plotter" });
     // The other form's draft stands, badge and all.
     expect(authorInput().value).toBe("Ungespeichert");
     expect(screen.getByText(catalogText(de, "settings.profile.dirty"))).toBeTruthy();
@@ -845,7 +849,7 @@ describe("the two dirty forms — independent drafts", () => {
     fireEvent.click(saveButton());
 
     await waitFor(() => expect(settingsPatches().length).toBe(1));
-    expect(settingsPatches()[0][1].body).toEqual({ locale: "de", author_name: "Neuer Name" });
+    expect(settingsPatches()[0]![1].body).toEqual({ locale: "de", author_name: "Neuer Name" });
     // The atelier answer stands and its own badge still claims the change.
     expect(
       (screen.getByRole("radio", {
@@ -921,8 +925,11 @@ describe("du-tone — the catalogs speak to the writer", () => {
     expect(catalogText(de, "settings.subtitle")).toContain("deine");
     expect(catalogText(fr, "settings.subtitle")).toMatch(/\btes\b/);
     expect(en["settings.subtitle"]).toContain("your");
-    expect(Object.keys(de).filter((key) => key.startsWith("settings.")).sort()).toEqual(
-      Object.keys(fr).filter((key) => key.startsWith("settings.")).sort(),
+    const deCatalog = de;
+    const frCatalog = fr;
+    if (deCatalog === undefined || frCatalog === undefined) throw new Error("missing catalog");
+    expect(Object.keys(deCatalog).filter((key) => key.startsWith("settings.")).sort()).toEqual(
+      Object.keys(frCatalog).filter((key) => key.startsWith("settings.")).sort(),
     );
   });
 });

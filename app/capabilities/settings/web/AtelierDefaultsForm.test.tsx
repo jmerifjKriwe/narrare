@@ -167,7 +167,7 @@ describe("the Atelier-Standard section", () => {
     expect(screen.getByText(catalogText(de, "settings.atelier.dirty"))).toBeTruthy();
     fireEvent.click(saveButton());
     await waitFor(() => expect(patches().length).toBe(1));
-    expect(patches()[0][1].body).toEqual({ locale: "de", author_typology: "pantser" });
+    expect(patches()[0]![1].body).toEqual({ locale: "de", author_typology: "pantser" });
     expect(radio(catalogText(de, "settings.atelier.typology.pantser.label")).checked).toBe(true);
   });
 
@@ -176,7 +176,7 @@ describe("the Atelier-Standard section", () => {
     fireEvent.change(formSelect(), { target: { value: "five-act" } });
     fireEvent.click(saveButton());
     await waitFor(() => expect(patches().length).toBe(1));
-    expect(patches()[0][1].body).toEqual({ locale: "de", dramatic_form: "five-act" });
+    expect(patches()[0]![1].body).toEqual({ locale: "de", dramatic_form: "five-act" });
   });
 
   it("shows an out-of-vocabulary stored form so it is visible and clearable", async () => {
@@ -191,7 +191,7 @@ describe("the Atelier-Standard section", () => {
     fireEvent.change(formSelect(), { target: { value: "" } });
     fireEvent.click(saveButton());
     await waitFor(() => expect(patches().length).toBe(1));
-    expect(patches()[0][1].body).toEqual({ locale: "de", dramatic_form: null });
+    expect(patches()[0]![1].body).toEqual({ locale: "de", dramatic_form: null });
   });
 
   it("the AI role cards ride their own wire name", async () => {
@@ -199,7 +199,7 @@ describe("the Atelier-Standard section", () => {
     fireEvent.click(radio(catalogText(de, "settings.atelier.role.coautor.label")));
     fireEvent.click(saveButton());
     await waitFor(() => expect(patches().length).toBe(1));
-    expect(patches()[0][1].body).toEqual({ locale: "de", ai_role: "coautor" });
+    expect(patches()[0]![1].body).toEqual({ locale: "de", ai_role: "coautor" });
   });
 
   it("the canon slider carries the chosen level", async () => {
@@ -207,7 +207,7 @@ describe("the Atelier-Standard section", () => {
     fireEvent.change(canonInput(), { target: { value: "5" } });
     fireEvent.click(saveButton());
     await waitFor(() => expect(patches().length).toBe(1));
-    expect(patches()[0][1].body).toEqual({ locale: "de", canon_strictness: 5 });
+    expect(patches()[0]![1].body).toEqual({ locale: "de", canon_strictness: 5 });
     expect(
       screen.getByText(
         catalogText(de, "settings.atelier.canon.badgeNamed")
@@ -231,7 +231,7 @@ describe("the Atelier-Standard section", () => {
 
     fireEvent.click(saveButton());
     await waitFor(() => expect(patches().length).toBe(1));
-    expect(patches()[0][1].body).toEqual({ locale: "de", canon_strictness: 3 });
+    expect(patches()[0]![1].body).toEqual({ locale: "de", canon_strictness: 3 });
   });
 
   it("the first arrow key from unset also commits the resting level", () => {
@@ -253,7 +253,7 @@ describe("the Atelier-Standard section", () => {
     fireEvent.click(radio(catalogText(de, "settings.atelier.role.sparring.label")));
     fireEvent.click(saveButton());
     await waitFor(() => expect(patches().length).toBe(1));
-    expect(patches()[0][1].body).toEqual({
+    expect(patches()[0]![1].body).toEqual({
       locale: "de",
       author_typology: "plantser",
       ai_role: "sparring",
@@ -275,7 +275,7 @@ describe("the Atelier-Standard section", () => {
     fireEvent.click(clearButton(catalogText(de, "settings.atelier.canon.label")));
     fireEvent.click(saveButton());
     await waitFor(() => expect(patches().length).toBe(1));
-    expect(patches()[0][1].body).toEqual({
+    expect(patches()[0]![1].body).toEqual({
       locale: "de",
       author_typology: null,
       dramatic_form: null,
@@ -393,12 +393,14 @@ describe("the Atelier-Standard section", () => {
     expect(radio(catalogText(de, "settings.atelier.typology.plotter.label")).checked).toBe(true);
     expect(radio(catalogText(de, "settings.atelier.typology.pantser.label")).checked).toBe(false);
     expect(canonInput().value).toBe("3");
-    expect(patches()[0][1].body).toEqual({ locale: "de", author_typology: "plotter" });
+    const patch = patches()[0];
+    expect(patch).toBeDefined();
+    expect(patch![1].body).toEqual({ locale: "de", author_typology: "plotter" });
 
     release();
     await waitFor(() => expect(saveButton().disabled).toBe(false));
     expect(patches().length).toBe(1);
-    expect(patches()[0][1].body).toEqual({ locale: "de", author_typology: "plotter" });
+    expect(patches()[0]![1].body).toEqual({ locale: "de", author_typology: "plotter" });
     expect(radio(catalogText(de, "settings.atelier.typology.plotter.label")).checked).toBe(true);
     expect(canonInput().value).toBe("3");
   });

@@ -242,6 +242,7 @@ export function ModelsSection({
             const isDefault = model.is_default;
             const bound = boundByModel.get(model.id) ?? 0;
             const result = results[model.id];
+            const deleteError = deleteErrors[model.id];
             // The inference tile's truth: a fake-kind provider answers on
             // this machine — the provider row's kind is the fact's source,
             // every other model wears its stored temperature.
@@ -373,7 +374,7 @@ export function ModelsSection({
                       )}
                     </span>
                   </div>
-                  {deleteErrors[model.id] !== undefined && <FamilyFace error={deleteErrors[model.id]} />}
+                  {deleteError !== undefined && <FamilyFace error={deleteError} />}
                 </div>
               </article>
             );
