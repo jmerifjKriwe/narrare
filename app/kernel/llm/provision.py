@@ -41,7 +41,7 @@ from app.kernel.llm.fake import FakeProvider
 from app.kernel.llm.models import PROVIDER_KINDS, LLMProvider, ProviderProfile
 from app.kernel.llm.openai_chat import OpenAIChatProvider
 from app.kernel.llm.repositories import ProfileRepository, ProviderRepository
-from app.kernel.network import is_private_endpoint
+from app.kernel.network import is_private_endpoint, is_strict_private_endpoint
 from app.kernel.secrets import (
     PROBE_KEY_STORE_REMEDY,
     NoKeyStoreError,
@@ -57,7 +57,9 @@ a base URL required (there is a vendor default at resolution, but a saved
 provider that names none is a configuration nobody can read), a key required
 when the endpoint is remote, and ``https://`` whenever the key would cross the
 network — except to a private target, where plain http is the normal homelab
-layout (see :func:`app.kernel.network.is_private_endpoint`). The fake — no endpoint, no secret —
+layout. Private means :func:`app.kernel.network.is_private_endpoint`, or,
+once a key is carried, only the strict literal/exact-local predicate
+:func:`app.kernel.network.is_strict_private_endpoint`. The fake — no endpoint, no secret —
 is the only other kind today."""
 
 PROBE_PROMPT = "Reply with a single word: ok."
@@ -118,7 +120,10 @@ def endpoint_url_problem(
     the two predicates never disagree: the caller runs this helper only
     when ``needs_api_key(base_url)`` holds, so the host there is never a
     local one — the second exemption exists for a ``models_url`` asked on
-    this machine beside a remote endpoint.
+    this machine beside a remote endpoint. Once a key is carried
+    (``has_key``), "private" narrows to the strict predicate: a suffix-named
+    host no longer spares a keyed http endpoint, because its ending is not
+    proof of where it resolves.
     """
     try:
         parsed = httpx.URL(url)
@@ -127,7 +132,10 @@ def endpoint_url_problem(
     if not parsed.host:
         return _missing_field(kind, field), False
     if parsed.scheme == "http":
-        if not is_private_endpoint(parsed.host) and needs_api_key(url):
+        private = (
+            is_strict_private_endpoint(parsed.host) if has_key else is_private_endpoint(parsed.host)
+        )
+        if not private and needs_api_key(url):
             return _cleartext_message(kind, has_key=has_key), True
         return None
     if parsed.scheme != "https":

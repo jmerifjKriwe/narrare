@@ -2,8 +2,8 @@
 
 The provider row is the endpoint a model names instead of repeating: the base
 URL, the vendor, the key. Everything these tests pin follows from the key
-being the one secret the row holds — the full key appears in exactly one
-response (the create), every later read shows the mask, the stored column is
+being the one secret the row holds — no response carries the full key
+(the create included), every answer shows the mask, the stored column is
 ciphertext — plus the half-configuration gate that refuses a provider which
 could never answer, and the delete guard that names the models still pointed
 at the provider instead of a count.
@@ -30,7 +30,7 @@ from app.kernel.llm.catalog import load_catalog, snapshot_date, vendor_models
 from app.kernel.llm.models import LlmCall, LLMProvider, ProviderProfile
 from app.kernel.llm.presets import PRESETS
 from app.kernel.llm.repositories import ProfileRepository, ProviderRepository
-from app.kernel.network import is_private_endpoint
+from app.kernel.network import is_private_endpoint, is_strict_private_endpoint
 from app.kernel.secrets import load_key
 from app.kernel.testing.vendor import chat_vendor, list_vendor, messages_vendor
 
@@ -60,7 +60,7 @@ def fernet_tier(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture
 async def client() -> AsyncIterator[AsyncClient]:
     """An HTTP client that drives the real application through ASGI."""
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         yield client
 
 
@@ -130,13 +130,14 @@ async def test_a_provider_with_models_cannot_be_deleted(
     assert detail["models"] == ["GLM"]  # names the model, not a count
 
 
-async def test_create_returns_the_full_key_once_and_masks_every_read_after(
+async def test_create_never_returns_the_key_and_masks_every_read_after(
     client: AsyncClient,
 ) -> None:
-    """The one full-key response is the create; every later read shows the mask."""
+    """No response carries the plaintext: the create answers the mask like
+    every read, and the stored column stays ciphertext."""
     created = await _create(client)
     provider_id = created["id"]
-    assert created["api_key"] == SECRET  # exactly once, here
+    assert "api_key" not in created  # never on the wire, not even once
     assert created["api_key_mask"] == "sk-…cret"
 
     listed = (await client.get("/api/settings/providers")).json()
@@ -598,10 +599,10 @@ async def test_a_private_network_endpoint_accepts_cleartext_http_with_a_key(
     assert response.json()["base_url"] == LAN_IP
 
 
-async def test_a_private_name_endpoint_accepts_cleartext_http_with_a_key(
+async def test_a_suffix_named_cleartext_endpoint_with_a_key_is_refused(
     client: AsyncClient,
 ) -> None:
-    """A ``.lan`` name is a private target too, so the cleartext endpoint saves."""
+    """A ``.lan`` name is no private proof once a key would ride cleartext."""
     response = await client.post(
         "/api/settings/providers",
         json={
@@ -611,8 +612,78 @@ async def test_a_private_name_endpoint_accepts_cleartext_http_with_a_key(
             "api_key": SECRET,
         },
     )
+    assert response.status_code == 422, response.text
+    detail = response.json()["detail"]
+    assert [entry["loc"] for entry in detail] == [["body", "base_url"]]
+    assert detail[0]["type"] == "value_error.cleartext_refused"
+
+
+async def test_a_short_key_reads_as_a_presence_only_mask(client: AsyncClient) -> None:
+    """A hint shorter than four characters *is* the key: the mask shows
+    presence only, on the create answer and every later read."""
+    response = await client.post(
+        "/api/settings/providers",
+        json={"name": "Kurz", "kind": "openai-chat", "base_url": REMOTE, "api_key": "ab1"},
+    )
     assert response.status_code == 201, response.text
-    assert response.json()["base_url"] == LAN_NAME
+    assert response.json()["api_key_mask"] == "sk-…"
+    listed = (await client.get("/api/settings/providers")).json()
+    assert listed[0]["api_key_mask"] == "sk-…"
+
+
+async def test_discovery_refuses_a_keyed_suffix_named_stored_base_url(
+    client: AsyncClient,
+) -> None:
+    """A legacy saved keyed suffix endpoint: discovery refuses by name
+    instead of asking it anonymously and failing unnamed downstream."""
+    created = await _create(client)
+    async with Session() as session:
+        provider = await session.get(LLMProvider, created["id"])
+        assert provider is not None
+        provider.base_url = LAN_NAME
+        await session.commit()
+    response = await client.get(f"/api/settings/providers/{created['id']}/models")
+    assert response.status_code == 409, response.text
+    assert "cleartext" in response.text
+
+
+async def test_patching_to_a_suffix_named_cleartext_base_url_with_the_stored_key_is_refused(
+    client: AsyncClient,
+) -> None:
+    """The stored key rides the patch's gate: redirecting it to a ``.lan``
+    http endpoint is the cleartext refusal, no key in the payload needed."""
+    created = await _create(client)
+    response = await client.patch(
+        f"/api/settings/providers/{created['id']}", json={"base_url": LAN_NAME}
+    )
+    assert response.status_code == 422, response.text
+    detail = response.json()["detail"]
+    assert [entry["loc"] for entry in detail] == [["body", "base_url"]]
+    assert detail[0]["type"] == "value_error.cleartext_refused"
+
+
+async def test_adding_a_key_to_a_keyless_provider_keeps_vetting_its_stored_models_url(
+    client: AsyncClient,
+) -> None:
+    """A keyless local provider may name a ``.lan`` models_url; adding a key
+    re-vets the *stored* models_url, not just the payload's."""
+    created = await client.post(
+        "/api/settings/providers",
+        json={
+            "name": "Lokal",
+            "kind": "openai-chat",
+            "base_url": LOCAL,
+            "models_url": "http://lists.vendor.lan/v1/models",
+        },
+    )
+    assert created.status_code == 201, created.text
+    response = await client.patch(
+        f"/api/settings/providers/{created.json()['id']}", json={"api_key": SECRET}
+    )
+    assert response.status_code == 422, response.text
+    detail = response.json()["detail"]
+    assert [entry["loc"] for entry in detail] == [["body", "models_url"]]
+    assert detail[0]["type"] == "value_error.cleartext_refused"
 
 
 @pytest.mark.parametrize(
@@ -658,6 +729,32 @@ def test_the_private_target_check_reads_literals_and_name_suffixes(
 ) -> None:
     """The definition is explicit: these blocks and endings, nothing resolved."""
     assert is_private_endpoint(host) is private
+
+
+@pytest.mark.parametrize(
+    ("host", "private"),
+    [
+        ("192.168.1.42", True),
+        ("127.0.0.1", True),
+        ("::1", True),
+        ("::ffff:192.168.1.1", True),
+        ("localhost", True),
+        ("host.docker.internal", True),
+        ("ollama.lan", False),
+        ("db.internal", False),
+        ("printer.home.arpa", False),
+        ("local", False),
+        ("8.8.8.8", False),
+        ("foo.localhost", False),
+        ("", False),
+        (None, False),
+    ],
+)
+def test_the_strict_private_check_reads_literals_and_exact_local_names(
+    host: str | None, private: bool
+) -> None:
+    """The key-bearing rule: literals and exact local names only, never a suffix."""
+    assert is_strict_private_endpoint(host) is private
 
 
 async def test_a_public_cleartext_endpoint_names_the_cleartext_reason(
@@ -1056,7 +1153,7 @@ async def test_a_fake_provider_needs_no_endpoint_and_discovery_is_refused(
     assert created.status_code == 201
     body = created.json()
     assert body["base_url"] is None
-    assert body["api_key"] is None  # nothing was stored, nothing to confirm
+    assert "api_key" not in body  # nothing was stored, nothing to confirm
 
     response = await client.get(f"/api/settings/providers/{body['id']}/models")
     assert response.status_code == 409

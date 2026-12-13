@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
 import pytest
+from cryptography.fernet import Fernet
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
@@ -34,6 +35,7 @@ from app.kernel.embeddings import (
 from app.kernel.embeddings.catalog import load_catalog
 from app.kernel.embeddings.models import EmbeddingProfile
 from app.kernel.embeddings.provision import (
+    EmbeddingProvisionRefusedError,
     activate,
     active_generation,
     configuration_hash,
@@ -41,6 +43,7 @@ from app.kernel.embeddings.provision import (
 )
 from app.kernel.errors import ErrorCode, NotConfiguredError
 from app.kernel.llm.resolution import AI_DISABLED, AiDisabled
+from app.kernel.secrets import save_key
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -125,6 +128,56 @@ async def test_resolution_prefers_the_active_profile(
     # The active row serves — the adapter, not the sentinel and not None.
     assert isinstance(provider, OnnxEmbeddingProvider)
     assert provider.describe().startswith("onnx model=")
+
+
+async def test_an_active_keyed_suffix_named_profile_is_refused_at_resolution(
+    session: AsyncSession, user: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A legacy keyed suffix-named profile refuses by name at resolution
+    instead of posting the stored key over cleartext http."""
+    monkeypatch.setenv("NARRE_KEYRING", "off")
+    monkeypatch.setenv("NARRE_SECRET_KEY", Fernet.generate_key().decode())
+    stored = await create_profile(
+        session,
+        user.id,
+        {
+            "name": "Legacy",
+            "kind": "openai-compatible",
+            "model": "embed-x",
+            "base_url": "http://embed.vendor.lan:8080/v1",
+        },
+    )
+    stored.api_key = save_key(stored.id, "sk-test-secret")
+    stored.api_key_hint = "cret"
+    stored.is_active = True
+    await session.commit()
+    with pytest.raises(EmbeddingProvisionRefusedError) as refused:
+        await resolve_embedding_provider(session, user.id)
+    assert refused.value.cleartext_fields == ("base_url",)
+
+
+async def test_an_active_keyed_private_ip_profile_resolves(
+    session: AsyncSession, user: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The homelab layout that stays: a private IP literal with a key resolves."""
+    monkeypatch.setenv("NARRE_KEYRING", "off")
+    monkeypatch.setenv("NARRE_SECRET_KEY", Fernet.generate_key().decode())
+    stored = await create_profile(
+        session,
+        user.id,
+        {
+            "name": "Homelab",
+            "kind": "openai-compatible",
+            "model": "embed-x",
+            "base_url": "http://192.168.1.42:8080/v1",
+        },
+    )
+    stored.api_key = save_key(stored.id, "sk-test-secret")
+    stored.api_key_hint = "cret"
+    stored.is_active = True
+    await session.commit()
+    resolved = await resolve_embedding_provider(session, user.id)
+    assert isinstance(resolved, OpenAICompatibleEmbeddingProvider)
 
 
 async def test_a_stored_fake_profile_serves_nothing(
