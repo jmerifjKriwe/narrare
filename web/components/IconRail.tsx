@@ -381,15 +381,9 @@ export function IconRail({
    *  a target measures it, the chapter count otherwise. Never the mock. */
   function bookMeta(novel: Novel): string {
     const target = novel.target_words;
-    const fact =
-      target != null && target > 0
-        ? t("writing.shelf.card.percent", {
-            percent: Math.floor(Math.min(100, Math.max(0, (novel.word_count / target) * 100))),
-          }) +
-          (novel.status != null && novel.status in STATUS_KEYS
-            ? ` (${t(STATUS_KEYS[novel.status])})`
-            : "")
-        : t("writing.shelf.chapters", { count: novel.chapter_count });
+    const statusKey = novel.status != null && novel.status in STATUS_KEYS ? STATUS_KEYS[novel.status] : undefined;
+    const statusSuffix = statusKey !== undefined ? ` (${t(statusKey)})` : "";
+    const fact = target != null && target > 0 ? t("writing.shelf.card.percent", { percent: Math.floor(Math.min(100, Math.max(0, (novel.word_count / target) * 100))) }) + statusSuffix : t("writing.shelf.chapters", { count: novel.chapter_count });
     return [novel.genre, fact].filter(Boolean).join(" • ");
   }
 
@@ -407,7 +401,7 @@ export function IconRail({
   const authorName = settings.data?.author_name ?? null;
   const email = settings.data?.email ?? null;
   const userName = authorName ?? email ?? t("shell.rail.user");
-  const initials = initialsFrom(authorName ?? (email !== null ? email.split("@")[0] : null));
+  const initials = initialsFrom(authorName ?? (email !== null ? email.split("@").slice(0, 1).join("") : null));
   const userTitle =
     authorName !== null || email !== null
       ? t("shell.rail.user.named", { name: userName })

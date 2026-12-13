@@ -31,6 +31,7 @@ export function formatDay(
   options?: Intl.DateTimeFormatOptions,
 ): string {
   const [year, month, day] = value.split("-").map(Number);
+  if (year === undefined || month === undefined || day === undefined) throw new RangeError(`malformed calendar date: ${value}`);
   return new Intl.DateTimeFormat(formattingLocale(), {
     ...options,
     timeZone: "UTC",
