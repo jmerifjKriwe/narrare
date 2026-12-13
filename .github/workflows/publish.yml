@@ -180,7 +180,7 @@ jobs:
     uses: ./.github/workflows/_container-gates.yml # zizmor: ignore[self-repository]
     with:
       image: ${{ needs.resolve.outputs.source }}
-      checkout-ref: ${{ toJSON(needs.resolve.outputs.tag) }}
+      checkout-ref: ${{ needs.resolve.outputs.tag }}
       previous-mode: walk
       image-base: ${{ needs.resolve.outputs.image }}
 
