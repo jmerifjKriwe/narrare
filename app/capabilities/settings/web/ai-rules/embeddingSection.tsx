@@ -38,6 +38,7 @@ import { useLocalizedError } from "@shell/lib/api/errors";
 import { formatDate, formatNumber } from "@shell/lib/format";
 import { useTranslation } from "@shell/lib/i18n";
 import { Icon } from "@shell/ui/icons";
+import { Spinner } from "@shell/ui/spinner";
 import {
   EMBEDDING_KEYS,
   useActivateEmbeddingProfile,
@@ -54,7 +55,7 @@ import { DeleteConfirmDialog } from "./DeleteConfirmDialog";
 import { CatalogCard } from "./catalogCard";
 import { EndpointFormCard } from "./endpointFormCard";
 import { ProfileRow } from "./profileRow";
-import { BUTTON, CHIP, PRIMARY_BUTTON, CheckStamp, Spinner, TestRefusalFace } from "./embeddingShared";
+import { BUTTON, CHIP, PRIMARY_BUTTON, CheckStamp, TestRefusalFace } from "./embeddingShared";
 
 
 export function EmbeddingSection() {

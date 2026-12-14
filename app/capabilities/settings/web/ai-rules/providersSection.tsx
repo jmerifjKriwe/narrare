@@ -33,7 +33,9 @@ import {
   type WireError,
 } from "../aiRulesQuery";
 import { DeleteConfirmDialog } from "./DeleteConfirmDialog";
-import { BUTTON, FOCUS, FamilyFace, GHOST_BUTTON, INPUT, isCatalogKey, type Selection } from "./providerShared";
+import { Input } from "@shell/ui/input";
+import { Select } from "@shell/ui/select";
+import { BUTTON, FOCUS, FamilyFace, GHOST_BUTTON, isCatalogKey, type Selection } from "./providerShared";
 
 export { FamilyFace, familyKey } from "./providerShared";
 
@@ -249,43 +251,29 @@ export function ProvidersSection({
                       }}
                     >
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        <label className="space-y-1">
-                          <span className="block text-eyebrow uppercase tracking-wider text-muted">
-                            {t("settings.ai.create.name")}
-                          </span>
-                          <input
-                            type="text"
-                            value={editName}
-                            maxLength={120}
-                            onChange={(event) => setEditName(event.target.value)}
-                            className={INPUT}
-                          />
-                        </label>
-                        <label className="space-y-1">
-                          <span className="block text-eyebrow uppercase tracking-wider text-muted">
-                            {t("settings.ai.create.baseUrl")}
-                          </span>
-                          <input
-                            type="text"
-                            value={editBaseUrl}
-                            onChange={(event) => setEditBaseUrl(event.target.value)}
-                            className={`${INPUT} font-mono text-meta`}
-                          />
-                        </label>
-                      </div>
-                      <label className="space-y-1">
-                        <span className="block text-eyebrow uppercase tracking-wider text-muted">
-                          {t("settings.ai.provider.editKey")}
-                        </span>
-                        <input
-                          type="password"
-                          value={editApiKey}
-                          autoComplete="off"
-                          onChange={(event) => setEditApiKey(event.target.value)}
-                          className={INPUT}
+                        <Input
+                          label={t("settings.ai.create.name")}
+                          type="text"
+                          value={editName}
+                          maxLength={120}
+                          onChange={(event) => setEditName(event.target.value)}
                         />
-                      </label>
-                      <span className="block text-[11px] text-muted">{t("settings.ai.provider.editKeyHint")}</span>
+                        <Input
+                          label={t("settings.ai.create.baseUrl")}
+                          type="text"
+                          value={editBaseUrl}
+                          onChange={(event) => setEditBaseUrl(event.target.value)}
+                          className="font-mono"
+                        />
+                      </div>
+                      <Input
+                        label={t("settings.ai.provider.editKey")}
+                        hint={t("settings.ai.provider.editKeyHint")}
+                        type="password"
+                        value={editApiKey}
+                        autoComplete="off"
+                        onChange={(event) => setEditApiKey(event.target.value)}
+                      />
                       {editError !== null && <FamilyFace error={editError} />}
                       <div className="flex items-center justify-end gap-2">
                         <button
@@ -302,7 +290,7 @@ export function ProvidersSection({
                         <button
                           type="submit"
                           disabled={editBusy}
-                          className={`rounded bg-primary px-4 py-1 text-label font-semibold text-primary-foreground shadow-sm transition-colors hover:opacity-95 ${FOCUS} ${editBusy ? "cursor-not-allowed opacity-60" : ""}`}
+                          className={`rounded-[var(--radius-control)] bg-primary px-4 py-1 text-label font-semibold text-primary-foreground shadow-sm transition-colors hover:opacity-95 ${FOCUS} ${editBusy ? "cursor-not-allowed opacity-60" : ""}`}
                         >
                           {t("settings.ai.save")}
                         </button>
@@ -386,70 +374,51 @@ export function ProvidersSection({
               <p className="text-meta text-muted">{t("settings.ai.create.sub")}</p>
             </div>
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <label className="space-y-1">
-                <span className="block text-label font-medium text-foreground">{t("settings.ai.create.preset")}</span>
-                <div className="relative">
-                  <select
-                    value={presetId}
-                    onChange={(event) => choosePreset(event.target.value)}
-                    className={`${INPUT} appearance-none pr-8`}
-                  >
-                    {presets.map((preset) => (
-                      <option key={preset.id} value={preset.id}>
-                        {preset.label}
-                      </option>
-                    ))}
-                    <option value="">{t("settings.ai.create.presetCustom")}</option>
-                  </select>
-                  <span className="pointer-events-none absolute right-2.5 top-2.5 text-muted">
-                    <Icon name="selectChevron" size={14} />
-                  </span>
-                </div>
-                {selected.kind === "preset" && selected.preset.note_key !== null && isCatalogKey(selected.preset.note_key) && (
-                  <span className="block text-[11px] leading-relaxed text-muted">{t(selected.preset.note_key)}</span>
-                )}
-              </label>
-              <label className="space-y-1">
-                <span className="block text-label font-medium text-foreground">{t("settings.ai.create.name")}</span>
-                <input
-                  type="text"
-                  value={name}
-                  maxLength={120}
-                  required
-                  placeholder={t("settings.ai.create.namePlaceholder")}
-                  onChange={(event) => setName(event.target.value)}
-                  className={INPUT}
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="block text-label font-medium text-foreground">{t("settings.ai.create.baseUrl")}</span>
-                <input
-                  type="text"
-                  value={baseUrl}
-                  required
-                  onChange={(event) => setBaseUrl(event.target.value)}
-                  className={`${INPUT} font-mono text-meta`}
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="block text-label font-medium text-foreground">{t("settings.ai.create.apiKey")}</span>
-                <input
-                  type="password"
-                  value={apiKey}
-                  autoComplete="off"
-                  placeholder={t("settings.ai.create.apiKeyPlaceholder")}
-                  onChange={(event) => setApiKey(event.target.value)}
-                  className={INPUT}
-                />
-              </label>
-              <span className="block text-[11px] leading-relaxed text-muted">{t("settings.ai.create.apiKeyHint")}</span>
+              <Select
+                label={t("settings.ai.create.preset")}
+                value={presetId}
+                options={[
+                  ...presets.map((preset) => ({ value: preset.id, label: preset.label })),
+                  { value: "", label: t("settings.ai.create.presetCustom") },
+                ]}
+                onChange={choosePreset}
+                {...(selected.kind === "preset" && selected.preset.note_key !== null && isCatalogKey(selected.preset.note_key)
+                  ? { hint: t(selected.preset.note_key) }
+                  : {})}
+              />
+              <Input
+                label={t("settings.ai.create.name")}
+                type="text"
+                value={name}
+                maxLength={120}
+                required
+                placeholder={t("settings.ai.create.namePlaceholder")}
+                onChange={(event) => setName(event.target.value)}
+              />
+              <Input
+                label={t("settings.ai.create.baseUrl")}
+                type="text"
+                value={baseUrl}
+                required
+                onChange={(event) => setBaseUrl(event.target.value)}
+                className="font-mono"
+              />
+              <Input
+                label={t("settings.ai.create.apiKey")}
+                hint={t("settings.ai.create.apiKeyHint")}
+                type="password"
+                value={apiKey}
+                autoComplete="off"
+                placeholder={t("settings.ai.create.apiKeyPlaceholder")}
+                onChange={(event) => setApiKey(event.target.value)}
+              />
             </div>
             {createError !== null && <FamilyFace error={createError} />}
             <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
               <button
                 type="submit"
                 disabled={createBusy}
-                className={`inline-flex items-center gap-1.5 rounded bg-primary px-4 py-1.5 text-label font-semibold text-primary-foreground shadow-sm transition-colors hover:opacity-95 ${FOCUS} ${createBusy ? "cursor-not-allowed opacity-60" : ""}`}
+                className={`inline-flex items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-4 py-1.5 text-label font-semibold text-primary-foreground shadow-sm transition-colors hover:opacity-95 ${FOCUS} ${createBusy ? "cursor-not-allowed opacity-60" : ""}`}
               >
                 <Icon name="plus" size={15} />
                 {createBusy ? t("settings.saving") : t("settings.ai.create.submit")}

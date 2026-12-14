@@ -405,3 +405,23 @@ describe("the Atelier-Standard section", () => {
     expect(canonInput().value).toBe("3");
   });
 });
+
+describe("Task 9 — shared select and D3 clear doors", () => {
+  it("the clear doors carry a 24px hit area", () => {
+    renderForm(row({ author_typology: "plotter" }));
+    expect(clearButton(catalogText(de, "settings.atelier.typology.label")).className).toContain("min-h-6");
+  });
+
+  it("the canon range carries a 24px hit area (D3)", () => {
+    renderForm(row({ canon_strictness: 3 }));
+    expect(canonInput().className).toContain("min-h-6");
+    expect(canonInput().className).not.toContain("h-2");
+  });
+
+  it("the dramatic-form select wears the shared face and keeps the custom value", () => {
+    renderForm(row({ dramatic_form: "opera-cycle" }));
+    const select = formSelect();
+    expect(select.className).toContain("h-9");
+    expect(select.value).toBe("opera-cycle");
+  });
+});

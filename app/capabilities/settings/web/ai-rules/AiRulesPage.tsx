@@ -106,7 +106,7 @@ export function AiRulesPage() {
               <span aria-hidden="true" className="h-1 w-1 rounded-full bg-muted opacity-50" />
               <span>{t("settings.ai.eyebrowBrand")}</span>
             </div>
-            <h1 className={`${SERIF} text-hero font-normal tracking-tight text-foreground`}>
+            <h1 className={`${SERIF} text-3xl font-semibold tracking-tight text-foreground`}>
               {t("settings.ai.heading")}
             </h1>
             <p className="max-w-xl text-body leading-relaxed text-muted">{t("settings.ai.subtitle")}</p>

@@ -43,8 +43,8 @@ export function SettingsHub() {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
 
   return (
-    <header className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border bg-panel p-2 shadow-sm">
-      <nav aria-label={t("shell.hub.label")} className="flex items-center gap-1.5">
+    <header className="flex flex-wrap items-center justify-between gap-4 rounded-[var(--radius-surface)] border border-border bg-panel p-2 shadow-sm">
+      <nav aria-label={t("shell.hub.label")} className="flex flex-wrap items-center gap-1.5">
         {ITEMS.map((item) => {
           const active = pathname === item.to;
           return (
@@ -56,7 +56,7 @@ export function SettingsHub() {
               // both links aria-current on the child page — two current
               // pages is a lie the landmarks tell).
               activeOptions={{ exact: true }}
-              className={`inline-flex items-center gap-2 rounded px-3 py-1.5 text-label transition-colors ${FOCUS} ${
+              className={`inline-flex items-center gap-2 rounded-[var(--radius-control)] px-3 py-1.5 text-label transition-colors ${FOCUS} ${
                 active
                   ? "bg-primary font-semibold text-primary-foreground shadow-sm"
                   : "text-muted hover:bg-soft hover:text-foreground"

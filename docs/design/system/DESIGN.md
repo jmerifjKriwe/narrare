@@ -329,8 +329,9 @@ which would also animate whatever a later edit adds to the same class
 list, silently and usually at layout cost. The corpus ratchet in
 `web/lib/tokens.test.ts` holds the existing sites at their Task 4
 baseline (upper-bound: cleaning a site never fails, adding one does),
-and each seam burns its own sites down in Tasks 5-10 — 38 sites in
-23 files remained after the Task 8 planning seam on 2026-12-14 (51 sites in
+and each seam burns its own sites down in Tasks 5-10 — 34 sites in
+19 files remained after the Task 9 settings seam on 2026-12-14 (38 sites in
+23 files after the Task 8 planning seam, 51 sites in
 31 files after the Task 7 knowledge seam, 62
 sites in 38 files after the Task 6 writing seam, 71 sites in 43 files
 after the Task 5 shell seam); Task 11 asserts zero. There is no standing exception. The two IconRail

@@ -39,6 +39,7 @@ import { useTranslation } from "@shell/lib/i18n";
 import { queryClient } from "@shell/lib/query";
 import { useUpdateSettings } from "./settingsQuery";
 import { Icon } from "@shell/ui/icons";
+import { FieldShell, Input, inputFace } from "@shell/ui/input";
 
 import { useDriver } from "./driverQuery";
 import { FOCUS, SERIF } from "@shell/ui/card";
@@ -143,8 +144,6 @@ export function ProfileForm({ row }: { row: ProfileRow }) {
     setError(null);
   }
 
-  const inputClass = `w-full rounded border bg-panel px-3.5 py-2.5 text-body text-foreground transition-colors focus:border-primary ${FOCUS}`;
-
   return (
     <section id="profil-sektion" aria-labelledby="settings-profile-heading" className="space-y-6 pt-2">
       <div className="flex items-baseline justify-between border-b border-border pb-2.5">
@@ -179,21 +178,20 @@ export function ProfileForm({ row }: { row: ProfileRow }) {
             </label>
             <span className="text-[11px] text-muted">{t("settings.author.meta")}</span>
           </div>
-          <input
+          <Input
             id="settings-author-name"
             name="author_name"
             type="text"
             value={name}
             placeholder={t("settings.author.placeholder")}
             maxLength={200}
+            hint={
+              row.email !== null
+                ? t("settings.author.hint.email", { email: row.email })
+                : t("settings.author.hint.neutral")
+            }
             onChange={(event) => setName(event.target.value)}
-            className={inputClass}
           />
-          <p className="text-[11px] leading-relaxed text-muted">
-            {row.email !== null
-              ? t("settings.author.hint.email", { email: row.email })
-              : t("settings.author.hint.neutral")}
-          </p>
         </div>
 
         {/* Feld: Tagesziel — empty is the honest unset, the carried null
@@ -205,31 +203,33 @@ export function ProfileForm({ row }: { row: ProfileRow }) {
             </label>
             <span className="text-[11px] text-muted">{t("settings.goal.meta")}</span>
           </div>
-          <div className="relative w-48">
-            <input
-              id="settings-daily-goal"
-              name="daily_goal_words"
-              type="text"
-              inputMode="numeric"
-              value={goalRaw}
-              aria-invalid={goalError}
-              onChange={(event) => {
-                setGoalRaw(event.target.value);
-                setGoalError(false);
-              }}
-              className={`${inputClass} pr-14 tabular-nums`}
-            />
-            <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-meta text-muted">
-              {t("settings.goal.unit")}
-            </span>
-          </div>
-          {goalError ? (
-            <p role="alert" className="text-[11px] leading-relaxed text-danger">
-              {t("settings.goal.invalid")}
-            </p>
-          ) : (
-            <p className="text-[11px] leading-relaxed text-muted">{t("settings.goal.hint")}</p>
-          )}
+          <FieldShell
+            id="settings-daily-goal"
+            hint={t("settings.goal.hint")}
+            {...(goalError ? { error: t("settings.goal.invalid") } : {})}
+          >
+            {(wire) => (
+              <div className="relative w-48">
+                <input
+                  id={wire.id}
+                  name="daily_goal_words"
+                  type="text"
+                  inputMode="numeric"
+                  value={goalRaw}
+                  aria-describedby={wire.describedBy}
+                  aria-invalid={wire.invalid}
+                  onChange={(event) => {
+                    setGoalRaw(event.target.value);
+                    setGoalError(false);
+                  }}
+                  className={`${inputFace} h-9 ${wire.invalid ? "border-danger" : "border-border"} ${FOCUS} pr-14 tabular-nums`}
+                />
+                <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-meta text-muted">
+                  {t("settings.goal.unit")}
+                </span>
+              </div>
+            )}
+          </FieldShell>
         </div>
 
         {/* The refusal faces: answers stay, the retry re-runs the ask. */}
@@ -269,7 +269,7 @@ export function ProfileForm({ row }: { row: ProfileRow }) {
             <button
               type="submit"
               disabled={busy}
-              className={`rounded bg-primary px-4 py-2 text-meta font-semibold text-primary-foreground shadow-sm transition-all hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
+              className={`rounded-[var(--radius-control)] bg-primary px-4 py-2 text-meta font-semibold text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
             >
               {busy ? t("settings.saving") : t("settings.save")}
             </button>

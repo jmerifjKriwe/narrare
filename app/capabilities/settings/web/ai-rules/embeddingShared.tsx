@@ -15,24 +15,19 @@ import { FOCUS } from "@shell/ui/card";
 export { FOCUS };
 
 
-
-export const INPUT =
-  "h-9 w-full rounded border border-border bg-surface-container-lowest px-3 text-body text-foreground outline-none transition-shadow focus:border-focus focus:ring-1 focus:ring-focus";
-
-
 export const BUTTON =
-  `inline-flex items-center gap-1.5 rounded border border-border bg-card px-3 py-1 text-label text-foreground transition-colors hover:bg-surface-container ${FOCUS}`;
+  `inline-flex items-center gap-1.5 rounded-[var(--radius-control)] border border-border bg-card px-3 py-1 text-label text-foreground transition-colors hover:bg-surface-container ${FOCUS}`;
 
 
 export const PRIMARY_BUTTON =
-  `inline-flex items-center gap-1.5 rounded bg-primary px-3.5 py-1 text-label font-semibold text-primary-foreground shadow-sm transition-colors hover:opacity-95 ${FOCUS}`;
+  `inline-flex items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-3.5 py-1 text-label font-semibold text-primary-foreground shadow-sm transition-colors hover:opacity-95 ${FOCUS}`;
 
 
 export const GHOST_BUTTON =
-  `inline-flex items-center gap-1 rounded border border-danger/40 px-2.5 py-1 text-label text-danger transition-colors hover:bg-danger/10 ${FOCUS}`;
+  `inline-flex items-center gap-1 rounded-[var(--radius-control)] border border-danger/40 px-2.5 py-1 text-label text-danger transition-colors hover:bg-danger/10 ${FOCUS}`;
 
 
-export const CHIP = "inline-flex items-center gap-1 rounded px-2 py-0.5 text-meta font-medium";
+export const CHIP = "inline-flex items-center gap-1 rounded-[var(--radius-control)] px-2 py-0.5 text-meta font-medium";
 
 
 /** The licence notice key rides the wire as a string; the catalog's own key
@@ -121,9 +116,3 @@ export function TestRefusalFace({ error }: { error: WireError }) {
   );
 }
 
-
-/** The busy face's spinner: a ring with one transparent quarter, turning
- *  (the sources archive's own shape). */
-export function Spinner() {
-  return <span aria-hidden="true" className="h-3.5 w-3.5 shrink-0 animate-spin rounded-full border border-current border-t-transparent" />;
-}

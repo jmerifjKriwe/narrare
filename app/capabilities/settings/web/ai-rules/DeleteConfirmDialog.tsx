@@ -63,14 +63,14 @@ export function DeleteConfirmDialog({
   );
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[1px]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[1px] [overscroll-behavior:contain]">
       <div
         ref={panelRef}
         role="alertdialog"
         aria-modal="true"
         aria-labelledby={headingId}
         aria-describedby={bodyId}
-        className="w-full max-w-sm space-y-3 rounded-lg border border-border bg-panel p-4 shadow-overlay"
+        className="w-full max-w-sm space-y-3 rounded-lg border border-border bg-panel p-4 shadow-overlay [overscroll-behavior:contain]"
       >
         <div className="flex items-start gap-3">
           <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-danger/30 bg-danger/10 text-danger">
@@ -90,14 +90,14 @@ export function DeleteConfirmDialog({
             type="button"
             ref={cancelRef}
             onClick={onClose}
-            className={`rounded bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-all hover:opacity-95 ${FOCUS}`}
+            className={`rounded-[var(--radius-control)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 ${FOCUS}`}
           >
             {t("settings.ai.cancel")}
           </button>
           <button
             type="button"
             onClick={onConfirm}
-            className={`inline-flex items-center gap-1.5 rounded border border-danger/40 px-2.5 py-1.5 text-meta font-medium text-danger transition-colors hover:bg-danger/10 ${FOCUS}`}
+            className={`inline-flex items-center gap-1.5 rounded-[var(--radius-control)] border border-danger/40 px-2.5 py-1.5 text-meta font-medium text-danger transition-colors hover:bg-danger/10 ${FOCUS}`}
           >
             {t("settings.ai.deleteConfirm")}
           </button>

@@ -94,7 +94,7 @@ export function SettingsPage() {
 
         {/* Kopfzeile der Ansicht */}
         <div>
-          <h1 className={`${SERIF} text-hero font-normal tracking-tight text-foreground`}>
+          <h1 className={`${SERIF} text-3xl font-semibold tracking-tight text-foreground`}>
             {t("settings.heading")}
           </h1>
           <p className="mt-1.5 max-w-xl text-meta leading-relaxed text-muted">{t("settings.subtitle")}</p>
@@ -199,7 +199,7 @@ export function SettingsPage() {
                   {/* „Dem Browser folgen“ — the stored null, the seam's own
                       choice; the radio above marks the RESOLVED language. */}
                   <div className="flex flex-col justify-between gap-2 pt-1 text-meta text-muted sm:flex-row sm:items-center">
-                    <label className="inline-flex cursor-pointer select-none items-center gap-2">
+                    <label className="inline-flex min-h-6 cursor-pointer select-none items-center gap-2">
                       <input
                         type="checkbox"
                         className="h-4 w-4 accent-primary"

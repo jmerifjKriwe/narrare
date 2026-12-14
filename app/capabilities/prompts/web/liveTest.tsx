@@ -15,11 +15,11 @@ import { RefusalFace } from "./refusal";
 
 
 export const TOOLBAR_BUTTON =
-  `inline-flex items-center gap-1.5 rounded border border-border bg-panel px-3 py-1.5 text-meta font-semibold text-foreground shadow-sm transition-colors hover:bg-soft disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`;
+  `inline-flex items-center gap-1.5 rounded-[var(--radius-control)] border border-border bg-panel px-3 py-1.5 text-meta font-semibold text-foreground shadow-sm transition-colors hover:bg-soft disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`;
 
 
 export const PRIMARY_BUTTON =
-  `inline-flex items-center gap-1.5 rounded bg-primary px-3.5 py-1.5 text-meta font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`;
+  `inline-flex items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-3.5 py-1.5 text-meta font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`;
 
 
 /** The context frame's fact keys the catalogs localize; anything else the
