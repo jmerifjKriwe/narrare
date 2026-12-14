@@ -59,7 +59,7 @@ it("a route that fails before the boot settles paints the named wait, then the s
   const { apiMock, reply } = await import("../lib/test/api");
   const { settings } = await import("../lib/test/fixtures");
   const { queryClient } = await import("../lib/query");
-  const { en, de } = await import("../lib/test/catalogs");
+  const { catalogText, en, de } = await import("../lib/test/catalogs");
   const { rootRoute } = await import("./__root");
 
   const api = apiMock();
@@ -101,7 +101,7 @@ it("a route that fails before the boot settles paints the named wait, then the s
   expect(await screen.findByRole("heading", { name: en["shell.error"] })).toBeTruthy();
   const alert = screen.getByRole("alert");
   expect(alert.textContent).toContain(en["errors.unexpected"]);
-  expect(alert.textContent).not.toContain(de["errors.unexpected"]);
+  expect(alert.textContent).not.toContain(catalogText(de, "errors.unexpected"));
   expect(alert.textContent).not.toContain("die Route ist explodiert");
   expect(document.documentElement.lang).toBe("en");
 });

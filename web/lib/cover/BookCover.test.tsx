@@ -612,31 +612,34 @@ describe("BookCover variant axis (R10, spec Sektion 03)", () => {
     });
 
     const [v0, v1, v2] = views;
+    expect(v0).toBeDefined();
+    expect(v1).toBeDefined();
+    expect(v2).toBeDefined();
 
     // 0 — centered classic: the title block centers, the vignette rests in the
     // optical middle on a centered band.
-    const title0 = within(v0.el).getByText(VARIANT_TITLES[0]);
+    const title0 = within(v0!.el).getByText(VARIANT_TITLES[0]);
     expect(title0.parentElement?.classList.contains("text-center")).toBe(true);
-    const svg0 = v0.el.querySelector("svg[data-channel]");
+    const svg0 = v0!.el.querySelector("svg[data-channel]");
     expect(svg0?.parentElement?.classList.contains("justify-center")).toBe(true);
 
     // 1 — offset axis: the vignette shifts off the spine on a pl-8 band, the
     // title block stays left-aligned (no centering).
-    const title1 = within(v1.el).getByText(VARIANT_TITLES[1]);
+    const title1 = within(v1!.el).getByText(VARIANT_TITLES[1]);
     expect(title1.parentElement?.classList.contains("text-center")).toBe(false);
-    const svg1 = v1.el.querySelector("svg[data-channel]");
+    const svg1 = v1!.el.querySelector("svg[data-channel]");
     expect(svg1?.parentElement?.classList.contains("pl-8")).toBe(true);
 
     // 2 — monumental whitespace: the vignette is a small edge mark beside the
     // eyebrow in the top row, the title owns a my-auto band, the author sits
     // under a rule at the foot.
-    const title2 = within(v2.el).getByText(VARIANT_TITLES[2]);
+    const title2 = within(v2!.el).getByText(VARIANT_TITLES[2]);
     expect(title2.parentElement?.classList.contains("my-auto")).toBe(true);
-    const svg2 = v2.el.querySelector("svg[data-channel]");
+    const svg2 = v2!.el.querySelector("svg[data-channel]");
     const topRow = svg2?.parentElement;
     expect(topRow?.classList.contains("justify-between")).toBe(true);
     expect(topRow?.textContent).toContain("Science Fiction");
-    const author2 = within(v2.el).getByText("Anonymus");
+    const author2 = within(v2!.el).getByText("Anonymus");
     expect(author2.classList.contains("border-t")).toBe(true);
 
     // The three compositions are pairwise different markup even with the

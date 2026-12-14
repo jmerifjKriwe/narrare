@@ -1338,7 +1338,7 @@ def typescript_help(root: Path) -> str:
         "      || (a.topic < b.topic ? -1 : a.topic > b.topic ? 1 : 0))\n"
         "    .map((group) => {\n"
         "      const localized = group.locales[wanted];\n"
-        f'      const picked = localized ?? group.locales["{SOURCE_LOCALE}"];\n'
+        f'      const picked = localized ?? group.locales["{SOURCE_LOCALE}"]!;\n'
         "      return {\n"
         "        id: group.id,\n"
         "        capability: group.capability,\n"

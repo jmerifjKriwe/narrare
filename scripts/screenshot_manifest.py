@@ -605,6 +605,18 @@ def shots_for_paths(changed: Iterable[str]) -> list[str] | None:
     return [shot.name for shot in SHOTS if shot.name in selected]
 
 
+def selection_is_full(shots: str) -> bool:
+    """Whether a comma-separated decide selection covers the whole manifest.
+
+    The comparison is set-based against this checkout's manifest, so order
+    and duplicates do not matter; an empty or unknown name makes it False.
+    The screenshots publish step uses it to tell a full capture (which may
+    mirror onto a pending branch) from a subset capture (which must not).
+    """
+    selected = {name.strip() for name in shots.split(",") if name.strip()}
+    return selected == {shot.name for shot in SHOTS}
+
+
 def validate_shots(shots: Sequence[Shot]) -> None:
     """Reject a manifest the capture and index cannot honour."""
     seen: set[str] = set()
