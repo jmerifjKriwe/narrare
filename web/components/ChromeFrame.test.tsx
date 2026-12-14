@@ -152,7 +152,7 @@ it("the settled chrome leads with the skip link to the one main (D5)", async () 
   expect(screen.getAllByRole("banner")).toHaveLength(1);
 });
 
-it("the standalone settled frame also carries the skip link to its main (D5)", async () => {
+it("the standalone settled frame carries the skip link past its banner (D5, H2)", async () => {
   applyLocale("de");
   render(
     <ChromeFrame standalone>
@@ -160,7 +160,10 @@ it("the standalone settled frame also carries the skip link to its main (D5)", a
     </ChromeFrame>,
   );
   const skip = await screen.findByRole("link", { name: catalogText(de, "shell.skipToContent") });
-  expect(skip.getAttribute("href")).toBe("#main");
+  // Standalone routes target the sentinel the banner headers render
+  // last, so the next Tab reaches content; the settled chrome targets
+  // #main above. The sentinel landing is pinned by the setup E2E leg.
+  expect(skip.getAttribute("href")).toBe("#skip-destination");
   expect(screen.getAllByRole("main")).toHaveLength(1);
 });
 

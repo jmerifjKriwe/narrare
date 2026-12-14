@@ -133,4 +133,14 @@ describe("Task 10 — the WizardHeader owns the setup h1 (D2)", () => {
     expect(headings).toHaveLength(1);
     expect(headings[0]!.textContent).toBe(t("setup.welcome.wordmark"));
   });
+
+  it("renders the skip destination as the banner's last element (H2)", async () => {
+    renderHeader(2);
+    await stepper();
+    const banner = screen.getAllByRole("banner")[0]!;
+    const sentinel = banner.querySelector("#skip-destination");
+    expect(sentinel).toBeTruthy();
+    expect(banner.lastElementChild).toBe(sentinel);
+    expect(sentinel?.getAttribute("tabindex")).toBe("-1");
+  });
 });

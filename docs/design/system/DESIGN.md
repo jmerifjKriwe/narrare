@@ -301,7 +301,11 @@ task is only the order of work.
 ### Skip link (D5)
 
 The settled chrome renders a skip link as its first focusable element,
-pointing at `#main`; the transient boot branch renders none. The element
+pointing at `#main`; on standalone setup routes it points at the
+`#skip-destination` sentinel each banner header renders last, so the
+next Tab reaches route content instead of banner controls — the
+single `<main>` landmark is preserved either way. The transient boot
+branch renders none. The element
 lands with the shell pattern (Task 5) and is proven by the first-Tab
 reachability assertion there. This entry is the norm; the settled-only
 placement is the decision.

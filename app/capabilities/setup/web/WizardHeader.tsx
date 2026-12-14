@@ -196,6 +196,10 @@ export function WizardHeader({
           </button>
         </div>
       </div>
+      {/* Skip-link destination: the shell skip link lands here on
+          standalone routes — after every banner control — so the next
+          Tab reaches step content, not the completed-step links. */}
+      <span id="skip-destination" tabIndex={-1} className="sr-only" />
     </header>
   );
 }

@@ -127,13 +127,15 @@ export function ChromeFrame({
   return (
     <ShellOverlayProvider>
       {/* The skip link (D5): the settled chrome's first focusable element,
-          pointing at the one main landmark below. It renders only here —
+          pointing at the one main landmark below — on standalone routes at the
+          #skip-destination sentinel each banner header renders last, so
+          the next Tab reaches content, not banner controls. It renders only here —
           the boot branch in the shell root is transient and carries none —
           and it stands down with the rail drawer while the sheet covers
           the page. SR-only until focused, then a visible door (W7 shell
           layout also pads the full-bleed frame for the safe-area insets). */}
       <a
-        href="#main"
+        href={standalone ? "#skip-destination" : "#main"}
         inert={railOpen}
         className={`sr-only focus:not-sr-only focus:fixed focus:left-[calc(1rem+env(safe-area-inset-left))] focus:top-[calc(1rem+env(safe-area-inset-top))] focus:z-[60] focus:rounded-[var(--radius-sm)] focus:border focus:border-border focus:bg-panel focus:px-3 focus:py-2 focus:text-body focus:font-medium focus:text-foreground ${FOCUS}`}
       >

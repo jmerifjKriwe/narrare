@@ -96,6 +96,7 @@ export function WelcomePage() {
             {t("setup.welcome.engine")}
           </span>
         </div>
+        <span id="skip-destination" tabIndex={-1} className="sr-only" />
       </header>
 
       {/* Monumental welcome header */}

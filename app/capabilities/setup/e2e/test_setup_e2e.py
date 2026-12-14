@@ -624,3 +624,30 @@ def test_a_cross_origin_setup_write_is_refused_before_the_handler(page: Page, st
     assert refusal.status == 403
     assert refusal.json() == {"detail": "cross-origin request refused"}
     assert _rows("SELECT id FROM novels") == []
+
+
+def test_the_setup_skip_link_bypasses_the_banner(page: Page, stack: Stack) -> None:
+    """H2: on the standalone welcome the skip link lands past the banner —
+    focus reaches the skip-destination sentinel after the language
+    radios, and the next Tab reaches the first content door, never a
+    banner control. The one `<main>` landmark is preserved."""
+    page.goto(BASE + "/")
+    expect(page).to_have_url(BASE + "/setup")
+    expect(page.get_by_role("heading", name=t("setup.welcome.heroTitle"))).to_be_visible()
+    expect(page.get_by_role("main")).to_have_count(1)
+    expect(page.get_by_role("banner")).to_have_count(1)
+
+    skip = page.get_by_role("link", name=t("shell.skipToContent"), exact=True)
+    expect(skip).to_have_count(1)
+    page.keyboard.press("Tab")
+    expect(skip).to_be_visible()
+    assert skip.evaluate("el => el === document.activeElement")
+
+    page.keyboard.press("Enter")
+    assert page.evaluate("document.activeElement?.id") == "skip-destination"
+
+    page.keyboard.press("Tab")
+    # The first door after the banner is card 1's CTA (WelcomePage),
+    # ahead of the demo links — and crucially not a language radio.
+    expect(page.get_by_role("link", name=t("setup.welcome.card1.cta"))).to_be_focused()
+    assert_accessible(page)
