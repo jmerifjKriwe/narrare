@@ -1,6 +1,6 @@
 # The GitHub surface — a map
 
-**Status:** as configured on 2026-11-30 (first captured 2026-11-05) (the [GitHub platform design](../superpowers/specs/2026-11-05-github-platform-design.md) and the [tag-driven release design](../superpowers/specs/2026-11-30-tag-driven-release-design.md) are the record of the decisions and their reasons; this page is the map of what now exists, not a second rulebook)
+**Status:** as configured on 2026-12-12 (first captured 2026-11-05) (the [GitHub platform design](../superpowers/specs/2026-11-05-github-platform-design.md) and the [tag-driven release design](../superpowers/specs/2026-11-30-tag-driven-release-design.md) are the record of the decisions and their reasons; this page is the map of what now exists, not a second rulebook)
 
 What lives here: `.github/workflows/` (the workflows), `.github/actions/` (the
 composite setup and the `release-pr` detector), `.github/dependabot.yml`, the
@@ -11,16 +11,18 @@ why each piece is shaped the way it is lives in the design spec, not here.
 
 | File | Triggers | Jobs | Blocks merge |
 | --- | --- | --- | --- |
-| `ci.yml` | `pull_request`, `push: main`, `workflow_dispatch` | `lint-types` (calls `_lint.yml`), `changes` (calls the `release-pr` composite action), `tests` (calls `_test.yml`), `frontend`, `sonar`, `build`, `video-check`, `e2e-suites` (matrix, calls `_e2e.yml`), `dependency-review` (PR only), `workflow-lint`, `ci-required` | yes — `ci-required` is one of the ruleset's two required checks |
-| `release-gates.yml` | `pull_request`, `pull_request_review: [submitted]` | `changes` (calls the `release-pr` composite action), `version-bump` (release PR only), `container`, `container-e2e`, `container-upgrade`, `container-external` (approved release PR only), `release-gates-required` | yes — `release-gates-required` is the other required check; it reports green on a non-release PR so every PR carries it |
+| `ci.yml` | `pull_request`, `push: main`, `workflow_dispatch` | `lint-types` (calls `_lint.yml`), `changes` (calls the `release-pr` composite action), `tests` (calls `_test.yml`), `frontend`, `sonar` (advisory, ADR-104 — not in `ci-required`), `build`, `video-check`, `e2e-suites` (matrix, calls `_e2e.yml`), `dependency-review` (PR only), `workflow-lint`, `ci-required` | yes — `ci-required` is one of the ruleset's two required checks |
+| `release-gates.yml` | `pull_request`, `pull_request_review: [submitted]` | `changes` (calls the `release-pr` composite action), `version-bump` (release PR only), `container`, `container-gates` (calls `_container-gates.yml`; approved release PR only), `release-gates-required` | yes — `release-gates-required` is the other required check; it reports green on a non-release PR so every PR carries it |
 | `nightly.yml` | `schedule` (daily 03:17 UTC), `workflow_dispatch` | `gate`, `audit`, `lint-types`, `tests`, `frontend`, `build`, `container` (build + smoke, no push), `e2e-suites` (every capability), `nightly-result` | no — a red run reports through the [`ci/nightly` issue](#the-nightly-and-its-audit) |
-| `release-please.yml` | `push: main`, `workflow_dispatch` | `release-please` | no |
+| `release-please.yml` | `push: main`, `workflow_dispatch` | `release-please`, `notify-failure` (open, update or close the `ci/release-please` issue) | no |
 | `codeql.yml` | `pull_request` (every PR), `push: main` (code paths), `schedule` (weekly, Sunday 06:07 UTC), `workflow_dispatch` | `analyze` (matrix: `python`, `javascript-typescript`, `actions`) | no — advisory |
-| `scorecard.yml` | `schedule` (weekly, Sunday 07:11 UTC), `push: main`, `branch_protection_rule`, `workflow_dispatch` | `analysis` | no — advisory |
+| `scorecard.yml` | `schedule` (weekly, Sunday 07:11 UTC), `push: main`, `branch_protection_rule`, `workflow_dispatch` | `analysis`, `notify-failure` (open, update or close the `ci/scorecard` issue on push and weekly runs) | no — advisory |
 | `pins.yml` | `schedule` (monthly, 1st 08:23 UTC), `workflow_dispatch` | `check` | no — advisory; reports through the [`ci/tool-pins` issue](#dependabot) |
-| `fuzz.yml` | `schedule` (weekly, Sunday 05:17 UTC), `workflow_dispatch` | `fuzz` | no — advisory |
-| `mutation.yml` | `schedule` (monthly, 1st 04:17 UTC), `workflow_dispatch` | `mutation` (mutmut over `app/kernel`, report artifact) | no — advisory |
-| `publish.yml` | `push: tags: ['v*']`, `workflow_dispatch` (a tag input) | `resolve` (checkout the tag, wait for its draft, resolve the identity), `container` (build, size ceiling, smoke, push the candidate), `container-e2e`, `container-upgrade`, `container-external`, `publish` (choose which shared tags may move, promote, sign, record the digest, publish the draft last), `notify-failure` (open, update or close the `ci/publish` issue for the tag) | no — a failed publish leaves the Release a draft, fails the run and reports through the `ci/publish` issue |
+| `fuzz.yml` | `schedule` (weekly, Sunday 05:17 UTC), `workflow_dispatch` | `fuzz`, `notify-failure` (open, update or close the `ci/fuzz` issue on weekly runs) | no — advisory |
+| `mutation.yml` | `schedule` (monthly, 1st 04:17 UTC), `workflow_dispatch` | `mutation` (mutmut over `app/kernel`, report artifact), `untested` (the map of functions no test reaches), `notify-failure` (open, update or close the `ci/mutation` issue on monthly runs) | no — advisory |
+| `screenshots.yml` | `push: main`, `schedule` (weekly, Sunday 06:00 UTC), `workflow_dispatch` | `decide` (whether a commit owes a regeneration), `screenshots` (regenerate the README images, open or defer to an update PR), `notify-failure` (open, update or close the `ci/screenshots` issue on push and weekly runs; a decide-skip reports nothing) | no — advisory; deliberately not a required check |
+| `demo-videos.yml` | `workflow_dispatch`, `push: main` (a push regenerates only when a non-merge commit in its range carries the `Demo videos: regenerate` footer) | `decide` (whether the event asked for a run), `render` (matrix, one film per recipe, plus review sheets), `publish` (open the update PR on a new branch, or push onto an already-open film PR's branch instead of dropping the render), `notify-failure` (open, update or close the `ci/demo-videos` issue on push runs; a decide-skip reports nothing) | no — advisory; deliberately not a required check |
+| `publish.yml` | `push: tags: ['v*']`, `workflow_dispatch` (a tag input) | `resolve` (checkout the tag, wait for its draft, resolve the identity), `container` (build, size ceiling, smoke, push the candidate), `container-gates` (calls `_container-gates.yml`), `publish` (choose which shared tags may move, promote, sign, record the digest, publish the draft last), `notify-failure` (open, update or close the `ci/publish` issue for the tag) | no — a failed publish leaves the Release a draft, fails the run and reports through the `ci/publish` issue |
 
 `publish.yml` builds the release image from the tag itself. `resolve` reads the
 tag's Release and waits for its draft, then resolves the version, commit, image
@@ -52,8 +54,9 @@ displacement can never move a shared tag backward. A failure before the final
 step leaves the Release a draft. Within `publish.yml`, no release image is built
 before the tag or a second time after it. The approval-triggered
 `release-gates.yml` candidate remains a separate pre-merge gate and is not the
-image this workflow promotes. SBOM and build-provenance attestation are named
-in the workflow's own header as still missing, not silently absent. The final
+image this workflow promotes. The promoted digest carries a keyless cosign
+signature, a Syft SBOM attestation and a build-provenance attestation, all
+pushed to the registry beside it. The final
 job runs in the `release` environment; that environment currently has no
 protection rules, so publication is automatic once every gate succeeds — the
 human gate is the release-PR approval and the tag push, not a reviewer here.
@@ -65,7 +68,9 @@ same tag closes it, and a cancelled run is silent.
 (`on: workflow_call` only): each defines one job (`lint-types`, `tests`,
 `e2e`) and runs only when called — `ci.yml` and `nightly.yml`
 call them with the same job names, so aggregators never had to rename a
-gate. The Postgres service (pinned by digest, `pg17`) and the Playwright
+gate. `_container-gates.yml` is the same shape with three jobs
+(`container-e2e`, `container-upgrade`, `container-external`), called by
+`publish.yml` and `release-gates.yml` behind their `container` builds. The Postgres service (pinned by digest, `pg17`) and the Playwright
 cache live inside the reusables; the composite in `.github/actions/setup`
 carries uv, Python, the locked sync, pnpm, Node and just, one place for the
 versions — with `python: false` and `node: false` for the jobs that need
@@ -89,7 +94,7 @@ Three named, deliberate shapes a reader should not "fix":
   2. `sha_pinning_required` (see settings below) rejects the `./`
      self-reference.
   The trade is commented at every site (`ci.yml`, `release-gates.yml`,
-  `nightly.yml`, `_lint.yml`, `_test.yml`, `_e2e.yml`).
+  `nightly.yml`, `_lint.yml`, `_test.yml`, `_e2e.yml`, `_container-gates.yml`).
 - **Pin hygiene.** Actions are pinned by commit SHA with a trailing release
   comment; Dependabot's weekly `github-actions` group keeps them current.
   Five values it cannot see are read from the tree by
@@ -150,13 +155,30 @@ SHA>`, falling back to `origin/main` only when the payload SHA is absent;
 push to main: `--none`, dispatch: `--all`) and by the nightly gate
 (`--all`). Fail-open throughout: an unreadable range answers *every* suite,
 never none; an unrecognized path owes every suite — an unknown change is a
-reason to run more, not less. Stdlib only, so it runs before any `uv sync`.
+reason to run more, not less. The one narrow, name-based exception *inside*
+a `SHARED` surface and under its runner's collection root is the unit test
+file below: `test_*.py` under `app/` (pytest collects `app` in
+`pyproject.toml`; its second root, `scripts/tests`, is already inert), or
+a basename under `web/` with a Vitest suffix (`.test.*` or `.spec.*`) and
+a non-empty stem (Vitest collects under `web/` in `web/vite.config.ts`).
+It runs in the unit jobs and is executed by no browser leg, so it owes
+nothing even though the surface around it owes every suite. The resolver
+grants that exception only on a recognized `SHARED` surface under the
+collection root of the runner its name belongs to. Outside that
+eligibility there is no exception — a test name outside its runner's
+root, or under an unknown root, still fails open like any shared or
+unrecognized path, whether or not another package (for example `video/`,
+with its own Vitest config) runs the file in its own unit job; and a file
+under `tests/` that is not test-named (conftest, fakes) still fails open
+to every suite: the resolver is a pure path function and does not inspect
+imports. Stdlib only, so it runs before any `uv sync`.
 The classes:
 
 | Class | Paths | Owes |
 | --- | --- | --- |
 | `HARNESS` | `.github/workflows/`, `.github/actions/` | the smoke suite `settings` alone — proof the harness still works. Settings was fastest in the pre-rebuild PR #594 measurement; the tree now carries seven suites and those old timings are history. Fails open to every suite when no suite-owning capability carries the smoke |
-| `TOOLING` | `web/scripts/`, `web/lib/test/` | nothing; checked before `SHARED` so build/test helpers do not masquerade as the web shell |
+| `TOOLING` | `web/scripts/`, `web/lib/test/` | nothing; checked before `SHARED` so build/test helpers do not masquerade as the web shell; the same narrow before-`SHARED` position holds for unit test files (next row) |
+| *(a unit test file)* | `test_*.py` under `app/` (pytest's collection root), or a basename under `web/` (Vitest's collection root) ending in a Vitest suffix (`.test.*` or `.spec.*`) with a non-empty stem; inside a `SHARED` surface, with no `e2e` segment, outside `app/capabilities/` and not a shell-leg path | nothing; checked before `SHARED` — unit test files run in the unit jobs and no browser leg executes them. A file under `tests/` that is not test-named (conftest, fakes) is not covered and still fails open `SHARED`, and a test name outside its runner's collection root or under an unknown root is not eligible and fails open (shared surface or unrecognized), whether or not another package runs it in a unit job of its own |
 | `SHARED` | the `SHARED` tuple in `scripts/affected.py` — this table keeps no copy | every suite |
 | `RELEASE` | `pyproject.toml`, `uv.lock`, `CHANGELOG.md`, `.release-please-manifest.json`, `package.json`, `web/package.json`, `app/kernel/version.py`, `web/lib/api/openapi.json` | nothing, but only when a change touches *only* release files (checked first, before the shared overlaps) |
 | `INERT` | `.bestpractices.json`, `docs/`, `README*`, `CHANGELOG.md`, `LICENSE`, `AGENTS.md`, `CONTRIBUTING.md`, `TESTING.md`, `scripts/`, `docker-compose*.yml`, `.pre-commit-config.yaml`, `.release-please-manifest.json`, `.github/` | nothing |

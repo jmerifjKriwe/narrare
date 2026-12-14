@@ -38,14 +38,11 @@ import { IconRail } from "./IconRail";
 import { ShellStatus } from "./ShellStatus";
 import { TopBar } from "./TopBar";
 import { UpdateBanner } from "./UpdateBanner";
+import { FOCUS } from "../ui/card";
 
 /** Tailwind's `lg` (64rem), named once for the one script that must agree
  *  with the stylesheet: the rail returns to the layout at this width. */
 const DESK_QUERY = "(min-width: 64rem)";
-
-/** The drawer door's keyboard target: the shell's focus ring. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
 
 export function ChromeFrame({
   standalone = false,
@@ -129,7 +126,28 @@ export function ChromeFrame({
 
   return (
     <ShellOverlayProvider>
-      <div className={standalone ? "contents" : "flex h-dvh flex-col"}>
+      {/* The skip link (D5): the settled chrome's first focusable element,
+          pointing at the one main landmark below — on standalone routes at the
+          #skip-destination sentinel each banner header renders last, so
+          the next Tab reaches content, not banner controls. It renders only here —
+          the boot branch in the shell root is transient and carries none —
+          and it stands down with the rail drawer while the sheet covers
+          the page. SR-only until focused, then a visible door (W7 shell
+          layout also pads the full-bleed frame for the safe-area insets). */}
+      <a
+        href={standalone ? "#skip-destination" : "#main"}
+        inert={railOpen}
+        className={`sr-only focus:not-sr-only focus:fixed focus:left-[calc(1rem+env(safe-area-inset-left))] focus:top-[calc(1rem+env(safe-area-inset-top))] focus:z-[60] focus:rounded-[var(--radius-sm)] focus:border focus:border-border focus:bg-panel focus:px-3 focus:py-2 focus:text-body focus:font-medium focus:text-foreground ${FOCUS}`}
+      >
+        {t("shell.skipToContent")}
+      </a>
+      <div
+        className={
+          standalone
+            ? "contents"
+            : "flex h-dvh flex-col [padding-top:env(safe-area-inset-top)] [padding-bottom:env(safe-area-inset-bottom)] [padding-left:env(safe-area-inset-left)] [padding-right:env(safe-area-inset-right)]"
+        }
+      >
         {/* While the sheet stands it covers the bar and the release strip as
             much as the page: both go inert with `main`, so a screen reader
             cannot browse or activate controls behind it (the WAI modal

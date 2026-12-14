@@ -12,8 +12,10 @@ from typing import TYPE_CHECKING, cast
 import pytest
 
 from app.kernel.tests.demo_video_fakes import (
+    DEFAULT_BOX,
     FAKE_ORIGIN,
     FakeAPI,
+    FakeLocator,
     FakeResponse,
     fake_expect,
     fake_page,
@@ -38,8 +40,6 @@ if TYPE_CHECKING:
     import httpx
     from playwright.sync_api import Locator, Page
 
-    from app.kernel.tests.demo_video_fakes import FakeLocator
-
 
 SETUP_URL = f"{FAKE_ORIGIN}/api/setup"
 # A screen this slow to arrive would read as navigation if it started the next
@@ -49,10 +49,12 @@ NAVIGATION_SETTLE_SECONDS = 0.7
 # content is drawn; the Dead Signal card is the content the chapter may open on.
 LIBRARY_CONTENT_SECONDS = 0.8
 CHAPTER_IDS = ("welcome", "structure", "form", "ai_rules", "library")
-# The structure screen's two sections and the ai-rules screen's two columns: the
-# blocks the split beats frame and the ai_rules caption must keep clear.
-TYPOLOGY_SECTION_BOX = {"x": 60.0, "y": 120.0, "width": 760.0, "height": 280.0}
-FORM_SECTION_BOX = {"x": 60.0, "y": 420.0, "width": 760.0, "height": 280.0}
+# The structure screen's two pick cards (each beat frames its own card) and
+# the welcome chapter's union: heading, new-work card title and demo link.
+TYPOLOGY_CARD_BOX = {"x": 60.0, "y": 160.0, "width": 700.0, "height": 110.0}
+FORM_CARD_BOX = {"x": 60.0, "y": 430.0, "width": 700.0, "height": 150.0}
+WELCOME_HEADING_BOX = {"x": 200.0, "y": 80.0, "width": 880.0, "height": 120.0}
+NEW_WORK_BOX = {"x": 60.0, "y": 340.0, "width": 220.0, "height": 36.0}
 ROLE_GROUP_BOX = {"x": 60.0, "y": 300.0, "width": 760.0, "height": 420.0}
 CANON_SECTION_BOX = {"x": 840.0, "y": 120.0, "width": 380.0, "height": 360.0}
 # The library's recorded hold: its caption's reading measure (160 frames at the
@@ -143,7 +145,7 @@ SELECTIONS = frozenset({"typology", "form", "role"})
 # pre-click snapshot is the only thing that can keep the chapter's focus.
 LEAVING_FOCUS = {
     "dead-signal-link": "dead-signal-link",
-    "continue-step-3": "form-group:..",
+    "continue-step-3": "form",
     "continue-step-4": "role",
 }
 
@@ -238,8 +240,10 @@ def _capture_first_start(
     page.roles.update(ROLES)
     page.labels.update({"Working title (bound)": "title", "Genre (bound)": "genre"})
     page.boxes["role:.."] = ROLE_GROUP_BOX
-    page.boxes["typology:../.."] = TYPOLOGY_SECTION_BOX
-    page.boxes["form-group:.."] = FORM_SECTION_BOX
+    page.boxes["typology"] = TYPOLOGY_CARD_BOX
+    page.boxes["form"] = FORM_CARD_BOX
+    page.boxes["welcome"] = WELCOME_HEADING_BOX
+    page.boxes["text:Open a new work"] = NEW_WORK_BOX
     page.boxes["canon:../../.."] = CANON_SECTION_BOX
     page.disabled.update({"title", "genre"})
     page.values.update({"title": "Dead Signal", "genre": "Science Fiction", "canon": "3"})
@@ -281,6 +285,16 @@ def _capture_first_start(
     monkeypatch.setattr(first_start, "Recorder", partial(SpyRecorder, clock=clock.monotonic))
     monkeypatch.setattr(first_start, "expect", fake_expect)
     monkeypatch.setattr(recorder_module, "expect", fake_expect)
+    # The fake scroll only records; a real one brings the form pick back
+    # into the viewport after the answer reset scrolled it away.
+    original_scroll = FakeLocator.scroll_into_view_if_needed
+
+    def scroll_into_view(self: FakeLocator, **kwargs: object) -> None:
+        if self.key == "form":
+            page.boxes["form"] = FORM_CARD_BOX
+        original_scroll(self, **kwargs)
+
+    monkeypatch.setattr(FakeLocator, "scroll_into_view_if_needed", scroll_into_view)
 
     clip = first_start.capture(cast("Page", page), cast("httpx.Client", api), "", "en")
     return SimpleNamespace(
@@ -346,9 +360,13 @@ def test_capture_drives_the_real_setup_order_and_returns_no_suggestions(
     assert clip.chapters[-1].end == pytest.approx(clip.duration)
     assert all(chapter.focus is not None for chapter in clip.chapters if chapter.id != "ai_rules")
     assert chapters["ai_rules"].focus is None
-    # Each structure beat frames its own section of the one screen.
-    assert chapters["structure"].focus == _normalized(TYPOLOGY_SECTION_BOX)
-    assert chapters["form"].focus == _normalized(FORM_SECTION_BOX)
+    # The welcome chapter frames both doors: heading, new-work title, demo link.
+    assert chapters["welcome"].focus == _union(
+        [WELCOME_HEADING_BOX, NEW_WORK_BOX, dict(DEFAULT_BOX)]
+    )
+    # Each structure beat frames its own pick card of the one screen.
+    assert chapters["structure"].focus == _normalized(TYPOLOGY_CARD_BOX)
+    assert chapters["form"].focus == _normalized(FORM_CARD_BOX)
     # The ai_rules caption keeps clear of the role cards and the strictness card:
     # the union of the two columns, measured at the chapter close.
     assert chapters["ai_rules"].keep_clear == _union([ROLE_GROUP_BOX, CANON_SECTION_BOX])
@@ -517,7 +535,7 @@ def test_capture_drives_the_real_setup_order_and_returns_no_suggestions(
         "title",
         "typology",
         "structure",
-        "form-group:..",
+        "form",
         "role",
         "ai-rules",
         "connection",
@@ -557,7 +575,7 @@ def test_capture_completes_when_answering_does_not_reset_the_scroll(
     chapters = {chapter.id: chapter for chapter in clip.chapters}
 
     assert [chapter.id for chapter in clip.chapters] == list(CHAPTER_IDS)
-    assert chapters["form"].focus == _normalized(FORM_SECTION_BOX)
+    assert chapters["form"].focus == _normalized(FORM_CARD_BOX)
     assert captured.clicks == [
         ("dead-signal-link", True),
         ("continue-step-2", False),
@@ -618,7 +636,7 @@ def test_library_records_a_paint_marker_and_starts_immediately(
         (marker.chapter_id, marker.edge, marker.min_live, marker.crop) for marker in markers
     ] == [
         ("welcome", "outgoing", 3.4, (138, 138, 462, 222)),
-        ("structure", "incoming", 3.2, (138, 138, 462, 222)),
+        ("structure", "incoming", 3.2, (78, 228, 1152, 417)),
         ("form", "outgoing", 3.6, (0, 0, 1920, 144)),
         ("ai_rules", "incoming", 3.8, (138, 138, 462, 222)),
         ("ai_rules", "outgoing", 3.8, (0, 0, 1920, 648)),

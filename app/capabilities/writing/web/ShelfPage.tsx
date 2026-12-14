@@ -3,7 +3,8 @@ import { useCallback, useEffect, useId, useRef, useState, type MouseEvent, type 
 import { type Novel } from "@shell/lib/api/client";
 import { useTranslation } from "@shell/lib/i18n";
 import { usePageTitle } from "@shell/lib/pageTitle";
-import { useActivityQuery, useNovelsQuery, takeNovelDeletedElsewhere } from "@shell/lib/query";
+import { useActivityQuery, takeNovelDeletedElsewhere } from "./writingQuery";
+import { useNovelsQuery } from "@shell/lib/query";
 import { formatWordCount } from "@shell/lib/words";
 import { Icon, type IconName } from "@shell/ui/icons";
 
@@ -17,6 +18,7 @@ import { ShelfHero } from "./ShelfHero";
 import { ShelfSearch } from "./ShelfSearch";
 import { ShelfSearchEmpty } from "./ShelfSearchEmpty";
 import { ShelfError, ShelfLoading } from "./ShelfStates";
+import { FOCUS, SERIF } from "@shell/ui/card";
 
 /**
  * The library shelf — the `shelf` draft family ported 1:1 onto the shell's
@@ -67,13 +69,6 @@ import { ShelfError, ShelfLoading } from "./ShelfStates";
  * editNote, info → document.
  */
 
-/** The brand serif, the BookCover pattern: one stack, read from the token. */
-const SERIF = "[font-family:var(--font-serif)]";
-
-/** The shell's focus ring on every control this page offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
-
 /** One metric chip — the draft's quick-metrics geometry. */
 function MetricChip({
   icon,
@@ -116,7 +111,6 @@ export function ShelfPage() {
   // subscribes to the same key, so one ask serves both surfaces.
   const activity = useActivityQuery();
   const doorsNoteId = useId();
-  const bannerNoteId = useId();
   const emptyNoteId = useId();
   usePageTitle(t("writing.shelf.title"));
 
@@ -366,7 +360,7 @@ export function ShelfPage() {
 
         {/* The activity banner — Task 10's surface, live on the aggregate;
             the goal line reads the atelier's daily goal (W4 row 25). */}
-        <ShelfBanner noteId={bannerNoteId} />
+        <ShelfBanner />
       </div>
 
       {/* The new-book dialog — mounted only while open, so its answers are

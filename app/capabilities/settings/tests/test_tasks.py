@@ -16,15 +16,16 @@ from app.api.main import app
 from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.contracts.models import User
 from app.kernel.db.session import Session
+from app.kernel.llm.repositories import ProfileRepository, ProviderRepository
 from app.kernel.llm.resolution import KNOWN_TASK_KEYS
-from app.kernel.secrets import KeyUnavailableError
+from app.kernel.secrets import KeyUnavailableError, save_key
 
 pytestmark = pytest.mark.timeout(30)
 
 
 def _client() -> AsyncClient:
     """An HTTP client that drives the real application through ASGI."""
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    return AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost")
 
 
 async def _create_model(
@@ -47,6 +48,38 @@ def _row(rows: list[dict[str, object]], task_key: str) -> dict[str, object]:
     """The one row of a task key, so a reordering shows up as a failed lookup."""
     [row] = [row for row in rows if row["task_key"] == task_key]
     return row
+
+
+async def test_a_gate_refused_default_provider_still_lists_the_tasks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A legacy keyed suffix-named default provider refuses at resolution;
+    the tasks read still lists every row (reading ``none``) so the settings
+    page loads and the endpoint can be repaired there."""
+    monkeypatch.setenv("NARRE_KEYRING", "off")
+    monkeypatch.setenv("NARRE_SECRET_KEY", Fernet.generate_key().decode())
+    monkeypatch.delenv("NARRE_LLM_PROVIDER", raising=False)
+    monkeypatch.delenv("NARRE_ALLOW_FAKE", raising=False)
+    async with Session() as session:
+        providers = ProviderRepository(session, LOCAL_USER_ID)
+        provider = await providers.create(
+            name="Legacy", kind="openai-chat", base_url="http://ollama.lan:11434/v1"
+        )
+        column = save_key(provider.id, "sk-test-secret")
+        await providers.update(provider, api_key=column, api_key_hint="cret")
+        await ProfileRepository(session, LOCAL_USER_ID).create(
+            name="Legacy model", provider_id=provider.id, model="m", is_default=True
+        )
+        await session.commit()
+    async with _client() as client:
+        response = await client.get("/api/settings/tasks")
+        driver = await client.get("/api/settings/driver")
+    assert response.status_code == 200, response.text
+    rows = response.json()
+    routed = [row for row in rows if row["assignable"]]
+    assert routed and all(row["kind"] == "none" for row in routed)
+    assert driver.status_code == 200, driver.text
+    assert driver.json()["kind"] == "unconfigured"
 
 
 async def test_every_known_key_has_exactly_one_row() -> None:
@@ -268,11 +301,11 @@ async def test_task_rows_carry_the_profile_and_the_resolved_number() -> None:
     )
 
 
-async def test_a_lost_provider_key_is_a_named_502(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_a_lost_provider_key_is_a_named_503(monkeypatch: pytest.MonkeyPatch) -> None:
     """A key its tier can no longer produce fails the read, not the whole page.
 
     The list resolves every routable key, so a lost key is the read's failure:
-    the router names it as a 502 (as discovery already does), and the client
+    the coded 503 names it (as discovery answers a lost key), and the client
     can keep the models it did receive.
     """
     monkeypatch.setenv("NARRE_KEYRING", "off")
@@ -306,5 +339,6 @@ async def test_a_lost_provider_key_is_a_named_502(monkeypatch: pytest.MonkeyPatc
         monkeypatch.setattr(resolution, "load_key", broken_key)
         response = await client.get("/api/settings/tasks")
 
-    assert response.status_code == 502
-    assert "key" in response.json()["detail"]
+    assert response.status_code == 503
+    assert response.json()["detail"]["code"] == "key-unavailable"
+    assert "key" in response.json()["detail"]["detail"]

@@ -108,7 +108,7 @@ def _catalog_file(tmp_path: Path, entries: list[dict[str, object]]) -> Path:
 
 
 @pytest.fixture
-def test_catalog(model_directory: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def pinned_catalog(model_directory: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A catalog carrying the pinned tiny entry."""
     path = _catalog_file(tmp_path, [_PINNED])
     monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(path))
@@ -154,7 +154,7 @@ async def _count(session: AsyncSession, model: type) -> int:
 
 
 async def test_a_ready_accepted_entry_provisions_and_activates(
-    user: User, session: AsyncSession, test_catalog: Path, model_directory: Path
+    user: User, session: AsyncSession, pinned_catalog: Path, model_directory: Path
 ) -> None:
     """A ready install provisions the onnx profile, copies the manifest's
     acceptance, stamps the passed probe and flips the active row — and the
@@ -213,7 +213,7 @@ async def test_a_gated_entry_without_acceptance_refuses(
 
 
 async def test_the_probe_precedes_every_write(
-    user: User, session: AsyncSession, test_catalog: Path, model_directory: Path
+    user: User, session: AsyncSession, pinned_catalog: Path, model_directory: Path
 ) -> None:
     """A broken graph refuses with the probe's own sentence — and leaves no
     row: the previous profile stays active and unstamped."""
@@ -256,7 +256,7 @@ async def test_the_probe_precedes_every_write(
 async def test_a_pin_change_is_another_snapshot(
     user: User,
     session: AsyncSession,
-    test_catalog: Path,
+    pinned_catalog: Path,
     model_directory: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -278,7 +278,7 @@ async def test_a_pin_change_is_another_snapshot(
     }
     monkeypatch.setenv(
         "NARRE_EMBEDDING_CATALOG",
-        str(_catalog_file(test_catalog.parent / "repinned", [repinned])),
+        str(_catalog_file(pinned_catalog.parent / "repinned", [repinned])),
     )
     repinned_entry = load_catalog().entries[0]
     _stage_install(repinned_entry, model_directory)
@@ -327,7 +327,7 @@ async def test_the_endpoint_branch_honours_the_gate(user: User, session: AsyncSe
 async def test_an_unknown_and_an_unpinned_entry_refuse_in_a3s_order(
     user: User,
     session: AsyncSession,
-    test_catalog: Path,
+    pinned_catalog: Path,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -353,7 +353,7 @@ async def test_an_unknown_and_an_unpinned_entry_refuse_in_a3s_order(
 
 
 async def test_an_entry_that_is_not_ready_names_the_state_and_the_files(
-    user: User, session: AsyncSession, test_catalog: Path, model_directory: Path
+    user: User, session: AsyncSession, pinned_catalog: Path, model_directory: Path
 ) -> None:
     """Nothing under the model directory: the refusal names the state and
     every missing file — the download's own configuration_problems list."""
@@ -365,7 +365,7 @@ async def test_an_entry_that_is_not_ready_names_the_state_and_the_files(
     assert "tokenizer.json" in sentences
 
 
-def test_entry_values_derive_the_snapshot_from_the_entry(test_catalog: Path) -> None:
+def test_entry_values_derive_the_snapshot_from_the_entry(pinned_catalog: Path) -> None:
     """The entry, not the user, decides every hashed field; the name is the
     display label with the entry id as the fallback."""
     entry = load_catalog().entries[0]
@@ -403,3 +403,21 @@ def test_the_gate_refuses_a_half_configured_endpoint() -> None:
     assert cleartext.value.cleartext_fields == ("base_url",)
 
     gate_endpoint(base_url=LOCAL, has_key=False)  # local: no key needed
+
+
+def test_the_gate_refuses_a_keyed_suffix_named_cleartext_endpoint() -> None:
+    """A suffix name is no private proof once a key would ride cleartext; a
+    private IP literal with a key still passes."""
+    with pytest.raises(EmbeddingProvisionRefusedError) as refused:
+        gate_endpoint(base_url="http://embed.vendor.lan:8080/v1", has_key=True)
+    assert refused.value.cleartext_fields == ("base_url",)
+
+    gate_endpoint(base_url="http://192.168.1.42:8080/v1", has_key=True)
+
+
+def test_the_gate_keeps_refusing_a_keyless_suffix_named_endpoint_for_the_missing_key() -> None:
+    """Unchanged: keyless suffix-remote stays the missing-key refusal."""
+    with pytest.raises(EmbeddingProvisionRefusedError) as refused:
+        gate_endpoint(base_url="http://embed.vendor.lan:8080/v1", has_key=False)
+    assert refused.value.fields == ("api_key",)
+    assert refused.value.cleartext_fields == ()

@@ -58,7 +58,7 @@ async def _post_document(
 
 
 async def test_upload_chunks_a_document() -> None:
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         status, body = await _post_document(client, TEXT, "Notizen")
         assert status == 201
         assert body["title"] == "Notizen"
@@ -72,7 +72,7 @@ async def test_upload_chunks_a_document() -> None:
 
 
 async def test_search_returns_the_passage_with_the_term() -> None:
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         await _post_document(client, TEXT, "Notizen")
 
         response = await client.post("/api/knowledge/search", json={"query": "Leuchtturm"})
@@ -133,21 +133,21 @@ async def test_another_users_document_is_not_searchable() -> None:
             "Fremd", "Leuchtturm am Horizont, ganz allein."
         )
 
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         response = await client.post("/api/knowledge/search", json={"query": "Leuchtturm"})
         assert response.status_code == 200
         assert response.json() == []
 
 
 async def test_empty_document_is_rejected() -> None:
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         status, body = await _post_document(client, "   \n\n  ")
         assert status == 422
         assert body["detail"] == {"code": "document-empty", "detail": "document is empty"}
 
 
 async def test_title_falls_back_to_the_filename() -> None:
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         status, body = await _post_document(client, "Ein einzelner Absatz.")
         assert status == 201
         assert body["title"] == "notizen.txt"
@@ -208,7 +208,9 @@ async def test_the_refusal_is_machine_readable_through_the_api() -> None:
     await _ingest("Leuchtturm am Horizont.")
     app.dependency_overrides[get_embedding_provider] = lambda: _OtherModel()
     try:
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://localhost"
+        ) as client:
             response = await client.post("/api/knowledge/search", json={"query": "Leuchtturm"})
     finally:
         app.dependency_overrides.clear()
@@ -226,7 +228,9 @@ async def test_upload_without_an_embedding_provider_is_a_named_409() -> None:
     writes no row."""
     app.dependency_overrides[get_embedding_provider] = lambda: None
     try:
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://localhost"
+        ) as client:
             status, body = await _post_document(client, TEXT, "Notizen")
     finally:
         app.dependency_overrides.clear()
@@ -241,7 +245,9 @@ async def test_search_without_an_embedding_provider_is_a_named_409() -> None:
     """Search cannot embed its query: the 409 names the embedding, not the LLM."""
     app.dependency_overrides[get_embedding_provider] = lambda: None
     try:
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://localhost"
+        ) as client:
             response = await client.post("/api/knowledge/search", json={"query": "Leuchtturm"})
     finally:
         app.dependency_overrides.clear()
@@ -255,7 +261,7 @@ async def test_reembed_without_an_embedding_provider_is_a_named_409(
 ) -> None:
     """No embedding boundary serves the move: the same named 409, no job."""
     monkeypatch.delenv("NARRE_EMBEDDING_PROVIDER", raising=False)
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         response = await client.post("/api/knowledge/reembed")
 
     assert response.status_code == 409
@@ -272,7 +278,7 @@ async def test_an_upload_with_a_missing_model_file_answers_409_with_the_file_nam
     monkeypatch.setenv("NARRE_EMBEDDING_PROVIDER", "onnx")
     monkeypatch.setenv("NARRE_EMBEDDING_MODEL", "tiny-embedder-test")
     monkeypatch.setenv("NARRE_MODEL_DIR", str(tmp_path))  # no file, no manifest
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         response = await client.post(
             "/api/knowledge/documents", files={"file": ("Notiz.md", b"Text", "text/plain")}
         )
@@ -294,7 +300,9 @@ async def test_a_generation_switch_rebuilds_the_corpus_as_a_job(
 
     app.dependency_overrides[get_embedding_provider] = lambda: _OtherModel()
     try:
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://localhost"
+        ) as client:
             # The active generation is empty: the search answers [], and the
             # width guard has nothing of this generation to compare against.
             empty = await client.post("/api/knowledge/search", json={"query": "Leuchtturm"})
@@ -313,7 +321,9 @@ async def test_a_generation_switch_rebuilds_the_corpus_as_a_job(
 
     app.dependency_overrides[get_embedding_provider] = lambda: _OtherModel()
     try:
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://localhost"
+        ) as client:
             searched = await client.post("/api/knowledge/search", json={"query": "Leuchtturm"})
     finally:
         app.dependency_overrides.clear()
@@ -328,7 +338,7 @@ async def test_a_generation_switch_rebuilds_the_corpus_as_a_job(
 
 async def test_reembed_with_nothing_stale_refuses_with_409() -> None:
     """Nothing outside the active generation: the refusal, not a job."""
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         response = await client.post("/api/knowledge/reembed")
     assert response.status_code == 409
     assert response.json()["detail"] == "nothing to re-embed"
@@ -386,7 +396,7 @@ def _serve_handler_embeddings(monkeypatch: pytest.MonkeyPatch, provider: Embeddi
     async def resolving(session: AsyncSession, user_id: UUID) -> EmbeddingProvider | None:
         return provider
 
-    monkeypatch.setattr(knowledge_jobs, "resolve_embedding_provider", resolving)
+    monkeypatch.setattr("app.capabilities.knowledge.reembed.resolve_embedding_provider", resolving)
 
 
 @pytest.fixture
@@ -689,7 +699,7 @@ async def test_a_moved_pin_answers_the_coded_not_configured_response(
     catalog = Path(__file__).resolve().parents[3] / "kernel/testing/assets/test-catalog.json"
     monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(catalog))
     await _activate_onnx_profile("0" * 64)  # not the catalog's pinned sha256
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         response = await client.post(
             "/api/knowledge/documents",
             files={"file": ("Notiz.md", b"Text", "text/plain")},
@@ -710,7 +720,7 @@ async def test_a_broken_profile_does_not_block_the_reads_and_the_state_read(
     catalog = Path(__file__).resolve().parents[3] / "kernel/testing/assets/test-catalog.json"
     monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(catalog))
     await _activate_onnx_profile("0" * 64)
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         state = await client.get("/api/knowledge/embedding")
         assert state.status_code == 200
         body = state.json()
@@ -752,7 +762,7 @@ async def test_a_lost_key_answers_the_coded_key_unavailable_response(
         )
         await session.commit()
     await activate(profile)
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         response = await client.post("/api/knowledge/search", json={"query": "Leuchtturm"})
     assert response.status_code == 503
     assert response.json()["detail"]["code"] == "key-unavailable"
@@ -873,7 +883,7 @@ async def test_a_disabled_user_cannot_enqueue_the_reembed(
     await activate(profile)  # the env corpus becomes stale
     await _switch_ai_off()
 
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         response = await client.post("/api/knowledge/reembed")
 
     assert response.status_code == 409

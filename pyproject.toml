@@ -1,6 +1,6 @@
 [project]
 name = "narrare"
-version = "0.9.0"
+version = "0.10.1"
 description = "Local-first, AI-assisted creative writing."
 requires-python = ">=3.14"
 license = "MIT"
@@ -200,6 +200,7 @@ also_copy = [
   "deploy/",                     # test_unraid_template (deploy/unraid/narrare.xml), test_check_pins
   "docker-compose.dev.yml",      # test_check_pins: reads every file pin in the tree
   "docker-compose.release.yml",  # test_release_pipeline, test_check_pins
+  ".mise.toml", # test_check_pins: reads every file pin in the tree
   "Dockerfile",                  # test_catalog: the image's declared model directory
   ".dockerignore",               # test_catalog: the image context's exclusions
   "release-please-config.json",  # test_release_pipeline

@@ -215,18 +215,54 @@ regenerates the masters, and a run that changes no frame opens no PR.
 
 The same recipe runs as the `Screenshots` workflow. Every push to `main` starts
 its short `decide` job, which skips capture unless a UI-relevant path changed
-(`web/`, `app/capabilities/*/web/`, `i18n/`, `scripts/screenshots.py` or
-`scripts/screenshot_manifest.py`) or a commit footer overrides the decision.
-Manual dispatch and the Sunday schedule (`0 6 * * 0`) always capture. When a run
-changes a frame or the index it opens a pull request; if a screenshot update
-pull request is already open, the run leaves that PR untouched instead of
-opening a duplicate, and does not update or force-push its branch. The pending
-PR may be stale after newer UI changes: close or replace it when the newer
-captured diff matters. The workflow is advisory and never a required check. The
-footer `Screenshots: regenerate` forces a run; `Screenshots: skip` suppresses one
+(`web/` or `app/capabilities/*/web/` — except the files under those prefixes
+that cannot change a frame: test and spec files, the `web/lib/test/` helpers,
+typecheck-only config and non-English catalogs — `i18n/en.json`,
+`scripts/screenshots.py` or `scripts/screenshot_manifest.py`) or a commit
+footer overrides the decision. The decide range widens to the last successful
+run of this workflow when that commit is an ancestor of the pushed commit, so
+a UI change in a push displaced by a newer queued push still triggers capture.
+A change to a path a frame shows recaptures only that frame's shot or shots; a
+shared or unmapped UI path recaptures every frame, and the index is always
+complete.
+Manual dispatch and the Sunday schedule (`0 6 * * 0`) always capture every
+frame from `main`: a dispatch from a feature branch still checks out `main`,
+so the update pull request proposes only frames and the index against
+`main`, never feature-branch commits. A push instead captures the commit
+that triggered it — the commit the decide job selected shots against — so a
+newer `main` commit that renames or removes a shot cannot break that
+selection; the run log notes the captured commit alongside the triggering
+event, ref and commit. When a run changes a frame or the index it opens a
+pull request; if a screenshot update pull request is already open, the run
+stacks a normal commit carrying the newest captures onto that PR's branch
+(fast-forward, never a force push) instead of opening a duplicate, so a
+frame captured while the PR was pending is never discarded. The workflow is
+advisory and never a required check. The footer `Screenshots: regenerate`
+forces a run; `Screenshots: skip` suppresses one
 unless a UI path changed too. Footers are read from the pushed commits, never
 from a merge commit's generated body, so a pull request title cannot trigger a
-capture.
+capture. The workspace frames show the AI Assistant dock as not yet
+available; that is the real UI and stays visible in the captures — never
+crop it out to imply a feature the app does not have.
+
+**The demo films.** `just demo-video` captures and renders one recipe from
+`docs/demos/` into `assets/video/`; it boots the same real stack as the
+screenshots and needs system `ffmpeg` 5 or newer for alignment and the
+review sheets. The same recipe
+set runs as the `Demo videos` workflow, advisory like `Screenshots` and never
+a required check. Films regenerate only on request: a manual dispatch always
+renders every shipped film, and a push to `main` renders only when one of its
+non-merge commits carries the `Demo videos: regenerate` footer — the decide
+job (`scripts/demo_video_decide.py`) scans the pushed commit messages for
+that footer, never a merge commit's generated body. A commit that changes
+what a film shows (the recipes in `docs/demos/` name the filmed surfaces)
+should carry the footer; without it the films stay as committed, so a push
+that touches only film paths — including the merge of the film PR itself —
+renders nothing. Each recipe renders in its own matrix job; the publish job
+collects the films, opens a pull request when one changed, and pushes onto an
+already-open demo-video update PR instead of dropping the render. Review the
+films against the `demo-sheets-<recipe>` artifacts (and the timing tables in
+the render logs) before merging.
 
 **What runs on every commit:** The secret scan (`scripts/check_secrets.py
 --staged`) checks the staged blobs against `.gitleaks.toml` and blocks the
@@ -279,7 +315,7 @@ git config merge.narrare-generated.driver "uv run python scripts/merge_json.py -
 
 The generated driver rebuilds the capability views and `openapi.json`
 in-process. `web/lib/api/schema.d.ts` is produced by the Node
-`openapi-typescript` step and stays manual: after a merge that touches it, run
+`openapi-typesafe` step and stays manual: after a merge that touches it, run
 `just generate`.
 
 ## Code of Conduct

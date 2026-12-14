@@ -1207,3 +1207,23 @@ def test_second_backup_root_failure_leaves_no_empty_root(
     assert len(calls) == 2
     assert _backups(masters.parent, index.parent) == []
     assert _index_temps(index) == []
+
+
+def test_user_guide_embeds_match_the_manifest() -> None:
+    """Guide frames exist and carry the manifest caption as their alt text.
+
+    The guide's hand-written embeds drifted from the frames once with no
+    gate noticing (audit F19); the manifest caption is now the pinned alt,
+    the same contract the README gallery already has.
+    """
+    guide_path = ROOT / "docs" / "user" / "guide.md"
+    guide = guide_path.read_text(encoding="utf-8")
+    embeds = re.findall(r"!\[([^\]]*)\]\(([^)]+)\)", guide)
+    assert len(embeds) == 7
+    by_filename = {shot.filename: shot for shot in SHOTS}
+    for alt, target in embeds:
+        resolved = (guide_path.parent / target).resolve()
+        assert resolved.is_file(), target
+        shot = by_filename.get(resolved.name)
+        assert shot is not None, target
+        assert alt == shot.caption, target

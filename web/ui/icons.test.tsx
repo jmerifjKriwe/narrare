@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * The icon set's contract, pinned as records rather than single samples:
- * `icons` carries exactly the seventy-one names (the wave's whole vocabulary
+ * `icons` carries exactly the seventy-two names (the wave's whole vocabulary
  * — a name that drifts in or out breaks a P9 consumer), and every one of
  * them renders through `Icon` as the same hidden 16×16 svg — stroked in
  * the ink around it, filled with nothing, sized by `size` alone. The
@@ -14,15 +14,17 @@ import { afterEach, describe, expect, it } from "vitest";
 import { Icon, icons, type IconName } from "./icons";
 
 /**
- * The seventy-one names, verbatim: the set is exactly this and no more.
+ * The seventy-two names, verbatim: the set is exactly this and no more.
  *
- * The first twenty-one are the app's own vocabulary (the library, the
+ * The first twenty-two are the app's own vocabulary (the library, the
  * editor, the knowledge base, the chat, the settings, the shell's
- * rails and their marks — plus planning's scene plan and writing's pen
- * nib. Of these, the workspace's two dock tabs wear knowledge's stack
- * and, since #870, writing's nib; planning's plan is workspace
- * vocabulary, not a tab — dock ids are the registry's: knowledge and
- * writing). The twenty-four that follow are the drafted
+ * rails and their marks — plus planning's scene plan and writing's two
+ * dock glyphs, the lore nib and the narratrix bubble. Of these, the
+ * workspace's dock tabs wear knowledge's stack, since #870 writing's
+ * nib beside the narratrix bubble; planning's plan is workspace
+ * vocabulary, not a tab — dock ids are the registry's: knowledge,
+ * writing.lore and writing.narratrix). The twenty-four that follow are
+ * the drafted
  * concepts the Literary Modernism screens introduce — deviation #1
  * (spec §6.9): the drafts speak in Material Symbols, the app keeps its
  * own hand-drawn faces, and a Material name pins only the *concept*.
@@ -48,6 +50,7 @@ const THE_SET = [
   "write",
   "knowledge",
   "chat",
+  "writing.narratrix",
   "settings",
   "focus",
   "railHide",
@@ -64,7 +67,7 @@ const THE_SET = [
   "expandLess",
   "selectChevron",
   "planning",
-  "writing",
+  "writing.lore",
   // The drafted concepts.
   "autoStories",
   "bookmarkCollection",
@@ -144,7 +147,7 @@ const SVG_CONTRACT = {
 
 /** The svg one glyph renders as; throws naming the glyph when none renders. */
 function svgOf(name: IconName, size?: number): SVGSVGElement {
-  const { container } = render(<Icon name={name} size={size} />);
+  const { container } = render(<Icon name={name} {...(size !== undefined ? { size } : {})} />);
   const svg = container.querySelector("svg");
   if (!svg) throw new Error(`${name} renders no svg`);
   return svg;
@@ -182,6 +185,7 @@ const BOX_MAX = 13.65;
 function arcInk(from: readonly [number, number], p: number[]): number[] {
   const [rx, ry, rotation, large, sweep, x2, y2] = p;
   const [x1, y1] = from;
+  if (rx === undefined || ry === undefined || rotation === undefined || large === undefined || sweep === undefined || x2 === undefined || y2 === undefined) throw new Error("arc ends mid-command");
   if (rotation !== 0) throw new Error("arc rotated — the box pass reads rotation-0 arcs only");
   if (rx === ry) {
     const mx = (x1 + x2) / 2;
@@ -242,8 +246,9 @@ function pathInk(d: string): number[] {
   let command = "";
   let i = 0;
   while (i < tokens.length) {
-    if (/[A-Za-z]/.test(tokens[i])) {
-      command = tokens[i];
+    const token = tokens[i];
+    if (token !== undefined && /[A-Za-z]/.test(token)) {
+      command = token;
       i += 1;
       if (command === "Z") {
         pen = start;
@@ -262,38 +267,58 @@ function pathInk(d: string): number[] {
     const p = tokens.slice(i, i + arity).map(Number);
     if (p.length < arity) throw new Error(`path ends mid-command: ${d}`);
     switch (command) {
-      case "M":
-        pen = [p[0], p[1]];
+      case "M": {
+        const [mx, my] = p;
+        if (mx === undefined || my === undefined) throw new Error(`path ends mid-command: ${d}`);
+        pen = [mx, my];
         start = pen;
-        values.push(p[0], p[1]);
+        values.push(mx, my);
         break;
-      case "L":
-        pen = [p[0], p[1]];
-        values.push(p[0], p[1]);
+      }
+      case "L": {
+        const [lx, ly] = p;
+        if (lx === undefined || ly === undefined) throw new Error(`path ends mid-command: ${d}`);
+        pen = [lx, ly];
+        values.push(lx, ly);
         break;
-      case "H":
-        pen = [p[0], pen[1]];
-        values.push(p[0]);
+      }
+      case "H": {
+        const hx = p[0];
+        if (hx === undefined) throw new Error(`path ends mid-command: ${d}`);
+        pen = [hx, pen[1]];
+        values.push(hx);
         break;
-      case "V":
-        pen = [pen[0], p[0]];
-        values.push(p[0]);
+      }
+      case "V": {
+        const vy = p[0];
+        if (vy === undefined) throw new Error(`path ends mid-command: ${d}`);
+        pen = [pen[0], vy];
+        values.push(vy);
         break;
+      }
       case "C":
-      case "Q":
-        pen = [p[p.length - 2], p[p.length - 1]];
+      case "Q": {
+        const secondLast = p[p.length - 2];
+        const last = p[p.length - 1];
+        if (secondLast === undefined || last === undefined) throw new Error(`path ends mid-command: ${d}`);
+        pen = [secondLast, last];
         values.push(...p);
         break;
+      }
       case "S":
       case "T":
         // Their first control point is a reflection of the previous
         // command's — geometry the tokens never carry, so the scan would
         // under-count the hull it promises to bound.
         throw new Error("path draws with S/T — their reflected control point never enters the scan");
-      case "A":
+      case "A": {
         values.push(...arcInk(pen, p));
-        pen = [p[5], p[6]];
+        const ax = p[5];
+        const ay = p[6];
+        if (ax === undefined || ay === undefined) throw new Error(`path ends mid-command: ${d}`);
+        pen = [ax, ay];
         break;
+      }
     }
     i += arity;
   }
@@ -327,7 +352,7 @@ function geometryValues(svg: SVGSVGElement): number[] {
 afterEach(cleanup);
 
 describe("icons", () => {
-  it("carries exactly the seventy-one names of the set, verbatim", () => {
+  it("carries exactly the seventy-two names of the set, verbatim", () => {
     expect(Object.keys(icons).sort()).toEqual([...THE_SET].sort());
   });
 
@@ -362,10 +387,10 @@ describe("icons", () => {
     ).toEqual([]);
   });
 
-  it("keeps all seventy-one drawings distinct — cross dismisses, close folds a panel", () => {
+  it("keeps all seventy-two drawings distinct — cross dismisses, close folds a panel", () => {
     // cross and close must never converge on the same ✕: a dismissal drops
     // content, a close folds a panel away — and no two names may share a drawing.
-    expect(new Set(THE_SET.map((name) => JSON.stringify(icons[name]))).size).toBe(71);
+    expect(new Set(THE_SET.map((name) => JSON.stringify(icons[name]))).size).toBe(72);
     expect(icons.close).not.toEqual(icons.cross);
   });
 

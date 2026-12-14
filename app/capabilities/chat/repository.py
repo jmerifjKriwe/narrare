@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from typing import Any, Final
 from uuid import UUID  # noqa: TC003
 
-from sqlalchemy import Select, func, literal, select
+from sqlalchemy import Select, case, func, literal, select
 from sqlalchemy.orm import load_only
 
 from app.capabilities.chat.models import AssistantSession, AssistantTurn
@@ -81,8 +81,8 @@ class AssistantSessionRepository(ScopedRepository[AssistantSession]):
         """The session, scoped: another user's answers as absent."""
         return await self.session.scalar(self.query().where(AssistantSession.id == session_id))
 
-    async def list_for_novel(self, novel_id: UUID) -> list[SessionListRow]:
-        """This user's sessions in the novel: open first, then closed, newest first.
+    async def list_for_novel(self, novel_id: UUID, mode: str | None = None) -> list[SessionListRow]:
+        """This user's sessions in the novel, optionally of one mode only.
 
         The order follows the spec's surface, not the clock: the panel shows the
         open interviews before the ended ones, so the door's «newest open
@@ -93,15 +93,46 @@ class AssistantSessionRepository(ScopedRepository[AssistantSession]):
         limited selects, the open block first — so the list is one snapshot: a
         session closed between two reads cannot match both states and appear
         twice. The name comes from the proposal JSON in the same query, so a
-        list row never carries the draft.
+        list row never carries the draft. ``mode`` narrows both blocks to that
+        mode's rows, so each consumer reads its own mode only.
+
+        A free chat's name coalesces the proposal's name with the text of its
+        first user turn: it has no proposal, so its first question labels it,
+        and a regenerate appends no user turn, so the label never moves. Every
+        other mode keeps the proposal's name exactly as before — null while
+        the draft is unnamed, whatever its turns say. Under the free mode a
+        session lists only when that first turn exists — a conversation
+        created but never answered (its first send refused) is never listed,
+        the lazy creation's guarantee.
         """
+        first_user = (
+            AssistantTurn.user_id == self.user_id,
+            AssistantTurn.session_id == AssistantSession.id,
+            AssistantTurn.role == "user",
+        )
+        first_user_text = (
+            select(AssistantTurn.text)
+            .where(*first_user)
+            .order_by(AssistantTurn.seq.asc())
+            .limit(1)
+            .scalar_subquery()
+        )
+        # The CASE scopes the fallback by the row's own mode: only a free
+        # chat (the literal's rationale stands at the EXISTS below) may fall
+        # back to its first question; an interview keeps its proposal name
+        # exactly, null while unnamed.
+        proposal_name = AssistantSession.proposal["name"].astext
+        name_column = case(
+            (AssistantSession.mode == "chat.free", func.coalesce(proposal_name, first_user_text)),
+            else_=proposal_name,
+        ).label("name")
         columns = (
             AssistantSession.id,
             AssistantSession.novel_id,
             AssistantSession.mode,
             AssistantSession.entity_type,
             AssistantSession.target_id,
-            AssistantSession.proposal["name"].astext.label("name"),
+            name_column,
             AssistantSession.closed_at,
             AssistantSession.created_at,
             AssistantSession.updated_at,
@@ -109,9 +140,18 @@ class AssistantSessionRepository(ScopedRepository[AssistantSession]):
 
         def block(state: Any, rank: int) -> Any:
             """One state's newest rows, with the state's position in the list's order."""
+            conditions = [self.owned(), AssistantSession.novel_id == novel_id, state]
+            if mode is not None:
+                conditions.append(AssistantSession.mode == mode)
+            if mode == "chat.free":
+                # The free mode's spelling is interviews.MODE_FREE_CHAT's; the
+                # literal stands here because the repository cannot import the
+                # service that imports it (schemas.py's precedent). The EXISTS
+                # is the lazy guarantee: no first user turn, no list row.
+                conditions.append(select(AssistantTurn.id).where(*first_user).exists())
             return (
                 select(*columns, literal(rank).label("state_rank"))
-                .where(self.owned(), AssistantSession.novel_id == novel_id, state)
+                .where(*conditions)
                 .order_by(AssistantSession.created_at.desc(), AssistantSession.id)
                 .limit(SESSION_LIST_LIMIT)
             )
@@ -161,6 +201,59 @@ class AssistantSessionRepository(ScopedRepository[AssistantSession]):
             .limit(limit)
         )
         return list(reversed(result.all()))
+
+    async def last_completed_question_turn(self, session_id: UUID) -> tuple[int, str] | None:
+        """The newest completed question's (seq, text), or None.
+
+        The regenerate lookup, independent of any prompt window: the newest
+        user turn older than the newest assistant turn. Scoped like
+        :meth:`last_turns`, so another user's transcript answers None with
+        no completed pair to find. The seq rides along so the done-path
+        write can prove under the lock that no newer question landed
+        while the regenerated answer streamed.
+        """
+        latest_assistant = await self.session.scalar(
+            self._turns()
+            .where(AssistantTurn.session_id == session_id, AssistantTurn.role == "assistant")
+            .order_by(AssistantTurn.seq.desc())
+            .limit(1)
+        )
+        if latest_assistant is None:
+            return None
+        turn = await self.session.scalar(
+            self._turns()
+            .where(
+                AssistantTurn.session_id == session_id,
+                AssistantTurn.role == "user",
+                AssistantTurn.seq < latest_assistant.seq,
+            )
+            .order_by(AssistantTurn.seq.desc())
+            .limit(1)
+        )
+        if turn is None:
+            return None
+        return turn.seq, turn.text
+
+    async def last_completed_question(self, session_id: UUID) -> str | None:
+        """The newest question an assistant turn already answered, or None.
+
+        The text-only form of :meth:`last_completed_question_turn`, kept
+        for callers that need no seq.
+        """
+        turn = await self.last_completed_question_turn(session_id)
+        return turn[1] if turn is not None else None
+
+    async def newest_user_turn(self, session_id: UUID) -> tuple[int, str] | None:
+        """The newest user turn's (seq, text), or None, scoped to the user."""
+        turn = await self.session.scalar(
+            self._turns()
+            .where(AssistantTurn.session_id == session_id, AssistantTurn.role == "user")
+            .order_by(AssistantTurn.seq.desc())
+            .limit(1)
+        )
+        if turn is None:
+            return None
+        return turn.seq, turn.text
 
     async def next_seq(self, session_id: UUID) -> int:
         """The next free position, read inside the caller's locked transaction.

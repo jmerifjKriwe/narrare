@@ -1,0 +1,560 @@
+/**
+ * Manuscript structure reads and writes, split out of workspace.ts:
+ * chapters/scenes queries, chapter/scene CRUD, split/undo and reorder
+ * mutations with their cache plumbing. The facade in workspace.ts
+ * re-exports these, so existing imports stand.
+ */
+
+import {
+  useMutation,
+  useQueries,
+  useQuery,
+  type UseMutationResult,
+  type UseQueryResult,
+} from "@tanstack/react-query";
+import { client, type Chapter, type Scene, type Storyboard } from "@shell/lib/api/client";
+import type { components } from "@shell/lib/api/schema";
+import {
+  invalidateManuscriptPlanningReads,
+  queryClient,
+  refused as refusedRequest,
+} from "@shell/lib/query";
+
+
+/**
+ * One chapter's scenes question — the key and the ask in one home, so the
+ * per-chapter list below and any future single-chapter reader cannot drift.
+ * The tree and the editor read the same answer; the save seam
+ * (`invalidateSceneReads`) invalidates the key when a scene's prose lands.
+ * An answer that is not ok throws, so the cache holds either the list or the
+ * failure — never a half-current list.
+ */
+function scenesQueryOptions(chapterId: string) {
+  return {
+    queryKey: ["scenes", chapterId],
+    queryFn: async () => {
+      const { data, error, response } = await client.GET(
+        "/api/writing/chapters/{chapter_id}/scenes",
+        { params: { path: { chapter_id: chapterId } } },
+      );
+      if (!response.ok) throw refusedRequest("scenes unavailable", response, error);
+      return data ?? [];
+    },
+  };
+}
+
+
+/**
+ * Every chapter's scenes, one question per chapter, aligned with the
+ * chapters list (the API lists scenes per chapter — there is no novel-level
+ * scene list). The results keep the list's order, so the page can zip them
+ * without a second lookup.
+ */
+export function useChapterScenes(chapters: readonly Chapter[]): UseQueryResult<Scene[]>[] {
+  return useQueries({
+    queries: chapters.map((chapter) => scenesQueryOptions(chapter.id)),
+  });
+}
+
+
+/**
+ * The read family a chapter-shape write refreshes (W4 Task 13): the
+ * chapters list (the derived Σ and scene_count), the novels family (the
+ * book's own count and timestamp — the hero's order, the topbar chip) and
+ * the activity aggregate (the day's words the ring shows). A create, a
+ * rename or a delete moves these on the server, so they ask again. Success
+ * only — a refused write changed nothing and asks for nothing.
+ */
+export function invalidateStructureReads(novelId: string, chapterId?: string): void {
+  void queryClient.invalidateQueries({ queryKey: ["chapters", novelId] });
+  void queryClient.invalidateQueries({ queryKey: ["novels"] });
+  void queryClient.invalidateQueries({ queryKey: ["activity"] });
+  // Planning reads the same manuscript: a chapter shape change is visible on
+  // the board, and a named chapter's aggregate moves with it. The shell seam
+  // owns those keys (rule 1), so the write never reaches into planning.
+  invalidateManuscriptPlanningReads(novelId, chapterId);
+}
+
+
+/**
+ * The read family a landed scene save refreshes (W4 Task 12) — one home for
+ * the autosave hook's invalidation, so the shelf's hero door and the
+ * workspace can never disagree (PR 2's carry-note). The scene's own list
+ * (`["scenes", chapterId]`) carries the new body, word count and
+ * `updated_at` — the last-edited rule the hero door resumes reads it; the
+ * structure family beside it (Task 13's seam) carries the chapter Σ, the
+ * book's count and the day's words. A body write moves all four on the
+ * server (`service.update_scene`), so all four ask again. Success only — a
+ * refused write changed nothing and asks for nothing. The tree's CRUD
+ * writes that touch a scene's row ask through this same door, so the live
+ * counts reconcile with the autosave's without a second rule.
+ */
+export function invalidateSceneReads(chapterId: string, novelId: string): void {
+  void queryClient.invalidateQueries({ queryKey: ["scenes", chapterId] });
+  invalidateStructureReads(novelId, chapterId);
+}
+
+
+/**
+ * The novel's storyboard — planning's read-only HTTP surface (the tension
+ * card's stage label). The key carries the planning prefix so a later
+ * planning wave's writes invalidate it without reaching into writing's
+ * keys. A refusal throws; the card keeps its neutral label, the page stands.
+ */
+export function useStoryboardQuery(novelId: string): UseQueryResult<Storyboard> {
+  return useQuery({
+    queryKey: ["planning", "storyboard", novelId],
+    queryFn: async () => {
+      const { data, response } = await client.GET("/api/planning/novels/{novel_id}/storyboard", {
+        params: { path: { novel_id: novelId } },
+      });
+      if (!response.ok || !data) throw new Error(`storyboard unavailable: ${response.status}`);
+      return data;
+    },
+  });
+}
+
+
+/** The per-chapter answers as the map the pure helpers read. A chapter whose
+ *  ask has not answered contributes no scenes yet — the tree shows its
+ *  skeleton, never an invented empty list. */
+export function scenesByChapterFrom(
+  chapters: readonly Chapter[],
+  results: readonly UseQueryResult<Scene[]>[],
+): Map<string, readonly Scene[]> {
+  const map = new Map<string, readonly Scene[]>();
+  chapters.forEach((chapter, at) => {
+    const data = results[at]?.data;
+    if (data !== undefined) map.set(chapter.id, data);
+  });
+  return map;
+}
+
+
+// --- The tree's order (W4 Task 13) -----------------------------------------
+
+/**
+ * The whole order one drag asks for: the dragged id lifted out and set
+ * before or after the target — the permutation the order PUT carries. A
+ * drop on itself, or an id the order does not hold, keeps the order as it
+ * stands (no write owed, nothing invented). The keyboard's one-step move
+ * is the same helper: up is „before the predecessor", down „after the
+ * successor".
+ */
+export function movedIds(
+  ids: readonly string[],
+  draggedId: string,
+  targetId: string,
+  before: boolean,
+): string[] {
+  if (draggedId === targetId || !ids.includes(draggedId) || !ids.includes(targetId)) {
+    return [...ids];
+  }
+  const next = ids.filter((id) => id !== draggedId);
+  const at = next.indexOf(targetId);
+  next.splice(before ? at : at + 1, 0, draggedId);
+  return next;
+}
+
+
+/**
+ * The rows in the order the ids name, positions renumbered from the level's
+ * base (chapters 0, scenes 1 — the position IS the scene's ordinal). Every
+ * other field rides untouched: an arrangement is not a write (D8). `null`
+ * when the ids name a row the cache lacks — a second tab's addition the
+ * client cannot invent; the caller refetches the truth instead.
+ */
+export function rowsInOrder<T extends { id: string; position: number }>(
+  rows: readonly T[],
+  ids: readonly string[],
+  positionBase: number,
+): T[] | null {
+  // The whole set or nothing — an arrangement is a permutation of the rows
+  // the cache holds, never a subset (the order PUT's own contract).
+  if (ids.length !== rows.length) return null;
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const ordered: T[] = [];
+  for (const [at, id] of ids.entries()) {
+    const row = byId.get(id);
+    if (row === undefined) return null;
+    ordered.push({ ...row, position: positionBase + at });
+  }
+  return ordered;
+}
+
+
+/**
+ * The tree's honest notice after a write that did not land as asked — the
+ * shelf quick menu's gentle error line, re-owned under the tree. A create
+ * refusal retries the very create; a reorder refusal retries the very
+ * arrangement; a reorder CONFLICT (the 409's stored ids) has already
+ * reverted the tree to the server's truth — its retry asks that truth
+ * again, never re-sends the stale arrangement.
+ */
+export type TreeNotice =
+  | { kind: "createChapterFailed" }
+  | { kind: "createSceneFailed"; chapterId: string }
+  | { kind: "reorderConflict" }
+  | { kind: "reorderFailed"; level: "chapters" | "scenes"; chapterId: string | null; ids: string[] };
+
+
+// --- The structure writes (W4 Task 13) -------------------------------------
+//
+// The query.ts convention, one home beside the reads: the mutation carries
+// the request, success alone invalidates the family the server write moves,
+// and a refusal throws with its status (the machine-readable fact the page
+// answers by name). The reorder pair carries the 409's stored ids beside
+// the status — the arrangement the client reverts to.
+
+/** A refusal with its status — the accept-suggestion precedent. */
+export function refused(message: string, status: number): Error {
+  return Object.assign(new Error(`${message}: ${status}`), { status });
+}
+
+
+/** Creating a chapter: the honest empty title, zero scenes (D16 — the
+ *  empty-chapter face is the canonical new-chapter experience, no
+ *  auto-create). The structure family refetches; the new chapter's scene
+ *  list is asked when the tree renders it. */
+export function useCreateChapter(novelId: string): UseMutationResult<Chapter, Error, void> {
+  return useMutation({
+    mutationFn: async () => {
+      const { data, response } = await client.POST("/api/writing/novels/{novel_id}/chapters", {
+        params: { path: { novel_id: novelId } },
+        body: { title: "" },
+      });
+      if (!response.ok || !data) throw refused("chapter create refused", response.status);
+      return data;
+    },
+    onSuccess: () => invalidateStructureReads(novelId),
+  });
+}
+
+
+/** Creating a scene under a chapter: born empty, position allocated by the
+ *  server under the book's lock. The scene family refetches — the tree's
+ *  counts and the last-edited rule read the new row. */
+export function useCreateScene(novelId: string): UseMutationResult<Scene, Error, { chapterId: string }> {
+  return useMutation({
+    mutationFn: async ({ chapterId }: { chapterId: string }) => {
+      const { data, response } = await client.POST("/api/writing/chapters/{chapter_id}/scenes", {
+        params: { path: { chapter_id: chapterId } },
+        // The honest empty defaults, carried explicitly (the schema's own).
+        body: { title: "", body: "" },
+      });
+      if (!response.ok || !data) throw refused("scene create refused", response.status);
+      return data;
+    },
+    onSuccess: (_data, { chapterId }) => invalidateSceneReads(chapterId, novelId),
+  });
+}
+
+
+/** Renaming a chapter and setting its word goal (W4 Task 19): the title
+ *  and the goal ride the one PUT door, each only when carried — `""` after
+ *  the service's trim is the honest unnamed (the placeholder a rendering,
+ *  not a value); a carried `null` goal clears back to the honest unset, an
+ *  absent one keeps the stored goal. */
+export function useUpdateChapter(
+  novelId: string,
+): UseMutationResult<Chapter, Error, { chapterId: string; title?: string; targetWords?: number | null }> {
+  return useMutation({
+    mutationFn: async ({ chapterId, title, targetWords }: { chapterId: string; title?: string; targetWords?: number | null }) => {
+      const body: { title?: string; target_words?: number | null } = {};
+      if (title !== undefined) body.title = title;
+      if (targetWords !== undefined) body.target_words = targetWords;
+      const { data, response } = await client.PUT("/api/writing/chapters/{chapter_id}", {
+        params: { path: { chapter_id: chapterId } },
+        body,
+      });
+      if (!response.ok || !data) throw refused("chapter update refused", response.status);
+      return data;
+    },
+    onSuccess: (_data, { chapterId }) => invalidateStructureReads(novelId, chapterId),
+  });
+}
+
+
+/** The fields a scene edit may carry: only these reach the PUT body — the
+ *  client's mirror of the server's `model_fields_set` contract. The two
+ *  labels are present-and-nullable: a carried `null` clears the label back
+ *  to the honest unset; the body is never a field this door carries (the
+ *  autosave owns it). */
+export type SceneChanges = {
+  title?: string;
+  setting?: string | null;
+  story_time?: string | null;
+};
+
+
+/** Editing a scene's metadata (title, setting, story_time). The scene
+ *  family refetches: the tree's label, the editor's overline and the
+ *  last-edited rule all read the changed row. */
+export function useUpdateScene(
+  novelId: string,
+): UseMutationResult<Scene, Error, { sceneId: string; chapterId: string; changes: SceneChanges }> {
+  return useMutation({
+    mutationFn: async ({ sceneId, changes }: { sceneId: string; chapterId: string; changes: SceneChanges }) => {
+      const { data, response } = await client.PUT("/api/writing/scenes/{scene_id}", {
+        params: { path: { scene_id: sceneId } },
+        body: changes,
+      });
+      if (!response.ok || !data) throw refused("scene update refused", response.status);
+      return data;
+    },
+    onSuccess: (_data, { chapterId }) => invalidateSceneReads(chapterId, novelId),
+  });
+}
+
+
+/** Deleting a chapter: the scenes cascade, the survivors renumber, the
+ *  novel's timestamp advances. The structure family refetches and the dead
+ *  chapter's scene list is retired from the cache — no view may read a
+ *  list whose chapter no longer exists. */
+export function useDeleteChapter(novelId: string): UseMutationResult<void, Error, string> {
+  return useMutation({
+    mutationFn: async (chapterId: string) => {
+      const { response } = await client.DELETE("/api/writing/chapters/{chapter_id}", {
+        params: { path: { chapter_id: chapterId } },
+      });
+      if (!response.ok) throw refused("chapter delete refused", response.status);
+    },
+    onSuccess: (_data, chapterId) => {
+      invalidateStructureReads(novelId, chapterId);
+      queryClient.removeQueries({ queryKey: ["scenes", chapterId] });
+    },
+  });
+}
+
+
+/** Deleting a scene: ALWAYS allowed — the last scene leaves the chapter
+ *  empty (D16), the survivors close the gap. The scene family refetches;
+ *  the chapter reads honestly at zero. */
+export function useDeleteScene(
+  novelId: string,
+): UseMutationResult<void, Error, { sceneId: string; chapterId: string }> {
+  return useMutation({
+    mutationFn: async ({ sceneId }: { sceneId: string; chapterId: string }) => {
+      const { response } = await client.DELETE("/api/writing/scenes/{scene_id}", {
+        params: { path: { scene_id: sceneId } },
+      });
+      if (!response.ok) throw refused("scene delete refused", response.status);
+    },
+    onSuccess: (_data, { chapterId }) => invalidateSceneReads(chapterId, novelId),
+  });
+}
+
+
+// --- The confirmed split (the scene-prose/2 change) ------------------------
+//
+// The editor computes the canonical slices at the caret; the page discards
+// the pending autosave draft first, then makes ONE request. The server's
+// answer carries both halves, so the cache is written from the truth rather
+// than a second PUT chain (the plan's atomicity rule). Undo is the second
+// one-shot request: it restores the original body and removes the created
+// row only when its carried stamps still match.
+
+/** The split request: the old scene, its chapter (the cache key), the two
+ *  canonical slices, the new title and the prose stamp the document was
+ *  written from. */
+export interface SplitSceneInput {
+  sceneId: string;
+  chapterId: string;
+  title: string;
+  before: string;
+  after: string;
+  expectedVersion: string | null;
+}
+
+
+/** The undo request: the original body, the scene the split created, and
+ *  both post-split stamps (the compare-and-swap guard). */
+export interface UndoSplitInput {
+  sceneId: string;
+  chapterId: string;
+  body: string;
+  nextSceneId: string;
+  expectedVersion: string | null;
+  nextExpectedVersion: string | null;
+}
+
+
+/** Split a scene at the writer's line: one POST, both halves back. The
+ *  structure family refetches (word counts, the book's totals, the day's
+ *  words); the scene list is written by the page from the returned pair,
+ *  never by a second save chain. */
+export function useSplitScene(
+  novelId: string,
+): UseMutationResult<components["schemas"]["SceneSplitRead"], Error, SplitSceneInput> {
+  return useMutation({
+    mutationFn: async ({
+      sceneId,
+      title,
+      before,
+      after,
+      expectedVersion,
+    }: SplitSceneInput) => {
+      const { data, response } = await client.POST("/api/writing/scenes/{scene_id}/split", {
+        params: { path: { scene_id: sceneId } },
+        body: {
+          title,
+          before,
+          after,
+          ...(expectedVersion !== null ? { expected_version: expectedVersion } : {}),
+        },
+      });
+      if (!response.ok || !data) {
+        throw Object.assign(refused("scene split refused", response.status), {
+          status: response.status,
+        });
+      }
+      return data;
+    },
+    onSuccess: (_data, input) => invalidateStructureReads(novelId, input.chapterId),
+  });
+}
+
+
+/** Undo one split: the restored body returns, the created scene goes. The
+ *  structure family refetches; the page rewrites the scene list from the
+ *  answer and removes the created row. */
+export function useUndoSplit(
+  novelId: string,
+): UseMutationResult<Scene, Error, UndoSplitInput> {
+  return useMutation({
+    mutationFn: async ({
+      sceneId,
+      body,
+      nextSceneId,
+      expectedVersion,
+      nextExpectedVersion,
+    }: UndoSplitInput) => {
+      const { data, response } = await client.POST(
+        "/api/writing/scenes/{scene_id}/split/undo",
+        {
+          params: { path: { scene_id: sceneId } },
+          body: {
+            body,
+            next_scene_id: nextSceneId,
+            ...(expectedVersion !== null ? { expected_version: expectedVersion } : {}),
+            ...(nextExpectedVersion !== null
+              ? { next_expected_version: nextExpectedVersion }
+              : {}),
+          },
+        },
+      );
+      if (!response.ok || !data) {
+        throw Object.assign(refused("scene split undo refused", response.status), {
+          status: response.status,
+        });
+      }
+      return data;
+    },
+    onSuccess: (_data, input) => invalidateStructureReads(novelId, input.chapterId),
+  });
+}
+
+
+/** The scene list after a split, written from the server's pair. A refetch
+ *  that already reconciled the list is left untouched (the created row is
+ *  present); otherwise the pair replaces its own rows, the rows at and after
+ *  the new position close the gap the insertion opened. Never double-shifts. */
+export function splitScenesInCache(
+  rows: readonly Scene[],
+  scene: Scene,
+  created: Scene,
+): Scene[] {
+  if (rows.some((row) => row.id === created.id)) return [...rows];
+  const others = rows
+    .filter((row) => row.id !== scene.id && row.id !== created.id)
+    .map((row) => (row.position >= created.position ? { ...row, position: row.position + 1 } : row));
+  return [...others, scene, created].sort((a, b) => a.position - b.position);
+}
+
+
+/** The scene list after an undo: the restored old row replaces its
+ *  post-split copy, the created row goes, and the survivors close the gap.
+ *  A refetch that already removed the created row is left untouched —
+ *  shifting again would move the survivors twice. */
+export function undoSplitScenesInCache(
+  rows: readonly Scene[],
+  restored: Scene,
+  removedId: string,
+): Scene[] {
+  const removed = rows.find((row) => row.id === removedId);
+  if (removed === undefined) return [...rows];
+  const others = rows
+    .filter((row) => row.id !== removedId && row.id !== restored.id)
+    .map((row) =>
+      row.position > removed.position ? { ...row, position: row.position - 1 } : row,
+    );
+  return [...others, restored].sort((a, b) => a.position - b.position);
+}
+
+
+/** The 409's stored ids, when the refusal is the order mismatch — the
+ *  arrangement the client reverts to. Any other refusal carries none. */
+function storedIdsFrom(error: unknown, field: "chapter_ids" | "scene_ids"): string[] | null {
+  const detail = (error as { detail?: { code?: string } & Record<string, unknown> } | null | undefined)?.detail;
+  if (detail?.code !== "order_mismatch") return null;
+  const ids = detail[field];
+  return Array.isArray(ids) ? (ids as string[]) : null;
+}
+
+
+/** What an arrangement advances: the novel's `updated_at` (D8 — the shelf's
+ *  hero order and the topbar chip read it) and the activity family's one
+ *  small extra GET (the shelf's one-seam discipline). NEVER the ordered
+ *  lists: the optimistic order is what the 204 acknowledged, and a refetch
+ *  mid-unsaved-body is the state the save-side rule guards against. */
+function invalidateArrangement(novelId: string, chapterId?: string): void {
+  void queryClient.invalidateQueries({ queryKey: ["novels"] });
+  void queryClient.invalidateQueries({ queryKey: ["activity"] });
+  // The planning surface orders by the same positions: a chapter order move
+  // moves the board, a scene order move the chapter's aggregate as well.
+  invalidateManuscriptPlanningReads(novelId, chapterId);
+}
+
+
+/** Reordering the chapters: the PUT chapter-order write, the whole rail in
+ *  its new order. The caller writes the arrangement into the cache
+ *  optimistically first; a 409 carries the stored ids (the second tab's
+ *  truth) beside the status, every other refusal its status alone. */
+export function useReorderChapters(novelId: string): UseMutationResult<void, Error, string[]> {
+  return useMutation({
+    mutationFn: async (chapterIds: string[]) => {
+      const { error, response } = await client.PUT("/api/writing/novels/{novel_id}/chapter-order", {
+        params: { path: { novel_id: novelId } },
+        body: { chapter_ids: chapterIds },
+      });
+      if (!response.ok) {
+        throw Object.assign(refused("chapter reorder refused", response.status), {
+          storedIds: response.status === 409 ? storedIdsFrom(error, "chapter_ids") : null,
+        });
+      }
+    },
+    onSuccess: () => invalidateArrangement(novelId),
+  });
+}
+
+
+/** Reordering a chapter's scenes: the PUT scene-order write, the whole
+ *  chapter in its new order — the chapters' contract one level down. */
+export function useReorderScenes(
+  novelId: string,
+): UseMutationResult<void, Error, { chapterId: string; ids: string[] }> {
+  return useMutation({
+    mutationFn: async ({ chapterId, ids }: { chapterId: string; ids: string[] }) => {
+      const { error, response } = await client.PUT("/api/writing/chapters/{chapter_id}/scene-order", {
+        params: { path: { chapter_id: chapterId } },
+        body: { ids },
+      });
+      if (!response.ok) {
+        throw Object.assign(refused("scene reorder refused", response.status), {
+          storedIds: response.status === 409 ? storedIdsFrom(error, "scene_ids") : null,
+        });
+      }
+    },
+    onSuccess: (_data, { chapterId }) => invalidateArrangement(novelId, chapterId),
+  });
+}

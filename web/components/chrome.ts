@@ -36,8 +36,8 @@ export function initialsFrom(source: string | null): string | null {
   if (source === null) return null;
   const words = source.trim().split(/[\s._-]+/).filter((word) => word.length > 0);
   if (words.length === 0) return null;
-  const first = Array.from(words[0].toUpperCase())[0] ?? "";
-  const last = words.length > 1 ? (Array.from(words[words.length - 1].toUpperCase())[0] ?? "") : "";
+  const first = Array.from(words.slice(0, 1).join("").toUpperCase()).slice(0, 1).join("");
+  const last = Array.from(words.slice(1).slice(-1).join("").toUpperCase()).slice(0, 1).join("");
   return first + last || null;
 }
 

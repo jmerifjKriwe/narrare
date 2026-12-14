@@ -35,9 +35,7 @@ import { Icon } from "@shell/ui/icons";
 
 import { useSetAiDisabled, useTestModel, type WireError } from "../aiRulesQuery";
 import { useDriver } from "../driverQuery";
-
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
+import { FOCUS } from "@shell/ui/card";
 
 /** The board's toggle row: the label with its hint sentence, and the switch
  *  that mirrors the flag. `on` is the flag's truth; the track and the knob

@@ -17,6 +17,7 @@ import pytest
 from playwright.sync_api import Page, expect
 
 from app.capabilities.settings.e2e.helpers import api_client, goto_ai_rules
+from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.texts import t
 from app.kernel.testing.vendor import chat_vendor
 
@@ -70,6 +71,7 @@ def test_the_register_form_lists_the_standins_model_ids(page: Page, installed: S
         expect(options).to_have_count(2)
         values = options.evaluate_all("elements => elements.map(e => e.value)")
         assert values == ["vendor-max", "vendor-mini"]
+        assert_accessible(page)
 
     # The wire side: the real API process asked the stand-in exactly once,
     # on the conventional path, with the credential riding its own origin.

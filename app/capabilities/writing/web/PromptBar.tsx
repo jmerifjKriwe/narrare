@@ -30,10 +30,7 @@ import { useTranslation } from "@shell/lib/i18n";
 import { Icon } from "@shell/ui/icons";
 
 import { PROMPT_MAX_LENGTH, promptWithinBound, type Continuation } from "./workspace";
-
-/** The shell's focus ring on every control the bar offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
+import { FOCUS } from "@shell/ui/card";
 
 /** The drafted three — the repo icon is the pill's mark, the label is the
  *  prompt that rides the parameter (localized, du-tone). SVG on
@@ -138,7 +135,7 @@ export function PromptBar({ continuation }: { continuation: Continuation }) {
               />
               <button
                 type="submit"
-                className={`flex shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3.5 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-all hover:opacity-95 ${FOCUS}`}
+                className={`flex shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3.5 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity] hover:opacity-95 ${FOCUS}`}
               >
                 <Icon name="spark" size={14} />
                 <span>{t("writing.workspace.promptBar.continue")}</span>

@@ -4,8 +4,10 @@ Narrare has no login, and the fixed local user is not authentication: every
 request that reaches the API is the local owner, whether it arrives through a
 proxy or straight at the port. The image binds `0.0.0.0`, and the compose
 file publishes the port on every host interface, while the origin guard
-refuses only cross-origin browser writes — a request with no `Origin` header
-passes it. Anyone who can reach port 8000 directly therefore has owner
+refuses cross-origin browser writes and every request — reads included —
+whose Host hostname is not one of the deployment's allowed origins (see
+`NARRE_ALLOWED_ORIGINS` below). A request with no `Origin` header passes
+the Origin check, but never with an unconfigured Host. Anyone who can reach port 8000 directly therefore has owner
 access, proxy or no proxy. Keep that port on a trusted network — localhost,
 your home network or a VPN — and, when a TLS-terminating, authenticating
 reverse proxy stands in front of it, restrict direct access to the backend
@@ -19,6 +21,10 @@ The proxy is the TLS-terminating, authenticating layer in front of Narrare;
 the browser then opens the proxy's own `https://…` origin. That origin is not
 covered by the defaults, so name it exactly in `NARRE_ALLOWED_ORIGINS`:
 state-changing browser requests are refused unless their `Origin` is allowed.
+The proxy must also forward the external `Host` header unchanged (for
+Nginx: `proxy_set_header Host $host;`) — a request that arrives with the
+backend's container name or IP as its Host is refused with `403`, the page
+itself included.
 
 ### Restrict direct access to the backend port
 
@@ -26,8 +32,9 @@ A proxy alone does not secure an exposed backend. Anyone who can still reach
 the published Narrare port directly bypasses the proxy's authentication
 entirely and has owner access — naming the proxy origin in
 `NARRE_ALLOWED_ORIGINS` does not prevent this, because that setting governs
-browser `Origin` headers on writes, while a direct request with no `Origin`
-passes the guard and every request is the local owner. When authentication
+browser `Origin` headers on writes and the `Host` name on every request,
+while a direct request with no `Origin` but a configured `Host` passes the
+guard and every request is the local owner. When authentication
 lives at the proxy, direct access to the backend port must therefore be
 restricted to the proxy — plus any trusted clients you deliberately allow,
 knowing each of them has owner access without going through the proxy:
@@ -106,9 +113,12 @@ your access, because there is no login behind it.
 
 ## When every write is refused with 403
 
-A wrong or missing origin shows up as refused writes, not as a page that
-will not load: safe reads still work, while creating, saving and setup fail
-with `403` and `cross-origin request refused`. The
+A wrong or missing origin shows up in two shapes. If the name or address in
+the browser bar is not configured at all, the guard refuses the page itself
+— every request, reads included — with `403` and `cross-origin request
+refused`. If the Host name is configured but the browser's `Origin` is not
+(for example the page arrives through a proxy origin that is not named),
+the page loads while creating, saving and setup fail with the same `403`. The
 [troubleshooting page's 403 section](troubleshooting.md#every-browser-write-is-refused-with-403)
 lists the cases — LAN address, reverse proxy, several origins, IPv6 — and
 what to name for each.

@@ -11,11 +11,27 @@ Shared surfaces owe every suite; ``SHARED`` below is the one list — kernel,
 api, the generated views, the web shell, i18n, both conftests, the justfile,
 ``pyproject.toml`` and the locks. CI definitions owe the ``settings`` harness
 smoke. The narrow ``web/scripts/`` and ``web/lib/test/`` tooling paths are
-checked before the shared web surface and owe nothing. Docs, other tooling and
-release bookkeeping owe nothing. ``--docs-only`` reports whether a change
-is documentation alone, and fails closed to ``false`` when the range cannot
-be read. Unknown changed paths fail open to every suite; an explicitly
-unknown ``--paths`` scope is bad usage and exits 2.
+checked before the shared web surface and owe nothing. Unit test files
+inside a ``SHARED`` surface and under their runner's collection root —
+``test_*.py`` under ``app/`` (pytest collects ``app`` in ``pyproject.toml``;
+its second root, ``scripts/tests``, is already inert), or a basename under
+``web/`` ending in a Vitest suffix (``.test.*`` or ``.spec.*``) with a
+non-empty stem (Vitest collects under ``web/`` in ``web/vite.config.ts``)
+— likewise owe nothing: they run in the unit jobs and no browser leg
+executes them. The resolver grants that exception only on a recognized
+``SHARED`` surface under the collection root of the runner its name
+belongs to. Outside that eligibility — a test name outside its runner's
+root, or under an unknown root — it grants no exception and fails open
+like any other shared or unknown path, whether or not another package
+(for example ``video/``, with its own Vitest config) runs the file in
+its own unit job. Files under ``tests/`` that are not test-named
+(conftest, fakes) stay deliberately fail-open ``SHARED`` — the resolver
+is a pure path function and does not inspect imports. Docs, other
+tooling and release bookkeeping owe nothing.
+``--docs-only`` reports whether a change is documentation alone, and fails
+closed to ``false`` when the range cannot be read. Unknown changed paths
+fail open to every suite; an explicitly unknown ``--paths`` scope is bad
+usage and exits 2.
 
 Every resolution prints its reason to stderr. A checkout with no capability
 E2E suite answers with the empty set and the interim reason. Stdlib only: CI
@@ -38,6 +54,21 @@ CAPABILITY_MARKER = "capability.yaml"
 # Build- and test-tooling under the web root cannot break a capability suite.
 # These narrow exceptions are checked before the shared web/ surface.
 TOOLING: tuple[str, ...] = ("web/scripts/", "web/lib/test/")
+
+# Unit test files inside a SHARED surface and under their runner's
+# collection root (``test_*.py`` under ``app/`` — pytest's root in
+# pyproject.toml, its ``scripts/tests`` root being already inert; a
+# basename under ``web/`` with a Vitest suffix, see
+# WEB_UNIT_TEST_SUFFIXES) are the other narrow exception checked before
+# SHARED: they run in the unit jobs and are executed by no browser leg,
+# so they owe nothing. The guard in resolve() keeps a capability's own
+# tests and the shell leg's files in their classes, the SHARED match
+# keeps test-named files under unknown roots fail-open, and the root
+# binding in _is_unit_test_file keeps a test name outside its runner's
+# root (web/test_example.py, i18n/catalog.test.ts) ineligible and
+# fail-open, whether or not some other package runs it in a unit job of
+# its own; files under tests/ that are not test-named (conftest, fakes)
+# stay deliberately fail-open SHARED.
 
 # A change here can break any suite, so it owes all of them.
 SHARED: tuple[str, ...] = (
@@ -190,6 +221,55 @@ def _is_shell_path(path: str) -> bool:
     return path == SHELL_DIR.rstrip("/") or path.startswith(SHELL_DIR) or path == "e2e/__init__.py"
 
 
+# The .test.* and .spec.* suffixes Vitest runs as web unit tests under
+# web/ (its include in web/vite.config.ts). A lookalike that merely
+# contains ".test." or ".spec." (foo.test.py, config.test.yaml,
+# foo.test.d.ts, foo.spec.yaml) is none of them and stays fail-open.
+WEB_UNIT_TEST_SUFFIXES: tuple[str, ...] = (
+    ".test.ts",
+    ".spec.ts",
+    ".test.tsx",
+    ".spec.tsx",
+    ".test.js",
+    ".spec.js",
+    ".test.jsx",
+    ".spec.jsx",
+    ".test.mts",
+    ".spec.mts",
+    ".test.cts",
+    ".spec.cts",
+    ".test.mjs",
+    ".spec.mjs",
+    ".test.cjs",
+    ".spec.cjs",
+)
+
+
+def _is_unit_test_file(path: str) -> bool:
+    """A unit test file under its runner's collection root: a ``test_*.py``
+    basename under ``app/`` — pytest collects ``app`` (pyproject.toml) and
+    ``scripts/tests``, the latter already inert as ``scripts/``, so the
+    ``app/`` root alone decides here — or a basename under ``web/`` ending
+    in a Vitest suffix (see WEB_UNIT_TEST_SUFFIXES) with a non-empty stem.
+
+    A test name outside its runner's root is not eligible for the
+    exemption here: the resolver grants no exception for it and leaves
+    the path to its other classes, whether or not another package runs
+    it in a unit job of its own. A path with an ``e2e`` segment is
+    never a unit test file — it belongs to a browser leg. The resolver
+    stays a pure path function: it reads the name only, never the file
+    or its imports."""
+    if "e2e" in path.split("/"):
+        return False
+    basename = path.rsplit("/", 1)[-1]
+    if basename.startswith("test_") and basename.endswith(".py"):
+        return path.startswith("app/")
+    return path.startswith("web/") and any(
+        len(basename) > len(suffix) and basename.endswith(suffix)
+        for suffix in WEB_UNIT_TEST_SUFFIXES
+    )
+
+
 def _is_docs(path: str) -> bool:
     """A documentation path, unless an exclusion names it as real content."""
     if any(path.startswith(prefix) for prefix in DOCS_EXCLUDE):
@@ -251,7 +331,14 @@ def resolve(
             inert.append(path)
         elif _is_harness(path):
             harness.append(path)
-        elif any(_matches(path, entry) for entry in TOOLING):
+        elif any(_matches(path, entry) for entry in TOOLING):  # noqa: SIM114 - separate classes, both inert
+            inert.append(path)
+        elif (
+            _is_unit_test_file(path)
+            and any(_matches(path, entry) for entry in SHARED)
+            and not path.startswith(prefix)
+            and not _is_shell_path(path)
+        ):
             inert.append(path)
         elif any(_matches(path, entry) for entry in SHARED):
             owed_everywhere.append(f"{path} is a shared surface")

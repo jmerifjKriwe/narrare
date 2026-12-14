@@ -82,6 +82,19 @@ def create_chapter(novel_id: str, title: str = "") -> dict[str, Any]:
     return chapter
 
 
+def write_scene(chapter_id: str, body: str, *, title: str | None = None) -> dict[str, Any]:
+    """Write one prose scene through the writing API — the manuscript's own
+    door; planning reads the row back, it never writes it."""
+    payload: dict[str, Any] = {"body": body}
+    if title is not None:
+        payload["title"] = title
+    with _client() as client:
+        response = client.post(f"/api/writing/chapters/{chapter_id}/scenes", json=payload)
+    response.raise_for_status()
+    scene: dict[str, Any] = response.json()
+    return scene
+
+
 def mint() -> str:
     """A client-minted scene id — the dock's own rule: an id no row owns is
     the PUT's create."""

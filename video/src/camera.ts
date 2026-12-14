@@ -1,3 +1,4 @@
+import {requireDefined} from "./guards";
 import {chapterWindows} from "./timeline";
 import type {DemoChapter, DemoFocus} from "./types";
 
@@ -203,11 +204,14 @@ export function cameraForFrame(
   const windows = chapterWindows({chapters});
   let index = 0;
   for (let candidate = windows.length - 1; candidate >= 0; candidate -= 1) {
-    if (frame >= windows[candidate].from) {
+    const candidateWindow = requireDefined(windows[candidate], `Missing chapter window at index ${candidate}`);
+    if (frame >= candidateWindow.from) {
       index = candidate;
       break;
     }
   }
-  const previous = index === 0 ? null : chapters[index - 1];
-  return chapterCamera(chapters[index], previous, frame - windows[index].from, width, height);
+  const chapter = requireDefined(chapters[index], `Missing chapter at index ${index}`);
+  const currentWindow = requireDefined(windows[index], `Missing chapter window at index ${index}`);
+  const previous = index === 0 ? null : requireDefined(chapters[index - 1], `Missing chapter at index ${index - 1}`);
+  return chapterCamera(chapter, previous, frame - currentWindow.from, width, height);
 }

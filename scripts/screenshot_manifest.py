@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterable, Sequence
 
 _GROUP_ORDER: tuple[str, ...] = (
     "Writing",
@@ -193,6 +193,13 @@ SHOTS: tuple[Shot, ...] = (
         readme=True,
     ),
     Shot(
+        "46-dossiers-dark",
+        "Dossiers in dark",
+        "The novel's knowledge as dossiers with a character open, in dark",
+        "Knowledge",
+        "dark",
+    ),
+    Shot(
         "26-sources",
         "Sources",
         "The empty sources archive and its upload door",
@@ -208,12 +215,26 @@ SHOTS: tuple[Shot, ...] = (
         readme=True,
     ),
     Shot(
+        "47-causality-dark",
+        "Causality in dark",
+        "The planned chain of cause and effect behind the story, in the reader's stored dark theme",
+        "Planning",
+        "dark",
+    ),
+    Shot(
         "28-settings-hub",
         "The settings hub",
         "Language, appearance and the author profile",
         "Settings",
         "light",
         readme=True,
+    ),
+    Shot(
+        "48-settings-hub-dark",
+        "The settings hub in dark",
+        "Language, appearance and the author profile, in the reader's stored dark theme",
+        "Settings",
+        "dark",
     ),
     Shot(
         "29-ai-rules",
@@ -229,6 +250,13 @@ SHOTS: tuple[Shot, ...] = (
         "Settings",
         "light",
         readme=True,
+    ),
+    Shot(
+        "49-prompts-dark",
+        "Prompts in dark",
+        "The prompt catalog and editor, in the reader's stored dark theme",
+        "Settings",
+        "dark",
     ),
     Shot(
         "31-entity-create",
@@ -334,6 +362,265 @@ SHOTS: tuple[Shot, ...] = (
 )
 
 README_SHOTS: tuple[Shot, ...] = tuple(shot for shot in SHOTS if shot.readme)
+
+# A path whose change can alter a captured frame. This is the trigger table
+# the screenshot decider used to carry on its own; it lives here now so the
+# per-shot selection below and the decider fall back identically. The
+# negative lookaheads drop the paths under the web prefixes that provably
+# cannot change a frame: test/spec files and test helpers, typecheck-only
+# config, and non-English catalogs (capture runs en-US). The vite config,
+# package.json and postcss config stay triggering: they shape the bundle.
+UI_PATH = re.compile(
+    r"^(?:web/(?!.*\.(?:test|spec)\.[^/]+$|lib/test/"
+    r"|lib/generated/catalogs/(?!en\.ts$)[^/]+\.ts$"
+    r"|lib/generated/overlays\.ts$"
+    r"|tsconfig(?:\.json|\.tsbuildinfo)$|\.gitignore$"
+    r"|public/fonts/[^/]+\.txt$)"
+    r"|app/capabilities/[^/]+/web/(?!.*\.(?:test|spec)\.[^/]+$"
+    r"|i18n/(?!en\.json$)[^/]+\.json$)"
+    r"|i18n/en\.json$"
+    r"|scripts/screenshots\.py$|scripts/screenshot_manifest\.py$"
+    r"|scripts/capture_clock\.py$)"
+)
+
+# The demonstrably surface-specific paths, verified against the import
+# graph: a file appears here only when every component that imports it is
+# itself confined to the listed shots' surface, so selecting those shots
+# can never miss a frame the file can change. A pattern ending in "/" is a
+# subtree confined to one surface (the interview and entity-create trees
+# are also hosted, closed, by the graph and dossiers pages, hence their
+# wider unions); the prompts capability's routes file is its only route.
+# Every other triggering path - shared shell and tokens, capability
+# catalogs and route tables, the other capture scripts, and anything
+# unmapped - falls back to all shots in shots_for_paths. When in doubt,
+# capture all.
+_SHOT_PATHS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    # Writing: the shelf page, the workspace page (every frame on the
+    # workspace route) and zen mode inside it.
+    ("app/capabilities/writing/web/ShelfPage.tsx", ("37-shelf", "38-shelf-dark")),
+    (
+        "app/capabilities/writing/web/WorkspacePage.tsx",
+        (
+            "20-workspace-rebuilt",
+            "21-workspace-rebuilt-dark",
+            "22-zen",
+            "23-zen-dark",
+            "35-workspace-continuation",
+            "36-knowledge-dock",
+        ),
+    ),
+    ("app/capabilities/writing/web/ZenMode.tsx", ("22-zen", "23-zen-dark")),
+    # Knowledge: dossiers and the entity dossier the graph page also shows,
+    # the sources archive, the graph page, and the knowledge dock face. The
+    # graph page also hosts the entity-create and interview frames, so its
+    # page, layout and node snippets belong to those shots too.
+    (
+        "app/capabilities/knowledge/web/DossiersPage.tsx",
+        ("25-dossiers", "46-dossiers-dark"),
+    ),
+    (
+        "app/capabilities/knowledge/web/EntityDossier.tsx",
+        ("25-dossiers", "46-dossiers-dark", "39-graph", "40-graph-dark"),
+    ),
+    (
+        "app/capabilities/knowledge/web/DossierBody.tsx",
+        (
+            "25-dossiers",
+            "46-dossiers-dark",
+            "31-entity-create",
+            "32-entity-create-dark",
+            "33-entity-interview",
+            "34-entity-interview-dark",
+            "39-graph",
+            "40-graph-dark",
+        ),
+    ),
+    ("app/capabilities/knowledge/web/SourcesPage.tsx", ("26-sources",)),
+    ("app/capabilities/knowledge/web/sources.ts", ("26-sources",)),
+    (
+        "app/capabilities/knowledge/web/LoreGraphPage.tsx",
+        (
+            "31-entity-create",
+            "32-entity-create-dark",
+            "33-entity-interview",
+            "34-entity-interview-dark",
+            "39-graph",
+            "40-graph-dark",
+        ),
+    ),
+    (
+        "app/capabilities/knowledge/web/graphLayout.ts",
+        (
+            "31-entity-create",
+            "32-entity-create-dark",
+            "33-entity-interview",
+            "34-entity-interview-dark",
+            "39-graph",
+            "40-graph-dark",
+        ),
+    ),
+    ("app/capabilities/knowledge/web/KnowledgeDock.tsx", ("36-knowledge-dock",)),
+    (
+        "app/capabilities/knowledge/web/interview/",
+        (
+            "31-entity-create",
+            "32-entity-create-dark",
+            "33-entity-interview",
+            "34-entity-interview-dark",
+            "39-graph",
+            "40-graph-dark",
+        ),
+    ),
+    (
+        "app/capabilities/knowledge/web/entityCreate/",
+        (
+            "25-dossiers",
+            "46-dossiers-dark",
+            "31-entity-create",
+            "32-entity-create-dark",
+            "33-entity-interview",
+            "34-entity-interview-dark",
+            "39-graph",
+            "40-graph-dark",
+        ),
+    ),
+    # Planning: one page tree per surface, plus the notice the causality
+    # and storyboard pages share.
+    (
+        "app/capabilities/planning/web/CausalityPage.tsx",
+        ("27-causality", "47-causality-dark"),
+    ),
+    (
+        "app/capabilities/planning/web/TimelinePage.tsx",
+        ("41-timeline", "42-timeline-dark"),
+    ),
+    (
+        "app/capabilities/planning/web/timelineDialogs.tsx",
+        ("41-timeline", "42-timeline-dark"),
+    ),
+    (
+        "app/capabilities/planning/web/timelinePrimitives.tsx",
+        ("41-timeline", "42-timeline-dark"),
+    ),
+    (
+        "app/capabilities/planning/web/eventDialogs.tsx",
+        ("41-timeline", "42-timeline-dark"),
+    ),
+    ("app/capabilities/planning/web/eventForm.ts", ("41-timeline", "42-timeline-dark")),
+    (
+        "app/capabilities/planning/web/StoryboardPage.tsx",
+        ("43-storyboard", "44-storyboard-dark"),
+    ),
+    (
+        "app/capabilities/planning/web/storyboardDialogs.tsx",
+        ("43-storyboard", "44-storyboard-dark"),
+    ),
+    (
+        "app/capabilities/planning/web/storyboardPrimitives.tsx",
+        ("43-storyboard", "44-storyboard-dark"),
+    ),
+    (
+        "app/capabilities/planning/web/sceneDrillIn.tsx",
+        ("43-storyboard", "44-storyboard-dark"),
+    ),
+    (
+        "app/capabilities/planning/web/confirmDialogs.tsx",
+        ("43-storyboard", "44-storyboard-dark"),
+    ),
+    (
+        "app/capabilities/planning/web/linkDialog.tsx",
+        ("43-storyboard", "44-storyboard-dark"),
+    ),
+    (
+        "app/capabilities/planning/web/remapDialog.tsx",
+        ("43-storyboard", "44-storyboard-dark"),
+    ),
+    (
+        "app/capabilities/planning/web/sceneEditDialog.tsx",
+        ("43-storyboard", "44-storyboard-dark"),
+    ),
+    (
+        "app/capabilities/planning/web/backfillNotice.tsx",
+        ("27-causality", "47-causality-dark", "43-storyboard", "44-storyboard-dark"),
+    ),
+    # Prompts: the capability's one surface, route included.
+    ("app/capabilities/prompts/web/routes.tsx", ("30-prompts", "49-prompts-dark")),
+    ("app/capabilities/prompts/web/PromptsPage.tsx", ("30-prompts", "49-prompts-dark")),
+    ("app/capabilities/prompts/web/PromptEditor.tsx", ("30-prompts", "49-prompts-dark")),
+    ("app/capabilities/prompts/web/liveTest.tsx", ("30-prompts", "49-prompts-dark")),
+    ("app/capabilities/prompts/web/refusal.tsx", ("30-prompts", "49-prompts-dark")),
+    ("app/capabilities/prompts/web/promptsQuery.ts", ("30-prompts", "49-prompts-dark")),
+    # Settings: the hub page and its own sections, the profile form the
+    # AI-rules tasks section also renders, and the AI-rules subtree.
+    (
+        "app/capabilities/settings/web/SettingsPage.tsx",
+        ("28-settings-hub", "48-settings-hub-dark"),
+    ),
+    (
+        "app/capabilities/settings/web/AtelierDefaultsForm.tsx",
+        ("28-settings-hub", "48-settings-hub-dark"),
+    ),
+    (
+        "app/capabilities/settings/web/UpdatesSection.tsx",
+        ("28-settings-hub", "48-settings-hub-dark"),
+    ),
+    (
+        "app/capabilities/settings/web/profileForm.tsx",
+        ("28-settings-hub", "48-settings-hub-dark", "29-ai-rules"),
+    ),
+    ("app/capabilities/settings/web/ai-rules/", ("29-ai-rules",)),
+    # Setup: the welcome page and the first wizard step, the only setup
+    # surfaces a frame shows.
+    ("app/capabilities/setup/web/WelcomePage.tsx", ("24-welcome-setup",)),
+    ("app/capabilities/setup/web/steps/BasisStep.tsx", ("45-setup-basis",)),
+    # Capture tooling: the transcript stamp's clock pin. A label change
+    # moves only the two interview frames' pixels - the zen pomodoro is
+    # paused before it mounts, and every other time on screen is relative.
+    ("scripts/capture_clock.py", ("33-entity-interview", "34-entity-interview-dark")),
+)
+
+
+def _mapped_shots(path: str) -> tuple[str, ...] | None:
+    """The shots a demonstrably surface-specific path belongs to, if mapped."""
+    for pattern, names in _SHOT_PATHS:
+        if pattern.endswith("/"):
+            if path.startswith(pattern):
+                return names
+        elif path == pattern:
+            return names
+    return None
+
+
+def shots_for_paths(changed: Iterable[str]) -> list[str] | None:
+    """Which shots a change to changed can alter, in manifest order.
+
+    Only paths mapped to a surface in _SHOT_PATHS narrow the selection.
+    Any other path that can change a frame - a shared or global file, or
+    one nobody mapped - returns None: capture every shot rather than
+    guess. Paths that cannot change a frame are ignored, so an empty list
+    means nothing needs capturing.
+    """
+    selected: set[str] = set()
+    for path in changed:
+        if not UI_PATH.match(path):
+            continue
+        names = _mapped_shots(path)
+        if names is None:
+            return None
+        selected.update(names)
+    return [shot.name for shot in SHOTS if shot.name in selected]
+
+
+def selection_is_full(shots: str) -> bool:
+    """Whether a comma-separated decide selection covers the whole manifest.
+
+    The comparison is set-based against this checkout's manifest, so order
+    and duplicates do not matter; an empty or unknown name makes it False.
+    The screenshots publish step uses it to tell a full capture (which may
+    mirror onto a pending branch) from a subset capture (which must not).
+    """
+    selected = {name.strip() for name in shots.split(",") if name.strip()}
+    return selected == {shot.name for shot in SHOTS}
 
 
 def validate_shots(shots: Sequence[Shot]) -> None:

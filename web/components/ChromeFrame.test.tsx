@@ -33,7 +33,7 @@ vi.mock("@shell/lib/api/client", () => ({
 
 import { applyLocale } from "@shell/lib/locale";
 import { apiMock, reply } from "@shell/lib/test/api";
-import { de } from "@shell/lib/test/catalogs";
+import { catalogText, de } from "@shell/lib/test/catalogs";
 import { settings } from "@shell/lib/test/fixtures";
 
 import { useShellOverlaysOpen } from "../lib/shellOverlays";
@@ -126,24 +126,57 @@ it("names the chunk's wait inside the one main landmark (#1034)", async () => {
   );
 
   const wait = await screen.findByTestId("shell-route-loading");
-  expect(wait.textContent).toContain(de["shell.loadingPage"]);
+  expect(wait.textContent).toContain(catalogText(de, "shell.loadingPage"));
   // The wait is announced by a region that fills after mount; the empty
   // first markup that makes that a change is pinned in ShellStatus.test.tsx.
-  await waitFor(() => expect(within(wait).getByRole("status").textContent).toBe(de["shell.loadingPage"]));
+  await waitFor(() => expect(within(wait).getByRole("status").textContent).toBe(catalogText(de, "shell.loadingPage")));
   // The page's landmark set never doubles while the chunk arrives.
+  expect(screen.getAllByRole("main")).toHaveLength(1);
+});
+
+it("the settled chrome leads with the skip link to the one main (D5)", async () => {
+  applyLocale("de");
+  renderChrome();
+  const skip = await screen.findByRole("link", { name: catalogText(de, "shell.skipToContent") });
+  expect(skip.getAttribute("href")).toBe("#main");
+  // Hidden until focused. That it is also the first Tab stop ahead of
+  // the topbar's door is proven by the shell E2E leg's first-Tab
+  // assertion; here the focusability itself is pinned.
+  expect(skip.className).toContain("sr-only");
+  skip.focus();
+  expect(document.activeElement).toBe(skip);
+  const main = screen.getByRole("main");
+  expect(main.id).toBe("main");
+  expect(screen.getAllByRole("main")).toHaveLength(1);
+  // Exactly one banner header stands in the settled chrome (D2).
+  expect(screen.getAllByRole("banner")).toHaveLength(1);
+});
+
+it("the standalone settled frame carries the skip link past its banner (D5, H2)", async () => {
+  applyLocale("de");
+  render(
+    <ChromeFrame standalone>
+      <p>wizard</p>
+    </ChromeFrame>,
+  );
+  const skip = await screen.findByRole("link", { name: catalogText(de, "shell.skipToContent") });
+  // Standalone routes target the sentinel the banner headers render
+  // last, so the next Tab reaches content; the settled chrome targets
+  // #main above. The sentinel landing is pinned by the setup E2E leg.
+  expect(skip.getAttribute("href")).toBe("#skip-destination");
   expect(screen.getAllByRole("main")).toHaveLength(1);
 });
 
 it("the rail drawer answers Escape and returns focus to its door (#1138)", async () => {
   applyLocale("de");
   renderChrome();
-  const door = await screen.findByRole("button", { name: de["shell.nav.label"] });
+  const door = await screen.findByRole("button", { name: catalogText(de, "shell.nav.label") });
   expect(door.getAttribute("aria-expanded")).toBe("false");
   // The door announces what it opens: a dialog, not a menu.
   expect(door.getAttribute("aria-haspopup")).toBe("dialog");
 
   fireEvent.click(door);
-  const drawer = await screen.findByRole("dialog", { name: de["shell.nav.label"] });
+  const drawer = await screen.findByRole("dialog", { name: catalogText(de, "shell.nav.label") });
   expect(door.getAttribute("aria-expanded")).toBe("true");
   // The covered chrome is inert: the landmark and the header behind the
   // sheet, so a screen reader cannot browse or activate them.
@@ -151,45 +184,50 @@ it("the rail drawer answers Escape and returns focus to its door (#1138)", async
   expect(main.hasAttribute("inert")).toBe(true);
   const header = document.querySelector("header");
   expect(header?.hasAttribute("inert")).toBe(true);
+  // The skip link stands down with them: behind the sheet it must not be
+  // the keyboard's first stop into the covered page (D5 settled chrome).
+  const skip = screen.getByRole("link", { name: catalogText(de, "shell.skipToContent") });
+  expect(skip.hasAttribute("inert")).toBe(true);
   // The drawer is a shell overlay like the menus: the page under it stands
   // its ghost and its own traps down while it stands (#1135).
   await waitFor(() => expect(screen.getByTestId("overlay-state").textContent).toBe("open"));
   // Opening lands focus on the drawer's own close — its first control, so
   // Shift+Tab wraps inside the sheet instead of walking back to the page.
   expect(document.activeElement).toBe(
-    within(drawer).getByRole("button", { name: de["shell.rail.close"] }),
+    within(drawer).getByRole("button", { name: catalogText(de, "shell.rail.close") }),
   );
 
   fireEvent.keyDown(document, { key: "Escape" });
   await waitFor(() =>
-    expect(screen.queryByRole("dialog", { name: de["shell.nav.label"] })).toBeNull(),
+    expect(screen.queryByRole("dialog", { name: catalogText(de, "shell.nav.label") })).toBeNull(),
   );
   expect(door.getAttribute("aria-expanded")).toBe("false");
   expect(document.activeElement).toBe(door);
   expect(main.hasAttribute("inert")).toBe(false);
   expect(header?.hasAttribute("inert")).toBe(false);
+  expect(skip.hasAttribute("inert")).toBe(false);
   await waitFor(() => expect(screen.getByTestId("overlay-state").textContent).toBe("closed"));
 });
 
 it("the drawer yields the first Escape to the switcher menu inside it (#1138)", async () => {
   applyLocale("de");
   renderChrome();
-  const door = await screen.findByRole("button", { name: de["shell.nav.label"] });
+  const door = await screen.findByRole("button", { name: catalogText(de, "shell.nav.label") });
   fireEvent.click(door);
-  const drawer = await screen.findByRole("dialog", { name: de["shell.nav.label"] });
+  const drawer = await screen.findByRole("dialog", { name: catalogText(de, "shell.nav.label") });
   // The book switcher is a menu inside the drawer; its Escape closes only
   // the menu, the drawer answers the next press — the page's drawer rule.
-  fireEvent.click(within(drawer).getByRole("button", { name: de["shell.rail.switcher"] }));
+  fireEvent.click(within(drawer).getByRole("button", { name: catalogText(de, "shell.rail.switcher") }));
   const menu = await screen.findByRole("menu");
   // The menu renders into <body>, outside the drawer's transform/overflow
   // clip (#1138 review) — fixed positioning inside the sheet was cut off.
   expect(menu.parentElement).toBe(document.body);
   fireEvent.keyDown(document, { key: "Escape" });
   await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
-  expect(screen.getByRole("dialog", { name: de["shell.nav.label"] })).toBeTruthy();
+  expect(screen.getByRole("dialog", { name: catalogText(de, "shell.nav.label") })).toBeTruthy();
   fireEvent.keyDown(document, { key: "Escape" });
   await waitFor(() =>
-    expect(screen.queryByRole("dialog", { name: de["shell.nav.label"] })).toBeNull(),
+    expect(screen.queryByRole("dialog", { name: catalogText(de, "shell.nav.label") })).toBeNull(),
   );
 });
 
@@ -204,13 +242,13 @@ it("a window that reaches the desk breakpoint closes the drawer (#1138)", async 
   vi.stubGlobal("matchMedia", vi.fn(() => query));
   applyLocale("de");
   renderChrome();
-  const door = await screen.findByRole("button", { name: de["shell.nav.label"] });
+  const door = await screen.findByRole("button", { name: catalogText(de, "shell.nav.label") });
   fireEvent.click(door);
-  const drawer = await screen.findByRole("dialog", { name: de["shell.nav.label"] });
+  const drawer = await screen.findByRole("dialog", { name: catalogText(de, "shell.nav.label") });
   // The switcher's menu stands when the breakpoint arrives: it is portaled to
   // <body>, so a rail close that forgot it would leave it floating with no
   // trigger behind it.
-  fireEvent.click(within(drawer).getByRole("button", { name: de["shell.rail.switcher"] }));
+  fireEvent.click(within(drawer).getByRole("button", { name: catalogText(de, "shell.rail.switcher") }));
   expect(await screen.findByRole("menu")).toBeTruthy();
   // The header behind the sheet is inert too, not only the landmark.
   expect(document.querySelector("header")?.hasAttribute("inert")).toBe(true);
@@ -218,7 +256,7 @@ it("a window that reaches the desk breakpoint closes the drawer (#1138)", async 
     query.matches = true;
     for (const callback of listeners) callback();
   });
-  expect(screen.queryByRole("dialog", { name: de["shell.nav.label"] })).toBeNull();
+  expect(screen.queryByRole("dialog", { name: catalogText(de, "shell.nav.label") })).toBeNull();
   expect(screen.queryByRole("menu")).toBeNull();
   // The door is hidden at the desk breakpoint; the keyboard goes to the main
   // landmark (the page's own programmatic focus target) instead of falling to

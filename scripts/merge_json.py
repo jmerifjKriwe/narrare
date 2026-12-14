@@ -115,7 +115,7 @@ def allowed_generated_path(path: str) -> bool:
 def _regenerate(root: Path, path: str, ours: Path) -> None:
     """Regenerate in-process; no shell, no external executable.
 
-    ``schema.d.ts`` is produced by the Node openapi-typescript step, which has
+    ``schema.d.ts`` is produced by the Node openapi-typesafe step, which has
     no Python equivalent. It stays manual: the driver refuses and the developer
     runs ``just generate`` after the merge.
     """
