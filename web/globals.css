@@ -548,6 +548,14 @@ body {
   word-spacing: var(--word-space-min);
 }
 
+/* Code keeps normal word spacing (#1222): in pre/code a space is alignment
+ * or content, so code beneath or carrying a small step cancels the minimum
+ * above. Follows the main rule so both order and specificity favor it. */
+:is(.text-eyebrow, .text-meta, .text-label, .text-body, .text-emph) :is(pre, code),
+:is(pre, code):is(.text-eyebrow, .text-meta, .text-label, .text-body, .text-emph) {
+  word-spacing: normal;
+}
+
 /* The workspace prose's drop cap (W4 Task 11 read-only, Task 12 live): the
  * scene-centric draft's first letter floats at the manuscript's own scale,
  * in the one action's colour. The drafted weight 500 resolves to the subset's

@@ -678,6 +678,54 @@ describe("the foundation tokens (D7)", () => {
     for (const excluded of [".text-title", ".text-hero"]) {
       expect(bound).not.toContain(excluded);
     }
+    // Code spaces are alignment/content: a top-level carve-out resets
+    // pre/code beneath or carrying a small step, after the main rule.
+    const mainAt = live.indexOf("word-spacing: var(--word-space-min)");
+    const carveAt = live.indexOf("word-spacing: normal");
+    expect(mainAt).toBeGreaterThanOrEqual(0);
+    expect(carveAt).toBeGreaterThan(mainAt);
+    const carveOuts = blocks.filter(
+      ({ selector, body }) =>
+        !selector.startsWith("@") &&
+        !body.includes("{") &&
+        /word-spacing\s*:\s*normal\s*;/.test(body),
+    );
+    expect(carveOuts).toHaveLength(1);
+    const rawSelector = carveOuts[0]!.selector;
+    const carveSelectors: string[] = [];
+    let parens = 0;
+    let carveStart = 0;
+    for (let i = 0; i < rawSelector.length; i += 1) {
+      if (rawSelector[i] === "(") parens += 1;
+      else if (rawSelector[i] === ")") parens -= 1;
+      else if (rawSelector[i] === "," && parens === 0) {
+        carveSelectors.push(rawSelector.slice(carveStart, i).trim().replace(/\s+/g, " "));
+        carveStart = i + 1;
+      }
+    }
+    carveSelectors.push(rawSelector.slice(carveStart).trim().replace(/\s+/g, " "));
+    const smallSteps = ["text-eyebrow", "text-meta", "text-label", "text-body", "text-emph"];
+    const expectedClasses = smallSteps.map((name) => `.${name}`).sort();
+    const partsOf = (group: string) => group.split(",").map((part) => part.trim().replace(/\s+/g, " "));
+    let hasDescendant = false;
+    let hasSelfCarrying = false;
+    for (const selector of carveSelectors.filter(Boolean)) {
+      const descendant = /^:is\(([^)]*)\)\s+:is\(([^)]*)\)$/.exec(selector);
+      const selfCarrying = /^:is\(([^)]*)\):is\(([^)]*)\)$/.exec(selector);
+      if (descendant) {
+        expect(partsOf(descendant[1]!).sort()).toEqual(expectedClasses);
+        expect(partsOf(descendant[2]!).sort()).toEqual(["code", "pre"]);
+        hasDescendant = true;
+      } else if (selfCarrying) {
+        expect(partsOf(selfCarrying[1]!).sort()).toEqual(["code", "pre"]);
+        expect(partsOf(selfCarrying[2]!).sort()).toEqual(expectedClasses);
+        hasSelfCarrying = true;
+      } else {
+        throw new Error(`unexpected word-spacing carve-out selector: ${selector}`);
+      }
+    }
+    expect(hasDescendant).toBe(true);
+    expect(hasSelfCarrying).toBe(true);
   });
 
   it("carries the overlay and floating shadow tiers beside the card (D7)", () => {
