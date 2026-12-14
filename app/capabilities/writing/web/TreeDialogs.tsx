@@ -196,7 +196,7 @@ export function TreeEditDialog({
   // The edit's Escape hold (#1024): a running write or standing answers
   // speak the reason instead of holding the key silently.
   const escapeRefusal = useEscapeRefusal(busy, dirty);
-  const escapeNotice = useModalKeys(panelRef, onClose, { refusal: escapeRefusal });
+  const escapeNotice = useModalKeys(panelRef, onClose, { ...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {}) });
 
   function save() {
     setError(false);
@@ -342,7 +342,7 @@ export function DeleteTreeDialog({
 
   // A running delete outranks Escape with its own sentence (#1024).
   const escapeRefusal = useEscapeRefusal(busy, false);
-  const escapeNotice = useModalKeys(panelRef, onClose, { refusal: escapeRefusal });
+  const escapeNotice = useModalKeys(panelRef, onClose, { ...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {}) });
 
   function confirm() {
     setError(false);

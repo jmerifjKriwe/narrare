@@ -410,7 +410,7 @@ function SettingsForm({
   // The settings' Escape hold (#1024): a running write or standing answers
   // speak the reason instead of holding the key silently.
   const escapeRefusal = useEscapeRefusal(busy, dirty);
-  const escapeNotice = useModalKeys(panelRef, onClose, { refusal: escapeRefusal });
+  const escapeNotice = useModalKeys(panelRef, onClose, { ...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {}) });
 
   /** The one save: validate, build the diff, ride the novel PATCH, close
    *  on success. A refusal keeps every answer and stands the family's

@@ -378,8 +378,8 @@ export function ZenMode({
               // their keyboard doors.
               showControl={false}
               onChange={handleBodyChange}
-              onSplit={onSplit}
-              splitRequest={splitRequest}
+              {...(onSplit !== undefined ? { onSplit } : {})}
+              {...(splitRequest !== undefined ? { splitRequest } : {})}
               // Deliberately no sink prop (stage 2, spec 8.3/8.7): the
               // proposal is desk-only and never rides the zen swap.
             />
