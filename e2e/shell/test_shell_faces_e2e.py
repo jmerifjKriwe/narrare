@@ -15,13 +15,14 @@ Each face is held or refused at the one seam that can actually reach it:
   a second, identically named retry on the banner and race this one's
   locator.
 - Route loading (``shell-route-loading``): delaying ``/api/**`` can never
-  reach this face. The wait has two seams — ChromeFrame's Suspense
+  reach this face. The wait has two seams — the router Match Suspense
   boundary when a lazy chunk suspends at render, and the router's
-  ``defaultPendingComponent`` when the match is still pending on the
-  chunk during the load phase. The Vite dev module request for
-  ``StatisticsPage`` is held while the banner's statistics door is
-  clicked, so the navigation waits on the chunk at one seam or the
-  other — and neither may stand as a blank main.
+  ``defaultPendingComponent`` when the match is still pending during
+  the load phase. The held-chunk click drives the first seam or the
+  second (either renders the same face); the held setup gate on a cold
+  load of ``/statistics`` can only ever reach the second, because the
+  chunk is not held and the page cannot render — let alone suspend —
+  while its gate is pending. Neither seam may stand as a blank main.
 
 The holds keep the ``Route`` and answer nothing (the mobile suite's
 deterministic pattern): the ask pends, the dispatcher stays free, and the
@@ -128,6 +129,23 @@ def test_the_route_loading_face_stands_while_the_chunk_pends(page: Page, install
         assert_accessible(page)
     finally:
         _release(page, "**/*StatisticsPage*", held)
+    expect(page.get_by_role("heading", name=t("writing.statistics.title"))).to_be_visible(
+        timeout=30_000
+    )
+
+
+def test_the_pending_face_stands_while_the_setup_gate_pends(page: Page, installed: Stack) -> None:
+    """Held setup gate on a cold load: the match itself is pending, so
+    only the router's pending component can show the face — no chunk
+    suspension is involved."""
+    held = _hold(page, "**/api/setup/status*")
+    try:
+        page.goto(BASE + "/statistics")
+        _wait_held(page, held)
+        expect(page.get_by_test_id("shell-route-loading")).to_be_visible(timeout=30_000)
+        assert_accessible(page)
+    finally:
+        _release(page, "**/api/setup/status*", held)
     expect(page.get_by_role("heading", name=t("writing.statistics.title"))).to_be_visible(
         timeout=30_000
     )
