@@ -115,7 +115,7 @@ export function ShelfError({
             type="button"
             onClick={onRetry}
             disabled={retrying}
-            className={`inline-flex items-center justify-center gap-2 rounded-lg border border-border bg-surface-container-lowest px-3.5 py-2 text-label font-semibold text-foreground shadow-sm transition-[border-color,transform,opacity] hover:border-primary active:scale-[0.98] ${FOCUS} ${retrying ? "cursor-not-allowed opacity-50" : ""}`}
+            className={`inline-flex items-center justify-center gap-2 rounded-lg border border-border bg-surface-container-lowest px-3.5 py-2 text-label font-semibold text-foreground shadow-sm transition-[border-color,scale,opacity] hover:border-primary active:scale-[0.98] ${FOCUS} ${retrying ? "cursor-not-allowed opacity-50" : ""}`}
           >
             <span className="text-primary">
               <Icon name="refresh" size={14} />

@@ -117,7 +117,7 @@ export function WorkspaceError({
             type="button"
             onClick={onRetry}
             disabled={retrying}
-            className={`flex items-center gap-1.5 rounded bg-primary px-3.5 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity,transform] hover:opacity-95 active:scale-[0.98] ${FOCUS} ${retrying ? "cursor-not-allowed opacity-50" : ""}`}
+            className={`flex items-center gap-1.5 rounded bg-primary px-3.5 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity,scale] hover:opacity-95 active:scale-[0.98] ${FOCUS} ${retrying ? "cursor-not-allowed opacity-50" : ""}`}
           >
             <Icon name="refresh" size={14} />
             {retrying ? t("writing.shelf.error.retrying") : t("writing.shelf.error.retry")}
