@@ -13,6 +13,7 @@ from uuid import UUID  # noqa: TC003
 
 from sqlalchemy import and_, func, literal, select, update
 
+from app.capabilities.writing.models import SceneVersion
 from app.capabilities.writing.repository_helpers import apply_changes, word_count_expression
 from app.kernel.contracts.models import Chapter, Novel, Scene
 from app.kernel.contracts.positions import next_scene_position
@@ -215,3 +216,69 @@ class SceneRepository(ScopedRepository[Scene]):
         )
         if novel is not None:
             novel.updated_at = datetime.now(UTC)
+
+
+class SceneVersionRepository(ScopedRepository[SceneVersion]):
+    """One scene's append-only versions, scoped to one user.
+
+    History order is the model's composite index order -- created_at
+    descending, id descending as the tiebreak -- so the list read and
+    the writer's latest-row dedup read the same newest row. ``scene_id``
+    is a value on the row: the scope predicate is the repository's
+    ``user_id`` plus the caller's scene id, which is also how a version
+    addressed under the wrong scene answers as absent.
+    """
+
+    model = SceneVersion
+
+    async def latest_for_scene(self, scene_id: UUID) -> SceneVersion | None:
+        """The newest version row of a scene, or None when none stands."""
+        return await self.session.scalar(
+            self.query()
+            .where(SceneVersion.scene_id == scene_id)
+            .order_by(SceneVersion.created_at.desc(), SceneVersion.id.desc())
+            .limit(1)
+        )
+
+    async def list_for_scene(self, scene_id: UUID) -> Sequence[SceneVersion]:
+        """Every version of a scene, newest first (the history order)."""
+        result = await self.session.scalars(
+            self.query()
+            .where(SceneVersion.scene_id == scene_id)
+            .order_by(SceneVersion.created_at.desc(), SceneVersion.id.desc())
+        )
+        return result.all()
+
+    async def get(self, scene_id: UUID, version_id: UUID) -> SceneVersion | None:
+        """One version under its scene, scoped: another user's row, or a
+        row of another scene, answers as absent."""
+        return await self.session.scalar(
+            self.query().where(SceneVersion.id == version_id, SceneVersion.scene_id == scene_id)
+        )
+
+    async def create(
+        self,
+        novel_id: UUID,
+        scene_id: UUID,
+        content_hash: str,
+        text: str,
+        char_count: int,
+        kind: str,
+        label: str | None,
+        restored_from_version_id: UUID | None,
+    ) -> SceneVersion:
+        """Flush a new version row without committing; the caller commits."""
+        version = SceneVersion(
+            user_id=self.user_id,
+            novel_id=novel_id,
+            scene_id=scene_id,
+            content_hash=content_hash,
+            text=text,
+            char_count=char_count,
+            kind=kind,
+            label=label,
+            restored_from_version_id=restored_from_version_id,
+        )
+        self.session.add(version)
+        await self.session.flush()
+        return version

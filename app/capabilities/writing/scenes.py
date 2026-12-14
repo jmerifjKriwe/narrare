@@ -16,12 +16,17 @@ from app.capabilities.writing.errors import (
     OrderMismatchError,
     SceneConflictError,
 )
+from app.capabilities.writing.models import SCENE_VERSION_KINDS, SceneVersion
 from app.capabilities.writing.schemas import (
     SceneCreate,
     SceneRead,
+    SceneRestore,
     SceneSplitCreate,
     SceneSplitUndo,
     SceneUpdate,
+    SceneVersionCreate,
+    SceneVersionDetailRead,
+    SceneVersionRead,
 )
 from app.kernel.content import canonicalize
 from app.kernel.content.profiles import SCENE_PROFILE_ID
@@ -197,6 +202,145 @@ class SceneMixin(WritingServiceBase):
         await self.session.refresh(scene)
         (words,) = await self.scenes.count_words(scene.body)
         return SceneConflictError(self._scene_with_words(scene, words))
+
+    async def append_scene_version(
+        self,
+        scene: Scene,
+        *,
+        kind: str,
+        label: str | None = None,
+        restored_from_version_id: UUID | None = None,
+    ) -> SceneVersion:
+        """Append one version of the scene's stored body; flush, never commit.
+
+        The one writer every snapshot caller shares (manual snapshot,
+        restore, comment creation, split, import): it hashes the body the
+        caller's transaction already holds with the kernel content hash
+        and deduplicates only consecutively, and only for the snapshot
+        kinds -- when a manual or comment-anchor snapshot's latest row
+        (by created_at DESC, id DESC) already carries this text, that
+        row is the answer and nothing is written, so A-B-A stays three
+        rows. A restore (like a split or import event row) never
+        deduplicates: restoring the newest row's own text is still a
+        restore moment, with its own row naming its source.
+        The commit is always the caller's, in the caller's transaction:
+        a split or a restore that fails after this flush writes no
+        orphan history. ``label`` is the author's word on a manual
+        snapshot; a blank label is the honest unset.
+        """
+        if kind not in SCENE_VERSION_KINDS:
+            raise ValueError(f"unknown scene version kind: {kind}")
+        chapter = await self.chapters.get(scene.chapter_id)
+        if chapter is None:
+            raise NotFoundError("scene not found")
+        text = scene.body
+        digest = content_hash(text)
+        if kind in ("manual", "comment-anchor"):
+            latest = await self.scene_versions.latest_for_scene(scene.id)
+            if latest is not None and latest.content_hash == digest:
+                return latest
+        return await self.scene_versions.create(
+            novel_id=chapter.novel_id,
+            scene_id=scene.id,
+            content_hash=digest,
+            text=text,
+            char_count=len(text),
+            kind=kind,
+            label=(label or "").strip() or None,
+            restored_from_version_id=restored_from_version_id,
+        )
+
+    def _version_read(self, row: SceneVersion, live_hash: str) -> SceneVersionRead:
+        """One version row as history metadata, its live flag derived by
+        hash equality against the live scene -- never by list position."""
+        return SceneVersionRead.model_validate(row).model_copy(
+            update={"is_live": row.content_hash == live_hash}
+        )
+
+    async def list_scene_versions(self, scene_id: UUID) -> Sequence[SceneVersionRead]:
+        """The scene's history, newest first, metadata only. Raise
+        NotFoundError for an absent or unowned scene."""
+        scene = await self.get_scene(scene_id)
+        live_hash = body_version(scene.body)
+        rows = await self.scene_versions.list_for_scene(scene.id)
+        return [self._version_read(row, live_hash) for row in rows]
+
+    async def get_scene_version(self, scene_id: UUID, version_id: UUID) -> SceneVersionDetailRead:
+        """One version whole, under its scene and owner. A version of
+        another scene or another user answers as absent, like the
+        scene itself."""
+        scene = await self.get_scene(scene_id)
+        row = await self.scene_versions.get(scene.id, version_id)
+        if row is None:
+            raise NotFoundError("scene version not found")
+        return SceneVersionDetailRead.model_validate(row).model_copy(
+            update={"is_live": row.content_hash == body_version(scene.body)}
+        )
+
+    async def snapshot_scene(self, scene_id: UUID, payload: SceneVersionCreate) -> SceneVersionRead:
+        """Snapshot the live body as a manual version and answer its row.
+
+        Taken under the book lock from the committed body re-read there,
+        so a snapshot racing an autosave saves the text that landed, not
+        a pre-lock snapshot of it. Unchanged text answers the latest
+        row (the writer's consecutive dedup) and writes nothing new.
+        Raise NotFoundError for an absent or unowned scene.
+        """
+        scene = await self.get_scene(scene_id)
+        chapter = await self.get_chapter(scene.chapter_id, message="scene not found")
+        await lock_novel(self.session, user_id=self.user_id, novel_id=chapter.novel_id)
+        committed = await self.scenes.committed_body(scene_id)
+        if committed is None:
+            raise NotFoundError("scene not found")
+        await self.session.refresh(scene)
+        row = await self.append_scene_version(scene, kind="manual", label=payload.label)
+        await self.session.commit()
+        return self._version_read(row, body_version(scene.body))
+
+    async def restore_scene_version(
+        self, scene_id: UUID, version_id: UUID, payload: SceneRestore
+    ) -> SceneRead:
+        """Restore one version whole, as one edit with one commit.
+
+        Non-committing until complete -- never ``update_scene``, which
+        commits itself and would strand the appended row: under the
+        book lock, the version is proved the scene's own (another
+        scene's or user's version is a 404), a carried
+        ``expected_version`` is the compare-and-swap stamp against the
+        committed body (a moved stamp raises ``SceneConflictError``
+        carrying the stored scene and writes nothing), then the body
+        write, its word-count delta and the novel touch land through
+        the scene repository's save, a ``restore`` row naming its
+        source is appended, and the one commit closes the transaction.
+        When the live text already equals the target, the live scene
+        is answered and nothing is written -- no second restore row
+        for a restore that changed nothing.
+        """
+        scene = await self.get_scene(scene_id)
+        chapter = await self.get_chapter(scene.chapter_id, message="scene not found")
+        novel_id = chapter.novel_id
+        await lock_novel(self.session, user_id=self.user_id, novel_id=novel_id)
+        old_body = await self.scenes.committed_body(scene_id)
+        if old_body is None:
+            raise NotFoundError("scene not found")
+        target = await self.scene_versions.get(scene.id, version_id)
+        if target is None:
+            raise NotFoundError("scene version not found")
+        expected = payload.expected_version
+        if expected is not None and expected != body_version(old_body):
+            raise await self._stored_scene_conflict(scene)
+        if target.content_hash == body_version(old_body):
+            await self.session.refresh(scene)
+            (words,) = await self.scenes.count_words(scene.body)
+            return self._scene_with_words(scene, words)
+        old_words, new_words = await self.scenes.count_words(old_body, target.text)
+        delta = new_words - old_words
+        scene = await self.scenes.save(scene, {"body": target.text}, novel_id)
+        if delta:
+            await self.daily_words.add_words(novel_id, datetime.now(UTC).date(), delta)
+        await self.append_scene_version(scene, kind="restore", restored_from_version_id=target.id)
+        await self.session.commit()
+        return self._scene_with_words(scene, new_words)
 
     async def split_scene(
         self, scene_id: UUID, payload: SceneSplitCreate

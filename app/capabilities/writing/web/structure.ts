@@ -558,3 +558,108 @@ export function useReorderScenes(
     onSuccess: (_data, { chapterId }) => invalidateArrangement(novelId, chapterId),
   });
 }
+
+
+// --- Scene versions (2.4 Task 2) -------------------------------------------
+//
+// The history face's three asks share one key per scene: the list reads
+// metadata newest-first, a snapshot posts the live body (the flush gate
+// lives in the face, beside the autosave that owns it), and a restore
+// posts the flushed stamp -- its 409 carries the stored scene beside
+// the status, the split's own refusal shape.
+
+/** One version's history metadata, as the list reads it. */
+export type SceneVersion = components["schemas"]["SceneVersionRead"];
+
+/** The versions key one scene's history reads and invalidates under. */
+export function sceneVersionsKey(sceneId: string): readonly string[] {
+  return ["writing", "scene-versions", sceneId];
+}
+
+/** A scene's version history, newest first. An answer that is not ok
+ *  throws, so the face holds either the server's rows or the failure --
+ *  never an invented empty list. */
+export function useSceneVersionsQuery(
+  sceneId: string | undefined,
+): UseQueryResult<SceneVersion[]> {
+  return useQuery({
+    queryKey: sceneVersionsKey(sceneId ?? ""),
+    enabled: sceneId !== undefined,
+    queryFn: async () => {
+      const { data, error, response } = await client.GET("/api/writing/scenes/{scene_id}/versions", {
+        params: { path: { scene_id: sceneId as string } },
+      });
+      if (!response.ok) throw refusedRequest("scene versions unavailable", response, error);
+      return data ?? [];
+    },
+  });
+}
+
+/** Snapshotting the live body: the POST answers the (possibly
+ *  deduplicated) row; the history key refetches so the list shows the
+ *  moment that just landed. */
+export function useSnapshotSceneVersion(
+  sceneId: string,
+): UseMutationResult<SceneVersion, Error, { label?: string | null }> {
+  return useMutation({
+    mutationFn: async ({ label }) => {
+      const { data, response } = await client.POST(
+        "/api/writing/scenes/{scene_id}/versions",
+        {
+          params: { path: { scene_id: sceneId } },
+          body: label ? { label } : {},
+        },
+      );
+      if (!response.ok || !data) {
+        throw refused("scene version snapshot refused", response.status);
+      }
+      return data;
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: sceneVersionsKey(sceneId) });
+    },
+  });
+}
+
+/** The 409's stored scene, when a restore refusal is the scene conflict
+ *  -- the other tab's copy the face names. Any other refusal carries none. */
+function storedSceneFrom(error: unknown): Scene | null {
+  const detail = (error as { detail?: { code?: string; scene?: Scene } } | null | undefined)
+    ?.detail;
+  if (detail?.code !== "scene_conflict") return null;
+  return detail.scene ?? null;
+}
+
+/** Restoring one version whole: the POST answers the live scene (the
+ *  restored body and stamp). Success refetches the history and the
+ *  scene family -- the editor reads the restored row from that cache. A
+ *  409 throws with the stored scene beside its status. */
+export function useRestoreSceneVersion(
+  sceneId: string,
+  chapterId?: string,
+  novelId?: string,
+): UseMutationResult<Scene, Error, { versionId: string; expectedVersion: string | null }> {
+  return useMutation({
+    mutationFn: async ({ versionId, expectedVersion }) => {
+      const { data, error, response } = await client.POST(
+        "/api/writing/scenes/{scene_id}/versions/{version_id}/restore",
+        {
+          params: { path: { scene_id: sceneId, version_id: versionId } },
+          body: expectedVersion !== null ? { expected_version: expectedVersion } : {},
+        },
+      );
+      if (!response.ok || !data) {
+        throw Object.assign(refused("scene version restore refused", response.status), {
+          storedScene: response.status === 409 ? storedSceneFrom(error) : null,
+        });
+      }
+      return data;
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: sceneVersionsKey(sceneId) });
+      if (chapterId !== undefined && novelId !== undefined) {
+        invalidateSceneReads(chapterId, novelId);
+      }
+    },
+  });
+}

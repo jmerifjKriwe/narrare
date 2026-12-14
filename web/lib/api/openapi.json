@@ -5701,6 +5701,25 @@
         "title": "ScenePassageRead",
         "type": "object"
       },
+      "SceneRestore": {
+        "description": "The restore body: the flushed live prose stamp as the CAS guard.\n\n``expected_version`` is the live scene's ``body_version`` the caller\nflushed its document to (design 6.2): carried, a moved stamp refuses\nthe restore as a 409 carrying the stored scene; absent is the\nexplicit overwrite, the update door's own rule.",
+        "properties": {
+          "expected_version": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Version"
+          }
+        },
+        "title": "SceneRestore",
+        "type": "object"
+      },
       "SceneSplitCreate": {
         "description": "The split body: the two prose slices and the new scene's title.\n\nThe client computes the slices from canonical text and the backend\ncanonicalizes each one again through the one scene profile, so a direct\ncaller cannot store raw markers. ``before`` stays on the old scene (which\nkeeps its title and labels); ``after`` becomes the new scene's body.\n``expected_version`` is the old scene's ``body_version`` the caller wrote\nfrom: carried, it makes the split a compare-and-swap against the body\nread under the book's lock; absent is the explicit overwrite.",
         "properties": {
@@ -5926,6 +5945,186 @@
           "title"
         ],
         "title": "SceneUpsert",
+        "type": "object"
+      },
+      "SceneVersionCreate": {
+        "description": "The manual-snapshot body: the author's optional word on the moment.",
+        "properties": {
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          }
+        },
+        "title": "SceneVersionCreate",
+        "type": "object"
+      },
+      "SceneVersionDetailRead": {
+        "description": "One version whole: its metadata plus the stored text it keeps.",
+        "properties": {
+          "char_count": {
+            "title": "Char Count",
+            "type": "integer"
+          },
+          "content_hash": {
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_live": {
+            "default": false,
+            "title": "Is Live",
+            "type": "boolean"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "novel_id": {
+            "format": "uuid",
+            "title": "Novel Id",
+            "type": "string"
+          },
+          "restored_from_version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Restored From Version Id"
+          },
+          "scene_id": {
+            "format": "uuid",
+            "title": "Scene Id",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "scene_id",
+          "novel_id",
+          "kind",
+          "label",
+          "restored_from_version_id",
+          "char_count",
+          "content_hash",
+          "created_at",
+          "text"
+        ],
+        "title": "SceneVersionDetailRead",
+        "type": "object"
+      },
+      "SceneVersionRead": {
+        "description": "One version's history metadata -- the list shape, without its text.\n\n``is_live`` is derived by hash equality against the live scene,\nnever by list position: several rows may carry the live text\n(A-B-A), and only the hash says which text the scene holds now.",
+        "properties": {
+          "char_count": {
+            "title": "Char Count",
+            "type": "integer"
+          },
+          "content_hash": {
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_live": {
+            "default": false,
+            "title": "Is Live",
+            "type": "boolean"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "novel_id": {
+            "format": "uuid",
+            "title": "Novel Id",
+            "type": "string"
+          },
+          "restored_from_version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Restored From Version Id"
+          },
+          "scene_id": {
+            "format": "uuid",
+            "title": "Scene Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "scene_id",
+          "novel_id",
+          "kind",
+          "label",
+          "restored_from_version_id",
+          "char_count",
+          "content_hash",
+          "created_at"
+        ],
+        "title": "SceneVersionRead",
         "type": "object"
       },
       "SearchHit": {
@@ -15427,6 +15626,274 @@
           }
         },
         "summary": "Undo Scene Split",
+        "tags": [
+          "writing"
+        ]
+      }
+    },
+    "/api/writing/scenes/{scene_id}/versions": {
+      "get": {
+        "description": "List an owned scene's version history, newest first, metadata only\n(kind, label, char_count, time, the hash-derived live flag); respond\nwith HTTP 404 when the scene is not found.",
+        "operationId": "list_scene_versions_api_writing_scenes__scene_id__versions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SceneVersionRead"
+                  },
+                  "title": "Response List Scene Versions Api Writing Scenes  Scene Id  Versions Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Scene not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Scene Versions",
+        "tags": [
+          "writing"
+        ]
+      },
+      "post": {
+        "description": "Snapshot the live body as a manual version, with an optional label.\n\nUnchanged text answers the latest row instead of duplicating it.\nRespond with HTTP 404 when the scene is absent or unowned.",
+        "operationId": "create_scene_version_api_writing_scenes__scene_id__versions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SceneVersionCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SceneVersionRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Scene not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Scene Version",
+        "tags": [
+          "writing"
+        ]
+      }
+    },
+    "/api/writing/scenes/{scene_id}/versions/{version_id}": {
+      "get": {
+        "description": "Return one version's stored text under its scene; respond with\nHTTP 404 when the scene is absent or unowned, or the version is not\nthis scene's.",
+        "operationId": "get_scene_version_api_writing_scenes__scene_id__versions__version_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SceneVersionDetailRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Scene or version not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Scene Version",
+        "tags": [
+          "writing"
+        ]
+      }
+    },
+    "/api/writing/scenes/{scene_id}/versions/{version_id}/restore": {
+      "post": {
+        "description": "Restore one version whole as one edit, answering the live scene.\n\nA carried ``expected_version`` that moved answers HTTP 409 with the\nstored scene and writes nothing; a version that is not this scene's\n(or another user's) answers HTTP 404. A successful restore writes\nthe body, appends a ``restore`` row naming its source, and touches\nno existing row.",
+        "operationId": "restore_scene_version_api_writing_scenes__scene_id__versions__version_id__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SceneRestore"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/app__capabilities__writing__schemas__SceneRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Scene or version not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SceneConflictRead"
+                }
+              }
+            },
+            "description": "A carried expected_version moved -- another writer saved the prose first; detail.scene carries the stored copy"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore Scene Version",
         "tags": [
           "writing"
         ]

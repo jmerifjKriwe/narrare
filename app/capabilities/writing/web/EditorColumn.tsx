@@ -44,7 +44,7 @@
  */
 
 import type { Editor } from "@tiptap/core";
-import type { Chapter, Novel } from "@shell/lib/api/client";
+import type { Chapter, Novel, Scene } from "@shell/lib/api/client";
 import { type MessageKey, useTranslation } from "@shell/lib/i18n";
 import { capitalizedWord } from "@shell/lib/numberWords";
 import { unsavedStatus, type SaveStatus } from "@shell/lib/saveStatus";
@@ -53,6 +53,8 @@ import { Icon } from "@shell/ui/icons";
 import { useCallback, useState } from "react";
 
 import { PromptBar } from "./PromptBar";
+import { VersionHistory } from "./VersionHistory";
+import type { FlushOutcome } from "./useAutosave";
 import { SceneEditor } from "./SceneEditor";
 import type { SceneSplitRequest } from "./SceneSplit";
 import { Spinner } from "./TreeDialogs";
@@ -114,6 +116,8 @@ function Ribbon({
   onEnterZen,
   onEditTarget,
   zenBusy,
+  versionsOpen,
+  onToggleVersions,
 }: {
   novel: Novel;
   entry: SceneEntry;
@@ -121,6 +125,12 @@ function Ribbon({
   onEnterZen: () => void;
   onEditTarget: () => void;
   zenBusy: boolean;
+  /** The version-history panel's state, when the page handed the
+   *  column its autosave doors: the Verlauf door then toggles the same
+   *  panel the scene-header door toggles. Absent, the door keeps its
+   *  interim disabled face below. */
+  versionsOpen?: boolean;
+  onToggleVersions?: () => void;
 }) {
   const t = useTranslation();
   const code = sceneCodeNumbers(entry);
@@ -193,18 +203,31 @@ function Ribbon({
             disabled at every width, and a phone cannot spend their columns
             on the prose's width (#1011). */}
         <div className="hidden items-center gap-1.5 md:flex">
-          {/* Verlauf: INTERIM #875 — the editing wave's revision-history
-              surface; the light draft's honest note wins over the dark's
-              per-scene availability claim. */}
-          <button
-            type="button"
-            disabled
-            title={t("writing.workspace.ribbon.historyNote")}
-            className={DISABLED_DOOR}
-          >
-            <Icon name="clock" size={12} />
-            <span>{t("writing.workspace.ribbon.history")}</span>
-          </button>
+          {/* Verlauf: LIVE on the page's versions doors (2.4) — the same
+              panel the scene-header door toggles. Without those doors
+              it keeps the INTERIM #875 disabled face and honest note. */}
+          {onToggleVersions !== undefined ? (
+            <button
+              type="button"
+              data-testid="version-history-ribbon-door"
+              aria-expanded={versionsOpen ?? false}
+              onClick={onToggleVersions}
+              className={`flex items-center gap-1 rounded-[var(--radius-control)] border border-border/70 bg-surface-container-low/40 px-2.5 py-1 text-meta text-muted transition-colors hover:text-foreground ${FOCUS}`}
+            >
+              <Icon name="clock" size={12} />
+              <span>{t("writing.workspace.ribbon.history")}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled
+              title={t("writing.workspace.ribbon.historyNote")}
+              className={DISABLED_DOOR}
+            >
+              <Icon name="clock" size={12} />
+              <span>{t("writing.workspace.ribbon.history")}</span>
+            </button>
+          )}
           {/* Export: INTERIM #876 — the production wave's export studio;
               the novel-level ZIP stays the shelf quick menu's action. */}
           <button
@@ -303,6 +326,9 @@ function ScenePaper({
   onReady,
   onSplitPanel,
   sink,
+  versions,
+  historyOpen,
+  onToggleHistory,
 }: {
   novel: Novel;
   entry: SceneEntry;
@@ -322,6 +348,18 @@ function ScenePaper({
    *  it — a proposal whose identity stopped matching the live document
    *  never reaches this editor. Absent, no preview stands. */
   sink?: SinkController;
+  /** The autosave doors the version history flushes through (2.4): the
+   *  page owns the autosave, the paper only hands its flush and stamp
+   *  to the history face mounted in the scene header below. */
+  versions?: {
+    flush: () => Promise<FlushOutcome>;
+    documentVersion: () => string | null;
+    onRestored?: (scene: Scene) => void;
+  };
+  /** The history panel's open state, owned by EditorColumn so the
+   *  ribbon door and the scene-header door toggle one panel. */
+  historyOpen?: boolean;
+  onToggleHistory?: () => void;
 }) {
   const t = useTranslation();
   const code = sceneCodeNumbers(entry);
@@ -369,6 +407,31 @@ function ScenePaper({
             <span className="h-px w-12 bg-primary/40" />
           </div>
         </div>
+        {versions !== undefined && (
+          <div className="mb-4 flex justify-end">
+            <button
+              type="button"
+              data-testid="version-history-door"
+              aria-expanded={historyOpen ?? false}
+              onClick={onToggleHistory}
+              className={`flex items-center gap-1 rounded-[var(--radius-control)] border border-border/70 bg-surface-container-low/40 px-2.5 py-1 text-meta text-muted transition-colors hover:text-foreground ${FOCUS}`}
+            >
+              <Icon name="clock" size={12} />
+              <span>{t("writing.versions.door")}</span>
+            </button>
+          </div>
+        )}
+        {versions !== undefined && historyOpen === true && (
+          <VersionHistory
+            sceneId={entry.scene.id}
+            chapterId={entry.chapter.id}
+            novelId={novel.id}
+            dirty={unsavedStatus(status)}
+            flush={versions.flush}
+            documentVersion={versions.documentVersion}
+            {...(versions.onRestored !== undefined ? { onRestored: versions.onRestored } : {})}
+          />
+        )}
         {/* The prose — the active scene's body, editable through TipTap.
             The drop cap and editorial face ride globals.css, inherited from
             the read-only port unchanged. */}
@@ -440,6 +503,7 @@ export function EditorColumn({
   onReady,
   onSplitPanel,
   sink,
+  versions,
 }: {
   novel: Novel;
   /** The active scene — null on the empty faces. */
@@ -494,11 +558,31 @@ export function EditorColumn({
   /** The desk's active-only sink controller (stage 2, spec 8.5) —
    *  forwarded to the scene paper; zen receives none. */
   sink?: SinkController;
+  /** The version-history doors (2.4): absent, the scene header carries
+   *  no history door -- the page passes its autosave flush, stamp and
+   *  restore landing so the face rides the split's own flush guard. */
+  versions?: {
+    flush: () => Promise<FlushOutcome>;
+    documentVersion: () => string | null;
+    onRestored?: (scene: Scene) => void;
+  };
 }) {
   const t = useTranslation();
   // An absent door stays inert rather than falling back to a retry that
   // would re-send the same stale stamp. The page always passes the real one.
   const overwrite = onOverwrite ?? (() => undefined);
+  // The history panel's one toggle, shared by the ribbon door and the
+  // scene-header door. It closes on a scene switch or document reset
+  // (a restore's epoch bump), so a fresh scene never inherits it open.
+  const historyKey = `${entry?.scene.id ?? "none"}:${documentEpoch}`;
+  const [historyState, setHistoryState] = useState({ key: historyKey, open: false });
+  if (historyState.key !== historyKey) {
+    setHistoryState({ key: historyKey, open: false });
+  }
+  const historyOpen = historyState.key === historyKey && historyState.open;
+  const toggleHistory = useCallback(() => {
+    setHistoryState((state) => ({ key: historyKey, open: !state.open }));
+  }, [historyKey]);
   return (
     <section
       aria-label={t("writing.workspace.editor.label")}
@@ -506,7 +590,7 @@ export function EditorColumn({
       className="relative flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-surface-container-low"
     >
       {entry !== null && (
-        <Ribbon novel={novel} entry={entry} status={status} onEnterZen={onEnterZen} onEditTarget={onEditTarget} zenBusy={zenBusy} />
+        <Ribbon novel={novel} entry={entry} status={status} onEnterZen={onEnterZen} onEditTarget={onEditTarget} zenBusy={zenBusy} {...(versions !== undefined ? { versionsOpen: historyOpen, onToggleVersions: toggleHistory } : {})} />
       )}
       {/* The scrolling stage — tabIndex gives the scroll region keyboard
           access (axe scrollable-region-focusable); the prose itself is a
@@ -535,6 +619,9 @@ export function EditorColumn({
             {...(onReady !== undefined ? { onReady } : {})}
             {...(onSplitPanel !== undefined ? { onSplitPanel } : {})}
             {...(sink !== undefined ? { sink } : {})}
+            {...(versions !== undefined ? { versions } : {})}
+            historyOpen={historyOpen}
+            onToggleHistory={toggleHistory}
           />
         ) : emptyChapter ? (
           /* Kachel 4 — the empty chapter: the scene explained, the

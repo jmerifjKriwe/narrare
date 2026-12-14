@@ -2150,6 +2150,83 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/writing/scenes/{scene_id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Scene Versions
+         * @description List an owned scene's version history, newest first, metadata only
+         *     (kind, label, char_count, time, the hash-derived live flag); respond
+         *     with HTTP 404 when the scene is not found.
+         */
+        get: operations["list_scene_versions_api_writing_scenes__scene_id__versions_get"];
+        put?: never;
+        /**
+         * Create Scene Version
+         * @description Snapshot the live body as a manual version, with an optional label.
+         *
+         *     Unchanged text answers the latest row instead of duplicating it.
+         *     Respond with HTTP 404 when the scene is absent or unowned.
+         */
+        post: operations["create_scene_version_api_writing_scenes__scene_id__versions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/writing/scenes/{scene_id}/versions/{version_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Scene Version
+         * @description Return one version's stored text under its scene; respond with
+         *     HTTP 404 when the scene is absent or unowned, or the version is not
+         *     this scene's.
+         */
+        get: operations["get_scene_version_api_writing_scenes__scene_id__versions__version_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/writing/scenes/{scene_id}/versions/{version_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore Scene Version
+         * @description Restore one version whole as one edit, answering the live scene.
+         *
+         *     A carried ``expected_version`` that moved answers HTTP 409 with the
+         *     stored scene and writes nothing; a version that is not this scene's
+         *     (or another user's) answers HTTP 404. A successful restore writes
+         *     the body, appends a ``restore`` row naming its source, and touches
+         *     no existing row.
+         */
+        post: operations["restore_scene_version_api_writing_scenes__scene_id__versions__version_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/writing/series": {
         parameters: {
             query?: never;
@@ -4914,6 +4991,19 @@ export interface components {
             text: string;
         };
         /**
+         * SceneRestore
+         * @description The restore body: the flushed live prose stamp as the CAS guard.
+         *
+         *     ``expected_version`` is the live scene's ``body_version`` the caller
+         *     flushed its document to (design 6.2): carried, a moved stamp refuses
+         *     the restore as a 409 carrying the stored scene; absent is the
+         *     explicit overwrite, the update door's own rule.
+         */
+        SceneRestore: {
+            /** Expected Version */
+            expected_version?: string | null;
+        };
+        /**
          * SceneSplitCreate
          * @description The split body: the two prose slices and the new scene's title.
          *
@@ -5044,6 +5134,102 @@ export interface components {
             status: string;
             /** Title */
             title: string;
+        };
+        /**
+         * SceneVersionCreate
+         * @description The manual-snapshot body: the author's optional word on the moment.
+         */
+        SceneVersionCreate: {
+            /** Label */
+            label?: string | null;
+        };
+        /**
+         * SceneVersionDetailRead
+         * @description One version whole: its metadata plus the stored text it keeps.
+         */
+        SceneVersionDetailRead: {
+            /** Char Count */
+            char_count: number;
+            /** Content Hash */
+            content_hash: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Is Live
+             * @default false
+             */
+            is_live: boolean;
+            /** Kind */
+            kind: string;
+            /** Label */
+            label: string | null;
+            /**
+             * Novel Id
+             * Format: uuid
+             */
+            novel_id: string;
+            /** Restored From Version Id */
+            restored_from_version_id: string | null;
+            /**
+             * Scene Id
+             * Format: uuid
+             */
+            scene_id: string;
+            /** Text */
+            text: string;
+        };
+        /**
+         * SceneVersionRead
+         * @description One version's history metadata -- the list shape, without its text.
+         *
+         *     ``is_live`` is derived by hash equality against the live scene,
+         *     never by list position: several rows may carry the live text
+         *     (A-B-A), and only the hash says which text the scene holds now.
+         */
+        SceneVersionRead: {
+            /** Char Count */
+            char_count: number;
+            /** Content Hash */
+            content_hash: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Is Live
+             * @default false
+             */
+            is_live: boolean;
+            /** Kind */
+            kind: string;
+            /** Label */
+            label: string | null;
+            /**
+             * Novel Id
+             * Format: uuid
+             */
+            novel_id: string;
+            /** Restored From Version Id */
+            restored_from_version_id: string | null;
+            /**
+             * Scene Id
+             * Format: uuid
+             */
+            scene_id: string;
         };
         /** SearchHit */
         SearchHit: {
@@ -11201,6 +11387,185 @@ export interface operations {
                 };
             };
             /** @description A carried version moved, or the next scene is no longer the immediate successor; detail.scene carries the stored copy */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneConflictRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_scene_versions_api_writing_scenes__scene_id__versions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneVersionRead"][];
+                };
+            };
+            /** @description Scene not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_scene_version_api_writing_scenes__scene_id__versions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SceneVersionCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneVersionRead"];
+                };
+            };
+            /** @description Scene not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_scene_version_api_writing_scenes__scene_id__versions__version_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneVersionDetailRead"];
+                };
+            };
+            /** @description Scene or version not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_scene_version_api_writing_scenes__scene_id__versions__version_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SceneRestore"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["app__capabilities__writing__schemas__SceneRead"];
+                };
+            };
+            /** @description Scene or version not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description A carried expected_version moved -- another writer saved the prose first; detail.scene carries the stored copy */
             409: {
                 headers: {
                     [name: string]: unknown;

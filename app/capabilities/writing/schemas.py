@@ -335,6 +335,52 @@ class SceneRead(BaseModel):
     body_version: str = ""
 
 
+class SceneVersionCreate(BaseModel):
+    """The manual-snapshot body: the author's optional word on the moment."""
+
+    label: str | None = Field(default=None, max_length=120)
+
+
+class SceneRestore(BaseModel):
+    """The restore body: the flushed live prose stamp as the CAS guard.
+
+    ``expected_version`` is the live scene's ``body_version`` the caller
+    flushed its document to (design 6.2): carried, a moved stamp refuses
+    the restore as a 409 carrying the stored scene; absent is the
+    explicit overwrite, the update door's own rule.
+    """
+
+    expected_version: str | None = Field(default=None, max_length=64)
+
+
+class SceneVersionRead(BaseModel):
+    """One version's history metadata -- the list shape, without its text.
+
+    ``is_live`` is derived by hash equality against the live scene,
+    never by list position: several rows may carry the live text
+    (A-B-A), and only the hash says which text the scene holds now.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    scene_id: UUID
+    novel_id: UUID
+    kind: str
+    label: str | None
+    restored_from_version_id: UUID | None
+    char_count: int
+    content_hash: str
+    created_at: datetime
+    is_live: bool = False
+
+
+class SceneVersionDetailRead(SceneVersionRead):
+    """One version whole: its metadata plus the stored text it keeps."""
+
+    text: str
+
+
 class ScenePassageCreate(BaseModel):
     """The attach body: the library passage to link to the scene."""
 

@@ -1,0 +1,224 @@
+// @vitest-environment jsdom
+/**
+ * The version history face (2.4 Task 2): the list in server order with
+ * the hash-derived live flag, the snapshot's flush-before-posting guard,
+ * the dirty restore's snapshot-first door, and the 409's stored scene
+ * surfaced instead of a silent retry. The autosave seam is a recording
+ * stub at the same boundary `WorkspacePage`'s split guard uses; the
+ * typed client is mocked at `@shell/lib/api/client`.
+ */
+import { cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+
+configure({ asyncUtilTimeout: 5000 });
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@shell/lib/api/client", () => ({
+  client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
+}));
+
+import { client, type Scene } from "@shell/lib/api/client";
+import { applyLocale } from "@shell/lib/locale";
+import { catalogText, de } from "@shell/lib/test/catalogs";
+
+import type { SceneVersion } from "./structure";
+import { VersionHistory } from "./VersionHistory";
+
+const get = vi.mocked(client.GET);
+const post = vi.mocked(client.POST);
+
+function versionRow(overrides: Partial<SceneVersion> = {}): SceneVersion {
+  return {
+    id: "v-old",
+    scene_id: "s1",
+    novel_id: "n1",
+    kind: "manual",
+    label: null,
+    restored_from_version_id: null,
+    char_count: 17,
+    content_hash: "hash-old",
+    created_at: "2026-12-14T10:00:00Z",
+    is_live: false,
+    ...overrides,
+  };
+}
+
+function sceneRow(overrides: Partial<Scene> = {}): Scene {
+  return {
+    id: "s1",
+    chapter_id: "c1",
+    title: "Scene",
+    body: "Alpha scene text.",
+    setting: null,
+    story_time: null,
+    position: 1,
+    word_count: 3,
+    body_version: "v-live",
+    created_at: "2026-12-14T09:00:00Z",
+    updated_at: "2026-12-14T09:30:00Z",
+    ...overrides,
+  };
+}
+
+function renderHistory(
+  props: {
+    dirty?: boolean;
+    calls?: string[];
+    flushOutcome?: "clean" | "saved" | "failed" | "stale";
+    onRestored?: (scene: Scene) => void;
+  } = {},
+) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  const flush = vi.fn(async () => {
+    props.calls?.push("flush");
+    return props.flushOutcome ?? "saved";
+  });
+  const documentVersion = vi.fn(() => "v-after-flush");
+  const utils = render(
+    <QueryClientProvider client={queryClient}>
+      <VersionHistory
+        sceneId="s1"
+        chapterId="c1"
+        novelId="n1"
+        dirty={props.dirty ?? false}
+        flush={flush}
+        documentVersion={documentVersion}
+        {...(props.onRestored !== undefined ? { onRestored: props.onRestored } : {})}
+      />
+    </QueryClientProvider>,
+  );
+  return { ...utils, flush, documentVersion };
+}
+
+function answerVersions(rows: SceneVersion[]) {
+  get.mockResolvedValue({
+    data: rows,
+    response: { ok: true, status: 200 },
+  } as never);
+}
+
+beforeEach(() => {
+  applyLocale("de");
+  vi.stubGlobal("navigator", { language: "de-DE", languages: ["de-DE"], userAgent: "jsdom" });
+  get.mockReset();
+  post.mockReset();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe("the version history face", () => {
+  it("test_lists_versions_newest_first_with_live_flag", async () => {
+    const newest = versionRow({
+      id: "v-new",
+      kind: "restore",
+      label: "bravo",
+      char_count: 30,
+      is_live: false,
+    });
+    const older = versionRow({ id: "v-old", kind: "manual", is_live: true });
+    answerVersions([newest, older]);
+    renderHistory();
+
+    const rows = await screen.findAllByTestId("version-row");
+    expect(rows.map((row) => row.dataset.versionId)).toEqual(["v-new", "v-old"]);
+    const [firstRow, secondRow] = rows;
+    if (firstRow === undefined || secondRow === undefined) throw new Error("two rows expected");
+    expect(firstRow.textContent).toContain(catalogText(de, "writing.versions.kind.restore"));
+    expect(firstRow.textContent).toContain("bravo");
+    expect(within(firstRow).queryByTestId("version-live-flag")).toBeNull();
+    expect(within(secondRow).getByTestId("version-live-flag").textContent).toContain(
+      catalogText(de, "writing.versions.live"),
+    );
+    expect(secondRow.textContent).toContain("17");
+  });
+
+  it("test_snapshot_flushes_before_posting", async () => {
+    answerVersions([]);
+    const calls: string[] = [];
+    post.mockImplementation((async (path: string) => {
+      calls.push(path);
+      return { data: versionRow({ id: "v-new" }), response: { ok: true, status: 201 } };
+    }) as never);
+    renderHistory({ calls });
+
+    fireEvent.change(
+      screen.getByPlaceholderText(catalogText(de, "writing.versions.labelPlaceholder")),
+      { target: { value: "Moment" } },
+    );
+    fireEvent.click(screen.getByTestId("version-snapshot"));
+
+    await waitFor(() => expect(post).toHaveBeenCalled());
+    expect(calls[0]).toBe("flush");
+    expect(calls[1]).toContain("/versions");
+    const init = (post.mock.calls.at(-1) as unknown[])[1] as { body: unknown };
+    expect(init.body).toEqual({ label: "Moment" });
+  });
+
+  it("test_restore_dirty_offers_snapshot_first", async () => {
+    answerVersions([versionRow()]);
+    const calls: string[] = [];
+    const restored = sceneRow({ body: "Alpha scene text.", body_version: "v-restored" });
+    const bodies: unknown[] = [];
+    post.mockImplementation((async (path: string, init: { body: unknown }) => {
+      calls.push(path);
+      bodies.push(init.body);
+      if (path.includes("/restore")) {
+        return { data: restored, response: { ok: true, status: 200 } };
+      }
+      return { data: versionRow({ id: "v-snap" }), response: { ok: true, status: 201 } };
+    }) as never);
+    const onRestored = vi.fn();
+    renderHistory({ dirty: true, calls, onRestored });
+
+    fireEvent.click(await screen.findByTestId("version-restore-door"));
+    const confirm = await screen.findByTestId("version-restore-confirm");
+    expect(confirm.textContent).toContain(catalogText(de, "writing.versions.restoreDirtyBody"));
+    const door = screen.getByTestId("version-restore-snapshot-first");
+    expect(door.textContent).toContain(catalogText(de, "writing.versions.snapshotThenRestore"));
+
+    fireEvent.click(door);
+    await waitFor(() => expect(onRestored).toHaveBeenCalledWith(restored));
+    expect(calls[0]).toBe("flush");
+    expect(calls[1]).toContain("/versions");
+    expect(calls[2]).toContain("/restore");
+    // The restore carries the stamp the flush landed (documentVersion
+    // after the gate), never a pre-flush stamp.
+    expect(bodies[1]).toEqual({ expected_version: "v-after-flush" });
+  });
+
+  it("test_restore_409_surfaces_stored_scene", async () => {
+    answerVersions([versionRow()]);
+    const stored = sceneRow({ body: "Stored other text.", body_version: "v-stored" });
+    post.mockImplementation((async () => ({
+      data: undefined,
+      error: { detail: { code: "scene_conflict", scene: stored } },
+      response: { ok: false, status: 409 },
+    })) as never);
+    renderHistory();
+
+    fireEvent.click(await screen.findByTestId("version-restore-door"));
+    fireEvent.click(await screen.findByTestId("version-restore-confirm-button"));
+
+    const conflict = await screen.findByTestId("version-restore-conflict");
+    expect(conflict.textContent).toContain(catalogText(de, "writing.versions.conflictTitle"));
+    expect(conflict.textContent).toContain("Stored other text.");
+  });
+
+  it("test_snapshot_flush_failure_posts_nothing", async () => {
+    answerVersions([]);
+    const calls: string[] = [];
+    renderHistory({ calls, flushOutcome: "failed" });
+
+    fireEvent.click(screen.getByTestId("version-snapshot"));
+
+    const notice = await screen.findByRole("alert");
+    expect(notice.textContent).toContain(catalogText(de, "writing.versions.flushFailed"));
+    expect(calls).toEqual(["flush"]);
+    expect(post).not.toHaveBeenCalled();
+  });
+});

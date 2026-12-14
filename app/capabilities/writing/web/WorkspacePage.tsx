@@ -885,6 +885,23 @@ export function WorkspacePage() {
     }
   }
 
+  /** A landed version restore (2.4): the returned live scene replaces
+   *  its cache row and the epoch remounts the editor on the restored
+   *  body -- the undo's own landing, so the next save's stamp is the
+   *  restored prose's, never the pre-restore body's. The in-flight
+   *  refetch is cancelled first, or its pre-restore rows would land
+   *  over the restored copy. */
+  async function handleVersionRestored(restored: Scene) {
+    await queryClient.cancelQueries({ queryKey: ["scenes", restored.chapter_id] });
+    queryClient.setQueryData<Scene[]>(["scenes", restored.chapter_id], (rows) =>
+      rows === undefined ? rows : rows.map((row) => (row.id === restored.id ? restored : row)),
+    );
+    void queryClient.invalidateQueries({ queryKey: ["scenes", restored.chapter_id] });
+    if (restored.id === (activeEntryRef.current?.scene.id ?? null)) {
+      setSceneEpoch((epoch) => epoch + 1);
+    }
+  }
+
   /** The offer's one door: the undo endpoint restores the original body and
    *  removes the created row. A refusal is honest — both scenes stay, the
    *  offer clears, and the alert names the truth. */
@@ -1263,6 +1280,11 @@ export function WorkspacePage() {
               }}
               onSplitPanel={setSplitLocked}
               sink={deskSink}
+              versions={{
+                flush: autosave.flush,
+                documentVersion: autosave.documentVersion,
+                onRestored: (scene) => void handleVersionRestored(scene),
+              }}
             />
             <div
               id="workspace-dock-panel"

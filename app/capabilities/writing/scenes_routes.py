@@ -14,10 +14,14 @@ from app.capabilities.writing.schemas import (
     SceneOrderMismatchRead,
     SceneOrderUpdate,
     SceneRead,
+    SceneRestore,
     SceneSplitCreate,
     SceneSplitRead,
     SceneSplitUndo,
     SceneUpdate,
+    SceneVersionCreate,
+    SceneVersionDetailRead,
+    SceneVersionRead,
     WritingErrorRead,
 )
 
@@ -114,6 +118,77 @@ async def update_scene(scene_id: UUID, payload: SceneUpdate, service: ServiceDep
     the stamp. Absent is the explicit overwrite.
     """
     return await service.update_scene(scene_id, payload)
+
+
+@router.get(
+    "/scenes/{scene_id}/versions",
+    response_model=list[SceneVersionRead],
+    responses={404: {"model": WritingErrorRead, "description": "Scene not found"}},
+)
+async def list_scene_versions(scene_id: UUID, service: ServiceDep) -> list[SceneVersionRead]:
+    """List an owned scene's version history, newest first, metadata only
+    (kind, label, char_count, time, the hash-derived live flag); respond
+    with HTTP 404 when the scene is not found."""
+    return list(await service.list_scene_versions(scene_id))
+
+
+@router.post(
+    "/scenes/{scene_id}/versions",
+    response_model=SceneVersionRead,
+    status_code=201,
+    responses={404: {"model": WritingErrorRead, "description": "Scene not found"}},
+)
+async def create_scene_version(
+    scene_id: UUID, payload: SceneVersionCreate, service: ServiceDep
+) -> SceneVersionRead:
+    """Snapshot the live body as a manual version, with an optional label.
+
+    Unchanged text answers the latest row instead of duplicating it.
+    Respond with HTTP 404 when the scene is absent or unowned.
+    """
+    return await service.snapshot_scene(scene_id, payload)
+
+
+@router.get(
+    "/scenes/{scene_id}/versions/{version_id}",
+    response_model=SceneVersionDetailRead,
+    responses={404: {"model": WritingErrorRead, "description": "Scene or version not found"}},
+)
+async def get_scene_version(
+    scene_id: UUID, version_id: UUID, service: ServiceDep
+) -> SceneVersionDetailRead:
+    """Return one version's stored text under its scene; respond with
+    HTTP 404 when the scene is absent or unowned, or the version is not
+    this scene's."""
+    return await service.get_scene_version(scene_id, version_id)
+
+
+@router.post(
+    "/scenes/{scene_id}/versions/{version_id}/restore",
+    response_model=SceneRead,
+    responses={
+        404: {"model": WritingErrorRead, "description": "Scene or version not found"},
+        409: {
+            "model": SceneConflictRead,
+            "description": (
+                "A carried expected_version moved -- another writer saved "
+                "the prose first; detail.scene carries the stored copy"
+            ),
+        },
+    },
+)
+async def restore_scene_version(
+    scene_id: UUID, version_id: UUID, payload: SceneRestore, service: ServiceDep
+) -> SceneRead:
+    """Restore one version whole as one edit, answering the live scene.
+
+    A carried ``expected_version`` that moved answers HTTP 409 with the
+    stored scene and writes nothing; a version that is not this scene's
+    (or another user's) answers HTTP 404. A successful restore writes
+    the body, appends a ``restore`` row naming its source, and touches
+    no existing row.
+    """
+    return await service.restore_scene_version(scene_id, version_id, payload)
 
 
 @router.post(
