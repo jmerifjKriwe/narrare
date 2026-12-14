@@ -859,7 +859,7 @@ const RATCHET_BASELINE: Record<string, Partial<Record<string, number>>> = {
   "app/capabilities/writing/web/sinkPlugin.ts": { "bare-rounded": 2 },
   "web/components/ChromeFrame.tsx": { "bare-rounded": 1 },
   "web/components/HelpCentreDialog.tsx": { "bare-rounded": 3, "scale-rounded": 1 },
-  "web/components/IconRail.tsx": { "micro-type": 7, "banned-shadow": 1, "bare-rounded": 7, "scale-rounded": 10, "transition-all": 2 },
+  "web/components/IconRail.tsx": { "micro-type": 7, "banned-shadow": 1, "bare-rounded": 7, "scale-rounded": 10 },
   "web/components/ReleaseNotesDialog.tsx": { "bare-rounded": 3, "scale-rounded": 1 },
   "web/components/SettingsHub.tsx": { "banned-shadow": 2, "bare-rounded": 1, "scale-rounded": 1 },
   "web/components/TopBar.tsx": { "micro-type": 10, "bare-rounded": 13, "scale-rounded": 1 },

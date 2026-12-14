@@ -134,6 +134,36 @@ it("names the chunk's wait inside the one main landmark (#1034)", async () => {
   expect(screen.getAllByRole("main")).toHaveLength(1);
 });
 
+it("the settled chrome leads with the skip link to the one main (D5)", async () => {
+  applyLocale("de");
+  renderChrome();
+  const skip = await screen.findByRole("link", { name: catalogText(de, "shell.skipToContent") });
+  expect(skip.getAttribute("href")).toBe("#main");
+  // Hidden until focused. That it is also the first Tab stop ahead of
+  // the topbar's door is proven by the shell E2E leg's first-Tab
+  // assertion; here the focusability itself is pinned.
+  expect(skip.className).toContain("sr-only");
+  skip.focus();
+  expect(document.activeElement).toBe(skip);
+  const main = screen.getByRole("main");
+  expect(main.id).toBe("main");
+  expect(screen.getAllByRole("main")).toHaveLength(1);
+  // Exactly one banner header stands in the settled chrome (D2).
+  expect(screen.getAllByRole("banner")).toHaveLength(1);
+});
+
+it("the standalone settled frame also carries the skip link to its main (D5)", async () => {
+  applyLocale("de");
+  render(
+    <ChromeFrame standalone>
+      <p>wizard</p>
+    </ChromeFrame>,
+  );
+  const skip = await screen.findByRole("link", { name: catalogText(de, "shell.skipToContent") });
+  expect(skip.getAttribute("href")).toBe("#main");
+  expect(screen.getAllByRole("main")).toHaveLength(1);
+});
+
 it("the rail drawer answers Escape and returns focus to its door (#1138)", async () => {
   applyLocale("de");
   renderChrome();
@@ -151,6 +181,10 @@ it("the rail drawer answers Escape and returns focus to its door (#1138)", async
   expect(main.hasAttribute("inert")).toBe(true);
   const header = document.querySelector("header");
   expect(header?.hasAttribute("inert")).toBe(true);
+  // The skip link stands down with them: behind the sheet it must not be
+  // the keyboard's first stop into the covered page (D5 settled chrome).
+  const skip = screen.getByRole("link", { name: catalogText(de, "shell.skipToContent") });
+  expect(skip.hasAttribute("inert")).toBe(true);
   // The drawer is a shell overlay like the menus: the page under it stands
   // its ghost and its own traps down while it stands (#1135).
   await waitFor(() => expect(screen.getByTestId("overlay-state").textContent).toBe("open"));
@@ -168,6 +202,7 @@ it("the rail drawer answers Escape and returns focus to its door (#1138)", async
   expect(document.activeElement).toBe(door);
   expect(main.hasAttribute("inert")).toBe(false);
   expect(header?.hasAttribute("inert")).toBe(false);
+  expect(skip.hasAttribute("inert")).toBe(false);
   await waitFor(() => expect(screen.getByTestId("overlay-state").textContent).toBe("closed"));
 });
 

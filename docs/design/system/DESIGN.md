@@ -326,14 +326,15 @@ properties it animates — `transition-colors`, `transition-shadow`,
 which would also animate whatever a later edit adds to the same class
 list, silently and usually at layout cost. The corpus ratchet in
 `web/lib/tokens.test.ts` holds the existing sites at their Task 4
-baseline (73 in 44 files, upper-bound: cleaning a site never fails,
-adding one does), and each seam burns its own sites down in Tasks 5-10;
-Task 11 asserts zero. There is no standing exception. The two IconRail
+baseline (upper-bound: cleaning a site never fails, adding one does),
+and each seam burns its own sites down in Tasks 5-10 — 71 sites in
+43 files remained after the Task 5 shell seam on 2026-12-14; Task 11
+asserts zero. There is no standing exception. The two IconRail
 layout-morph sites (the brand tile and the initials chip, whose width,
-height and colour morph together on rail state) are baselined until the
-Task 5 shell seam replaces them with the enumerated property list — a
-named, dated deferral inside the baseline, not a retained `transition-all`
-permission.
+height and colour morph together on rail state) were baselined until
+the Task 5 shell seam replaced `transition-all` with the enumerated
+property lists — a named, dated deferral inside the baseline, not a
+retained `transition-all` permission.
 
 ### Focus (retained, with the editor exception)
 

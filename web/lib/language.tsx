@@ -138,7 +138,9 @@ export function useLanguageChoice({ preSetup = false }: { preSetup?: boolean } =
     const outcome = await activateLocale(next);
     if (outcome === "failed") {
       settleLocaleLayer(layer);
-      toast?.show(t("errors.languageUnavailable"), "warning");
+      // D9: a catalog that cannot load is a transient operation failure —
+      // the toast's error tone, not a warning beside a success check.
+      toast?.show(t("errors.languageUnavailable"), "error");
       return;
     }
     if (outcome === "superseded") {
@@ -484,7 +486,7 @@ export function LanguageSwitcher({
             }}
             onKeyDown={(event) => radioKey(event, at)}
             onClick={() => void choose(code)}
-            className={`${code === locale ? face.active : face.inactive} ${FOCUS}`}
+            className={`${code === locale ? face.active : face.inactive} inline-flex min-h-6 items-center ${FOCUS}`}
           >
             {code.toUpperCase()}
           </button>
