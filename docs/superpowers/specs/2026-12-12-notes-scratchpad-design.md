@@ -1,6 +1,6 @@
 # Notes — Scratchpad Outside Every Novel (2.7) — Design
 
-Phase-2 contract 2.7 (`ROADMAP.md:127`: "A scratchpad outside every novel",
+Phase-2 contract 2.7 (`ROADMAP.md:128`: "A scratchpad outside every novel",
 unlocks: Notes). Lane A: a new capability, a new route, a new API and a schema
 change, plus a new user-visible surface (`AGENTS.md:114-117`). This document
 plans 2.7 only; no product code lands with it. Implementation starts only
@@ -25,7 +25,7 @@ chat is a conversation, not storage (v1 `NOTES-001`, `docs/archive/v1/features/n
 feature waves: 2.7 establishes that a user-owned note can live *outside*
 every novel, so the Notes family (the scratchpad surface now, pocket quick
 capture and discuss-in-chat later) is built as a variant of a contract, not
-as a new subsystem (`ROADMAP.md:132-133`, the phase-2 exit).
+as a new subsystem (`ROADMAP.md:133-134`, the phase-2 exit; refreshed for main at `b478c6d92`, 2026-12-14).
 
 ## 2. Goals
 
@@ -79,14 +79,14 @@ as a new subsystem (`ROADMAP.md:132-133`, the phase-2 exit).
 House rules that shape the plan: generated views are written by
 `just generate` and never hand-edited; a capability with `web/` must
 declare a title i18n key and ship `web/help/en/` content or the generator
-fails (title/facts validation `scripts/generate_capabilities.py:341-356`;
-help scan `:1030-1079`); every API
+fails (title/facts validation `scripts/generate_capabilities.py:345-360`;
+help scan `:1048-1096`); every API
 error shape is declared in the router `responses=` with a per-capability
 error-declaration test (#1305 pattern, §5).
 
-## 5. IST-Stand (verified against the tree, 2026-12-12)
+## 5. IST-Stand (verified against the tree, 2026-12-12; refreshed against main `b478c6d92`, 2026-12-14)
 
-**Contract and inventory.** `ROADMAP.md:127` names 2.7 ("A scratchpad
+**Contract and inventory.** `ROADMAP.md:128` names 2.7 ("A scratchpad
 outside every novel", unlocks Notes); `:31` claims notes "has designs, and
 no code" — for notes that is inaccurate: there is no notes/scratchpad Stitch
 draft under `docs/design/` (only the mobile
@@ -106,15 +106,16 @@ Ctrl/Cmd+Shift+U). Triage verdict: build
 knowledge, planning, prompts, settings, setup, writing), each with the
 `capability.yaml` facts its UI needs (`id`/`needs` at minimum — chat declares
 only those two; `title`/`path`/`nav` appear where a surface needs them). Registry
-discovery is dynamic — `app/api/main.py:202-204` mounts every folder with a
-`router.py`, and `:224-230` boot-fails when mounted ≠ registered, so
+discovery is dynamic — `app/api/main.py:205-207` mounts every folder with a
+`router.py`, and `:227-233` boot-fails when mounted ≠ registered, so
 `just generate` must run before the first boot of a new capability. The
 generator validates `id` == folder, `needs ⊆ {llm, embeddings}`,
 `nav` requires `path`, and a title key resolvable in every catalog
-(`scripts/generate_capabilities.py:341-356`); `just generate` also writes
-the OpenAPI client and the user-docs index (`justfile:292-295`), and
-`just check-generated` fails on drift (`justfile:300-311`). One text pin
-names "seven" suites today: `TESTING.md:107-109`.
+(`scripts/generate_capabilities.py:345-360`); `just generate` also writes
+the OpenAPI client and the user-docs index (`justfile:270-273`), and
+`just check-generated` fails on drift (`justfile:279-280`). One text pin
+names "seven" capability suites today: `TESTING.md:121-122` (the shell E2E
+suite is counted separately from `:125-128`).
 
 **Kernel primitives notes needs.** `UserOwned` adds `user_id` FK CASCADE
 with index (`app/kernel/db/base.py:31-41`); `ScopedRepository[ModelT]`
@@ -123,28 +124,34 @@ absent, which is the 404 semantics notes wants. `Document`
 (`app/kernel/contracts/knowledge.py:186`) and `Chunk` (`:215`) are already
 novel-free, but they are embedding-bound upload models (vector column,
 embedding profile/width), and `PassageRepository`
-(`app/kernel/retrieval.py:49-50`) is bound to `Chunk` by construction. The
+(`app/kernel/retrieval.py:56-57`) is bound to `Chunk` by construction. The
 reusable pattern for a novel-free own table is the planning capability's
-own model (`app/capabilities/planning/models.py:26-57`, `ScenePlan(UserOwned)`)
+own model (`app/capabilities/planning/models.py:26-75`, `ScenePlan(UserOwned)`)
 plus a `ScopedRepository` subclass like writing's `SeriesRepository`
-(`app/capabilities/writing/repository.py:88-115`). Alembic head is
-`eaf568b9ffc7` (`app/kernel/db/migrations/versions/eaf568b9ffc7_jobs_can_be_installation_work.py:17`).
+(`app/capabilities/writing/series_repository.py:18-45`; `writing/repository.py`
+is now a facade). Alembic head is `bed4cdecd2b1`
+(`app/kernel/db/migrations/versions/bed4cdecd2b1_merge_scene_passages_and_scene_link_heads.py:23-24`).
 
 **Series (2.6) as it stands.** A minimal series grouping is live: `Series(UserOwned)`
 with `id`, `title` and `created_at` plus a unique `(user_id, lower(title))` index
 (`app/kernel/contracts/series.py:12-38`), `Novel.series_id` FK `SET NULL`
 (`app/kernel/contracts/novel.py:74-79`), and `GET`/`POST /api/writing/series`
-(`app/capabilities/writing/router.py:253-292`). There is no series
+(`app/capabilities/writing/novels_routes.py:126-158`; `writing/router.py` is a facade). There is no series
 capability and no canon/voice/drift code; the family is `designed`, phase 3
 (`docs/features/INDEX.md:175`). Series therefore proves the
 user-scoped-without-`novel_id` shape notes needs, and blocks notes only if
 2.7 were made to depend on series canon semantics that do not exist.
 
 **Chat and AI gates.** Chat already has a novel-free single-question path
-(`POST /api/chat/ask`, `app/capabilities/chat/router.py:114-133`) beside
-sessions that require a novel (`GET /api/chat/sessions?novel_id=…`, `:225-236`).
+(`POST /api/chat/ask`, `app/capabilities/chat/router.py:118-137`) beside
+sessions that require a novel (`GET /api/chat/sessions?novel_id=…`, `:220-242`).
+The free chat has since landed as Stage 1 (`app/capabilities/chat/freechat.py`,
+stream route `chat/router.py:282-318`, mode `chat.free`) but is still
+novel-scoped: `SessionCreate.novel_id` is required
+(`app/capabilities/chat/schemas.py:152-157`) and `AssistantSession.novel_id`
+is NOT NULL (`chat/models.py:36`) — `/ask` remains the only novel-free path.
 `ai_disabled` is a user switch (`app/kernel/contracts/user.py:46`); the
-resolvers check it before every tier (`app/kernel/llm/resolution.py:192-223`,
+resolvers check it before every tier (`app/kernel/llm/resolution.py:195-226`,
 `app/kernel/embeddings/__init__.py:117-138`), JSON surfaces answer 409
 `ai-disabled`, streaming surfaces an SSE frame — and explicitly, a surface
 that never embeds "never calls this" (`embeddings/__init__.py:163-165`).
@@ -156,26 +163,27 @@ capability's `jobs.py` (`app/api/main.py:71-111`); planning has no `jobs.py`
 at all and is pure CRUD — the precedent for notes v1.
 
 **Errors.** `ErrorCode` is a closed 34-value enum
-(`app/kernel/errors.py:13-55`) with no generic validation or conflict code.
+(`app/kernel/errors.py:15-57`) with no generic validation or conflict code.
 The #1305 pattern is binding for new routes: capability-owned bodies in
 `schemas.py`, `Literal` codes, `responses=` declarations, and one
 `test_error_declarations.py` per capability binding real answers to the
-declared schemas (spec `2026-12-11-issue-1305-undeclared-api-errors-design.md:113-132`;
-reference `app/capabilities/knowledge/tests/test_error_declarations.py:44-61`).
+declared schemas (spec `2026-12-11-issue-1305-undeclared-api-errors-design.md:111-132`;
+reference `app/capabilities/knowledge/tests/test_error_declarations.py:51-62`).
 A new code would also break `web/lib/api/errors.ts` exhaustiveness until
 catalog sentences exist in de/en/fr.
 
 **Web surface today.** The shell nav is hand-written: `NAV` in
-`web/components/IconRail.tsx:97-111` lists five doors (shelf, editor,
+`web/components/IconRail.tsx:95-105` lists five doors (shelf, editor,
 knowledge, planning, settings); the generated `nav` view is currently empty
 (`web/lib/generated/capabilities.ts:7-12`) — a rail door is a manual
 `IconRail.tsx` change plus `shell.nav.*` keys in the shared catalogs
-(`i18n/en.json:108` precedent), independent of `capability.yaml`'s `nav`.
+(`i18n/en.json:101-109` precedent), independent of `capability.yaml`'s `nav`.
 Capability routes are generated (`web/router.tsx:3-7` consumes
 `web/lib/generated/routes`); a capability page parents at the shell root
 with the setup gate in `beforeLoad` (planning `web/routes.tsx` pattern).
-There are no shared Button/Dialog/Input/Tag primitives — faces are built
-from token classes per component. TipTap 3.35.0, react-markdown and
+Shared UI primitives exist (`web/ui/button.tsx`, `dialog.tsx`, `input.tsx`,
+`select.tsx`, u. a., consumed via `@shell/ui/*`); a Tag primitive still does
+not exist, so a tag field stays a plain input over token classes. TipTap 3.35.0, react-markdown and
 mdast-util-from-markdown are installed (`web/package.json:19-28`) and
 `web/components/markdownComponents.tsx` is the shared Markdown renderer.
 
@@ -185,9 +193,9 @@ shape: `acquire_stack(<cap>, database=…, seed_user=False)`, an `installed`
 fixture (reset + `complete_setup()`), API helpers, Playwright UI round-trip
 and a `rows()` DB read-back (`app/kernel/testing/db_rows.py:31-46`).
 Discovery is automatic by `capability.yaml` + an `e2e/` folder
-(`scripts/affected.py:304-317`). Gates: `just check`, `just test`,
+(`scripts/affected.py:391`/`399`). Gates: `just check`, `just test`,
 `just test-frontend`, `just test-e2e <capability>`, `just verify`
-(`TESTING.md:72-97`).
+(`TESTING.md:70-109`).
 
 ## 6. Approaches considered
 
@@ -235,9 +243,9 @@ and a textarea keeps the stored form honest).
 ## 7. Owner decisions (numbered; recommendations are the plan's defaults)
 
 - **D1 — AI access to notes.** (a) Defer: v1 is capture/curate/search only;
-  semantic search and "discuss in chat" become a later contract slice once
-  the free-chat surface (phase 1, `designed`) exists to receive note
-  context. (b) Include now: embeddings on write (job or sync), lexical
+  semantic search and "discuss in chat" become a later contract slice; the
+  free-chat surface is live (Stage 1) but novel-scoped, so a novel-free
+  note-context path would still have to be designed to receive note context. (b) Include now: embeddings on write (job or sync), lexical
   fallback with honest mode badge, chat context injection — this pulls in
   `needs: [embeddings]`/`[llm]`, `ai_disabled` gating, a jobs handler and
   rules 6-9 evidence duties, roughly doubling the contract. **Recommendation:
@@ -271,12 +279,13 @@ and a textarea keeps the stored form honest).
 
 ## 8. Affected surfaces (when implemented)
 
-- **Schema:** one migration on head `eaf568b9ffc7` creating `notes`
+- **Schema:** one migration on head `bed4cdecd2b1` creating `notes`
   (`id`, `user_id` FK CASCADE indexed, optional `title`, `note_type` with
   CHECK over idea/concept/question/other, `body` Markdown text, `tags`,
   timestamps; optional D3 FKs + XOR CHECK only if (b) is chosen). Model
-  registered via the generated capability list (`app/kernel/db/migrate.py`
-  imports `app.capabilities.<id>.models` per registry entry).
+  registered via the generated capability list (`register_models` in
+  `app/kernel/db/revisions.py:172-179` imports `app.capabilities.<id>.models`
+  per registry entry; `app/kernel/db/migrate.py` now only re-exports).
 - **Endpoints:** `GET /api/notes` (list; type/tag/text filters per D5),
   `POST /api/notes` (201), `GET /api/notes/{note_id}`, `PATCH` (edit),
   `DELETE` (204, the knowledge/planning precedent). Foreign or missing id →
@@ -292,17 +301,18 @@ and a textarea keeps the stored form honest).
   delete round-trips; a second-user absence check at service level.
 - **Registry/text:** `capability.yaml`, `just generate` outputs (Python +
   TS registries, routes, help, user INDEX, OpenAPI client),
-  `TESTING.md:107` seven→eight suites.
+  `TESTING.md:121-122` seven capability suites → eight.
 
 ## 9. Dependencies on other contracts
 
 - **2.6 Series:** not blocking under D3(a); under D3(b) notes FKs point at
   the existing kernel `series` table only — series canon/voice (unbuilt,
   phase 3) is never a precondition.
-- **Chat (phase 1 free chat, `designed`):** blocks only D1(b)'s discuss
-  slice. The novel-free `/api/chat/ask` path suggests a future kernel
-  note-context contract; no capability imports another (rule 1), so that
-  slice designs its own seam when chosen.
+- **Chat (free chat live Stage 1, novel-scoped):** does not block 2.7. A
+  discuss slice (only under D1(b)) would need a novel-free note-context
+  contract: `/api/chat/ask` is the only novel-free chat path today, sessions
+  require `novel_id`. No capability imports another (rule 1), so that slice
+  designs its own seam when chosen.
 - **2.9 Command and search:** the palette/search contract later absorbs
   notes; v1 ships no command registration beyond the generated registry.
 - **Pocket quick capture (phase 3, INDEX `designed`):** reuses this
@@ -321,7 +331,7 @@ and a textarea keeps the stored form honest).
   design-authority rule the house follows. Mitigation: plan task 1 is the
   draft round with an owner checkpoint hard gate, before any UI code.
 - **Registry/boot coupling.** Mounting `router.py` before regenerating
-  fails boot by design (`app/api/main.py:224-230`). Mitigation: scaffold →
+  fails boot by design (`app/api/main.py:227-233`). Mitigation: scaffold →
   `just generate` → boot, as an ordered plan step; `just check-generated`
   is the gate.
 - **Error-shape drift (#1305 class).** Mitigation: one declared 404 form,
