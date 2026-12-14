@@ -86,7 +86,7 @@ export function StatisticsChart({
   };
 
   return (
-    <section className="rounded-xl border border-border bg-surface-container-lowest p-4 lg:p-6">
+    <section className="rounded-[var(--radius-surface)] border border-border bg-surface-container-lowest p-4 lg:p-6">
       <h2 className="text-emph text-foreground">
         {t("writing.statistics.chart.title", { days })}
       </h2>
@@ -95,7 +95,7 @@ export function StatisticsChart({
           {activeColumn !== undefined && (
             <p
               data-readout
-              className="pointer-events-none absolute top-0 z-10 -translate-x-1/2 rounded-md border border-border bg-surface-container-lowest px-2 py-1 text-label whitespace-nowrap text-foreground shadow-sm"
+              className="pointer-events-none absolute top-0 z-10 -translate-x-1/2 rounded-[var(--radius-sm)] border border-border bg-surface-container-lowest px-2 py-1 text-label whitespace-nowrap text-foreground shadow-card"
               style={{
                 left: `min(max(${((activeColumn.x + activeColumn.width / 2) / width) * 100}%, 90px), calc(100% - 90px))`,
               }}
@@ -113,7 +113,7 @@ export function StatisticsChart({
             aria-valuenow={active}
             aria-valuetext={readoutText}
             onKeyDown={onKeyDown}
-            className={`rounded-md ${FOCUS}`}
+            className={`rounded-[var(--radius-control)] ${FOCUS}`}
           >
           <svg
             viewBox={`0 0 ${width} ${BOX_HEIGHT}`}

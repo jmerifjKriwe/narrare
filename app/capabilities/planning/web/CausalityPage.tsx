@@ -126,7 +126,7 @@ const METHODOLOGY: readonly {
     title: "planning.causality.bento1Title",
     body: "planning.causality.bento1Body",
     footer: (t) => (
-      <div className="text-[10px] font-bold uppercase tracking-wider text-primary">
+      <div className="text-eyebrow font-bold uppercase tracking-wider text-primary">
         {t("planning.causality.bento1Rule")}
       </div>
     ),
@@ -136,7 +136,7 @@ const METHODOLOGY: readonly {
     title: "planning.causality.bento2Title",
     body: "planning.causality.bento2Body",
     footer: (t, gaps) => (
-      <div className={`text-[10px] font-bold uppercase tracking-wider ${gaps === 0 ? "text-success" : "text-warning"}`}>
+      <div className={`text-eyebrow font-bold uppercase tracking-wider ${gaps === 0 ? "text-success" : "text-warning"}`}>
         {t("planning.causality.gapStatus", { count: gaps })}
       </div>
     ),
@@ -249,7 +249,7 @@ export function CausalityPage() {
               {entry.kind === "plannedOnly" && (
                 <span
                   data-testid="causality-planned-only"
-                  className="rounded-[var(--radius-control)] bg-surface-container-high px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-primary"
+                  className="rounded-[var(--radius-control)] bg-surface-container-high px-1.5 py-0.5 text-eyebrow font-bold uppercase tracking-wider text-primary"
                 >
                   {t("planning.storyboard.plannedOnly")}
                 </span>
@@ -257,14 +257,14 @@ export function CausalityPage() {
               {entry.kind === "unplanned" ? (
                 <span
                   data-testid="causality-unplanned"
-                  className="rounded-[var(--radius-control)] bg-surface-container-high px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-foreground"
+                  className="rounded-[var(--radius-control)] bg-surface-container-high px-1.5 py-0.5 text-eyebrow font-bold uppercase tracking-wider text-foreground"
                 >
                   {t("planning.causality.unplanned")}
                 </span>
               ) : (
                 plan !== null && (
                   <span
-                    className={`rounded-[var(--radius-control)] px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                    className={`rounded-[var(--radius-control)] px-1.5 py-0.5 text-eyebrow font-bold uppercase tracking-wider ${
                       STATUS_TONE[plan.status] ?? STATUS_TONE.planned
                     }`}
                   >
@@ -275,14 +275,14 @@ export function CausalityPage() {
             </span>
           </div>
           {entry.kind === "unplanned" ? (
-            <p className="text-[13px] italic leading-snug text-muted">
+            <p className="text-label italic leading-snug text-muted">
               {t("planning.causality.unplannedNote")}
             </p>
           ) : (
             plan !== null && (
-              <div className="flex flex-col gap-0.5 text-[13px] leading-snug">
+              <div className="flex flex-col gap-0.5 text-label leading-snug">
                 <div>
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-muted">
+                  <span className="text-eyebrow font-bold uppercase tracking-wider text-muted">
                     {t("planning.storyboard.conflict")}:
                   </span>{" "}
                   <span className={plan.conflict.trim() === "" ? "italic text-muted" : "text-foreground"}>
@@ -290,7 +290,7 @@ export function CausalityPage() {
                   </span>
                 </div>
                 <div>
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-muted">
+                  <span className="text-eyebrow font-bold uppercase tracking-wider text-muted">
                     {t("planning.storyboard.resolutionField")}:
                   </span>{" "}
                   <span className={plan.resolution.trim() === "" ? "italic text-muted" : "text-foreground"}>
@@ -320,7 +320,7 @@ export function CausalityPage() {
         <span aria-hidden="true" className="-rotate-90 text-outline">
           <Icon name="chevronDown" size={13} />
         </span>
-        <span className="text-[9px] font-bold uppercase tracking-widest text-muted [writing-mode:vertical-rl]">
+        <span className="text-eyebrow font-bold uppercase tracking-widest text-muted [writing-mode:vertical-rl]">
           {t("planning.causality.forces")}
         </span>
       </div>
@@ -344,7 +344,7 @@ export function CausalityPage() {
             <Icon name="chevronDown" size={15} />
           </span>
         </span>
-        <span className="text-[10px] font-bold uppercase tracking-wider text-primary">
+        <span className="text-eyebrow font-bold uppercase tracking-wider text-primary">
           {t("planning.causality.chapterTransition")}
         </span>
       </div>
@@ -370,9 +370,9 @@ export function CausalityPage() {
           aria-label={`${t("planning.storyboard.chapterCard", { position: entry.chapter.position + 1 })}: ${title}`}
           className="flex items-stretch gap-2 rounded-[var(--radius-surface)] bg-surface-container-low p-2 shadow-card"
         >
-          <div className="flex w-40 shrink-0 flex-col justify-between gap-2 rounded-[var(--radius-control)] bg-card p-2.5 shadow-sm">
+          <div className="flex w-40 shrink-0 flex-col justify-between gap-2 rounded-[var(--radius-control)] bg-card p-2.5 shadow-card">
             <div className="flex flex-col gap-1">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-primary">
+              <span className="text-eyebrow font-bold uppercase tracking-wider text-primary">
                 {t("planning.storyboard.chapterCard", { position: entry.chapter.position + 1 })}
               </span>
               <h3 className="[font-family:var(--font-serif)] text-label font-semibold leading-snug text-foreground">
@@ -424,7 +424,7 @@ export function CausalityPage() {
               onClick={() => {
                 void navigate({ to: STORYBOARD_PATH, params: { novelId }, search: {} });
               }}
-              className={`inline-flex items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-3 py-1 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 ${FOCUS}`}
+              className={`inline-flex items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-3 py-1 text-meta font-medium text-primary-foreground shadow-card transition-[opacity,background-color] hover:opacity-95 ${FOCUS}`}
             >
               <Icon name="plus" size={14} /> {t("planning.causality.verketten")}
             </button>
@@ -432,7 +432,7 @@ export function CausalityPage() {
               to="/novels/$novelId"
               params={{ novelId }}
               data-testid="causality-manuscript-door"
-              className={`inline-flex items-center gap-1.5 rounded-[var(--radius-control)] bg-surface-container-high px-3 py-1 text-meta font-medium text-foreground shadow-sm transition-colors hover:bg-surface-container ${FOCUS}`}
+              className={`inline-flex items-center gap-1.5 rounded-[var(--radius-control)] bg-surface-container-high px-3 py-1 text-meta font-medium text-foreground shadow-card transition-colors hover:bg-surface-container ${FOCUS}`}
             >
               <Icon name="write" size={14} /> {t("planning.causality.manuscriptDoor")}
             </Link>
@@ -491,7 +491,7 @@ export function CausalityPage() {
                 onClick={() => {
                   void navigate({ to: STORYBOARD_PATH, params: { novelId }, search: {} });
                 }}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-[var(--radius-control)] bg-surface-container-high px-3 py-1.5 text-meta font-medium text-foreground shadow-sm transition-colors hover:bg-surface-container ${FOCUS}`}
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-[var(--radius-control)] bg-surface-container-high px-3 py-1.5 text-meta font-medium text-foreground shadow-card transition-colors hover:bg-surface-container ${FOCUS}`}
               >
                 {t("planning.causality.emptyDoor")} <Icon name="plus" size={14} />
               </button>
@@ -508,7 +508,7 @@ export function CausalityPage() {
             <div data-testid="causality-subline" className="flex flex-wrap items-end justify-between gap-3">
               <div className="flex max-w-xl flex-col gap-1">
                 <div className="flex items-center gap-2">
-                  <span className="text-[10px] font-bold uppercase tracking-widest text-primary">
+                  <span className="text-eyebrow font-bold uppercase tracking-widest text-primary">
                     {t("planning.causality.eyebrow")}
                   </span>
                   <span aria-hidden="true" className="h-1 w-1 rounded-full bg-outline" />
@@ -521,7 +521,7 @@ export function CausalityPage() {
               <div className="flex flex-wrap items-center gap-2">
                 <div
                   data-testid="causality-counts"
-                  className="flex items-center gap-1.5 rounded-[var(--radius-control)] bg-surface-container px-2.5 py-1 text-meta text-foreground shadow-sm"
+                  className="flex items-center gap-1.5 rounded-[var(--radius-control)] bg-surface-container px-2.5 py-1 text-meta text-foreground shadow-card"
                 >
                   <span className="text-primary">
                     <Icon name="menuBook" size={13} />
@@ -548,7 +548,7 @@ export function CausalityPage() {
                 {gaps !== null && (
                   <div
                     data-testid="causality-chain"
-                    className="flex items-center gap-1.5 rounded-[var(--radius-control)] bg-surface-container px-2.5 py-1 text-meta text-foreground shadow-sm"
+                    className="flex items-center gap-1.5 rounded-[var(--radius-control)] bg-surface-container px-2.5 py-1 text-meta text-foreground shadow-card"
                   >
                     <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${gaps === 0 ? "bg-success" : "bg-warning"}`} />
                     <span className="font-medium">
@@ -571,7 +571,7 @@ export function CausalityPage() {
               {/* The track header — the chain reads left-to-right; the
                   scroll affordance names itself. */}
               <div data-testid="causality-track-header" className="flex items-center justify-between px-1">
-                <h2 className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-muted">
+                <h2 className="flex items-center gap-1.5 text-eyebrow font-bold uppercase tracking-wider text-muted">
                   <span className="text-primary">
                     <Icon name="schema" size={15} />
                   </span>

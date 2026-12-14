@@ -18,7 +18,7 @@ import { FOCUS, SERIF } from "@shell/ui/card";
 /** One quiet placeholder block — the soft token, the shell's pulse.
  *  Exported for the activity banner's own skeleton (Task 10): one family. */
 export function Bone({ className }: { className: string }) {
-  return <div aria-hidden="true" className={`animate-pulse rounded bg-soft ${className}`} />;
+  return <div aria-hidden="true" className={`animate-pulse rounded-[var(--radius-sm)] bg-soft ${className}`} />;
 }
 
 export function ShelfLoading() {
@@ -29,17 +29,17 @@ export function ShelfLoading() {
           placeholder their own values while the ask is outstanding — a second
           strip of slabs would stack two placeholders on every cold load. */}
       {/* The hero skeleton — the cover's own footprint, no layout shift. */}
-      <div className="rounded-xl border border-border bg-surface-container-low p-6 lg:p-8">
+      <div className="rounded-[var(--radius-surface)] border border-border bg-surface-container-low p-6 lg:p-8">
         <div className="flex flex-col items-center gap-8 md:flex-row">
-          <Bone className="h-[264px] w-[192px] shrink-0 rounded-r-[5px]" />
+          <Bone className="h-[264px] w-[192px] shrink-0 rounded-r-[var(--cover-radius-5)]" />
           <div className="w-full flex-1 space-y-3">
             <Bone className="h-5 w-44" />
             <Bone className="h-8 w-3/4" />
             <Bone className="h-4 w-1/2" />
             <Bone className="h-1.5 w-full max-w-xl rounded-full" />
             <div className="flex gap-3 pt-2">
-              <Bone className="h-10 w-52 rounded-lg" />
-              <Bone className="h-10 w-32 rounded-lg" />
+              <Bone className="h-10 w-52 rounded-[var(--radius-control)]" />
+              <Bone className="h-10 w-32 rounded-[var(--radius-control)]" />
             </div>
           </div>
         </div>
@@ -51,8 +51,8 @@ export function ShelfLoading() {
         </div>
         <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-4">
           {[0, 1, 2, 3].map((at) => (
-            <div key={at} className="rounded-xl border border-border bg-surface p-4">
-              <Bone className="mx-auto h-[200px] w-[144px] rounded-r-[4px]" />
+            <div key={at} className="rounded-[var(--radius-surface)] border border-border bg-surface p-4">
+              <Bone className="mx-auto h-[200px] w-[144px] rounded-r-[var(--cover-radius-4)]" />
               <Bone className="mt-4 h-4 w-3/4" />
               <Bone className="mt-2 h-3 w-1/2" />
               <Bone className="mt-3 h-1 w-full rounded-full" />
@@ -83,7 +83,7 @@ export function ShelfError({
   return (
     <section
       role="alert"
-      className="overflow-hidden rounded-xl border border-border bg-surface-container-low shadow-sm"
+      className="overflow-hidden rounded-[var(--radius-surface)] border border-border bg-surface-container-low shadow-card"
     >
       {/* The draft's 2px severity rule. */}
       <div aria-hidden="true" className="h-0.5 w-full bg-danger" />
@@ -100,7 +100,7 @@ export function ShelfError({
             <p className="mt-0.5 font-mono text-meta text-danger">{localized(error)}</p>
           </div>
         </div>
-        <div className="space-y-2 rounded-lg border border-border bg-surface-container-lowest/70 p-3 text-body leading-relaxed text-muted">
+        <div className="space-y-2 rounded-[var(--radius-control)] border border-border bg-surface-container-lowest/70 p-3 text-body leading-relaxed text-muted">
           <p>
             <strong className="font-semibold text-foreground">{t("writing.shelf.error.causeLabel")}</strong>{" "}
             {t("writing.shelf.error.cause")}
@@ -115,7 +115,7 @@ export function ShelfError({
             type="button"
             onClick={onRetry}
             disabled={retrying}
-            className={`inline-flex items-center justify-center gap-2 rounded-lg border border-border bg-surface-container-lowest px-3.5 py-2 text-label font-semibold text-foreground shadow-sm transition-[border-color,scale,opacity] hover:border-primary active:scale-[0.98] ${FOCUS} ${retrying ? "cursor-not-allowed opacity-50" : ""}`}
+            className={`inline-flex items-center justify-center gap-2 rounded-[var(--radius-control)] border border-border bg-surface-container-lowest px-3.5 py-2 text-label font-semibold text-foreground shadow-card transition-[border-color,scale,opacity] hover:border-primary active:scale-[0.98] ${FOCUS} ${retrying ? "cursor-not-allowed opacity-50" : ""}`}
           >
             <span className="text-primary">
               <Icon name="refresh" size={14} />

@@ -21,7 +21,7 @@ export { SERIF };
 
 
 /** The draft's card eyebrow. */
-const EYEBROW = "text-[10px] font-semibold uppercase tracking-wider text-muted";
+const EYEBROW = "text-eyebrow font-semibold uppercase tracking-wider text-muted";
 
 
 /** The ring's circle — the draft's 36-viewBox path, one turn = 100. */
@@ -37,7 +37,7 @@ export function IdentityCard({ novel, onOpenSettings }: { novel: Novel; onOpenSe
   return (
     <div
       data-testid="explorer-identity"
-      className="flex items-center gap-2.5 rounded-lg border border-border bg-panel p-2.5 shadow-card"
+      className="flex items-center gap-2.5 rounded-[var(--radius-control)] border border-border bg-panel p-2.5 shadow-card"
     >
       <BookCover title={novel.title} genre={novel.genre} author={novel.author} size="mini" />
       <div className="min-w-0 flex-1">
@@ -49,11 +49,11 @@ export function IdentityCard({ novel, onOpenSettings }: { novel: Novel; onOpenSe
             {novel.title}
           </h2>
           {novel.author != null && novel.author.trim() !== "" && (
-            <span className="shrink-0 text-[10px] text-muted">{novel.author}</span>
+            <span className="shrink-0 text-eyebrow text-muted">{novel.author}</span>
           )}
         </div>
         {novel.genre != null && novel.genre.trim() !== "" && (
-          <p className="mt-0.5 truncate text-[11px] text-muted" title={novel.genre}>
+          <p className="mt-0.5 truncate text-eyebrow text-muted" title={novel.genre}>
             {novel.genre}
           </p>
         )}
@@ -64,7 +64,7 @@ export function IdentityCard({ novel, onOpenSettings }: { novel: Novel; onOpenSe
         onClick={onOpenSettings}
         aria-label={t("writing.workspace.identity.settings")}
         title={t("writing.workspace.identity.settings")}
-        className={`shrink-0 rounded p-1 text-muted transition-colors hover:bg-surface-container-low hover:text-foreground ${FOCUS}`}
+        className={`shrink-0 rounded-[var(--radius-sm)] p-1 text-muted transition-colors hover:bg-surface-container-low hover:text-foreground ${FOCUS}`}
       >
         <Icon name="tune" size={13} />
       </button>
@@ -81,7 +81,7 @@ export function DailyRing({ activity, onEditGoal }: { activity: UseQueryResult<A
   const data = activity.data;
   const result = data != null ? progress(data.today_words, data.daily_goal_words) : null;
   return (
-    <div data-testid="explorer-ring" className="rounded-lg border border-border bg-panel p-3 shadow-card">
+    <div data-testid="explorer-ring" className="rounded-[var(--radius-control)] border border-border bg-panel p-3 shadow-card">
       <div className="mb-2 flex items-center justify-between">
         <span className={EYEBROW}>{t("writing.workspace.ring.title")}</span>
         {/* D20's inline setter affordance — LIVE (Task 19): the goal
@@ -92,7 +92,7 @@ export function DailyRing({ activity, onEditGoal }: { activity: UseQueryResult<A
           onClick={onEditGoal}
           aria-label={t("writing.workspace.ring.edit")}
           title={t("writing.workspace.ring.edit")}
-          className={`rounded p-0.5 text-muted transition-colors hover:text-foreground ${FOCUS}`}
+          className={`rounded-[var(--radius-sm)] p-0.5 text-muted transition-colors hover:text-foreground ${FOCUS}`}
         >
           <Icon name="write" size={12} />
         </button>
@@ -132,7 +132,7 @@ export function DailyRing({ activity, onEditGoal }: { activity: UseQueryResult<A
                 />
               )}
             </svg>
-            <span className="absolute font-mono text-[11px] font-semibold text-primary">
+            <span className="absolute font-mono text-eyebrow font-semibold text-primary">
               {result !== null ? t("writing.shelf.card.percent", { percent: result.percent }) : "—"}
             </span>
           </div>
@@ -149,7 +149,7 @@ export function DailyRing({ activity, onEditGoal }: { activity: UseQueryResult<A
                   : t("writing.workspace.ring.todaySuffix")}
               </span>
             </div>
-            <p className="mt-0.5 text-[10px] text-muted">
+            <p className="mt-0.5 text-eyebrow text-muted">
               {data.daily_goal_words == null
                 ? t("writing.workspace.ring.noGoal")
                 : data.goal_met
@@ -180,10 +180,10 @@ export function TensionCard({
   const stageKey = stageTitleKey(storyboard.data, activeChapterId);
   const codes = tensionCodes(entries, active);
   return (
-    <div data-testid="explorer-tension" className="rounded-lg border border-border bg-panel p-3 shadow-card">
+    <div data-testid="explorer-tension" className="rounded-[var(--radius-control)] border border-border bg-panel p-3 shadow-card">
       <div className="mb-1.5 flex items-center justify-between">
         <span className={EYEBROW}>{t("writing.workspace.tension.title")}</span>
-        <span className={`${SERIF} text-[11px] font-medium text-primary`}>
+        <span className={`${SERIF} text-eyebrow font-medium text-primary`}>
           {stageKey !== null ? t(stageKey) : "—"}
         </span>
       </div>
@@ -211,7 +211,7 @@ export function TensionCard({
         </svg>
       </div>
       {codes.length > 0 && (
-        <div className="mt-1 flex justify-between font-mono text-[9.5px] text-muted">
+        <div className="mt-1 flex justify-between font-mono text-eyebrow text-muted">
           {codes.map((code) => (
             <span
               key={`${code.chapter}-${code.scene}`}

@@ -53,7 +53,7 @@ export function TypeChooser({
                     : "border-border bg-card text-foreground hover:bg-surface-container-low"
                 }`}
               >
-                <span className={`flex h-5 w-5 items-center justify-center rounded ${active ? theme.tint : ""}`} style={{ color: theme.var }}>
+                <span className={`flex h-5 w-5 items-center justify-center rounded-[var(--radius-sm)] ${active ? theme.tint : ""}`} style={{ color: theme.var }}>
                   <Icon name={entityTypeIcon(type)} size={16} />
                 </span>
                 <span>{entityTypeLabel(t, type)}</span>
@@ -61,13 +61,13 @@ export function TypeChooser({
             );
           })}
         </div>
-        <p className="px-2 text-center text-[11px] leading-relaxed text-muted">
+        <p className="px-2 text-center text-eyebrow leading-relaxed text-muted">
           {t("knowledge.interview.chooserHint")}
         </p>
       </div>
       <div className="mt-6 flex flex-col gap-2">
         {startFailed && (
-          <p role="alert" className="rounded border border-danger/40 bg-panel px-2 py-1 text-meta text-danger">
+          <p role="alert" className="rounded-[var(--radius-sm)] border border-danger/40 bg-panel px-2 py-1 text-meta text-danger">
             {t("knowledge.interview.startFailed")}
           </p>
         )}

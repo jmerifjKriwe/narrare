@@ -206,7 +206,7 @@ function FindingCard({
   return (
     <li
       data-testid="knowledge-finding"
-      className="relative overflow-hidden rounded-lg border border-border bg-panel p-3 shadow-card"
+      className="relative overflow-hidden rounded-[var(--radius-control)] border border-border bg-panel p-3 shadow-card"
     >
       {/* The draft's severity rail: the conflict's warning ink. No
           severity field exists — the tone is the finding kind's own. */}
@@ -221,7 +221,7 @@ function FindingCard({
         {/* The conflict badge stands untinted on the card's panel ground:
             warning on bg-panel measures 5.01:1 light / 8.37:1 dark, while
             the 10% tinted ground dropped the light face to 4.4:1. */}
-        <span className="shrink-0 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-warning">
+        <span className="shrink-0 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-eyebrow font-bold uppercase tracking-wider text-warning">
           {t("knowledge.dock.conflict")}
         </span>
       </div>
@@ -234,7 +234,7 @@ function FindingCard({
           disabled={busy}
           aria-busy={ackBusy}
           onClick={() => onAcknowledge(finding.id)}
-          className={`flex min-h-6 items-center gap-1 rounded bg-primary px-2.5 py-1 text-[11px] font-medium text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
+          className={`flex min-h-6 items-center gap-1 rounded-[var(--radius-sm)] bg-primary px-2.5 py-1 text-eyebrow font-medium text-primary-foreground shadow-card transition-[opacity,background-color] hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
         >
           <Icon name="check" size={12} />
           <span>{t("knowledge.dock.acknowledge")}</span>
@@ -244,13 +244,13 @@ function FindingCard({
           disabled={busy}
           aria-busy={dismissBusy}
           onClick={() => onDismiss(finding.id)}
-          className={`min-h-6 rounded px-2 py-1 text-[11px] font-medium text-muted transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
+          className={`min-h-6 rounded-[var(--radius-sm)] px-2 py-1 text-eyebrow font-medium text-muted transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
         >
           {t("knowledge.dock.dismiss")}
         </button>
       </div>
       {failed && (
-        <p role="alert" className="mt-1.5 pl-2 text-[11px] text-danger">
+        <p role="alert" className="mt-1.5 pl-2 text-eyebrow text-danger">
           {t("knowledge.dock.actionFailed")}
         </p>
       )}
@@ -287,7 +287,7 @@ function SuggestionCard({
   return (
     <li
       data-testid="knowledge-suggestion"
-      className="rounded-lg border border-border bg-panel p-3 shadow-card"
+      className="rounded-[var(--radius-control)] border border-border bg-panel p-3 shadow-card"
     >
       <div className="mb-1.5 flex items-center justify-between gap-2">
         <span className={CARD_EYEBROW}>{t("knowledge.dock.suggestion")}</span>
@@ -295,7 +295,7 @@ function SuggestionCard({
             chip's container-high ground measures 4.33:1 light / 4.25:1
             dark (below AA on both faces); the blend clears 4.5:1 on both,
             the entity chip's own type-label precedent. */}
-        <span className="shrink-0 rounded bg-surface-container-high px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-foreground/80">
+        <span className="shrink-0 rounded-[var(--radius-sm)] bg-surface-container-high px-1.5 py-0.5 text-eyebrow font-bold uppercase tracking-wider text-foreground/80">
           {entityTypeLabel(t, suggestion.type)}
         </span>
       </div>
@@ -305,7 +305,7 @@ function SuggestionCard({
       )}
       {suggestion.relations.length > 0 && (
         <div className="mt-1.5">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-muted">
+          <span className="text-eyebrow font-bold uppercase tracking-wider text-muted">
             {t("knowledge.dock.suggestionRelations")}
           </span>
           <ul className="mt-0.5 space-y-0.5">
@@ -315,7 +315,7 @@ function SuggestionCard({
                 // (target, type) pair twice, and the pair alone would
                 // collide — the position makes every row's key its own.
                 key={`${relation.target_name}\u0000${relation.relation_type}\u0000${index}`}
-                className="text-[11px] text-muted"
+                className="text-eyebrow text-muted"
               >
                 → {relation.target_name} · <span>{relationTypeLabel(t, relation.relation_type)}</span>
               </li>
@@ -329,7 +329,7 @@ function SuggestionCard({
           disabled={busy}
           aria-busy={acceptBusy}
           onClick={() => onAccept(suggestion.id)}
-          className={`flex min-h-6 items-center gap-1 rounded bg-primary px-2.5 py-1 text-[11px] font-medium text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
+          className={`flex min-h-6 items-center gap-1 rounded-[var(--radius-sm)] bg-primary px-2.5 py-1 text-eyebrow font-medium text-primary-foreground shadow-card transition-[opacity,background-color] hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
         >
           <Icon name="check" size={12} />
           <span>{t("knowledge.dock.accept")}</span>
@@ -339,13 +339,13 @@ function SuggestionCard({
           disabled={busy}
           aria-busy={discardBusy}
           onClick={() => onDiscard(suggestion.id)}
-          className={`min-h-6 rounded px-2 py-1 text-[11px] font-medium text-muted transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
+          className={`min-h-6 rounded-[var(--radius-sm)] px-2 py-1 text-eyebrow font-medium text-muted transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
         >
           {t("knowledge.dock.discard")}
         </button>
       </div>
       {failed && (
-        <p role="alert" className="mt-1.5 text-[11px] text-danger">
+        <p role="alert" className="mt-1.5 text-eyebrow text-danger">
           {t("knowledge.dock.actionFailed")}
         </p>
       )}
@@ -391,13 +391,13 @@ function OutageFace({ message, onRetry }: { message: string; onRetry: () => void
   return (
     <div
       role="alert"
-      className="space-y-1.5 rounded-lg border border-danger/40 bg-panel p-3 text-center"
+      className="space-y-1.5 rounded-[var(--radius-control)] border border-danger/40 bg-panel p-3 text-center"
     >
       <p className="text-meta text-danger">{message}</p>
       <button
         type="button"
         onClick={onRetry}
-        className={`min-h-6 rounded border border-border bg-surface-container-low px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS}`}
+        className={`min-h-6 rounded-[var(--radius-sm)] border border-border bg-surface-container-low px-2.5 py-1 text-eyebrow font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS}`}
       >
         {t("knowledge.dock.retry")}
       </button>
@@ -753,7 +753,7 @@ export function KnowledgeDock() {
           <span className={CARD_EYEBROW}>{t("knowledge.dock.diagnosis")}</span>
           <span
             role="status"
-            className={`text-[11px] font-semibold ${count > 0 ? "text-warning" : "text-muted"}`}
+            className={`text-eyebrow font-semibold ${count > 0 ? "text-warning" : "text-muted"}`}
           >
             {findings.isSuccess ? t("knowledge.dock.openCount", { count }) : "—"}
           </span>
@@ -763,7 +763,7 @@ export function KnowledgeDock() {
           onClick={() => void check()}
           disabled={checkBusy}
           aria-busy={checkBusy}
-          className={`flex w-full items-center justify-center gap-1.5 rounded border border-border bg-surface-container-low px-2 py-1.5 text-meta font-medium text-foreground transition-colors hover:bg-surface-container disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
+          className={`flex w-full items-center justify-center gap-1.5 rounded-[var(--radius-sm)] border border-border bg-surface-container-low px-2 py-1.5 text-meta font-medium text-foreground transition-colors hover:bg-surface-container disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
         >
           <Icon name="refresh" size={13} />
           <span>{checkBusy ? t("knowledge.dock.checkBusy") : t("knowledge.dock.check")}</span>
@@ -798,13 +798,13 @@ export function KnowledgeDock() {
       ) : findings.data.length === 0 ? (
         <div
           data-testid="knowledge-empty"
-          className="space-y-1 rounded-lg border border-border bg-panel py-4 text-center"
+          className="space-y-1 rounded-[var(--radius-control)] border border-border bg-panel py-4 text-center"
         >
           <span className="inline-block text-success">
             <Icon name="checkCircle" size={20} />
           </span>
           <p className="text-meta font-medium text-muted">{t("knowledge.dock.empty")}</p>
-          <p className="px-3 text-[10px] text-muted">{t("knowledge.dock.emptyNote")}</p>
+          <p className="px-3 text-eyebrow text-muted">{t("knowledge.dock.emptyNote")}</p>
         </div>
       ) : (
         <ul className="space-y-2.5">
@@ -830,7 +830,7 @@ export function KnowledgeDock() {
       <section aria-label={t("knowledge.dock.entities")} className="space-y-2">
         <div className="flex items-center justify-between">
           <span className={CARD_EYEBROW}>{t("knowledge.dock.entities")}</span>
-          <span role="status" className="text-[11px] font-semibold text-muted">
+          <span role="status" className="text-eyebrow font-semibold text-muted">
             {entities.isSuccess ? t("knowledge.dock.entityCount", { count: entityCount }) : "—"}
           </span>
         </div>
@@ -843,13 +843,13 @@ export function KnowledgeDock() {
         ) : entities.data.length === 0 ? (
           <div
             data-testid="knowledge-entities-empty"
-            className="space-y-1 rounded-lg border border-border bg-panel py-4 text-center"
+            className="space-y-1 rounded-[var(--radius-control)] border border-border bg-panel py-4 text-center"
           >
             <span className="inline-block text-muted">
               <Icon name="knowledge" size={20} />
             </span>
             <p className="text-meta font-medium text-muted">{t("knowledge.dock.entitiesEmpty")}</p>
-            <p className="px-3 text-[10px] text-muted">{t("knowledge.dock.entitiesEmptyNote")}</p>
+            <p className="px-3 text-eyebrow text-muted">{t("knowledge.dock.entitiesEmptyNote")}</p>
           </div>
         ) : (
           <ul className="flex flex-wrap gap-1.5">
@@ -868,7 +868,7 @@ export function KnowledgeDock() {
                       search: { entity: entity.id },
                     })
                   }
-                  className={`inline-flex min-h-6 items-center gap-1 rounded-full bg-surface-container-high px-2 py-0.5 text-[11px] transition-colors hover:bg-surface-container-highest ${FOCUS}`}
+                  className={`inline-flex min-h-6 items-center gap-1 rounded-full bg-surface-container-high px-2 py-0.5 text-eyebrow transition-colors hover:bg-surface-container-highest ${FOCUS}`}
                 >
                   <span className="text-muted">
                     <Icon name={entityTypeIcon(entity.type)} size={12} />
@@ -882,7 +882,7 @@ export function KnowledgeDock() {
                       clears 4.5:1 on both halves, the zen idle-preset
                       precedent. The icon stays muted — decoration, not
                       text, and beside the name it names. */}
-                  <span className="text-[10px] text-foreground/80">
+                  <span className="text-eyebrow text-foreground/80">
                     {entityTypeLabel(t, entity.type)}
                   </span>
                 </button>
@@ -913,13 +913,13 @@ export function KnowledgeDock() {
               onClick={() => void extract()}
               disabled={extractBusy}
               aria-busy={extractBusy}
-              className={`flex w-full items-center justify-center gap-1.5 rounded border border-border bg-surface-container-low px-2 py-1.5 text-meta font-medium text-foreground transition-colors hover:bg-surface-container disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
+              className={`flex w-full items-center justify-center gap-1.5 rounded-[var(--radius-sm)] border border-border bg-surface-container-low px-2 py-1.5 text-meta font-medium text-foreground transition-colors hover:bg-surface-container disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
             >
               <Icon name="spark" size={13} />
               <span>{extractBusy ? t("knowledge.dock.extractBusy") : t("knowledge.dock.extract")}</span>
             </button>
             {chapter !== null && (
-              <p className="text-[10px] text-muted">
+              <p className="text-eyebrow text-muted">
                 {t("knowledge.dock.extractTarget", { title: chapter.title })}
               </p>
             )}
@@ -973,7 +973,7 @@ export function KnowledgeDock() {
           </ul>
         )}
         {skippedNote !== null && (
-          <p role="status" className="text-[11px] text-muted">
+          <p role="status" className="text-eyebrow text-muted">
             {skippedNote}
           </p>
         )}

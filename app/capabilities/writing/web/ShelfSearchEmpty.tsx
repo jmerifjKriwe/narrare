@@ -16,7 +16,7 @@ import { FOCUS, SERIF } from "@shell/ui/card";
 export function ShelfSearchEmpty({ onClear }: { onClear: () => void }) {
   const t = useTranslation();
   return (
-    <section className="relative flex flex-col items-center justify-center overflow-hidden rounded-xl border border-rule bg-surface-container-low p-6 text-center shadow-sm lg:p-8">
+    <section className="relative flex flex-col items-center justify-center overflow-hidden rounded-[var(--radius-surface)] border border-rule bg-surface-container-low p-6 text-center shadow-card lg:p-8">
       {/* The two soft glows — the empty family's ambient depth. */}
       <div
         aria-hidden="true"
@@ -38,7 +38,7 @@ export function ShelfSearchEmpty({ onClear }: { onClear: () => void }) {
         <button
           type="button"
           onClick={onClear}
-          className={`inline-flex h-10 items-center gap-2 rounded-lg border border-rule bg-surface px-4 text-label text-foreground shadow-sm transition-colors hover:bg-surface-container ${FOCUS}`}
+          className={`inline-flex h-10 items-center gap-2 rounded-[var(--radius-control)] border border-rule bg-surface px-4 text-label text-foreground shadow-card transition-colors hover:bg-surface-container ${FOCUS}`}
         >
           <Icon name="cross" size={16} />
           <span>{t("writing.shelf.search.empty.clear")}</span>

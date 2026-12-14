@@ -71,12 +71,12 @@ export function WizardHeader({
   return (
     // Sticky, the drafts' surface-bright bar; the inner line wraps so the
     // right controls stay reachable in every catalog at every width.
-    <header role="banner" className="sticky top-0 z-30 w-full bg-surface shadow-sm">
+    <header role="banner" className="sticky top-0 z-30 w-full bg-surface shadow-card">
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 gap-y-2 px-6 py-3">
         {/* Brand & context */}
         <div className="flex items-center gap-2.5">
           <div
-            className={`${SERIF} flex h-8 w-8 items-center justify-center rounded bg-primary text-emph font-semibold text-primary-foreground shadow-inner`}
+            className={`${SERIF} flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] bg-primary text-emph font-semibold text-primary-foreground`}
           >
             N
           </div>
@@ -101,7 +101,7 @@ export function WizardHeader({
             rest wait; the states derive from the step that mounts us. */}
         <nav
           aria-label={t("setup.wizard.progress")}
-          className="hidden items-center gap-1 rounded-lg border border-border bg-surface-container-low px-3 py-1.5 md:flex"
+          className="hidden items-center gap-1 rounded-[var(--radius-control)] border border-border bg-surface-container-low px-3 py-1.5 md:flex"
         >
           {STEPS.map((entry, at) => {
             const n = at + 1;
@@ -119,7 +119,7 @@ export function WizardHeader({
                     // rest — no hover, no focus ring, nothing to activate.
                     <span
                       aria-disabled="true"
-                      className="flex cursor-not-allowed items-center gap-2 rounded px-2.5 py-1 text-label font-medium text-success opacity-50"
+                      className="flex cursor-not-allowed items-center gap-2 rounded-[var(--radius-sm)] px-2.5 py-1 text-label font-medium text-success opacity-50"
                     >
                       <Icon name="check" size={15} />
                       <span>{t(entry.key)}</span>
@@ -128,7 +128,7 @@ export function WizardHeader({
                     <Link
                       to={entry.to}
                       search={true}
-                      className={`flex items-center gap-2 rounded px-2.5 py-1 text-label font-medium text-success transition-colors hover:bg-surface-container ${FOCUS}`}
+                      className={`flex items-center gap-2 rounded-[var(--radius-sm)] px-2.5 py-1 text-label font-medium text-success transition-colors hover:bg-surface-container ${FOCUS}`}
                     >
                       <Icon name="check" size={15} />
                       <span>{t(entry.key)}</span>
@@ -139,9 +139,9 @@ export function WizardHeader({
                     // Step one keeps the first draft's numbered-badge face.
                     <div
                       aria-current="step"
-                      className="flex items-center gap-2 rounded bg-surface-container-lowest px-2.5 py-1 text-label font-semibold text-primary shadow-sm"
+                      className="flex items-center gap-2 rounded-[var(--radius-sm)] bg-surface-container-lowest px-2.5 py-1 text-label font-semibold text-primary shadow-card"
                     >
-                      <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground">
+                      <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary text-eyebrow font-bold text-primary-foreground">
                         {n}
                       </span>
                       <span>{t(entry.key)}</span>
@@ -152,7 +152,7 @@ export function WizardHeader({
                     // flooding it — the pulse is the only movement.
                     <div
                       aria-current="step"
-                      className="flex items-center gap-1.5 rounded-full border border-outline-variant/70 bg-surface-container-lowest px-3 py-1 text-label font-semibold text-primary shadow-sm"
+                      className="flex items-center gap-1.5 rounded-full border border-outline-variant/70 bg-surface-container-lowest px-3 py-1 text-label font-semibold text-primary shadow-card"
                     >
                       <span aria-hidden="true" className="h-1.5 w-1.5 animate-pulse rounded-full bg-primary" />
                       <span>{t(entry.key)}</span>
@@ -160,7 +160,7 @@ export function WizardHeader({
                   ) : (
                     <div
                       aria-current="step"
-                      className="flex items-center gap-2 rounded bg-primary px-2.5 py-1 text-label font-semibold text-primary-foreground shadow-sm"
+                      className="flex items-center gap-2 rounded-[var(--radius-sm)] bg-primary px-2.5 py-1 text-label font-semibold text-primary-foreground shadow-card"
                     >
                       <span aria-hidden="true" className="h-1.5 w-1.5 animate-pulse rounded-full bg-secondary-container" />
                       <span>{t(entry.key)}</span>
@@ -168,7 +168,7 @@ export function WizardHeader({
                   )
                 ) : (
                   <span className="flex items-center gap-1.5 px-2 py-1 text-label text-muted">
-                    <span className="flex h-4 w-4 items-center justify-center rounded-full border border-outline-variant text-[10px]">
+                    <span className="flex h-4 w-4 items-center justify-center rounded-full border border-outline-variant text-eyebrow">
                       {n}
                     </span>
                     <span>{t(entry.key)}</span>
@@ -190,7 +190,7 @@ export function WizardHeader({
             disabled
             title={t("setup.basis.help")}
             aria-label={t("setup.basis.help")}
-            className="flex h-8 w-8 cursor-not-allowed items-center justify-center rounded-lg text-muted opacity-50"
+            className="flex h-8 w-8 cursor-not-allowed items-center justify-center rounded-[var(--radius-control)] text-muted opacity-50"
           >
             <Icon name="menuBook" size={18} />
           </button>

@@ -220,16 +220,16 @@ export function TasksSection({
                 key={task.task_key}
                 data-testid="task-row"
                 data-task-key={task.task_key}
-                className="flex flex-col gap-4 rounded-lg border border-border bg-card p-4 lg:flex-row lg:items-center lg:justify-between"
+                className="flex flex-col gap-4 rounded-[var(--radius-control)] border border-border bg-card p-4 lg:flex-row lg:items-center lg:justify-between"
               >
                 <div className="flex min-w-0 items-start gap-3.5 lg:max-w-md">
-                  <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded bg-primary/10 text-primary">
+                  <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-primary/10 text-primary">
                     <Icon name={meta.icon} size={18} />
                   </span>
                   <div className="min-w-0 space-y-0.5">
                     <div className="flex flex-wrap items-center gap-2">
                       <h3 className="text-emph font-semibold text-foreground">{t(meta.titleKey)}</h3>
-                      <span className="rounded bg-surface px-1.5 py-0.5 text-eyebrow uppercase tracking-wider text-muted">
+                      <span className="rounded-[var(--radius-sm)] bg-surface px-1.5 py-0.5 text-eyebrow uppercase tracking-wider text-muted">
                         {t("settings.ai.task.audit.badge")}
                       </span>
                     </div>
@@ -291,11 +291,11 @@ export function TasksSection({
               key={task.task_key}
               data-testid="task-row"
               data-task-key={task.task_key}
-              className="space-y-3 rounded-lg border border-border bg-card p-4"
+              className="space-y-3 rounded-[var(--radius-control)] border border-border bg-card p-4"
             >
               <div className="flex flex-col gap-4 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between">
                 <div className="flex min-w-0 items-start gap-3.5 lg:max-w-md">
-                <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded bg-primary/10 text-primary">
+                <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-primary/10 text-primary">
                   <Icon name={meta.icon} size={18} />
                 </span>
                 <div className="space-y-0.5">
@@ -491,7 +491,7 @@ export function TasksSection({
                     {none && (
                       <span
                         data-testid="task-not-configured"
-                        className="mb-1 rounded bg-surface px-2.5 py-0.5 text-center text-[9px] uppercase tracking-wider text-muted"
+                        className="mb-1 rounded-[var(--radius-sm)] bg-surface px-2.5 py-0.5 text-center text-eyebrow uppercase tracking-wider text-muted"
                       >
                         {t("settings.ai.task.notConfigured")}
                       </span>
@@ -504,7 +504,7 @@ export function TasksSection({
                             ? t("settings.ai.task.serving", { name: task.profile_name })
                             : undefined
                       }
-                      className={`flex items-center gap-1.5 rounded px-2.5 py-1 text-center font-mono text-meta font-medium ${
+                      className={`flex items-center gap-1.5 rounded-[var(--radius-sm)] px-2.5 py-1 text-center font-mono text-meta font-medium ${
                         capped ? "bg-warning/15 text-warning" : "bg-surface text-foreground"
                       }`}
                     >
@@ -522,12 +522,12 @@ export function TasksSection({
                         : "—"}
                     </span>
                     {capped && (
-                      <span className="mt-0.5 text-[9px] uppercase tracking-wider text-muted">
+                      <span className="mt-0.5 text-eyebrow uppercase tracking-wider text-muted">
                         {t("settings.ai.task.capped")}
                       </span>
                     )}
                     {fake && (
-                      <span className="mt-0.5 text-[9px] uppercase tracking-wider text-success">
+                      <span className="mt-0.5 text-eyebrow uppercase tracking-wider text-success">
                         {t("settings.ai.task.fakeMark")}
                       </span>
                     )}

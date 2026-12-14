@@ -65,7 +65,7 @@ export function EndpointFormCard() {
   }
 
   return (
-    <div className="space-y-4 rounded-[var(--radius-surface)] border border-border bg-card p-5 shadow-sm">
+    <div className="space-y-4 rounded-[var(--radius-surface)] border border-border bg-card p-5 shadow-card">
       <div className="space-y-0.5">
         <h3 className="text-emph font-semibold text-foreground">{t("settings.ai.embedding.endpoint.title")}</h3>
         <p className="text-meta text-muted">{t("settings.ai.embedding.endpoint.subtitle")}</p>
@@ -117,7 +117,7 @@ export function EndpointFormCard() {
           <div
             data-testid="endpoint-probe-result"
             role="status"
-            className={`flex flex-wrap items-center gap-2 rounded border px-3 py-2 ${
+            className={`flex flex-wrap items-center gap-2 rounded-[var(--radius-sm)] border px-3 py-2 ${
               probeResult.ok ? "border-success/40 bg-success/5" : "border-danger/40 bg-panel"
             }`}
           >

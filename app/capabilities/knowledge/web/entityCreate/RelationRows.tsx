@@ -66,7 +66,7 @@ export function RelationRows({
 
   if (rows.length === 0) {
     return (
-      <p className="rounded border border-rule bg-surface-container-low px-4 py-6 text-center text-meta text-muted">
+      <p className="rounded-[var(--radius-sm)] border border-rule bg-surface-container-low px-4 py-6 text-center text-meta text-muted">
         {t("knowledge.create.noRelations")}
       </p>
     );
@@ -160,7 +160,7 @@ export function RelationRows({
                 type="button"
                 aria-label={t("knowledge.create.removeRelation")}
                 onClick={() => onRemove(index)}
-                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded text-muted transition-colors hover:text-danger ${FOCUS}`}
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:text-danger ${FOCUS}`}
               >
                 <Icon name="trash" size={15} />
               </button>
@@ -169,9 +169,9 @@ export function RelationRows({
               <div
                 id={choicesId}
                 data-testid={`entity-create-relation-${index}-many`}
-                className="rounded border border-warning/40 bg-surface-container px-2 py-1.5"
+                className="rounded-[var(--radius-sm)] border border-warning/40 bg-surface-container px-2 py-1.5"
               >
-                <p className="text-[11px] font-medium text-foreground">
+                <p className="text-eyebrow font-medium text-foreground">
                   {t("knowledge.create.multipleMatches")}
                 </p>
                 <div className="mt-1 flex flex-wrap gap-1">
@@ -181,10 +181,10 @@ export function RelationRows({
                       type="button"
                       data-testid={`entity-create-relation-${index}-choice-${entity.id}`}
                       onClick={() => onChoose(index, entity)}
-                      className={`inline-flex items-center gap-1.5 rounded border border-rule bg-card px-2 py-1 text-[11px] text-foreground transition-colors hover:bg-surface-container-low ${FOCUS}`}
+                      className={`inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-rule bg-card px-2 py-1 text-eyebrow text-foreground transition-colors hover:bg-surface-container-low ${FOCUS}`}
                     >
                       {entity.name}
-                      <span className="text-[10px] text-muted">
+                      <span className="text-eyebrow text-muted">
                         {entityTypeLabel(t, entity.type)}
                       </span>
                     </button>
@@ -196,7 +196,7 @@ export function RelationRows({
               <p
                 id={noMatchNoteId}
                 data-testid={`entity-create-relation-${index}-no-match`}
-                className="text-[11px] leading-snug text-foreground"
+                className="text-eyebrow leading-snug text-foreground"
               >
                 {t("knowledge.create.noMatch")}
               </p>
@@ -205,7 +205,7 @@ export function RelationRows({
               <p
                 id={missingLabelNoteId}
                 data-testid={`entity-create-relation-${index}-missing-label`}
-                className="text-[11px] leading-snug text-foreground"
+                className="text-eyebrow leading-snug text-foreground"
               >
                 {t("knowledge.create.missingLabelNote")}
               </p>
@@ -217,7 +217,7 @@ export function RelationRows({
         <p
           id={unresolvedNoteId}
           data-testid="entity-create-unresolved-note"
-          className="text-[11px] leading-snug text-muted"
+          className="text-eyebrow leading-snug text-muted"
         >
           {t("knowledge.create.unresolvedNote")}
         </p>
@@ -226,7 +226,7 @@ export function RelationRows({
         <p
           id={duplicateNoteId}
           data-testid="entity-create-relation-duplicate-note"
-          className="text-[11px] leading-snug text-danger"
+          className="text-eyebrow leading-snug text-danger"
         >
           {t("knowledge.create.relationDuplicate")}
         </p>

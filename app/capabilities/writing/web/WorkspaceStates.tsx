@@ -39,7 +39,7 @@ export function WorkspaceLoading() {
     <div role="status" className="flex h-full flex-col gap-3 p-4">
       <h1 className="sr-only">{t("writing.workspace.pageTitle")}</h1>
       {/* The ribbon's placeholder — half-transparent, the draft's opacity. */}
-      <div className="flex items-center justify-between rounded border border-border/80 bg-panel/60 px-3 py-2 opacity-60">
+      <div className="flex items-center justify-between rounded-[var(--radius-sm)] border border-border/80 bg-panel/60 px-3 py-2 opacity-60">
         <div className="flex items-center gap-2">
           <Bone className="h-3 w-3 rounded-full" />
           <Bone className="h-2.5 w-24" />
@@ -51,7 +51,7 @@ export function WorkspaceLoading() {
       </div>
       <div className="grid flex-1 grid-cols-12 gap-3">
         {/* The explorer's strips. */}
-        <div className="col-span-4 space-y-2.5 rounded border border-border bg-panel p-3">
+        <div className="col-span-4 space-y-2.5 rounded-[var(--radius-sm)] border border-border bg-panel p-3">
           <Bone className="mb-2 h-2 w-14" />
           <div className="space-y-1.5">
             <Bone className="h-3 w-full" />
@@ -64,7 +64,7 @@ export function WorkspaceLoading() {
           </div>
         </div>
         {/* The editor card's shimmer surface. */}
-        <div className="col-span-8 flex flex-col justify-between rounded border border-border bg-panel p-4">
+        <div className="col-span-8 flex flex-col justify-between rounded-[var(--radius-sm)] border border-border bg-panel p-4">
           <div className="space-y-2.5">
             <Bone className="h-2 w-20" />
             <Bone className="h-5 w-2/3" />
@@ -74,7 +74,7 @@ export function WorkspaceLoading() {
               <Bone className="h-2 w-4/5" />
             </div>
           </div>
-          <div className="mt-4 flex items-center gap-1.5 border-t border-border/40 pt-3 text-[11px] text-muted">
+          <div className="mt-4 flex items-center gap-1.5 border-t border-border/40 pt-3 text-eyebrow text-muted">
             <span aria-hidden="true" className="h-1.5 w-1.5 animate-pulse rounded-full bg-warning" />
             <span>{t("writing.workspace.loading")}</span>
           </div>
@@ -99,7 +99,7 @@ export function WorkspaceError({
   const localized = useLocalizedError();
   return (
     <div role="alert" className="flex h-full items-center justify-center p-6">
-      <div className="w-full max-w-sm space-y-3 rounded-md border border-danger/30 bg-danger/5 p-5 text-center shadow-card">
+      <div className="w-full max-w-sm space-y-3 rounded-[var(--radius-control)] border border-danger/30 bg-danger/5 p-5 text-center shadow-card">
         <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full border border-danger/30 bg-panel text-danger">
           <Icon name="warning" size={20} />
         </div>
@@ -110,14 +110,14 @@ export function WorkspaceError({
               axe violation (muted stays for the genuinely secondary). */}
           <p className="mt-1 text-meta leading-relaxed text-foreground">{t("writing.workspace.error.body")}</p>
           {/* The failure, named in the reader's language. */}
-          <p className="mt-1 font-mono text-[11px] text-danger">{localized(error)}</p>
+          <p className="mt-1 font-mono text-eyebrow text-danger">{localized(error)}</p>
         </div>
         <div className="flex items-center justify-center pt-1">
           <button
             type="button"
             onClick={onRetry}
             disabled={retrying}
-            className={`flex items-center gap-1.5 rounded bg-primary px-3.5 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity,scale] hover:opacity-95 active:scale-[0.98] ${FOCUS} ${retrying ? "cursor-not-allowed opacity-50" : ""}`}
+            className={`flex items-center gap-1.5 rounded-[var(--radius-sm)] bg-primary px-3.5 py-1.5 text-meta font-medium text-primary-foreground shadow-card transition-[opacity,scale] hover:opacity-95 active:scale-[0.98] ${FOCUS} ${retrying ? "cursor-not-allowed opacity-50" : ""}`}
           >
             <Icon name="refresh" size={14} />
             {retrying ? t("writing.shelf.error.retrying") : t("writing.shelf.error.retry")}
@@ -190,7 +190,7 @@ export function LeaveGuardDialog({
         aria-modal="true"
         aria-labelledby={headingId}
         aria-describedby={bodyId}
-        className="w-full max-w-xs space-y-2.5 rounded-lg border border-border bg-panel p-4 text-center shadow-overlay"
+        className="w-full max-w-xs space-y-2.5 rounded-[var(--radius-control)] border border-border bg-panel p-4 text-center shadow-overlay"
       >
         <div className="mx-auto flex h-8 w-8 items-center justify-center rounded-full border border-warning/30 bg-warning/10 text-warning">
           <Icon name="warning" size={17} />
@@ -208,7 +208,7 @@ export function LeaveGuardDialog({
             type="button"
             ref={stayRef}
             onClick={onStay}
-            className={`rounded bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-opacity hover:opacity-95 ${FOCUS}`}
+            className={`rounded-[var(--radius-sm)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-card transition-opacity hover:opacity-95 ${FOCUS}`}
           >
             {t("writing.workspace.guard.stay")}
           </button>
@@ -216,7 +216,7 @@ export function LeaveGuardDialog({
             type="button"
             onClick={onDiscard}
             title={t("writing.workspace.guard.discardNote")}
-            className={`rounded border border-danger/40 px-2.5 py-1.5 text-meta font-medium text-danger transition-colors hover:bg-danger/10 ${FOCUS}`}
+            className={`rounded-[var(--radius-sm)] border border-danger/40 px-2.5 py-1.5 text-meta font-medium text-danger transition-colors hover:bg-danger/10 ${FOCUS}`}
           >
             {t("writing.workspace.guard.discard")}
           </button>

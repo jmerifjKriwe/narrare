@@ -27,14 +27,14 @@ function SessionRow({
   const t = useTranslation();
   const open = session.closed_at === null;
   return (
-    <div className="flex items-center justify-between gap-2 rounded border border-rule bg-card p-2.5 transition-colors hover:border-primary/40">
+    <div className="flex items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-rule bg-card p-2.5 transition-colors hover:border-primary/40">
       <div className="flex min-w-0 flex-col">
         <span className={`truncate text-label ${open ? "font-semibold text-foreground" : "text-foreground"}`}>
           {session.name !== null && session.name.trim() !== "" ? session.name : (
             <span className="italic text-muted">{t("knowledge.interview.noName")}</span>
           )}
         </span>
-        <span className="flex items-center gap-1.5 text-[10px] text-muted">
+        <span className="flex items-center gap-1.5 text-eyebrow text-muted">
           <span>{entityTypeLabel(t, session.entity_type ?? "generic")}</span>
           <span aria-hidden="true">·</span>
           <span className={open ? "text-warning" : undefined}>
@@ -45,7 +45,7 @@ function SessionRow({
       <button
         type="button"
         onClick={() => onOpen(session.id)}
-        className={`inline-flex min-h-[max(24px,1.5rem)] shrink-0 items-center text-[11px] font-semibold text-primary hover:underline ${FOCUS}`}
+        className={`inline-flex min-h-[max(24px,1.5rem)] shrink-0 items-center text-eyebrow font-semibold text-primary hover:underline ${FOCUS}`}
       >
         {open ? t("knowledge.interview.resume") : t("knowledge.interview.view")}
       </button>
@@ -90,7 +90,7 @@ export function SessionList({
           type="button"
           aria-label={t("knowledge.interview.close")}
           onClick={onClose}
-          className={`flex h-6 w-6 items-center justify-center rounded text-muted transition-colors hover:bg-surface-container-low hover:text-foreground ${FOCUS}`}
+          className={`flex h-6 w-6 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:bg-surface-container-low hover:text-foreground ${FOCUS}`}
         >
           <Icon name="cross" size={15} />
         </button>
@@ -115,7 +115,7 @@ export function SessionList({
       ) : failed ? (
         <div
           data-testid="entity-interview-list-failed"
-          className="rounded border border-danger/40 bg-panel p-3 text-center"
+          className="rounded-[var(--radius-sm)] border border-danger/40 bg-panel p-3 text-center"
         >
           <p role="alert" className="text-meta text-danger">
             {t("knowledge.interview.listFailed")}
@@ -123,7 +123,7 @@ export function SessionList({
           <button
             type="button"
             onClick={onRetry}
-            className={`mt-2 rounded border border-border bg-surface-container-low px-3 py-1.5 text-meta font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS}`}
+            className={`mt-2 rounded-[var(--radius-sm)] border border-border bg-surface-container-low px-3 py-1.5 text-meta font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS}`}
           >
             {t("knowledge.interview.retry")}
           </button>
@@ -132,10 +132,10 @@ export function SessionList({
         <>
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center justify-between px-1">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-muted">
+              <span className="text-eyebrow font-semibold uppercase tracking-wider text-muted">
                 {t("knowledge.interview.openTitle")}
               </span>
-              <span className="font-mono text-[10px] text-primary">
+              <span className="font-mono text-eyebrow text-primary">
                 {t("knowledge.interview.sessionsCount", { count: open.length })}
               </span>
             </div>
@@ -147,10 +147,10 @@ export function SessionList({
           {closed.length > 0 && (
             <div className="mt-4 flex flex-col gap-1.5">
               <div className="flex items-center justify-between px-1">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-muted">
+                <span className="text-eyebrow font-semibold uppercase tracking-wider text-muted">
                   {t("knowledge.interview.closedTitle")}
                 </span>
-                <span className="font-mono text-[10px] text-muted">
+                <span className="font-mono text-eyebrow text-muted">
                   {t("knowledge.interview.closedCount", { count: closed.length })}
                 </span>
               </div>

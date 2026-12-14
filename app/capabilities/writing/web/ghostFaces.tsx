@@ -36,9 +36,9 @@ export function GhostStreaming({ text }: { text: string }) {
   return (
     <div
       data-testid="ghost-preview"
-      className="mt-6 rounded-lg border border-area-writing/30 bg-area-writing/5 p-3.5"
+      className="mt-6 rounded-[var(--radius-control)] border border-area-writing/30 bg-area-writing/5 p-3.5"
     >
-      <div className="mb-1.5 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-area-writing">
+      <div className="mb-1.5 flex items-center gap-1.5 text-eyebrow font-semibold uppercase tracking-wider text-area-writing">
         <span aria-hidden="true" className="h-1.5 w-1.5 animate-pulse rounded-full bg-area-writing" />
         {t("writing.workspace.ghost.writing")}
       </div>
@@ -81,16 +81,16 @@ export function GhostPending({
   return (
     <div data-testid="ghost-preview" className="mt-6">
       <div className={`${GHOST_PROSE} scene-ghost-prose text-justify [&_p+p]:mt-6`}>
-        <div className="rounded bg-area-writing/5 px-1 py-0.5">
+        <div className="rounded-[var(--radius-sm)] bg-area-writing/5 px-1 py-0.5">
           <SceneProse document={document} trailing={
             <button
               type="button"
               onClick={onAccept}
               disabled={locked}
               aria-keyshortcuts={tabAccepts ? `Tab ${keys}+Enter` : `${keys}+Enter`}
-              className={`ml-2 inline-flex items-center gap-1.5 rounded-full bg-primary px-2 py-0.5 align-middle font-sans text-[11px] font-medium not-italic text-primary-foreground shadow-sm transition-[opacity] hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
+              className={`ml-2 inline-flex items-center gap-1.5 rounded-full bg-primary px-2 py-0.5 align-middle font-sans text-eyebrow font-medium not-italic text-primary-foreground shadow-card transition-[opacity] hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
             >
-              <kbd className="rounded border border-primary-foreground/40 px-1 font-mono text-[10px]">
+              <kbd className="rounded-[var(--radius-sm)] border border-primary-foreground/40 px-1 font-mono text-eyebrow">
                 {tabAccepts ? "Tab" : `${modifier}+Enter`}
               </kbd>
               <span>{t("writing.workspace.ghost.accept")}</span>
@@ -222,9 +222,9 @@ export function GhostError({
     <div
       role="alert"
       data-testid="ghost-error"
-      className="mt-6 space-y-2 rounded-md border border-danger/40 bg-panel p-3 text-left"
+      className="mt-6 space-y-2 rounded-[var(--radius-control)] border border-danger/40 bg-panel p-3 text-left"
     >
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-danger/40 bg-surface-container-low px-2 py-0.5 text-[10px] font-semibold text-danger">
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-danger/40 bg-surface-container-low px-2 py-0.5 text-eyebrow font-semibold text-danger">
         <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-danger" />
         {t(chip)}
       </span>
@@ -232,13 +232,13 @@ export function GhostError({
         <Icon name="warning" size={15} />
         <span>{t(title)}</span>
       </div>
-      <p className="text-[11px] leading-relaxed text-muted">
+      <p className="text-eyebrow leading-relaxed text-muted">
         {t(body)}
       </p>
       {setupPath !== null && (
         <a
           href={setupPath}
-          className={`inline-block text-[11px] font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
+          className={`inline-block text-eyebrow font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
         >
           {t("errors.aiSetup")}
         </a>
@@ -247,7 +247,7 @@ export function GhostError({
         <button
           type="button"
           onClick={onRetry}
-          className={`flex items-center gap-1 rounded bg-primary px-3 py-1 text-xs font-medium text-primary-foreground shadow-sm transition-[opacity] hover:opacity-95 ${FOCUS}`}
+          className={`flex items-center gap-1 rounded-[var(--radius-sm)] bg-primary px-3 py-1 text-xs font-medium text-primary-foreground shadow-card transition-[opacity] hover:opacity-95 ${FOCUS}`}
         >
           <Icon name="refresh" size={13} />
           <span>{t("writing.workspace.ghost.retry")}</span>
@@ -255,7 +255,7 @@ export function GhostError({
         <button
           type="button"
           onClick={onDismiss}
-          className={`rounded border border-border bg-panel px-2.5 py-1 text-xs font-medium text-muted transition-colors hover:text-foreground ${FOCUS}`}
+          className={`rounded-[var(--radius-sm)] border border-border bg-panel px-2.5 py-1 text-xs font-medium text-muted transition-colors hover:text-foreground ${FOCUS}`}
         >
           {t("writing.workspace.ghost.discard")}
         </button>

@@ -20,7 +20,7 @@ export const BUTTON =
 
 
 export const PRIMARY_BUTTON =
-  `inline-flex items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-3.5 py-1 text-label font-semibold text-primary-foreground shadow-sm transition-colors hover:opacity-95 ${FOCUS}`;
+  `inline-flex items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-3.5 py-1 text-label font-semibold text-primary-foreground shadow-card transition-colors hover:opacity-95 ${FOCUS}`;
 
 
 export const GHOST_BUTTON =
@@ -92,7 +92,7 @@ export function DeleteRefusalFace({ error }: { error: WireError }) {
   const count = typeof detail === "object" && detail !== null && typeof detail.count === "number" ? detail.count : null;
   const activeGuard = error.status === 409 && typeof error.detail === "string";
   return (
-    <div role="alert" data-testid="embedding-delete-refusal" className="rounded border border-danger/40 bg-panel px-3 py-2">
+    <div role="alert" data-testid="embedding-delete-refusal" className="rounded-[var(--radius-sm)] border border-danger/40 bg-panel px-3 py-2">
       <p className="text-meta text-danger">
         {count !== null
           ? t("settings.ai.embedding.profiles.deleteRefused", { count })
@@ -110,7 +110,7 @@ export function DeleteRefusalFace({ error }: { error: WireError }) {
 export function TestRefusalFace({ error }: { error: WireError }) {
   const nameRefusal = useLocalizedError();
   return (
-    <div role="alert" data-testid="embedding-test-refusal" className="rounded border border-danger/40 bg-panel px-3 py-2">
+    <div role="alert" data-testid="embedding-test-refusal" className="rounded-[var(--radius-sm)] border border-danger/40 bg-panel px-3 py-2">
       <p className="text-meta text-danger">{nameRefusal(error)}</p>
     </div>
   );

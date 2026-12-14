@@ -118,7 +118,7 @@ export function ChromeFrame({
       aria-expanded={railOpen}
       aria-controls="shell-rail"
       onClick={() => setRailOpen(true)}
-      className={`-ml-1 flex h-9 w-9 shrink-0 items-center justify-center rounded text-muted transition-colors hover:bg-surface-container-low hover:text-foreground lg:hidden ${FOCUS}`}
+      className={`-ml-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:bg-surface-container-low hover:text-foreground lg:hidden ${FOCUS}`}
     >
       <Icon name="railShow" size={18} />
     </button>
