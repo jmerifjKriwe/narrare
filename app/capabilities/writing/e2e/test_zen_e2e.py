@@ -193,6 +193,48 @@ def test_the_dimming_cycles_the_three_presets(page: Page, installed: Stack) -> N
     assert_accessible(page)
 
 
+def test_the_dim_exemption_fails_without_its_exact_selector(page: Page, installed: Stack) -> None:
+    """The exemption is non-vacuous and exact (#1387): each dimmed face fails
+    the floor unaided and under the other half's selector, and passes only
+    under DIM_EXEMPT; on the undimmed Normal face the same exemption is stale
+    and the guard refuses it. Real dim nodes only — no injected markup."""
+    novel_id = _seed_zen_book()
+    _enter_zen(page, novel_id)
+    presets = page.get_by_role("group", name=t("writing.workspace.zen.focus.label"))
+
+    # Absatz-Fokus (entry): the dimmed blocks are real violations unaided and
+    # under the inline half alone; only the full exemption covers them.
+    expect(page.locator(".zen-dim-block")).to_have_count(2)
+    with pytest.raises(pytest.fail.Exception, match="color-contrast"):
+        assert_accessible(page)
+    with pytest.raises(pytest.fail.Exception, match="color-contrast"):
+        assert_accessible(page, contrast_exempt_selector=".zen-dim-inline")
+    assert_accessible(page, contrast_exempt_selector=DIM_EXEMPT)
+
+    # Satz-Fokus: the inline spans carry the same three states mirrored.
+    presets.get_by_role(
+        "button", name=t("writing.workspace.zen.focus.sentence"), exact=True
+    ).click()
+    expect(page.locator(".zen-dim-inline").first).to_be_visible()
+    expect(page.locator(".zen-dim-block")).to_have_count(0)
+    with pytest.raises(pytest.fail.Exception, match="color-contrast"):
+        assert_accessible(page)
+    with pytest.raises(pytest.fail.Exception, match="color-contrast"):
+        assert_accessible(page, contrast_exempt_selector=".zen-dim-block")
+    assert_accessible(page, contrast_exempt_selector=DIM_EXEMPT)
+
+    # Normal: nothing dimmed, so the exemption matches no flagged node and
+    # the stale guard refuses it; the page itself clears the floor unaided.
+    presets.get_by_role("button", name=t("writing.workspace.zen.focus.normal"), exact=True).click()
+    expect(page.locator(".zen-dim-block")).to_have_count(0)
+    expect(page.locator(".zen-dim-inline")).to_have_count(0)
+    with pytest.raises(
+        pytest.fail.Exception, match=r"contrast exemption is stale.*axe flagged no node matching"
+    ):
+        assert_accessible(page, contrast_exempt_selector=DIM_EXEMPT)
+    assert_accessible(page)
+
+
 def test_esc_and_f9_exit_zen_and_return_the_desk_focus(page: Page, installed: Stack) -> None:
     """Esc exits the room and returns the focus to the ribbon door that opened
     it; F9 toggles both ways; the ribbon's Fokus door opens the room too."""
