@@ -30,7 +30,7 @@ import pytest
 from playwright.sync_api import Page, expect
 
 from app.kernel.testing.a11y import assert_accessible
-from app.kernel.testing.stack import WEB_URL
+from app.kernel.testing.stack import ATTACH, WEB_URL
 from app.kernel.version import __version__
 from e2e.shell.helpers import set_locale
 
@@ -59,7 +59,18 @@ def test_the_release_notes_dialog_opens_from_the_shell_banner(
 ) -> None:
     """Seeded newer release: the banner names it, the door opens the dialog
     on the seeded notes with focus on the close button, axe is clean, and
-    Escape closes the dialog with focus back on the banner's door."""
+    Escape closes the dialog with focus back on the banner's door.
+
+    An attached stack cannot serve this face: the instance was already
+    spawned with its own ``NARRE_UPDATE_CHECK_URL`` (the container gates
+    run it ``off``), so the seeded vendor never reaches its API and the
+    banner would time out unseen. Skip by name instead.
+    """
+    if ATTACH:
+        pytest.skip(
+            "the seeded release needs a spawned stack: an attached instance"
+            " brings its own NARRE_UPDATE_CHECK_URL"
+        )
     release_vendor.state.update(tag=RELEASE_TAG, notes=RELEASE_NOTES, url=RELEASE_URL)
     try:
         set_locale("de")
