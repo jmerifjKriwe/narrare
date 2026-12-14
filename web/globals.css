@@ -176,8 +176,8 @@
    * system spec Sektion 01, 147-178): the spine creases, the dark rim and
    * the contact shadow formerly spelled as literals in BookCover.tsx.
    * Values are the spec's (147-178) — colours and gradients verbatim; the
-   * shadow's offsets are theme-constant for valid light-dark() (see
-   * --cover-shadow below). The component reads them through
+   * shadow follows the standard --shadow-card shape (see --cover-shadow
+   * below: aligned 2026-12-14). The component reads them through
    * literal arbitrary utilities (`[background-image:var(--cover-crease)]`
    * and kin) the scanner sees. */
   --cover-crease: linear-gradient(90deg, rgba(0, 0, 0, 0.28) 0%, rgba(0, 0, 0, 0.12) 3%, rgba(255, 255, 255, 0.25) 5%, rgba(0, 0, 0, 0.08) 8%, transparent 14%);
@@ -187,15 +187,20 @@
      book that holds no book — the draft's gradient verbatim, tokenised
      beside the cover creases it cousins. */
   --cover-crease-blank: linear-gradient(90deg, rgba(0, 0, 0, 0.45) 0%, rgba(255, 255, 255, 0.15) 50%, transparent 100%);
-  /* light-dark() carries colours only (CSS Color 5), so the offsets are
-   * theme-constant (the light spec values) and the colours carry the
-   * per-theme switch, matching --shadow-card's shape. The spec's per-theme
-   * offsets sat inside light-dark() in the pre-token component, which
-   * browsers reject wholesale — valid CSS here is the fix (review Task 3);
-   * the colours are the spec's (Sektion 01, 165-178) verbatim. */
+  /* The standard shadow shape (aligned 2026-12-14, owner-approved): the
+   * same light-dark() mechanism --shadow-card uses, including its
+   * transparent-half trick generalised — each theme's geometry rides its
+   * own layers with transparent colours in the other half, so the spec's
+   * per-theme geometry (light 0 1px 2px / 0 4px 12px; dark 0 2px 4px /
+   * 0 8px 24px, Sektion 01, 165-178) renders in both themes with valid
+   * CSS and no deviation. light-dark() carries colours only (CSS Color
+   * 5); per-theme offsets inside it are invalid and browsers reject them
+   * wholesale, as they did the pre-token component's spelling. */
   --cover-shadow:
-    0 1px 2px light-dark(rgba(44, 24, 16, 0.06), rgba(0, 0, 0, 0.6)),
-    0 4px 12px light-dark(rgba(44, 24, 16, 0.08), rgba(0, 0, 0, 0.45)),
+    0 1px 2px light-dark(rgba(44, 24, 16, 0.06), transparent),
+    0 4px 12px light-dark(rgba(44, 24, 16, 0.08), transparent),
+    0 2px 4px light-dark(transparent, rgba(0, 0, 0, 0.6)),
+    0 8px 24px light-dark(transparent, rgba(0, 0, 0, 0.45)),
     inset 1px 0 0 light-dark(rgba(255, 255, 255, 0.15), rgba(255, 255, 255, 0.08)),
     inset -1px 0 0 light-dark(rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.4));
 
