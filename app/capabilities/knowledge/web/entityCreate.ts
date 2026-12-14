@@ -32,7 +32,7 @@ export type EntityRelationRow = {
   target: string;
   relationType: string;
   note: string;
-  chosenId?: string;
+  chosenId?: string | undefined;
 };
 
 /** Which door opened the create dialog. From the interview the type is the
@@ -105,10 +105,11 @@ export function entityPrefillFromProposal(
   entityType: string | null,
 ): EntityPrefill {
   const type = toEntityType(entityType);
-  if (proposal === null) return { type, relations: [] };
+  if (proposal === null) return { ...(type !== undefined ? { type } : {}), relations: [] };
+  const name = proposal.name ?? undefined;
   return {
-    name: proposal.name ?? undefined,
-    type,
+    ...(name !== undefined ? { name } : {}),
+    ...(type !== undefined ? { type } : {}),
     aliases: [...(proposal.aliases ?? [])],
     tags: [...(proposal.tags ?? [])],
     content: proposal.content ?? "",
@@ -120,7 +121,7 @@ export function entityPrefillFromProposal(
     relations: (proposal.relations ?? []).map((relation) => ({
       target: relation.target,
       relation_type: relation.type,
-      note: relation.note === "" ? undefined : relation.note,
+      ...(relation.note !== "" ? { note: relation.note } : {}),
       suggested: relation.suggested,
     })),
   };
@@ -133,6 +134,7 @@ export function createFormState(input: {
   prefill?: EntityPrefill;
 }): EntityCreateFormState {
   const prefill = input.prefill;
+  const suggested = prefill?.suggested;
   return {
     name: prefill?.name ?? "",
     type: prefill?.type ?? "",
@@ -140,14 +142,15 @@ export function createFormState(input: {
     aliases: [...(prefill?.aliases ?? [])],
     tags: [...(prefill?.tags ?? [])],
     content: prefill?.content ?? "",
-    suggested:
-      prefill?.suggested === undefined
-        ? undefined
-        : {
-            aliases: [...(prefill.suggested.aliases ?? [])],
-            tags: [...(prefill.suggested.tags ?? [])],
-            content: prefill.suggested.content ?? false,
+    ...(suggested === undefined
+      ? {}
+      : {
+          suggested: {
+            aliases: [...(suggested.aliases ?? [])],
+            tags: [...(suggested.tags ?? [])],
+            content: suggested.content ?? false,
           },
+        }),
     relations: (prefill?.relations ?? []).map((relation, index) => ({
       key: index,
       target: relation.target,
