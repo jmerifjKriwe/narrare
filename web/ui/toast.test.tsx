@@ -34,6 +34,15 @@ function WarningOpener({ message }: { message: string }) {
   );
 }
 
+function ErrorOpener({ message }: { message: string }) {
+  const toast = useToast();
+  return (
+    <button type="button" onClick={() => toast.show(message, "error")}>
+      {message}
+    </button>
+  );
+}
+
 beforeEach(() => {
   applyLocale("de");
 });
@@ -92,6 +101,24 @@ describe("ToastProvider", () => {
     expect(toast.querySelector(".text-warning")).not.toBeNull();
     // The warning reuses the existing info glyph, not a new one.
     expect(toast.querySelector("svg")).not.toBeNull();
+  });
+
+  it("renders the error tone in the danger colour, never a success check (D9)", () => {
+    render(
+      <ToastProvider>
+        <ErrorOpener message="Speichern fehlgeschlagen" />
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Speichern fehlgeschlagen" }));
+    const toast = screen.getByTestId("toast");
+    expect(toast.textContent).toContain("Speichern fehlgeschlagen");
+    expect(toast.querySelector(".text-danger")).not.toBeNull();
+    expect(toast.querySelector(".text-success")).toBeNull();
+    expect(toast.querySelector(".text-warning")).toBeNull();
+    expect(toast.querySelector("svg")).not.toBeNull();
+    // The glyph is the warning triangle itself (icons.tsx `warning`), not
+    // merely some svg in the danger colour.
+    expect(toast.querySelector("path")?.getAttribute("d")).toBe("M8 2.9L13.4 12.5H2.6Z");
   });
 
   it("replaces a standing message instead of stacking a queue", () => {
