@@ -94,7 +94,7 @@ export function GoalSetterDialog({
   // The setter's Escape hold (#1024): a running write or standing answers
   // speak the reason instead of holding the key silently.
   const escapeRefusal = useEscapeRefusal(busy, dirty);
-  const escapeNotice = useModalKeys(panelRef, onClose, { refusal: escapeRefusal });
+  const escapeNotice = useModalKeys(panelRef, onClose, { ...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {}) });
 
   function save() {
     if (!ready) return;

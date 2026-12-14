@@ -66,9 +66,9 @@ export function useEntitiesQuery(
           params: {
             path: { novel_id: novelId },
             query: {
-              type: filters.type || undefined,
-              tag: filters.tag || undefined,
-              q: filters.q || undefined,
+              ...(filters.type ? { type: filters.type } : {}),
+              ...(filters.tag ? { tag: filters.tag } : {}),
+              ...(filters.q ? { q: filters.q } : {}),
             },
           },
         },

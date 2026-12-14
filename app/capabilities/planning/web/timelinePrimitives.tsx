@@ -112,7 +112,10 @@ export function Modal({
   children: ReactNode;
 }) {
   const panelRef = useRef<HTMLDivElement | null>(null);
-  const escapeNotice = useModalKeys(panelRef, onDismiss, { enabled: !suspended, refusal });
+  const escapeNotice = useModalKeys(panelRef, onDismiss, {
+    enabled: !suspended,
+    ...(refusal !== undefined ? { refusal } : {}),
+  });
   // The landing: focus on mount, and again whenever a standing confirm
   // hands the keyboard back.
   useEffect(() => {

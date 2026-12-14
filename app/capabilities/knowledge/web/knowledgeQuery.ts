@@ -110,6 +110,7 @@ export type RelationChanges = { relationType?: string; note?: string | null };
 export function useAddRelation(): UseMutationResult<Relation, Error, RelationInput> {
   return useMutation({
     mutationFn: async (input: RelationInput) => {
+      const note = input.note?.trim() ? input.note : undefined;
       const { data, error, response } = await client.POST(
         "/api/knowledge/entities/{entity_id}/relations",
         {
@@ -117,7 +118,7 @@ export function useAddRelation(): UseMutationResult<Relation, Error, RelationInp
           body: {
             to_entity_id: input.toEntityId,
             relation_type: input.relationType,
-            note: input.note?.trim() ? input.note : undefined,
+            ...(note !== undefined ? { note } : {}),
           },
         },
       );
@@ -144,11 +145,16 @@ export function useUpdateRelation(): UseMutationResult<
 > {
   return useMutation({
     mutationFn: async (input: { relationId: string } & RelationChanges) => {
+      const relationType = input.relationType;
+      const note = input.note;
       const { data, error, response } = await client.PATCH(
         "/api/knowledge/relations/{relation_id}",
         {
           params: { path: { relation_id: input.relationId } },
-          body: { relation_type: input.relationType, note: input.note },
+          body: {
+            ...(relationType !== undefined ? { relation_type: relationType } : {}),
+            ...(note !== undefined ? { note } : {}),
+          },
         },
       );
       if (!response.ok || !data) {

@@ -147,7 +147,7 @@ const SVG_CONTRACT = {
 
 /** The svg one glyph renders as; throws naming the glyph when none renders. */
 function svgOf(name: IconName, size?: number): SVGSVGElement {
-  const { container } = render(<Icon name={name} size={size} />);
+  const { container } = render(<Icon name={name} {...(size !== undefined ? { size } : {})} />);
   const svg = container.querySelector("svg");
   if (!svg) throw new Error(`${name} renders no svg`);
   return svg;

@@ -154,7 +154,7 @@ export function NewBookDialog({ onClose }: { onClose: (created: boolean) => void
   // #895), the busy hold the dialog's own Escape rule.
   const escapeRefusal = useEscapeRefusal(busy, false);
   const escapeNotice = useModalKeys(panelRef, () => onClose(false), {
-    refusal: escapeRefusal,
+    ...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {}),
   });
 
   function togglePill(value: string) {
@@ -174,7 +174,7 @@ export function NewBookDialog({ onClose }: { onClose: (created: boolean) => void
     create.mutate(
       {
         title: title.trim(),
-        genre: pills.length > 0 ? joinGenres(pills) : undefined,
+        ...(pills.length > 0 ? { genre: joinGenres(pills) } : {}),
         target_words: words,
       },
       {

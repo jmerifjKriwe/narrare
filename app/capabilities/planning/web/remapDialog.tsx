@@ -78,7 +78,8 @@ export function RemapDialog({
         },
         onError: (error) => {
           setFailedConfirm(confirm);
-          setFailed({ status: (error as { status?: number }).status });
+          const status = (error as { status?: number }).status;
+          setFailed(status !== undefined ? { status } : {});
         },
       },
     );
@@ -106,7 +107,7 @@ export function RemapDialog({
       onDismiss={() => {
         if (!busy) onClose();
       }}
-      refusal={escapeRefusal}
+      {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
       scrimDismiss
       focusRef={closeRef}
       panelClassName={REMAP_PANEL}

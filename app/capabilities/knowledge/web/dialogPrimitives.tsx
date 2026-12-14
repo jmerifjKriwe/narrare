@@ -97,7 +97,7 @@ export function Modal({
   children: ReactNode;
 }) {
   const panelRef = useRef<HTMLDivElement | null>(null);
-  const escapeNotice = useModalKeys(panelRef, onDismiss, { refusal });
+  const escapeNotice = useModalKeys(panelRef, onDismiss, refusal === undefined ? {} : { refusal });
   useEffect(() => {
     focusRef.current?.focus();
     return () => {

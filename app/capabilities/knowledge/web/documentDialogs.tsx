@@ -71,7 +71,7 @@ export function DeleteDocumentDialog({
       onDismiss={() => {
         if (!busy) onClose();
       }}
-      refusal={escapeRefusal}
+      {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
       scrimDismiss={false}
       focusRef={cancelRef}
       panelClassName={CONFIRM_PANEL}

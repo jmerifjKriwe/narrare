@@ -106,7 +106,9 @@ export function LiveTest({ promptKey, novelId, dirty, draft, disabled }: { promp
                             ? "provider"
                             : "generic",
             code,
-            retryAfter,
+            // Under exactOptionalPropertyTypes an undefined retry hint omits
+            // the key instead of carrying undefined into the phase.
+            ...(retryAfter !== undefined ? { retryAfter } : {}),
           }),
         refused: (body) =>
           setPhase({ phase: "refused", failure: Object.assign(new Error("live test refused"), { status: 422, body }) }),

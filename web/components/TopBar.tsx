@@ -116,7 +116,7 @@ function UserBlock() {
    *  surface at the row's own section address. */
   function go(hash?: string) {
     close(true);
-    void navigate({ to: "/settings", hash });
+    void navigate({ to: "/settings", ...(hash !== undefined ? { hash } : {}) });
   }
 
   // While the menu stands: Escape closes innermost-first, an outside press

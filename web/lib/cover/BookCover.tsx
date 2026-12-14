@@ -271,7 +271,7 @@ export function BookCover({
   className?: string;
 }): ReactElement {
   const t = useTranslation();
-  const model = coverModel({ title, genre, author, size });
+  const model = coverModel({ title, ...(genre !== undefined ? { genre } : {}), ...(author !== undefined ? { author } : {}), size });
   const m = METRICS[size];
   const palette = PALETTE[model.channel];
   const dims = TEXT_OPACITY[model.channel];

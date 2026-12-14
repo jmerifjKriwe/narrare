@@ -1551,7 +1551,7 @@ describe("the transcript stamps its turns in the app's language", () => {
       locale?: Intl.LocalesArgument,
       options?: Intl.DateTimeFormatOptions,
     ) {
-      asked.push({ locale: String(locale), options });
+      asked.push(options === undefined ? { locale: String(locale) } : { locale: String(locale), options });
       return new real(locale, options);
     } as unknown as typeof Intl.DateTimeFormat);
     try {
