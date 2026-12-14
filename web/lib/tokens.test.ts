@@ -635,10 +635,33 @@ describe("the foundation tokens (D7)", () => {
     // steps; title and hero stay untouched.
     expect(tokens["word-space-min"]).toBe("0.06em");
     const live = CSS.replace(/\/\*[\s\S]*?\*\//g, "");
+    // Top-level blocks only: brace depth 0 is one style rule or one at-rule.
+    // A rule wrapped in @media/@supports/@layer/@container sits inside the
+    // at-rule's block, so the scan below never treats it as top level.
+    const blocks: { selector: string; body: string }[] = [];
+    let depth = 0;
+    let selectorStart = 0;
+    let blockSelector = "";
+    let bodyStart = 0;
+    for (let i = 0; i < live.length; i += 1) {
+      const char = live[i];
+      if (char === "{") {
+        if (depth === 0) {
+          blockSelector = live.slice(selectorStart, i).trim();
+          bodyStart = i + 1;
+        }
+        depth += 1;
+      } else if (char === "}") {
+        depth -= 1;
+        if (depth === 0) {
+          blocks.push({ selector: blockSelector, body: live.slice(bodyStart, i) });
+          selectorStart = i + 1;
+        }
+      }
+    }
     const rules: string[][] = [];
-    for (const match of live.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-      const selector = match[1]!;
-      const body = match[2]!;
+    for (const { selector, body } of blocks) {
+      if (selector.startsWith("@") || body.includes("{")) continue;
       if (!/word-spacing\s*:\s*var\(--word-space-min\)\s*;/.test(body)) continue;
       rules.push(
         selector
@@ -792,6 +815,10 @@ const RATCHET_PATTERNS: Record<string, RegExp> = {
   // (`transition-colors`, `transition-[width,translate,visibility]`);
   // `transition-all` also animates whatever a later edit adds silently.
   "transition-all": /\btransition-all\b/g,
+  // Variant-prefixed small-step utilities (#1222): the word-spacing rule
+  // binds the bare .text-* classes only, so a prefix (focus:, hover:, md:,
+  // data-[...]:) compiles to a selector the rule never matches.
+  "prefixed-small-step": /(?:[^\s:"'`]+:)+text-(?:eyebrow|meta|label|body|emph)\b/g,
 };
 
 /** Per-file upper bounds, re-measured on the final tree at branch close
@@ -1202,6 +1229,17 @@ describe("the corpus call-site ratchet (D12 upper bound; transition-all zero)", 
   });
   it("bans transition-all corpus-wide (#1388, zero since Task 11)", () => {
     const pattern = RATCHET_PATTERNS["transition-all"]!;
+    const offenders: string[] = [];
+    for (const file of corpusFiles()) {
+      pattern.lastIndex = 0;
+      if (pattern.test(stringContents(readFileSync(file, "utf8")))) {
+        offenders.push(relative(REPO, file).split(sep).join("/"));
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+  it("bans variant-prefixed small-step utilities corpus-wide (#1222)", () => {
+    const pattern = RATCHET_PATTERNS["prefixed-small-step"]!;
     const offenders: string[] = [];
     for (const file of corpusFiles()) {
       pattern.lastIndex = 0;
