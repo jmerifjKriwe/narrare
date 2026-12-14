@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING
 
 import httpx
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Locator, Page, expect
 
 from app.capabilities.writing.e2e.helpers import (
     await_stored_body,
@@ -193,22 +193,65 @@ def test_the_dimming_cycles_the_three_presets(page: Page, installed: Stack) -> N
     assert_accessible(page)
 
 
+def _structural_selector(node: Locator) -> str:
+    """A selector matching exactly the given node in the live DOM: the tag
+    chain from the body down, each level pinned by its sibling position. The
+    mixed-report case below exempts ONE flagged node through it — a class
+    selector cannot name one dim span among its siblings across paragraphs."""
+    return node.evaluate(
+        """(el) => {
+          const parts = [];
+          for (let n = el; n && n !== document.body; n = n.parentElement) {
+            let i = 1;
+            for (let s = n; s.previousElementSibling; s = s.previousElementSibling) i += 1;
+            parts.unshift(n.tagName.toLowerCase() + ":nth-child(" + i + ")");
+          }
+          return parts.join(" > ");
+        }"""
+    )
+
+
+def _opening_text(node: Locator) -> str:
+    """The opening words of a dimmed node's text, whitespace-folded — how the
+    axe failure text names the node (its html line), distinct per BODY node."""
+    return " ".join(node.inner_text().split())[:30]
+
+
 def test_the_dim_exemption_fails_without_its_exact_selector(page: Page, installed: Stack) -> None:
     """The exemption is non-vacuous and exact (#1387): each dimmed face fails
     the floor unaided and under the other half's selector, and passes only
     under DIM_EXEMPT; on the undimmed Normal face the same exemption is stale
-    and the guard refuses it. Real dim nodes only — no injected markup."""
+    and the guard refuses it. Real dim nodes only — no injected markup. The
+    mixed-report case exempts one flagged node and pins the failure to the
+    others, and DIM_EXEMPT's literal plus its per-preset counts are asserted
+    so a broadened selector fails here (PR #1394 review)."""
     novel_id = _seed_zen_book()
     _enter_zen(page, novel_id)
     presets = page.get_by_role("group", name=t("writing.workspace.zen.focus.label"))
 
+    # The exemption names exactly the two dim classes — pinned literal, so
+    # broadening it (say to "*") fails here instead of silently widening.
+    assert DIM_EXEMPT == ".zen-dim-block, .zen-dim-inline"
+
     # Absatz-Fokus (entry): the dimmed blocks are real violations unaided and
     # under the inline half alone; only the full exemption covers them.
     expect(page.locator(".zen-dim-block")).to_have_count(2)
+    expect(page.locator(".zen-dim-inline")).to_have_count(0)
+    expect(page.locator(DIM_EXEMPT)).to_have_count(2)
     with pytest.raises(pytest.fail.Exception, match="color-contrast"):
         assert_accessible(page)
     with pytest.raises(pytest.fail.Exception, match="color-contrast"):
         assert_accessible(page, contrast_exempt_selector=".zen-dim-inline")
+    # Mixed report: exempt exactly the first dimmed paragraph — the failure
+    # must name the other paragraph and omit the exempted one.
+    blocks = page.locator(".zen-dim-block")
+    only_first = _structural_selector(blocks.first)
+    expect(page.locator(only_first)).to_have_count(1)
+    with pytest.raises(pytest.fail.Exception, match="color-contrast") as caught:
+        assert_accessible(page, contrast_exempt_selector=only_first)
+    failure = str(caught.value)
+    assert _opening_text(blocks.nth(1)) in failure
+    assert _opening_text(blocks.first) not in failure
     assert_accessible(page, contrast_exempt_selector=DIM_EXEMPT)
 
     # Satz-Fokus: the inline spans carry the same three states mirrored.
@@ -217,10 +260,24 @@ def test_the_dim_exemption_fails_without_its_exact_selector(page: Page, installe
     ).click()
     expect(page.locator(".zen-dim-inline").first).to_be_visible()
     expect(page.locator(".zen-dim-block")).to_have_count(0)
+    # DIM_EXEMPT selects exactly the dimmed spans here — every inline node,
+    # no block, nothing else (a broadened selector breaks this count).
+    assert page.locator(".zen-dim-inline").count() > 1
+    expect(page.locator(DIM_EXEMPT)).to_have_count(page.locator(".zen-dim-inline").count())
     with pytest.raises(pytest.fail.Exception, match="color-contrast"):
         assert_accessible(page)
     with pytest.raises(pytest.fail.Exception, match="color-contrast"):
         assert_accessible(page, contrast_exempt_selector=".zen-dim-block")
+    # Mixed report mirrored: exempt exactly the first dimmed span — the
+    # failure must name another span and omit the exempted one.
+    spans = page.locator(".zen-dim-inline")
+    only_first_span = _structural_selector(spans.first)
+    expect(page.locator(only_first_span)).to_have_count(1)
+    with pytest.raises(pytest.fail.Exception, match="color-contrast") as caught:
+        assert_accessible(page, contrast_exempt_selector=only_first_span)
+    failure = str(caught.value)
+    assert _opening_text(spans.nth(1)) in failure
+    assert _opening_text(spans.first) not in failure
     assert_accessible(page, contrast_exempt_selector=DIM_EXEMPT)
 
     # Normal: nothing dimmed, so the exemption matches no flagged node and
@@ -228,6 +285,7 @@ def test_the_dim_exemption_fails_without_its_exact_selector(page: Page, installe
     presets.get_by_role("button", name=t("writing.workspace.zen.focus.normal"), exact=True).click()
     expect(page.locator(".zen-dim-block")).to_have_count(0)
     expect(page.locator(".zen-dim-inline")).to_have_count(0)
+    expect(page.locator(DIM_EXEMPT)).to_have_count(0)
     with pytest.raises(
         pytest.fail.Exception, match=r"contrast exemption is stale.*axe flagged no node matching"
     ):
