@@ -143,7 +143,9 @@ def _resume(page: Page, entity_type: str) -> None:
 def _assert_target_floor(target: Locator) -> None:
     """#1398: the rendered box clears the WCAG 2.2 2.5.8 24px floor in both
     dimensions — the dense-row exception keeps the glyph small, never the
-    hit area. Measured on the real faces, never a synthetic size."""
+    hit area. The class guard is max(24px, 1.5rem), so the floor holds at a
+    root font size below 16px too, where a bare rem minimum would shrink.
+    Measured on the real faces, never a synthetic size."""
     box = target.evaluate(
         "element => { const r = element.getBoundingClientRect();"
         " return { width: r.width, height: r.height }; }"

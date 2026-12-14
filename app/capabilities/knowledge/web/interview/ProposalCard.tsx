@@ -174,7 +174,7 @@ export function ProposalCard({
                 data-testid="entity-interview-drop-suggestions"
                 disabled={dropping}
                 onClick={onDropSuggestions}
-                className={`inline-flex min-h-6 items-center text-[10px] text-muted underline decoration-rule transition-colors hover:text-danger disabled:cursor-not-allowed ${FOCUS}`}
+                className={`inline-flex min-h-[max(24px,1.5rem)] items-center text-[10px] text-muted underline decoration-rule transition-colors hover:text-danger disabled:cursor-not-allowed ${FOCUS}`}
               >
                 {t("knowledge.interview.dropSuggestions")}
               </button>

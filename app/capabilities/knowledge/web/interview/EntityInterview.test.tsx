@@ -1620,10 +1620,20 @@ describe("the scrollable regions stay on the keyboard", () => {
 
 describe("every interview target clears the 24px floor (#1398)", () => {
   // jsdom lays nothing out: the box is the class contract, as the toast's
-  // own test reads it (WCAG 2.2 §2.5.8, #1398). min-h-6 is 24 CSS px on the
-  // shell's 16px root; the glyph and text sizes stay — only the hit area grew.
-  function expectFloor(element: HTMLElement, classes = ["min-h-6", "inline-flex", "items-center"]) {
-    expect(element.className.split(/\s+/)).toEqual(expect.arrayContaining(classes));
+  // own test reads it (WCAG 2.2 §2.5.8, #1398). The assertion is sizing-only:
+  // max(24px, 1.5rem) keeps 24 CSS px even at a root font size below 16px,
+  // where a bare rem minimum would shrink under the floor, and equivalent
+  // centering layouts stay welcome — the rendered E2E measurement proves
+  // the size where it visits. Glyph and text sizes stay; only the hit
+  // area grew.
+  const BLOCKIFYING = ["inline-flex", "flex", "inline-grid", "grid", "inline-block", "block"];
+  function expectFloor(element: HTMLElement, inline = false) {
+    const classes = element.className.split(/\s+/);
+    expect(classes).toEqual(expect.arrayContaining(["min-h-[max(24px,1.5rem)]"]));
+    // An anchor is an inline box: min-height is inert until a display
+    // utility blockifies it, so the doors pin a blockifying display too.
+    // Any equivalent qualifies; the sizing token stays the contract.
+    if (inline) expect(classes.some((c) => BLOCKIFYING.includes(c))).toBe(true);
   }
 
   it("the composer chips carry the floor", async () => {
@@ -1652,7 +1662,7 @@ describe("every interview target clears the 24px floor (#1398)", () => {
     fireEvent.click(screen.getByTestId("entity-interview-send"));
     await screen.findByTestId("entity-interview-failure");
     expectFloor(screen.getByTestId("entity-interview-retry") as HTMLElement);
-    expectFloor(screen.getByTestId("entity-interview-settings-door") as HTMLElement);
+    expectFloor(screen.getByTestId("entity-interview-settings-door") as HTMLElement, true);
   });
 
   it("the ai-setup door carries the floor", async () => {
@@ -1662,7 +1672,7 @@ describe("every interview target clears the 24px floor (#1398)", () => {
     fireEvent.change(composer(), { target: { value: "Noch eine Antwort." } });
     fireEvent.click(screen.getByTestId("entity-interview-send"));
     await screen.findByTestId("entity-interview-failure");
-    expectFloor(screen.getByTestId("entity-interview-ai-setup") as HTMLElement);
+    expectFloor(screen.getByTestId("entity-interview-ai-setup") as HTMLElement, true);
   });
 
   it("the prompt door carries the floor", async () => {
@@ -1672,7 +1682,7 @@ describe("every interview target clears the 24px floor (#1398)", () => {
     fireEvent.change(composer(), { target: { value: "Noch eine Antwort." } });
     fireEvent.click(screen.getByTestId("entity-interview-send"));
     await screen.findByTestId("entity-interview-failure");
-    expectFloor(screen.getByTestId("entity-interview-prompt-door") as HTMLElement);
+    expectFloor(screen.getByTestId("entity-interview-prompt-door") as HTMLElement, true);
   });
 
   it("«Vorschläge verwerfen» and a session row's open button carry the floor", async () => {
@@ -1690,6 +1700,6 @@ describe("every interview target clears the 24px floor (#1398)", () => {
     // Already ~25px by construction (text-meta line plus py-1); the floor
     // class pins the guarantee without changing the quiet text-button layout.
     renderPanel(null);
-    expectFloor(screen.getByTestId("entity-interview-manual") as HTMLElement, ["min-h-6"]);
+    expectFloor(screen.getByTestId("entity-interview-manual") as HTMLElement);
   });
 });
