@@ -1,22 +1,28 @@
 # Proposal and Diff — an AI change is a proposal with hunks (design)
 
-Spec for roadmap contract 2.2 (`ROADMAP.md:122`). Lane A: new schema, new
+Spec for roadmap contract 2.2 (`ROADMAP.md:123`). Lane A: new schema, new
 endpoints and a new user-visible surface in the writing workspace. This
 document is planning only; implementation starts after the owner's dedicated
 release of the decisions in §13.
 
+> Refresh 2026-12-14 (round 4): merged main `b478c6d92`; §4 citations updated to
+> current main. Decisions D1–D9 unchanged (owner-settled 2026-12-12); still no
+> implementation release.
+
 ## 1. Intent and why
 
 Phase 2 exists so that eleven future AI families do not become eleven
-schemas (`ROADMAP.md:116-117`). Contract 2.2 is the shared shape for every
+schemas (`ROADMAP.md:117-118`). Contract 2.2 is the shared shape for every
 family that changes prose: the model proposes, the human accepts — explicitly,
 per hunk. Its unlocks are rewrite, variants, inline suggestions, co-author
-and scene drafts (`ROADMAP.md:122`), and Phase 3's writing-AI wave "rides the
-proposal contract" (`ROADMAP.md:155-156`) because "the writing features share
-one diff" (`ROADMAP.md:182-184`).
+and scene drafts (`ROADMAP.md:123`), and Phase 3's writing-AI wave "rides the
+proposal contract" (`ROADMAP.md:156-157`) because "the writing features share
+one diff" (`ROADMAP.md:183-184`).
 
-Today the only prose-changing AI surface is continuation, accepted whole at
-the tail of the document (§4). The first real consumer of this contract is
+Today the only writing-backend scene-text generation is continuation,
+accepted whole at the tail of the document (§4); chat free-chat generates
+sink text through its own backend purpose but lands it only via the
+transient frontend sink. The first real consumer of this contract is
 rewrite-selection (WRITE-004, state `idea`, phase 2,
 `docs/features/INDEX.md:70`). Draft variants stay `later` until the full
 reopening condition holds — "A diff/accept contract exists **and one
@@ -24,7 +30,7 @@ continuation proves too narrow**" (`docs/features/INDEX.md:214`). This
 contract satisfies the first clause only; variants remain `later` until the
 second clause is observed. The exit criterion for the phase is that "every family below can be
 built as a variant of a contract, not as a new subsystem"
-(`ROADMAP.md:132-133`); 2.2 must therefore be a reusable contract, not a
+(`ROADMAP.md:133-134`); 2.2 must therefore be a reusable contract, not a
 rewrite-only feature.
 
 ## 2. Goals, non-goals, anti-goals
@@ -56,11 +62,11 @@ Non-goals:
 - Learning from accept/reject across features (the learning-loop reopening
   condition, `docs/features/INDEX.md:218`). Per-hunk decisions are recorded,
   which is what that future needs; no adaptation is built here.
-- Chat/assistant prose sinks. The assistant-sessions design plans a prose
-  sink but does not build one
-  (`docs/superpowers/specs/2026-11-20-assistant-sessions-design.md:463,468`);
-  when it lands it becomes the second consumer that promotes the contract to
-  kernel domain (§5.1).
+- Server-persisted chat prose sinks. A transient frontend prose sink has
+  since landed — whole-slice insert/replace through `onChange`, no hunks, no
+  server persistence (`chatSinkState.ts:33-39`, `SceneEditor.tsx:814-829`; §4).
+  Persisting sink output as proposals would make chat a second consumer and
+  promote the contract to kernel domain (§5.1); that wiring is not this wave.
 
 Anti-goals:
 
@@ -96,8 +102,8 @@ Anti-goals:
   and model-config hash (§6).
 - Migrations: Alembic, hex-revision + slug, naming convention
   `ix/uq/ck/fk/pk` (`app/kernel/db/base.py:10-22`); today's single head is
-  `eaf568b9ffc7` (`app/kernel/db/migrations/versions/eaf568b9ffc7_jobs_can_be_installation_work.py:3`),
-  so the next revision hangs off it via `just db-revision` (`justfile:283-285`).
+  `bed4cdecd2b1` (`app/kernel/db/migrations/versions/bed4cdecd2b1_merge_scene_passages_and_scene_link_heads.py`),
+  so the next revision hangs off it via `just db-revision` (`justfile:261-266`).
   Downgrades raise `RuntimeError` ("restore the pre-migration dump", ADR-103).
   Model and migration land in the same commit; the single-head and
   empty-database-equals-models tests must stay green
@@ -119,29 +125,31 @@ Anti-goals:
 
 ## 4. Where `main` stands
 
-Verified against the current tree (branch `feat/phase2-22-proposal-diff` on
-`f7fb302ec`); nothing below is proposal-shaped yet.
+Verified against current main (`b478c6d92`, merged as `57adef566`); no
+server-side prose-diff/proposal model exists yet — the transient frontend
+prose sink in the table below is not one.
 
 No prose diff model exists. Searching `app/` and `web/` for a hunk/diff/
 proposal model finds only `PromptDiff` (bundled vs. override prompt strings,
 `app/capabilities/prompts/schemas.py:60-65`) and the interview DTO `Proposal`
-(entity slots, `app/capabilities/chat/schemas.py:199-210`). The nearest
+(entity slots, `app/capabilities/chat/schemas.py:233-242`). The nearest
 relatives, which this design builds on:
 
 | Piece | Where | What it gives 2.2 |
 |---|---|---|
-| `EntitySuggestion` | `app/kernel/contracts/knowledge.py:132-156` | The accept precedent: `status` `pending\|accepted\|discarded` (`:152-153`), consumed exactly once (`:135-137`), accept under row lock (`app/capabilities/knowledge/service.py:647-668`). No prose mutation, no hunks. |
+| `EntitySuggestion` | `app/kernel/contracts/knowledge.py:132-156` | The accept precedent: `status` `pending\|accepted\|discarded` (`:152-153`), consumed exactly once (`:135-137`), accept under row lock (`app/capabilities/knowledge/entities.py:106-127`). No prose mutation, no hunks. |
 | `EvidenceSpan` | `app/capabilities/knowledge/models.py:158-193` | The anchor precedent: N-coordinates `start_n/end_n` (`:184-185`), `quote/prefix/suffix`, resolution `current\|shifted\|ambiguous\|stale` (`:164-168`). |
 | `SourceVersion` | `app/capabilities/knowledge/models.py:49-90` | Immutable snapshot keyed by `(user_id, scene_id, content_hash)` dedup (`:62-63`); `content_hash` equals the editor's `body_version` (`:83-85`); `scene_id` is a plain value without FK (`:81-82`). The 2.4 seam (§11). |
 | `AnalysisRun` | `app/capabilities/knowledge/models.py:93-132` | 2.1 landed for knowledge only: write-once `outcome` in the terminal commit (`:103-104,128-129`), prompt/schema versions and model-config hash (`:117-127`), `job_id` unique without FK (`:110-111`). Continuation and chat write no `AnalysisRun` today — 2.1 is a soft dependency (§11). |
 | `AssistantSession.proposal` | `app/capabilities/chat/models.py:21-52` | JSONB draft merged under lock, never replaced (`app/capabilities/chat/interviews.py:11-13`). Interview-scoped; the anti-pattern for mutable hunks (§5.2). |
+| Frontend prose sink (`SinkProposal`) | `app/capabilities/writing/web/chat/chatSinkState.ts:33-39` | Transient whole-slice insert/replace, accepted via `buildSinkAccept` into `onChange` → autosave (`SceneEditor.tsx:814-829`, `sinkPlugin.ts:178`). No hunks, no server row — presentation precedent, not the contract. |
 | `Scene` | `app/kernel/contracts/novel.py:113-152` | `body` is canonical `scene-prose/2` (`:135-139`); `updated_at` exists (`:148-152`) but is **not** a prose CAS. There is no version column. |
 
 Concurrency truth already exists and is good. `SceneRead.body_version` is a
 derived SHA-256 stamp of the body (`app/capabilities/writing/schemas.py:332-335`),
 carried back as `expected_version` on writes (`:240-246`). The service
 compares under lock and raises `SceneConflictError` (409, with the stored
-scene) on mismatch (`app/capabilities/writing/service.py:149-156,899-906`).
+scene) on mismatch (`app/capabilities/writing/scenes.py:166-173`; `service.py` is now a façade re-exporting the scene logic from `scenes.py`).
 Title/label edits do not move the stamp. On the client, `useAutosave`
 debounces 800 ms (`app/capabilities/writing/web/useAutosave.ts:51`),
 serialises `flush()` (`:197-214`), flushes on visibility-hide and unmount
@@ -149,7 +157,8 @@ serialises `flush()` (`:197-214`), flushes on visibility-hide and unmount
 draft and the old stamp (`:156-164`); the only door past a conflict is the
 explicit stamp-less `overwrite()` (`:230-235`). A blur-flush inside the
 editor was not found — flush paths are leave, scene-switch, zen and
-continue-start (`WorkspacePage.tsx:29-69,415-419` per exploration). The
+continue-start (`WorkspacePage.tsx:29-69`; the continuation gate itself is
+`continuation.ts:256-261`, handed `autosave.flush` at `WorkspacePage.tsx:414`). The
 consequence for 2.2 is direct: **accept must flush first and then let the
 server use the proposal's stored stamp as `expected_version` (the request
 itself carries no client stamp, §5.3); a missing stamp means
@@ -159,21 +168,29 @@ Editor seams. `SceneEditor` receives the whole canonical body once and emits
 the whole body on every change (`SceneEditor.tsx:20-23,644-647`); the page
 keys it per scene so a refetch never resets the caret (`:20-22`). The
 selection bar is computed in `useEditorState` (`selectionStands`,
-`SceneEditor.tsx:904-933`) and today renders only Bold/Italic toggles
-(`:1293-1365`, with `onMouseDown preventDefault` at `:1321` preserving the
-selection — the pattern a rewrite entry copies). Continuation's ghost lives
-outside the document (`:38-63`); its `accept()` dismisses the ghost and
-inserts at the tail via the normal `onChange` → autosave path (`:1043-1067`).
-The page holds autosave and uses `autosave.flush` as a save-first gate before
-continuation (`WorkspacePage.tsx:381-406`); `documentEpoch` remounts the
-editor column and re-stamps on undo-restore and zen-swap
-(`EditorColumn.tsx:504`, `WorkspacePage.tsx:247-251,393-397`). There is no
+`SceneEditor.tsx:553-588`, now also gated on `sinkProposal === null` at
+`:565-566`) and the floating bar still renders only Bold/Italic toggles
+(`:1109-1181`, with `onMouseDown preventDefault` at `:1137/:1161` preserving
+the selection — the pattern a rewrite entry copies; a static block-formatting
+row for lists/divider sits beside it at `:1017-1057`). Continuation's ghost
+lives outside the document (`:38-63`); its `accept()` (`:756-780`, with a
+locked-editor guard) dismisses the ghost and inserts at the tail via the
+normal `onChange` → autosave path. The transient frontend prose sink
+(`acceptSink`, `:814-829`) uses the same path. The page holds autosave
+(`useAutosave` wiring at `WorkspacePage.tsx:396-406`) and uses
+`autosave.flush` as a save-first gate before continuation (`:414`);
+`documentEpoch` remounts the editor column (`EditorColumn.tsx:522`) and
+re-stamps on undo-restore and zen-swap (`WorkspacePage.tsx:253,405,917-919`). There is no
 Storybook; frontend proof is Vitest plus Playwright E2E
 (`app/capabilities/writing/e2e/test_editor_e2e.py:1-13`).
 
-Generation today. The only prose generation is continuation:
-`POST /scenes/{id}/continue` as an SSE run (`app/capabilities/writing/router.py:799-912`),
-task key `writing.continuation` (`:841`), audited stream (`:61,123`). There is
+Generation today. The only writing-backend scene-text generation is continuation (chat
+free-chat has its own backend purpose, `PURPOSE_FREE_CHAT` at
+`contract.py:38`, but its text reaches scenes only through the transient
+frontend sink, above): `POST /scenes/{id}/continue` as an SSE run
+(`app/capabilities/writing/continuation_routes.py:62-81`, mounted by the router
+façade `router.py:1-27`), task key `writing.continuation`
+(`continuation_routes.py:56,105`), audited stream (`:17,52-59`). There is
 no rewrite endpoint (backlog verified 2026-11-10,
 `docs/superpowers/specs/2026-11-10-ui-command-fokus-backlog-design.md:132`:
 "Rewrite run: passage + instruction → proposal with diff (hunk accept/discard,
@@ -184,10 +201,10 @@ as prompt-history entries?" (`:123`).
 
 Fake and test wiring. The product fake dispatches on `PURPOSE_PREFIX`
 (`app/kernel/llm/contract.py:23-29`); `FakeProvider` branches only on
-extract/check/interview purposes (`app/kernel/llm/fake.py:649-656`), so a
-rewrite purpose needs a branch or a `response_schema` (`contract.py:102-119`).
+extract/check/interview purposes plus free-chat (`app/kernel/llm/fake.py:647-661`), so a
+rewrite purpose needs a branch or a `response_schema` (`contract.py:110-127`).
 Unit tests inject stub providers capturing the `CompletionRequest` (e.g.
-`app/capabilities/writing/tests/test_continuation.py:296,494-504`).
+`app/capabilities/writing/tests/test_continuation.py:299,492-507`).
 
 ## 5. Approaches considered
 
@@ -221,7 +238,7 @@ combines A + paragraph hunks + CAS accept.
   pending preview.
 - **D: JSONB on an assistant session/turn.** Pro: exists for interviews.
   Con: continuation has no session row today (ephemeral stream,
-  `writing/router.py:799`); inventing session semantics for prose proposals
+  `app/capabilities/writing/continuation_routes.py:62-81`); inventing session semantics for prose proposals
   couples 2.2 to the chat capability. Rejected.
 
 ### 5.2 Hunk granularity
@@ -350,16 +367,16 @@ same service code as a normal scene update, so word counts, stamps and the
 409 contract are inherited, not reimplemented. The response carries the new
 `body` + `body_version`; the client adopts the stamp and remounts via the
 existing `documentEpoch` mechanism (the tested reload path,
-`EditorColumn.tsx:504`) rather than typing into TipTap itself. In-place
+`EditorColumn.tsx:522`) rather than typing into TipTap itself. In-place
 application without remount is a builder optimisation, not a contract
 requirement (§12, R4).
 
 Generation seam: a new LLM purpose for rewrite (constant beside
 `PURPOSE_PREFIX`, `app/kernel/llm/contract.py:23-29`), a `FakeProvider`
-branch returning a deterministic altered passage (`fake.py:649-656`) so the
+branch returning a deterministic altered passage (`fake.py:647-661`) so the
 E2E leg runs offline under `NARRE_ALLOW_FAKE=1`, and a `response_schema` if
 the builder chooses structured output over canonical-prose text
-(`contract.py:102-119`).
+(`contract.py:110-127`).
 
 ## 8. Editor presentation (v1)
 
@@ -367,8 +384,9 @@ Per D7's recommendation: presentation is a proposals panel plus the selection
 entry, not inline TipTap decorations.
 
 - **Entry:** the selection bar gains a "Rewrite" button beside Bold/Italic,
-  reusing `selectionStands` (`SceneEditor.tsx:916`) and the
-  `preventDefault` selection-preserving pattern (`:1321`). Clicking opens a
+  reusing `selectionStands` (`SceneEditor.tsx:553-588`, including its
+  `sinkProposal === null` gate) and the `preventDefault` selection-preserving
+  pattern (`:1137/:1161`). Clicking opens a
   small instruction prompt (tone + free instruction, the WRITE-004 shape,
   `INDEX.md:70`), flushes autosave, then creates the proposal.
 - **Panel:** pending proposals for the active scene are listed with their
@@ -404,7 +422,7 @@ gate, per AGENTS.md. This design fixes behaviour and data, not pixels.
 - **R3 — autosave race at accept time.** The 800 ms debounce
   (`useAutosave.ts:51`) means the server stamp can lag the editor. Mitigation:
   flush-first gate before create and before accept (the continuation
-  precedent, `WorkspacePage.tsx:399-406`); a flush 409 aborts with the
+  precedent, `WorkspacePage.tsx:414`); a flush 409 aborts with the
   existing conflict face, and the user resolves it before any accept.
 - **R4 — caret loss on accept.** The v1 path remounts via `documentEpoch`;
   the caret may jump. Mitigation: accepted as v1 behaviour, recorded here;
@@ -412,7 +430,7 @@ gate, per AGENTS.md. This design fixes behaviour and data, not pixels.
 - **R5 — migration/model drift and generated artifacts.** A new table touches
   the single-head test, the empty-DB-equals-models test, scoping tests and
   `just check-generated`. Mitigation: model + migration in one commit,
-  `just db-revision` off head `eaf568b9ffc7`, gates in the plan (§12).
+  `just db-revision` off head `bed4cdecd2b1`, gates in the plan (§12).
 - **R6 — scope creep into 2.1/2.4.** Building the uniform run or scene
   versions inside this wave would double it. Mitigation: value-only seams
   (`job_id`/`run_id`/`source_version_id`, §6, §11); neither table exists in
@@ -446,7 +464,7 @@ gate, per AGENTS.md. This design fixes behaviour and data, not pixels.
 ## 11. Dependencies and seams
 
 - **2.4 Versions and comments (snapshot seam).** 2.4 will add append-only
-  scene versions with diffs (`ROADMAP.md:124`); no such table exists today.
+  scene versions with diffs (`ROADMAP.md:125`); no such table exists today.
   `SourceVersion` already dedups snapshots by content hash
   (`knowledge/models.py:49-90`) and ADR-105 records that 2.4's versions tie
   into it (`ADR-105…:262-263`). This design therefore stores
@@ -471,8 +489,8 @@ gate, per AGENTS.md. This design fixes behaviour and data, not pixels.
   proposals have their own tables regardless of which session produced them.
   Inline suggestions (WRITE-007) are latency-critical ghost text; they reuse
   the hunk shape only if they become accept-scoped rather than tail-inserts.
-- **Kernel promotion.** When the chat prose sink or a second capability
-  consumes proposals, the DTOs and the pure diff move to `app/kernel/`
+- **Kernel promotion.** When the transient frontend chat sink is persisted as proposals, or a
+  second capability consumes proposals, the DTOs and the pure diff move to `app/kernel/`
   (ADR-105's two-consumer rule, `:114-116`). Until then they live in writing.
 
 ## 12. Size

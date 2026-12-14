@@ -8,17 +8,17 @@
 
 **Tech Stack:** Python · FastAPI · SQLAlchemy async · Alembic · React + TanStack Router + TipTap · Vitest · pytest + Playwright E2E · Stitch (design authority)
 
-**Spec:** `docs/superpowers/specs/2026-12-12-proposal-and-diff-design.md` (contract 2.2, `ROADMAP.md:122`)
+**Spec:** `docs/superpowers/specs/2026-12-12-proposal-and-diff-design.md` (contract 2.2, `ROADMAP.md:123`)
 
 ## Global Constraints
 
 - Decisions D1–D9 in the spec (§13) are settled by the owner before Task 2 starts; the plan assumes the recommendations. Any change to D4 (coordinates) or D5 (conflict semantics) reopens the spec, not just the code.
 - Lane A (AGENTS.md:114-117): one implementer and one independent reviewer per task, one whole-branch review, a new E2E leg. A task is a seam: surface + code + E2E leg land together (AGENTS.md:149-153). Nothing is committed before its task review is green.
 - Capability boundary (CONSTRAINTS rule 1): no imports between capabilities; shared pure code (the paragraph diff) lives in the writing capability now and moves to kernel only at the second consumer (spec §5.1, ADR-105:114-116). All reads/writes go through the scoped repository base; no hand-written `user_id` comparisons outside it.
-- Migration discipline: model + migration in the same commit; revision via `just db-revision` off the single head `eaf568b9ffc7`; downgrade raises `RuntimeError` (ADR-103). `app/kernel/db/tests/test_migrations.py` (single-head `:128`, empty-DB-equals-models `:211`) and `test_user_scoping_rule.py` must stay green.
-- Generated artifacts are never hand-edited: run `just generate`, keep `just check-generated` green (justfile:291-311) whenever schemas/endpoints change.
+- Migration discipline: model + migration in the same commit; revision via `just db-revision` off the single head `bed4cdecd2b1`; downgrade raises `RuntimeError` (ADR-103). `app/kernel/db/tests/test_migrations.py` (single-head `:128`, empty-DB-equals-models `:211`) and `test_user_scoping_rule.py` must stay green.
+- Generated artifacts are never hand-edited: run `just generate`, keep `just check-generated` green (justfile:275-280) whenever schemas/endpoints change.
 - Every new user-visible string lands in all writing catalogs (`en`, `de`, `fr` under `app/capabilities/writing/web/i18n/`), keyed by owner namespace (`writing.workspace.…`), sorted; a missing key is a build error (CONSTRAINTS rule 5).
-- The product fake is the only LLM fake and only under `NARRE_ALLOW_FAKE=1` (CONSTRAINTS rule 2). Unit tests use stub providers capturing the `CompletionRequest` (precedent `test_continuation.py:296,494-504`).
+- The product fake is the only LLM fake and only under `NARRE_ALLOW_FAKE=1` (CONSTRAINTS rule 2). Unit tests use stub providers capturing the `CompletionRequest` (precedent `test_continuation.py:299,492-507`).
 - Stitch is the sole design authority; never hand-edit archived HTML (`docs/design/stitch/README.md:60-61`); owner checkpoint in Stitch before export of any new geometry.
 - Gates are read, not assumed (AGENTS.md:26-32): `just check` · `just test-file <path>` · `just test-e2e-file <path>` · `just verify` (affected suites) · `just verify all` at closeout. Conventional commits; `feat` carries a one-line `User-visible:`; agent commits end with trailer `Assisted-by: OpenCode (<model>)` via `git commit --trailer` (AGENTS.md:170-185).
 
@@ -41,7 +41,7 @@
 
 **Interfaces:**
 - Consumes: spec §8 behaviour (selection entry, instruction prompt, per-hunk base/replacement list with Accept/Discard, stale face, decided states).
-- Produces: approved geometry + copy that Task 3 implements verbatim in layout terms. Panel placement (dock tab vs. column) is settled here; if the dock registry needs the host-capability extension (precedent: lore-graph `dockRoutes`, `writing/web/routes.tsx:77-88`), that lands in Task 3, not here.
+- Produces: approved geometry + copy that Task 3 implements verbatim in layout terms. Panel placement (dock tab vs. column) is settled here; if the dock registry needs the host-capability extension (precedent: lore-graph `dockRoutes`, `writing/web/routes.tsx:104`), that lands in Task 3, not here.
 
 - [ ] **Step 1:** Generate/edit the corrected draft in Stitch, both faces. Keep screen names stable; do not rename (names/ids from the generation/edit response only).
 - [ ] **Step 2 (HARD GATE):** Owner checkpoint in Stitch. Stop with status BLOCKED awaiting owner checkpoint, reporting screen identification and what to approve — no export, no UI code before approval.
@@ -52,10 +52,10 @@
 ### Task 2: Backend contract — proposal store, diff, accept engine, rewrite generation
 
 **Files:**
-- Extend: `app/capabilities/writing/models.py` (existing file) with `Proposal`, `ProposalHunk`; migration via `just db-revision "add proposals and proposal_hunks"` off `eaf568b9ffc7`.
+- Extend: `app/capabilities/writing/models.py` (existing file) with `Proposal`, `ProposalHunk`; migration via `just db-revision "add proposals and proposal_hunks"` off `bed4cdecd2b1`.
 - Create: pure paragraph-diff module in writing (e.g. `app/capabilities/writing/textdiff.py`) — canonical-text in, hunk list (offsets + replacement + quote/prefix/suffix) out; kernel-move seam noted in a comment citing ADR-105.
-- Modify: `app/capabilities/writing/schemas.py` (create/read/accept/discard DTOs; `body_version` reuse at `:332-335`), `service.py` (proposal service: create under flush-stamp, accept-bottom-up under lock via the existing CAS update at `:899-906`, discard, stale marking), `repository.py` if the capability has one (scoped base only), `router.py` (the five endpoints of spec §7, delegating immediately).
-- Modify: `app/kernel/llm/fake.py` — rewrite-purpose branch (`:649-656`) returning a deterministic altered passage; purpose constant beside `PURPOSE_PREFIX` (`contract.py:23-29`) or `response_schema` (`contract.py:102-119`), builder picks one and records why.
+- Modify: `app/capabilities/writing/schemas.py` (create/read/accept/discard DTOs; `body_version` reuse at `:332-335`), `service.py` (proposal service: create under flush-stamp, accept-bottom-up under lock via the existing CAS update at `scenes.py:166-173`, discard, stale marking), `repository.py` if the capability has one (scoped base only), `router.py` (the five endpoints of spec §7, delegating immediately).
+- Modify: `app/kernel/llm/fake.py` — rewrite-purpose branch (`:647-661`) returning a deterministic altered passage; purpose constant beside `PURPOSE_PREFIX` (`contract.py:23-29`) or `response_schema` (`contract.py:110-127`), builder picks one and records why.
 - Modify: `app/capabilities/writing/capability.yaml` only if a generated view actually reads a new field (otherwise `just generate` produces no diff — correct).
 - Tests: `app/capabilities/writing/tests/test_proposals.py` (new), `test_textdiff.py` (new) or the capability's naming equivalent; extend affected suites only where the new endpoints touch them.
 
@@ -72,9 +72,9 @@
 ### Task 3: Editor surface — selection entry, proposals panel, E2E leg
 
 **Files:**
-- Modify: `app/capabilities/writing/web/SceneEditor.tsx` — Rewrite entry in the selection bar (`selectionStands` `:916`, toggle pattern `:1315-1362`, `preventDefault` `:1321`), instruction prompt face per Task 1 geometry.
-- Create/modify: proposals panel component in `app/capabilities/writing/web/` (placement per Task 1; dock extension via `dockRoutes` pattern `routes.tsx:77-88` if the draft puts it in the dock).
-- Modify: `app/capabilities/writing/web/WorkspacePage.tsx` — flush-first gates before create/accept (precedent `:399-406`), pending-proposal loading per scene, stamp adoption + `documentEpoch` remount on accept response; `web/lib/query.ts` or `writing/web/workspace.ts` hooks for proposals (builder follows the scene-write precedent and names the choice in the report — spec §4 records both patterns exist).
+- Modify: `app/capabilities/writing/web/SceneEditor.tsx` — Rewrite entry in the selection bar (`selectionStands` `SceneEditor.tsx:553-588` incl. its `sinkProposal === null` gate, floating-bar pattern `:1109-1181`, `preventDefault` `:1137/:1161`), instruction prompt face per Task 1 geometry.
+- Create/modify: proposals panel component in `app/capabilities/writing/web/` (placement per Task 1; dock extension via `dockRoutes` pattern `routes.tsx:104` if the draft puts it in the dock).
+- Modify: `app/capabilities/writing/web/WorkspacePage.tsx` — flush-first gates before create/accept (precedent `WorkspacePage.tsx:414`), pending-proposal loading per scene, stamp adoption + `documentEpoch` remount on accept response; hooks in `writing/web/writingQuery.ts` (where writing mutations live since the query split; shell `web/lib/query.ts` is now a façade over `queryCore.ts` and domain modules), builder names the exact module in the report.
 - Modify: `app/capabilities/writing/web/i18n/{en,de,fr}.json` — all new keys (`writing.workspace.proposals.*` or the namespace the builder verifies against existing keys), sorted, plural categories complete.
 - Tests: panel/editor unit tests beside the components (precedent `SceneEditor.test.tsx`); E2E leg `app/capabilities/writing/e2e/test_proposal_e2e.py` (new) with `writing/e2e/helpers.py` reuse.
 
