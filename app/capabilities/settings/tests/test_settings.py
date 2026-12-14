@@ -20,7 +20,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import delete
 
 from app.api.main import app
-from app.capabilities.settings import schemas as settings_schemas
+from app.capabilities.settings import settings_schemas
 from app.capabilities.settings.schemas import SettingsUpdate
 from app.capabilities.settings.service import SettingsService
 from app.kernel.auth import LOCAL_USER_ID
@@ -68,7 +68,7 @@ ATELIER = {
 
 
 def _client() -> AsyncClient:
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    return AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost")
 
 
 async def _forget_the_user() -> None:

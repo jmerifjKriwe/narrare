@@ -28,7 +28,10 @@ your own machine or a server you operate.
 
 Narrare has no login; the fixed local user is not authentication. The image binds
 `0.0.0.0` and the compose file publishes the port on every host interface, while the
-origin guard refuses only cross-origin browser writes. The boundary is therefore the
+origin guard refuses cross-origin browser writes and any request whose Host
+hostname does not belong to the deployment's allowed origins (the loopback defaults plus
+`NARRE_ALLOWED_ORIGINS`) — access by LAN IP or hostname therefore needs that
+origin configured, reads included. The boundary is therefore the
 API port: publish it on localhost, or restrict it with the host firewall, unless you
 mean to share the instance. On a server you operate, everyone who can reach that port
 has your access: keep it on a trusted network (localhost, your home network, a VPN),

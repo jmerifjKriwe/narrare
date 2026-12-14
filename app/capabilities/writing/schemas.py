@@ -335,6 +335,29 @@ class SceneRead(BaseModel):
     body_version: str = ""
 
 
+class ScenePassageCreate(BaseModel):
+    """The attach body: the library passage to link to the scene."""
+
+    chunk_id: UUID
+
+
+class ScenePassageRead(BaseModel):
+    """One attached passage as the dock lists it: the link, the chunk's
+    text and place in its document, the document's title, and the budget
+    verdict — ``included`` is the packing helper's say-so over the scene's
+    ordered texts, the same verdict the continuation packs by."""
+
+    id: UUID
+    scene_id: UUID
+    chunk_id: UUID
+    document_id: UUID
+    document_title: str
+    text: str
+    chunk_position: int
+    position: int
+    included: bool
+
+
 class SceneConflictDetail(BaseModel):
     code: ErrorCode = ErrorCode.SCENE_CONFLICT
     scene: SceneRead
@@ -358,6 +381,18 @@ class ActivityPoint(BaseModel):
     words: int
 
 
+class ActivityNovel(BaseModel):
+    """One book's series over the same window as ``ActivityRead.points``.
+
+    Dense and oldest-first, zero-days included, negative nets honest. On
+    every day the books' words sum to the atelier point of that day.
+    """
+
+    novel_id: UUID
+    title: str
+    points: list[ActivityPoint]
+
+
 class ActivityRead(BaseModel):
     """The atelier's activity across all the user's novels (W3).
 
@@ -374,6 +409,8 @@ class ActivityRead(BaseModel):
     reaches it; ``goal_remaining`` is what the day still owes,
     ``max(0, goal - today_words)`` — a negative day owes the goal plus
     the removal — and 0 when no goal is stored or the day is done.
+    ``novels`` carries one dense series per book with a row inside the
+    window, archived books included, ordered by ``novel_id``.
     """
 
     points: list[ActivityPoint]
@@ -383,6 +420,7 @@ class ActivityRead(BaseModel):
     daily_goal_words: int | None
     goal_met: bool
     goal_remaining: int
+    novels: list[ActivityNovel]
 
 
 class ExportRequest(BaseModel):

@@ -16,6 +16,11 @@ From that single source this module writes every committed brand asset::
     assets/logo/avatar.png               full-bleed 1024 raster
     assets/logo/social-og.png            1280x640 paper raster
 
+The social tile is deliberately brand-only (icon + wordmark): the brand
+invariants forbid text in generated assets, and a product claim rasterised
+from a system font would break the byte-for-byte reproducibility the gate
+pins. The product claim lives in the README hero, not in this raster.
+
 Run it with::
 
     uv run python -m scripts.brand_assets            # write the files

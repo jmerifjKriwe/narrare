@@ -1,4 +1,4 @@
-import createClient from "openapi-fetch";
+import createClient from "openapi-typesafe-fetch";
 
 import type { components, paths } from "./schema";
 
@@ -13,6 +13,7 @@ export type NovelChanges = components["schemas"]["NovelUpdate"];
 export type Series = components["schemas"]["SeriesRead"];
 export type Activity = components["schemas"]["ActivityRead"];
 export type ActivityPoint = components["schemas"]["ActivityPoint"];
+export type ActivityNovel = components["schemas"]["ActivityNovel"];
 export type SetupResult = components["schemas"]["SetupResult"];
 export type Chapter = components["schemas"]["ChapterRead"];
 /** Writing's prose scene (W4 §5). The generated schema prefixes both
@@ -36,6 +37,8 @@ export type RemapRead = components["schemas"]["RemapRead"];
 export type SceneUpsert = components["schemas"]["SceneUpsert"];
 export type KnowledgeDocument = components["schemas"]["DocumentRead"];
 export type Hit = components["schemas"]["SearchHit"];
+export type ScenePassage = components["schemas"]["ScenePassageRead"];
+export type Chunk = components["schemas"]["ChunkRead"];
 export type Job = components["schemas"]["JobRead"];
 /** One task's effective tier (the settings page's task face reads it):
  *  `kind` names the serving adapter — `fake` is the local driver, `audit`
@@ -48,8 +51,7 @@ export type Driver = components["schemas"]["DriverRead"];
 /** One saved provider endpoint as every read shows it: the mask
  *  (`sk-…` plus the last four characters), never the key. */
 export type Provider = components["schemas"]["ProviderRead"];
-/** The provider create's one answer: the full key rides exactly once,
- *  `null` when nothing was stored (a local endpoint without one). */
+/** The provider create's answer: the read shape — the mask, never the key. */
 export type ProviderCreated = components["schemas"]["ProviderCreated"];
 /** One saved model as every read shows it: its provider named, no key
  *  anywhere, the `in_catalog`/`last_error_code` marks read-only facts. */

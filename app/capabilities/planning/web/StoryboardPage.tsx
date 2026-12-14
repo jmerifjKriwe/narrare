@@ -34,24 +34,22 @@
  * no other capability (rule 1).
  */
 import { Link, useBlocker, useNavigate, useParams } from "@tanstack/react-router";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useId, useMemo, useRef, useState } from "react";
 
 import { useTranslation, type MessageKey } from "@shell/lib/i18n";
 import { usePageTitle } from "@shell/lib/pageTitle";
 import { formatNumber } from "@shell/lib/format";
-import {
-  useChaptersQuery,
-  useNovelQuery,
-  useNovelScenes,
-  useSetChapterStage,
-  useStoryboard,
-} from "@shell/lib/query";
+import { useChaptersQuery, useNovelQuery } from "@shell/lib/query";
+import { useNovelScenes, useSetChapterStage, useStoryboard } from "./planningQuery";
 import { FOCUS } from "@shell/ui/card";
+import { ErrorState, LoadingState } from "@shell/ui/feedback";
 import { Icon } from "@shell/ui/icons";
+import { SubBar } from "@shell/ui/subBar";
 
-import type { StoryboardChapter, StoryboardStage } from "@shell/lib/api/client";
+import type { SceneAggregate, StoryboardChapter, StoryboardStage } from "@shell/lib/api/client";
 import { structures } from "@shell/lib/generated/structures";
 
+import { BackfillNotice } from "./backfillNotice";
 import { SceneDrillIn } from "./sceneDrillIn";
 import { DiscardDraftDialog, RemapDialog, stageLabel } from "./storyboardDialogs";
 
@@ -62,6 +60,7 @@ const CAUSALITY_PATH = "/novels/$novelId/planning/causality";
 const SYNC_DOT: Record<string, string> = {
   empty: "bg-outline",
   planned: "bg-primary",
+  unplanned: "bg-secondary",
   deviated: "bg-warning",
   completed: "bg-success",
   on_track: "bg-success",
@@ -81,16 +80,19 @@ function StageSelect({
   const t = useTranslation();
   const assign = useSetChapterStage(novelId);
   const failed = assign.error !== null;
+  const errorId = useId().replace(/:/g, "");
   const title =
     chapter.title.trim() === "" ? t("planning.crud.untitledChapter") : chapter.title;
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
       <select
         aria-label={t("planning.storyboard.moveLabel", { title })}
+        aria-describedby={failed ? errorId : undefined}
+        aria-invalid={failed || undefined}
         value={chapter.stage_key}
         disabled={assign.isPending}
         onChange={(event) => assign.mutate({ chapterId: chapter.chapter_id, stageKey: event.target.value })}
-        className={`w-full rounded border border-border bg-surface-container-low px-1.5 py-0.5 text-meta text-foreground transition-colors ${FOCUS} ${
+        className={`min-h-6 w-full rounded border border-border bg-surface-container-low px-1.5 py-0.5 text-meta text-foreground transition-colors ${FOCUS} ${
           assign.isPending ? "cursor-wait opacity-60" : ""
         }`}
       >
@@ -101,7 +103,7 @@ function StageSelect({
         ))}
       </select>
       {failed && (
-        <span role="alert" className="text-[11px] leading-tight text-danger">
+        <span id={errorId} role="alert" className="text-[11px] leading-tight text-danger">
           {t("planning.storyboard.stageError")}
         </span>
       )}
@@ -184,18 +186,32 @@ export function StoryboardPage() {
         ? t("planning.crud.untitledChapter")
         : selectedChapter.title;
 
-  // The fan's per-chapter scene counts — only a complete, error-free fan
-  // may count (the timeline counters' own rule).
+  // The fan's per-chapter counts — only a complete, error-free fan may
+  // count (the timeline counters' own rule). The server names both sources
+  // (`written` the manuscript's scenes, `planned` the plans that link one),
+  // so the card never derives a number the aggregate did not answer.
   const sceneCounts = useMemo(() => {
     if (!scenes.isSuccess || scenes.data === undefined) return null;
-    const counts = new Map<string, number>();
+    const counts = new Map<string, SceneAggregate["counts"]>();
     for (const aggregate of scenes.data) {
-      counts.set(aggregate.chapter_id, aggregate.scenes.length);
+      counts.set(aggregate.chapter_id, aggregate.counts);
     }
     return counts;
   }, [scenes.isSuccess, scenes.data]);
   const scenesTotal = useMemo(
-    () => (sceneCounts !== null ? [...sceneCounts.values()].reduce((sum, count) => sum + count, 0) : null),
+    () =>
+      sceneCounts !== null
+        ? [...sceneCounts.values()].reduce((sum, counts) => sum + counts.written, 0)
+        : null,
+    [sceneCounts],
+  );
+  // The one-time backfill's live links, summed over the whole novel — the
+  // notice above the board names how many the writer still has to confirm.
+  const backfillTotal = useMemo(
+    () =>
+      sceneCounts !== null
+        ? [...sceneCounts.values()].reduce((sum, counts) => sum + counts.backfill, 0)
+        : 0,
     [sceneCounts],
   );
 
@@ -211,7 +227,7 @@ export function StoryboardPage() {
    *  and the stage select. The card's body is the drill-in affordance. */
   function card(chapter: StoryboardChapter) {
     const selected = chapter.chapter_id === selectedId;
-    const count = sceneCounts?.get(chapter.chapter_id);
+    const counts = sceneCounts?.get(chapter.chapter_id);
     return (
       <article
         key={chapter.chapter_id}
@@ -253,8 +269,23 @@ export function StoryboardPage() {
             <span aria-hidden="true" className="text-muted">
               <Icon name="viewList" size={13} />
             </span>
-            {count !== undefined ? (
-              t("planning.storyboard.scenesCount", { count })
+            {counts !== undefined ? (
+              <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                <span>{t("planning.storyboard.scenesCount", { count: counts.written })}</span>
+                {counts.written > 0 && (
+                  <span className="text-muted">
+                    {t("planning.storyboard.planProgress", {
+                      planned: counts.planned,
+                      written: counts.written,
+                    })}
+                  </span>
+                )}
+                {counts.planned_only > 0 && (
+                  <span className="text-muted">
+                    {t("planning.storyboard.plannedOnlyCount", { count: counts.planned_only })}
+                  </span>
+                )}
+              </span>
             ) : (
               <span className="text-muted">{t("planning.storyboard.scenesUnavailable")}</span>
             )}
@@ -290,7 +321,7 @@ export function StoryboardPage() {
       >
         <div className="flex flex-col gap-1 rounded-[var(--radius-control)] bg-card p-2.5 shadow-sm">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-muted">{stageLabel(t, stage.key)}</span>
+            <h2 className="text-[10px] font-bold uppercase tracking-wider text-muted">{stageLabel(t, stage.key)}</h2>
             <span className="rounded bg-surface-container px-1.5 py-0.5 font-mono text-[11px] text-muted">
               {t("planning.storyboard.stageShare", { share, words: formatNumber(words) })}
             </span>
@@ -314,15 +345,70 @@ export function StoryboardPage() {
       {/* The subbar — the page chip, the sub-nav sibling doors, the
           word-total chip, the structure switcher and the remap notice. It
           stands in EVERY state; only the body below varies. */}
-      <div className="flex shrink-0 flex-col gap-2 border-b border-border bg-surface-container-low px-4 py-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="flex items-center gap-1.5 rounded-full border border-rule bg-card px-3 py-1 text-meta font-semibold text-foreground shadow-card">
-              <span className="text-primary">
-                <Icon name="planning" size={15} />
-              </span>
-              {t("planning.storyboard.title")}
+      <SubBar
+        heading
+        label={
+          <>
+            <span className="text-primary">
+              <Icon name="planning" size={15} />
             </span>
+            {t("planning.storyboard.title")}
+          </>
+        }
+        actions={
+          /* The word-total chip — the novel's real field, no invented
+             target where none stands. The chapter and scene counts stand
+             only once the chapters read has ANSWERED: a pending or
+             failed read is its own face (the scenes' "unavailable"),
+             never the "0 Kapitel / 0 Szenen" of a novel it never heard
+             back from — an empty fan cannot tell an empty novel from a
+             broken list. */
+          <div
+            data-testid="storyboard-progress"
+        className="flex flex-wrap items-center gap-2 rounded-full border border-rule bg-card px-3 py-1 text-meta text-foreground shadow-card"
+      >
+        <span
+          aria-hidden="true"
+          className={`h-2 w-2 rounded-full ${novel.isError ? "bg-outline" : "bg-success"}`}
+        />
+        {novelWords !== null ? (
+          novelTarget !== null && novelTarget > 0 ? (
+            <>
+              <span>
+                {t("planning.storyboard.progressWords", {
+                  words: formatNumber(novelWords),
+                  target: formatNumber(novelTarget),
+                })}
+              </span>
+              <span className="rounded bg-surface-container px-1.5 py-0.5 font-mono text-[11px] font-semibold text-primary">
+                {t("planning.storyboard.progressPercent", {
+                  percent: Math.min(100, Math.round((novelWords / novelTarget) * 100)),
+                })}
+              </span>
+            </>
+          ) : (
+            <span>{t("planning.storyboard.progressNoTarget", { words: formatNumber(novelWords) })}</span>
+          )
+        ) : (
+          novel.isError && (
+            <span className="font-medium text-muted">{t("planning.storyboard.wordsUnavailable")}</span>
+          )
+        )}
+        {chapters.isSuccess && (
+          <span className="font-medium">{t("planning.storyboard.chaptersCount", { count: chapterList.length })}</span>
+        )}
+        {scenesTotal !== null && chapters.isSuccess ? (
+          <span className="font-medium text-muted">
+            {t("planning.storyboard.scenesTotal", { count: scenesTotal })}
+          </span>
+        ) : (
+          (scenes.isError || chapters.isError) && (
+            <span className="font-medium text-muted">{t("planning.storyboard.scenesUnavailable")}</span>
+          )
+        )}
+      </div>
+        }
+      >
             <button
               type="button"
               data-testid="storyboard-timeline-door"
@@ -343,64 +429,14 @@ export function StoryboardPage() {
             >
               <Icon name="waves" size={14} /> {t("planning.sub.causality")}
             </button>
-          </div>
-          {/* The word-total chip — the novel's real field, no invented
-              target where none stands. The chapter and scene counts stand
-              only once the chapters read has ANSWERED: a pending or
-              failed read is its own face (the scenes' "unavailable"),
-              never the "0 Kapitel / 0 Szenen" of a novel it never heard
-              back from — an empty fan cannot tell an empty novel from a
-              broken list. */}
-          <div
-            data-testid="storyboard-progress"
-            className="flex flex-wrap items-center gap-2 rounded-full border border-rule bg-card px-3 py-1 text-meta text-foreground shadow-card"
-          >
-            <span
-              aria-hidden="true"
-              className={`h-2 w-2 rounded-full ${novel.isError ? "bg-outline" : "bg-success"}`}
-            />
-            {novelWords !== null ? (
-              novelTarget !== null && novelTarget > 0 ? (
-                <>
-                  <span>
-                    {t("planning.storyboard.progressWords", {
-                      words: formatNumber(novelWords),
-                      target: formatNumber(novelTarget),
-                    })}
-                  </span>
-                  <span className="rounded bg-surface-container px-1.5 py-0.5 font-mono text-[11px] font-semibold text-primary">
-                    {t("planning.storyboard.progressPercent", {
-                      percent: Math.min(100, Math.round((novelWords / novelTarget) * 100)),
-                    })}
-                  </span>
-                </>
-              ) : (
-                <span>{t("planning.storyboard.progressNoTarget", { words: formatNumber(novelWords) })}</span>
-              )
-            ) : (
-              novel.isError && (
-                <span className="font-medium text-muted">{t("planning.storyboard.wordsUnavailable")}</span>
-              )
-            )}
-            {chapters.isSuccess && (
-              <span className="font-medium">{t("planning.storyboard.chaptersCount", { count: chapterList.length })}</span>
-            )}
-            {scenesTotal !== null && chapters.isSuccess ? (
-              <span className="font-medium text-muted">
-                {t("planning.storyboard.scenesTotal", { count: scenesTotal })}
-              </span>
-            ) : (
-              (scenes.isError || chapters.isError) && (
-                <span className="font-medium text-muted">{t("planning.storyboard.scenesUnavailable")}</span>
-              )
-            )}
-          </div>
-        </div>
+
+        </SubBar>
+        <div className="shrink-0 border-b border-border bg-surface-container-low px-4 py-2">
         {/* The structure switcher — the generated registry's rows, one
             option per structure the server registers (a new structure
             appears by existing, zero switcher edits); picking another
             prepares the remap without writing. */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-rule/70 pt-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <span className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-muted">
               <Icon name="schema" size={14} /> {t("planning.storyboard.structureLabel")}
@@ -416,7 +452,7 @@ export function StoryboardPage() {
                     onClick={() => {
                       if (!active) setPendingStructure(structure.id);
                     }}
-                    className={`flex items-center gap-1 rounded-[var(--radius-control)] px-2.5 py-0.5 text-label shadow-sm transition-colors ${FOCUS} ${
+                    className={`flex min-h-6 items-center gap-1 rounded-[var(--radius-control)] px-2.5 py-0.5 text-label shadow-sm transition-colors ${FOCUS} ${
                       active
                         ? "bg-primary font-medium text-primary-foreground"
                         : "bg-card text-foreground hover:bg-surface-container"
@@ -436,7 +472,7 @@ export function StoryboardPage() {
         {pendingStructure !== null && pendingStructure !== structureId && (
           <div
             data-testid="storyboard-remap-notice"
-            className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-control)] border border-rule bg-card p-2.5"
+            className="mt-2 flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-control)] border border-rule bg-card p-2.5"
           >
             <div className="flex min-w-0 items-start gap-2">
               <span aria-hidden="true" className="mt-0.5 shrink-0 text-primary">
@@ -454,14 +490,14 @@ export function StoryboardPage() {
                 type="button"
                 id="storyboard-remap-apply"
                 onClick={() => setRemapOpen(true)}
-                className={`rounded-[var(--radius-control)] bg-secondary/20 px-2.5 py-1 text-[11px] font-semibold text-foreground transition-colors hover:bg-secondary/30 ${FOCUS}`}
+                className={`inline-flex min-h-6 items-center rounded-[var(--radius-control)] bg-secondary/20 px-2.5 py-1 text-[11px] font-semibold text-foreground transition-colors hover:bg-secondary/30 ${FOCUS}`}
               >
                 {t("planning.storyboard.remapApply")}
               </button>
               <button
                 type="button"
                 onClick={() => setPendingStructure(null)}
-                className={`rounded-[var(--radius-control)] px-2.5 py-1 text-[11px] text-muted transition-colors hover:bg-surface-container ${FOCUS}`}
+                className={`inline-flex min-h-6 items-center rounded-[var(--radius-control)] px-2.5 py-1 text-[11px] text-muted transition-colors hover:bg-surface-container ${FOCUS}`}
               >
                 {t("planning.crud.cancel")}
               </button>
@@ -473,27 +509,20 @@ export function StoryboardPage() {
       {/* The body — the honest state's own face; the bar above stays. */}
       {pending ? (
         <div className="flex min-h-0 flex-1 items-center justify-center">
-          <p role="status" className="text-body text-muted">
-            {t("planning.storyboard.loading")}
-          </p>
+          <LoadingState label={t("planning.storyboard.loading")} />
         </div>
       ) : failed ? (
         <div className="flex min-h-0 flex-1 items-center justify-center p-6">
-          <div role="alert" className="space-y-2 rounded-[var(--radius-surface)] border border-danger/40 bg-panel p-5 text-center">
-            <p className="text-body text-danger">{t("planning.storyboard.loadFailed")}</p>
-            <button
-              type="button"
-              onClick={() => {
-                void board.refetch();
-                void chapters.refetch();
-                void novel.refetch();
-                void scenes.refetch();
-              }}
-              className={`rounded border border-border bg-surface-container-low px-3 py-1.5 text-meta font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS}`}
-            >
-              {t("planning.storyboard.retry")}
-            </button>
-          </div>
+          <ErrorState
+            title={t("planning.storyboard.loadFailed")}
+            retryLabel={t("planning.storyboard.retry")}
+            onRetry={() => {
+              void board.refetch();
+              void chapters.refetch();
+              void novel.refetch();
+              void scenes.refetch();
+            }}
+          />
         </div>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden xl:flex-row">
@@ -501,6 +530,7 @@ export function StoryboardPage() {
               guidance card. */}
           <div className="min-h-0 flex-1 overflow-y-auto bg-surface-container-low/30 p-4">
             <div className="mx-auto flex max-w-6xl flex-col gap-4">
+              <BackfillNotice count={backfillTotal} />
               <div className="grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] items-start gap-3">
                 {stageList.map(column)}
               </div>
@@ -523,7 +553,7 @@ export function StoryboardPage() {
                   <Link
                     to="/novels/$novelId"
                     params={{ novelId }}
-                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-all hover:opacity-95 ${FOCUS}`}
+                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 ${FOCUS}`}
                   >
                     <Icon name="plus" size={14} /> {t("planning.storyboard.emptyDoor")}
                   </Link>

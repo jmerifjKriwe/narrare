@@ -39,6 +39,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.kernel.db.testsupport import drop_database, test_database
 from app.kernel.interchange.demos import DEMO_SLUGS
 from app.kernel.testing.stack import API_URL, ATTACH, WEB_URL, Stack, run_stack, stop_shared_web
+from scripts.capture_clock import clock_init_script
 from scripts.demo_video.alignment import align_marked_clip
 from scripts.demo_video.overlay import OVERLAY_SCRIPT
 from scripts.demo_video.review import timing_table, write_sheets
@@ -215,8 +216,7 @@ def transcript_time(locale: str) -> str:
 
 def init_script(locale: str) -> str:
     """Install the deterministic clock and the recorded pointer before app code runs."""
-    clock = f'Date.prototype.toLocaleTimeString = () => "{transcript_time(locale)}";'
-    return clock + "\n" + OVERLAY_SCRIPT
+    return clock_init_script(transcript_time(locale)) + "\n" + OVERLAY_SCRIPT
 
 
 def context_options(locale: str, raw: Path) -> ContextOptions:
@@ -476,6 +476,32 @@ def capture(recipe: Recipe, staging: Path) -> tuple[Clip, ...]:
     return tuple(clips)
 
 
+def _remove_stale_sheets_roots(parent: Path, recipe_id: str) -> None:
+    """Remove superseded sheets roots for ``recipe_id`` that this user owns.
+
+    The root itself stays a fresh mkdtemp (a predictable shared path is a
+    symlink-attack surface), but a root holding an earlier set for the same
+    recipe is deleted instead of accumulating: only real directories owned
+    by this user, matching the mkdtemp pattern and containing this recipe's
+    sheet directory are touched; symlinks are never followed, and other
+    recipes' latest sets stay. Two concurrent runs of the same recipe on
+    one host can still delete each other's sheets — review artifacts only,
+    never the published film.
+    """
+    if not hasattr(os, "geteuid"):
+        return
+    for entry in parent.glob("narrare-demo-video-*"):
+        if not (entry / recipe_id).is_dir():
+            continue
+        try:
+            info = entry.stat(follow_symlinks=False)
+        except OSError:
+            continue
+        if entry.is_symlink() or not entry.is_dir() or info.st_uid != os.geteuid():
+            continue
+        shutil.rmtree(entry, ignore_errors=True)
+
+
 def produce(recipe_path: Path, output: Path | None = None) -> Path:
     """Capture, validate and render a recipe, replacing its output only on success."""
     recipe = load_recipe(recipe_path)
@@ -517,6 +543,8 @@ def produce(recipe_path: Path, output: Path | None = None) -> Path:
                 file=sys.stderr,
             )
         else:
+            sheets_parent = Path(tempfile.gettempdir())
+            _remove_stale_sheets_roots(sheets_parent, recipe.id)
             sheets_root = Path(tempfile.mkdtemp(prefix="narrare-demo-video-"))
             sheets_dir = sheets_root / recipe.id
             try:

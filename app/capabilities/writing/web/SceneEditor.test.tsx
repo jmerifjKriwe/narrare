@@ -39,14 +39,15 @@ import { canonicalize, SCENE_PROFILE_ID } from "@shell/lib/content";
 import type { MessageKey } from "@shell/lib/i18n";
 import { applyLocale } from "@shell/lib/locale";
 import { apiMock, reply } from "@shell/lib/test/api";
-import { de, merged } from "@shell/lib/test/catalogs";
+import { catalogText, de, merged } from "@shell/lib/test/catalogs";
 
-import { ghostTabAccepts, SceneEditor } from "./SceneEditor";
-import { isSplitAcceleratorInput, splitDraftFromEditor, splitShortcutLabel } from "./SceneSplit";
+import { buildSinkAccept, ghostTabAccepts, SceneEditor, sinkCreationFocusBlocked } from "./SceneEditor";
+import { isSplitAcceleratorInput, modShortcutKey, splitDraftFromEditor, splitShortcutLabel } from "./SceneSplit";
 import { sceneDocFromText, sceneTextFromDoc } from "./sceneDoc";
 import { LeaveGuardDialog } from "./WorkspaceStates";
 import { useAutosave, AUTOSAVE_DELAY_MS } from "./useAutosave";
-import type { Continuation, ContinuationPhase } from "./workspace";
+import type { SinkProposal } from "./chat/chatSinkState";
+import type { Continuation, ContinuationPhase, SinkController } from "./workspace";
 
 vi.mock("@shell/lib/api/client", () => ({
   client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
@@ -195,8 +196,8 @@ describe("the editing surface", () => {
     await waitFor(() => expect(screen.getByRole("textbox").querySelectorAll("p")).toHaveLength(2));
     const box = screen.getByRole("textbox");
     const paragraphs = box.querySelectorAll("p");
-    expect(paragraphs[0].textContent).toBe("Erster Absatz.");
-    expect(paragraphs[1].textContent).toBe("Zweiter Absatz.");
+    expect(paragraphs[0]!.textContent).toBe("Erster Absatz.");
+    expect(paragraphs[1]!.textContent).toBe("Zweiter Absatz.");
     // The drop cap is the wrapper's first-paragraph rule (globals.css).
     expect(box.className).toContain("ProseMirror");
   });
@@ -464,7 +465,7 @@ function GhostHarness({
         label="Szenenprosa"
         continuation={continuation}
         overlayOpen={overlayOpen}
-        onReady={onReady}
+        {...(onReady !== undefined ? { onReady } : {})}
       />
       {guard && <LeaveGuardDialog onStay={onStay} onDiscard={() => {}} />}
     </>
@@ -483,7 +484,7 @@ const BLOCK_GLYPHS = {
 } as const;
 
 function blockToolName(key: keyof typeof BLOCK_GLYPHS): string {
-  return `${de[`writing.workspace.editor.${key}`]}: ${BLOCK_GLYPHS[key]}`;
+  return `${catalogText(de, `writing.workspace.editor.${key}`)}: ${BLOCK_GLYPHS[key]}`;
 }
 
 /** The keycap the toggles draw: the platform label, spaced as the states
@@ -514,8 +515,8 @@ describe("the floating formatting control — the drafting round's port", () => 
     );
     await screen.findByRole("textbox");
     const editor = await editorOf(() => instance);
-    const barName = de["writing.workspace.editor.formatting"];
-    const rowName = de["writing.workspace.editor.blockFormatting"];
+    const barName = catalogText(de, "writing.workspace.editor.formatting");
+    const rowName = catalogText(de, "writing.workspace.editor.blockFormatting");
     // Empty caret: the floating bar is away; the static list/divider row
     // answers to its own name, so the two bars never share one (row 11 —
     // the catalogs decide, the drafts disagreed).
@@ -530,8 +531,8 @@ describe("the floating formatting control — the drafting round's port", () => 
       editor.commands.setTextSelection({ from: 1, to: 4 });
     });
     const bar = screen.getByRole("toolbar", { name: barName });
-    expect(within(bar).getByRole("button", { name: de["writing.workspace.editor.bold"] })).toBeTruthy();
-    expect(within(bar).getByRole("button", { name: de["writing.workspace.editor.italic"] })).toBeTruthy();
+    expect(within(bar).getByRole("button", { name: catalogText(de, "writing.workspace.editor.bold") })).toBeTruthy();
+    expect(within(bar).getByRole("button", { name: catalogText(de, "writing.workspace.editor.italic") })).toBeTruthy();
     // The caret collapses: the bar leaves, the row stays.
     act(() => {
       editor.commands.setTextSelection(1);
@@ -562,7 +563,7 @@ describe("the floating formatting control — the drafting round's port", () => 
     );
     const box = await screen.findByRole("textbox");
     const editor = await editorOf(() => instance);
-    const barName = de["writing.workspace.editor.formatting"];
+    const barName = catalogText(de, "writing.workspace.editor.formatting");
     act(() => {
       editor.commands.setTextSelection({ from: 1, to: 4 });
     });
@@ -616,7 +617,7 @@ describe("the floating formatting control — the drafting round's port", () => 
     );
     const box = await screen.findByRole("textbox");
     const editor = await editorOf(() => instance);
-    const barName = de["writing.workspace.editor.formatting"];
+    const barName = catalogText(de, "writing.workspace.editor.formatting");
     const viewportRect = (top: number, height: number): DOMRect =>
       ({
         top,
@@ -695,9 +696,9 @@ describe("the floating formatting control — the drafting round's port", () => 
     act(() => {
       editor.commands.setTextSelection({ from: 1, to: 4 });
     });
-    const bar = screen.getByRole("toolbar", { name: de["writing.workspace.editor.formatting"] });
-    const bold = within(bar).getByRole("button", { name: de["writing.workspace.editor.bold"] });
-    const italic = within(bar).getByRole("button", { name: de["writing.workspace.editor.italic"] });
+    const bar = screen.getByRole("toolbar", { name: catalogText(de, "writing.workspace.editor.formatting") });
+    const bold = within(bar).getByRole("button", { name: catalogText(de, "writing.workspace.editor.bold") });
+    const italic = within(bar).getByRole("button", { name: catalogText(de, "writing.workspace.editor.italic") });
     expect(bold.getAttribute("aria-pressed")).toBe("false");
     // D2: the shortcut rides `aria-keyshortcuts`, the platform-correct
     // modifier token; the drafted keycap sits on the toggle as visible
@@ -714,12 +715,12 @@ describe("the floating formatting control — the drafting round's port", () => 
     // focus-visible (the keyboard itself is the E2E leg's proof).
     expect(
       within(bar).getByRole("tooltip", {
-        name: `${de["writing.workspace.editor.bold"]} (${keycap("B")})`,
+        name: `${catalogText(de, "writing.workspace.editor.bold")} (${keycap("B")})`,
       }),
     ).toBeTruthy();
     expect(
       within(bar).getByRole("tooltip", {
-        name: `${de["writing.workspace.editor.italic"]} (${keycap("I")})`,
+        name: `${catalogText(de, "writing.workspace.editor.italic")} (${keycap("I")})`,
       }),
     ).toBeTruthy();
     // The click toggles the mark over the selection and emits canonical text.
@@ -746,14 +747,14 @@ describe("the floating formatting control — the drafting round's port", () => 
     await screen.findByRole("textbox");
     const editor = await editorOf(() => instance);
     const bold = () =>
-      within(screen.getByRole("toolbar", { name: de["writing.workspace.editor.formatting"] })).getByRole(
+      within(screen.getByRole("toolbar", { name: catalogText(de, "writing.workspace.editor.formatting") })).getByRole(
         "button",
-        { name: de["writing.workspace.editor.bold"] },
+        { name: catalogText(de, "writing.workspace.editor.bold") },
       );
     const italic = () =>
-      within(screen.getByRole("toolbar", { name: de["writing.workspace.editor.formatting"] })).getByRole(
+      within(screen.getByRole("toolbar", { name: catalogText(de, "writing.workspace.editor.formatting") })).getByRole(
         "button",
-        { name: de["writing.workspace.editor.italic"] },
+        { name: catalogText(de, "writing.workspace.editor.italic") },
       );
     /** The selection over `text`'s first match: textPosition stands after
      *  the match's first character, so the span reaches back over it. */
@@ -788,15 +789,15 @@ describe("the floating formatting control — the drafting round's port", () => 
     render(<SceneEditor body="Ein Satz." onChange={() => {}} label="Prosa" editable={false} />);
     await screen.findByRole("textbox");
     expect(screen.queryByRole("toolbar")).toBeNull();
-    expect(screen.queryByRole("group", { name: de["writing.workspace.editor.blockFormatting"] })).toBeNull();
+    expect(screen.queryByRole("group", { name: catalogText(de, "writing.workspace.editor.blockFormatting") })).toBeNull();
     expect(screen.queryByTestId("editor-read-only-note")).toBeNull();
   });
 
   it("the read-only note and the static row's name exist in every catalog", () => {
     for (const locale of ["en", "de", "fr"] as const) {
-      expect(merged[locale]["writing.workspace.editor.readOnly"], `${locale}/readOnly`).toBeTruthy();
+      expect(catalogText(merged[locale], "writing.workspace.editor.readOnly"), `${locale}/readOnly`).toBeTruthy();
       expect(
-        merged[locale]["writing.workspace.editor.blockFormatting"],
+        catalogText(merged[locale], "writing.workspace.editor.blockFormatting"),
         `${locale}/blockFormatting`,
       ).toBeTruthy();
     }
@@ -819,7 +820,7 @@ describe("the floating formatting control — the drafting round's port", () => 
       );
       await screen.findByRole("textbox");
       expect(screen.queryByRole("toolbar")).toBeNull();
-      expect(screen.queryByRole("group", { name: de["writing.workspace.editor.blockFormatting"] })).toBeNull();
+      expect(screen.queryByRole("group", { name: catalogText(de, "writing.workspace.editor.blockFormatting") })).toBeNull();
       unmount();
     }
     // The marks keep their keyboard doors without the chrome (the owner's
@@ -911,7 +912,7 @@ describe("the floating formatting control — the drafting round's port", () => 
       editor.commands.setTextSelection({ from: 1, to: 4 });
     });
     fireEvent.click(
-      screen.getByRole("button", { name: de["writing.workspace.editor.bold"] }),
+      screen.getByRole("button", { name: catalogText(de, "writing.workspace.editor.bold") }),
     );
     await waitFor(() => expect(onChange).toHaveBeenCalledWith("**Ein** Satz."));
   });
@@ -1213,13 +1214,13 @@ describe("the ghost's pending face — the light draft's preview + keycap pill",
     // bodyToHtml's split): two paragraphs, the second with the hard break.
     const preview = screen.getByTestId("ghost-preview").querySelectorAll("p");
     expect(preview).toHaveLength(2);
-    expect(preview[0].textContent).toBe("Erster Vorschlag.");
-    expect(preview[1].querySelectorAll("br")).toHaveLength(1);
-    expect(preview[1].textContent).toContain("Zweiter Vorschlag.");
-    expect(preview[1].textContent).toContain("Mit harter Zeile.");
+    expect(preview[0]!.textContent).toBe("Erster Vorschlag.");
+    expect(preview[1]!.querySelectorAll("br")).toHaveLength(1);
+    expect(preview[1]!.textContent).toContain("Zweiter Vorschlag.");
+    expect(preview[1]!.textContent).toContain("Mit harter Zeile.");
     // The pill rides inline after the LAST paragraph — the one-block geometry.
     const pill = screen.getByRole("button", { name: /Vorschlag übernehmen/ });
-    expect(preview[1].contains(pill)).toBe(true);
+    expect(preview[1]!.contains(pill)).toBe(true);
 
     act(() => {
       editor.commands.focus("end");
@@ -1232,9 +1233,9 @@ describe("the ghost's pending face — the light draft's preview + keycap pill",
     // body's own paragraph plus the proposal's two, the hard break intact.
     const inserted = screen.getByRole("textbox").querySelectorAll("p");
     expect(inserted).toHaveLength(3);
-    expect(inserted[1].textContent).toBe("Erster Vorschlag.");
-    expect(inserted[2].querySelectorAll("br")).toHaveLength(1);
-    expect(inserted[2].textContent).toBe("Zweiter Vorschlag.Mit harter Zeile.");
+    expect(inserted[1]!.textContent).toBe("Erster Vorschlag.");
+    expect(inserted[2]!.querySelectorAll("br")).toHaveLength(1);
+    expect(inserted[2]!.textContent).toBe("Zweiter Vorschlag.Mit harter Zeile.");
   });
 
   it("the preview trims and drops blank blocks exactly as the insertion does", async () => {
@@ -1254,7 +1255,7 @@ describe("the ghost's pending face — the light draft's preview + keycap pill",
     // The whitespace-only block is no paragraph — the shared split's rule.
     const preview = screen.getByTestId("ghost-preview").querySelectorAll("p");
     expect(preview).toHaveLength(2);
-    expect(preview[0].textContent).toBe("Erster.");
+    expect(preview[0]!.textContent).toBe("Erster.");
     act(() => {
       editor.commands.focus("end");
     });
@@ -1331,7 +1332,7 @@ describe("the ghost's voice — the hidden region speaks at each transition", ()
       land?.();
     });
     expect(screen.getByTestId("ghost-preview")).not.toBeNull();
-    expect(live.textContent).toBe(de["writing.workspace.ghost.ready"]);
+    expect(live.textContent).toBe(catalogText(de, "writing.workspace.ghost.ready"));
     // The visible proposal is no live region — the hidden one speaks.
     expect(screen.getByTestId("ghost-preview").querySelector('[role="status"]')).toBeNull();
   });
@@ -1350,7 +1351,7 @@ describe("the ghost's voice — the hidden region speaks at each transition", ()
     expect(screen.getByTestId("ghost-preview")).not.toBeNull();
     // #900: the stream's start speaks through the hidden region; the
     // visible chip stays visual chrome (a mounted role=status is silent).
-    expect(live.textContent).toBe(de["writing.workspace.ghost.writing"]);
+    expect(live.textContent).toBe(catalogText(de, "writing.workspace.ghost.writing"));
     expect(screen.getByTestId("ghost-preview").querySelector('[role="status"]')).toBeNull();
   });
 
@@ -1378,7 +1379,7 @@ describe("the ghost's voice — the hidden region speaks at each transition", ()
       setPhase?.("pending");
     });
     const live = screen.getByTestId("ghost-announcement");
-    expect(live.textContent).toBe(de["writing.workspace.ghost.ready"]);
+    expect(live.textContent).toBe(catalogText(de, "writing.workspace.ghost.ready"));
     fireEvent.keyDown(box, { key: "Escape" });
     expect(live.textContent).toBe("");
     // The identical words, a second time: a change again, not a silence.
@@ -1388,7 +1389,7 @@ describe("the ghost's voice — the hidden region speaks at each transition", ()
     act(() => {
       setPhase?.("pending");
     });
-    expect(live.textContent).toBe(de["writing.workspace.ghost.ready"]);
+    expect(live.textContent).toBe(catalogText(de, "writing.workspace.ghost.ready"));
   });
 });
 
@@ -1428,7 +1429,7 @@ describe("Esc — the ghost owns it first", () => {
       <GhostHarness guard overlayOpen onDismiss={onDismiss} onStay={onStay} />,
     );
     await screen.findByRole("textbox");
-    const stay = screen.getByRole("button", { name: de["writing.workspace.guard.stay"] });
+    const stay = screen.getByRole("button", { name: catalogText(de, "writing.workspace.guard.stay") });
     // The guard is the page's foreground overlay: Escape takes the safe
     // answer (stay) and the proposal keeps standing.
     fireEvent.keyDown(stay, { key: "Escape" });
@@ -1446,7 +1447,7 @@ describe("Esc — the ghost owns it first", () => {
     const onStay = vi.fn();
     render(<GhostHarness initialPhase="idle" guard onStay={onStay} />);
     await screen.findByRole("textbox");
-    const stay = screen.getByRole("button", { name: de["writing.workspace.guard.stay"] });
+    const stay = screen.getByRole("button", { name: catalogText(de, "writing.workspace.guard.stay") });
     fireEvent.keyDown(stay, { key: "Escape" });
     expect(onStay).toHaveBeenCalledTimes(1);
   });
@@ -1507,13 +1508,13 @@ describe("the ghost's error face — KACHEL 8, the corrected copy", () => {
       const { unmount } = render(<GhostHarness initialPhase="error" errorCode={code} />);
       await screen.findByRole("textbox");
       const face = screen.getByRole("alert");
-      expect(face.textContent).toContain(de["writing.workspace.ghost.errorChip"]);
-      expect(face.textContent).toContain(de["writing.workspace.ghost.errorTitle"]);
-      expect(face.textContent).toContain(de["writing.workspace.ghost.errorBody"]);
+      expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorChip"));
+      expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorTitle"));
+      expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorBody"));
       // The body stays untouched — the reassurance is true.
       expect(screen.getByRole("textbox").textContent).toBe(BODY);
-      expect(screen.getByRole("button", { name: de["writing.workspace.ghost.retry"] })).not.toBeNull();
-      expect(screen.getByRole("button", { name: de["writing.workspace.ghost.discard"] })).not.toBeNull();
+      expect(screen.getByRole("button", { name: catalogText(de, "writing.workspace.ghost.retry") })).not.toBeNull();
+      expect(screen.getByRole("button", { name: catalogText(de, "writing.workspace.ghost.discard") })).not.toBeNull();
       unmount();
     }
   });
@@ -1522,21 +1523,21 @@ describe("the ghost's error face — KACHEL 8, the corrected copy", () => {
     render(<GhostHarness initialPhase="error" errorCode="client-error" />);
     await screen.findByRole("textbox");
     const face = screen.getByRole("alert");
-    expect(face.textContent).toContain(de["writing.workspace.ghost.errorClientChip"]);
-    expect(face.textContent).toContain(de["writing.workspace.ghost.errorClientTitle"]);
-    expect(face.textContent).toContain(de["writing.workspace.ghost.errorClientBody"]);
-    expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorChip"]);
-    expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorBody"]);
+    expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorClientChip"));
+    expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorClientTitle"));
+    expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorClientBody"));
+    expect(face.textContent).not.toContain(catalogText(de, "writing.workspace.ghost.errorChip"));
+    expect(face.textContent).not.toContain(catalogText(de, "writing.workspace.ghost.errorBody"));
   });
 
   it("a budget refusal names the window, never the lost connection", async () => {
     render(<GhostHarness initialPhase="error" errorCode="budget-refused" />);
     await screen.findByRole("textbox");
     const face = screen.getByRole("alert");
-    expect(face.textContent).toContain(de["writing.workspace.ghost.errorBudgetChip"]);
-    expect(face.textContent).toContain(de["writing.workspace.ghost.errorBudgetBody"]);
-    expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorChip"]);
-    expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorBody"]);
+    expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorBudgetChip"));
+    expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorBudgetBody"));
+    expect(face.textContent).not.toContain(catalogText(de, "writing.workspace.ghost.errorChip"));
+    expect(face.textContent).not.toContain(catalogText(de, "writing.workspace.ghost.errorBody"));
     // The reassurance is true here too: the scene's own words stand.
     expect(screen.getByRole("textbox").textContent).toBe(BODY);
   });
@@ -1545,11 +1546,11 @@ describe("the ghost's error face — KACHEL 8, the corrected copy", () => {
     render(<GhostHarness initialPhase="error" errorCode="empty" />);
     await screen.findByRole("textbox");
     const face = screen.getByRole("alert");
-    expect(face.textContent).toContain(de["writing.workspace.ghost.errorEmptyChip"]);
-    expect(face.textContent).toContain(de["writing.workspace.ghost.errorEmptyTitle"]);
-    expect(face.textContent).toContain(de["writing.workspace.ghost.errorEmptyBody"]);
-    expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorChip"]);
-    expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorBody"]);
+    expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorEmptyChip"));
+    expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorEmptyTitle"));
+    expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorEmptyBody"));
+    expect(face.textContent).not.toContain(catalogText(de, "writing.workspace.ghost.errorChip"));
+    expect(face.textContent).not.toContain(catalogText(de, "writing.workspace.ghost.errorBody"));
   });
 
   it("a refused ask names the refusal — the provider's and the 422's alike", async () => {
@@ -1557,11 +1558,11 @@ describe("the ghost's error face — KACHEL 8, the corrected copy", () => {
       const { unmount } = render(<GhostHarness initialPhase="error" errorCode={code} />);
       await screen.findByRole("textbox");
       const face = screen.getByRole("alert");
-      expect(face.textContent).toContain(de["writing.workspace.ghost.errorRefusedChip"]);
-      expect(face.textContent).toContain(de["writing.workspace.ghost.errorRefusedTitle"]);
-      expect(face.textContent).toContain(de["writing.workspace.ghost.errorRefusedBody"]);
-      expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorChip"]);
-      expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorBody"]);
+      expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorRefusedChip"));
+      expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorRefusedTitle"));
+      expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorRefusedBody"));
+      expect(face.textContent).not.toContain(catalogText(de, "writing.workspace.ghost.errorChip"));
+      expect(face.textContent).not.toContain(catalogText(de, "writing.workspace.ghost.errorBody"));
       unmount();
     }
   });
@@ -1571,11 +1572,11 @@ describe("the ghost's error face — KACHEL 8, the corrected copy", () => {
       const { unmount } = render(<GhostHarness initialPhase="error" errorCode={code} />);
       await screen.findByRole("textbox");
       const face = screen.getByRole("alert");
-      expect(face.textContent).toContain(de["writing.workspace.ghost.errorKeyChip"]);
-      expect(face.textContent).toContain(de["writing.workspace.ghost.errorKeyTitle"]);
-      expect(face.textContent).toContain(de["writing.workspace.ghost.errorKeyBody"]);
-      expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorChip"]);
-      expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorBody"]);
+      expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorKeyChip"));
+      expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorKeyTitle"));
+      expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorKeyBody"));
+      expect(face.textContent).not.toContain(catalogText(de, "writing.workspace.ghost.errorChip"));
+      expect(face.textContent).not.toContain(catalogText(de, "writing.workspace.ghost.errorBody"));
       unmount();
     }
   });
@@ -1584,8 +1585,8 @@ describe("the ghost's error face — KACHEL 8, the corrected copy", () => {
     render(<GhostHarness initialPhase="error" errorCode="llm-not-configured" />);
     await screen.findByRole("textbox");
     const face = screen.getByRole("alert");
-    expect(face.textContent).toContain(de["errors.llmNotConfigured"]);
-    const link = within(face).getByRole("link", { name: de["errors.aiSetup"] });
+    expect(face.textContent).toContain(catalogText(de, "errors.llmNotConfigured"));
+    const link = within(face).getByRole("link", { name: catalogText(de, "errors.aiSetup") });
     expect(link.getAttribute("href")).toBe("/settings/ai-regeln");
   });
 
@@ -1596,12 +1597,12 @@ describe("the ghost's error face — KACHEL 8, the corrected copy", () => {
     render(<GhostHarness initialPhase="error" errorCode="ai-disabled" />);
     await screen.findByRole("textbox");
     const face = screen.getByRole("alert");
-    expect(face.textContent).toContain(de["errors.aiDisabled"]);
-    expect(face.textContent).toContain(de["writing.workspace.ghost.errorOffChip"]);
-    expect(face.textContent).toContain(de["writing.workspace.ghost.errorKeyTitle"]);
-    expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorKeyChip"]);
-    expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorFallbackBody"]);
-    const link = within(face).getByRole("link", { name: de["errors.aiSetup"] });
+    expect(face.textContent).toContain(catalogText(de, "errors.aiDisabled"));
+    expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorOffChip"));
+    expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorKeyTitle"));
+    expect(face.textContent).not.toContain(catalogText(de, "writing.workspace.ghost.errorKeyChip"));
+    expect(face.textContent).not.toContain(catalogText(de, "writing.workspace.ghost.errorFallbackBody"));
+    const link = within(face).getByRole("link", { name: catalogText(de, "errors.aiSetup") });
     expect(link.getAttribute("href")).toBe("/settings/ai-regeln");
   });
 
@@ -1612,12 +1613,12 @@ describe("the ghost's error face — KACHEL 8, the corrected copy", () => {
       const { unmount } = render(<GhostHarness initialPhase="error" errorCode={code} />);
       await screen.findByRole("textbox");
       const face = screen.getByRole("alert");
-      expect(face.textContent).toContain(de["writing.workspace.ghost.errorFallbackChip"]);
-      expect(face.textContent).toContain(de["writing.workspace.ghost.errorFallbackTitle"]);
-      expect(face.textContent).toContain(de["writing.workspace.ghost.errorFallbackBody"]);
-      expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorChip"]);
-      expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorBody"]);
-      expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorKeyChip"]);
+      expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorFallbackChip"));
+      expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorFallbackTitle"));
+      expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorFallbackBody"));
+      expect(face.textContent).not.toContain(catalogText(de, "writing.workspace.ghost.errorChip"));
+      expect(face.textContent).not.toContain(catalogText(de, "writing.workspace.ghost.errorBody"));
+      expect(face.textContent).not.toContain(catalogText(de, "writing.workspace.ghost.errorKeyChip"));
       // The scene's own words stand untouched here too.
       expect(screen.getByRole("textbox").textContent).toBe(BODY);
       unmount();
@@ -1630,11 +1631,11 @@ describe("the ghost's error face — KACHEL 8, the corrected copy", () => {
     render(<GhostHarness initialPhase="error" errorCode="http-502" />);
     await screen.findByRole("textbox");
     const face = screen.getByRole("alert");
-    expect(face.textContent).toContain(de["writing.workspace.ghost.errorChip"]);
-    expect(face.textContent).toContain(de["writing.workspace.ghost.errorTitle"]);
-    expect(face.textContent).toContain(de["writing.workspace.ghost.errorBody"]);
-    expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorFallbackChip"]);
-    expect(face.textContent).not.toContain(de["writing.workspace.ghost.errorFallbackBody"]);
+    expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorChip"));
+    expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorTitle"));
+    expect(face.textContent).toContain(catalogText(de, "writing.workspace.ghost.errorBody"));
+    expect(face.textContent).not.toContain(catalogText(de, "writing.workspace.ghost.errorFallbackChip"));
+    expect(face.textContent).not.toContain(catalogText(de, "writing.workspace.ghost.errorFallbackBody"));
   });
 
   it("Erneut versuchen re-runs the ask; Verwerfen clears the face", async () => {
@@ -1642,7 +1643,7 @@ describe("the ghost's error face — KACHEL 8, the corrected copy", () => {
     const onDismiss = vi.fn();
     const { unmount } = render(<GhostHarness initialPhase="error" onRetry={onRetry} onDismiss={onDismiss} />);
     await screen.findByRole("textbox");
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.ghost.retry"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.ghost.retry") }));
     expect(onRetry).toHaveBeenCalled();
     // The retry stands the streaming face up again.
     expect(screen.getByTestId("ghost-preview")).not.toBeNull();
@@ -1650,7 +1651,7 @@ describe("the ghost's error face — KACHEL 8, the corrected copy", () => {
 
     render(<GhostHarness initialPhase="error" onDismiss={onDismiss} />);
     await screen.findByRole("textbox");
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.ghost.discard"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.ghost.discard") }));
     expect(onDismiss).toHaveBeenCalled();
     expect(screen.queryByTestId("ghost-error")).toBeNull();
   });
@@ -1673,7 +1674,7 @@ describe("the autosave handoff — Tab inserts, the one write path saves", () =>
         body={BODY}
         label="Szenenprosa"
         continuation={continuation}
-        onReady={onReady}
+        {...(onReady !== undefined ? { onReady } : {})}
         onChange={(body) => {
           continuation.dismiss();
           autosave.schedule(body);
@@ -1759,9 +1760,9 @@ describe("the zen focus dimming (W4 Task 18) — the presets dim honestly", () =
     // The default selection sits at the document start — the first paragraph.
     await waitFor(() => {
       const paragraphs = box.querySelectorAll("p");
-      expect(paragraphs[0].className).toContain("zen-active-block");
-      expect(paragraphs[1].className).toContain("zen-dim-block");
-      expect(paragraphs[2].className).toContain("zen-dim-block");
+      expect(paragraphs[0]!.className).toContain("zen-active-block");
+      expect(paragraphs[1]!.className).toContain("zen-dim-block");
+      expect(paragraphs[2]!.className).toContain("zen-dim-block");
     });
     // Move the caret into the second paragraph — the dimming follows.
     act(() => {
@@ -1770,9 +1771,9 @@ describe("the zen focus dimming (W4 Task 18) — the presets dim honestly", () =
     });
     await waitFor(() => {
       const paragraphs = box.querySelectorAll("p");
-      expect(paragraphs[0].className).toContain("zen-dim-block");
-      expect(paragraphs[1].className).toContain("zen-active-block");
-      expect(paragraphs[2].className).toContain("zen-dim-block");
+      expect(paragraphs[0]!.className).toContain("zen-dim-block");
+      expect(paragraphs[1]!.className).toContain("zen-active-block");
+      expect(paragraphs[2]!.className).toContain("zen-dim-block");
     });
   });
 
@@ -1784,12 +1785,14 @@ describe("the zen focus dimming (W4 Task 18) — the presets dim honestly", () =
     });
     await waitFor(() => {
       const first = box.querySelectorAll("p")[0];
-      const dimmed = first.querySelectorAll(".zen-dim-inline");
+      expect(first).toBeDefined();
+      const dimmed = first!.querySelectorAll(".zen-dim-inline");
       expect(dimmed.length).toBeGreaterThan(0);
-      expect(dimmed[0].textContent).toBe("Eins zwei. ");
+      expect(dimmed[0]!.textContent).toBe("Eins zwei. ");
     });
     const second = box.querySelectorAll("p")[1];
-    expect(second.querySelector(".zen-dim-inline")?.textContent).toBe("Fünf sechs.");
+    expect(second).toBeDefined();
+    expect(second!.querySelector(".zen-dim-inline")?.textContent).toBe("Fünf sechs.");
     expect(box.querySelector(".zen-active-block")).toBeNull();
   });
 
@@ -1801,7 +1804,7 @@ describe("the zen focus dimming (W4 Task 18) — the presets dim honestly", () =
     await waitFor(() => {
       const dimmed = box.querySelectorAll(".zen-dim-inline");
       expect(dimmed.length).toBeGreaterThan(0);
-      expect(dimmed[0].textContent).toBe("Eins");
+      expect(dimmed[0]!.textContent).toBe("Eins");
     });
     // The hard break itself is not text — the second line's fragment dims
     // as its own span, never swallowing the break.
@@ -1827,8 +1830,8 @@ describe("the zen focus dimming (W4 Task 18) — the presets dim honestly", () =
       const paragraphs = box.querySelectorAll("p");
       expect(paragraphs).toHaveLength(4);
       // The insertion leaves the caret in the new paragraph — it stands.
-      expect(paragraphs[3].className).toContain("zen-active-block");
-      expect(paragraphs[0].className).toContain("zen-dim-block");
+      expect(paragraphs[3]!.className).toContain("zen-active-block");
+      expect(paragraphs[0]!.className).toContain("zen-dim-block");
     });
   });
 });
@@ -1862,19 +1865,19 @@ describe("paste and drop go through the scene profile", () => {
 
     const report = await screen.findByTestId("paste-report");
     const reportText = report.textContent ?? "";
-    expect(reportText).toContain(de["writing.workspace.editor.pasteReportTitle"]);
+    expect(reportText).toContain(catalogText(de, "writing.workspace.editor.pasteReportTitle"));
     expect(screen.getByTestId("paste-announcement").textContent).toContain(
-      de["writing.workspace.editor.pasteReportTitle"],
+      catalogText(de, "writing.workspace.editor.pasteReportTitle"),
     );
     for (const key of ["heading", "code", "link"] as const) {
-      expect(reportText).toContain(de[`writing.workspace.editor.pasteConstruct.${key}`]);
+      expect(reportText).toContain(catalogText(de, `writing.workspace.editor.pasteConstruct.${key}`));
     }
     await waitFor(() => expect(box.textContent).toContain("Kapitel"));
     expect(box.textContent).not.toContain("#");
     expect(onChange).toHaveBeenLastCalledWith(expect.stringContaining("Kapitel"));
 
     fireEvent.click(
-      screen.getByRole("button", { name: de["writing.workspace.editor.pasteReportDismiss"] }),
+      screen.getByRole("button", { name: catalogText(de, "writing.workspace.editor.pasteReportDismiss") }),
     );
     expect(screen.queryByTestId("paste-report")).toBeNull();
   });
@@ -1943,7 +1946,7 @@ describe("paste and drop go through the scene profile", () => {
 
     const report = await screen.findByTestId("paste-report");
     expect(report.textContent).toContain(
-      de["writing.workspace.editor.pasteConstruct.image"],
+      catalogText(de, "writing.workspace.editor.pasteConstruct.image"),
     );
     expect(box.textContent).toBe("Start.");
   });
@@ -1956,7 +1959,7 @@ describe("paste and drop go through the scene profile", () => {
     });
     const report = await screen.findByTestId("paste-report");
     expect(report.textContent).toContain(
-      de["writing.workspace.editor.pasteConstruct.file"],
+      catalogText(de, "writing.workspace.editor.pasteConstruct.file"),
     );
   });
 
@@ -1968,7 +1971,7 @@ describe("paste and drop go through the scene profile", () => {
 
     const report = await screen.findByTestId("paste-report");
     expect(report.textContent).toContain(
-      de["writing.workspace.editor.pasteConstruct.heading"],
+      catalogText(de, "writing.workspace.editor.pasteConstruct.heading"),
     );
     await waitFor(() => expect(box.textContent).toContain("Kapitel"));
     expect(box.textContent).not.toContain("#");
@@ -2029,7 +2032,7 @@ describe("typing converts — Q1", () => {
     // the literal characters the writer typed.
     render(<SceneEditor body={"(\\*x\\*)"} onChange={() => {}} label="Prosa" />);
     const reloaded = await screen.findAllByRole("textbox", { name: "Prosa" });
-    expect(reloaded[reloaded.length - 1].textContent).toBe("(*x*)");
+    expect(reloaded[reloaded.length - 1]!.textContent).toBe("(*x*)");
   });
 
   it("un*glaublich* stays literal — a star glued to word characters pairs with nothing", async () => {
@@ -2208,19 +2211,19 @@ describe("the confirmed split — the draft at the caret, the panel, the shortcu
       />,
     );
     const panel = await screen.findByRole("dialog", {
-      name: de["writing.workspace.split.title"],
+      name: catalogText(de, "writing.workspace.split.title"),
     });
     expect(within(panel).getByTestId("scene-split-preview").textContent).toBe(
-      de["writing.workspace.split.previewMenu"].replace(
+      catalogText(de, "writing.workspace.split.previewMenu").replace(
         "{title}",
-        de["writing.workspace.split.titlePlaceholder"],
+        catalogText(de, "writing.workspace.split.titlePlaceholder"),
       ),
     );
-    expect(within(panel).getByText(de["writing.workspace.split.body"])).toBeTruthy();
+    expect(within(panel).getByText(catalogText(de, "writing.workspace.split.body"))).toBeTruthy();
     expect(document.activeElement).toBe(
-      within(panel).getByLabelText(de["writing.workspace.split.titleLabel"]),
+      within(panel).getByLabelText(catalogText(de, "writing.workspace.split.titleLabel")),
     );
-    fireEvent.click(within(panel).getByRole("button", { name: de["writing.workspace.split.cancel"] }));
+    fireEvent.click(within(panel).getByRole("button", { name: catalogText(de, "writing.workspace.split.cancel") }));
     expect(screen.queryByTestId("scene-split-panel")).toBeNull();
     expect(onSplit).not.toHaveBeenCalled();
     expect(onChange).not.toHaveBeenCalled();
@@ -2236,7 +2239,7 @@ describe("the confirmed split — the draft at the caret, the panel, the shortcu
       shiftKey: true,
     });
     const panel = await screen.findByTestId("scene-split-panel");
-    fireEvent.click(within(panel).getByRole("button", { name: de["writing.workspace.split.confirm"] }));
+    fireEvent.click(within(panel).getByRole("button", { name: catalogText(de, "writing.workspace.split.confirm") }));
     await waitFor(() => expect(onSplit).toHaveBeenCalledTimes(1));
     expect(onSplit).toHaveBeenCalledWith({
       title: "Titel der Szene.",
@@ -2256,11 +2259,11 @@ describe("the confirmed split — the draft at the caret, the panel, the shortcu
       ctrlKey: true,
       shiftKey: true,
     });
-    const input = await screen.findByLabelText(de["writing.workspace.split.titleLabel"]);
+    const input = await screen.findByLabelText(catalogText(de, "writing.workspace.split.titleLabel"));
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     await user.clear(input);
     await user.type(input, "Nacht");
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.split.confirm"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.split.confirm") }));
     await waitFor(() => expect(onSplit).toHaveBeenCalledTimes(1));
     expect(onSplit).toHaveBeenCalledWith({
       title: "Nacht",
@@ -2279,10 +2282,10 @@ describe("the confirmed split — the draft at the caret, the panel, the shortcu
       ctrlKey: true,
       shiftKey: true,
     });
-    const input = await screen.findByLabelText(de["writing.workspace.split.titleLabel"]);
+    const input = await screen.findByLabelText(catalogText(de, "writing.workspace.split.titleLabel"));
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     await user.clear(input);
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.split.confirm"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.split.confirm") }));
     await waitFor(() => expect(onSplit).toHaveBeenCalledTimes(1));
     expect(onSplit).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -2305,19 +2308,19 @@ describe("the confirmed split — the draft at the caret, the panel, the shortcu
     });
     const preview = await screen.findByTestId("scene-split-preview");
     expect(preview.textContent).toBe(
-      de["writing.workspace.split.preview"].replace("{title}", "Titel der Szene."),
+      catalogText(de, "writing.workspace.split.preview").replace("{title}", "Titel der Szene."),
     );
-    const input = screen.getByLabelText(de["writing.workspace.split.titleLabel"]);
+    const input = screen.getByLabelText(catalogText(de, "writing.workspace.split.titleLabel"));
     fireEvent.change(input, { target: { value: "Neu" } });
     // A title of the writer's own leaves the paragraph in the body; the
     // preview promises that, not a title that would swallow the text.
     expect(preview.textContent).toBe(
-      de["writing.workspace.split.previewCustomTitle"].replace("{title}", "Neu"),
+      catalogText(de, "writing.workspace.split.previewCustomTitle").replace("{title}", "Neu"),
     );
     fireEvent.change(input, { target: { value: "" } });
     // A cleared title restores the paragraph as prose — the preview says so
     // instead of promising a title the new scene will not have.
-    expect(preview.textContent).toBe(de["writing.workspace.split.previewEmptyTitle"]);
+    expect(preview.textContent).toBe(catalogText(de, "writing.workspace.split.previewEmptyTitle"));
   });
 
   it("Escape cancels and returns focus to the prose", async () => {
@@ -2330,7 +2333,7 @@ describe("the confirmed split — the draft at the caret, the panel, the shortcu
       ctrlKey: true,
       shiftKey: true,
     });
-    const input = await screen.findByLabelText(de["writing.workspace.split.titleLabel"]);
+    const input = await screen.findByLabelText(catalogText(de, "writing.workspace.split.titleLabel"));
     expect(document.activeElement).toBe(input);
     fireEvent.keyDown(input, { key: "Escape" });
     await waitFor(() => expect(screen.queryByTestId("scene-split-panel")).toBeNull());
@@ -2368,9 +2371,9 @@ describe("the confirmed split — the draft at the caret, the panel, the shortcu
     // The lock draws the note instead of the formatting chrome — the
     // floating bar and the static row alike, even with a standing selection.
     expect(screen.queryByRole("toolbar")).toBeNull();
-    expect(screen.queryByRole("group", { name: de["writing.workspace.editor.blockFormatting"] })).toBeNull();
+    expect(screen.queryByRole("group", { name: catalogText(de, "writing.workspace.editor.blockFormatting") })).toBeNull();
     expect(screen.getByTestId("editor-read-only-note").textContent).toBe(
-      de["writing.workspace.editor.readOnly"],
+      catalogText(de, "writing.workspace.editor.readOnly"),
     );
     // The ghost's acceptance would die with the same lock: its pill is a
     // disabled affordance while the panel stands, not a button that looks live.
@@ -2393,12 +2396,12 @@ describe("the confirmed split — the draft at the caret, the panel, the shortcu
       shiftKey: true,
     });
     fireEvent.click(
-      await screen.findByRole("button", { name: de["writing.workspace.split.confirm"] }),
+      await screen.findByRole("button", { name: catalogText(de, "writing.workspace.split.confirm") }),
     );
     await waitFor(() => expect(onSplit).toHaveBeenCalledTimes(1));
     const panel = screen.getByTestId("scene-split-panel");
     const busy = within(panel).getByRole("button", {
-      name: de["writing.workspace.split.busy"],
+      name: catalogText(de, "writing.workspace.split.busy"),
     });
     expect((busy as HTMLButtonElement).disabled).toBe(true);
 
@@ -2420,10 +2423,10 @@ describe("the confirmed split — the draft at the caret, the panel, the shortcu
       shiftKey: true,
     });
     fireEvent.click(
-      await screen.findByRole("button", { name: de["writing.workspace.split.confirm"] }),
+      await screen.findByRole("button", { name: catalogText(de, "writing.workspace.split.confirm") }),
     );
     const error = await screen.findByTestId("scene-split-error");
-    expect(error.textContent).toBe(de["writing.workspace.split.failed"]);
+    expect(error.textContent).toBe(catalogText(de, "writing.workspace.split.failed"));
     expect(screen.getByTestId("scene-split-panel")).toBeTruthy();
   });
 
@@ -2474,5 +2477,1487 @@ describe("the confirmed split — the draft at the caret, the panel, the shortcu
     fireEvent.paste(box, { clipboardData: paste("## Titel") });
     await waitFor(() => expect(box.textContent).toContain("Titel"));
     expect(screen.queryByTestId("scene-split-panel")).toBeNull();
+  });
+});
+
+/** The prose sink (stage 2, Task 2 — spec 8.3/8.5.1-2/8.6 reject half):
+ *  the doc-untouched widget preview, the React bar beneath the ghost,
+ *  exact rejection by Esc and by button, the typing auto-clear, the
+ *  locked accept face, the floating bar's stand-down, and the desktop-only
+ *  focus-on-create guard. Acceptance behind the same bar (button splice
+ *  below; the full matrix and handling in the describes after this one). */
+const SINK_BODY = "Der Nebel kam von See.";
+const SINK_TEXT = "Die Sonne hob sich über den See.";
+
+function sinkProposal(
+  from: number,
+  to: number,
+  kind: "insert" | "replace",
+  text = SINK_TEXT,
+  direction?: { anchor: number; head: number },
+): SinkProposal {
+  return {
+    sceneId: "scene-1",
+    epoch: "1",
+    novelId: "novel-1",
+    from,
+    to,
+    anchor: direction?.anchor ?? from,
+    head: direction?.head ?? to,
+    kind,
+    text,
+  };
+}
+
+/** The sink as a stateful stand-in (GhostHarness's shape): dismiss rests
+ *  the proposal at null exactly as the page hook does, so the keyboard and
+ *  button legs see the real precedence. onStand hands the test the setter
+ *  — the null→standing transition drives the focus choreography. */
+function SinkHarness({
+  body = SINK_BODY,
+  initialProposal = null,
+  onChange = () => {},
+  onDismiss,
+  onStand,
+  editable = true,
+  overlayOpen = false,
+  inertWrap = false,
+  onReady,
+  continuation,
+}: {
+  body?: string;
+  initialProposal?: SinkProposal | null;
+  onChange?: (body: string) => void;
+  onDismiss?: () => void;
+  onStand?: (set: (proposal: SinkProposal | null) => void) => void;
+  editable?: boolean;
+  overlayOpen?: boolean;
+  inertWrap?: boolean;
+  onReady?: (editor: Editor | null) => void;
+  continuation?: Continuation;
+}) {
+  const [proposal, setProposal] = useState<SinkProposal | null>(initialProposal);
+  useEffect(() => {
+    onStand?.(setProposal);
+  }, [onStand]);
+  const sink: SinkController = {
+    proposal,
+    canInsert: proposal === null,
+    canReplace: proposal?.kind === "replace",
+    propose: () => {},
+    dismiss: () => {
+      onDismiss?.();
+      setProposal(null);
+    },
+  };
+  const face = (
+    <SceneEditor
+      body={body}
+      onChange={onChange}
+      label="Szenenprosa"
+      sink={sink}
+      editable={editable}
+      overlayOpen={overlayOpen}
+      {...(onReady !== undefined ? { onReady } : {})}
+      {...(continuation !== undefined ? { continuation } : {})}
+    />
+  );
+  if (!inertWrap) return face;
+  return (
+    <div
+      ref={(node) => {
+        node?.setAttribute("inert", "");
+      }}
+    >
+      {face}
+    </div>
+  );
+}
+
+describe("the sink proposal preview — doc-untouched ghost, exact reject (stage 2, spec 8.3/8.6)", () => {
+  it("an insert proposal ghosts inline at the caret and leaves the document byte-identical", async () => {
+    const onChange = vi.fn();
+    let instance: Editor | null = null;
+    let stand: ((proposal: SinkProposal | null) => void) | undefined;
+    render(
+      <SinkHarness
+        onChange={onChange}
+        onStand={(set) => {
+          stand = set;
+        }}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    const box = await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    const caret = textPosition(editor, "Nebel") - 1;
+    act(() => {
+      editor.commands.setTextSelection({ from: caret, to: caret });
+    });
+    const before = sceneTextFromDoc(editor.getJSON());
+    act(() => {
+      stand?.(sinkProposal(caret, caret, "insert"));
+    });
+    const ghost = await screen.findByTestId("sink-ghost");
+    expect(ghost.textContent).toContain("Die Sonne");
+    expect(box.contains(ghost)).toBe(true);
+    expect(sceneTextFromDoc(editor.getJSON())).toBe(before);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("a replace proposal ghosts over the struck original and leaves the document byte-identical", async () => {
+    const onChange = vi.fn();
+    let instance: Editor | null = null;
+    let stand: ((proposal: SinkProposal | null) => void) | undefined;
+    render(
+      <SinkHarness
+        onChange={onChange}
+        onStand={(set) => {
+          stand = set;
+        }}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    const box = await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    const from = textPosition(editor, "Nebel") - 1;
+    const to = from + "Nebel".length;
+    act(() => {
+      editor.commands.setTextSelection({ from, to });
+    });
+    act(() => {
+      stand?.(sinkProposal(from, to, "replace"));
+    });
+    const ghost = await screen.findByTestId("sink-ghost");
+    expect(ghost.textContent).toContain("Die Sonne");
+    const struck = box.querySelector(".sink-struck");
+    expect(struck?.textContent).toBe("Nebel");
+    // Tile 2's order: the ghost stands before the struck original.
+    expect(ghost.compareDocumentPosition(struck as Node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(sceneTextFromDoc(editor.getJSON())).toBe(SINK_BODY);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("block content at an insert caret renders as blocks in the ghost, still doc-untouched", async () => {
+    let instance: Editor | null = null;
+    let stand: ((proposal: SinkProposal | null) => void) | undefined;
+    render(
+      <SinkHarness
+        onStand={(set) => {
+          stand = set;
+        }}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    const caret = textPosition(editor, "Nebel") - 1;
+    act(() => {
+      stand?.(sinkProposal(caret, caret, "insert", "- eins\n- zwei"));
+    });
+    const ghost = await screen.findByTestId("sink-ghost");
+    expect(ghost.textContent).toContain("eins");
+    expect(ghost.textContent).toContain("zwei");
+    expect(sceneTextFromDoc(editor.getJSON())).toBe(SINK_BODY);
+  });
+
+  it("a two-paragraph insert ends inline like acceptance — last segment unwrapped, gap spacer before it, no <br>", async () => {
+    let instance: Editor | null = null;
+    let stand: ((proposal: SinkProposal | null) => void) | undefined;
+    render(
+      <SinkHarness
+        onStand={(set) => {
+          stand = set;
+        }}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    const caret = textPosition(editor, "Nebel") - 1;
+    act(() => {
+      stand?.(sinkProposal(caret, caret, "insert", "Eins.\n\nZwei."));
+    });
+    const ghost = await screen.findByTestId("sink-ghost");
+    // Preview == accept shaping (spec 8.3/8.4): the open-slice (1,1)
+    // accept merges the last answer paragraph INTO the suffix paragraph
+    // inline ("Zwei.Nebel" in one paragraph, pinned in the accept
+    // matrix), so the preview's last block is unwrapped inline — never
+    // a trailing <p>, which would push the suffix onto its own line —
+    // and the paragraph gap before it is a block-level spacer, not a
+    // <br> joining p1 to p2.
+    expect(ghost.querySelector("p")).toBeNull();
+    expect(ghost.querySelectorAll("br")).toHaveLength(0);
+    expect(ghost.textContent).toContain("Eins.");
+    expect(ghost.textContent).toContain("Zwei.");
+    const gap = ghost.querySelector("[data-sink-ghost-gap]");
+    expect(gap).not.toBeNull();
+    expect(gap?.tagName).toBe("DIV");
+    expect(gap?.className).toContain("mt-6");
+    // DOM order inside the ghost: p1 inline content, then the gap
+    // spacer, then p2's inline content ending the ghost — so the
+    // suffix scene text after the widget flows on p2's line.
+    const children = [...ghost.childNodes];
+    const gapIndex = children.indexOf(gap as ChildNode);
+    expect(gapIndex).toBeGreaterThan(0);
+    const textBeforeGap = children
+      .slice(0, gapIndex)
+      .map((node) => node.textContent ?? "")
+      .join("");
+    const textAfterGap = children
+      .slice(gapIndex + 1)
+      .map((node) => node.textContent ?? "")
+      .join("");
+    expect(textBeforeGap).toBe("Eins.");
+    expect(textAfterGap).toBe("Zwei.");
+    // The ghost ends with inline content (its last child is not a
+    // block wrapping p2): the suffix after the widget shares p2's line.
+    const lastChild = children[children.length - 1];
+    expect(lastChild).toBeDefined();
+    expect(lastChild!.nodeName).not.toBe("P");
+    expect(lastChild!.nodeName).not.toBe("DIV");
+    expect(sceneTextFromDoc(editor.getJSON())).toBe(SINK_BODY);
+  });
+
+  it("a three-paragraph insert previews the interior as <p> and the last block inline", async () => {
+    let instance: Editor | null = null;
+    let stand: ((proposal: SinkProposal | null) => void) | undefined;
+    render(
+      <SinkHarness
+        onStand={(set) => {
+          stand = set;
+        }}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    const caret = textPosition(editor, "Nebel") - 1;
+    act(() => {
+      stand?.(sinkProposal(caret, caret, "insert", "Eins.\n\nMitte.\n\nZwei."));
+    });
+    const ghost = await screen.findByTestId("sink-ghost");
+    // Only the interior paragraph is a block <p>; the last paragraph
+    // stands unwrapped inline (it merges into the suffix on accept),
+    // with the block gap spacer between the interior <p> and it.
+    const paragraphs = ghost.querySelectorAll("p");
+    expect(paragraphs).toHaveLength(1);
+    expect(paragraphs[0]!.textContent).toBe("Mitte.");
+    expect(ghost.querySelectorAll("br")).toHaveLength(0);
+    const gap = ghost.querySelector("[data-sink-ghost-gap]");
+    expect(gap).not.toBeNull();
+    expect(gap?.tagName).toBe("DIV");
+    const children = [...ghost.childNodes];
+    const gapIndex = children.indexOf(gap as ChildNode);
+    const interiorIndex = children.indexOf(paragraphs[0]!);
+    expect(interiorIndex).toBeGreaterThan(0);
+    expect(gapIndex).toBeGreaterThan(interiorIndex);
+    const textAfterGap = children
+      .slice(gapIndex + 1)
+      .map((node) => node.textContent ?? "")
+      .join("");
+    expect(textAfterGap).toBe("Zwei.");
+    expect(ghost.textContent).toContain("Eins.");
+    expect(sceneTextFromDoc(editor.getJSON())).toBe(SINK_BODY);
+  });
+
+  it("a hard break inside one paragraph still previews as a break; a lone paragraph stays inline", async () => {
+    let instance: Editor | null = null;
+    let stand: ((proposal: SinkProposal | null) => void) | undefined;
+    render(
+      <SinkHarness
+        onStand={(set) => {
+          stand = set;
+        }}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    const caret = textPosition(editor, "Nebel") - 1;
+    act(() => {
+      stand?.(sinkProposal(caret, caret, "insert", "One.\nTwo."));
+    });
+    const ghost = await screen.findByTestId("sink-ghost");
+    expect(ghost.querySelector("p")).toBeNull();
+    expect(ghost.querySelectorAll("br")).toHaveLength(1);
+    act(() => {
+      stand?.(sinkProposal(caret, caret, "insert", "One."));
+    });
+    const single = await screen.findByTestId("sink-ghost");
+    expect(single.querySelector("p")).toBeNull();
+    expect(single.querySelectorAll("br")).toHaveLength(0);
+    expect(single.textContent).toBe("One.");
+    expect(sceneTextFromDoc(editor.getJSON())).toBe(SINK_BODY);
+  });
+
+  it("the bar renders both buttons with labels, keycaps and the accept aria-keyshortcuts", async () => {
+    let instance: Editor | null = null;
+    let stand: ((proposal: SinkProposal | null) => void) | undefined;
+    render(
+      <SinkHarness
+        onStand={(set) => {
+          stand = set;
+        }}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    const caret = textPosition(editor, "Nebel") - 1;
+    act(() => {
+      stand?.(sinkProposal(caret, caret, "insert"));
+    });
+    const accept = await screen.findByTestId("sink-accept");
+    const reject = screen.getByTestId("sink-reject");
+    expect(accept.textContent).toContain(catalogText(de, "writing.chat.acceptProposal"));
+    expect(accept.textContent).toContain("Tab");
+    expect(accept.getAttribute("aria-keyshortcuts")).toBe(`Tab ${modShortcutKey()}+Enter`);
+    expect((accept as HTMLButtonElement).disabled).toBe(false);
+    expect(reject.textContent).toContain(catalogText(de, "writing.workspace.ghost.discard"));
+    expect(reject.textContent).toContain("Esc");
+  });
+
+  it("typing clears the ghost decorations synchronously — no page round-trip owed", async () => {
+    let instance: Editor | null = null;
+    let stand: ((proposal: SinkProposal | null) => void) | undefined;
+    render(
+      <SinkHarness
+        onStand={(set) => {
+          stand = set;
+        }}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    const caret = textPosition(editor, "Nebel") - 1;
+    act(() => {
+      stand?.(sinkProposal(caret, caret, "insert"));
+    });
+    await screen.findByTestId("sink-ghost");
+    // The harness proposal still stands (no dismiss wired to typing here):
+    // the clear below is the plugin's own docChanged auto-clear (spec 8.5.2).
+    act(() => {
+      editor.chain().focus().insertContent("!").run();
+    });
+    await waitFor(() => expect(screen.queryByTestId("sink-ghost")).toBeNull());
+    expect(sceneTextFromDoc(editor.getJSON())).toContain("!");
+  });
+
+  it("Esc dismisses and restores the captured selection exactly", async () => {
+    const onDismiss = vi.fn();
+    let instance: Editor | null = null;
+    let stand: ((proposal: SinkProposal | null) => void) | undefined;
+    render(
+      <SinkHarness
+        onDismiss={onDismiss}
+        onStand={(set) => {
+          stand = set;
+        }}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    const box = await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    const from = textPosition(editor, "Nebel") - 1;
+    const to = from + "Nebel".length;
+    act(() => {
+      editor.commands.setTextSelection({ from, to });
+    });
+    act(() => {
+      stand?.(sinkProposal(from, to, "replace"));
+    });
+    await screen.findByTestId("sink-ghost");
+    // The writer's caret wandered off the anchor while the proposal stood.
+    act(() => {
+      editor.commands.setTextSelection({ from: 1, to: 1 });
+    });
+    fireEvent.keyDown(box, { key: "Escape" });
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+    expect(editor.state.selection.from).toBe(from);
+    expect(editor.state.selection.to).toBe(to);
+    expect(screen.queryByTestId("sink-ghost")).toBeNull();
+    expect(screen.queryByTestId("sink-accept")).toBeNull();
+  });
+
+  it("the reject button dismisses and restores the captured selection exactly", async () => {
+    const onDismiss = vi.fn();
+    let instance: Editor | null = null;
+    let stand: ((proposal: SinkProposal | null) => void) | undefined;
+    render(
+      <SinkHarness
+        onDismiss={onDismiss}
+        onStand={(set) => {
+          stand = set;
+        }}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    const from = textPosition(editor, "Nebel") - 1;
+    const to = from + "Nebel".length;
+    act(() => {
+      stand?.(sinkProposal(from, to, "replace"));
+    });
+    await screen.findByTestId("sink-ghost");
+    act(() => {
+      editor.commands.setTextSelection({ from: 1, to: 1 });
+    });
+    fireEvent.click(screen.getByTestId("sink-reject"));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+    expect(editor.state.selection.from).toBe(from);
+    expect(editor.state.selection.to).toBe(to);
+    expect(screen.queryByTestId("sink-ghost")).toBeNull();
+  });
+
+  it("a backward selection is restored backward — creation focus and reject keep anchor/head", async () => {
+    const onDismiss = vi.fn();
+    let instance: Editor | null = null;
+    let stand: ((proposal: SinkProposal | null) => void) | undefined;
+    render(
+      <SinkHarness
+        onDismiss={onDismiss}
+        onStand={(set) => {
+          stand = set;
+        }}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    const from = textPosition(editor, "Nebel") - 1;
+    const to = from + "Nebel".length;
+    // The writer selected backward: anchor at to, head at from.
+    act(() => {
+      stand?.(sinkProposal(from, to, "replace", SINK_TEXT, { anchor: to, head: from }));
+    });
+    await screen.findByTestId("sink-ghost");
+    // Creation focus seats the captured selection with its direction.
+    expect(editor.state.selection.anchor).toBe(to);
+    expect(editor.state.selection.head).toBe(from);
+    expect(editor.state.selection.from).toBe(from);
+    expect(editor.state.selection.to).toBe(to);
+    act(() => {
+      editor.commands.setTextSelection({ from: 1, to: 1 });
+    });
+    fireEvent.click(screen.getByTestId("sink-reject"));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+    // Reject restores anchor/head exactly — still backward, so the
+    // next Shift+Arrow adjusts the head end the writer moved.
+    expect(editor.state.selection.anchor).toBe(to);
+    expect(editor.state.selection.head).toBe(from);
+    expect(editor.state.selection.from).toBe(from);
+    expect(editor.state.selection.to).toBe(to);
+    expect(screen.queryByTestId("sink-ghost")).toBeNull();
+  });
+
+  it("a locked editor disables accept while the proposal stands", async () => {
+    render(
+      <SinkHarness editable={false} initialProposal={sinkProposal(5, 5, "insert")} />,
+    );
+    const accept = await screen.findByTestId("sink-accept");
+    expect((accept as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("the floating formatting bar stands down while a proposal stands", async () => {
+    let instance: Editor | null = null;
+    let stand: ((proposal: SinkProposal | null) => void) | undefined;
+    render(
+      <SinkHarness
+        onStand={(set) => {
+          stand = set;
+        }}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    const from = textPosition(editor, "Nebel") - 1;
+    const to = from + "Nebel".length;
+    act(() => {
+      editor.commands.setTextSelection({ from, to });
+    });
+    await waitFor(() => expect(screen.getByTestId("floating-format-bar")).toBeTruthy());
+    act(() => {
+      stand?.(sinkProposal(from, to, "replace"));
+    });
+    await screen.findByTestId("sink-ghost");
+    await waitFor(() => expect(screen.queryByTestId("floating-format-bar")).toBeNull());
+    expect(screen.getByTestId("sink-accept")).toBeTruthy();
+  });
+
+  it("creation focuses the prose at the anchor on the desktop face", async () => {
+    let instance: Editor | null = null;
+    let stand: ((proposal: SinkProposal | null) => void) | undefined;
+    render(
+      <SinkHarness
+        onStand={(set) => {
+          stand = set;
+        }}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    const box = await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    act(() => {
+      editor.commands.focus("end");
+    });
+    expect(sinkCreationFocusBlocked(editor)).toBe(false);
+    const caret = textPosition(editor, "Nebel") - 1;
+    act(() => {
+      stand?.(sinkProposal(caret, caret, "insert"));
+    });
+    await waitFor(() => {
+      expect(editor.state.selection.from).toBe(caret);
+      expect(editor.state.selection.empty).toBe(true);
+    });
+    await waitFor(() => expect(document.activeElement).toBe(box));
+  });
+
+  it("creation never steals focus while the mobile drawer stands (inert editor)", async () => {
+    let instance: Editor | null = null;
+    let stand: ((proposal: SinkProposal | null) => void) | undefined;
+    const { container } = render(
+      <>
+        <button type="button" data-testid="drawer-door">
+          Tür
+        </button>
+        <SinkHarness
+          inertWrap
+          onStand={(set) => {
+            stand = set;
+          }}
+          onReady={(editor) => {
+            instance = editor;
+          }}
+        />
+      </>,
+    );
+    const box = container.querySelector('[role="textbox"]') as HTMLElement;
+    expect(box).not.toBeNull();
+    const editor = await editorOf(() => instance);
+    act(() => {
+      editor.commands.setTextSelection({ from: 1, to: 1 });
+    });
+    const door = screen.getByTestId("drawer-door") as HTMLButtonElement;
+    door.focus();
+    expect(document.activeElement).toBe(door);
+    expect(sinkCreationFocusBlocked(editor)).toBe(true);
+    const caret = textPosition(editor, "Nebel") - 1;
+    act(() => {
+      stand?.(sinkProposal(caret, caret, "insert"));
+    });
+    // The ghost still previews (decorations are not focus), but the focus
+    // guard holds: the drawer keeps the floor and the selection stays put.
+    await screen.findByTestId("sink-ghost");
+    expect(document.activeElement).toBe(door);
+    expect(editor.state.selection.from).toBe(1);
+  });
+
+  it("the accept button splices the proposal, dismisses first, and lands the caret after it", async () => {
+    const order: string[] = [];
+    let instance: Editor | null = null;
+    let stand: ((proposal: SinkProposal | null) => void) | undefined;
+    render(
+      <SinkHarness
+        onChange={() => {
+          order.push("change");
+        }}
+        onDismiss={() => {
+          order.push("dismiss");
+        }}
+        onStand={(set) => {
+          stand = set;
+        }}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    const caret = textPosition(editor, "Nebel") - 1;
+    act(() => {
+      stand?.(sinkProposal(caret, caret, "insert"));
+    });
+    fireEvent.click(await screen.findByTestId("sink-accept"));
+    // Dismiss-first (spec 8.4): the emission already finds nothing standing.
+    expect(order).toEqual(["dismiss", "change"]);
+    expect(sceneTextFromDoc(editor.getJSON())).toBe(
+      "Der Die Sonne hob sich über den See.Nebel kam von See.",
+    );
+    expect(editor.state.selection.empty).toBe(true);
+    const $pos = editor.state.doc.resolve(editor.state.selection.from);
+    expect($pos.parent.textBetween(0, $pos.parentOffset).endsWith("über den See.")).toBe(true);
+    expect(
+      $pos.parent.textBetween($pos.parentOffset, $pos.parent.content.size).startsWith("Nebel"),
+    ).toBe(true);
+    await waitFor(() => expect(screen.queryByTestId("sink-ghost")).toBeNull());
+  });
+
+  it("an accept whose transaction cannot build leaves the proposal standing, nothing dispatched", async () => {
+    const onChange = vi.fn();
+    const onDismiss = vi.fn();
+    let instance: Editor | null = null;
+    let stand: ((proposal: SinkProposal | null) => void) | undefined;
+    render(
+      <SinkHarness
+        onChange={onChange}
+        onDismiss={onDismiss}
+        onStand={(set) => {
+          stand = set;
+        }}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    const box = await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    const caret = textPosition(editor, "Nebel") - 1;
+    act(() => {
+      stand?.(sinkProposal(caret, caret, "insert"));
+    });
+    await screen.findByTestId("sink-ghost");
+    // The document shrinks under the standing proposal (the harness
+    // keeps it standing): the anchor is now out of document, so the
+    // builder throws — before the dismiss, so nothing is dispatched
+    // and the proposal is never dropped.
+    act(() => {
+      editor.commands.setContent("");
+    });
+    expect(sceneTextFromDoc(editor.getJSON())).toBe("");
+    onChange.mockClear();
+    onDismiss.mockClear();
+    fireEvent.keyDown(box, { key: "Tab" });
+    expect(onDismiss).not.toHaveBeenCalled();
+    expect(onChange).not.toHaveBeenCalled();
+    expect(sceneTextFromDoc(editor.getJSON())).toBe("");
+  });
+});
+
+describe("the sink acceptance transaction — one open-slice splice, one undo step (stage 2, spec 8.4)", () => {
+  /** Document position `offset` characters into the `occurrence`-th match. */
+  function textDocPos(editor: Editor, text: string, offset: number, occurrence = 0): number {
+    let seen = -1;
+    let found = -1;
+    editor.state.doc.descendants((node, at) => {
+      if (found !== -1) return false;
+      if (node.isText && node.text != null) {
+        let index = node.text.indexOf(text);
+        while (index !== -1) {
+          seen += 1;
+          if (seen === occurrence) {
+            found = at + index + offset;
+            return false;
+          }
+          index = node.text.indexOf(text, index + 1);
+        }
+      }
+      return true;
+    });
+    if (found === -1) throw new Error("text not found: " + text);
+    return found;
+  }
+
+  function caretContext(editor: Editor): { before: string; after: string; tail: string } {
+    const $pos = editor.state.doc.resolve(editor.state.selection.from);
+    const tail = editor.state.doc
+      .textBetween(editor.state.selection.from, editor.state.doc.content.size)
+      .slice(0, 40);
+    if ($pos.depth === 0) return { before: "", after: "", tail };
+    return {
+      before: $pos.parent.textBetween(Math.max(0, $pos.parentOffset - 40), $pos.parentOffset),
+      after: $pos.parent.textBetween(
+        $pos.parentOffset,
+        Math.min($pos.parent.content.size, $pos.parentOffset + 40),
+      ),
+      tail,
+    };
+  }
+
+  async function mountBareEditor(body: string): Promise<Editor> {
+    let instance: Editor | null = null;
+    render(
+      <SceneEditor
+        body={body}
+        onChange={() => {}}
+        label="Szenenprosa"
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    await screen.findByRole("textbox");
+    return editorOf(() => instance);
+  }
+
+  interface MatrixRow {
+    name: string;
+    body: string;
+    answer: string;
+    kind: "insert" | "replace";
+    anchor: (editor: Editor) => [number, number];
+    expected: string;
+    caretBefore: string;
+    caretAfter: string;
+    caretTail?: string;
+    caretInTrailingEmptyPara?: boolean;
+    undoRestores?: boolean;
+  }
+
+  const DER = "Der Nebel kam von See.";
+  const LIST_BODY = "- alpha beta gamma\n- delta";
+  const TWO_SATZ = "Satz eins hier.\n\nSatz zwei hier.";
+  const beforeNebel = (editor: Editor): [number, number] => {
+    const p = textDocPos(editor, "Nebel", 0);
+    return [p, p];
+  };
+  const atParaEnd = (editor: Editor): [number, number] => {
+    const p = textDocPos(editor, "See.", 4);
+    return [p, p];
+  };
+  const inBeta = (editor: Editor): [number, number] => {
+    const p = textDocPos(editor, "beta", 0);
+    return [p, p];
+  };
+  const spanAnchor = (editor: Editor): [number, number] => [
+    textDocPos(editor, "Alpha Satz.", 6),
+    textDocPos(editor, "Beta Satz.", 5),
+  ];
+  const wholeFirstPara = (editor: Editor): [number, number] => [
+    textDocPos(editor, "Satz eins hier.", 0),
+    textDocPos(editor, "Satz eins hier.", 15),
+  ];
+
+  const MATRIX: MatrixRow[] = [
+    {
+      name: "mid-paragraph insert merges into the paragraph (tile 3)",
+      body: DER,
+      answer: "Die Sonne hob sich.",
+      kind: "insert",
+      anchor: beforeNebel,
+      expected: "Der Die Sonne hob sich.Nebel kam von See.",
+      caretBefore: "Die Sonne hob sich.",
+      caretAfter: "Nebel",
+    },
+    {
+      name: "paragraph-end insert",
+      body: DER,
+      answer: "Mehr Text.",
+      kind: "insert",
+      anchor: atParaEnd,
+      expected: "Der Nebel kam von See.Mehr Text.",
+      caretBefore: "Mehr Text.",
+      caretAfter: "",
+    },
+    {
+      name: "mid-paragraph replace",
+      body: DER,
+      answer: "Sonne",
+      kind: "replace",
+      anchor: (editor) => {
+        const a = textDocPos(editor, "Nebel", 0);
+        return [a, a + 5];
+      },
+      expected: "Der Sonne kam von See.",
+      caretBefore: "Der Sonne",
+      caretAfter: " kam",
+    },
+    {
+      name: "whole-paragraph replace",
+      body: TWO_SATZ,
+      answer: "Neuer Satz.",
+      kind: "replace",
+      anchor: wholeFirstPara,
+      expected: "Neuer Satz.\n\nSatz zwei hier.",
+      caretBefore: "Neuer Satz.",
+      caretAfter: "",
+    },
+    {
+      name: "multi-paragraph answer at a mid-paragraph caret",
+      body: DER,
+      answer: "Eins.\n\nZwei.",
+      kind: "insert",
+      anchor: beforeNebel,
+      expected: "Der Eins.\n\nZwei.Nebel kam von See.",
+      caretBefore: "Zwei.",
+      caretAfter: "Nebel",
+    },
+    {
+      name: "list-bearing answer at a paragraph caret",
+      body: DER,
+      answer: "- eins\n- zwei",
+      kind: "insert",
+      anchor: beforeNebel,
+      expected: "Der\n\n- eins\n- zwei\n\nNebel kam von See.",
+      caretBefore: "",
+      caretAfter: "Nebel kam von See.",
+    },
+    {
+      name: "paragraph answer with the caret inside a list item",
+      body: LIST_BODY,
+      answer: "X Y.",
+      kind: "insert",
+      anchor: inBeta,
+      expected: "- alpha X Y.beta gamma\n- delta",
+      caretBefore: "alpha X Y.",
+      caretAfter: "beta gamma",
+    },
+    {
+      name: "list answer with the caret inside a list item",
+      body: LIST_BODY,
+      answer: "- eins\n- zwei",
+      kind: "insert",
+      anchor: inBeta,
+      expected: "- alpha\n\n    - eins\n    - zwei\n\n    beta gamma\n- delta",
+      caretBefore: "",
+      caretAfter: "beta gamma",
+    },
+    {
+      name: "thematic-break answer at a paragraph caret",
+      body: DER,
+      answer: "---",
+      kind: "insert",
+      anchor: beforeNebel,
+      expected: "Der\n\n---\n\nNebel kam von See.",
+      caretBefore: "",
+      caretAfter: "Nebel kam von See.",
+    },
+    {
+      name: "thematic-break answer inside a list item",
+      body: LIST_BODY,
+      answer: "---",
+      kind: "insert",
+      anchor: inBeta,
+      expected: "- alpha\n\n    ---\n\n    beta gamma\n- delta",
+      caretBefore: "",
+      caretAfter: "beta gamma",
+    },
+    {
+      name: "selection spanning two paragraphs, paragraph answer",
+      body: "Alpha Satz.\n\nBeta Satz.",
+      answer: "Mitte.",
+      kind: "replace",
+      anchor: spanAnchor,
+      expected: "Alpha Mitte.Satz.",
+      caretBefore: "Alpha Mitte.",
+      caretAfter: "Satz.",
+    },
+    {
+      name: "selection spanning two paragraphs, list answer",
+      body: "Alpha Satz.\n\nBeta Satz.",
+      answer: "- eins\n- zwei",
+      kind: "replace",
+      anchor: spanAnchor,
+      expected: "Alpha\n\n- eins\n- zwei\n\nSatz.",
+      caretBefore: "",
+      caretAfter: "Satz.",
+    },
+    {
+      name: "empty scene, paragraph answer",
+      body: "",
+      answer: "Text im Leeren.",
+      kind: "insert",
+      anchor: () => [1, 1],
+      expected: "Text im Leeren.",
+      caretBefore: "Text im Leeren.",
+      caretAfter: "",
+    },
+    {
+      name: "empty scene, list answer",
+      body: "",
+      answer: "- eins\n- zwei",
+      kind: "insert",
+      anchor: () => [1, 1],
+      expected: "- eins\n- zwei",
+      caretBefore: "",
+      caretAfter: "",
+      caretInTrailingEmptyPara: true,
+    },
+    {
+      name: "mixed answer (paragraph, list, paragraph) at a paragraph caret",
+      body: DER,
+      answer: "Anfang.\n\n- eins\n- zwei\n\nEnde.",
+      kind: "insert",
+      anchor: beforeNebel,
+      expected: "Der Anfang.\n\n- eins\n- zwei\n\nEnde.Nebel kam von See.",
+      caretBefore: "Ende.",
+      caretAfter: "Nebel",
+    },
+    {
+      name: "whole-paragraph replace with a list answer",
+      body: TWO_SATZ,
+      answer: "- eins\n- zwei",
+      kind: "replace",
+      anchor: wholeFirstPara,
+      expected: "- eins\n- zwei\n\nSatz zwei hier.",
+      caretBefore: "",
+      caretAfter: "",
+      caretTail: "Satz zwei hier.",
+    },
+    {
+      name: "paragraph-end list insert",
+      body: DER,
+      answer: "- eins\n- zwei",
+      kind: "insert",
+      anchor: atParaEnd,
+      expected: "Der Nebel kam von See.\n\n- eins\n- zwei",
+      caretBefore: "",
+      caretAfter: "",
+      caretInTrailingEmptyPara: true,
+    },
+    {
+      name: "list answer at the paragraph start",
+      body: DER,
+      answer: "- eins\n- zwei",
+      kind: "insert",
+      anchor: (editor) => {
+        const p = textDocPos(editor, "Der", 0);
+        return [p, p];
+      },
+      expected: "- eins\n- zwei\n\nDer Nebel kam von See.",
+      caretBefore: "",
+      caretAfter: "Der Nebel kam von See.",
+    },
+    {
+      name: "document-start paragraph insert",
+      body: DER,
+      answer: "Vorwort. ",
+      kind: "insert",
+      anchor: (editor) => {
+        const p = textDocPos(editor, "Der", 0);
+        return [p, p];
+      },
+      expected: "Vorwort.Der Nebel kam von See.",
+      caretBefore: "Vorwort.",
+      caretAfter: "Der Nebel",
+    },
+    {
+      name: "whitespace-only answer splices nothing",
+      body: DER,
+      answer: "   ",
+      kind: "insert",
+      anchor: beforeNebel,
+      expected: DER,
+      caretBefore: "Der ",
+      caretAfter: "Nebel",
+    },
+    {
+      name: "partial-range replace inside a list item, paragraph answer",
+      body: LIST_BODY,
+      answer: "X Y.",
+      kind: "replace",
+      anchor: (editor) => {
+        const a = textDocPos(editor, "beta", 0);
+        return [a, a + 4];
+      },
+      expected: "- alpha X Y. gamma\n- delta",
+      caretBefore: "alpha X Y.",
+      caretAfter: " gamma",
+      undoRestores: true,
+    },
+    {
+      name: "mixed-edge answer, paragraph first and list last, at a paragraph caret",
+      body: DER,
+      answer: "Anfang.\n\n- eins\n- zwei",
+      kind: "insert",
+      anchor: beforeNebel,
+      expected: "Der Anfang.\n\n- eins\n- zwei\n\nNebel kam von See.",
+      caretBefore: "",
+      caretAfter: "Nebel kam von See.",
+      undoRestores: true,
+    },
+    {
+      // Coordinator ruling (fix round 2): the builder's PM-fit bytes are
+      // the pin here — the ghost previews these blocks standing in the
+      // flow, and ReplaceStep fitting (the clipboard path's own) joins
+      // the open start into the left half at the split boundary but does
+      // not join the open end into the right suffix at a doc-level
+      // boundary, so "Ende." stands as its own paragraph.
+      name: "mixed-edge answer, list first and paragraph last, at a paragraph caret",
+      body: DER,
+      answer: "- eins\n- zwei\n\nEnde.",
+      kind: "insert",
+      anchor: beforeNebel,
+      expected: "Der\n\n- eins\n- zwei\n\nEnde.\n\nNebel kam von See.",
+      caretBefore: "",
+      caretAfter: "Nebel kam von See.",
+      undoRestores: true,
+    },
+    {
+      // Round-trip stability (fix round 2 ruling): the splice's suffix
+      // remainder would begin with a space as its own paragraph, which
+      // reparsing trims — buildSinkAccept deletes that leading run in
+      // the same transaction, so these bytes reparse to themselves
+      // (asserted for every row by the loop's round-trip check).
+      name: "mid-paragraph partial-range replace with a list answer",
+      body: DER,
+      answer: "- eins\n- zwei",
+      kind: "replace",
+      anchor: (editor) => {
+        const a = textDocPos(editor, "Nebel", 0);
+        return [a, a + 5];
+      },
+      expected: "Der\n\n- eins\n- zwei\n\nkam von See.",
+      caretBefore: "",
+      caretAfter: "kam von See.",
+      undoRestores: true,
+    },
+    {
+      // Document-boundary anchors (HeyDeer fix 1): Select All freezes
+      // 0..size; no split may run at either document edge, and the
+      // whole captured range is replaced in the one transaction.
+      name: "whole-document replace with a list answer (Select All)",
+      body: DER,
+      answer: "- eins\n- zwei",
+      kind: "replace",
+      anchor: (editor) => [0, editor.state.doc.content.size],
+      expected: "- eins\n- zwei",
+      caretBefore: "",
+      caretAfter: "",
+      undoRestores: true,
+    },
+    {
+      name: "whole-document replace with a thematic-break answer (Select All)",
+      body: DER,
+      answer: "---",
+      kind: "replace",
+      anchor: (editor) => [0, editor.state.doc.content.size],
+      expected: "---",
+      caretBefore: "",
+      caretAfter: "",
+      undoRestores: true,
+    },
+    {
+      name: "whole-document replace with a paragraph answer (Select All, regression pin)",
+      body: DER,
+      answer: "Neuer Satz.",
+      kind: "replace",
+      anchor: (editor) => [0, editor.state.doc.content.size],
+      expected: "Neuer Satz.",
+      caretBefore: "",
+      caretAfter: "",
+      undoRestores: true,
+    },
+    {
+      // from == 0 only: the leading partial block is replaced whole;
+      // the suffix remainder keeps its prose (leading space deleted
+      // in-transaction, the round-trip rule above).
+      name: "from-document-start partial replace with a list answer",
+      body: DER,
+      answer: "- eins\n- zwei",
+      kind: "replace",
+      anchor: (editor) => [0, textDocPos(editor, "Der", 3)],
+      expected: "- eins\n- zwei\n\nNebel kam von See.",
+      caretBefore: "",
+      caretAfter: "Nebel kam von See.",
+      undoRestores: true,
+    },
+    {
+      // to == size only: the trailing partial block is replaced whole.
+      name: "to-document-end partial replace with a list answer",
+      body: DER,
+      answer: "- eins\n- zwei",
+      kind: "replace",
+      anchor: (editor) => [textDocPos(editor, "von", 3), editor.state.doc.content.size],
+      expected: "Der Nebel kam von\n\n- eins\n- zwei",
+      caretBefore: "",
+      caretAfter: "",
+      undoRestores: true,
+    },
+    {
+      // Insert doors freeze the head: a backward Select All leaves the
+      // head at 0 (and a forward one at size) — neither may split.
+      name: "list insert at the document start (head 0)",
+      body: DER,
+      answer: "- eins\n- zwei",
+      kind: "insert",
+      anchor: () => [0, 0],
+      expected: "- eins\n- zwei\n\nDer Nebel kam von See.",
+      caretBefore: "",
+      caretAfter: "",
+      undoRestores: true,
+    },
+    {
+      name: "list insert at the document end (head size)",
+      body: DER,
+      answer: "- eins\n- zwei",
+      kind: "insert",
+      anchor: (editor) => {
+        const size = editor.state.doc.content.size;
+        return [size, size];
+      },
+      expected: "Der Nebel kam von See.\n\n- eins\n- zwei",
+      caretBefore: "",
+      caretAfter: "",
+      undoRestores: true,
+    },
+  ];
+
+  for (const row of MATRIX) {
+    it("accept matrix: " + row.name, async () => {
+      const editor = await mountBareEditor(row.body);
+      const [from, to] = row.anchor(editor);
+      act(() => {
+        editor.view.dispatch(buildSinkAccept(editor, sinkProposal(from, to, row.kind, row.answer)));
+      });
+      const bytes = sceneTextFromDoc(editor.getJSON());
+      expect(bytes).toBe(row.expected);
+      // Canonical stability: the accepted bytes reparse to themselves —
+      // a non-round-tripping splice would reload as different prose.
+      expect(sceneTextFromDoc(sceneDocFromText(bytes))).toBe(bytes);
+      expect(editor.state.selection.empty).toBe(true);
+      if (row.caretInTrailingEmptyPara === true) {
+        // The split path leaves its trailing half standing as an empty
+        // paragraph (invisible in the canonical bytes): the caret rests
+        // inside it, at the document's end.
+        expect(editor.state.selection.from).toBe(editor.state.doc.content.size - 1);
+        const $pos = editor.state.doc.resolve(editor.state.selection.from);
+        expect($pos.parent.content.size).toBe(0);
+      } else {
+        const ctx = caretContext(editor);
+        expect(ctx.before.endsWith(row.caretBefore)).toBe(true);
+        if (row.caretTail !== undefined) {
+          expect(ctx.tail.startsWith(row.caretTail)).toBe(true);
+        } else {
+          expect(ctx.after.startsWith(row.caretAfter)).toBe(true);
+        }
+        if (row.caretBefore === "") expect(ctx.before).toBe("");
+      }
+      if (row.undoRestores === true) {
+        // One history event: a single undo restores the prior body whole.
+        expect(editor.commands.undo()).toBe(true);
+        expect(sceneTextFromDoc(editor.getJSON())).toBe(row.body);
+      }
+    });
+  }
+});
+
+describe("the sink acceptance handling — dismiss-first, locks, keyboard, voice (stage 2, spec 8.4/8.6/8.8)", () => {
+  it("history grouping: type a character, accept within 500 ms — one undo reverts only the accept", async () => {
+    let instance: Editor | null = null;
+    let stand: ((proposal: SinkProposal | null) => void) | undefined;
+    render(
+      <SinkHarness
+        onStand={(set) => {
+          stand = set;
+        }}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    act(() => {
+      editor.commands.focus("end");
+    });
+    act(() => {
+      editor.chain().insertContent("!").run();
+    });
+    const anchor = editor.state.selection.from;
+    act(() => {
+      stand?.(sinkProposal(anchor, anchor, "insert"));
+    });
+    await screen.findByTestId("sink-accept");
+    // The clock prosemirror-history reads (tr.time = Date.now()): hold the
+    // accept 100 ms after the typed character, inside its grouping window —
+    // closeHistory must still open the accept's own history event.
+    const now = Date.now();
+    const spy = vi.spyOn(Date, "now").mockImplementation(() => now + 100);
+    try {
+      fireEvent.click(screen.getByTestId("sink-accept"));
+      expect(sceneTextFromDoc(editor.getJSON())).toBe(SINK_BODY + "!" + SINK_TEXT);
+      expect(editor.commands.undo()).toBe(true);
+      expect(sceneTextFromDoc(editor.getJSON())).toBe(SINK_BODY + "!");
+      expect(editor.commands.undo()).toBe(true);
+      expect(sceneTextFromDoc(editor.getJSON())).toBe(SINK_BODY);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("locked refusal: button, Tab and Mod+Enter all perform nothing while the proposal stands", async () => {
+    const onChange = vi.fn();
+    const onDismiss = vi.fn();
+    let instance: Editor | null = null;
+    render(
+      <SinkHarness
+        editable={false}
+        initialProposal={sinkProposal(5, 5, "insert")}
+        onChange={onChange}
+        onDismiss={onDismiss}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    const box = await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    const accept = await screen.findByTestId("sink-accept");
+    expect((accept as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(accept);
+    fireEvent.keyDown(box, { key: "Tab" });
+    fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
+    expect(onDismiss).not.toHaveBeenCalled();
+    expect(onChange).not.toHaveBeenCalled();
+    expect(sceneTextFromDoc(editor.getJSON())).toBe(SINK_BODY);
+    expect(screen.getByTestId("sink-ghost")).toBeTruthy();
+  });
+
+  it("Tab accepts while the proposal stands in the prose", async () => {
+    const onDismiss = vi.fn();
+    let instance: Editor | null = null;
+    let stand: ((proposal: SinkProposal | null) => void) | undefined;
+    render(
+      <SinkHarness
+        onDismiss={onDismiss}
+        onStand={(set) => {
+          stand = set;
+        }}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    const box = await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    const caret = textPosition(editor, "Nebel") - 1;
+    act(() => {
+      stand?.(sinkProposal(caret, caret, "insert"));
+    });
+    await screen.findByTestId("sink-ghost");
+    fireEvent.keyDown(box, { key: "Tab" });
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+    expect(sceneTextFromDoc(editor.getJSON())).toBe("Der " + SINK_TEXT + "Nebel kam von See.");
+  });
+
+  it("Mod+Enter accepts while the proposal stands in the prose", async () => {
+    const onDismiss = vi.fn();
+    let instance: Editor | null = null;
+    let stand: ((proposal: SinkProposal | null) => void) | undefined;
+    render(
+      <SinkHarness
+        onDismiss={onDismiss}
+        onStand={(set) => {
+          stand = set;
+        }}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    const box = await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    const caret = textPosition(editor, "Nebel") - 1;
+    act(() => {
+      stand?.(sinkProposal(caret, caret, "insert"));
+    });
+    await screen.findByTestId("sink-ghost");
+    fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+    expect(sceneTextFromDoc(editor.getJSON())).toBe("Der " + SINK_TEXT + "Nebel kam von See.");
+  });
+
+  it("Tab stands down while a foreground overlay owns the keyboard", async () => {
+    const onDismiss = vi.fn();
+    let instance: Editor | null = null;
+    render(
+      <SinkHarness
+        overlayOpen
+        initialProposal={sinkProposal(5, 5, "insert")}
+        onDismiss={onDismiss}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    const box = await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    fireEvent.keyDown(box, { key: "Tab" });
+    expect(onDismiss).not.toHaveBeenCalled();
+    expect(sceneTextFromDoc(editor.getJSON())).toBe(SINK_BODY);
+    expect(screen.getByTestId("sink-ghost")).toBeTruthy();
+  });
+
+  it("while a sink stands, Tab accepts the sink — the continuation ghost waits (spec 8.8)", async () => {
+    const ghostDismiss = vi.fn();
+    const continuation: Continuation = {
+      phase: "pending",
+      text: "Geisterwort.",
+      errorCode: null,
+      start: () => {},
+      dismiss: ghostDismiss,
+      retry: () => {},
+    };
+    let instance: Editor | null = null;
+    let stand: ((proposal: SinkProposal | null) => void) | undefined;
+    render(
+      <SinkHarness
+        continuation={continuation}
+        onStand={(set) => {
+          stand = set;
+        }}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    const box = await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    const caret = textPosition(editor, "Nebel") - 1;
+    act(() => {
+      stand?.(sinkProposal(caret, caret, "insert"));
+    });
+    await screen.findByTestId("sink-ghost");
+    fireEvent.keyDown(box, { key: "Tab" });
+    expect(sceneTextFromDoc(editor.getJSON())).toBe("Der " + SINK_TEXT + "Nebel kam von See.");
+    expect(ghostDismiss).not.toHaveBeenCalled();
+  });
+
+  it("while a sink stands, Esc rejects the sink — the ghost waits (spec 8.8)", async () => {
+    const ghostDismiss = vi.fn();
+    const sinkDismissSpy = vi.fn();
+    const continuation: Continuation = {
+      phase: "pending",
+      text: "Geisterwort.",
+      errorCode: null,
+      start: () => {},
+      dismiss: ghostDismiss,
+      retry: () => {},
+    };
+    let instance: Editor | null = null;
+    let stand: ((proposal: SinkProposal | null) => void) | undefined;
+    render(
+      <SinkHarness
+        continuation={continuation}
+        onDismiss={sinkDismissSpy}
+        onStand={(set) => {
+          stand = set;
+        }}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    const box = await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    const caret = textPosition(editor, "Nebel") - 1;
+    act(() => {
+      stand?.(sinkProposal(caret, caret, "insert"));
+    });
+    await screen.findByTestId("sink-ghost");
+    fireEvent.keyDown(box, { key: "Escape" });
+    expect(sinkDismissSpy).toHaveBeenCalledTimes(1);
+    expect(ghostDismiss).not.toHaveBeenCalled();
+    expect(sceneTextFromDoc(editor.getJSON())).toBe(SINK_BODY);
+    await waitFor(() => expect(screen.queryByTestId("sink-ghost")).toBeNull());
+  });
+
+  it("the sink voice: empty at mount, ready standing, rejected at Esc, ready again, accepted at accept", async () => {
+    let instance: Editor | null = null;
+    let stand: ((proposal: SinkProposal | null) => void) | undefined;
+    render(
+      <SinkHarness
+        onStand={(set) => {
+          stand = set;
+        }}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    const voice = screen.getByTestId("sink-announcement");
+    expect(voice.textContent).toBe("");
+    const box = await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    const caret = textPosition(editor, "Nebel") - 1;
+    act(() => {
+      stand?.(sinkProposal(caret, caret, "insert"));
+    });
+    await waitFor(() => {
+      expect(voice.textContent).toBe(catalogText(de, "writing.chat.sinkReady"));
+    });
+    // The preview and the bar are not live regions (spec 8.6).
+    expect(screen.getByTestId("sink-ghost").getAttribute("role")).toBeNull();
+    expect(screen.getByTestId("sink-bar").getAttribute("aria-live")).toBeNull();
+    fireEvent.keyDown(box, { key: "Escape" });
+    await waitFor(() => {
+      expect(voice.textContent).toBe(catalogText(de, "writing.chat.sinkRejected"));
+    });
+    act(() => {
+      stand?.(sinkProposal(caret, caret, "insert"));
+    });
+    await waitFor(() => {
+      expect(voice.textContent).toBe(catalogText(de, "writing.chat.sinkReady"));
+    });
+    fireEvent.click(await screen.findByTestId("sink-accept"));
+    await waitFor(() => {
+      expect(voice.textContent).toBe(catalogText(de, "writing.chat.sinkAccepted"));
+    });
+  });
+
+  it("a dismissal that is neither accept nor reject clears the voice silently", async () => {
+    let instance: Editor | null = null;
+    let stand: ((proposal: SinkProposal | null) => void) | undefined;
+    render(
+      <SinkHarness
+        onStand={(set) => {
+          stand = set;
+        }}
+        onReady={(editor) => {
+          instance = editor;
+        }}
+      />,
+    );
+    await screen.findByRole("textbox");
+    const editor = await editorOf(() => instance);
+    const caret = textPosition(editor, "Nebel") - 1;
+    act(() => {
+      stand?.(sinkProposal(caret, caret, "insert"));
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("sink-announcement").textContent).toBe(
+        catalogText(de, "writing.chat.sinkReady"),
+      );
+    });
+    // The page dismissing without an outcome (typing/scene/zen/continuation
+    // retirement all land here) clears the words, so the next standing's
+    // identical sentence is a change again.
+    act(() => {
+      stand?.(null);
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("sink-announcement").textContent).toBe("");
+    });
   });
 });

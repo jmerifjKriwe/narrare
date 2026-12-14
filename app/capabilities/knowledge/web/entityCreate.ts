@@ -32,7 +32,7 @@ export type EntityRelationRow = {
   target: string;
   relationType: string;
   note: string;
-  chosenId?: string;
+  chosenId?: string | undefined;
 };
 
 /** Which door opened the create dialog. From the interview the type is the
@@ -105,10 +105,11 @@ export function entityPrefillFromProposal(
   entityType: string | null,
 ): EntityPrefill {
   const type = toEntityType(entityType);
-  if (proposal === null) return { type, relations: [] };
+  if (proposal === null) return { ...(type !== undefined ? { type } : {}), relations: [] };
+  const name = proposal.name ?? undefined;
   return {
-    name: proposal.name ?? undefined,
-    type,
+    ...(name !== undefined ? { name } : {}),
+    ...(type !== undefined ? { type } : {}),
     aliases: [...(proposal.aliases ?? [])],
     tags: [...(proposal.tags ?? [])],
     content: proposal.content ?? "",
@@ -120,7 +121,7 @@ export function entityPrefillFromProposal(
     relations: (proposal.relations ?? []).map((relation) => ({
       target: relation.target,
       relation_type: relation.type,
-      note: relation.note === "" ? undefined : relation.note,
+      ...(relation.note !== "" ? { note: relation.note } : {}),
       suggested: relation.suggested,
     })),
   };
@@ -133,6 +134,7 @@ export function createFormState(input: {
   prefill?: EntityPrefill;
 }): EntityCreateFormState {
   const prefill = input.prefill;
+  const suggested = prefill?.suggested;
   return {
     name: prefill?.name ?? "",
     type: prefill?.type ?? "",
@@ -140,14 +142,15 @@ export function createFormState(input: {
     aliases: [...(prefill?.aliases ?? [])],
     tags: [...(prefill?.tags ?? [])],
     content: prefill?.content ?? "",
-    suggested:
-      prefill?.suggested === undefined
-        ? undefined
-        : {
-            aliases: [...(prefill.suggested.aliases ?? [])],
-            tags: [...(prefill.suggested.tags ?? [])],
-            content: prefill.suggested.content ?? false,
+    ...(suggested === undefined
+      ? {}
+      : {
+          suggested: {
+            aliases: [...(suggested.aliases ?? [])],
+            tags: [...(suggested.tags ?? [])],
+            content: suggested.content ?? false,
           },
+        }),
     relations: (prefill?.relations ?? []).map((relation, index) => ({
       key: index,
       target: relation.target,
@@ -205,7 +208,10 @@ export function resolveRelationTarget(
   }
   const found = [...matches.values()];
   if (found.length === 0) return { kind: "none" };
-  if (found.length === 1) return { kind: "one", entity: found[0] };
+  if (found.length === 1) {
+    const only = found[0];
+    if (only !== undefined) return { kind: "one", entity: only };
+  }
   return { kind: "many", entities: found };
 }
 
@@ -298,6 +304,7 @@ export function duplicateRelationRows(
   const duplicates = new Set<number>();
   for (const index of keptRelationRows(rows, entities)) {
     const row = rows[index];
+    if (row === undefined) continue;
     const resolution = resolveRowTarget(row, entities);
     if (resolution.kind !== "one") continue;
     const pair = `${resolution.entity.id}\u0000${row.relationType.trim()}`;
@@ -359,6 +366,7 @@ export function buildEntityCreateBody(form: EntityCreateForm): EntityCreateBody 
   const relations = [];
   for (const index of keptRelationRows(form.relations, form.entities)) {
     const row = form.relations[index];
+    if (row === undefined) continue;
     const resolution = resolveRowTarget(row, form.entities);
     if (resolution.kind !== "one") continue;
     relations.push({

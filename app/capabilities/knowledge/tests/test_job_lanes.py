@@ -19,7 +19,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select, text
 
 from app.api.main import app
-from app.capabilities.knowledge import service as knowledge_service
+from app.capabilities.knowledge import enqueues as knowledge_enqueues
 from app.capabilities.knowledge.jobs import KIND, KIND_CHECK
 from app.capabilities.knowledge.service import KnowledgeService, job_lane
 from app.kernel.auth import LOCAL_USER_ID
@@ -39,7 +39,7 @@ pytestmark = pytest.mark.timeout(60)
 
 def _client() -> AsyncClient:
     """Create an HTTP client that drives the real application through ASGI."""
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    return AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost")
 
 
 async def _novel_with_chapters(count: int = 1) -> tuple[UUID, list[UUID]]:
@@ -141,7 +141,7 @@ async def test_two_concurrent_checks_adopt_one_lane_job(
     novel_id, _ = await _novel_with_chapters()
     entered = asyncio.Event()
     release = asyncio.Event()
-    real_enqueue = knowledge_service.enqueue
+    real_enqueue = knowledge_enqueues.enqueue
 
     async def paused_enqueue(
         session: AsyncSession, user_id: UUID, kind: str, payload: dict[str, object]
@@ -150,7 +150,7 @@ async def test_two_concurrent_checks_adopt_one_lane_job(
         await release.wait()
         return await real_enqueue(session, user_id, kind, payload)
 
-    monkeypatch.setattr(knowledge_service, "enqueue", paused_enqueue)
+    monkeypatch.setattr("app.capabilities.knowledge.enqueues.enqueue", paused_enqueue)
 
     first = asyncio.create_task(_check(novel_id))
     await asyncio.wait_for(entered.wait(), timeout=10)
@@ -178,7 +178,7 @@ async def test_two_concurrent_extractions_for_one_chapter_adopt_one_job(
     novel_id, [chapter_id] = await _novel_with_chapters()
     entered = asyncio.Event()
     release = asyncio.Event()
-    real_enqueue = knowledge_service.enqueue
+    real_enqueue = knowledge_enqueues.enqueue
 
     async def paused_enqueue(
         session: AsyncSession, user_id: UUID, kind: str, payload: dict[str, object]
@@ -187,7 +187,7 @@ async def test_two_concurrent_extractions_for_one_chapter_adopt_one_job(
         await release.wait()
         return await real_enqueue(session, user_id, kind, payload)
 
-    monkeypatch.setattr(knowledge_service, "enqueue", paused_enqueue)
+    monkeypatch.setattr("app.capabilities.knowledge.enqueues.enqueue", paused_enqueue)
 
     first = asyncio.create_task(_extract(novel_id, chapter_id))
     await asyncio.wait_for(entered.wait(), timeout=10)
@@ -221,7 +221,7 @@ async def test_a_concurrent_cross_chapter_extraction_is_refused(
     novel_id, [first_chapter, second_chapter] = await _novel_with_chapters(count=2)
     entered = asyncio.Event()
     release = asyncio.Event()
-    real_enqueue = knowledge_service.enqueue
+    real_enqueue = knowledge_enqueues.enqueue
 
     async def paused_enqueue(
         session: AsyncSession, user_id: UUID, kind: str, payload: dict[str, object]
@@ -230,7 +230,7 @@ async def test_a_concurrent_cross_chapter_extraction_is_refused(
         await release.wait()
         return await real_enqueue(session, user_id, kind, payload)
 
-    monkeypatch.setattr(knowledge_service, "enqueue", paused_enqueue)
+    monkeypatch.setattr("app.capabilities.knowledge.enqueues.enqueue", paused_enqueue)
 
     first = asyncio.create_task(_extract(novel_id, first_chapter))
     await asyncio.wait_for(entered.wait(), timeout=10)
@@ -329,7 +329,7 @@ async def test_a_paused_check_does_not_block_another_novels_check(
     second_novel, _ = await _novel_with_chapters()
     entered = asyncio.Event()
     release = asyncio.Event()
-    real_enqueue = knowledge_service.enqueue
+    real_enqueue = knowledge_enqueues.enqueue
 
     async def paused_enqueue(
         session: AsyncSession, user_id: UUID, kind: str, payload: dict[str, object]
@@ -339,7 +339,7 @@ async def test_a_paused_check_does_not_block_another_novels_check(
             await release.wait()
         return await real_enqueue(session, user_id, kind, payload)
 
-    monkeypatch.setattr(knowledge_service, "enqueue", paused_enqueue)
+    monkeypatch.setattr("app.capabilities.knowledge.enqueues.enqueue", paused_enqueue)
 
     first = asyncio.create_task(_check(first_novel))
     await asyncio.wait_for(entered.wait(), timeout=10)
@@ -366,7 +366,7 @@ async def test_a_paused_check_does_not_block_the_same_novels_extraction(
     novel_id, [chapter_id] = await _novel_with_chapters()
     entered = asyncio.Event()
     release = asyncio.Event()
-    real_enqueue = knowledge_service.enqueue
+    real_enqueue = knowledge_enqueues.enqueue
 
     async def paused_enqueue(
         session: AsyncSession, user_id: UUID, kind: str, payload: dict[str, object]
@@ -376,7 +376,7 @@ async def test_a_paused_check_does_not_block_the_same_novels_extraction(
             await release.wait()
         return await real_enqueue(session, user_id, kind, payload)
 
-    monkeypatch.setattr(knowledge_service, "enqueue", paused_enqueue)
+    monkeypatch.setattr("app.capabilities.knowledge.enqueues.enqueue", paused_enqueue)
 
     check_task = asyncio.create_task(_check(novel_id))
     await asyncio.wait_for(entered.wait(), timeout=10)

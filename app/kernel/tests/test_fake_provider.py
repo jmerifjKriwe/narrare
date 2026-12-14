@@ -1129,7 +1129,7 @@ async def test_fake_interview_matches_the_three_natural_demo_answers_exactly() -
             )
         )
     )
-    assert related["reply"] == "Noted. Where did it begin?"
+    assert related["reply"] == "Noted. That completes the proposal."
     assert related["relations"] == [{"target": "Dr. Maya Chen", "type": "connected to"}]
     assert "Notiert." not in json.dumps(related, ensure_ascii=False)
 
@@ -1257,3 +1257,19 @@ def test_a_bad_stream_chunk_delay_refuses_startup(monkeypatch: pytest.MonkeyPatc
 
     with pytest.raises(RuntimeError, match=STREAM_CHUNK_DELAY_ENV):
         validate_configuration()
+
+
+async def test_a_free_chat_prompt_streams_its_source_in_pieces() -> None:
+    """PURPOSE: free-chat takes the prose path: the first source in pieces."""
+    source = "The lighthouse on the horizon had been dark for years."
+    prompt = (
+        "PURPOSE: free-chat\n\n"
+        "Talk freely.\n\n"
+        "TURNS:\nUSER: Where was it?\n"
+        f"Sources:\n{SOURCE_PREFIX}{source}\n"
+        "Question: Where was it?\n"
+    )
+    events = await _events(prompt)
+    deltas = [event.text for event in events if isinstance(event, Delta)]
+    assert len(deltas) >= 2
+    assert "".join(deltas) == source

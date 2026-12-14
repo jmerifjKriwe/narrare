@@ -8,9 +8,10 @@
  *
  * - No handshake, no heartbeat, no „zuletzt geprüft“: the backend answers
  *   no provider health, so the cards claim none. The mask (`sk-…xxxx`) is
- *   the only key face any read shows — the full key rode exactly one
- *   response, the create's, and the create form's success face is where the
- *   surface shows it once (the key-once moment); the grid re-asks the mask.
+ *   the only key face any read shows — no response carries the full key, and
+ *   the create form's success face is where the surface shows the typed
+ *   key once from local state (the key-once moment); the grid re-asks
+ *   the mask.
  * - The delete guard's 409 names the models still pointed at the provider;
  *   the family face renders the copy family's sentence in the reader's
  *   language — the wire's English detail stays out. The 503 key-store face
@@ -20,168 +21,24 @@
  *   provider-level button would be a dead promise. The test lives on the
  *   model cards, where the wire exists.
  */
+
 import { useState, type FormEvent } from "react";
-
 import type { Model, Provider, Preset } from "@shell/lib/api/client";
-import { CODE_KEY, codeOf } from "@shell/lib/api/errors";
-import { formatNumber } from "@shell/lib/format";
-import { catalogs } from "@shell/lib/generated/catalogs";
 import { useTranslation } from "@shell/lib/i18n";
-import type { MessageKey } from "@shell/lib/i18n";
 import { Icon } from "@shell/ui/icons";
-
-import { useCreateProvider, useDeleteProvider, useUpdateProvider, type WireError } from "../aiRulesQuery";
+import {
+  useCreateProvider,
+  useDeleteProvider,
+  useUpdateProvider,
+  type WireError,
+} from "../aiRulesQuery";
 import { DeleteConfirmDialog } from "./DeleteConfirmDialog";
+import { Input } from "@shell/ui/input";
+import { Select } from "@shell/ui/select";
+import { BUTTON, FOCUS, FamilyFace, GHOST_BUTTON, isCatalogKey, type Selection } from "./providerShared";
 
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
+export { FamilyFace, familyKey } from "./providerShared";
 
-const INPUT =
-  "h-9 w-full rounded border border-border bg-surface-container-lowest px-3 text-body text-foreground outline-none transition-shadow focus:border-focus focus:ring-1 focus:ring-focus";
-
-const BUTTON =
-  `inline-flex items-center gap-1.5 rounded bg-soft px-3 py-1 text-label text-foreground transition-colors hover:bg-surface-container-high ${FOCUS}`;
-
-const GHOST_BUTTON =
-  `rounded px-2.5 py-1 text-label text-danger transition-colors hover:bg-danger/10 ${FOCUS}`;
-
-/** The 422 detail type the provider gate gives its cleartext scheme refusal.
- *  The type is the machine-readable half of the refusal: the face can speak
- *  the reason in the reader's language while the wire's English ``msg`` stays
- *  the API caller's sentence. */
-const CLEARTEXT_REFUSAL_TYPE = "value_error.cleartext_refused";
-
-/** Whether the 422 is the gate's cleartext scheme refusal. The detail is the
- *  field list the provider routes answer with; a refusal without that shape
- *  (another route's coded detail) is not this family. */
-function isCleartextRefusal(error: WireError): boolean {
-  const detail = error.detail;
-  if (!Array.isArray(detail)) return false;
-  return detail.some(
-    (entry) =>
-      typeof entry === "object" &&
-      entry !== null &&
-      (entry as { type?: unknown }).type === CLEARTEXT_REFUSAL_TYPE,
-  );
-}
-
-/** The refusal family a wire error's status names: the copy the surface
- *  owes each code — 409 the guard, 502 the unreachable endpoint, 503 the
- *  key store, 422 the atelier's own refusal, anything else the loss-free
- *  line. */
-export function familyKey(status: number | undefined): MessageKey {
-  switch (status) {
-    case 409:
-      return "settings.ai.errors.guarded";
-    case 502:
-      return "settings.ai.errors.unreachable";
-    case 503:
-      return "settings.ai.errors.keystore";
-    case 422:
-      return "settings.refused";
-    default:
-      return "settings.ai.errors.generic";
-  }
-}
-
-/** The blocking model names a coded guard put on the wire; empty when the
- *  refusal named none (the RESTRICT backstop cannot see them). */
-function namedModels(error: WireError): string[] {
-  const detail = error.detail;
-  if (typeof detail !== "object" || detail === null) return [];
-  const models = (detail as { models?: unknown }).models;
-  return Array.isArray(models)
-    ? models.filter((name): name is string => typeof name === "string")
-    : [];
-}
-
-/** One blocking model's face: the card's display name with the identifier
- *  beside it, or the identifier alone where the row carries no display name.
- *  The wire's `models` fact is `coalesce(model, name)`, so either value may be
- *  what arrived — the identifier is matched first, as the coalesce preferred
- *  it, so a display name that merely spells another model's identifier cannot
- *  win by array order. A row the page does not hold is shown as it came. */
-function namedFace(name: string, catalogue: Model[] | undefined): string {
-  const row =
-    catalogue?.find((candidate) => candidate.model === name) ??
-    catalogue?.find((candidate) => candidate.name === name);
-  if (row === undefined) return name;
-  const display = row.name.trim();
-  if (display === "") return name;
-  if (row.model.trim() === "" || display === row.model) return display;
-  return `${display} (${row.model})`;
-}
-
-/** The known ceiling an `output-profile` refusal names; null when the detail
- *  carries no finite numeric limit (a stale or foreign wire) — the generic
- *  sentence stands then, never an unformatted placeholder. */
-function refusedLimit(error: WireError): number | null {
-  const detail = error.detail;
-  if (typeof detail !== "object" || detail === null) return null;
-  const limit = (detail as { limit?: unknown }).limit;
-  return typeof limit === "number" && Number.isFinite(limit) ? limit : null;
-}
-
-/** The backend's own sentence, when one rode the refusal, is not the face's
- *  copy: the family sentence speaks the reader's language, and the code — not
- *  the wire's English — is what names the refusal. A code with its own
- *  sentence (the named delete guard, the default model) wins; any other code
- *  wears the root sentence `CODE_KEY` names for it; a refusal without a code
- *  falls back to the status family. */
-export function FamilyFace({
-  error,
-  family,
-  catalogue,
-}: {
-  error: WireError | null;
-  family?: MessageKey;
-  catalogue?: Model[];
-}) {
-  const t = useTranslation();
-  if (error === null) return null;
-  const code = codeOf(error);
-  const models = namedModels(error);
-  const limit = code === "output-profile" ? refusedLimit(error) : null;
-  let key: MessageKey;
-  let params: Record<string, string> | undefined;
-  if (family !== undefined) {
-    key = family;
-  } else if (isCleartextRefusal(error)) {
-    key = "settings.ai.errors.cleartext";
-  } else if (code === "output-profile" && limit !== null) {
-    key = "settings.ai.profile.refusedLimit";
-    params = { tokens: formatNumber(limit) };
-  } else if (code === "provider-has-models" && models.length > 0) {
-    key = "settings.ai.errors.guardedNamed";
-    params = { models: models.map((name) => namedFace(name, catalogue)).join(", ") };
-  } else if (code === "provider-has-models") {
-    key = "settings.ai.errors.guarded";
-  } else if (code === "default-profile") {
-    key = "settings.ai.errors.defaultModel";
-  } else if (code !== null) {
-    key = CODE_KEY[code];
-  } else {
-    key = familyKey(error.status);
-  }
-  return (
-    <div role="alert" className="space-y-1 rounded border border-danger/40 bg-panel px-3 py-2">
-      <p className="text-meta text-danger">{t(key, params)}</p>
-    </div>
-  );
-}
-
-/** The create form's selection: a preset row (the endpoint facts it fills)
- *  or the free endpoint. The kind is never a free-typed word — the kernel's
- *  closed vocabulary answers through the preset, and the custom entry is an
- *  OpenAI-compatible endpoint. */
-type Selection = { kind: "preset"; preset: Preset } | { kind: "custom" };
-
-/** The presets' note key rides the wire as a string; the catalog's own key
- *  union is the gate — a note the catalogs do not carry renders as nothing
- *  rather than as a broken lookup. */
-function isCatalogKey(key: string): key is MessageKey {
-  return key in catalogs.en;
-}
 
 export function ProvidersSection({
   providers,
@@ -218,10 +75,8 @@ export function ProvidersSection({
   // its own answer, and no delete rides the button's first click.
   const [deleteTarget, setDeleteTarget] = useState<Provider | null>(null);
 
-  const selected: Selection =
-    presetId === ""
-      ? { kind: "custom" }
-      : { kind: "preset", preset: presets.find((entry) => entry.id === presetId) ?? presets[0] };
+  const preset = presetId === "" ? undefined : (presets.find((entry) => entry.id === presetId) ?? presets[0]);
+  const selected: Selection = presetId === "" || preset === undefined ? { kind: "custom" } : { kind: "preset", preset };
 
   function choosePreset(next: string) {
     setPresetId(next);
@@ -244,12 +99,13 @@ export function ProvidersSection({
       vendor: selected.kind === "preset" ? selected.preset.vendor : null,
       api_key: apiKey === "" ? null : apiKey,
     };
+    const submittedKey = apiKey === "" ? null : apiKey;
     createProvider.mutate(body, {
       onSuccess: (row) => {
-        // The key-once moment: the create's answer is the only carrier.
-        // The face holds the row until Fertig; the grid below already
-        // answers with the mask.
-        setCreated({ name: row.name, apiKey: row.api_key ?? null });
+        // The key-once moment: the form's own key, shown once from local
+        // state — the response never carries it. The face holds it until
+        // Fertig; the grid below already answers with the mask.
+        setCreated({ name: row.name, apiKey: submittedKey });
         setName("");
         setApiKey("");
         setBaseUrl(selected.kind === "preset" ? selected.preset.base_url : "");
@@ -314,6 +170,7 @@ export function ProvidersSection({
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {providers.map((provider) => {
             const local = provider.base_url === null || provider.kind === "fake";
+            const deleteError = deleteErrors[provider.id];
             return (
               <article
                 key={provider.id}
@@ -378,9 +235,9 @@ export function ProvidersSection({
                 </div>
 
                 <div className="flex items-center justify-end gap-2 border-t border-rule pt-2">
-                  {deleteErrors[provider.id] !== undefined && (
+                  {deleteError !== undefined && (
                     <div className="mr-auto">
-                      <FamilyFace error={deleteErrors[provider.id]} catalogue={models} />
+                      <FamilyFace error={deleteError} catalogue={models} />
                     </div>
                   )}
                   {editId === provider.id ? (
@@ -394,43 +251,29 @@ export function ProvidersSection({
                       }}
                     >
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        <label className="space-y-1">
-                          <span className="block text-eyebrow uppercase tracking-wider text-muted">
-                            {t("settings.ai.create.name")}
-                          </span>
-                          <input
-                            type="text"
-                            value={editName}
-                            maxLength={120}
-                            onChange={(event) => setEditName(event.target.value)}
-                            className={INPUT}
-                          />
-                        </label>
-                        <label className="space-y-1">
-                          <span className="block text-eyebrow uppercase tracking-wider text-muted">
-                            {t("settings.ai.create.baseUrl")}
-                          </span>
-                          <input
-                            type="text"
-                            value={editBaseUrl}
-                            onChange={(event) => setEditBaseUrl(event.target.value)}
-                            className={`${INPUT} font-mono text-meta`}
-                          />
-                        </label>
-                      </div>
-                      <label className="space-y-1">
-                        <span className="block text-eyebrow uppercase tracking-wider text-muted">
-                          {t("settings.ai.provider.editKey")}
-                        </span>
-                        <input
-                          type="password"
-                          value={editApiKey}
-                          autoComplete="off"
-                          onChange={(event) => setEditApiKey(event.target.value)}
-                          className={INPUT}
+                        <Input
+                          label={t("settings.ai.create.name")}
+                          type="text"
+                          value={editName}
+                          maxLength={120}
+                          onChange={(event) => setEditName(event.target.value)}
                         />
-                      </label>
-                      <span className="block text-[11px] text-muted">{t("settings.ai.provider.editKeyHint")}</span>
+                        <Input
+                          label={t("settings.ai.create.baseUrl")}
+                          type="text"
+                          value={editBaseUrl}
+                          onChange={(event) => setEditBaseUrl(event.target.value)}
+                          className="font-mono"
+                        />
+                      </div>
+                      <Input
+                        label={t("settings.ai.provider.editKey")}
+                        hint={t("settings.ai.provider.editKeyHint")}
+                        type="password"
+                        value={editApiKey}
+                        autoComplete="off"
+                        onChange={(event) => setEditApiKey(event.target.value)}
+                      />
                       {editError !== null && <FamilyFace error={editError} />}
                       <div className="flex items-center justify-end gap-2">
                         <button
@@ -447,7 +290,7 @@ export function ProvidersSection({
                         <button
                           type="submit"
                           disabled={editBusy}
-                          className={`rounded bg-primary px-4 py-1 text-label font-semibold text-primary-foreground shadow-sm transition-colors hover:opacity-95 ${FOCUS} ${editBusy ? "cursor-not-allowed opacity-60" : ""}`}
+                          className={`rounded-[var(--radius-control)] bg-primary px-4 py-1 text-label font-semibold text-primary-foreground shadow-sm transition-colors hover:opacity-95 ${FOCUS} ${editBusy ? "cursor-not-allowed opacity-60" : ""}`}
                         >
                           {t("settings.ai.save")}
                         </button>
@@ -531,70 +374,51 @@ export function ProvidersSection({
               <p className="text-meta text-muted">{t("settings.ai.create.sub")}</p>
             </div>
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <label className="space-y-1">
-                <span className="block text-label font-medium text-foreground">{t("settings.ai.create.preset")}</span>
-                <div className="relative">
-                  <select
-                    value={presetId}
-                    onChange={(event) => choosePreset(event.target.value)}
-                    className={`${INPUT} appearance-none pr-8`}
-                  >
-                    {presets.map((preset) => (
-                      <option key={preset.id} value={preset.id}>
-                        {preset.label}
-                      </option>
-                    ))}
-                    <option value="">{t("settings.ai.create.presetCustom")}</option>
-                  </select>
-                  <span className="pointer-events-none absolute right-2.5 top-2.5 text-muted">
-                    <Icon name="selectChevron" size={14} />
-                  </span>
-                </div>
-                {selected.kind === "preset" && selected.preset.note_key !== null && isCatalogKey(selected.preset.note_key) && (
-                  <span className="block text-[11px] leading-relaxed text-muted">{t(selected.preset.note_key)}</span>
-                )}
-              </label>
-              <label className="space-y-1">
-                <span className="block text-label font-medium text-foreground">{t("settings.ai.create.name")}</span>
-                <input
-                  type="text"
-                  value={name}
-                  maxLength={120}
-                  required
-                  placeholder={t("settings.ai.create.namePlaceholder")}
-                  onChange={(event) => setName(event.target.value)}
-                  className={INPUT}
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="block text-label font-medium text-foreground">{t("settings.ai.create.baseUrl")}</span>
-                <input
-                  type="text"
-                  value={baseUrl}
-                  required
-                  onChange={(event) => setBaseUrl(event.target.value)}
-                  className={`${INPUT} font-mono text-meta`}
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="block text-label font-medium text-foreground">{t("settings.ai.create.apiKey")}</span>
-                <input
-                  type="password"
-                  value={apiKey}
-                  autoComplete="off"
-                  placeholder={t("settings.ai.create.apiKeyPlaceholder")}
-                  onChange={(event) => setApiKey(event.target.value)}
-                  className={INPUT}
-                />
-              </label>
-              <span className="block text-[11px] leading-relaxed text-muted">{t("settings.ai.create.apiKeyHint")}</span>
+              <Select
+                label={t("settings.ai.create.preset")}
+                value={presetId}
+                options={[
+                  ...presets.map((preset) => ({ value: preset.id, label: preset.label })),
+                  { value: "", label: t("settings.ai.create.presetCustom") },
+                ]}
+                onChange={choosePreset}
+                {...(selected.kind === "preset" && selected.preset.note_key !== null && isCatalogKey(selected.preset.note_key)
+                  ? { hint: t(selected.preset.note_key) }
+                  : {})}
+              />
+              <Input
+                label={t("settings.ai.create.name")}
+                type="text"
+                value={name}
+                maxLength={120}
+                required
+                placeholder={t("settings.ai.create.namePlaceholder")}
+                onChange={(event) => setName(event.target.value)}
+              />
+              <Input
+                label={t("settings.ai.create.baseUrl")}
+                type="text"
+                value={baseUrl}
+                required
+                onChange={(event) => setBaseUrl(event.target.value)}
+                className="font-mono"
+              />
+              <Input
+                label={t("settings.ai.create.apiKey")}
+                hint={t("settings.ai.create.apiKeyHint")}
+                type="password"
+                value={apiKey}
+                autoComplete="off"
+                placeholder={t("settings.ai.create.apiKeyPlaceholder")}
+                onChange={(event) => setApiKey(event.target.value)}
+              />
             </div>
             {createError !== null && <FamilyFace error={createError} />}
             <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
               <button
                 type="submit"
                 disabled={createBusy}
-                className={`inline-flex items-center gap-1.5 rounded bg-primary px-4 py-1.5 text-label font-semibold text-primary-foreground shadow-sm transition-colors hover:opacity-95 ${FOCUS} ${createBusy ? "cursor-not-allowed opacity-60" : ""}`}
+                className={`inline-flex items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-4 py-1.5 text-label font-semibold text-primary-foreground shadow-sm transition-colors hover:opacity-95 ${FOCUS} ${createBusy ? "cursor-not-allowed opacity-60" : ""}`}
               >
                 <Icon name="plus" size={15} />
                 {createBusy ? t("settings.saving") : t("settings.ai.create.submit")}
@@ -634,6 +458,7 @@ export function ProvidersSection({
     </section>
   );
 }
+
 
 /** The key-once face's held answer: the row's name and the one plaintext. */
 type ProviderCreatedFace = { name: string; apiKey: string | null };

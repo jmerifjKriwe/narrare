@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { applyLocale } from "@shell/lib/locale";
 
-import { de } from "@shell/lib/test/catalogs";
+import { catalogText, de } from "@shell/lib/test/catalogs";
 import { AiOffDialog } from "./aiOffDialog";
 
 function renderDialog() {
@@ -50,12 +50,12 @@ describe("the without-AI confirmation", () => {
     renderDialog();
 
     expect(screen.getByRole("dialog")).toBeTruthy();
-    expect(screen.getByText(de["app.aiOff.title"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "app.aiOff.title"))).toBeTruthy();
     // The spec §5.6 sentence, one text for both surfaces.
-    expect(screen.getByText(de["app.aiOff.warning"])).toBeTruthy();
-    expect(screen.getByText(de["app.aiOff.wayBack"])).toBeTruthy();
-    expect(screen.getByText(de["app.aiOff.acknowledge"])).toBeTruthy();
-    expect(screen.getByText(de["app.aiOff.continueHint"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "app.aiOff.warning"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "app.aiOff.wayBack"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "app.aiOff.acknowledge"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "app.aiOff.continueHint"))).toBeTruthy();
   });
 
   it("one checkbox gates Weiter — the unchecked dialog cannot continue", () => {
@@ -73,7 +73,7 @@ describe("the without-AI confirmation", () => {
   it("Zurück is the safe answer — focused on open, closing on activate", () => {
     const { onClose } = renderDialog();
 
-    const back = screen.getByRole("button", { name: de["app.aiOff.back"] });
+    const back = screen.getByRole("button", { name: catalogText(de, "app.aiOff.back") });
     expect(document.activeElement).toBe(back);
 
     fireEvent.click(back);
@@ -96,5 +96,16 @@ describe("the without-AI confirmation", () => {
     unmount();
 
     expect(document.activeElement).toBe(opener);
+  });
+
+  it("the scrim press is no answer — the question stays (Task 9 Dialog migration)", () => {
+    const { onClose } = renderDialog();
+    fireEvent.mouseDown(screen.getByTestId("dialog-scrim"));
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("no close cross stands beside the safe answer", () => {
+    renderDialog();
+    expect(screen.getAllByRole("button", { name: catalogText(de, "app.aiOff.back") })).toHaveLength(1);
   });
 });

@@ -19,10 +19,14 @@ from sqlalchemy import select
 
 from app.kernel.contracts.models import Chunk, Document
 from app.kernel.db.base import ScopedRepository
+from app.kernel.errors import CodedError, ErrorCode, coded
 
 
-class EmbeddingMismatchError(Exception):
+class EmbeddingMismatchError(CodedError):
     """The configured model answers at another width than the stored corpus."""
+
+    status = 409
+    code = ErrorCode.EMBEDDING_MISMATCH
 
     def __init__(self, stored: int, found: int) -> None:
         self.stored = stored
@@ -33,6 +37,9 @@ class EmbeddingMismatchError(Exception):
             " re-embed the corpus — POST /api/knowledge/reembed runs the move"
             " as a job; re-uploading a document does not re-embed the corpus"
         )
+
+    def payload(self) -> dict[str, object]:
+        return coded(self.code, stored=self.stored, found=self.found)
 
 
 @dataclass(frozen=True)

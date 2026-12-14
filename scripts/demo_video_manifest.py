@@ -43,6 +43,25 @@ MAX_HOLD_SECONDS = 3.0
 TITLE_MAX_CHARS = 32
 CAPTION_MAX_CHARS = 90
 CARD_TITLE_MAX_CHARS = 30
+# Intro/outro card copy, kept in step with video/src/copy.ts. A card lasts
+# at least CARD_MIN_FRAMES, and longer when its eyebrow plus title need more
+# reading time at the chapter pace than that floor gives them.
+CARD_MIN_FRAMES = 120
+INTRO_EYEBROWS: dict[str, str] = {
+    "de": "Narrare · Lokales, KI-gestütztes Schreiben",
+    "en": "Narrare · Local-first, AI-assisted writing",
+    "fr": "Narrare · Écriture locale assistée par IA",
+}
+OUTRO_EYEBROWS: dict[str, str] = {
+    "de": "Der Autor entscheidet.",
+    "en": "The author decides.",
+    "fr": "L'auteur décide.",
+}
+OUTRO_DEFAULT_TITLES: dict[str, str] = {
+    "de": "Aus Antworten wird Kanon.",
+    "en": "Answers become canon.",
+    "fr": "Les réponses deviennent canon.",
+}
 _EPSILON = 1e-9
 
 
@@ -491,21 +510,52 @@ def build_video_props(
     clips: tuple[Clip, ...],
     *,
     fps: int = 30,
-    intro_frames: int = 120,
-    outro_frames: int = 120,
+    intro_frames: int | None = None,
+    outro_frames: int | None = None,
     width: int = 1920,
     height: int = 1080,
 ) -> VideoProps:
     """Place validated package clips and chapters on one frame-accurate timeline."""
-    if fps <= 0 or intro_frames < 0 or outro_frames < 0 or width <= 0 or height <= 0:
+    if (
+        fps <= 0
+        or (intro_frames is not None and intro_frames < 0)
+        or (outro_frames is not None and outro_frames < 0)
+        or width <= 0
+        or height <= 0
+    ):
         raise TimelineError(
             "fps and dimensions must be positive; intro and outro cannot be negative"
         )
+    resolved_intro = (
+        intro_frames
+        if intro_frames is not None
+        else max(
+            CARD_MIN_FRAMES,
+            reading_frames(
+                INTRO_EYEBROWS.get(recipe.locale, INTRO_EYEBROWS["en"]), recipe.title, fps
+            ),
+        )
+    )
+    outro_title = (
+        recipe.outro.title
+        if recipe.outro is not None
+        else OUTRO_DEFAULT_TITLES.get(recipe.locale, OUTRO_DEFAULT_TITLES["en"])
+    )
+    resolved_outro = (
+        outro_frames
+        if outro_frames is not None
+        else max(
+            CARD_MIN_FRAMES,
+            reading_frames(
+                OUTRO_EYEBROWS.get(recipe.locale, OUTRO_EYEBROWS["en"]), outro_title, fps
+            ),
+        )
+    )
     if tuple(clip.id for clip in clips) != recipe.packages:
         raise TimelineError("captured clips must match the recipe's package order")
 
     placed: list[PlacedClip] = []
-    cursor = intro_frames
+    cursor = resolved_intro
     for clip in clips:
         if clip.src != f"captures/{clip.id}.webm":
             raise TimelineError(f"clip {clip.id!r} src must be captures/{clip.id}.webm")
@@ -597,9 +647,9 @@ def build_video_props(
         fps=fps,
         width=width,
         height=height,
-        intro_frames=intro_frames,
-        outro_frames=outro_frames,
-        total_frames=cursor + outro_frames,
+        intro_frames=resolved_intro,
+        outro_frames=resolved_outro,
+        total_frames=cursor + resolved_outro,
         clips=tuple(placed),
         outro=recipe.outro,
     )

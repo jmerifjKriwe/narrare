@@ -14,20 +14,16 @@
 import { useState } from "react";
 
 import { useTranslation } from "@shell/lib/i18n";
-import { queryClient, useUpdateSettings } from "@shell/lib/query";
+import { queryClient } from "@shell/lib/query";
+import { useUpdateSettings } from "./settingsQuery";
 
 import {
   UPDATE_INTERVAL_DEFAULT,
   UPDATE_INTERVAL_MAX,
   UPDATE_INTERVAL_MIN,
 } from "./updateInterval";
-
-/** The shell's focus ring on every control the section offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
-
-/** The brand serif, the BookCover pattern: one stack, read from the token. */
-const SERIF = "[font-family:var(--font-serif)]";
+import { FOCUS, SERIF } from "@shell/ui/card";
+import { FieldShell, inputFace } from "@shell/ui/input";
 
 /** The row's answers this section reads. */
 type UpdatesRow = {
@@ -138,8 +134,6 @@ export function UpdatesSection({
     );
   }
 
-  const inputClass = `w-full rounded border bg-panel px-3.5 py-2.5 text-body text-foreground transition-colors focus:border-primary ${FOCUS}`;
-
   return (
     <section aria-labelledby="settings-updates-heading" className="space-y-6 pt-2">
       <div className="border-b border-border pb-2.5">
@@ -171,41 +165,44 @@ export function UpdatesSection({
               })}
             </span>
           </div>
-          <div className="relative w-48">
-            <input
-              id="settings-update-interval"
-              name="update_check_interval_days"
-              type="number"
-              inputMode="numeric"
-              min={UPDATE_INTERVAL_MIN}
-              max={UPDATE_INTERVAL_MAX}
-              step={1}
-              value={raw}
-              aria-invalid={!valid}
-              aria-describedby="settings-update-hint"
-              onChange={(event) => {
-                setRaw(event.target.value);
-                setSaved(false);
-                setError(null);
-              }}
-              className={`${inputClass} pr-14 tabular-nums`}
-            />
-            <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-meta text-muted">
-              {t("settings.update.unit")}
-            </span>
-          </div>
-          {valid ? (
-            <p id="settings-update-hint" className="text-[11px] leading-relaxed text-muted">
-              {t("settings.update.hint")}
-            </p>
-          ) : (
-            <p id="settings-update-hint" role="alert" className="text-[11px] leading-relaxed text-danger">
-              {t("settings.update.invalid", {
-                min: UPDATE_INTERVAL_MIN,
-                max: UPDATE_INTERVAL_MAX,
-              })}
-            </p>
-          )}
+          <FieldShell
+            id="settings-update-interval"
+            hint={t("settings.update.hint")}
+            {...(valid
+              ? {}
+              : {
+                  error: t("settings.update.invalid", {
+                    min: UPDATE_INTERVAL_MIN,
+                    max: UPDATE_INTERVAL_MAX,
+                  }),
+                })}
+          >
+            {(wire) => (
+              <div className="relative w-48">
+                <input
+                  id={wire.id}
+                  name="update_check_interval_days"
+                  type="number"
+                  inputMode="numeric"
+                  min={UPDATE_INTERVAL_MIN}
+                  max={UPDATE_INTERVAL_MAX}
+                  step={1}
+                  value={raw}
+                  aria-describedby={wire.describedBy}
+                  aria-invalid={wire.invalid}
+                  onChange={(event) => {
+                    setRaw(event.target.value);
+                    setSaved(false);
+                    setError(null);
+                  }}
+                  className={`${inputFace} h-9 ${wire.invalid ? "border-danger" : "border-border"} ${FOCUS} pr-14 tabular-nums`}
+                />
+                <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-meta text-muted">
+                  {t("settings.update.unit")}
+                </span>
+              </div>
+            )}
+          </FieldShell>
         </div>
 
         {/* The saved line: the write landed, the row holds this answer. */}
@@ -237,7 +234,7 @@ export function UpdatesSection({
           <button
             type="submit"
             disabled={!dirty || busy}
-            className={`rounded bg-primary px-4 py-2 text-meta font-semibold text-primary-foreground shadow-sm transition-all hover:opacity-95 ${FOCUS} ${!dirty || busy ? "cursor-not-allowed opacity-60" : ""}`}
+            className={`rounded-[var(--radius-control)] bg-primary px-4 py-2 text-meta font-semibold text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 ${FOCUS} ${!dirty || busy ? "cursor-not-allowed opacity-60" : ""}`}
           >
             {busy ? t("settings.update.saving") : t("settings.update.save")}
           </button>

@@ -53,7 +53,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useLocalizedError } from "@shell/lib/api/errors";
 import { BookCover } from "@shell/lib/cover/BookCover";
 import { useTranslation, type MessageKey } from "@shell/lib/i18n";
-import { useCreateNovel } from "@shell/lib/query";
+import { useCreateNovel } from "./writingQuery";
 import { formatWordCount } from "@shell/lib/words";
 import { Icon } from "@shell/ui/icons";
 import { useEscapeRefusal, useModalKeys } from "@shell/ui/modalKeys";
@@ -71,13 +71,7 @@ import {
   wouldOverflow,
   type Band,
 } from "./newBook";
-
-/** The brand serif, the BookCover pattern: one stack, read from the token. */
-const SERIF = "[font-family:var(--font-serif)]";
-
-/** The shell's focus ring on every control the dialog offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
+import { FOCUS, SERIF } from "@shell/ui/card";
 
 /** The draft's slider range and step live in the model (newBook.ts), pinned
  *  beside the default and the column's ceiling. */
@@ -127,6 +121,7 @@ export function NewBookDialog({ onClose }: { onClose: (created: boolean) => void
   const headingId = useId();
   const titleInputId = useId();
   const titleErrorId = useId();
+  const titleHintId = useId();
   const genreLabelId = useId();
   const wordsId = useId();
   const formId = useId();
@@ -154,7 +149,7 @@ export function NewBookDialog({ onClose }: { onClose: (created: boolean) => void
   // #895), the busy hold the dialog's own Escape rule.
   const escapeRefusal = useEscapeRefusal(busy, false);
   const escapeNotice = useModalKeys(panelRef, () => onClose(false), {
-    refusal: escapeRefusal,
+    ...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {}),
   });
 
   function togglePill(value: string) {
@@ -174,7 +169,7 @@ export function NewBookDialog({ onClose }: { onClose: (created: boolean) => void
     create.mutate(
       {
         title: title.trim(),
-        genre: pills.length > 0 ? joinGenres(pills) : undefined,
+        ...(pills.length > 0 ? { genre: joinGenres(pills) } : {}),
         target_words: words,
       },
       {
@@ -274,7 +269,7 @@ export function NewBookDialog({ onClose }: { onClose: (created: boolean) => void
                     maxLength={200}
                     required
                     aria-invalid={!complete}
-                    aria-describedby={!complete ? titleErrorId : undefined}
+                    aria-describedby={!complete ? `${titleHintId} ${titleErrorId}` : titleHintId}
                     value={title}
                     onChange={(event) => setTitle(event.target.value)}
                     placeholder={t("writing.shelf.dialog.titlePlaceholder")}
@@ -288,7 +283,7 @@ export function NewBookDialog({ onClose }: { onClose: (created: boolean) => void
                     </span>
                   )}
                 </div>
-                <p className="flex items-center gap-1.5 text-meta text-muted">
+                <p id={titleHintId} className="flex items-center gap-1.5 text-meta text-muted">
                   <span className="text-focus">
                     <Icon name="historyEdu" size={14} />
                   </span>
@@ -458,7 +453,7 @@ export function NewBookDialog({ onClose }: { onClose: (created: boolean) => void
                     type="button"
                     disabled={!complete}
                     onClick={submit}
-                    className={`mt-1 inline-flex items-center gap-1 text-meta font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS} ${!complete ? "cursor-not-allowed opacity-50" : ""}`}
+                    className={`mt-1 inline-flex min-h-6 items-center gap-1 text-meta font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS} ${!complete ? "cursor-not-allowed opacity-50" : ""}`}
                   >
                     {t("writing.shelf.error.retry")}
                     <Icon name="refresh" size={12} />

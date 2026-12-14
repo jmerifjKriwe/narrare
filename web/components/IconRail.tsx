@@ -76,13 +76,7 @@ import type { Theme } from "../lib/theme";
 import { Icon, type IconName } from "../ui/icons";
 import { useModalKeys } from "../ui/modalKeys";
 import { initialsFrom, useChromeNovels } from "./chrome";
-
-/** The brand serif, the BookCover pattern: one stack, read from the token. */
-const SERIF = "[font-family:var(--font-serif)]";
-
-/** The shell's focus ring on every control the rail offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
+import { FOCUS, SERIF } from "../ui/card";
 
 /** The expanded rail's labels: zero width and invisible while collapsed,
  *  revealed as the rail glides open — and always open on a coarse pointer,
@@ -199,6 +193,10 @@ export function IconRail({
   // The Einstellungen door's active face: the settings area is matched — the
   // hub and its two subpages (#981) are one location (the route ids, never a
   // parsed pathname — the chrome's own discipline). One area, three surfaces.
+  // The statistics page (#1037): writing's second shelf surface. The shelf
+  // door marks the writing area there by its path, as the shelf door itself
+  // is exact — the top bar's statistics face reads the same path.
+  const statisticsActive = pathname === "/statistics";
   const settingsActive = useRouterState({
     select: (state) =>
       state.matches.some(
@@ -377,15 +375,9 @@ export function IconRail({
    *  a target measures it, the chapter count otherwise. Never the mock. */
   function bookMeta(novel: Novel): string {
     const target = novel.target_words;
-    const fact =
-      target != null && target > 0
-        ? t("writing.shelf.card.percent", {
-            percent: Math.floor(Math.min(100, Math.max(0, (novel.word_count / target) * 100))),
-          }) +
-          (novel.status != null && novel.status in STATUS_KEYS
-            ? ` (${t(STATUS_KEYS[novel.status])})`
-            : "")
-        : t("writing.shelf.chapters", { count: novel.chapter_count });
+    const statusKey = novel.status != null && novel.status in STATUS_KEYS ? STATUS_KEYS[novel.status] : undefined;
+    const statusSuffix = statusKey !== undefined ? ` (${t(statusKey)})` : "";
+    const fact = target != null && target > 0 ? t("writing.shelf.card.percent", { percent: Math.floor(Math.min(100, Math.max(0, (novel.word_count / target) * 100))) }) + statusSuffix : t("writing.shelf.chapters", { count: novel.chapter_count });
     return [novel.genre, fact].filter(Boolean).join(" • ");
   }
 
@@ -403,7 +395,7 @@ export function IconRail({
   const authorName = settings.data?.author_name ?? null;
   const email = settings.data?.email ?? null;
   const userName = authorName ?? email ?? t("shell.rail.user");
-  const initials = initialsFrom(authorName ?? (email !== null ? email.split("@")[0] : null));
+  const initials = initialsFrom(authorName ?? (email !== null ? email.split("@").slice(0, 1).join("") : null));
   const userTitle =
     authorName !== null || email !== null
       ? t("shell.rail.user.named", { name: userName })
@@ -444,7 +436,7 @@ export function IconRail({
             onClick={onNavigate}
             aria-label={t("app.title")}
             title={`${t("app.title")} / ${t("shell.brand.tagline")}`}
-            className={`${SERIF} flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary text-base font-bold text-primary-foreground shadow-sm transition-all hover:opacity-95 group-hover/rail:h-8 group-hover/rail:w-8 pointer-coarse:h-8 pointer-coarse:w-8 max-lg:h-8 max-lg:w-8 ${FOCUS}`}
+            className={`${SERIF} flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary text-base font-bold text-primary-foreground shadow-sm transition-[height,width,opacity] duration-150 hover:opacity-95 group-hover/rail:h-8 group-hover/rail:w-8 pointer-coarse:h-8 pointer-coarse:w-8 max-lg:h-8 max-lg:w-8 ${FOCUS}`}
           >
             N
           </Link>
@@ -703,9 +695,14 @@ export function IconRail({
               );
             }
             // The settings entry marks the settings area on every settings
-            // route (#981); every other plain door is exact.
+            // route (#981), and the shelf entry marks the writing area on
+            // the statistics page (#1037); every other plain door is exact.
             const isCurrent =
-              entry.to === "/settings" ? settingsActive : pathname === entry.to;
+              entry.to === "/settings"
+                ? settingsActive
+                : entry.to === "/"
+                  ? statisticsActive || pathname === entry.to
+                  : pathname === entry.to;
             return entry.to !== undefined ? (
               <Link
                 key={entry.label}
@@ -772,7 +769,7 @@ export function IconRail({
           className="flex w-full items-center justify-center gap-2 rounded border border-transparent p-0 transition-colors group-hover/rail:justify-start group-hover/rail:border-border/40 group-hover/rail:bg-surface-container-low/60 group-hover/rail:p-1.5 pointer-coarse:justify-start pointer-coarse:border-border/40 pointer-coarse:bg-surface-container-low/60 pointer-coarse:p-1.5 max-lg:justify-start max-lg:border-border/40 max-lg:bg-surface-container-low/60 max-lg:p-1.5"
           title={userTitle}
         >
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border bg-surface-container-low text-meta font-semibold text-foreground transition-all group-hover/rail:h-6 group-hover/rail:w-6 group-hover/rail:bg-surface-container-lowest group-hover/rail:text-[10px] group-hover/rail:font-bold pointer-coarse:h-6 pointer-coarse:w-6 pointer-coarse:bg-surface-container-lowest pointer-coarse:text-[10px] pointer-coarse:font-bold max-lg:h-6 max-lg:w-6 max-lg:bg-surface-container-lowest max-lg:text-[10px] max-lg:font-bold">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border bg-surface-container-low text-meta font-semibold text-foreground transition-[height,width,background-color,color,font-size,font-weight] duration-150 group-hover/rail:h-6 group-hover/rail:w-6 group-hover/rail:bg-surface-container-lowest group-hover/rail:text-[10px] group-hover/rail:font-bold pointer-coarse:h-6 pointer-coarse:w-6 pointer-coarse:bg-surface-container-lowest pointer-coarse:text-[10px] pointer-coarse:font-bold max-lg:h-6 max-lg:w-6 max-lg:bg-surface-container-lowest max-lg:text-[10px] max-lg:font-bold">
             {initials ?? <Icon name="person" size={16} />}
           </span>
           <span className={`${LABEL} text-meta font-medium text-foreground`}>{userName}</span>

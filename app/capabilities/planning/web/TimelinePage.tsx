@@ -29,8 +29,10 @@
  *   ledger pattern).
  * - The scene-status counters derive from the per-chapter fan-out
  *   (`useNovelScenes`): every real status counted (verfasst, in Arbeit,
- *   geplant) plus the events' own honest „ohne Datum" count. A failed
- *   fan-out invents no numbers — the counters simply do not stand.
+ *   geplant), the written scenes without a plan counted from the
+ *   aggregate's own `unplanned`, plus the events' own honest „ohne
+ *   Datum" count. A failed fan-out invents no numbers — the counters
+ *   simply do not stand.
  * - The subbar with the sub-nav sibling doors (the drafts' mechanism:
  *   Chronologie / Storyboard / Kausalitätsleiste) stands in EVERY state —
  *   pending, outage, empty, populated (W5 #923's rule); only the body
@@ -44,9 +46,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useTranslation } from "@shell/lib/i18n";
 import { usePageTitle } from "@shell/lib/pageTitle";
-import { useChaptersQuery, useNovelScenes, useTimelineEvents } from "@shell/lib/query";
+import { useChaptersQuery } from "@shell/lib/query";
+import { useNovelScenes, useTimelineEvents } from "./planningQuery";
 import { FOCUS } from "@shell/ui/card";
+import { EmptyState, ErrorState, LoadingState } from "@shell/ui/feedback";
 import { Icon } from "@shell/ui/icons";
+import { SubBar } from "@shell/ui/subBar";
 
 import type { TimelineEvent } from "@shell/lib/api/client";
 import { CreateEventDialog, DeleteEventDialog, EditEventDialog } from "./timelineDialogs";
@@ -67,7 +72,7 @@ type Dialog =
 /** The draft's chip faces on the shell's tokens: a rounded mark of the
  *  meta register, primary-lifted when the filter it carries is on. */
 function chipClass(active: boolean): string {
-  return `rounded-[var(--radius-control)] px-2 py-0.5 text-meta transition-colors ${FOCUS} ${
+  return `inline-flex min-h-6 items-center rounded-[var(--radius-control)] px-2 py-0.5 text-meta transition-colors ${FOCUS} ${
     active ? "bg-primary/15 font-semibold text-primary" : "bg-surface-container text-foreground hover:bg-secondary/15"
   }`;
 }
@@ -171,15 +176,19 @@ export function TimelinePage() {
     let complete = 0;
     let inProgress = 0;
     let planned = 0;
+    let unplanned = 0;
     for (const aggregate of scenes.data) {
       for (const scene of aggregate.scenes) {
         if (scene.status === "complete") complete += 1;
         else if (scene.status === "in_progress") inProgress += 1;
         else planned += 1;
       }
+      // A written scene no plan links has no lifecycle status of its own;
+      // it is counted as unplanned, never folded into the plans' statuses.
+      unplanned += aggregate.counts.unplanned;
     }
     const withoutDate = eventList.filter((event) => event.date_label === "").length;
-    return { complete, inProgress, planned, withoutDate };
+    return { complete, inProgress, planned, unplanned, withoutDate };
   }, [events.isSuccess, chapters.isSuccess, scenes.isSuccess, scenes.data, eventList]);
 
   const pending = events.isPending;
@@ -286,15 +295,27 @@ export function TimelinePage() {
           mechanism with the knowledge surfaces: the bar stands in EVERY
           state — pending, failed, empty, populated — so the sibling doors
           never vanish behind an honest face; only the body below varies. */}
-      <div className="flex shrink-0 flex-col gap-2 border-b border-border bg-surface-container-low px-4 py-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="flex items-center gap-1.5 rounded-full border border-rule bg-card px-3 py-1 text-meta font-semibold text-foreground shadow-card">
-              <span className="text-primary">
-                <Icon name="planning" size={15} />
-              </span>
-              {t("planning.timeline.title")}
+      <SubBar
+        heading
+        label={
+          <>
+            <span className="text-primary">
+              <Icon name="planning" size={15} />
             </span>
+            {t("planning.timeline.title")}
+          </>
+        }
+        actions={
+          <button
+            type="button"
+            id="timeline-new-event"
+            onClick={() => setDialog({ kind: "create", openerId: "timeline-new-event" })}
+            className={`inline-flex items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-3 py-1 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 ${FOCUS}`}
+          >
+            <Icon name="plus" size={14} /> {t("planning.timeline.newEvent")}
+          </button>
+        }
+      >
             {/* The sub-nav doors — the drafts' Chronologie / Storyboard /
                 Kausalitätsleiste. The siblings' surfaces land with their
                 own tasks this wave; the routes stand, so the doors walk. */}
@@ -306,7 +327,7 @@ export function TimelinePage() {
               }}
               className={`flex items-center gap-1.5 rounded-full border border-rule bg-card px-3 py-1 text-meta text-foreground shadow-card transition-colors hover:bg-surface-container ${FOCUS}`}
             >
-              <Icon name="viewList" size={14} /> {t("planning.sub.storyboard")}
+              <Icon name="viewList" size={14} /> {t("planning.storyboard.title")}
             </button>
             <button
               type="button"
@@ -318,20 +339,12 @@ export function TimelinePage() {
             >
               <Icon name="waves" size={14} /> {t("planning.sub.causality")}
             </button>
-          </div>
-          <button
-            type="button"
-            id="timeline-new-event"
-            onClick={() => setDialog({ kind: "create", openerId: "timeline-new-event" })}
-            className={`inline-flex items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-3 py-1 text-meta font-medium text-primary-foreground shadow-sm transition-all hover:opacity-95 ${FOCUS}`}
-          >
-            <Icon name="plus" size={14} /> {t("planning.timeline.newEvent")}
-          </button>
-        </div>
+        </SubBar>
         {/* The filters row: the name chips (the events' own free-text
             names), the quick filters, and the chapter-sequence view — an
             honest disabled gap: no draft drew its face. */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+        <div className="shrink-0 border-b border-border bg-surface-container-low px-4 py-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <span
               data-testid="timeline-name-filters"
@@ -366,7 +379,7 @@ export function TimelinePage() {
                   type="button"
                   aria-pressed={quick === key}
                   onClick={() => setQuick(key)}
-                  className={`rounded-[calc(var(--radius-control)-2px)] px-2.5 py-0.5 text-meta font-semibold transition-colors ${FOCUS} ${
+                  className={`inline-flex min-h-6 items-center rounded-[calc(var(--radius-control)-2px)] px-2.5 py-0.5 text-meta font-semibold transition-colors ${FOCUS} ${
                     quick === key ? "bg-surface-container text-primary" : "text-muted hover:text-foreground"
                   }`}
                 >
@@ -394,41 +407,34 @@ export function TimelinePage() {
               {t("planning.timeline.chaptersUnavailable")}
             </p>
           )}
+          </div>
         </div>
-      </div>
 
       {/* The body — the honest state's own face; the bar above stays. */}
       {pending ? (
         <div className="flex min-h-0 flex-1 items-center justify-center">
-          <p role="status" className="text-body text-muted">
-            {t("planning.timeline.loading")}
-          </p>
+          <LoadingState label={t("planning.timeline.loading")} />
         </div>
       ) : failed ? (
         <div className="flex min-h-0 flex-1 items-center justify-center p-6">
-          <div role="alert" className="space-y-2 rounded-[var(--radius-surface)] border border-danger/40 bg-panel p-5 text-center">
-            <p className="text-body text-danger">{t("planning.timeline.loadFailed")}</p>
-            <button
-              type="button"
-              onClick={() => {
-                void events.refetch();
-                void chapters.refetch();
-                void scenes.refetch();
-              }}
-              className={`rounded border border-border bg-surface-container-low px-3 py-1.5 text-meta font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS}`}
-            >
-              {t("planning.timeline.retry")}
-            </button>
-          </div>
+          <ErrorState
+            title={t("planning.timeline.loadFailed")}
+            retryLabel={t("planning.timeline.retry")}
+            onRetry={() => {
+              void events.refetch();
+              void chapters.refetch();
+              void scenes.refetch();
+            }}
+          />
         </div>
       ) : eventList.length === 0 ? (
         <div className="flex min-h-0 flex-1 items-center justify-center p-6">
-          <div data-testid="timeline-empty" className="max-w-sm space-y-2 rounded-[var(--radius-surface)] border border-border bg-panel p-8 text-center">
-            <span className="inline-block text-muted">
-              <Icon name="planning" size={28} />
-            </span>
-            <p className="text-body font-semibold text-foreground">{t("planning.timeline.empty")}</p>
-            <p className="text-meta text-muted">{t("planning.timeline.emptyNote")}</p>
+          <div data-testid="timeline-empty" className="w-full max-w-sm">
+            <EmptyState
+              title={t("planning.timeline.empty")}
+              description={t("planning.timeline.emptyNote")}
+              icon={<Icon name="planning" size={28} />}
+            />
           </div>
         </div>
       ) : visible.length === 0 ? (
@@ -476,6 +482,10 @@ export function TimelinePage() {
                   </span>
                   <span className="flex items-center gap-1">
                     <span aria-hidden="true" className="h-2 w-2 rounded-full bg-outline" />
+                    {t("planning.timeline.scenesUnplanned", { count: counters.unplanned })}
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <span aria-hidden="true" className="h-2 w-2 rounded-full bg-outline" />
                     {t("planning.timeline.eventsWithoutDate", { count: counters.withoutDate })}
                   </span>
                 </div>
@@ -502,7 +512,7 @@ export function TimelinePage() {
                         void chapters.refetch();
                         void scenes.refetch();
                       }}
-                      className={`font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
+                      className={`inline-flex min-h-6 items-center font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
                     >
                       {t("planning.timeline.retry")}
                     </button>
@@ -548,7 +558,7 @@ export function TimelinePage() {
                     type="button"
                     id="timeline-add-note"
                     onClick={() => setDialog({ kind: "create", openerId: "timeline-add-note" })}
-                    className={`inline-flex items-center gap-1 text-meta font-semibold text-primary underline-offset-2 transition-colors hover:underline ${FOCUS}`}
+                    className={`inline-flex min-h-6 items-center gap-1 text-meta font-semibold text-primary underline-offset-2 transition-colors hover:underline ${FOCUS}`}
                   >
                     <Icon name="plus" size={13} /> {t("planning.timeline.addNote")}
                   </button>

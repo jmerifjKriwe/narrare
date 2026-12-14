@@ -54,8 +54,10 @@ targets a row the caller named and an absent row is an error, such as deleting
 a scene by id, a rowcount of 0 raises `NotFoundError`. Where an empty set is
 valid, a rowcount of 0 is fine: `_Scenes.replace_for_chapter` in
 `app/kernel/interchange/engine.py` may delete no scenes from a chapter that has
-none, and the scoped updates in `touch_exported` and the `renumber` methods of
-`app/capabilities/writing/repository.py` need no existence error.
+none, and the scoped updates in `touch_exported`
+(`app/capabilities/writing/novel_repository.py`) and the `renumber` methods of
+`app/capabilities/writing/chapter_repository.py` and
+`app/capabilities/writing/scene_repository.py` need no existence error.
 
 Some code legitimately acts without a requesting user, and is not a finding:
 
