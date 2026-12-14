@@ -482,12 +482,15 @@ drift.
   aggregation unchanged so both contracts share one NULL-cost reading.
   Verified against that branch (2026-12-14): the *shape* is compatible
   (standalone kernel-table read, `user_id` filter in every clause), the
-  *arithmetic* is not — 2.1 §6.3 makes a whole figure NULL when any
+  *arithmetic* was not — 2.1 §6.3 makes a whole figure NULL when any
   counted call lacks it, while settled O2 here sums the non-NULL rows
-  and reports priced/unpriced coverage. Lifting it unchanged would
-  change O2, which needs the owner; until the owner aligns the two
-  readings, 2.8 keeps O2 semantics and the shared seam is the
-  standalone-function discipline, not identical arithmetic. 2.1 §7 also
+  and reports priced/unpriced coverage. **Alignment settled by the
+  owner 2026-12-14 (card p2-null-alignment): O2 governs the shared
+  aggregation.** At 2.8 build time, 2.1's `usage_for_run` is
+  expanded/parameterized to the O2 semantics (known sums + coverage
+  numbers); until then, 2.1's runs-read keeps its current behaviour in
+  flight. The O5 index re-check below is unchanged by this alignment.
+  2.1 §7 also
   proposes `(user_id, run_id)` / `(user_id, job_id)` indexes revising
   head `bed4cdecd2b1`; if 2.1 lands first, O5's measurement re-checks
   against them. The evidence spec's deferral of a runs/stats read to
@@ -516,13 +519,14 @@ drift.
   (NULL vs. 0.0, `catalog.py:223-255`); the aggregation must not
   collapse them. Totals invariant and per-group null rules are tested
   directly.
-- **Two NULL-cost readings (2.1 vs. settled O2).** 2.1 §6.3 (per-run:
-  any unreported figure nulls the sum) and O2 (per-period: sum priced
-  rows, report coverage) answer different questions, but 2.1 §9
-  proposes one shared reading. Mitigation for now: the divergence is
-  recorded in Dependencies with both rules quoted; neither contract
-  lifts the other's arithmetic unchanged without an owner decision
-  aligning them.
+- **Two NULL-cost readings (2.1 vs. settled O2) — settled.** 2.1 §6.3
+  (per-run: any unreported figure nulls the sum) and O2 (per-period:
+  sum priced rows, report coverage) answer different questions, and
+  2.1 §9 proposed one shared reading. **Owner decision 2026-12-14: O2
+  governs the shared aggregation** — at 2.8 build time `usage_for_run`
+  is expanded/parameterized to known sums plus coverage numbers, and
+  until then 2.1's runs-read keeps its current (strict) behaviour in
+  flight (Dependencies).
 - **Audit growth vs. the existing index.** Unmeasured. The
   verification plan seeds a large audit slice (tens of thousands of
   rows for one user, a second user's rows beside them) and times the

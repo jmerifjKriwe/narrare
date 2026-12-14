@@ -76,7 +76,7 @@ Expected: FAIL — `app/kernel/llm/usage.py` does not exist.
 
 - [ ] **Step 3: Implement `summarise` in `app/kernel/llm/usage.py` and the route in `app/kernel/llm/router.py` per the Interfaces block**
 
-Semantics pinned by design §Recommended design: repository-scoped user filter; cutoff `datetime.now(UTC) - timedelta(days=days)` in Python, no bound for `days=0`; errors via `count(*) FILTER (WHERE status = ERROR)`; token sums NULL when a group is all-NULL; cost sum over non-NULL only, `None` when `priced_calls == 0`, priced-at-zero rows count as priced; order `calls DESC`, group key ASC; select only measure columns — never `prompt_text`/`response_text`. Mount in `app/api/main.py` beside the jobs router (`:213-214`). 2.1's refreshed per-run aggregation (§6.3 all-or-nothing NULL rule) is a different reading — settled O2 semantics govern this endpoint; do not lift 2.1 arithmetic unchanged (design, Dependencies).
+Semantics pinned by design §Recommended design: repository-scoped user filter; cutoff `datetime.now(UTC) - timedelta(days=days)` in Python, no bound for `days=0`; errors via `count(*) FILTER (WHERE status = ERROR)`; token sums NULL when a group is all-NULL; cost sum over non-NULL only, `None` when `priced_calls == 0`, priced-at-zero rows count as priced; order `calls DESC`, group key ASC; select only measure columns — never `prompt_text`/`response_text`. Mount in `app/api/main.py` beside the jobs router (`:213-214`). 2.1's refreshed per-run aggregation (§6.3 all-or-nothing NULL rule) is superseded for the shared aggregation by the owner's 2026-12-14 alignment: settled O2 semantics govern this endpoint, and at 2.8 build time `usage_for_run` is expanded/parameterized to them (design, Dependencies).
 
 - [ ] **Step 4: Run the backend tests to verify they pass; regenerate the client**
 
@@ -200,7 +200,7 @@ This task is documentation-plus-verification only, deliberately separate from th
 
 - [ ] **Step 1: Measurement gate for O5 (index)**
 
-Seed a large audit slice in a throwaway test database — tens of thousands of `llm_calls` rows for one user with a second user's rows beside them (the design's seeded-slice shape) — and time `summarise(days=30)`; record the number in the task report. If 2.1 has landed by then with its `(user_id, run_id)`/`(user_id, job_id)` indexes (revising head `bed4cdecd2b1`), re-check the timing against them before concluding O5a. If the read is comfortably interactive (order of a second or less on this seeded volume), O5a stands and no migration is written. If not, stop and return to the owner with the measurement — the index becomes its own reviewed decision, not a silent addition.
+Seed a large audit slice in a throwaway test database — tens of thousands of `llm_calls` rows for one user with a second user's rows beside them (the design's seeded-slice shape) — and time `summarise(days=30)`; record the number in the task report. If 2.1 has landed by then with its `(user_id, run_id)`/`(user_id, job_id)` indexes (revising head `bed4cdecd2b1`), re-check the timing against them before concluding O5a (this re-check is unchanged by the NULL alignment). If the read is comfortably interactive (order of a second or less on this seeded volume), O5a stands and no migration is written. If not, stop and return to the owner with the measurement — the index becomes its own reviewed decision, not a silent addition.
 
 - [ ] **Step 2: Run the full touched gates and read the output**
 
