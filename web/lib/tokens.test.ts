@@ -730,9 +730,8 @@ describe("the foundation tokens (D7)", () => {
 // ---------------------------------------------------------------------------
 // The corpus call-site ratchet (D12, Task 3; transition-all from #1388,
 // Task 4): upper-bound against the per-file baseline below, re-measured
-// on the Task 3 HEAD. A file may drop below its baseline freely
-// (cleaning a site never fails, and never requires touching this file
-// from a capability seam); a count above the baseline — or any
+// on the final tree at branch close. A file may drop below its baseline
+// freely (cleaning a site never fails); a count above the baseline — or any
 // occurrence in a file the baseline does not name — fails. Two patterns
 // sit at zero with no baseline entries, so any occurrence fails:
 // transition-all (Task 11 burned the last 16 writing sites to zero and
@@ -766,19 +765,23 @@ const RATCHET_PATTERNS: Record<string, RegExp> = {
   "transition-all": /\btransition-all\b/g,
 };
 
-/** Per-file upper bounds, re-measured on the Task 3 HEAD. Paths are
- * relative to the repo root, POSIX separators. transition-all carries
- * no entries: at zero since Task 11 it fails on any occurrence (its
- * Task 4 baseline was 73 sites in 44 files, #1388). Entries a seam
- * cleans are tolerated — an upper bound never fails downward. */
+/** Per-file upper bounds, re-measured on the final tree at branch close
+ * (Task 11): every allowance equals the count the migration seams left
+ * in that file, so cleaning a site buys no resurrection headroom.
+ * Paths are relative to the repo root, POSIX separators. Renaming a
+ * baselined file moves its entry to the new path — allowances are
+ * path-keyed and a new path starts at zero (the existence test below
+ * fails on entries whose file no longer exists). transition-all
+ * carries no entries: at zero since Task 11 it fails on any occurrence
+ * (its Task 4 baseline was 73 sites in 44 files, #1388). */
 const RATCHET_BASELINE: Record<string, Partial<Record<string, number>>> = {
-  "app/capabilities/knowledge/web/DossiersPage.tsx": { "micro-type": 4, "bare-rounded": 4 },
+  "app/capabilities/knowledge/web/DossiersPage.tsx": { "micro-type": 4, "bare-rounded": 3 },
   "app/capabilities/knowledge/web/EntityDossier.tsx": { "micro-type": 2, "banned-shadow": 1, "bare-rounded": 8 },
   "app/capabilities/knowledge/web/KnowledgeDock.tsx": { "micro-type": 19, "banned-shadow": 2, "bare-rounded": 9, "scale-rounded": 5 },
-  "app/capabilities/knowledge/web/LoreGraphPage.tsx": { "micro-type": 5, "bare-rounded": 4 },
-  "app/capabilities/knowledge/web/SourcesPage.tsx": { "micro-type": 1, "banned-shadow": 3, "bare-rounded": 7 },
+  "app/capabilities/knowledge/web/LoreGraphPage.tsx": { "micro-type": 5, "bare-rounded": 3 },
+  "app/capabilities/knowledge/web/SourcesPage.tsx": { "micro-type": 1, "banned-shadow": 3, "bare-rounded": 6 },
   "app/capabilities/knowledge/web/SuggestedMark.tsx": { "micro-type": 1, "bare-rounded": 1 },
-  "app/capabilities/knowledge/web/dialogPrimitives.tsx": { "banned-shadow": 2, "bare-rounded": 7, "scale-rounded": 3 },
+  "app/capabilities/knowledge/web/dialogPrimitives.tsx": { "banned-shadow": 2, "bare-rounded": 6, "scale-rounded": 3 },
   "app/capabilities/knowledge/web/entityCreate/ChipInput.tsx": { "micro-type": 2, "bare-rounded": 2 },
   "app/capabilities/knowledge/web/entityCreate/EntityCreateDialog.tsx": { "micro-type": 3, "banned-shadow": 1, "bare-rounded": 6, "scale-rounded": 1 },
   "app/capabilities/knowledge/web/entityCreate/RelationRows.tsx": { "micro-type": 7, "bare-rounded": 4 },
@@ -788,50 +791,48 @@ const RATCHET_BASELINE: Record<string, Partial<Record<string, number>>> = {
   "app/capabilities/knowledge/web/interview/SessionList.tsx": { "micro-type": 6, "bare-rounded": 4 },
   "app/capabilities/knowledge/web/interview/Transcript.tsx": { "micro-type": 17, "bare-rounded": 12 },
   "app/capabilities/knowledge/web/interview/TypeChooser.tsx": { "micro-type": 1, "bare-rounded": 2 },
-  "app/capabilities/knowledge/web/relationDialogs.tsx": { "micro-type": 3, "bare-rounded": 2 },
-  "app/capabilities/planning/web/CausalityPage.tsx": { "micro-type": 14, "banned-shadow": 7, "bare-rounded": 1 },
-  "app/capabilities/planning/web/StoryboardPage.tsx": { "micro-type": 9, "banned-shadow": 3, "bare-rounded": 4 },
-  "app/capabilities/planning/web/TimelinePage.tsx": { "micro-type": 4, "banned-shadow": 1, "bare-rounded": 2, "arbitrary-rounded": 1 },
-  "app/capabilities/planning/web/confirmDialogs.tsx": { "banned-shadow": 2, "bare-rounded": 4 },
-  "app/capabilities/planning/web/eventDialogs.tsx": { "micro-type": 2 },
+  "app/capabilities/knowledge/web/relationDialogs.tsx": { "micro-type": 1, "bare-rounded": 2 },
+  "app/capabilities/planning/web/CausalityPage.tsx": { "micro-type": 14, "banned-shadow": 6 },
+  "app/capabilities/planning/web/StoryboardPage.tsx": { "micro-type": 9, "banned-shadow": 3, "bare-rounded": 3 },
+  "app/capabilities/planning/web/TimelinePage.tsx": { "micro-type": 4, "banned-shadow": 1, "bare-rounded": 1, "arbitrary-rounded": 1 },
+  "app/capabilities/planning/web/confirmDialogs.tsx": { "banned-shadow": 2, "bare-rounded": 2 },
   "app/capabilities/planning/web/linkDialog.tsx": { "bare-rounded": 1 },
-  "app/capabilities/planning/web/remapDialog.tsx": { "banned-shadow": 1, "bare-rounded": 2, "scale-rounded": 2 },
-  "app/capabilities/planning/web/sceneDrillIn.tsx": { "micro-type": 10, "banned-shadow": 7, "bare-rounded": 7, "scale-rounded": 2 },
-  "app/capabilities/planning/web/sceneEditDialog.tsx": { "micro-type": 2, "banned-shadow": 1, "bare-rounded": 4 },
-  "app/capabilities/planning/web/storyboardPrimitives.tsx": { "bare-rounded": 2, "scale-rounded": 4 },
-  "app/capabilities/planning/web/timelinePrimitives.tsx": { "micro-type": 1, "banned-shadow": 2, "bare-rounded": 7, "scale-rounded": 3 },
-  "app/capabilities/prompts/web/PromptEditor.tsx": { "micro-type": 3, "banned-shadow": 6, "bare-rounded": 21, "scale-rounded": 3 },
-  "app/capabilities/prompts/web/PromptsPage.tsx": { "micro-type": 2, "banned-shadow": 4, "bare-rounded": 8, "scale-rounded": 4 },
-  "app/capabilities/prompts/web/liveTest.tsx": { "banned-shadow": 3, "bare-rounded": 4, "scale-rounded": 1 },
-  "app/capabilities/prompts/web/refusal.tsx": { "bare-rounded": 1 },
-  "app/capabilities/settings/web/AtelierDefaultsForm.tsx": { "micro-type": 2, "banned-shadow": 4, "bare-rounded": 7, "scale-rounded": 4 },
+  "app/capabilities/planning/web/remapDialog.tsx": { "banned-shadow": 1, "bare-rounded": 1, "scale-rounded": 2 },
+  "app/capabilities/planning/web/sceneDrillIn.tsx": { "micro-type": 10, "banned-shadow": 7, "bare-rounded": 2, "scale-rounded": 2 },
+  "app/capabilities/planning/web/sceneEditDialog.tsx": { "banned-shadow": 1, "bare-rounded": 2 },
+  "app/capabilities/planning/web/storyboardPrimitives.tsx": { "scale-rounded": 4 },
+  "app/capabilities/planning/web/timelinePrimitives.tsx": { "banned-shadow": 2, "bare-rounded": 2, "scale-rounded": 3 },
+  "app/capabilities/prompts/web/PromptEditor.tsx": { "micro-type": 3, "banned-shadow": 6, "bare-rounded": 19, "scale-rounded": 3 },
+  "app/capabilities/prompts/web/PromptsPage.tsx": { "banned-shadow": 4, "bare-rounded": 8, "scale-rounded": 4 },
+  "app/capabilities/prompts/web/liveTest.tsx": { "banned-shadow": 3, "bare-rounded": 2, "scale-rounded": 1 },
+  "app/capabilities/settings/web/AtelierDefaultsForm.tsx": { "micro-type": 1, "banned-shadow": 4, "bare-rounded": 5, "scale-rounded": 4 },
   "app/capabilities/settings/web/SettingsPage.tsx": { "micro-type": 4, "banned-shadow": 2, "bare-rounded": 6, "scale-rounded": 8 },
-  "app/capabilities/settings/web/UpdatesSection.tsx": { "micro-type": 3, "banned-shadow": 2, "bare-rounded": 4, "scale-rounded": 1 },
+  "app/capabilities/settings/web/UpdatesSection.tsx": { "micro-type": 1, "banned-shadow": 2, "bare-rounded": 2, "scale-rounded": 1 },
   "app/capabilities/settings/web/ai-rules/AiRulesPage.tsx": { "banned-shadow": 6, "bare-rounded": 11, "scale-rounded": 3 },
-  "app/capabilities/settings/web/ai-rules/DeleteConfirmDialog.tsx": { "banned-shadow": 1, "bare-rounded": 2, "scale-rounded": 1 },
+  "app/capabilities/settings/web/ai-rules/DeleteConfirmDialog.tsx": { "banned-shadow": 1, "scale-rounded": 1 },
   "app/capabilities/settings/web/ai-rules/catalogCard.tsx": { "banned-shadow": 1, "bare-rounded": 2 },
   "app/capabilities/settings/web/ai-rules/diagnoseSection.tsx": { "micro-type": 1, "banned-shadow": 5, "bare-rounded": 3, "scale-rounded": 4 },
   "app/capabilities/settings/web/ai-rules/embeddingSection.tsx": { "banned-shadow": 5, "bare-rounded": 1, "scale-rounded": 1 },
-  "app/capabilities/settings/web/ai-rules/embeddingShared.tsx": { "banned-shadow": 1, "bare-rounded": 7 },
-  "app/capabilities/settings/web/ai-rules/endpointFormCard.tsx": { "micro-type": 1, "banned-shadow": 1, "bare-rounded": 1 },
-  "app/capabilities/settings/web/ai-rules/modelsSection.tsx": { "micro-type": 3, "banned-shadow": 3, "bare-rounded": 8, "scale-rounded": 3 },
-  "app/capabilities/settings/web/ai-rules/providerShared.tsx": { "bare-rounded": 4 },
-  "app/capabilities/settings/web/ai-rules/providersSection.tsx": { "micro-type": 3, "banned-shadow": 5, "bare-rounded": 11, "scale-rounded": 4 },
-  "app/capabilities/settings/web/ai-rules/tasksSection.tsx": { "micro-type": 8, "bare-rounded": 7, "scale-rounded": 2 },
-  "app/capabilities/settings/web/profileForm.tsx": { "micro-type": 6, "banned-shadow": 2, "bare-rounded": 5, "scale-rounded": 2 },
-  "app/capabilities/setup/web/WelcomePage.tsx": { "micro-type": 3, "banned-shadow": 12, "bare-rounded": 10, "scale-rounded": 5 },
+  "app/capabilities/settings/web/ai-rules/embeddingShared.tsx": { "banned-shadow": 1, "bare-rounded": 2 },
+  "app/capabilities/settings/web/ai-rules/endpointFormCard.tsx": { "banned-shadow": 1, "bare-rounded": 1 },
+  "app/capabilities/settings/web/ai-rules/modelsSection.tsx": { "banned-shadow": 3, "bare-rounded": 4, "scale-rounded": 3 },
+  "app/capabilities/settings/web/ai-rules/providerShared.tsx": { "bare-rounded": 1 },
+  "app/capabilities/settings/web/ai-rules/providersSection.tsx": { "banned-shadow": 5, "bare-rounded": 9, "scale-rounded": 4 },
+  "app/capabilities/settings/web/ai-rules/tasksSection.tsx": { "micro-type": 3, "bare-rounded": 5, "scale-rounded": 2 },
+  "app/capabilities/settings/web/profileForm.tsx": { "micro-type": 3, "banned-shadow": 2, "bare-rounded": 3, "scale-rounded": 2 },
+  "app/capabilities/setup/web/WelcomePage.tsx": { "micro-type": 2, "banned-shadow": 12, "bare-rounded": 9, "scale-rounded": 2 },
   "app/capabilities/setup/web/WizardHeader.tsx": { "micro-type": 2, "banned-shadow": 5, "bare-rounded": 5, "scale-rounded": 2 },
-  "app/capabilities/setup/web/steps/AiRulesStep.tsx": { "micro-type": 1, "banned-shadow": 7, "bare-rounded": 1, "scale-rounded": 12 },
-  "app/capabilities/setup/web/steps/BasisStep.tsx": { "micro-type": 7, "banned-shadow": 9, "bare-rounded": 15, "scale-rounded": 6 },
-  "app/capabilities/setup/web/steps/ConnectionStep.tsx": { "banned-shadow": 3, "scale-rounded": 2 },
-  "app/capabilities/setup/web/steps/ProvisioningStep.tsx": { "micro-type": 2, "banned-shadow": 4, "scale-rounded": 11 },
-  "app/capabilities/setup/web/steps/StructureStep.tsx": { "micro-type": 3, "banned-shadow": 12, "bare-rounded": 7, "scale-rounded": 14 },
-  "app/capabilities/setup/web/steps/connection/EmbeddingFace.tsx": { "banned-shadow": 1, "bare-rounded": 5, "scale-rounded": 5 },
-  "app/capabilities/setup/web/steps/connection/LlmFace.tsx": { "banned-shadow": 1, "bare-rounded": 2, "scale-rounded": 3 },
-  "app/capabilities/writing/web/BookSettings.tsx": { "banned-shadow": 4, "bare-rounded": 20, "scale-rounded": 2 },
+  "app/capabilities/setup/web/steps/AiRulesStep.tsx": { "micro-type": 1, "banned-shadow": 7, "bare-rounded": 1, "scale-rounded": 9 },
+  "app/capabilities/setup/web/steps/BasisStep.tsx": { "micro-type": 7, "banned-shadow": 9, "bare-rounded": 13, "scale-rounded": 3 },
+  "app/capabilities/setup/web/steps/ConnectionStep.tsx": { "banned-shadow": 3, "scale-rounded": 1 },
+  "app/capabilities/setup/web/steps/ProvisioningStep.tsx": { "micro-type": 2, "banned-shadow": 4, "scale-rounded": 8 },
+  "app/capabilities/setup/web/steps/StructureStep.tsx": { "micro-type": 3, "banned-shadow": 12, "bare-rounded": 7, "scale-rounded": 9 },
+  "app/capabilities/setup/web/steps/connection/EmbeddingFace.tsx": { "banned-shadow": 1, "bare-rounded": 4, "scale-rounded": 2 },
+  "app/capabilities/setup/web/steps/connection/LlmFace.tsx": { "banned-shadow": 1, "bare-rounded": 1, "scale-rounded": 1 },
+  "app/capabilities/writing/web/BookSettings.tsx": { "banned-shadow": 2, "bare-rounded": 15, "scale-rounded": 2 },
   "app/capabilities/writing/web/EditorColumn.tsx": { "micro-type": 8, "banned-shadow": 2, "bare-rounded": 5, "scale-rounded": 3 },
   "app/capabilities/writing/web/ExplorerColumn.tsx": { "micro-type": 9, "banned-shadow": 2, "bare-rounded": 3, "scale-rounded": 3 },
-  "app/capabilities/writing/web/GoalSetter.tsx": { "banned-shadow": 1, "bare-rounded": 3, "scale-rounded": 1 },
+  "app/capabilities/writing/web/GoalSetter.tsx": { "scale-rounded": 1 },
   "app/capabilities/writing/web/InspectorDock.tsx": { "micro-type": 9, "banned-shadow": 1, "bare-rounded": 5, "scale-rounded": 3 },
   "app/capabilities/writing/web/LoreGraphDock.tsx": { "micro-type": 5, "bare-rounded": 6, "scale-rounded": 4 },
   "app/capabilities/writing/web/NewBookDialog.tsx": { "micro-type": 1, "banned-shadow": 4, "bare-rounded": 10, "scale-rounded": 2 },
@@ -867,13 +868,13 @@ const RATCHET_BASELINE: Record<string, Partial<Record<string, number>>> = {
   "web/components/HelpCentreDialog.tsx": { "bare-rounded": 3, "scale-rounded": 1 },
   "web/components/IconRail.tsx": { "micro-type": 7, "banned-shadow": 1, "bare-rounded": 7, "scale-rounded": 10 },
   "web/components/ReleaseNotesDialog.tsx": { "bare-rounded": 3, "scale-rounded": 1 },
-  "web/components/SettingsHub.tsx": { "banned-shadow": 2, "bare-rounded": 1, "scale-rounded": 1 },
+  "web/components/SettingsHub.tsx": { "banned-shadow": 2 },
   "web/components/TopBar.tsx": { "micro-type": 10, "bare-rounded": 13, "scale-rounded": 1 },
   "web/components/UpdateBanner.tsx": { "bare-rounded": 2, "scale-rounded": 1 },
   "web/components/markdownComponents.tsx": { "bare-rounded": 2 },
   "web/lib/language.tsx": { "banned-shadow": 1, "bare-rounded": 6, "scale-rounded": 2 },
   "web/routes/__root.tsx": { "bare-rounded": 1 },
-  "web/ui/aiOffDialog.tsx": { "banned-shadow": 1, "scale-rounded": 4 },
+  "web/ui/aiOffDialog.tsx": { "banned-shadow": 1 },
   "web/ui/card.tsx": { "micro-type": 1 },
   "web/ui/modalKeys.tsx": { "bare-rounded": 1 },
   "web/ui/toast.tsx": { "bare-rounded": 1, "scale-rounded": 1 },
@@ -1017,6 +1018,18 @@ function stringContents(source: string): string {
     // then comments skipped whole, strings
     // and templates opened, and braces tracked so a template expression's
     // closing brace pops back to the template it came from.
+    // JSX closing tags (`</name>`, `</>`): the slash is a tag close,
+    // never a regex opener — even though `<` precedes it. Without this
+    // the "regex" runs to the next slash or end of line and swallows
+    // the next sibling's attribute strings on the same line.
+    if (ch === "<" && source[i + 1] === "/") {
+      const closeTag = source.slice(i).match(/^<\/(?:[A-Za-z][\w.]*)?\s*>/);
+      if (closeTag) {
+        i += closeTag[0].length;
+        operand();
+        continue;
+      }
+    }
     if (ch === "/" && source[i + 1] !== "/" && source[i + 1] !== "*" && regexAllowed()) {
       i += 1;
       let inClass = false;
@@ -1103,6 +1116,20 @@ describe("the ratchet lexer", () => {
     ].join("\n");
     expect(stringContents(source).match(/rounded/g)).toHaveLength(2);
   });
+
+  it("sees the class string after a JSX closing tag on the same line", () => {
+    // The Greptile shape: `</span>` must not open a regex that swallows
+    // the sibling element's className.
+    const source = '<><span>x</span><div className="transition-all" /></>';
+    expect(stringContents(source).match(/transition-all/g)).toHaveLength(1);
+  });
+
+  it("sees the class string on the button right after a closing tag", () => {
+    // The HeyDeer shape: everything up to the slash in `</button>` is
+    // attribute, not regex body.
+    const source = 'const x = <><span>x</span><button className="transition-all">Go</button></>;';
+    expect(stringContents(source).match(/transition-all/g)).toHaveLength(1);
+  });
 });
 describe("the corpus call-site ratchet (D12 upper bound; transition-all zero)", () => {
   it("never exceeds the per-file baseline; transition-all and BookCover are at zero", () => {
@@ -1129,5 +1156,11 @@ describe("the corpus call-site ratchet (D12 upper bound; transition-all zero)", 
       }
     }
     expect(offenders).toEqual([]);
+  });
+  it("keeps every baseline entry on a corpus file", () => {
+    const corpus = new Set(
+      corpusFiles().map((file) => relative(REPO, file).split(sep).join("/")),
+    );
+    expect(Object.keys(RATCHET_BASELINE).filter((rel) => !corpus.has(rel))).toEqual([]);
   });
 });
