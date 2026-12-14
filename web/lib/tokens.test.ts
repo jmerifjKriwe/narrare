@@ -799,7 +799,7 @@ describe("the foundation tokens (D7)", () => {
     // the whole shadow (light-dark() takes colours only). Check each raw
     // layer ends in light-dark(<color>, <color>) before resolving.
     const layerColor =
-      /^[^()]*light-dark\((?:rgba\([^()]*\)|transparent), (?:rgba\([^()]*\)|transparent)\)$/;
+      /^[^()]*light-dark\(\s*(?:rgba\([^()]*\)|transparent)\s*,\s*(?:rgba\([^()]*\)|transparent)\s*\)$/;
     for (const layer of parts(tokens["cover-shadow"]!)) {
       expect(layer).toMatch(layerColor);
     }
