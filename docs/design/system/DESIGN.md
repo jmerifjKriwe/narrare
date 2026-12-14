@@ -320,6 +320,21 @@ durations under `prefers-reduced-motion: reduce`. Motion CSS cannot reach
 (JS-driven animation) respects the same preference inside the primitives
 (Task 4) — per-component guards never replace the global one.
 
+**Transitions name their properties (#1388).** A transition spells the
+properties it animates — `transition-colors`, `transition-shadow`,
+`transition-[width,translate,visibility]` — never `transition-all`,
+which would also animate whatever a later edit adds to the same class
+list, silently and usually at layout cost. The corpus ratchet in
+`web/lib/tokens.test.ts` holds the existing sites at their Task 4
+baseline (73 in 44 files, upper-bound: cleaning a site never fails,
+adding one does), and each seam burns its own sites down in Tasks 5-10;
+Task 11 asserts zero. There is no standing exception. The two IconRail
+layout-morph sites (the brand tile and the initials chip, whose width,
+height and colour morph together on rail state) are baselined until the
+Task 5 shell seam replaces them with the enumerated property list — a
+named, dated deferral inside the baseline, not a retained `transition-all`
+permission.
+
 ### Focus (retained, with the editor exception)
 
 Every interactive element carries the shared `FOCUS` ring from
