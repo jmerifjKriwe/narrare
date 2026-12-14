@@ -77,6 +77,23 @@ describe("the open menu", () => {
     expect(document.activeElement).toBe(del);
   });
 
+  it("ignores walk keys while focus stands outside the panel", () => {
+    renderMenu();
+    const trigger = screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.chapterOptions") });
+    fireEvent.click(trigger);
+    const edit = screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.rename") });
+    expect(document.activeElement).toBe(edit);
+    // Tabbing back out to the trigger frees the keys: the document
+    // listener keeps listening while open, but the walk stands down
+    // instead of cancelling the key and pulling focus back in.
+    trigger.focus();
+    expect(fireEvent.keyDown(document, { key: "ArrowDown" })).toBe(true);
+    expect(document.activeElement).toBe(trigger);
+    expect(fireEvent.keyDown(document, { key: "End" })).toBe(true);
+    expect(document.activeElement).toBe(trigger);
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+
   it("the edit row hands off with the opener's id and closes the menu", () => {
     const props = renderMenu();
     const trigger = screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.chapterOptions") });

@@ -24,6 +24,16 @@ export type MenuEntry =
   | { type: "separator"; key: string }
   | { type: "header"; key: string; content: ReactNode };
 
+/** The shared walk's next row index: ArrowDown/ArrowUp cycle with wrap,
+ * Home/End jump. `current` is the focused row's index, or -1 when focus
+ * stands outside the rows (ArrowDown then lands on the first). */
+export function menuWalkIndex(length: number, current: number, key: string): number {
+  if (key === "Home") return 0;
+  if (key === "End") return length - 1;
+  if (key === "ArrowDown") return (current + 1) % length;
+  return current <= 0 ? length - 1 : current - 1;
+}
+
 export function Menu({
   label,
   triggerLabel,

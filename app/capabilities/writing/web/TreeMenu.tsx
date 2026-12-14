@@ -32,6 +32,7 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "@shell/lib/i18n";
 import { Icon } from "@shell/ui/icons";
 import { FOCUS } from "@shell/ui/card";
+import { menuWalkIndex } from "@shell/ui/menu";
 
 /** The popover's width — the shelf menu's w-64 narrowed to the column. */
 const PANEL_WIDTH = 192;
@@ -129,22 +130,16 @@ export function TreeMenu({
         event.key === "Home" ||
         event.key === "End"
       ) {
+        // The walk only owns keys while focus stands inside the panel:
+        // tabbing out must not let a stray Home/End/arrow yank focus back.
+        if (!panelRef.current?.contains(document.activeElement)) return;
         const rows = Array.from(
           panelRef.current?.querySelectorAll<HTMLButtonElement>("button:not([disabled])") ?? [],
         );
         if (rows.length === 0) return;
         event.preventDefault();
         const current = rows.findIndex((row) => row === document.activeElement);
-        const target =
-          event.key === "Home"
-            ? 0
-            : event.key === "End"
-              ? rows.length - 1
-              : event.key === "ArrowDown"
-                ? (current + 1) % rows.length
-                : current <= 0
-                  ? rows.length - 1
-                  : current - 1;
+        const target = menuWalkIndex(rows.length, current, event.key);
         rows[target]?.focus();
         return;
       }

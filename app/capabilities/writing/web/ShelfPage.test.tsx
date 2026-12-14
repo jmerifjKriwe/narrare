@@ -1454,6 +1454,22 @@ describe("the shelf — the quick menu opens with the draft's dialog discipline"
     expect(document.activeElement).toBe(action);
   });
 
+  it("ignores walk keys while focus stands outside the quick menu", async () => {
+    renderShelf();
+    await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
+
+    openMenu("Winterhaus");
+    const trigger = menuTriggerOf("Winterhaus");
+    // Tabbing back out to the trigger frees the keys, as in TreeMenu:
+    // the document listener stands down instead of pulling focus back.
+    trigger.focus();
+    expect(fireEvent.keyDown(document, { key: "ArrowDown" })).toBe(true);
+    expect(document.activeElement).toBe(trigger);
+    expect(fireEvent.keyDown(document, { key: "End" })).toBe(true);
+    expect(document.activeElement).toBe(trigger);
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+
   it("an outside press closes without stealing focus", async () => {
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });

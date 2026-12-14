@@ -53,6 +53,7 @@ import { useTranslation } from "@shell/lib/i18n";
 import { useArchiveNovel, useDuplicateNovel, useExportNovel } from "./writingQuery";
 import { Icon, type IconName } from "@shell/ui/icons";
 import { FOCUS } from "@shell/ui/card";
+import { menuWalkIndex } from "@shell/ui/menu";
 
 /** The meta line's date face — the draft's „14. Feb. 2026" grammar. */
 const DATE_OPTS = { day: "numeric", month: "short", year: "numeric" } as const;
@@ -202,24 +203,16 @@ export function ShelfQuickMenu({
         event.key === "Home" ||
         event.key === "End"
       ) {
-        if (busy !== null) return;
         const panel = document.getElementById(popoverId);
+        // As in TreeMenu: the walk owns keys only while focus is inside.
+        if (busy !== null || !panel?.contains(document.activeElement)) return;
         const rows = Array.from(
           panel?.querySelectorAll<HTMLButtonElement>("button:not([disabled])") ?? [],
         );
         if (rows.length === 0) return;
         event.preventDefault();
         const current = rows.findIndex((row) => row === document.activeElement);
-        const target =
-          event.key === "Home"
-            ? 0
-            : event.key === "End"
-              ? rows.length - 1
-              : event.key === "ArrowDown"
-                ? (current + 1) % rows.length
-                : current <= 0
-                  ? rows.length - 1
-                  : current - 1;
+        const target = menuWalkIndex(rows.length, current, event.key);
         rows[target]?.focus();
         return;
       }
