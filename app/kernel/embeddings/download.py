@@ -50,6 +50,7 @@ from app.kernel.embeddings.catalog import (
     entry_is_unpinned,
     manifest_pins,
 )
+from app.kernel.errors import DomainError
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -103,7 +104,7 @@ class DownloadResult:
     license_accepted_at: str | None = None
 
 
-class DownloadRefusedError(Exception):
+class DownloadRefusedError(DomainError):
     """A download the entry refuses before or after the wire: terminal, named.
 
     ``reason`` is the closed set the router and the job map; ``message``
@@ -116,6 +117,13 @@ class DownloadRefusedError(Exception):
         super().__init__(message)
         self.message = message
         self.reason = reason
+
+    @property
+    def status(self) -> int:  # pyright: ignore[reportIncompatibleVariableOverride]
+        return 404 if self.reason == "unknown" else 422
+
+    def response_detail(self) -> str:
+        return self.message
 
 
 async def download_entry(

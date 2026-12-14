@@ -31,10 +31,36 @@ export interface ConnectionSecrets {
 
 let store: ConnectionSecrets = { ready: false };
 
+/**
+ * A patch over the store that may clear a key field: a field patched with
+ * `undefined` clears the stored value — this store's clear-via-undefined
+ * contract — so callers pass `{ embedKey: undefined }` directly; a
+ * conditional spread would leave the stale key in the store instead of
+ * clearing it.
+ */
+type SecretsPatch = {
+  [K in keyof Omit<ConnectionSecrets, "ready">]?: ConnectionSecrets[K] | undefined;
+} & { ready?: boolean };
+
 /** Merge a patch into the store. The key fields are the only sensitive
- *  members; `ready` rides the same module so one reset covers both. */
-export function setSecrets(patch: Partial<Omit<ConnectionSecrets, "ready">> & { ready?: boolean }): void {
-  store = { ...store, ...patch };
+ *  members; `ready` rides the same module so one reset covers both. The
+ *  merge follows the key-presence rule the spread it replaces had: a field
+ *  the patch carries as `undefined` clears the stored value (the caller's
+ *  field was emptied again), a field the patch leaves out keeps the stored
+ *  one — stated key by key because `exactOptionalPropertyTypes` refuses
+ *  the spread's `undefined`-unioned result type. */
+export function setSecrets(patch: SecretsPatch): void {
+  const next: ConnectionSecrets = { ...store };
+  if ("llmKey" in patch) {
+    if (patch.llmKey !== undefined) next.llmKey = patch.llmKey;
+    else delete next.llmKey;
+  }
+  if ("embedKey" in patch) {
+    if (patch.embedKey !== undefined) next.embedKey = patch.embedKey;
+    else delete next.embedKey;
+  }
+  if (patch.ready !== undefined) next.ready = patch.ready;
+  store = next;
 }
 
 /** Read the store without clearing it — the probe's one read. The copy is

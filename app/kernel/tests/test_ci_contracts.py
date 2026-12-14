@@ -415,12 +415,25 @@ def test_the_heavy_jobs_skip_only_for_docs_only() -> None:
 
 def test_the_lint_job_runs_the_docs_gate_only_for_docs_only() -> None:
     lint = _load_yaml(WORKFLOWS / "_lint.yml")["jobs"]["lint-types"]
-    by_run = {str(step.get("run")): step for step in _steps(lint) if step.get("run")}
-    for run in ("just lint", "just typecheck"):
-        assert "!inputs.docs_only" in str(by_run[run]["if"])
+    run_steps = [step for step in _steps(lint) if step.get("run")]
+    by_run = {str(step.get("run")): step for step in run_steps}
+    assert len(run_steps) == len(by_run)
+    # P-02: the fast gate is single-sourced — one 'just check' step carries
+    # the lint/typecheck/brand/token legs on the code path; the replicated
+    # per-leg run lines must not return.
+    for run in ("just lint", "just typecheck", "just check-brand"):
+        assert run not in by_run, f"{run!r} replicates a 'just check' leg in _lint.yml"
+    assert "!inputs.docs_only" in str(by_run["just check"]["if"])
+    # The token leg still runs exactly once per path: standalone here on the
+    # docs-only path, inside 'just check' on the code path.
+    tokens = str(by_run["just check-design-tokens"]["if"])
+    assert "inputs.docs_only" in tokens
+    assert "!inputs.docs_only" not in tokens
     docs_gate = str(by_run["just test-docs"]["if"])
     assert "inputs.docs_only" in docs_gate
     assert "!inputs.docs_only" not in docs_gate
+    # Unchanged by P-02: generated-files freshness runs on every path.
+    assert "if" not in by_run["just check-generated"]
 
 
 def test_the_lint_input_defaults_off_so_existing_callers_stay_whole() -> None:

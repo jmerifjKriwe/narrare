@@ -8,6 +8,12 @@ the database — pytest-randomly shuffles, and no test may inherit another's
 rows — and completes setup through the real API, the blank path with known
 answers, then retires the setup's own novel).
 
+The one exception is the update check: the stack's ``NARRE_UPDATE_CHECK_URL``
+points at the session's ``ReleaseVendor`` (a real local server), so the
+release-notes leg exercises the browser, the API and the release source
+without GitHub. The vendor's default tag is the running version — every
+other test sees no banner.
+
 The non-fixture helpers and ``DATABASE`` live in ``helpers.py``; fixtures here
 import them from there.
 """
@@ -19,6 +25,7 @@ import pytest
 
 from app.kernel.db.testsupport import drop_run_databases
 from app.kernel.testing.db_rows import reset
+from app.kernel.testing.release_vendor import ReleaseVendor
 from app.kernel.testing.stack import Stack, acquire_stack, stop_capability_stacks, stop_shared_web
 from e2e.shell.helpers import DATABASE, complete_setup, delete_novel
 
@@ -70,8 +77,21 @@ def browser_context_args(browser_context_args: dict[str, object]) -> dict[str, o
     return {**browser_context_args, "locale": "de-DE"}
 
 
+@pytest.fixture(scope="session")
+def release_vendor() -> Iterator[ReleaseVendor]:
+    """The update check's release source for this worker: a real local server.
+
+    The shell stack is a suite that points ``NARRE_UPDATE_CHECK_URL`` at a
+    stand-in, so the banner can be exercised without GitHub. The default tag
+    is the running version, so every other shell test sees no banner; the
+    release-notes leg changes the mutable ``state`` for its own walk.
+    """
+    with ReleaseVendor() as vendor:
+        yield vendor
+
+
 @pytest.fixture(scope="module")
-def stack() -> Iterator[Stack]:
+def stack(release_vendor: ReleaseVendor) -> Iterator[Stack]:
     """The shell stack. The two fakes are named explicitly: ``app/conftest.py``
     sets them in the pytest process's environment for the capability trees,
     but this tree sits outside ``app/`` and that conftest never loads here —
@@ -80,7 +100,12 @@ def stack() -> Iterator[Stack]:
         "shell",
         database=DATABASE,
         seed_user=False,
-        env={"NARRE_ALLOW_FAKE": "1", "NARRE_EMBEDDING_PROVIDER": "fake"},
+        env={
+            "NARRE_ALLOW_FAKE": "1",
+            "NARRE_EMBEDDING_PROVIDER": "fake",
+            "NARRE_UPDATE_CHECK_URL": release_vendor.base_url,
+            "NARRE_UPDATE_CHECK_CACHE_SECONDS": "0",
+        },
     )
     yield running
 

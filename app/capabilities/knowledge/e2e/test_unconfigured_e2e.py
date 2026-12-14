@@ -78,6 +78,14 @@ def test_an_upload_and_an_extraction_on_a_bare_instance_show_the_notice(
     file.write_text(UPLOAD_PROSE, encoding="utf-8")
     page.get_by_test_id("sources-file-input").set_input_files(str(file))
 
+    # Task 7 fix round 1 (D3 rendered proof, Task 6 precedent): the
+    # catalogue door on the not-configured face measures at least 24px.
+    choose = page.get_by_role("link", name=t("knowledge.sources.embedding.chooseModel"))
+    expect(choose).to_be_visible()
+    chosen_box = choose.bounding_box()
+    assert chosen_box is not None, "choose-model link"
+    assert chosen_box["width"] >= 24 and chosen_box["height"] >= 24, chosen_box
+
     upload_alert = page.get_by_test_id("sources-upload-error")
     expect(upload_alert).to_contain_text(EMBEDDING_NOT_CONFIGURED)
     expect(upload_alert.get_by_role("link", name=AI_SETUP)).to_have_attribute(

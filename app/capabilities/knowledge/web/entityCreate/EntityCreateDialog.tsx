@@ -10,12 +10,13 @@ import { useId, useMemo, useRef, useState } from "react";
 import type { Entity } from "@shell/lib/api/client";
 import { isNetworkFailure, type ApiError } from "@shell/lib/api/errors";
 import { useTranslation } from "@shell/lib/i18n";
-import { useCreateEntity } from "@shell/lib/query";
+import { useCreateEntity } from "../knowledgeQuery";
 import { FOCUS } from "@shell/ui/card";
+import { FieldShell, Input, inputFace } from "@shell/ui/input";
 import { Icon } from "@shell/ui/icons";
 import { useEscapeRefusal } from "@shell/ui/modalKeys";
 
-import { FormHeader, INPUT, Modal, NAME_MAX, Spinner } from "../crudDialogs";
+import { FormHeader, Modal, NAME_MAX, Spinner } from "../crudDialogs";
 import {
   MAX_RELATIONS,
   buildEntityCreateBody,
@@ -102,7 +103,7 @@ export function EntityCreateDialog({
   const t = useTranslation();
   // The starting state is the door's own: the hand-made form empty, the
   // interview's prefill carried with its marks and its locked type.
-  const [initial] = useState(() => createFormState({ source, prefill }));
+  const [initial] = useState(() => createFormState({ source, ...(prefill !== undefined ? { prefill } : {}) }));
   const [name, setName] = useState(initial.name);
   const [type, setType] = useState(initial.type);
   const [aliases, setAliases] = useState<string[]>(initial.aliases);
@@ -267,7 +268,7 @@ export function EntityCreateDialog({
       onDismiss={() => {
         if (!busy && !dirty) onClose();
       }}
-      refusal={escapeRefusal}
+      {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
       scrimDismiss
       focusRef={nameRef}
       panelClassName={CREATE_PANEL}
@@ -287,22 +288,17 @@ export function EntityCreateDialog({
       />
       <div className="space-y-3">
         <fieldset disabled={busy} className="m-0 min-w-0 space-y-3 border-0 p-0">
-          <div>
-            <label htmlFor={`${headingId}-name`} className="mb-1 block text-meta font-medium text-foreground">
-              {t("knowledge.create.nameLabel")}
-            </label>
-            <input
-              id={`${headingId}-name`}
-              ref={nameRef}
-              data-testid="entity-create-name"
-              type="text"
-              value={name}
-              maxLength={NAME_MAX}
-              placeholder={t("knowledge.create.namePlaceholder")}
-              onChange={(event) => setName(event.target.value)}
-              className={`${INPUT} ${FOCUS}`}
-            />
-          </div>
+          <Input
+            id={`${headingId}-name`}
+            ref={nameRef}
+            data-testid="entity-create-name"
+            type="text"
+            label={t("knowledge.create.nameLabel")}
+            value={name}
+            maxLength={NAME_MAX}
+            placeholder={t("knowledge.create.namePlaceholder")}
+            onChange={(event) => setName(event.target.value)}
+          />
           {duplicate !== null && (
             <div
               data-testid="entity-create-duplicate-note"
@@ -345,20 +341,26 @@ export function EntityCreateDialog({
                 </span>
               </div>
             ) : (
-              <select
-                id={`${headingId}-type`}
-                data-testid="entity-create-type"
-                value={type}
-                onChange={(event) => setType(event.target.value)}
-                className={`${INPUT} ${FOCUS}`}
-              >
-                <option value="">{t("knowledge.create.typePlaceholder")}</option>
-                {Object.keys(TYPE_KEYS).map((key) => (
-                  <option key={key} value={key}>
-                    {entityTypeLabel(t, key)}
-                  </option>
-                ))}
-              </select>
+              <FieldShell id={`${headingId}-type`}>
+                {(wire) => (
+                  <select
+                    id={wire.id}
+                    data-testid="entity-create-type"
+                    value={type}
+                    aria-describedby={wire.describedBy}
+                    aria-invalid={wire.invalid}
+                    onChange={(event) => setType(event.target.value)}
+                    className={`h-9 ${inputFace} border-border ${FOCUS}`}
+                  >
+                    <option value="">{t("knowledge.create.typePlaceholder")}</option>
+                    {Object.keys(TYPE_KEYS).map((key) => (
+                      <option key={key} value={key}>
+                        {entityTypeLabel(t, key)}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </FieldShell>
             )}
           </div>
           <ChipInput
@@ -370,7 +372,7 @@ export function EntityCreateDialog({
             draft={aliasDraft}
             onDraftChange={setAliasDraft}
             onChange={setAliases}
-            suggestedValues={suggested?.aliases}
+            {...(suggested?.aliases !== undefined ? { suggestedValues: suggested.aliases } : {})}
           />
           <ChipInput
             testId="entity-create-tags"
@@ -381,23 +383,29 @@ export function EntityCreateDialog({
             draft={tagDraft}
             onDraftChange={setTagDraft}
             onChange={setTags}
-            suggestedValues={suggested?.tags}
+            {...(suggested?.tags !== undefined ? { suggestedValues: suggested.tags } : {})}
           />
-          <div>
-            <label htmlFor={`${headingId}-content`} className="mb-1 flex items-center gap-1 text-meta font-medium text-foreground">
-              {t("knowledge.create.descriptionLabel")}
-              {suggested?.content === true && <SuggestedMark />}
-            </label>
-            <textarea
-              id={`${headingId}-content`}
-              data-testid="entity-create-content"
-              value={content}
-              rows={3}
-              placeholder={t("knowledge.create.descriptionPlaceholder")}
-              onChange={(event) => setContent(event.target.value)}
-              className={`${INPUT} resize-y leading-relaxed ${FOCUS}`}
-            />
-          </div>
+          <FieldShell id={`${headingId}-content`}>
+            {(wire) => (
+              <>
+                <label htmlFor={wire.id} className="mb-1 flex items-center gap-1 text-meta font-medium text-foreground">
+                  {t("knowledge.create.descriptionLabel")}
+                  {suggested?.content === true && <SuggestedMark />}
+                </label>
+                <textarea
+                  id={wire.id}
+                  data-testid="entity-create-content"
+                  value={content}
+                  rows={3}
+                  placeholder={t("knowledge.create.descriptionPlaceholder")}
+                  aria-describedby={wire.describedBy}
+                  aria-invalid={wire.invalid}
+                  onChange={(event) => setContent(event.target.value)}
+                  className={`min-h-9 ${inputFace} resize-y leading-relaxed border-border ${FOCUS}`}
+                />
+              </>
+            )}
+          </FieldShell>
           <div className="space-y-2 pt-1">
             <div className="flex items-center justify-between gap-2">
               <span className="text-meta font-semibold text-foreground">
@@ -480,7 +488,7 @@ export function EntityCreateDialog({
                 <button
                   type="button"
                   onClick={save}
-                  className={`mt-1 inline-flex items-center gap-1 text-meta font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
+                  className={`mt-1 inline-flex min-h-6 items-center gap-1 text-meta font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
                 >
                   {t("knowledge.crud.retry")}
                   <Icon name="refresh" size={12} />
@@ -506,7 +514,7 @@ export function EntityCreateDialog({
               data-testid="entity-create-save"
               disabled={!ready || busy}
               onClick={save}
-              className={`inline-flex items-center gap-1.5 rounded bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-all hover:opacity-95 ${FOCUS} ${!ready || busy ? "cursor-not-allowed opacity-60" : ""}`}
+              className={`inline-flex items-center gap-1.5 rounded bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 ${FOCUS} ${!ready || busy ? "cursor-not-allowed opacity-60" : ""}`}
             >
               {busy && <Spinner />}
               {busy ? t("knowledge.crud.busy") : t("knowledge.create.save")}

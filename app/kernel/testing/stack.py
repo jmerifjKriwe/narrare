@@ -34,7 +34,7 @@ import tempfile
 import time
 from collections.abc import Generator, Mapping  # noqa: TC003
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from hashlib import blake2s
 from os import environ
@@ -48,6 +48,13 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.db.init import reset_schema
 from app.kernel.db.testsupport import ensure_database, url_for
+from app.kernel.testing.e2e_guard import (
+    RUN_ID_ENV,
+    RUN_OWNER_ENV,
+    ProcessRecord,
+    forget_process,
+    record_process,
+)
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -267,6 +274,28 @@ async def _seed_local_user(database_url: str, seed_user: bool) -> None:
     await engine.dispose()
 
 
+def _run_identity() -> tuple[str, int] | None:
+    """This run's identity from the environment, or None without one.
+
+    A run identity is present only under the E2E runner; screenshots and
+    direct pytest runs carry none, and then nothing is recorded.
+    """
+    run_id_raw = environ.get(RUN_ID_ENV)
+    if run_id_raw is None:
+        return None
+    run_id = run_id_raw.strip()
+    owner_raw = environ.get(RUN_OWNER_ENV)
+    if not run_id or owner_raw is None:
+        return None
+    try:
+        owner_pid = int(owner_raw)
+    except ValueError:
+        return None
+    if owner_pid <= 0:
+        return None
+    return (run_id, owner_pid)
+
+
 def _spawn_api(environment: dict[str, str]) -> subprocess.Popen[bytes]:
     _fd, _ = tempfile.mkstemp(prefix="narrare-api-")
     log_file = os.fdopen(_fd, "w+b")
@@ -279,6 +308,26 @@ def _spawn_api(environment: dict[str, str]) -> subprocess.Popen[bytes]:
         stderr=subprocess.STDOUT,
     )
     proc._log_file = log_file  # type: ignore[attr-defined]
+    identity = _run_identity()
+    if identity is not None:
+        run_id, owner_pid = identity
+        try:
+            record_process(
+                ProcessRecord(
+                    run_id=run_id,
+                    owner_pid=owner_pid,
+                    pid=proc.pid,
+                    pgid=proc.pid,
+                    port=API_PORT,
+                    kind="api",
+                    marker="uvicorn",
+                )
+            )
+        except BaseException:
+            # Cleanup must never mask the registration failure itself.
+            with suppress(Exception):
+                _stop(proc)
+            raise
     return proc
 
 
@@ -350,6 +399,10 @@ def _stop(process: subprocess.Popen[bytes]) -> None:
     log_file = getattr(process, "_log_file", None)
     if log_file is not None:
         log_file.close()
+    identity = _run_identity()
+    if identity is not None:
+        run_id, _owner_pid = identity
+        forget_process(run_id, process.pid)
 
 
 def _web_environment() -> dict[str, str]:
@@ -360,12 +413,17 @@ def _web_environment() -> dict[str, str]:
     forwarded stale value would bind the port the neighbour already owns.
     The cache flag is the stack's contract (#634) and cannot be switched off.
     """
-    return {
+    environment = {
         **os.environ,
         "NARRE_E2E_API_PORT": str(API_PORT),
         "NARRE_E2E_WEB_PORT": str(WEB_PORT),
         "NARRE_E2E_NO_HTTP_CACHE": "1",
     }
+    identity = _run_identity()
+    if identity is not None:
+        environment[RUN_ID_ENV] = identity[0]
+        environment[RUN_OWNER_ENV] = str(identity[1])
+    return environment
 
 
 def _spawn_web() -> subprocess.Popen[bytes]:
@@ -383,6 +441,26 @@ def _spawn_web() -> subprocess.Popen[bytes]:
         stderr=subprocess.STDOUT,
     )
     proc._log_file = log_file  # type: ignore[attr-defined]
+    identity = _run_identity()
+    if identity is not None:
+        run_id, owner_pid = identity
+        try:
+            record_process(
+                ProcessRecord(
+                    run_id=run_id,
+                    owner_pid=owner_pid,
+                    pid=proc.pid,
+                    pgid=proc.pid,
+                    port=WEB_PORT,
+                    kind="web",
+                    marker="vite",
+                )
+            )
+        except BaseException:
+            # Cleanup must never mask the registration failure itself.
+            with suppress(Exception):
+                _stop(proc)
+            raise
     return proc
 
 
@@ -500,7 +578,7 @@ def _environment(database: str, env: dict[str, str] | None) -> dict[str, str]:
     # default wins over the ambient environment; the caller's `env` below still
     # overrides it (the settings E2E names its own ReleaseVendor).
     base["NARRE_UPDATE_CHECK_URL"] = "off"
-    return {
+    merged = {
         **base,
         **(env or {}),
         # Vite otherwise answers transformed modules with no-cache, and each of
@@ -512,6 +590,14 @@ def _environment(database: str, env: dict[str, str] | None) -> dict[str, str]:
         # extras: a caller cannot switch the stack's contract off.
         "NARRE_E2E_NO_HTTP_CACHE": "1",
     }
+    # The spawned API must carry this run's identity in its environment even
+    # when a caller extra would drop it: orphan reaping identifies the group
+    # by the run id in a member's environ.
+    identity = _run_identity()
+    if identity is not None:
+        merged[RUN_ID_ENV] = identity[0]
+        merged[RUN_OWNER_ENV] = str(identity[1])
+    return merged
 
 
 @contextmanager

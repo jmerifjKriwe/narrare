@@ -50,12 +50,10 @@ import { forwardRef, useEffect, useId, useLayoutEffect, useRef, useState } from 
 import type { Novel } from "@shell/lib/api/client";
 import { formatDate } from "@shell/lib/format";
 import { useTranslation } from "@shell/lib/i18n";
-import { useArchiveNovel, useDuplicateNovel, useExportNovel } from "@shell/lib/query";
+import { useArchiveNovel, useDuplicateNovel, useExportNovel } from "./writingQuery";
 import { Icon, type IconName } from "@shell/ui/icons";
-
-/** The shell's focus ring on every control the menu offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
+import { FOCUS } from "@shell/ui/card";
+import { menuWalkIndex } from "@shell/ui/menu";
 
 /** The meta line's date face — the draft's „14. Feb. 2026" grammar. */
 const DATE_OPTS = { day: "numeric", month: "short", year: "numeric" } as const;
@@ -195,6 +193,29 @@ export function ShelfQuickMenu({
   useEffect(() => {
     if (!open) return;
     function onKey(event: KeyboardEvent) {
+      // The shared menu walk (Task 6): Arrow keys cycle the enabled
+      // rows with wrap, Home/End jump — ported onto this portaled,
+      // staged popover (its clamp, confirm stage and busy discipline
+      // stay bespoke; the walk is the primitive's behaviour).
+      if (
+        event.key === "ArrowDown" ||
+        event.key === "ArrowUp" ||
+        event.key === "Home" ||
+        event.key === "End"
+      ) {
+        const panel = document.getElementById(popoverId);
+        // As in TreeMenu: the walk owns keys only while focus is inside.
+        if (busy !== null || !panel?.contains(document.activeElement)) return;
+        const rows = Array.from(
+          panel?.querySelectorAll<HTMLButtonElement>("button:not([disabled])") ?? [],
+        );
+        if (rows.length === 0) return;
+        event.preventDefault();
+        const current = rows.findIndex((row) => row === document.activeElement);
+        const target = menuWalkIndex(rows.length, current, event.key);
+        rows[target]?.focus();
+        return;
+      }
       if (event.key !== "Escape" || busy !== null) return;
       event.preventDefault();
       if (view === "confirm") {
@@ -217,7 +238,7 @@ export function ShelfQuickMenu({
       document.removeEventListener("keydown", onKey);
       document.removeEventListener("mousedown", onDown);
     };
-  }, [open, view, busy]);
+  }, [open, view, busy, popoverId]);
 
   // Opening moves focus to the surface's own first control — the menu's
   // first action, the confirm's action button (the popover discipline).
@@ -501,7 +522,7 @@ export function ShelfQuickMenu({
                   setView("menu");
                   run(error);
                 }}
-                className={`mt-1 inline-flex items-center gap-1 text-meta font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
+                className={`mt-1 inline-flex min-h-6 items-center gap-1 text-meta font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
               >
                 {t("writing.shelf.error.retry")}
                 <Icon name="refresh" size={12} />

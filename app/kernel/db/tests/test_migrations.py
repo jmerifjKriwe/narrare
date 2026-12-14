@@ -2052,7 +2052,7 @@ async def test_extension_privilege_failure_is_refused(
     async def _no_rights(_database_url: str) -> None:
         raise RuntimeError("permission denied to create extension") from _WithSQLState("42501")
 
-    monkeypatch.setattr(migrate_module, "ensure_extensions", _no_rights)
+    monkeypatch.setattr("app.kernel.db.bootstrap.ensure_extensions", _no_rights)
 
     with pytest.raises(MigrationRefused) as refused:
         await prepare_database(url, backup=False)
@@ -2085,7 +2085,7 @@ async def test_unreachable_database_surfaces_unchanged(
     async def _down(_database_url: str) -> None:
         raise ConnectionError("could not connect")
 
-    monkeypatch.setattr(migrate_module, "ensure_extensions", _down)
+    monkeypatch.setattr("app.kernel.db.bootstrap.ensure_extensions", _down)
 
     with pytest.raises(ConnectionError):
         await prepare_database(url, backup=False)

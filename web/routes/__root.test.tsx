@@ -41,7 +41,7 @@ import { locales } from "../lib/generated/catalogs";
 import { applyLocale } from "../lib/locale";
 import { reloadDocument } from "../lib/reload";
 import { queryClient } from "../lib/query";
-import { de, en, merged } from "../lib/test/catalogs";
+import { catalogText, de, en, merged } from "../lib/test/catalogs";
 import { apiMock, reply } from "../lib/test/api";
 import { settings } from "../lib/test/fixtures";
 import { rootRoute } from "./__root";
@@ -96,13 +96,13 @@ describe("the shell's fallbacks", () => {
       renderTree([home], "/nowhere");
 
       const heading = await screen.findByRole("heading", {
-        name: merged[candidate]["shell.notFound"],
+        name: catalogText(merged[candidate], "shell.notFound"),
       });
       expect(heading).toBeTruthy();
       // The body is the catalog's truthful interim copy (#850), and the way
       // home is the shelf gate — not TanStack's English default.
-      expect(screen.getByText(merged[candidate]["shell.notFoundBody"])).toBeTruthy();
-      const back = screen.getByRole("link", { name: merged[candidate]["nav.back"] });
+      expect(screen.getByText(catalogText(merged[candidate], "shell.notFoundBody"))).toBeTruthy();
+      const back = screen.getByRole("link", { name: catalogText(merged[candidate], "nav.back") });
       expect(back.getAttribute("href")).toBe("/");
       expect(document.body.textContent).not.toContain("Not Found");
       cleanup();
@@ -124,15 +124,15 @@ describe("the shell's fallbacks", () => {
       renderTree([home, boom], "/boom");
 
       const heading = await screen.findByRole("heading", {
-        name: merged[candidate]["shell.error"],
+        name: catalogText(merged[candidate], "shell.error"),
       });
       expect(heading).toBeTruthy();
       // The catalog names the failure — the thrown sentence never reaches
       // the face, and the router's English default stays out.
       const alert = screen.getByRole("alert");
-      expect(alert.textContent).toContain(merged[candidate]["errors.unexpected"]);
+      expect(alert.textContent).toContain(catalogText(merged[candidate], "errors.unexpected"));
       expect(alert.textContent).not.toContain("die Route ist explodiert");
-      const back = screen.getByRole("link", { name: merged[candidate]["nav.back"] });
+      const back = screen.getByRole("link", { name: catalogText(merged[candidate], "nav.back") });
       expect(back.getAttribute("href")).toBe("/");
       expect(document.body.textContent).not.toContain("Something went wrong");
       cleanup();
@@ -152,7 +152,7 @@ describe("the shell's fallbacks", () => {
     applyLocale("de");
     renderTree([home, boom], "/boom");
 
-    expect((await screen.findByRole("alert")).textContent).toContain(de["errors.unexpected"]);
+    expect((await screen.findByRole("alert")).textContent).toContain(catalogText(de, "errors.unexpected"));
 
     act(() => applyLocale("en"));
     await waitFor(() =>
@@ -175,11 +175,11 @@ describe("the shell's fallbacks", () => {
       renderTree([home, boom], "/boom");
 
       const heading = await screen.findByRole("heading", {
-        name: merged[candidate]["shell.error"],
+        name: catalogText(merged[candidate], "shell.error"),
       });
       expect(heading).toBeTruthy();
       const alert = screen.getByRole("alert");
-      expect(alert.textContent).toContain(merged[candidate]["errors.server"]);
+      expect(alert.textContent).toContain(catalogText(merged[candidate], "errors.server"));
       expect(alert.textContent).not.toContain("x: 503");
       cleanup();
     }
@@ -198,9 +198,9 @@ describe("the shell's fallbacks", () => {
     applyLocale("de");
     renderTree([home, boom], "/boom");
 
-    const retry = await screen.findByRole("button", { name: merged.de["shell.retry"] });
+    const retry = await screen.findByRole("button", { name: catalogText(merged.de, "shell.retry") });
     // The way home stays beside it — the retry is an offer, not a trap.
-    expect(screen.getByRole("link", { name: merged.de["nav.back"] })).toBeTruthy();
+    expect(screen.getByRole("link", { name: catalogText(merged.de, "nav.back") })).toBeTruthy();
     fireEvent.click(retry);
     expect(reloadDocument).toHaveBeenCalledTimes(1);
   });

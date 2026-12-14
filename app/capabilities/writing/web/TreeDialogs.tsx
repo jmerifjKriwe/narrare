@@ -52,13 +52,7 @@ import {
   useUpdateScene,
   type SceneEntry,
 } from "./workspace";
-
-/** The brand serif, the BookCover pattern: one stack, read from the token. */
-const SERIF = "[font-family:var(--font-serif)]";
-
-/** The shell's focus ring on every control the dialogs offer. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
+import { FOCUS, SERIF } from "@shell/ui/card";
 
 /** The schema's one length refusal, mirrored on the inputs so the writer
  *  meets the bound before the wire does. */
@@ -196,7 +190,7 @@ export function TreeEditDialog({
   // The edit's Escape hold (#1024): a running write or standing answers
   // speak the reason instead of holding the key silently.
   const escapeRefusal = useEscapeRefusal(busy, dirty);
-  const escapeNotice = useModalKeys(panelRef, onClose, { refusal: escapeRefusal });
+  const escapeNotice = useModalKeys(panelRef, onClose, { ...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {}) });
 
   function save() {
     setError(false);
@@ -282,7 +276,7 @@ export function TreeEditDialog({
             type="button"
             disabled={busy}
             onClick={save}
-            className={`inline-flex items-center gap-1.5 rounded bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-all hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
+            className={`inline-flex items-center gap-1.5 rounded bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity] hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
           >
             {busy && <Spinner />}
             {busy ? t("writing.workspace.crud.busy") : t("writing.workspace.crud.save")}
@@ -342,7 +336,7 @@ export function DeleteTreeDialog({
 
   // A running delete outranks Escape with its own sentence (#1024).
   const escapeRefusal = useEscapeRefusal(busy, false);
-  const escapeNotice = useModalKeys(panelRef, onClose, { refusal: escapeRefusal });
+  const escapeNotice = useModalKeys(panelRef, onClose, { ...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {}) });
 
   function confirm() {
     setError(false);
@@ -390,7 +384,7 @@ export function DeleteTreeDialog({
             ref={cancelRef}
             disabled={busy}
             onClick={onClose}
-            className={`rounded bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-all hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
+            className={`rounded bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity] hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
           >
             {t("writing.workspace.crud.cancel")}
           </button>

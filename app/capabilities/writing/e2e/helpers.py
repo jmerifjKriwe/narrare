@@ -6,14 +6,31 @@ real API, real Postgres, never a database insert.
 """
 
 import time
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx
 
 from app.kernel.db import testsupport
-from app.kernel.testing.stack import API_URL
+from app.kernel.testing.stack import API_URL, WEB_URL
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 DATABASE = testsupport.test_database("narrare_v2_writing_e2e")
+
+
+def _await_stored_body(scene_id: str, predicate: Callable[[str], bool], timeout: float) -> str:
+    deadline = time.monotonic() + timeout
+    body = ""
+    while time.monotonic() < deadline:
+        with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+            response = client.get(f"/api/writing/scenes/{scene_id}")
+        response.raise_for_status()
+        body = str(response.json()["body"])
+        if predicate(body):
+            return body
+        time.sleep(0.05)
+    return body
 
 
 def await_stored_body(scene_id: str, expected: str, *, timeout: float = 10.0) -> None:
@@ -22,17 +39,21 @@ def await_stored_body(scene_id: str, expected: str, *, timeout: float = 10.0) ->
     API read observes the commit (the writing E2E race of 2026-12-01). Polls
     the row; the last body is raised when the timeout runs out, so a write that
     never lands still fails the test."""
-    deadline = time.monotonic() + timeout
-    body = ""
-    while time.monotonic() < deadline:
-        with httpx.Client(base_url=API_URL, timeout=30.0) as client:
-            response = client.get(f"/api/writing/scenes/{scene_id}")
-        response.raise_for_status()
-        body = str(response.json()["body"])
-        if body == expected:
-            return
-        time.sleep(0.05)
-    raise AssertionError(f"scene {scene_id} body stayed {body!r}, expected {expected!r}")
+    body = _await_stored_body(scene_id, lambda stored: stored == expected, timeout)
+    if body != expected:
+        raise AssertionError(f"scene {scene_id} body stayed {body!r}, expected {expected!r}")
+
+
+def await_stored_body_containing(scene_id: str, needle: str, *, timeout: float = 10.0) -> None:
+    """Wait for the scene's row to contain ``needle`` — the drop tests' form
+    of `await_stored_body`, for a body whose exact text the flattened paste
+    decides and the report, not the row, spells. Same poll, same failure: the
+    last body is raised when the timeout runs out."""
+    body = _await_stored_body(scene_id, lambda stored: needle in stored, timeout)
+    if needle not in body:
+        raise AssertionError(
+            f"scene {scene_id} body stayed {body!r}, expected it to contain {needle!r}"
+        )
 
 
 # The blank path's known answers — the wizard's step-1 defaults and one of
@@ -170,12 +191,36 @@ def get_novel(novel_id: str) -> dict[str, Any]:
     return novel
 
 
-def get_activity() -> dict[str, Any]:
+def get_activity(days: int | None = None) -> dict[str, Any]:
     with _client() as client:
-        response = client.get("/api/writing/activity")
+        params = {"days": days} if days is not None else None
+        response = client.get("/api/writing/activity", params=params)
     response.raise_for_status()
     activity: dict[str, Any] = response.json()
     return activity
+
+
+def workspace_url(novel_id: str) -> str:
+    """The workspace address the browser legs open (the continuation leg's door)."""
+    return f"{WEB_URL}/novels/{novel_id}"
+
+
+def upload_passage(title: str, text: str) -> dict[str, Any]:
+    """Seed one corpus passage through the documents door — retrieval's
+    corpus for the chat dock leg (the chat app leg's pattern)."""
+    with _client() as client:
+        response = client.post(
+            "/api/knowledge/documents",
+            files={"file": (title, text.encode("utf-8"), "text/plain")},
+        )
+    response.raise_for_status()
+    document: dict[str, Any] = response.json()
+    return document
+
+
+def set_ai_disabled(disabled: bool) -> None:
+    """The settings switch the failure face rides: the user's own AI gate."""
+    _patch_settings(ai_disabled=disabled)
 
 
 def set_theme(theme: str) -> None:

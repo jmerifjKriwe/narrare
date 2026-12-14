@@ -86,3 +86,86 @@ export function parseVolume(raw: string): WordGoalAnswer {
   if (!Number.isSafeInteger(value) || value < 1 || value > TARGET_WORDS_MAX) return "invalid";
   return value;
 }
+
+/** The novel-sourced answers the dialog seeds from and the frozen baseline
+ *  its dirty rule measures against (#1360): a refetch that lands while the
+ *  dialog stands must not turn an untouched form dirty — the live prop was
+ *  the comparison side while the form state stayed at its mount values.
+ *  The wizard columns arrive optional on the client's type; the snapshot
+ *  normalizes them (and the honest nulls) once. */
+export type NovelBaseline = {
+  title: string;
+  author: string | null;
+  genre: string | null;
+  language: string | null;
+  blurb: string | null;
+  status: string | null;
+  target_words: number | null;
+  author_typology: string | null;
+  dramatic_form: string | null;
+  ai_role: string | null;
+  canon_strictness: number | null;
+  series_volume: number | null;
+};
+
+/** What a baseline is read from — the novel row's shape (NovelRead), the
+ *  optional columns included. */
+export type NovelBaselineSource = {
+  title: string;
+  author: string | null;
+  genre: string | null;
+  language: string | null;
+  blurb: string | null;
+  status?: string | null;
+  target_words?: number | null;
+  author_typology?: string | null;
+  dramatic_form?: string | null;
+  ai_role?: string | null;
+  canon_strictness?: number | null;
+  series_volume?: number | null;
+};
+
+/** The stored answers as one snapshot — the form's mount seed and the
+ *  baseline an arriving read is compared against. */
+export function novelBaseline(row: NovelBaselineSource): NovelBaseline {
+  return {
+    title: row.title,
+    author: row.author ?? null,
+    genre: row.genre ?? null,
+    language: row.language ?? null,
+    blurb: row.blurb ?? null,
+    status: row.status ?? null,
+    target_words: row.target_words ?? null,
+    author_typology: row.author_typology ?? null,
+    dramatic_form: row.dramatic_form ?? null,
+    ai_role: row.ai_role ?? null,
+    canon_strictness: row.canon_strictness ?? null,
+    series_volume: row.series_volume ?? null,
+  };
+}
+
+/** The genre string the form's pills and free-text remainder rejoin to —
+ *  the baseline's comparison face, so a snapshot always reads clean. */
+export function genreFromBaseline(baseline: NovelBaseline): string | null {
+  const split = genresFromNovel(baseline.genre);
+  return joinGenresWithRest(split.pills, split.rest);
+}
+
+/** Whether two snapshots carry the same stored answers — the adoption's
+ *  guard, so a refetch with identical data never re-seeds the draft. */
+export function sameNovelBaseline(a: NovelBaseline, b: NovelBaseline): boolean {
+  return (
+    a.title === b.title &&
+    a.author === b.author &&
+    a.genre === b.genre &&
+    a.language === b.language &&
+    a.blurb === b.blurb &&
+    a.status === b.status &&
+    a.target_words === b.target_words &&
+    a.author_typology === b.author_typology &&
+    a.dramatic_form === b.dramatic_form &&
+    a.ai_role === b.ai_role &&
+    a.canon_strictness === b.canon_strictness &&
+    a.series_volume === b.series_volume
+  );
+}

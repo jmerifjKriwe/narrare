@@ -22,6 +22,7 @@ use or agent orchestration appears — not before.
 from app.kernel.llm.contract import (
     ASSISTANT_PREFIX,
     INTERVIEW_MARKERS,
+    PURPOSE_FREE_CHAT,
     PURPOSE_INTERVIEW,
     PURPOSE_PREFIX,
     RELATIONS_PREFIX,
@@ -40,6 +41,7 @@ from app.kernel.llm.structured import AuditedCall, MalformedAnswerError, ask_str
 __all__ = [
     "ASSISTANT_PREFIX",
     "INTERVIEW_MARKERS",
+    "PURPOSE_FREE_CHAT",
     "PURPOSE_INTERVIEW",
     "PURPOSE_PREFIX",
     "RELATIONS_PREFIX",

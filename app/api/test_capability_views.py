@@ -375,6 +375,48 @@ def test_the_workspace_host_may_also_export_its_own_dock() -> None:
     ]
 
 
+def test_a_host_with_several_dock_factories_contributes_a_row_per_factory() -> None:
+    # The merged writing shape in miniature: the host exports two factories
+    # in one dockRoutes — lore first, then narratrix (the free chat). A
+    # capability with several factories derives id and title key from each
+    # path literal, in source order; a single-factory capability (knowledge)
+    # keeps its own id and `<capability>.dockTitle` unchanged.
+    host = (
+        'const novel = createRoute({ path: "/novels/$id" });\n'
+        "export const workspaceRoute = novel;\n"
+        'export const dockRoutes = [() => createRoute({ path: "lore" }),'
+        ' () => createRoute({ path: "narratrix" })] as const;\n'
+    )
+    knowledge = 'export const dockRoutes = [() => createRoute({ path: "knowledge" })] as const;'
+
+    scan = scan_docks({"knowledge": knowledge, "writing": host})
+    assert scan.host == "writing"
+    assert [(dock.id, dock.path, dock.title_key) for dock in scan.docks] == [
+        ("knowledge", "/novels/$id/knowledge", "knowledge.dockTitle"),
+        ("writing.lore", "/novels/$id/lore", "writing.loreDockTitle"),
+        (
+            "writing.narratrix",
+            "/novels/$id/narratrix",
+            "writing.narratrixDockTitle",
+        ),
+    ]
+    # Every row names the folder that exported it, so the route table can
+    # import one dockRoutes per capability while the registry lists rows.
+    assert [dock.capability for dock in scan.docks] == ["knowledge", "writing", "writing"]
+
+    # The same path literal twice in one export is still two rows behind
+    # one route: the duplicate-path guard refuses it, naming the rows.
+    duplicate = (
+        'const novel = createRoute({ path: "/novels/$id" });\n'
+        "export const workspaceRoute = novel;\n"
+        'export const dockRoutes = [() => createRoute({ path: "lore" }),'
+        ' () => createRoute({ path: "lore" })] as const;\n'
+    )
+    with pytest.raises(SystemExit, match="same path") as failure:
+        scan_docks({"writing": duplicate})
+    assert "['writing.lore', 'writing.lore']" in str(failure.value)
+
+
 # The settings convention in miniature, the same shape the dock test builds:
 # one host whose settingsRoute path the pages parent under, and one path
 # literal per settingsRoutes export. `settingsRoutes` contains

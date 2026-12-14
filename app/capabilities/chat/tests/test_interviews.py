@@ -16,7 +16,8 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 
 from app.api.main import app
-from app.capabilities.chat import interviews
+from app.capabilities.chat import interviews, merging, parsing
+from app.capabilities.chat import turns as chat_turns
 from app.capabilities.chat.prompts import ROSTER_CUT_LINE
 from app.capabilities.chat.repository import AssistantSessionRepository
 from app.capabilities.chat.schemas import TurnCreate
@@ -59,7 +60,7 @@ async def two_users(empty_tables: None, schema: None) -> None:
 
 def _client() -> AsyncClient:
     """An HTTP client that drives the real application through ASGI."""
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    return AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost")
 
 
 def _resolving(
@@ -693,9 +694,7 @@ def test_the_answer_normalisation_keeps_the_kernel_bound() -> None:
         for index in range(MAX_RELATIONS + 1)
     ]
 
-    kept = interviews._normalise_relations(  # pyright: ignore[reportPrivateUsage]  the pure normalisation is the unit under test
-        answered
-    )
+    kept = parsing.normalise_relations(answered)
 
     assert len(kept) == MAX_RELATIONS
     assert kept[-1]["target"] == f"Target {MAX_RELATIONS - 1}"
@@ -709,11 +708,9 @@ def test_the_answer_normalisation_reads_the_kernel_bound(
     twelve, while lowering the module name here makes the answer follow."""
     assert interviews.MAX_RELATIONS is MAX_RELATIONS
 
-    monkeypatch.setattr(interviews, "MAX_RELATIONS", 3)
+    monkeypatch.setattr("app.capabilities.chat.parsing.MAX_RELATIONS", 3)
     answered = [{"target": f"Target {index}", "type": "knows", "note": ""} for index in range(5)]
-    kept = interviews._normalise_relations(  # pyright: ignore[reportPrivateUsage]  the pure normalisation is the unit under test
-        answered
-    )
+    kept = parsing.normalise_relations(answered)
     assert len(kept) == 3
 
 
@@ -729,7 +726,7 @@ def test_a_merged_relation_set_under_the_bound_is_untouched() -> None:
     ]
     added = [{"target": f"Added {index}", "type": "knows", "note": ""} for index in range(3)]
 
-    merged = interviews._merge_relations(  # pyright: ignore[reportPrivateUsage]  the pure merge is the unit under test
+    merged = merging._merge_relations(  # pyright: ignore[reportPrivateUsage]  the pure merge is the unit under test
         [dict(row) for row in locked],
         [dict(row) for row in locked],
         [*echoes, *added],
@@ -750,7 +747,7 @@ def test_the_relation_merge_reads_the_kernel_bound(
     lowering the module name here makes the merged set follow."""
     assert interviews.MAX_RELATIONS is MAX_RELATIONS
 
-    monkeypatch.setattr(interviews, "MAX_RELATIONS", 5)
+    monkeypatch.setattr("app.capabilities.chat.merging.MAX_RELATIONS", 5)
     locked = [
         {"target": f"Locked {index}", "type": "knows", "note": "", "suggested": False}
         for index in range(4)
@@ -761,7 +758,7 @@ def test_the_relation_merge_reads_the_kernel_bound(
     ]
     added = [{"target": f"Added {index}", "type": "knows", "note": ""} for index in range(3)]
 
-    merged = interviews._merge_relations(  # pyright: ignore[reportPrivateUsage]  the pure merge is the unit under test
+    merged = merging._merge_relations(  # pyright: ignore[reportPrivateUsage]  the pure merge is the unit under test
         [dict(row) for row in locked],
         [dict(row) for row in locked],
         [*echoes, *added],
@@ -929,7 +926,7 @@ async def test_a_turn_writes_two_rows_and_the_proposal(
             )
         ]
     )
-    monkeypatch.setattr(interviews, "resolve_provider", _resolving(provider))
+    monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(provider))
 
     async with _client() as client:
         response = await client.post(
@@ -981,7 +978,7 @@ async def test_a_written_proposal_round_trips_through_the_read(
             )
         ]
     )
-    monkeypatch.setattr(interviews, "resolve_provider", _resolving(provider))
+    monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(provider))
 
     async with _client() as client:
         turn = await client.post(
@@ -1018,12 +1015,12 @@ async def test_fill_all_marks_its_parts_and_a_plain_turn_does_not(
     plain_id = await _seed_session(novel)
 
     async with _client() as client:
-        monkeypatch.setattr(interviews, "resolve_provider", _resolving(_StubProvider([answer])))
+        monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(_StubProvider([answer])))
         filled = await client.post(
             f"/api/chat/sessions/{filled_id}/turns",
             json={"text": "Alles vorschlagen lassen", "act": "fill-all"},
         )
-        monkeypatch.setattr(interviews, "resolve_provider", _resolving(_StubProvider([answer])))
+        monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(_StubProvider([answer])))
         plain = await client.post(
             f"/api/chat/sessions/{plain_id}/turns", json={"text": "Sie heißt Mira."}
         )
@@ -1073,7 +1070,7 @@ async def test_no_idea_sets_a_pending_suggestion_and_keeps_the_proposal(
             )
         ]
     )
-    monkeypatch.setattr(interviews, "resolve_provider", _resolving(provider))
+    monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(provider))
 
     async with _client() as client:
         response = await client.post(
@@ -1104,14 +1101,14 @@ async def test_accept_and_reject_settle_the_suggestion(
     await _seed_suggestion(reject_id)
     accept_provider = _StubProvider(echo=True)
     reject_provider = _StubProvider(echo=True)
-    monkeypatch.setattr(interviews, "resolve_provider", _resolving(accept_provider))
+    monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(accept_provider))
 
     async with _client() as client:
         accepted = await client.post(
             f"/api/chat/sessions/{accept_id}/turns",
             json={"text": "Vielleicht Mira.", "act": "accept-suggestion"},
         )
-        monkeypatch.setattr(interviews, "resolve_provider", _resolving(reject_provider))
+        monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(reject_provider))
         rejected = await client.post(
             f"/api/chat/sessions/{reject_id}/turns",
             json={"text": "Vielleicht Mira.", "act": "reject-suggestion"},
@@ -1147,7 +1144,7 @@ async def test_accept_stores_the_settled_suggestion_text(
     session_id = await _seed_session(novel)
     await _seed_suggestion(session_id, "Vielleicht Mira.")
     provider = _StubProvider(echo=True)
-    monkeypatch.setattr(interviews, "resolve_provider", _resolving(provider))
+    monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(provider))
 
     async with _client() as client:
         response = await client.post(
@@ -1175,7 +1172,7 @@ async def test_accept_with_a_mismatched_text_is_422(
     session_id = await _seed_session(novel)
     await _seed_suggestion(session_id, "Vielleicht Mira.")
     provider = _StubProvider(echo=True)
-    monkeypatch.setattr(interviews, "resolve_provider", _resolving(provider))
+    monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(provider))
 
     async with _client() as client:
         response = await client.post(
@@ -1207,7 +1204,7 @@ async def test_accept_refuses_when_another_suggestion_became_pending(
     session_id = await _seed_session(novel, proposal=_proposal(name="Mira"))
     await _seed_suggestion(session_id, "Vielleicht Mira.")
     provider = _NewSuggestionProvider(session_id, "Vielleicht Jona.")
-    monkeypatch.setattr(interviews, "resolve_provider", _resolving(provider))
+    monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(provider))
 
     async with _client() as client:
         response = await client.post(
@@ -1309,7 +1306,7 @@ async def test_reject_and_drop_make_no_provider_call(
     await _seed_suggestion(reject_id)
     drop_id = await _seed_session(novel)
     provider = _FailingProvider(RuntimeError("the model must not be called"))
-    monkeypatch.setattr(interviews, "resolve_provider", _resolving(provider))
+    monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(provider))
 
     async with _client() as client:
         rejected = await client.post(
@@ -1362,7 +1359,7 @@ async def test_fill_all_on_a_complete_proposal_changes_nothing(
     novel = await _seed_novel()
     session_id = await _seed_session(novel, proposal=COMPLETE)
     provider = _StubProvider(echo=True)
-    monkeypatch.setattr(interviews, "resolve_provider", _resolving(provider))
+    monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(provider))
 
     async with _client() as client:
         response = await client.post(
@@ -1382,7 +1379,7 @@ async def test_two_turns_in_parallel_land_with_distinct_seq_and_keep_both_answer
     novel = await _seed_novel()
     session_id = await _seed_session(novel, proposal=_proposal(name="Mira"))
     provider = _RacingProvider()
-    monkeypatch.setattr(interviews, "resolve_provider", _resolving(provider))
+    monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(provider))
 
     async with _client() as client:
         first, second = await asyncio.gather(
@@ -1410,7 +1407,7 @@ async def test_two_turns_racing_on_one_list_slot_keep_both_items(
     novel = await _seed_novel()
     session_id = await _seed_session(novel, proposal=_proposal(name="Mira"))
     provider = _AliasRacingProvider()
-    monkeypatch.setattr(interviews, "resolve_provider", _resolving(provider))
+    monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(provider))
 
     async with _client() as client:
         first, second = await asyncio.gather(
@@ -1460,7 +1457,7 @@ async def test_two_answers_merged_into_one_proposal_cannot_pass_the_relation_bou
         b_answer=answer("B"),
         a_answer=answer("A"),
     )
-    monkeypatch.setattr(interviews, "resolve_provider", _resolving(provider))
+    monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(provider))
 
     async with _client() as client:
         response = await client.post(
@@ -1492,7 +1489,7 @@ async def test_a_list_merge_takes_the_answers_changes_not_its_whole_list(
         },
         ensure_ascii=False,
     )
-    monkeypatch.setattr(interviews, "resolve_provider", _resolving(_StubProvider([answer])))
+    monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(_StubProvider([answer])))
 
     async with _client() as client:
         response = await client.post(
@@ -1526,7 +1523,7 @@ async def test_a_case_only_restatement_keeps_its_mark(
         },
         ensure_ascii=False,
     )
-    monkeypatch.setattr(interviews, "resolve_provider", _resolving(_StubProvider([answer])))
+    monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(_StubProvider([answer])))
 
     async with _client() as client:
         response = await client.post(
@@ -1552,7 +1549,7 @@ async def test_an_answer_without_relations_leaves_them_in_place(
         novel, proposal=_proposal(name="Mira", relations=[dict(row) for row in relations])
     )
     answer = json.dumps({"reply": "Notiert.", "slots": {"name": "Mira"}}, ensure_ascii=False)
-    monkeypatch.setattr(interviews, "resolve_provider", _resolving(_StubProvider([answer])))
+    monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(_StubProvider([answer])))
 
     async with _client() as client:
         response = await client.post(
@@ -1587,7 +1584,7 @@ async def test_a_relation_list_drops_only_the_one_it_omits(
         },
         ensure_ascii=False,
     )
-    monkeypatch.setattr(interviews, "resolve_provider", _resolving(_StubProvider([answer])))
+    monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(_StubProvider([answer])))
 
     async with _client() as client:
         response = await client.post(
@@ -1611,7 +1608,7 @@ async def test_a_cleared_name_leaves_the_proposal_unready(
         novel, proposal=_proposal(name="Mira", content="Eine Wächterin am See.")
     )
     answer = json.dumps({"reply": "Ohne Namen.", "slots": {"name": empty}}, ensure_ascii=False)
-    monkeypatch.setattr(interviews, "resolve_provider", _resolving(_StubProvider([answer])))
+    monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(_StubProvider([answer])))
 
     async with _client() as client:
         response = await client.post(
@@ -1639,7 +1636,7 @@ async def test_clearing_every_alias_empties_the_slot(
         ),
     )
     answer = json.dumps({"reply": "Keine Aliasse.", "slots": {"aliases": []}}, ensure_ascii=False)
-    monkeypatch.setattr(interviews, "resolve_provider", _resolving(_StubProvider([answer])))
+    monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(_StubProvider([answer])))
 
     async with _client() as client:
         response = await client.post(
@@ -1668,7 +1665,7 @@ async def test_clearing_the_content_unsets_it(monkeypatch: pytest.MonkeyPatch) -
     answer = json.dumps(
         {"reply": "Ohne Beschreibung.", "slots": {"content": ""}}, ensure_ascii=False
     )
-    monkeypatch.setattr(interviews, "resolve_provider", _resolving(_StubProvider([answer])))
+    monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(_StubProvider([answer])))
 
     async with _client() as client:
         response = await client.post(
@@ -1693,7 +1690,7 @@ async def test_an_empty_name_does_not_erase_a_name_another_turn_saved(
         _proposal(name="Mira", name_suggested=True),
         {"name": ""},
     )
-    monkeypatch.setattr(interviews, "resolve_provider", _resolving(provider))
+    monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(provider))
 
     async with _client() as client:
         response = await client.post(
@@ -1721,7 +1718,7 @@ async def test_an_empty_content_does_not_erase_a_content_another_turn_saved(
         ),
         {"content": ""},
     )
-    monkeypatch.setattr(interviews, "resolve_provider", _resolving(provider))
+    monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(provider))
 
     async with _client() as client:
         response = await client.post(
@@ -1742,7 +1739,7 @@ async def test_an_empty_name_still_clears_one_its_input_carried(
     novel = await _seed_novel()
     session_id = await _seed_session(novel, proposal=_proposal(name="Mira"))
     provider = _ConcurrentSaveProvider(session_id, _proposal(name="Vera"), {"name": ""})
-    monkeypatch.setattr(interviews, "resolve_provider", _resolving(provider))
+    monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(provider))
 
     async with _client() as client:
         response = await client.post(
@@ -1766,7 +1763,7 @@ async def test_an_unchanged_list_echo_does_not_resurrect_an_item_another_turn_re
         b_answer=json.dumps({"reply": "Weg damit.", "slots": {"aliases": []}}, ensure_ascii=False),
         a_answer=json.dumps({"reply": "Notiert.", "slots": {"aliases": ["A"]}}, ensure_ascii=False),
     )
-    monkeypatch.setattr(interviews, "resolve_provider", _resolving(provider))
+    monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(provider))
 
     async with _client() as client:
         response = await client.post(
@@ -1795,7 +1792,7 @@ async def test_an_unchanged_list_echo_under_fill_all_does_not_resurrect_it_as_su
             {"reply": "Alles vorgeschlagen.", "slots": {"aliases": ["A"]}}, ensure_ascii=False
         ),
     )
-    monkeypatch.setattr(interviews, "resolve_provider", _resolving(provider))
+    monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(provider))
 
     async with _client() as client:
         response = await client.post(
@@ -1830,7 +1827,7 @@ async def test_an_unchanged_list_echo_does_not_resurrect_a_dropped_suggestion(
         b_answer=None,
         a_answer=json.dumps({"reply": "Notiert.", "slots": {"aliases": ["A"]}}, ensure_ascii=False),
     )
-    monkeypatch.setattr(interviews, "resolve_provider", _resolving(provider))
+    monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(provider))
 
     async with _client() as client:
         response = await client.post(
@@ -1855,7 +1852,7 @@ async def test_an_omitted_slot_is_still_untouched(monkeypatch: pytest.MonkeyPatc
         ),
     )
     answer = json.dumps({"reply": "Notiert.", "slots": {"tags": ["wachsam"]}}, ensure_ascii=False)
-    monkeypatch.setattr(interviews, "resolve_provider", _resolving(_StubProvider([answer])))
+    monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(_StubProvider([answer])))
 
     async with _client() as client:
         response = await client.post(
@@ -1896,7 +1893,7 @@ async def test_two_relations_to_one_target_with_different_types_both_survive(
         },
         ensure_ascii=False,
     )
-    monkeypatch.setattr(interviews, "resolve_provider", _resolving(_StubProvider([answer])))
+    monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(_StubProvider([answer])))
 
     async with _client() as client:
         response = await client.post(
@@ -1924,7 +1921,7 @@ async def test_a_long_model_name_is_cut_to_200(monkeypatch: pytest.MonkeyPatch) 
             )
         ]
     )
-    monkeypatch.setattr(interviews, "resolve_provider", _resolving(provider))
+    monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(provider))
 
     async with _client() as client:
         response = await client.post(
@@ -1943,7 +1940,7 @@ async def test_unparseable_twice_is_502_with_two_audit_rows_and_no_turn(
     novel = await _seed_novel()
     session_id = await _seed_session(novel)
     provider = _StubProvider(["this is prose, not JSON {{", "and again, prose"])
-    monkeypatch.setattr(interviews, "resolve_provider", _resolving(provider))
+    monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(provider))
 
     async with _client() as client:
         response = await client.post(
@@ -1985,7 +1982,7 @@ async def test_provider_missing_is_502_provider_unavailable(
     async def missing(session: AsyncSession, user_id: UUID, task_key: str) -> ResolvedProvider:
         raise failure
 
-    monkeypatch.setattr(interviews, "resolve_provider", missing)
+    monkeypatch.setattr(chat_turns, "resolve_provider", missing)
 
     async with _client() as client:
         response = await client.post(
@@ -2015,7 +2012,7 @@ async def test_provider_error_is_502_provider_error(
     novel = await _seed_novel()
     session_id = await _seed_session(novel)
     provider = _FailingProvider(failure, delay=0.01)
-    monkeypatch.setattr(interviews, "resolve_provider", _resolving(provider))
+    monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(provider))
 
     async with _client() as client:
         response = await client.post(
@@ -2046,7 +2043,7 @@ async def test_a_malformed_first_attempt_keeps_its_own_audit_beside_a_raising_re
     novel = await _seed_novel()
     session_id = await _seed_session(novel)
     provider = _MalformedThenFailingProvider(RuntimeError("the retry died"))
-    monkeypatch.setattr(interviews, "resolve_provider", _resolving(provider))
+    monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(provider))
 
     async with _client() as client:
         response = await client.post(
@@ -2076,7 +2073,7 @@ async def test_closed_session_refuses_a_turn_with_409(
     novel = await _seed_novel()
     session_id = await _seed_session(novel, proposal=COMPLETE, closed=True)
     provider = _StubProvider(echo=True)
-    monkeypatch.setattr(interviews, "resolve_provider", _resolving(provider))
+    monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(provider))
 
     async with _client() as client:
         response = await client.post(
@@ -2099,7 +2096,7 @@ async def test_a_closed_session_answers_409_before_a_suggestion_mismatch(
     session_id = await _seed_session(novel, closed=True)
     await _seed_suggestion(session_id, "Vielleicht Mira.")
     provider = _StubProvider(echo=True)
-    monkeypatch.setattr(interviews, "resolve_provider", _resolving(provider))
+    monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(provider))
 
     async with _client() as client:
         response = await client.post(
@@ -2144,7 +2141,7 @@ async def test_a_close_between_the_read_and_the_write_answers_409(
     novel = await _seed_novel()
     session_id = await _seed_session(novel)
     provider = _ClosingProvider(session_id)
-    monkeypatch.setattr(interviews, "resolve_provider", _resolving(provider))
+    monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(provider))
 
     async with _client() as client:
         response = await client.post(
@@ -2171,7 +2168,7 @@ async def test_a_refused_prompt_answers_502_prompt_refused(
     session_id = await _seed_session(novel)
     await _save_override(interviews.INTERVIEW_KEY, "{{ not_a_variable }}", novel.id)
     provider = _StubProvider([])
-    monkeypatch.setattr(interviews, "resolve_provider", _resolving(provider))
+    monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(provider))
 
     async with _client() as client:
         response = await client.post(
@@ -2202,7 +2199,7 @@ async def test_fill_all_marks_only_the_alias_the_model_adds(
         },
         ensure_ascii=False,
     )
-    monkeypatch.setattr(interviews, "resolve_provider", _resolving(_StubProvider([answer])))
+    monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(_StubProvider([answer])))
 
     async with _client() as client:
         response = await client.post(
@@ -2235,7 +2232,7 @@ async def test_a_turn_that_changes_nothing_keeps_the_proposal_null(
             )
         ]
     )
-    monkeypatch.setattr(interviews, "resolve_provider", _resolving(provider))
+    monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(provider))
 
     async with _client() as client:
         response = await client.post(
@@ -2265,7 +2262,7 @@ async def test_the_model_output_is_bounded(monkeypatch: pytest.MonkeyPatch) -> N
         },
         ensure_ascii=False,
     )
-    monkeypatch.setattr(interviews, "resolve_provider", _resolving(_StubProvider([answer])))
+    monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(_StubProvider([answer])))
 
     async with _client() as client:
         response = await client.post(
@@ -2290,7 +2287,7 @@ async def test_the_roster_cut_line_closes_the_list(monkeypatch: pytest.MonkeyPat
     provider = _StubProvider(
         [json.dumps({"reply": "Notiert.", "slots": {}, "relations": []}, ensure_ascii=False)]
     )
-    monkeypatch.setattr(interviews, "resolve_provider", _resolving(provider))
+    monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(provider))
 
     async with _client() as client:
         response = await client.post(
@@ -2315,7 +2312,7 @@ async def test_the_prompt_carries_the_last_twenty_turns(
     provider = _StubProvider(
         [json.dumps({"reply": "Notiert.", "slots": {}, "relations": []}, ensure_ascii=False)]
     )
-    monkeypatch.setattr(interviews, "resolve_provider", _resolving(provider))
+    monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(provider))
 
     async with _client() as client:
         response = await client.post(
@@ -2343,7 +2340,7 @@ async def test_a_turn_without_a_provider_answers_409_llm_not_configured(
 
     novel = await _seed_novel()
     session_id = await _seed_session(novel)
-    monkeypatch.setattr(interviews, "resolve_provider", missing)
+    monkeypatch.setattr(chat_turns, "resolve_provider", missing)
 
     async with _client() as client:
         response = await client.post(

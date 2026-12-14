@@ -38,8 +38,9 @@ import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import { setSaveStatus } from "@shell/lib/saveStatus";
 import { apiMock, reply } from "@shell/lib/test/api";
-import { de } from "@shell/lib/test/catalogs";
+import { catalogText, de } from "@shell/lib/test/catalogs";
 import { settings } from "@shell/lib/test/fixtures";
+import { PageTitleProvider, usePageTitle } from "@shell/lib/pageTitle";
 import { TopBar } from "./TopBar";
 
 const api = apiMock();
@@ -167,6 +168,45 @@ const promptsRoute = createRoute({
   ),
 });
 
+/** The statistics page (#1037): the crumb names it, never the shelf. */
+const statisticsRoute = createRoute({
+  getParentRoute: () => testRoot,
+  path: "/statistics",
+  component: () => (
+    <>
+      <p>statistics</p>
+      <TopBar />
+    </>
+  ),
+});
+
+/** A page that publishes its own name the way the real pages do — the
+ * provider stands over the bar and the page alike, as in the shell. */
+function Publisher({ title }: { title: string }) {
+  usePageTitle(title);
+  return null;
+}
+const publishedShelfRoute = createRoute({
+  getParentRoute: () => testRoot,
+  path: "/published-shelf",
+  component: () => (
+    <PageTitleProvider>
+      <TopBar />
+      <Publisher title="Veröffentlichter Regalname" />
+    </PageTitleProvider>
+  ),
+});
+const publishedSettingsRoute = createRoute({
+  getParentRoute: () => testRoot,
+  path: "/settings/published",
+  component: () => (
+    <PageTitleProvider>
+      <TopBar />
+      <Publisher title="KI-Regeln" />
+    </PageTitleProvider>
+  ),
+});
+
 function renderTopBar(path = "/") {
   const router = createRouter({
     routeTree: testRoot.addChildren([
@@ -175,6 +215,9 @@ function renderTopBar(path = "/") {
       settingsRoute,
       aiRulesRoute,
       promptsRoute,
+      statisticsRoute,
+      publishedShelfRoute,
+      publishedSettingsRoute,
     ]),
     history: createMemoryHistory({ initialEntries: [path] }),
   });
@@ -214,9 +257,11 @@ afterEach(() => {
 describe("the topbar — the shelf face (tile 7)", () => {
   it("breadcrumbs Atelier / Das Bücherregal, the root linking home", async () => {
     renderTopBar("/");
-    const root = await screen.findByRole("link", { name: de["shell.topbar.atelier"] });
+    const root = await screen.findByRole("link", { name: catalogText(de, "shell.topbar.atelier") });
     expect(root.getAttribute("href")).toBe("/");
-    expect(screen.getByText(de["shell.topbar.shelf"])).toBeTruthy();
+    // D3: the crumb link carries the 24px height floor (measured 38x17px).
+    expect(root.className).toContain("min-h-6");
+    expect(screen.getByText(catalogText(de, "shell.topbar.shelf"))).toBeTruthy();
   });
 
   it("the word chip is the real total over the active population — archived words stay out", async () => {
@@ -240,7 +285,7 @@ describe("the topbar — the book face (the live stage)", () => {
     renderTopBar("/novels/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
     // The brand link is the same door (`/`) on every face, so it keeps the
     // same name — the surface behind it changes, the destination does not.
-    const root = await screen.findByRole("link", { name: de["shell.topbar.atelier"] });
+    const root = await screen.findByRole("link", { name: catalogText(de, "shell.topbar.atelier") });
     expect(root.getAttribute("href")).toBe("/");
     // The retired second brand label never returns as a loose string.
     expect(screen.queryByText("Manuscripts")).toBeNull();
@@ -260,39 +305,53 @@ describe("the topbar — the book face (the live stage)", () => {
   });
 });
 
+describe("the topbar — the published page title (D1)", () => {
+  it("reads the shelf crumb from usePageTitleValue when the page publishes", async () => {
+    renderTopBar("/published-shelf");
+    expect(await screen.findByText("Veröffentlichter Regalname")).toBeTruthy();
+    expect(screen.queryByText(catalogText(de, "shell.topbar.shelf"))).toBeNull();
+  });
+
+  it("reads a settings subpage crumb from its published name, not the generic settings face", async () => {
+    renderTopBar("/settings/published");
+    expect(await screen.findByText("KI-Regeln")).toBeTruthy();
+    expect(screen.queryByText(catalogText(de, "shell.nav.settings"))).toBeNull();
+  });
+});
+
 describe("the topbar — save, search, language", () => {
   it("the save chip rests at Gespeichert — the idle/saved green face", async () => {
     renderTopBar("/");
-    expect(await screen.findByText(de["shell.rail.saved"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "shell.rail.saved"))).toBeTruthy();
   });
 
   it("the save chip speaks the live owner's three faces (tile 3)", async () => {
     renderTopBar("/");
-    expect(await screen.findByText(de["shell.rail.saved"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "shell.rail.saved"))).toBeTruthy();
     // Engaged: the amber face, the honest sub-label as the tooltip.
     act(() => setSaveStatus("saving"));
-    expect(await screen.findByText(de["shell.rail.saving"])).toBeTruthy();
-    expect(screen.queryByText(de["shell.rail.saved"])).toBeNull();
-    expect(screen.getByTitle(de["shell.rail.saving.note"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "shell.rail.saving"))).toBeTruthy();
+    expect(screen.queryByText(catalogText(de, "shell.rail.saved"))).toBeNull();
+    expect(screen.getByTitle(catalogText(de, "shell.rail.saving.note"))).toBeTruthy();
     // Refused: the red face.
     act(() => setSaveStatus("failed"));
-    expect(await screen.findByText(de["shell.rail.failed"])).toBeTruthy();
-    expect(screen.getByTitle(de["shell.rail.failed.note"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "shell.rail.failed"))).toBeTruthy();
+    expect(screen.getByTitle(catalogText(de, "shell.rail.failed.note"))).toBeTruthy();
     // A landed write rests green again.
     act(() => setSaveStatus("saved"));
-    expect(await screen.findByText(de["shell.rail.saved"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "shell.rail.saved"))).toBeTruthy();
   });
 
   it("the search chip is honestly disabled with the palette note (#882)", async () => {
     renderTopBar("/");
     // Off Apple platforms the chip names the Ctrl key it actually asks for
     // (#1023): the accessible name carries the visible run verbatim.
-    const label = `${de["shell.topbar.search"]} Ctrl+K`;
+    const label = `${catalogText(de, "shell.topbar.search")} Ctrl+K`;
     const search = await screen.findByRole("button", { name: label });
     expect(search.hasAttribute("disabled")).toBe(true);
     // WCAG 2.5.3: the visible text is a literal substring of the name.
     expect(search.getAttribute("aria-label")).toBe(label);
-    expect(search.textContent).toBe(`${de["shell.topbar.search"]} Ctrl+K`);
+    expect(search.textContent).toBe(`${catalogText(de, "shell.topbar.search")} Ctrl+K`);
     expect(search.textContent).not.toContain("⌘");
     // The keycap carries the platform's modifier as bundled mono text — no
     // U+2318 and no SVG where the platform has no Command key.
@@ -305,14 +364,14 @@ describe("the topbar — save, search, language", () => {
     const noteId = search.getAttribute("aria-describedby");
     expect(noteId).toBeTruthy();
     expect(document.getElementById(noteId as string)?.textContent).toBe(
-      de["shell.topbar.search.note"],
+      catalogText(de, "shell.topbar.search.note"),
     );
   });
 
   it("the interim search chip folds away below sm — the bar fits phone widths (#911)", async () => {
     renderTopBar("/");
     const search = await screen.findByRole("button", {
-      name: `${de["shell.topbar.search"]} Ctrl+K`,
+      name: `${catalogText(de, "shell.topbar.search")} Ctrl+K`,
     });
     // jsdom lays out nothing, so the pin holds the mechanism — the chip is
     // display:none below the sm breakpoint and back at sm — while the live
@@ -339,7 +398,7 @@ describe("the topbar — save, search, language", () => {
     });
     renderTopBar("/");
     const search = await screen.findByRole("button", {
-      name: `${de["shell.topbar.search"]} K (⌘K)`,
+      name: `${catalogText(de, "shell.topbar.search")} K (⌘K)`,
     });
     // The keycap draws the command mark as the app's own SVG; the only text
     // it carries is the bundled mono K, and the name spells ⌘ out.
@@ -354,15 +413,15 @@ describe("the topbar — save, search, language", () => {
 
   it("the help chip opens the help centre dialog, and closing returns focus to the chip", async () => {
     renderTopBar("/");
-    const chip = await screen.findByRole("button", { name: de["shell.help.button"] });
+    const chip = await screen.findByRole("button", { name: catalogText(de, "shell.help.button") });
     expect(chip.getAttribute("aria-haspopup")).toBe("dialog");
     expect(chip.getAttribute("aria-expanded")).toBe("false");
 
     fireEvent.click(chip);
 
-    const dialog = await screen.findByRole("dialog", { name: de["shell.help.title"] });
+    const dialog = await screen.findByRole("dialog", { name: catalogText(de, "shell.help.title") });
     expect(chip.getAttribute("aria-expanded")).toBe("true");
-    fireEvent.click(within(dialog).getByRole("button", { name: de["shell.help.close"] }));
+    fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, "shell.help.close") }));
 
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(document.activeElement).toBe(chip);
@@ -374,8 +433,8 @@ describe("the topbar — save, search, language", () => {
     const chip = await screen.findByRole("button", { name: /Sprache/ });
     expect(chip.textContent).toContain("DE (Deutsch)");
     fireEvent.click(chip);
-    const menu = await screen.findByRole("menu", { name: de["shell.language"] });
-    fireEvent.click(within(menu).getAllByRole("menuitemradio")[1]);
+    const menu = await screen.findByRole("menu", { name: catalogText(de, "shell.language") });
+    fireEvent.click(within(menu).getAllByRole("menuitemradio")[1]!);
     await waitFor(() =>
       expect(api.PATCH).toHaveBeenCalledWith("/api/settings", { body: { locale: "en" } }),
     );
@@ -399,25 +458,32 @@ describe("the topbar — the settings face (W7)", () => {
       // The route's own marker proves the harness face mounted, not the
       // shelf's.
       await screen.findByText(marker);
-      expect(screen.getByText(de["shell.nav.settings"])).toBeTruthy();
-      expect(screen.queryByText(de["shell.topbar.shelf"])).toBeNull();
+      expect(screen.getByText(catalogText(de, "shell.nav.settings"))).toBeTruthy();
+      expect(screen.queryByText(catalogText(de, "shell.topbar.shelf"))).toBeNull();
       cleanup();
       queryClient.clear();
     }
     // And nowhere else: the shelf keeps its own face.
     renderTopBar("/");
-    await screen.findByRole("link", { name: de["shell.topbar.atelier"] });
-    expect(screen.getByText(de["shell.topbar.shelf"])).toBeTruthy();
+    await screen.findByRole("link", { name: catalogText(de, "shell.topbar.atelier") });
+    expect(screen.getByText(catalogText(de, "shell.topbar.shelf"))).toBeTruthy();
+  });
+
+  it("reads Atelier / Statistiken on the statistics page (#1037)", async () => {
+    renderTopBar("/statistics");
+    await screen.findByText("statistics");
+    expect(screen.getByText(catalogText(de, "shell.topbar.statistics"))).toBeTruthy();
+    expect(screen.queryByText(catalogText(de, "shell.topbar.shelf"))).toBeNull();
   });
 
   it("keeps the settings crumb while the bar folds for phone widths (#911)", async () => {
     renderTopBar("/settings/prompts");
-    expect(await screen.findByText(de["shell.nav.settings"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "shell.nav.settings"))).toBeTruthy();
     // The narrow mechanism this leg pins is the search chip's. The settings
     // crumb stays; the language switcher stays mounted (its endonym folds
     // below sm and the code face remains — see the #1011 leg above).
     const search = await screen.findByRole("button", {
-      name: `${de["shell.topbar.search"]} Ctrl+K`,
+      name: `${catalogText(de, "shell.topbar.search")} Ctrl+K`,
     });
     const chip = search.closest("div") as HTMLElement;
     expect(chip.classList.contains("hidden")).toBe(true);
@@ -429,7 +495,7 @@ describe("the user block menu — the drafted tile, wired", () => {
   async function openMenu() {
     const trigger = await screen.findByRole("button", { name: /H\. Calder/ });
     fireEvent.click(trigger);
-    const menu = await screen.findByRole("menu", { name: de["shell.rail.user"] });
+    const menu = await screen.findByRole("menu", { name: catalogText(de, "shell.rail.user") });
     return { trigger, menu };
   }
 
@@ -456,19 +522,19 @@ describe("the user block menu — the drafted tile, wired", () => {
     expect(menu.textContent).toContain("h.calder@station7.de");
     const items = within(menu).getAllByRole("menuitem");
     expect(items.map((item) => item.textContent)).toEqual([
-      expect.stringContaining(de["shell.menu.authorName"]),
-      expect.stringContaining(de["shell.menu.goal"]),
-      expect.stringContaining(de["shell.menu.settings"]),
+      expect.stringContaining(catalogText(de, "shell.menu.authorName")),
+      expect.stringContaining(catalogText(de, "shell.menu.goal")),
+      expect.stringContaining(catalogText(de, "shell.menu.settings")),
     ]);
     // The metas: the draft's Profil mark and the REAL goal, never a mock 500.
-    expect(screen.getByText(de["shell.menu.profileMeta"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "shell.menu.profileMeta"))).toBeTruthy();
     expect(screen.getByText(t("shell.menu.goalMeta", { count: 500 }))).toBeTruthy();
     // Abmelden is honest: no menuitem role, the line-through label, the
     // LOKAL badge and its no-backend note.
-    expect(within(menu).queryByRole("menuitem", { name: de["shell.menu.signOut"] })).toBeNull();
-    expect(menu.textContent).toContain(de["shell.menu.signOut"]);
-    expect(screen.getByText(de["shell.menu.localBadge"])).toBeTruthy();
-    expect(screen.getByText(de["shell.menu.localNote"])).toBeTruthy();
+    expect(within(menu).queryByRole("menuitem", { name: catalogText(de, "shell.menu.signOut") })).toBeNull();
+    expect(menu.textContent).toContain(catalogText(de, "shell.menu.signOut"));
+    expect(screen.getByText(catalogText(de, "shell.menu.localBadge"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "shell.menu.localNote"))).toBeTruthy();
   });
 
   it("the doors address the settings surface's sections — Autorenname first", async () => {
@@ -493,7 +559,7 @@ describe("the user block menu — the drafted tile, wired", () => {
   it("the Einstellungen row opens /settings and wears Aktiv on it", async () => {
     const router = renderTopBar("/");
     const { menu } = await openMenu();
-    const item = within(menu).getByRole("menuitem", { name: de["shell.menu.settings"] });
+    const item = within(menu).getByRole("menuitem", { name: catalogText(de, "shell.menu.settings") });
     expect(item.getAttribute("aria-current")).toBeNull();
     fireEvent.click(item);
     await waitFor(() => expect(router.state.location.pathname).toBe("/settings"));
@@ -503,24 +569,24 @@ describe("the user block menu — the drafted tile, wired", () => {
     queryClient.clear();
     renderTopBar("/settings");
     await openMenu();
-    const active = within(await screen.findByRole("menu", { name: de["shell.rail.user"] })).getByRole(
+    const active = within(await screen.findByRole("menu", { name: catalogText(de, "shell.rail.user") })).getByRole(
       "menuitem",
       { name: /Einstellungen/ },
     );
     expect(active.getAttribute("aria-current")).toBe("true");
-    expect(screen.getByText(de["shell.menu.settingsActive"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "shell.menu.settingsActive"))).toBeTruthy();
   });
 
   it("the Einstellungen row stays Aktiv on the hub's subpages (#981)", async () => {
     renderTopBar("/settings/prompts");
     await screen.findByText("prompts");
     await openMenu();
-    const active = within(await screen.findByRole("menu", { name: de["shell.rail.user"] })).getByRole(
+    const active = within(await screen.findByRole("menu", { name: catalogText(de, "shell.rail.user") })).getByRole(
       "menuitem",
       { name: /Einstellungen/ },
     );
     expect(active.getAttribute("aria-current")).toBe("true");
-    expect(screen.getByText(de["shell.menu.settingsActive"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "shell.menu.settingsActive"))).toBeTruthy();
   });
 
   it("the goal meta answers the honest dash when no goal stands", async () => {
@@ -535,7 +601,7 @@ describe("the user block menu — the drafted tile, wired", () => {
     renderTopBar("/");
     const { trigger } = await openMenu();
     fireEvent.keyDown(document, { key: "Escape" });
-    expect(screen.queryByRole("menu", { name: de["shell.rail.user"] })).toBeNull();
+    expect(screen.queryByRole("menu", { name: catalogText(de, "shell.rail.user") })).toBeNull();
     expect(document.activeElement).toBe(trigger);
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
   });

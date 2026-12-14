@@ -34,7 +34,7 @@ import { rootRoute } from "@shell/routes/__root";
 
 import { storePreSetupLocale } from "@shell/lib/preSetupLocale";
 import { apiMock, reply } from "@shell/lib/test/api";
-import { de, en } from "@shell/lib/test/catalogs";
+import { catalogText, de, en } from "@shell/lib/test/catalogs";
 import { settings } from "@shell/lib/test/fixtures";
 import { routes } from "../routes";
 
@@ -71,12 +71,12 @@ function renderStructure(entry = "/setup/structure") {
 }
 
 /** The step's controls, named by the German catalog the mirror adopts. */
-const continueButton = () => screen.getByRole("button", { name: de["setup.structure.continue"] });
-const backButton = () => screen.getByRole("link", { name: de["setup.structure.back"] });
+const continueButton = () => screen.getByRole("button", { name: catalogText(de, "setup.structure.continue") });
+const backButton = () => screen.getByRole("link", { name: catalogText(de, "setup.structure.back") });
 const typologyRadio = (key: "plotter" | "pantser" | "plantser") =>
-  screen.getByRole("radio", { name: de[`setup.structure.typology.${key}.label`] });
+  screen.getByRole("radio", { name: catalogText(de, `setup.structure.typology.${key}.label`) });
 const formRadio = (key: "threeAct" | "herosJourney" | "sevenPoint" | "fiveAct" | "saveTheCat") =>
-  screen.getByRole("radio", { name: de[`setup.structure.form.${key}.label`] });
+  screen.getByRole("radio", { name: catalogText(de, `setup.structure.form.${key}.label`) });
 
 /** The address as the wizard's seam reads it. */
 function address(router: ReturnType<typeof renderStructure>): Record<string, unknown> {
@@ -104,7 +104,7 @@ describe("the structure step — the draft's catalog", () => {
     renderStructure();
 
     expect(
-      await screen.findByRole("heading", { level: 1, name: de["setup.structure.heroTitle"] }),
+      await screen.findByRole("heading", { level: 2, name: catalogText(de, "setup.structure.heroTitle") }),
     ).toBeTruthy();
     // The tab's name is pushed by `usePageTitle`'s effect, one commit after the
     // heading exists — and the shell's `applyBaseTitle` effect re-composes it
@@ -112,7 +112,7 @@ describe("the structure step — the draft's catalog", () => {
     // locale). Under load either lands a tick after `findByRole` returns, so
     // the title is awaited instead of racing the effect.
     await waitFor(() =>
-      expect(document.title).toBe(`${de["setup.structure"]} — ${t("app.title")}`),
+      expect(document.title).toBe(`${catalogText(de, "setup.structure")} — ${t("app.title")}`),
     );
 
     // The three typologies, by their drafted labels.
@@ -122,21 +122,21 @@ describe("the structure step — the draft's catalog", () => {
 
     // The five forms, by their drafted labels, in the draft's order.
     const formLabels = [
-      de["setup.structure.form.threeAct.label"],
-      de["setup.structure.form.herosJourney.label"],
-      de["setup.structure.form.sevenPoint.label"],
-      de["setup.structure.form.fiveAct.label"],
-      de["setup.structure.form.saveTheCat.label"],
+      catalogText(de, "setup.structure.form.threeAct.label"),
+      catalogText(de, "setup.structure.form.herosJourney.label"),
+      catalogText(de, "setup.structure.form.sevenPoint.label"),
+      catalogText(de, "setup.structure.form.fiveAct.label"),
+      catalogText(de, "setup.structure.form.saveTheCat.label"),
     ];
     for (const label of formLabels) {
       expect(screen.getByRole("radio", { name: label })).toBeTruthy();
     }
 
     // The four count meta lines the brief binds.
-    expect(screen.getByText(de["setup.structure.form.herosJourney.meta"])).toBeTruthy();
-    expect(screen.getByText(de["setup.structure.form.sevenPoint.meta"])).toBeTruthy();
-    expect(screen.getByText(de["setup.structure.form.fiveAct.meta"])).toBeTruthy();
-    expect(screen.getByText(de["setup.structure.form.saveTheCat.meta"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.structure.form.herosJourney.meta"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.structure.form.sevenPoint.meta"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.structure.form.fiveAct.meta"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.structure.form.saveTheCat.meta"))).toBeTruthy();
 
     // The paradigm badge counts the five.
     expect(screen.getByText(t("setup.structure.form.badge", { count: 5 }))).toBeTruthy();
@@ -144,7 +144,7 @@ describe("the structure step — the draft's catalog", () => {
 
   it("speaks the du-tone in the rendered German intro", async () => {
     renderStructure();
-    const body = await screen.findByText(de["setup.structure.heroBody"]);
+    const body = await screen.findByText(catalogText(de, "setup.structure.heroBody"));
     expect(body.textContent).toContain("deine");
   });
 
@@ -152,16 +152,16 @@ describe("the structure step — the draft's catalog", () => {
     renderStructure();
     await screen.findByRole("heading", { level: 1 });
 
-    const stepper = screen.getByRole("navigation", { name: de["setup.wizard.progress"] });
+    const stepper = screen.getByRole("navigation", { name: catalogText(de, "setup.wizard.progress") });
     for (const key of ["setup.wizard.step1", "setup.wizard.step2", "setup.wizard.step3", "setup.wizard.step4"] as const) {
-      expect(within(stepper).getByText(de[key])).toBeTruthy();
+      expect(within(stepper).getByText(catalogText(de, key))).toBeTruthy();
     }
     expect(
-      within(stepper).getByText(de["setup.wizard.step2"]).closest("[aria-current]")?.getAttribute("aria-current"),
+      within(stepper).getByText(catalogText(de, "setup.wizard.step2")).closest("[aria-current]")?.getAttribute("aria-current"),
     ).toBe("step");
     // Step one is done: it carries the check, not the active ring.
     expect(
-      within(stepper).getByText(de["setup.wizard.step1"]).closest("[aria-current]"),
+      within(stepper).getByText(catalogText(de, "setup.wizard.step1")).closest("[aria-current]"),
     ).toBeNull();
   });
 });
@@ -171,24 +171,24 @@ describe("the structure step — the dead-signal condition", () => {
     renderStructure("/setup/structure?demo=dead-signal");
     await screen.findByRole("heading", { level: 1 });
 
-    expect(screen.getByText(de["setup.structure.form.threeAct.hint"])).toBeTruthy();
-    expect(screen.getByText(de["setup.structure.typology.plotter.badge"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.structure.form.threeAct.hint"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.structure.typology.plotter.badge"))).toBeTruthy();
   });
 
   it("stays neutral on the blank path — no dead-signal hint, no default badge", async () => {
     renderStructure();
     await screen.findByRole("heading", { level: 1 });
 
-    expect(screen.queryByText(de["setup.structure.form.threeAct.hint"])).toBeNull();
-    expect(screen.queryByText(de["setup.structure.typology.plotter.badge"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "setup.structure.form.threeAct.hint"))).toBeNull();
+    expect(screen.queryByText(catalogText(de, "setup.structure.typology.plotter.badge"))).toBeNull();
   });
 
   it("stays neutral on another demo's basis", async () => {
     renderStructure(`/setup/structure?demo=${demos[1].slug}`);
     await screen.findByRole("heading", { level: 1 });
 
-    expect(screen.queryByText(de["setup.structure.form.threeAct.hint"])).toBeNull();
-    expect(screen.queryByText(de["setup.structure.typology.plotter.badge"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "setup.structure.form.threeAct.hint"))).toBeNull();
+    expect(screen.queryByText(catalogText(de, "setup.structure.typology.plotter.badge"))).toBeNull();
   });
 });
 
@@ -229,7 +229,7 @@ describe("the structure step — selection and the address", () => {
     // The selected form wears the active indicator.
     fireEvent.click(formRadio("threeAct"));
     await waitFor(() => expect(address(router).form).toBe("three-act"));
-    expect(screen.getByText(de["setup.structure.form.active"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.structure.form.active"))).toBeTruthy();
   });
 
   it("restores both selections from the address — the refresh shape", async () => {
@@ -282,7 +282,7 @@ describe("the structure step — the basis banner and the honest status", () => 
     await screen.findByRole("heading", { level: 1 });
 
     const demo = demos[0];
-    expect(screen.getByText(de["setup.structure.banner.label"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.structure.banner.label"))).toBeTruthy();
     // The draft names the basis twice: the strip and the preview's header.
     expect(
       screen.getAllByText(t("setup.structure.banner.demoTitle", { title: demo.title })),
@@ -290,15 +290,15 @@ describe("the structure step — the basis banner and the honest status", () => 
     expect(
       screen.getByText(t("setup.structure.banner.demoMeta", { genre: demo.genre, count: demo.chapters })),
     ).toBeTruthy();
-    expect(screen.getByText(de["setup.structure.banner.note"])).toBeTruthy();
-    expect(screen.getByText(de["setup.structure.banner.causality"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.structure.banner.note"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.structure.banner.causality"))).toBeTruthy();
   });
 
   it("reads the English display title in English and the archive title in German", async () => {
     storePreSetupLocale("en");
     renderStructure("/setup/structure?demo=im-stillen-wald");
     await screen.findByRole("heading", {
-      level: 1,
+      level: 2,
       name: en["setup.structure.heroTitle"],
     });
 
@@ -316,7 +316,7 @@ describe("the structure step — the basis banner and the honest status", () => 
 
     // The German face keeps the archive's own title.
     fireEvent.click(screen.getByRole("radio", { name: "Deutsch" }));
-    await screen.findByRole("heading", { level: 1, name: de["setup.structure.heroTitle"] });
+    await screen.findByRole("heading", { level: 2, name: catalogText(de, "setup.structure.heroTitle") });
     expect(
       screen.getAllByText(t("setup.structure.banner.demoTitle", { title: "Im Stillen Wald" })),
     ).toHaveLength(2);
@@ -326,19 +326,19 @@ describe("the structure step — the basis banner and the honest status", () => 
     renderStructure();
     await screen.findByRole("heading", { level: 1 });
 
-    expect(screen.getByText(de["setup.structure.banner.label"])).toBeTruthy();
-    expect(screen.getByText(de["setup.structure.banner.blank"])).toBeTruthy();
-    expect(screen.getByText(de["setup.structure.banner.causality"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.structure.banner.label"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.structure.banner.blank"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.structure.banner.causality"))).toBeTruthy();
     // No demo title, no template note on the blank path.
     expect(screen.queryByText(t("setup.structure.banner.demoTitle", { title: demos[0].title }))).toBeNull();
-    expect(screen.queryByText(de["setup.structure.banner.note"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "setup.structure.banner.note"))).toBeNull();
   });
 
   it("carries the honest timeline status line and no entity counts anywhere", async () => {
     renderStructure("/setup/structure?demo=dead-signal");
     await screen.findByRole("heading", { level: 1 });
 
-    expect(screen.getByText(de["setup.structure.preview.timeline"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "setup.structure.preview.timeline"))).toBeTruthy();
     // The corrected draft's promise: no entity/node counts on this step.
     expect(screen.queryByText(/Entitäten/)).toBeNull();
     expect(screen.queryByText(/8 Entitäten|16 Entitäten|6 Entitäten|18 Entitäten/)).toBeNull();
@@ -351,13 +351,13 @@ describe("the structure step's header", () => {
     renderStructure();
     await screen.findByRole("heading", { level: 1 });
 
-    const group = screen.getByRole("radiogroup", { name: de["shell.language"] });
+    const group = screen.getByRole("radiogroup", { name: catalogText(de, "shell.language") });
     const radios = within(group).getAllByRole("radio");
     expect(radios.map((radio) => radio.textContent)).toEqual(["DE", "EN", "FR"]);
-    expect(radios[0].getAttribute("aria-checked")).toBe("true");
+    expect(radios[0]!.getAttribute("aria-checked")).toBe("true");
 
     fireEvent.click(screen.getByRole("radio", { name: "English" }));
-    await screen.findByRole("heading", { level: 1, name: en["setup.structure.heroTitle"] });
+    await screen.findByRole("heading", { level: 2, name: en["setup.structure.heroTitle"] });
     expect(api.PATCH).toHaveBeenCalledWith("/api/settings", { body: { locale: "en" } });
   });
 });
@@ -367,7 +367,7 @@ describe("the structure step — the live preview and the keyboard", () => {
     const router = renderStructure();
     await screen.findByRole("heading", { level: 1 });
 
-    const slider = screen.getByRole("slider", { name: de["setup.structure.preview.wordsLabel"] });
+    const slider = screen.getByRole("slider", { name: catalogText(de, "setup.structure.preview.wordsLabel") });
     expect(
       screen.getByText(t("setup.structure.preview.wordsDisplay", { count: 65000 })),
     ).toBeTruthy();
@@ -398,6 +398,24 @@ describe("the structure step — the live preview and the keyboard", () => {
     fireEvent.keyDown(first, { key: "ArrowDown" });
     await waitFor(() => expect(address(router).typology).toBe("pantser"));
     expect(typologyRadio("pantser").getAttribute("aria-checked")).toBe("true");
+  });
+});
+
+describe("Task 10 — heading ownership and the word-target slider (D2/D3)", () => {
+  it("the WizardHeader owns the one h1; the step hero stands below it as the step title", async () => {
+    renderStructure();
+    await screen.findByRole("heading", { level: 1, name: catalogText(de, "setup.welcome.wordmark") });
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    expect(
+      screen.getByRole("heading", { level: 2, name: catalogText(de, "setup.structure.heroTitle") }),
+    ).toBeTruthy();
+    expect(screen.getAllByRole("banner")).toHaveLength(1);
+  });
+
+  it("the word-target slider carries a 24px hit area (D3)", async () => {
+    renderStructure();
+    await screen.findByRole("heading", { level: 1 });
+    expect(screen.getByRole("slider").className).toContain("min-h-6");
   });
 });
 

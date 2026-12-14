@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Scene } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
-import { de } from "@shell/lib/test/catalogs";
+import { catalogText, de } from "@shell/lib/test/catalogs";
 
 import { SceneEditor } from "./SceneEditor";
 import {
@@ -300,8 +300,8 @@ describe("the cache surgery is idempotent", () => {
 
 describe("the panel copy names the title", () => {
   it("keeps the untitled placeholder honest in the preview", () => {
-    expect(de["writing.workspace.split.preview"]).toContain("{title}");
-    expect(de["writing.workspace.split.previewCustomTitle"]).toContain("{title}");
-    expect(de["writing.workspace.split.titlePlaceholder"].trim()).not.toBe("");
+    expect(catalogText(de, "writing.workspace.split.preview")).toContain("{title}");
+    expect(catalogText(de, "writing.workspace.split.previewCustomTitle")).toContain("{title}");
+    expect(catalogText(de, "writing.workspace.split.titlePlaceholder").trim()).not.toBe("");
   });
 });

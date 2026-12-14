@@ -37,7 +37,7 @@ vi.mock("@shell/lib/api/client", () => ({
 import type { Activity, Chapter, Novel, Scene, Storyboard } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
-import { de } from "@shell/lib/test/catalogs";
+import { catalogText, de } from "@shell/lib/test/catalogs";
 
 import { ExplorerColumn } from "./ExplorerColumn";
 import { orderedSceneEntries } from "./workspace";
@@ -148,6 +148,7 @@ function activityRow(overrides: Partial<Activity> = {}): Activity {
     daily_goal_words: 500,
     goal_met: false,
     goal_remaining: 88,
+    novels: [],
     ...overrides,
   };
 }
@@ -282,7 +283,7 @@ describe("the identity card", () => {
   it("the settings door asks the page to open the book settings (Task 19)", async () => {
     const props = await renderExplorer();
     const card = screen.getByTestId("explorer-identity");
-    const door = within(card).getByRole("button", { name: de["writing.workspace.identity.settings"] });
+    const door = within(card).getByRole("button", { name: catalogText(de, "writing.workspace.identity.settings") });
     fireEvent.click(door);
     expect(mock(props.onOpenSettings)).toHaveBeenCalledTimes(1);
   });
@@ -305,16 +306,16 @@ describe("the daily ring — the aggregate's own goal fields", () => {
     const card = screen.getByTestId("explorer-ring");
     expect(within(card).getByText("412")).toBeTruthy();
     expect(within(card).getByText("W.", { exact: false })).toBeTruthy();
-    expect(within(card).getByText(de["writing.workspace.ring.noGoal"])).toBeTruthy();
+    expect(within(card).getByText(catalogText(de, "writing.workspace.ring.noGoal"))).toBeTruthy();
     expect(within(card).queryByText(/%/)).toBeNull();
-    const edit = within(card).getByRole("button", { name: de["writing.workspace.ring.edit"] });
+    const edit = within(card).getByRole("button", { name: catalogText(de, "writing.workspace.ring.edit") });
     expect(edit.hasAttribute("disabled")).toBe(false);
   });
 
   it("the ring's setter affordance is live — it asks the page (D20, Task 19)", async () => {
     const props = await renderExplorer();
     const card = screen.getByTestId("explorer-ring");
-    const edit = within(card).getByRole("button", { name: de["writing.workspace.ring.edit"] });
+    const edit = within(card).getByRole("button", { name: catalogText(de, "writing.workspace.ring.edit") });
     expect(edit.hasAttribute("disabled")).toBe(false);
     fireEvent.click(edit);
     expect(mock(props.onEditGoal)).toHaveBeenCalledTimes(1);
@@ -326,7 +327,7 @@ describe("the daily ring — the aggregate's own goal fields", () => {
     });
     const card = screen.getByTestId("explorer-ring");
     expect(within(card).getByText("100 %")).toBeTruthy();
-    expect(within(card).getByText(de["writing.workspace.ring.met"])).toBeTruthy();
+    expect(within(card).getByText(catalogText(de, "writing.workspace.ring.met"))).toBeTruthy();
   });
 
   it("a negative day is unfloored — the aggregate's own math, never a zero", async () => {
@@ -359,7 +360,7 @@ describe("the tension card", () => {
     // The real codes: first, active (marked), last.
     expect(within(card).getByText("K1-S1")).toBeTruthy();
     expect(within(card).getByText(/K1-S2/)).toBeTruthy();
-    expect(within(card).getByText(de["writing.workspace.tension.activeMark"])).toBeTruthy();
+    expect(within(card).getByText(catalogText(de, "writing.workspace.tension.activeMark"))).toBeTruthy();
     expect(within(card).getByText("K2-S1")).toBeTruthy();
   });
 
@@ -409,6 +410,13 @@ describe("the scene tree", () => {
   it("the chevron collapses and expands — the scenes hide, the header stays", async () => {
     const props = await renderExplorer();
     const chevron = screen.getByRole("button", { name: "Kapitel 1 einklappen" });
+    // D3: the tree's dense doors keep a 24px hit area, glyph aside.
+    expect(chevron.className).toContain("h-6");
+    expect(chevron.className).toContain("w-6");
+    for (const grip of screen.getAllByTitle(catalogText(de, "writing.workspace.tree.moveHint"))) {
+      expect(grip.className).toContain("h-6");
+      expect(grip.className).toContain("w-6");
+    }
     fireEvent.click(chevron);
     expect(props.onToggleChapter).toHaveBeenCalledWith("c1");
     cleanup();
@@ -438,12 +446,12 @@ describe("the scene tree", () => {
       sceneResults: [queryOf([S11, S12]), queryOf([])],
       entries: orderedSceneEntries(chapters, new Map([["c1", [S11, S12]]])),
     });
-    expect(screen.getByText(de["writing.workspace.tree.emptyChapter"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "writing.workspace.tree.emptyChapter"))).toBeTruthy();
   });
 
   it("a chapter whose scenes are still loading placeholders them — no false empty", async () => {
     await renderExplorer({ sceneResults: [queryOf<Scene[]>(undefined, "pending"), queryOf([S21])] });
-    expect(screen.queryByText(de["writing.workspace.tree.emptyChapter"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "writing.workspace.tree.emptyChapter"))).toBeNull();
   });
 
   it("long titles truncate with the full title in the tooltip (Kachel 5)", async () => {
@@ -506,11 +514,11 @@ describe("the scene tree", () => {
 
   it("the create doors are live — the chapter door asks the page, the scene door names the active chapter", async () => {
     const props = await renderExplorer();
-    const chapterDoor = screen.getByRole("button", { name: de["writing.workspace.tree.newChapter"] });
+    const chapterDoor = screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.newChapter") });
     expect(chapterDoor.hasAttribute("disabled")).toBe(false);
     fireEvent.click(chapterDoor);
     expect(props.onCreateChapter).toHaveBeenCalledTimes(1);
-    const sceneDoor = screen.getByRole("button", { name: de["writing.workspace.tree.newScene"] });
+    const sceneDoor = screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.newScene") });
     expect(sceneDoor.hasAttribute("disabled")).toBe(false);
     fireEvent.click(sceneDoor);
     // The active chapter is c1 (the active scene's own).
@@ -519,7 +527,7 @@ describe("the scene tree", () => {
 
   it("a busy create holds both doors — no double chapter from a double click", async () => {
     await renderExplorer({ createBusy: true });
-    for (const name of [de["writing.workspace.tree.newChapter"], de["writing.workspace.tree.newScene"]]) {
+    for (const name of [catalogText(de, "writing.workspace.tree.newChapter"), catalogText(de, "writing.workspace.tree.newScene")]) {
       expect(screen.getByRole("button", { name }).hasAttribute("disabled")).toBe(true);
     }
   });
@@ -528,60 +536,62 @@ describe("the scene tree", () => {
 describe("the row menus — the shelf quick menu's discipline on the tree", () => {
   it("every chapter and scene carries its options trigger", async () => {
     await renderExplorer();
-    expect(screen.getAllByRole("button", { name: de["writing.workspace.tree.chapterOptions"] })).toHaveLength(2);
-    expect(screen.getAllByRole("button", { name: de["writing.workspace.tree.sceneOptions"] })).toHaveLength(3);
+    expect(screen.getAllByRole("button", { name: catalogText(de, "writing.workspace.tree.chapterOptions") })).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: catalogText(de, "writing.workspace.tree.sceneOptions") })).toHaveLength(3);
   });
 
   it("the chapter menu hands the row to the page's rename and delete dialogs", async () => {
     const props = await renderExplorer();
-    fireEvent.click(screen.getAllByRole("button", { name: de["writing.workspace.tree.chapterOptions"] })[1]);
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.tree.rename"] }));
+    const chapterOptions = screen.getAllByRole("button", { name: catalogText(de, "writing.workspace.tree.chapterOptions") });
+    expect(chapterOptions[1]).toBeDefined();
+    fireEvent.click(chapterOptions[1]!);
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.rename") }));
     expect(props.onEditChapter).toHaveBeenCalledTimes(1);
-    expect(mock(props.onEditChapter).mock.calls[0][0]).toMatchObject({ id: "c2" });
-    expect(typeof mock(props.onEditChapter).mock.calls[0][1]).toBe("string");
-    fireEvent.click(screen.getAllByRole("button", { name: de["writing.workspace.tree.chapterOptions"] })[1]);
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.tree.delete"] }));
+    expect(mock(props.onEditChapter).mock.calls[0]![0]).toMatchObject({ id: "c2" });
+    expect(typeof mock(props.onEditChapter).mock.calls[0]![1]).toBe("string");
+    fireEvent.click(chapterOptions[1]!);
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.delete") }));
     expect(props.onDeleteChapter).toHaveBeenCalledTimes(1);
-    expect(mock(props.onDeleteChapter).mock.calls[0][0]).toMatchObject({ id: "c2" });
+    expect(mock(props.onDeleteChapter).mock.calls[0]![0]).toMatchObject({ id: "c2" });
   });
 
   it("the scene menu hands the entry to the page's edit and delete dialogs", async () => {
     const props = await renderExplorer();
-    fireEvent.click(screen.getAllByRole("button", { name: de["writing.workspace.tree.sceneOptions"] })[0]);
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.tree.editScene"] }));
+    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "writing.workspace.tree.sceneOptions") })[0]!);
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.editScene") }));
     expect(props.onEditScene).toHaveBeenCalledTimes(1);
-    expect(mock(props.onEditScene).mock.calls[0][0]).toMatchObject({ scene: { id: "s11" }, chapter: { id: "c1" } });
-    fireEvent.click(screen.getAllByRole("button", { name: de["writing.workspace.tree.sceneOptions"] })[0]);
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.tree.delete"] }));
+    expect(mock(props.onEditScene).mock.calls[0]![0]).toMatchObject({ scene: { id: "s11" }, chapter: { id: "c1" } });
+    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "writing.workspace.tree.sceneOptions") })[0]!);
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.delete") }));
     expect(props.onDeleteScene).toHaveBeenCalledTimes(1);
-    expect(mock(props.onDeleteScene).mock.calls[0][0]).toMatchObject({ scene: { id: "s11" } });
+    expect(mock(props.onDeleteScene).mock.calls[0]![0]).toMatchObject({ scene: { id: "s11" } });
   });
 
   it("the scene menu carries the split row between edit and delete; a chapter menu does not", async () => {
     const props = await renderExplorer();
-    fireEvent.click(screen.getAllByRole("button", { name: de["writing.workspace.tree.sceneOptions"] })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "writing.workspace.tree.sceneOptions") })[0]!);
     const sceneMenu = screen.getByRole("dialog");
     expect(
       within(sceneMenu)
         .getAllByRole("button")
         .map((row) => row.textContent?.trim()),
     ).toEqual([
-      de["writing.workspace.tree.editScene"],
-      de["writing.workspace.tree.splitScene"],
-      de["writing.workspace.tree.delete"],
+      catalogText(de, "writing.workspace.tree.editScene"),
+      catalogText(de, "writing.workspace.tree.splitScene"),
+      catalogText(de, "writing.workspace.tree.delete"),
     ]);
     fireEvent.click(
-      within(sceneMenu).getByRole("button", { name: de["writing.workspace.tree.splitScene"] }),
+      within(sceneMenu).getByRole("button", { name: catalogText(de, "writing.workspace.tree.splitScene") }),
     );
     expect(props.onSplitScene).toHaveBeenCalledTimes(1);
     expect(props.onSplitScene).toHaveBeenCalledWith(
       expect.objectContaining({ scene: expect.objectContaining({ id: "s11" }) }),
     );
 
-    fireEvent.click(screen.getAllByRole("button", { name: de["writing.workspace.tree.chapterOptions"] })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "writing.workspace.tree.chapterOptions") })[0]!);
     expect(
       within(screen.getByRole("dialog")).queryByRole("button", {
-        name: de["writing.workspace.tree.splitScene"],
+        name: catalogText(de, "writing.workspace.tree.splitScene"),
       }),
     ).toBeNull();
   });
@@ -604,7 +614,7 @@ describe("the reorder grips — the draft's handles, real at both levels", () =>
     await renderExplorer();
     const sceneGrip = screen.getByRole("button", { name: "Szene 1 in Kapitel 1 verschieben" });
     expect(sceneGrip.getAttribute("draggable")).toBe("true");
-    expect(sceneGrip.getAttribute("title")).toBe(de["writing.workspace.tree.moveHint"]);
+    expect(sceneGrip.getAttribute("title")).toBe(catalogText(de, "writing.workspace.tree.moveHint"));
     expect(screen.getByRole("button", { name: "Szene 2 in Kapitel 1 verschieben" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Kapitel 1 verschieben" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Kapitel 2 verschieben" })).toBeTruthy();
@@ -700,21 +710,24 @@ describe("the notice under the tree — the honest refusal, the retry", () => {
     const props = await renderExplorer({ notice: { kind: "createChapterFailed" } });
     const notice = screen.getByTestId("explorer-notice");
     expect(notice.getAttribute("role")).toBe("alert");
-    expect(within(notice).getByText(de["writing.workspace.crud.createChapterError"])).toBeTruthy();
-    fireEvent.click(within(notice).getByRole("button", { name: de["writing.shelf.error.retry"] }));
+    expect(within(notice).getByText(catalogText(de, "writing.workspace.crud.createChapterError"))).toBeTruthy();
+    // D3: the notice's text doors keep the 24px floor, glyph aside.
+    expect(within(notice).getByRole("button", { name: catalogText(de, "writing.shelf.error.retry") }).className).toContain("min-h-6");
+    expect(within(notice).getByRole("button", { name: catalogText(de, "writing.workspace.crud.noticeClose") }).className).toContain("h-6");
+    fireEvent.click(within(notice).getByRole("button", { name: catalogText(de, "writing.shelf.error.retry") }));
     expect(props.onNoticeRetry).toHaveBeenCalledTimes(1);
-    fireEvent.click(within(notice).getByRole("button", { name: de["writing.workspace.crud.noticeClose"] }));
+    fireEvent.click(within(notice).getByRole("button", { name: catalogText(de, "writing.workspace.crud.noticeClose") }));
     expect(props.onNoticeDismiss).toHaveBeenCalledTimes(1);
   });
 
   it("the reorder conflict speaks the current truth, the refusal the loss-free line", async () => {
     await renderExplorer({ notice: { kind: "reorderConflict" } });
-    expect(screen.getByText(de["writing.workspace.crud.reorderConflict"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "writing.workspace.crud.reorderConflict"))).toBeTruthy();
     cleanup();
     await renderExplorer({
       notice: { kind: "reorderFailed", level: "scenes", chapterId: "c1", ids: ["s12", "s11"] },
     });
-    expect(screen.getByText(de["writing.workspace.crud.reorderError"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "writing.workspace.crud.reorderError"))).toBeTruthy();
   });
 });
 
@@ -722,10 +735,10 @@ describe("the empty book (Kachel 3)", () => {
   it("the invitation replaces the tree — its create door live, the first chapter's door", async () => {
     const props = await renderExplorer({ chapters: [], sceneResults: [], entries: [], activeSceneId: null, activeChapterId: null });
     const invitation = screen.getByTestId("explorer-empty-book");
-    expect(within(invitation).getByText(de["writing.workspace.emptyBook.eyebrow"])).toBeTruthy();
-    expect(within(invitation).getByText(de["writing.workspace.emptyBook.title"])).toBeTruthy();
-    expect(within(invitation).getByText(de["writing.workspace.emptyBook.body"])).toBeTruthy();
-    const button = within(invitation).getByRole("button", { name: de["writing.workspace.emptyBook.action"] });
+    expect(within(invitation).getByText(catalogText(de, "writing.workspace.emptyBook.eyebrow"))).toBeTruthy();
+    expect(within(invitation).getByText(catalogText(de, "writing.workspace.emptyBook.title"))).toBeTruthy();
+    expect(within(invitation).getByText(catalogText(de, "writing.workspace.emptyBook.body"))).toBeTruthy();
+    const button = within(invitation).getByRole("button", { name: catalogText(de, "writing.workspace.emptyBook.action") });
     expect(button.hasAttribute("disabled")).toBe(false);
     fireEvent.click(button);
     expect(props.onCreateChapter).toHaveBeenCalledTimes(1);
@@ -738,6 +751,6 @@ describe("the shelf mini-card", () => {
     await renderExplorer();
     const link = screen.getByRole("link", { name: /Zurück zum Bücherregal/ });
     expect(link.getAttribute("href")).toBe("/");
-    expect(screen.getByText(de["writing.workspace.mini.sub"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "writing.workspace.mini.sub"))).toBeTruthy();
   });
 });
