@@ -616,13 +616,24 @@ def test_demo_videos_publish_adopts_an_open_film_pr() -> None:
     # tip is the fetched one, not "any".
     assert "expected_sha=$(git rev-parse" in script
     assert "--force-with-lease=refs/heads/${branch}:${expected_sha}" in script
-    # The adopted PR learns about the new films by a comment posted after
-    # the push: reviewer-authored body text stays untouched, and the stale
-    # first-run link is answered by the current run's.
-    push_at = script.index("git push")
-    comment_at = script.index("gh pr comment")
-    assert push_at < comment_at
-    assert "RUN_URL" in script[comment_at:]
+    # The push consumes the lease variable, exactly as the workflow spells it.
+    assert 'git push "$lease"' in script
+    # The run comment is one guarded function, not an inline call: a retry
+    # whose push landed on the adopted branch but whose comment failed
+    # reaches the empty-diff exit and must still restore the link, and a
+    # repeated post must never duplicate it. Idempotent by run URL, read
+    # paginated so a long comment history cannot hide the answer.
+    fn_at = script.index("post_run_comment() {")
+    first_call = script.index("gh pr comment", fn_at)
+    body = script[fn_at:first_call]
+    assert "--paginate" in body
+    assert "RUN_URL" in body
+    push_at = script.index('git push "$lease"')
+    assert script.rindex("post_run_comment") > push_at  # the adopt call follows the push
+    empty_at = script.index("if git diff --cached --quiet")
+    exit_at = script.index("exit 0", empty_at)
+    guarded_call = script.rindex("post_run_comment", empty_at, exit_at)
+    assert empty_at < guarded_call < exit_at  # the empty-diff exit restores the link first
 
 
 def test_demo_videos_decide_step_uses_the_shared_widening_core() -> None:

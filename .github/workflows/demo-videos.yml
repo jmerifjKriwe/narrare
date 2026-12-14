@@ -256,6 +256,23 @@ jobs:
               fail_lookup
               ;;
           esac
+          # The run comment, as one guarded function: a retry whose push
+          # landed on the adopted branch but whose comment failed reaches
+          # the empty-diff exit below and must still restore the link, and
+          # a repeated post must never duplicate it. Idempotent by run URL,
+          # read paginated so a long comment history cannot hide the answer.
+          post_run_comment() {
+            local bodies
+            bodies=$(gh api --paginate "repos/${REPOSITORY}/issues/${pr_number}/comments" --jq '.[].body')
+            case "$bodies" in
+              *"$RUN_URL"*)
+                echo "PR #$pr_number already carries a comment for run ${RUN_URL}"
+                return 0
+                ;;
+            esac
+            gh pr comment "$pr_number" --repo "$REPOSITORY" \
+              --body "Freshly rendered films from run ${RUN_URL} were pushed onto this branch. Review them against that run's demo-sheets-<recipe> artifacts — they supersede the sheets from the earlier run."
+          }
           if [ -z "$pr_number" ]; then
             git checkout -b "$branch"
           fi
@@ -267,6 +284,9 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add assets/video
           if git diff --cached --quiet; then
+            if [ -n "$pr_number" ]; then
+              post_run_comment
+            fi
             echo "no film changes; nothing to do"
             exit 0
           fi
@@ -291,8 +311,7 @@ jobs:
               --title "Regenerated demo videos" \
               --body "Automated demo-film regeneration from the Demo videos workflow. Review the films in assets/video/ against the demo-sheets-<recipe> artifacts on run ${RUN_URL}, and merge if they look right."
           else
-            gh pr comment "$pr_number" --repo "$REPOSITORY" \
-              --body "Freshly rendered films from run ${RUN_URL} were pushed onto this branch. Review them against that run's demo-sheets-<recipe> artifacts — they supersede the sheets from the earlier run."
+            post_run_comment
             echo "pushed the rendered films onto the open update PR #$pr_number ($branch)"
           fi
 
