@@ -213,7 +213,10 @@ export function EmbeddingFace({
           // (min_length 1); the probe stores nothing, so the localized
           // entry name is a throwaway label, never a saved row's.
           name: t("setup.connection.embed.probeName"),
-          dimensions: state.embedDimensions ?? undefined,
+          // Under exactOptionalPropertyTypes an unset truncation hint omits
+          // the key instead of carrying undefined into the probe body —
+          // absent is the wire's own meaning of "no hint".
+          ...(state.embedDimensions !== null ? { dimensions: state.embedDimensions } : {}),
         };
     try {
       const { data, error, response } = await client.POST("/api/settings/embedding-profiles/probe", { body });

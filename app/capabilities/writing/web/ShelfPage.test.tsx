@@ -1655,7 +1655,7 @@ describe("the shelf — archive confirms in the draft's own words, then moves th
   });
 
   it("confirming archives — the PATCH carries a timestamp and the card leaves the default grid", async () => {
-    archiveAnswer = async (_id, body) => reply.patch("/api/writing/novels/{novel_id}", 200, { ...SECOND, archived_at: body.archived_at });
+    archiveAnswer = async (_id, body) => reply.patch("/api/writing/novels/{novel_id}", 200, { ...SECOND, archived_at: body.archived_at ?? null });
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
     novelsAnswer = async () => reply.get("/api/writing/novels", 200, [HERO, THIRD, FOURTH]);
@@ -1681,7 +1681,7 @@ describe("the shelf — archive confirms in the draft's own words, then moves th
       attempts += 1;
       if (attempts === 1) return reply.patch("/api/writing/novels/{novel_id}", 422, { detail: "refused" });
       novelsAnswer = async () => reply.get("/api/writing/novels", 200, [HERO, THIRD, FOURTH]);
-      return reply.patch("/api/writing/novels/{novel_id}", 200, { ...SECOND, archived_at: body.archived_at });
+      return reply.patch("/api/writing/novels/{novel_id}", 200, { ...SECOND, archived_at: body.archived_at ?? null });
     };
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
@@ -1754,7 +1754,7 @@ describe("the shelf — archive confirms in the draft's own words, then moves th
 
 describe("the shelf — the archived book restores without a confirm", () => {
   it("the archived menu offers Wiederherstellen and restores on one click", async () => {
-    archiveAnswer = async (_id, body) => reply.patch("/api/writing/novels/{novel_id}", 200, { ...ARCHIVED, archived_at: body.archived_at });
+    archiveAnswer = async (_id, body) => reply.patch("/api/writing/novels/{novel_id}", 200, { ...ARCHIVED, archived_at: body.archived_at ?? null });
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
     fireEvent.click(within(openPopover()).getByRole("switch", { name: catalogText(de, "writing.shelf.filter.archive") }));
@@ -2089,7 +2089,7 @@ describe("the shelf — the hero book acts through the same quick menu", () => {
   });
 
   it("confirming archives the hero — the next active book leads, no empty gap", async () => {
-    archiveAnswer = async (_id, body) => reply.patch("/api/writing/novels/{novel_id}", 200, { ...HERO, archived_at: body.archived_at });
+    archiveAnswer = async (_id, body) => reply.patch("/api/writing/novels/{novel_id}", 200, { ...HERO, archived_at: body.archived_at ?? null });
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
     novelsAnswer = async () => reply.get("/api/writing/novels", 200, [SECOND, THIRD, FOURTH]);
@@ -2117,7 +2117,7 @@ describe("the shelf — the hero book acts through the same quick menu", () => {
   });
 
   it("archiving the shelf's last active book answers the honest empty state", async () => {
-    archiveAnswer = async (_id, body) => reply.patch("/api/writing/novels/{novel_id}", 200, { ...HERO, archived_at: body.archived_at });
+    archiveAnswer = async (_id, body) => reply.patch("/api/writing/novels/{novel_id}", 200, { ...HERO, archived_at: body.archived_at ?? null });
     novelsAnswer = async () => reply.get("/api/writing/novels", 200, [HERO]);
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
@@ -2140,7 +2140,7 @@ describe("the shelf — the hero book acts through the same quick menu", () => {
       attempts += 1;
       if (attempts === 1) return reply.patch("/api/writing/novels/{novel_id}", 422, { detail: "refused" });
       novelsAnswer = async () => reply.get("/api/writing/novels", 200, [SECOND, THIRD, FOURTH]);
-      return reply.patch("/api/writing/novels/{novel_id}", 200, { ...HERO, archived_at: body.archived_at });
+      return reply.patch("/api/writing/novels/{novel_id}", 200, { ...HERO, archived_at: body.archived_at ?? null });
     };
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
@@ -2673,7 +2673,7 @@ describe("the shelf — the streak chip and the banner ride the real aggregate",
         }),
       );
     };
-    archiveAnswer = async (_id, body) => reply.patch("/api/writing/novels/{novel_id}", 200, { ...SECOND, archived_at: body.archived_at });
+    archiveAnswer = async (_id, body) => reply.patch("/api/writing/novels/{novel_id}", 200, { ...SECOND, archived_at: body.archived_at ?? null });
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
     expect(screen.getByText(/Du hast heute bereits 412 Wörter verfasst\./)).toBeTruthy();

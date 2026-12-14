@@ -105,7 +105,10 @@ export function Modal({
   const panelRef = useRef<HTMLDivElement | null>(null);
   const returnFocusRef = useRef(returnFocusId);
   returnFocusRef.current = returnFocusId;
-  const escapeNotice = useModalKeys(panelRef, onDismiss, { enabled: true, refusal });
+  const escapeNotice = useModalKeys(panelRef, onDismiss, {
+    enabled: true,
+    ...(refusal !== undefined ? { refusal } : {}),
+  });
   useEffect(() => {
     focusRef.current?.focus();
   }, [focusRef]);

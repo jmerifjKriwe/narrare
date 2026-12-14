@@ -603,6 +603,10 @@ export function SceneDrillIn({
   }
 
   const chapterNumber = chapter.position + 1;
+  const editManuscriptTitle =
+    editIndex !== null && rows[editIndex] !== undefined ? manuscriptTitleOf(rows[editIndex]) : undefined;
+  const removeManuscriptTitle =
+    removeIndex !== null && rows[removeIndex] !== undefined ? manuscriptTitleOf(rows[removeIndex]) : undefined;
 
   return (
     <aside
@@ -814,7 +818,7 @@ export function SceneDrillIn({
         <SceneEditDialog
           scene={rows[editIndex]}
           titleLocked={rows[editIndex].scene_id !== null}
-          manuscriptTitle={manuscriptTitleOf(rows[editIndex])}
+          {...(editManuscriptTitle !== undefined ? { manuscriptTitle: editManuscriptTitle } : {})}
           openerId={`drill-scene-${rows[editIndex].id}-edit`}
           onClose={() => setEditIndex(null)}
           onApply={(fields) => {
@@ -826,7 +830,7 @@ export function SceneDrillIn({
       {removeIndex !== null && rows[removeIndex] !== undefined && (
         <RemoveSceneDialog
           scene={rows[removeIndex]}
-          manuscriptTitle={manuscriptTitleOf(rows[removeIndex])}
+          {...(removeManuscriptTitle !== undefined ? { manuscriptTitle: removeManuscriptTitle } : {})}
           openerId={`drill-scene-${rows[removeIndex].id}-remove`}
           onCancel={() => setRemoveIndex(null)}
           onRemoved={() => {

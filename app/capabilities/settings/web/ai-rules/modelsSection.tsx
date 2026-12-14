@@ -461,12 +461,12 @@ export function ModelsSection({
                     error={discoverErrorForForm}
                     // The discovery's own family speaks only for a refusal
                     // without a code: an explicit `family` would mask the
-                    // sentence a first coded discovery refusal carries.
-                    family={
-                      codeOf(discoverErrorForForm) === null
-                        ? discoverFamily(discoverErrorForForm.status)
-                        : undefined
-                    }
+                    // sentence a first coded discovery refusal carries. Under
+                    // exactOptionalPropertyTypes a coded refusal omits the
+                    // prop instead of carrying undefined into it.
+                    {...(codeOf(discoverErrorForForm) === null
+                      ? { family: discoverFamily(discoverErrorForForm.status) }
+                      : {})}
                   />
                 )}
                 {discoveredIds !== null && discoveredIds.length === 0 && discoverErrorForForm === null && (

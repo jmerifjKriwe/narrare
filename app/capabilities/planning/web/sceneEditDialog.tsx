@@ -154,7 +154,7 @@ export function SceneEditDialog({
       onDismiss={() => {
         if (!dirty) onClose();
       }}
-      refusal={escapeRefusal}
+      {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
       scrimDismiss
       focusRef={titleLocked ? purposeRef : titleRef}
       panelClassName={FORM_PANEL}

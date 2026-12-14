@@ -74,7 +74,7 @@ export function EditEntityDialog({
       onDismiss={() => {
         if (!busy && !dirty) onClose();
       }}
-      refusal={escapeRefusal}
+      {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
       scrimDismiss
       focusRef={nameRef}
       panelClassName={FORM_PANEL}
@@ -154,7 +154,7 @@ export function DeleteEntityDialog({
       onDismiss={() => {
         if (!busy) onClose();
       }}
-      refusal={escapeRefusal}
+      {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
       scrimDismiss={false}
       focusRef={cancelRef}
       panelClassName={CONFIRM_PANEL}

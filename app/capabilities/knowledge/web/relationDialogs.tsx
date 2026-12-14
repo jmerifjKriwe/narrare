@@ -101,7 +101,7 @@ export function CreateRelationDialog({
       onDismiss={() => {
         if (!busy && !dirty) onClose();
       }}
-      refusal={escapeRefusal}
+      {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
       scrimDismiss
       focusRef={from === null ? fromRef : toRef}
       panelClassName={FORM_PANEL}
@@ -220,7 +220,7 @@ export function EditRelationDialog({
       onDismiss={() => {
         if (!busy && !dirty) onClose();
       }}
-      refusal={escapeRefusal}
+      {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
       scrimDismiss
       focusRef={typeRef}
       panelClassName={FORM_PANEL}
@@ -307,7 +307,7 @@ export function DeleteRelationDialog({
       onDismiss={() => {
         if (!busy) onClose();
       }}
-      refusal={escapeRefusal}
+      {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
       scrimDismiss={false}
       focusRef={cancelRef}
       panelClassName={CONFIRM_PANEL}
@@ -401,7 +401,7 @@ export function MergeDialog({
       onDismiss={() => {
         if (!busy) onClose();
       }}
-      refusal={escapeRefusal}
+      {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
       scrimDismiss={false}
       focusRef={cancelRef}
       panelClassName={CONFIRM_PANEL}

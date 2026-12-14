@@ -465,7 +465,7 @@ function GhostHarness({
         label="Szenenprosa"
         continuation={continuation}
         overlayOpen={overlayOpen}
-        onReady={onReady}
+        {...(onReady !== undefined ? { onReady } : {})}
       />
       {guard && <LeaveGuardDialog onStay={onStay} onDiscard={() => {}} />}
     </>
@@ -1674,7 +1674,7 @@ describe("the autosave handoff — Tab inserts, the one write path saves", () =>
         body={BODY}
         label="Szenenprosa"
         continuation={continuation}
-        onReady={onReady}
+        {...(onReady !== undefined ? { onReady } : {})}
         onChange={(body) => {
           continuation.dismiss();
           autosave.schedule(body);
@@ -2558,8 +2558,8 @@ function SinkHarness({
       sink={sink}
       editable={editable}
       overlayOpen={overlayOpen}
-      onReady={onReady}
-      continuation={continuation}
+      {...(onReady !== undefined ? { onReady } : {})}
+      {...(continuation !== undefined ? { continuation } : {})}
     />
   );
   if (!inertWrap) return face;

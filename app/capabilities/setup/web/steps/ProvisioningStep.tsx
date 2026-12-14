@@ -235,9 +235,12 @@ export function ProvisioningStep() {
       // model validator admits exactly one of the two fields.
       const connection =
         decision === "keyed"
-          ? ({
+          ? {
               llm: {
-                preset_id: state.preset !== null && state.preset !== "custom" ? state.preset : undefined,
+                // Under exactOptionalPropertyTypes an unset preset omits the
+                // key instead of carrying undefined into the POST body —
+                // absent is the wire's own meaning of "no preset".
+                ...(state.preset !== null && state.preset !== "custom" ? { preset_id: state.preset } : {}),
                 kind: state.llmKind ?? "openai-chat",
                 base_url: state.llmUrl.trim() === "" ? null : state.llmUrl.trim(),
                 api_key: secrets.llmKey ?? "",
@@ -250,31 +253,34 @@ export function ProvisioningStep() {
                       base_url: state.embedUrl.trim(),
                       api_key: secrets.embedKey ?? "",
                       model: state.embedModel.trim(),
-                      dimensions: state.embedDimensions ?? undefined,
+                      // Under exactOptionalPropertyTypes an unset truncation
+                      // hint omits the key instead of carrying undefined
+                      // into the POST body.
+                      ...(state.embedDimensions !== null ? { dimensions: state.embedDimensions } : {}),
                     },
-            } as const)
+            }
           : undefined;
       try {
         return await client.POST("/api/setup", {
           body: {
             novel_title: archive !== null ? archive.title : state.title.trim(),
-            demo: archive !== null ? archive.slug : undefined,
+            // Absent stays absent on the wire: under exactOptionalPropertyTypes
+            // every unset optional answer omits its key instead of carrying
+            // undefined into the POST body.
+            ...(archive !== null ? { demo: archive.slug } : {}),
             // The way forward, stated explicitly (Task 7's contract: never
             // neither) — the flag rides as a boolean either way, and the
             // schema's model validator admits exactly one of the two fields.
             ai_disabled: connection === undefined,
-            connection,
-            genre:
-              archive !== null
-                ? undefined
-                : state.genrePills.length > 0
-                  ? joinGenres(state.genrePills)
-                  : undefined,
+            ...(connection === undefined ? {} : { connection }),
+            ...(archive === null && state.genrePills.length > 0
+              ? { genre: joinGenres(state.genrePills) }
+              : {}),
             target_words: state.targetWords,
-            author_typology: state.typology ?? undefined,
-            dramatic_form: state.form ?? undefined,
-            ai_role: state.aiRole ?? undefined,
-            canon_strictness: state.canon ?? undefined,
+            ...(state.typology !== null ? { author_typology: state.typology } : {}),
+            ...(state.form !== null ? { dramatic_form: state.form } : {}),
+            ...(state.aiRole !== null ? { ai_role: state.aiRole } : {}),
+            ...(state.canon !== null ? { canon_strictness: state.canon } : {}),
           },
           signal: controller.signal,
         });

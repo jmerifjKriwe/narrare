@@ -380,11 +380,11 @@ function ScenePaper({
             overlayOpen={overlayOpen}
             language={novel.language ?? null}
             editable={!zenBusy}
-            onSplit={onSplit}
-            splitRequest={splitRequest}
-            onReady={onReady}
-            onSplitPanel={onSplitPanel}
-            sink={sink}
+            {...(onSplit !== undefined ? { onSplit } : {})}
+            {...(splitRequest !== undefined ? { splitRequest } : {})}
+            {...(onReady !== undefined ? { onReady } : {})}
+            {...(onSplitPanel !== undefined ? { onSplitPanel } : {})}
+            {...(sink !== undefined ? { sink } : {})}
             onChange={(body) => {
               setWords(countWords(body));
               onBodyChange(body);
@@ -530,11 +530,11 @@ export function EditorColumn({
             continuation={continuation}
             overlayOpen={overlayOpen}
             zenBusy={zenBusy}
-            onSplit={onSplit}
-            splitRequest={splitRequest}
-            onReady={onReady}
-            onSplitPanel={onSplitPanel}
-            sink={sink}
+            {...(onSplit !== undefined ? { onSplit } : {})}
+            {...(splitRequest !== undefined ? { splitRequest } : {})}
+            {...(onReady !== undefined ? { onReady } : {})}
+            {...(onSplitPanel !== undefined ? { onSplitPanel } : {})}
+            {...(sink !== undefined ? { sink } : {})}
           />
         ) : emptyChapter ? (
           /* Kachel 4 — the empty chapter: the scene explained, the

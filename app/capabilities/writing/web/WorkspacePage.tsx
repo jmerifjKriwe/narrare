@@ -1105,7 +1105,7 @@ export function WorkspacePage() {
           conflict={autosave.conflict}
           onOverwrite={() => void autosave.overwrite()}
           onSplit={handleSplit}
-          splitRequest={activeSplitRequest}
+          {...(activeSplitRequest !== undefined ? { splitRequest: activeSplitRequest } : {})}
         />
       ) : (
         /* The desk and the phone are one tree: below lg the mobile bar
@@ -1256,7 +1256,7 @@ export function WorkspacePage() {
               zenBusy={zenTransition}
               inert={mobilePanel !== null}
               onSplit={handleSplit}
-              splitRequest={activeSplitRequest}
+              {...(activeSplitRequest !== undefined ? { splitRequest: activeSplitRequest } : {})}
               onReady={(instance) => {
                 setEditor(instance);
                 if (instance === null) setSplitLocked(false);

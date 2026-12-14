@@ -108,7 +108,7 @@ export function EntityInterview({
       onManual={onManual}
       onSave={onSave}
       onEnded={onEnded}
-      returnFocusId={returnFocusId}
+      {...(returnFocusId !== undefined ? { returnFocusId } : {})}
       closeFailed={closeFailed}
       handedOver={handedOver}
     />

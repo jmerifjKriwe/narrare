@@ -111,7 +111,11 @@ export function InspectorDock({
       void navigate({
         to: "/novels/$novelId/lore",
         params: { novelId: novel.id },
-        search: (prev) => ({ ...prev, scene: undefined }),
+        search: (prev) => {
+          const next = { ...prev };
+          delete next.scene;
+          return next;
+        },
         replace: true,
       });
       return;
@@ -199,7 +203,7 @@ export function InspectorDock({
                     void navigate({
                       to: dock.path,
                       params: { novelId: novel.id },
-                      search: { scene: entry?.scene.id },
+                      search: { ...(entry !== undefined ? { scene: entry.scene.id } : {}) },
                     });
                     return;
                   }

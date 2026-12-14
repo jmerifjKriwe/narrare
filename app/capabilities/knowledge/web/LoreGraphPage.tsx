@@ -1059,9 +1059,9 @@ export function LoreGraphPage() {
           entities={entityList}
           rosterSettled={!entitiesPending}
           openerId={createOpenerId}
-          createdFocusId={createdFocusId}
+          {...(createdFocusId !== undefined ? { createdFocusId } : {})}
           source={prefill === null ? "manual" : "interview"}
-          prefill={prefill ?? undefined}
+          {...(prefill !== null ? { prefill } : {})}
           onClose={() => {
             // The handover's draft belongs to this dialog: a later manual
             // door must never inherit it.

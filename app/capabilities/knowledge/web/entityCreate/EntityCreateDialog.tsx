@@ -103,7 +103,7 @@ export function EntityCreateDialog({
   const t = useTranslation();
   // The starting state is the door's own: the hand-made form empty, the
   // interview's prefill carried with its marks and its locked type.
-  const [initial] = useState(() => createFormState({ source, prefill }));
+  const [initial] = useState(() => createFormState({ source, ...(prefill !== undefined ? { prefill } : {}) }));
   const [name, setName] = useState(initial.name);
   const [type, setType] = useState(initial.type);
   const [aliases, setAliases] = useState<string[]>(initial.aliases);
@@ -268,7 +268,7 @@ export function EntityCreateDialog({
       onDismiss={() => {
         if (!busy && !dirty) onClose();
       }}
-      refusal={escapeRefusal}
+      {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
       scrimDismiss
       focusRef={nameRef}
       panelClassName={CREATE_PANEL}
@@ -372,7 +372,7 @@ export function EntityCreateDialog({
             draft={aliasDraft}
             onDraftChange={setAliasDraft}
             onChange={setAliases}
-            suggestedValues={suggested?.aliases}
+            {...(suggested?.aliases !== undefined ? { suggestedValues: suggested.aliases } : {})}
           />
           <ChipInput
             testId="entity-create-tags"
@@ -383,7 +383,7 @@ export function EntityCreateDialog({
             draft={tagDraft}
             onDraftChange={setTagDraft}
             onChange={setTags}
-            suggestedValues={suggested?.tags}
+            {...(suggested?.tags !== undefined ? { suggestedValues: suggested.tags } : {})}
           />
           <FieldShell id={`${headingId}-content`}>
             {(wire) => (

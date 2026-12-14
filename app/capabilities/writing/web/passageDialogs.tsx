@@ -123,7 +123,7 @@ function Modal({
   children: ReactNode;
 }) {
   const panelRef = useRef<HTMLDivElement | null>(null);
-  const escapeNotice = useModalKeys(panelRef, onDismiss, { refusal });
+  const escapeNotice = useModalKeys(panelRef, onDismiss, { ...(refusal !== undefined ? { refusal } : {}) });
   useEffect(() => {
     focusRef.current?.focus();
     return () => {
@@ -260,7 +260,7 @@ export function PassagePickerDialog({
       onDismiss={() => {
         if (!busy) onClose();
       }}
-      refusal={escapeRefusal}
+      {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
       scrimDismiss
       focusRef={searchRef}
       panelClassName="max-h-[85vh] w-full max-w-lg space-y-3 overflow-y-auto rounded-lg border border-border bg-panel p-5 shadow-overlay"
@@ -437,7 +437,7 @@ export function DetachPassageDialog({
       onDismiss={() => {
         if (!busy) onClose();
       }}
-      refusal={escapeRefusal}
+      {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
       scrimDismiss={false}
       focusRef={cancelRef}
       panelClassName="w-full max-w-xs space-y-2.5 rounded-lg border border-border bg-panel p-4 text-center shadow-overlay"

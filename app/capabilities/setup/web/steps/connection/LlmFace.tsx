@@ -197,7 +197,10 @@ export function LlmFace({
           kind: currentKind(),
           base_url: state.llmUrl.trim() === "" ? null : state.llmUrl.trim(),
           model: state.llmModel.trim(),
-          api_key: key === undefined || key === "" ? undefined : key,
+          // Under exactOptionalPropertyTypes an unset key omits the key
+          // instead of carrying undefined into the probe body — absent is
+          // the wire's own meaning of "no key sent".
+          ...(key !== undefined && key !== "" ? { api_key: key } : {}),
         },
       });
       if (!mountedRef.current || probeSeq.current !== at) return;
