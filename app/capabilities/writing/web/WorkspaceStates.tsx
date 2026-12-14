@@ -41,7 +41,7 @@ export function WorkspaceLoading() {
       {/* The ribbon's placeholder — half-transparent, the draft's opacity. */}
       <div className="flex items-center justify-between rounded-[var(--radius-sm)] border border-border/80 bg-panel/60 px-3 py-2 opacity-60">
         <div className="flex items-center gap-2">
-          <Bone className="h-3 w-3 rounded-full" />
+          <Bone className="h-3 w-3" radius="rounded-full" />
           <Bone className="h-2.5 w-24" />
         </div>
         <div className="flex items-center gap-2">

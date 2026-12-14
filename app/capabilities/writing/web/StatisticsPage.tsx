@@ -45,9 +45,9 @@ export function StatisticsPage() {
   if (query.isPending) {
     body = (
       <div role="status" className="space-y-6">
-        <Bone className="h-28 w-full rounded-[var(--radius-surface)]" />
-        <Bone className="h-72 w-full rounded-[var(--radius-surface)]" />
-        <Bone className="h-40 w-full rounded-[var(--radius-surface)]" />
+        <Bone className="h-28 w-full" radius="rounded-[var(--radius-surface)]" />
+        <Bone className="h-72 w-full" radius="rounded-[var(--radius-surface)]" />
+        <Bone className="h-40 w-full" radius="rounded-[var(--radius-surface)]" />
       </div>
     );
   } else if (query.isError || query.data === undefined) {

@@ -16,9 +16,19 @@ import { Icon } from "@shell/ui/icons";
 import { FOCUS, SERIF } from "@shell/ui/card";
 
 /** One quiet placeholder block — the soft token, the shell's pulse.
- *  Exported for the activity banner's own skeleton (Task 10): one family. */
-export function Bone({ className }: { className: string }) {
-  return <div aria-hidden="true" className={`animate-pulse rounded-[var(--radius-sm)] bg-soft ${className}`} />;
+ *  Exported for the activity banner's own skeleton (Task 10): one family.
+ *  Exactly one radius stands on the element: the caller's `radius` prop
+ *  when given, else the small-control rung — a radius riding in
+ *  `className` against a default here would leave the stylesheet, not
+ *  the caller, to pick the winner (Greptile G, PR #1418). */
+export function Bone({
+  className,
+  radius = "rounded-[var(--radius-sm)]",
+}: {
+  className: string;
+  radius?: string;
+}) {
+  return <div aria-hidden="true" className={`animate-pulse bg-soft ${radius} ${className}`} />;
 }
 
 export function ShelfLoading() {
@@ -31,15 +41,15 @@ export function ShelfLoading() {
       {/* The hero skeleton — the cover's own footprint, no layout shift. */}
       <div className="rounded-[var(--radius-surface)] border border-border bg-surface-container-low p-6 lg:p-8">
         <div className="flex flex-col items-center gap-8 md:flex-row">
-          <Bone className="h-[264px] w-[192px] shrink-0 rounded-r-[var(--cover-radius-5)]" />
+          <Bone className="h-[264px] w-[192px] shrink-0" radius="rounded-r-[var(--cover-radius-5)]" />
           <div className="w-full flex-1 space-y-3">
             <Bone className="h-5 w-44" />
             <Bone className="h-8 w-3/4" />
             <Bone className="h-4 w-1/2" />
-            <Bone className="h-1.5 w-full max-w-xl rounded-full" />
+            <Bone className="h-1.5 w-full max-w-xl" radius="rounded-full" />
             <div className="flex gap-3 pt-2">
-              <Bone className="h-10 w-52 rounded-[var(--radius-control)]" />
-              <Bone className="h-10 w-32 rounded-[var(--radius-control)]" />
+              <Bone className="h-10 w-52" radius="rounded-[var(--radius-control)]" />
+              <Bone className="h-10 w-32" radius="rounded-[var(--radius-control)]" />
             </div>
           </div>
         </div>
@@ -52,10 +62,10 @@ export function ShelfLoading() {
         <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-4">
           {[0, 1, 2, 3].map((at) => (
             <div key={at} className="rounded-[var(--radius-surface)] border border-border bg-surface p-4">
-              <Bone className="mx-auto h-[200px] w-[144px] rounded-r-[var(--cover-radius-4)]" />
+              <Bone className="mx-auto h-[200px] w-[144px]" radius="rounded-r-[var(--cover-radius-4)]" />
               <Bone className="mt-4 h-4 w-3/4" />
               <Bone className="mt-2 h-3 w-1/2" />
-              <Bone className="mt-3 h-1 w-full rounded-full" />
+              <Bone className="mt-3 h-1 w-full" radius="rounded-full" />
             </div>
           ))}
         </div>

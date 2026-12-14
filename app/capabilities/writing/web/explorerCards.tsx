@@ -99,7 +99,7 @@ export function DailyRing({ activity, onEditGoal }: { activity: UseQueryResult<A
       </div>
       {activity.isPending ? (
         <div className="flex items-center gap-3">
-          <Bone className="h-11 w-11 rounded-full" />
+          <Bone className="h-11 w-11" radius="rounded-full" />
           <div className="flex-1 space-y-1.5">
             <Bone className="h-4 w-24" />
             <Bone className="h-2.5 w-32" />
