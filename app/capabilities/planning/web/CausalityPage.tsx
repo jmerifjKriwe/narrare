@@ -45,7 +45,9 @@ import { usePageTitle } from "@shell/lib/pageTitle";
 import { useChaptersQuery } from "@shell/lib/query";
 import { useNovelScenes } from "./planningQuery";
 import { FOCUS } from "@shell/ui/card";
+import { EmptyState, ErrorState, LoadingState } from "@shell/ui/feedback";
 import { Icon, type IconName } from "@shell/ui/icons";
+import { SubBar } from "@shell/ui/subBar";
 
 import type { Chapter, SceneAggregate } from "@shell/lib/api/client";
 import { BackfillNotice } from "./backfillNotice";
@@ -404,15 +406,39 @@ export function CausalityPage() {
           mechanism with the knowledge surfaces: the bar stands in EVERY
           state — pending, failed, empty, populated — so the sibling doors
           never vanish behind an honest face; only the body below varies. */}
-      <div className="flex shrink-0 flex-col gap-2 border-b border-border bg-surface-container-low px-4 py-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="flex items-center gap-1.5 rounded-full border border-rule bg-card px-3 py-1 text-meta font-semibold text-foreground shadow-card">
-              <span className="text-primary">
-                <Icon name="waves" size={15} />
-              </span>
-              {t("planning.sub.causality")}
+      <SubBar
+        heading
+        label={
+          <>
+            <span className="text-primary">
+              <Icon name="waves" size={15} />
             </span>
+            {t("planning.sub.causality")}
+          </>
+        }
+        actions={
+          <>
+            <button
+              type="button"
+              data-testid="causality-verketten-door"
+              onClick={() => {
+                void navigate({ to: STORYBOARD_PATH, params: { novelId }, search: {} });
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-3 py-1 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 ${FOCUS}`}
+            >
+              <Icon name="plus" size={14} /> {t("planning.causality.verketten")}
+            </button>
+            <Link
+              to="/novels/$novelId"
+              params={{ novelId }}
+              data-testid="causality-manuscript-door"
+              className={`inline-flex items-center gap-1.5 rounded-[var(--radius-control)] bg-surface-container-high px-3 py-1 text-meta font-medium text-foreground shadow-sm transition-colors hover:bg-surface-container ${FOCUS}`}
+            >
+              <Icon name="write" size={14} /> {t("planning.causality.manuscriptDoor")}
+            </Link>
+          </>
+        }
+      >
             <button
               type="button"
               data-testid="causality-timeline-door"
@@ -433,84 +459,43 @@ export function CausalityPage() {
             >
               <Icon name="viewList" size={14} /> {t("planning.storyboard.title")}
             </button>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {/* The draft's „Szene verketten" — the walk goes to the
-                storyboard, the surface where scenes are planned (rule 1:
-                the strip owns no scene-create seam). */}
-            <button
-              type="button"
-              data-testid="causality-verketten-door"
-              onClick={() => {
-                void navigate({ to: STORYBOARD_PATH, params: { novelId }, search: {} });
-              }}
-              className={`inline-flex items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-3 py-1 text-meta font-medium text-primary-foreground shadow-sm transition-all hover:opacity-95 ${FOCUS}`}
-            >
-              <Icon name="plus" size={14} /> {t("planning.causality.verketten")}
-            </button>
-            {/* The draft's „Zum Manuskript" — the workspace, as a real
-                link: the shell's own route. */}
-            <Link
-              to="/novels/$novelId"
-              params={{ novelId }}
-              data-testid="causality-manuscript-door"
-              className={`inline-flex items-center gap-1.5 rounded-[var(--radius-control)] bg-surface-container-high px-3 py-1 text-meta font-medium text-foreground shadow-sm transition-colors hover:bg-surface-container ${FOCUS}`}
-            >
-              <Icon name="write" size={14} /> {t("planning.causality.manuscriptDoor")}
-            </Link>
-          </div>
-        </div>
-      </div>
-
+        </SubBar>
       {/* The body — the honest state's own face; the bar above stays. */}
       {pending ? (
         <div className="flex min-h-0 flex-1 items-center justify-center">
-          <p role="status" className="text-body text-muted">
-            {t("planning.causality.loading")}
-          </p>
+          <LoadingState label={t("planning.causality.loading")} />
         </div>
       ) : failed ? (
         <div className="flex min-h-0 flex-1 items-center justify-center p-6">
-          <div role="alert" className="space-y-2 rounded-[var(--radius-surface)] border border-danger/40 bg-panel p-5 text-center">
-            <p className="text-body text-danger">{t("planning.causality.loadFailed")}</p>
-            <button
-              type="button"
-              onClick={() => {
-                void chapters.refetch();
-                void scenes.refetch();
-              }}
-              className={`rounded border border-border bg-surface-container-low px-3 py-1.5 text-meta font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS}`}
-            >
-              {t("planning.causality.retry")}
-            </button>
-          </div>
+          <ErrorState
+            title={t("planning.causality.loadFailed")}
+            retryLabel={t("planning.causality.retry")}
+            onRetry={() => {
+              void chapters.refetch();
+              void scenes.refetch();
+            }}
+          />
         </div>
       ) : empty ? (
         /* The draft's tabula-rasa banner: the unbesetzt novel's face,
            walking to the storyboard where its first scene is planned. */
         <div className="flex min-h-0 flex-1 items-center justify-center p-6">
-          <div
-            data-testid="causality-empty"
-            className="flex max-w-lg flex-col items-center justify-between gap-4 rounded-[var(--radius-surface)] border border-rule bg-panel p-6 text-center sm:flex-row sm:text-left"
-          >
-            <div className="flex items-center gap-3">
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[var(--radius-control)] bg-surface-container text-primary shadow-sm">
-                <Icon name="viewList" size={24} />
-              </div>
-              <div className="flex flex-col gap-1">
-                <p className="text-body font-semibold text-foreground">{t("planning.causality.empty")}</p>
-                <p className="text-meta text-muted">{t("planning.causality.emptyNote")}</p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                void navigate({ to: STORYBOARD_PATH, params: { novelId }, search: {} });
-              }}
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-[var(--radius-control)] bg-surface-container-high px-3 py-1.5 text-meta font-medium text-foreground shadow-sm transition-colors hover:bg-surface-container ${FOCUS}`}
+          <div data-testid="causality-empty" className="w-full max-w-lg">
+            <EmptyState
+              title={t("planning.causality.empty")}
+              description={t("planning.causality.emptyNote")}
+              icon={<Icon name="viewList" size={24} />}
             >
-              {t("planning.causality.emptyDoor")} <Icon name="plus" size={14} />
-            </button>
+              <button
+                type="button"
+                onClick={() => {
+                  void navigate({ to: STORYBOARD_PATH, params: { novelId }, search: {} });
+                }}
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-[var(--radius-control)] bg-surface-container-high px-3 py-1.5 text-meta font-medium text-foreground shadow-sm transition-colors hover:bg-surface-container ${FOCUS}`}
+              >
+                {t("planning.causality.emptyDoor")} <Icon name="plus" size={14} />
+              </button>
+            </EmptyState>
           </div>
         </div>
       ) : (

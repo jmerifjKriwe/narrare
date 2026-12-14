@@ -114,7 +114,14 @@ export const Input = forwardRef<HTMLInputElement | HTMLTextAreaElement, InputPro
   const { id, label, hint, error, required, wrapperClassName, className } = props;
   const face = `${CONTROL} ${error !== undefined ? "border-danger" : "border-border"} ${FOCUS} ${className ?? ""}`;
   const shell = (control: (wire: FieldWire) => ReactNode) => (
-    <FieldShell id={id} label={label} hint={hint} error={error} required={required} wrapperClassName={wrapperClassName}>
+    <FieldShell
+      {...(id !== undefined ? { id } : {})}
+      {...(label !== undefined ? { label } : {})}
+      {...(hint !== undefined ? { hint } : {})}
+      {...(error !== undefined ? { error } : {})}
+      {...(required !== undefined ? { required } : {})}
+      {...(wrapperClassName !== undefined ? { wrapperClassName } : {})}
+    >
       {control}
     </FieldShell>
   );

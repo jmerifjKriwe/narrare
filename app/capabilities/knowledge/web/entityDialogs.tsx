@@ -86,7 +86,7 @@ export function EditEntityDialog({
         onChange={setName}
         inputRef={nameRef}
         maxLength={NAME_MAX}
-        error={attempted && name.trim() === "" ? t("knowledge.crud.nameRequired") : undefined}
+        {...(attempted && name.trim() === "" ? { error: t("knowledge.crud.nameRequired") } : {})}
       />
       <LabelledSelect label={t("knowledge.crud.typeLabel")} value={type} onChange={setType}>
         {Object.keys(TYPE_KEYS).map((key) => (

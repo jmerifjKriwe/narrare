@@ -227,14 +227,16 @@ export function LabelledInput({
 }) {
   return (
     <Input
-      ref={inputRef}
+      ref={(el) => {
+        if (inputRef !== undefined) inputRef.current = el instanceof HTMLInputElement ? el : null;
+      }}
       type="text"
       label={label}
-      hint={hint}
-      error={error}
+      {...(hint !== undefined ? { hint } : {})}
+      {...(error !== undefined ? { error } : {})}
       value={value}
-      maxLength={maxLength}
-      list={list}
+      {...(maxLength !== undefined ? { maxLength } : {})}
+      {...(list !== undefined ? { list } : {})}
       onChange={(event) => onChange(event.target.value)}
     />
   );
@@ -258,8 +260,8 @@ export function LabelledTextarea({
       multiline
       rows={4}
       label={label}
-      hint={hint}
-      error={error}
+      {...(hint !== undefined ? { hint } : {})}
+      {...(error !== undefined ? { error } : {})}
       value={value}
       onChange={(event) => onChange(event.target.value)}
       className="resize-y leading-relaxed"
@@ -285,7 +287,11 @@ export function LabelledSelect({
   children: ReactNode;
 }) {
   return (
-    <FieldShell label={label} hint={hint} error={error}>
+    <FieldShell
+      label={label}
+      {...(hint !== undefined ? { hint } : {})}
+      {...(error !== undefined ? { error } : {})}
+    >
       {(wire) => (
         <select
           id={wire.id}

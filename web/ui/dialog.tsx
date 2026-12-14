@@ -68,7 +68,7 @@ export function Dialog({
   const returnRef = useRef<HTMLElement | null>(null);
   const headingId = useId().replace(/:/g, "");
   const bodyId = description !== undefined ? `${headingId}-body` : undefined;
-  const escapeNotice = useModalKeys(panelRef, onClose, { refusal, enabled });
+  const escapeNotice = useModalKeys(panelRef, onClose, { enabled, ...(refusal !== undefined ? { refusal } : {}) });
 
   // Capture the opener before focus moves in: a layout effect declared
   // ahead of the focus effect runs first, still on the opener's watch.

@@ -49,7 +49,14 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select
   ref,
 ) {
   return (
-    <FieldShell id={id} label={label} hint={hint} error={error} required={required} wrapperClassName={wrapperClassName}>
+    <FieldShell
+      {...(id !== undefined ? { id } : {})}
+      {...(label !== undefined ? { label } : {})}
+      {...(hint !== undefined ? { hint } : {})}
+      {...(error !== undefined ? { error } : {})}
+      required={required}
+      {...(wrapperClassName !== undefined ? { wrapperClassName } : {})}
+    >
       {(wire) => (
         <span className="relative block">
           <select

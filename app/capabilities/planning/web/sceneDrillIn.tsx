@@ -31,6 +31,7 @@ import { formatNumber } from "@shell/lib/format";
 import { useTranslation, type MessageKey } from "@shell/lib/i18n";
 import { SceneVersionConflict, useSaveChapterScenes, type SceneDraft } from "./planningQuery";
 import { FOCUS } from "@shell/ui/card";
+import { Spinner } from "@shell/ui/spinner";
 import { Icon } from "@shell/ui/icons";
 
 import { LinkDialog, sceneDisplayTitle, SceneEditDialog, RemoveSceneDialog } from "./storyboardDialogs";
@@ -449,7 +450,7 @@ export function SceneDrillIn({
           data-testid={`link-scene-${scene.id}`}
           disabled={busy}
           onClick={() => setLinkSceneRowId(scene.id)}
-          className={`inline-flex items-center gap-1 rounded-[var(--radius-control)] border border-rule px-2 py-0.5 text-meta font-medium text-primary transition-colors hover:bg-surface-container ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
+          className={`inline-flex min-h-6 items-center gap-1 rounded-[var(--radius-control)] border border-rule px-2 py-0.5 text-meta font-medium text-primary transition-colors hover:bg-surface-container ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
         >
           <Icon name="unfoldMore" size={12} /> {t("planning.storyboard.linkScene")}
         </button>
@@ -467,7 +468,7 @@ export function SceneDrillIn({
               ),
             );
           }}
-          className={`inline-flex items-center gap-1 rounded-[var(--radius-control)] bg-secondary/20 px-2 py-0.5 text-meta font-medium text-foreground transition-colors hover:bg-secondary/30 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
+          className={`inline-flex min-h-6 items-center gap-1 rounded-[var(--radius-control)] bg-secondary/20 px-2 py-0.5 text-meta font-medium text-foreground transition-colors hover:bg-secondary/30 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
         >
           <Icon name="check" size={12} /> {t("planning.storyboard.confirmLink")}
         </button>
@@ -478,7 +479,7 @@ export function SceneDrillIn({
           data-testid={`unlink-scene-${scene.id}`}
           disabled={busy}
           onClick={() => setRowSceneId(scene.id, null)}
-          className={`inline-flex items-center gap-1 rounded-[var(--radius-control)] border border-rule px-2 py-0.5 text-meta text-muted transition-colors hover:bg-surface-container ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
+          className={`inline-flex min-h-6 items-center gap-1 rounded-[var(--radius-control)] border border-rule px-2 py-0.5 text-meta text-muted transition-colors hover:bg-surface-container ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
         >
           <Icon name="cross" size={12} /> {t("planning.storyboard.unlinkScene")}
         </button>
@@ -497,7 +498,7 @@ export function SceneDrillIn({
               disabled={!canMoveUp || busy}
               aria-label={t("planning.storyboard.moveUp")}
               onClick={() => movePlanned(-1)}
-              className={`rounded p-1 text-muted transition-colors hover:text-foreground ${FOCUS} ${!canMoveUp || busy ? "cursor-not-allowed opacity-40" : ""}`}
+              className={`flex h-6 w-6 items-center justify-center rounded-[var(--radius-control)] text-muted transition-colors hover:text-foreground ${FOCUS} ${!canMoveUp || busy ? "cursor-not-allowed opacity-40" : ""}`}
             >
               <Icon name="expandLess" size={14} />
             </button>
@@ -506,7 +507,7 @@ export function SceneDrillIn({
               disabled={!canMoveDown || busy}
               aria-label={t("planning.storyboard.moveDown")}
               onClick={() => movePlanned(1)}
-              className={`rounded p-1 text-muted transition-colors hover:text-foreground ${FOCUS} ${!canMoveDown || busy ? "cursor-not-allowed opacity-40" : ""}`}
+              className={`flex h-6 w-6 items-center justify-center rounded-[var(--radius-control)] text-muted transition-colors hover:text-foreground ${FOCUS} ${!canMoveDown || busy ? "cursor-not-allowed opacity-40" : ""}`}
             >
               <Icon name="chevronDown" size={14} />
             </button>
@@ -519,7 +520,7 @@ export function SceneDrillIn({
           id={`drill-scene-${scene.id}-edit`}
           disabled={busy}
           onClick={() => setEditIndex(planIndex)}
-          className={`inline-flex items-center gap-1 rounded-[var(--radius-control)] border border-rule px-2 py-0.5 text-meta font-medium text-primary transition-colors hover:bg-surface-container ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
+          className={`inline-flex min-h-6 items-center gap-1 rounded-[var(--radius-control)] border border-rule px-2 py-0.5 text-meta font-medium text-primary transition-colors hover:bg-surface-container ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
         >
           <Icon name="editNote" size={13} /> {t("planning.storyboard.editScene")}
         </button>
@@ -533,7 +534,7 @@ export function SceneDrillIn({
               : "planning.storyboard.removeScene",
           )}
           onClick={() => setRemoveIndex(planIndex)}
-          className={`rounded p-1 text-muted transition-colors hover:text-danger ${FOCUS} ${busy ? "cursor-not-allowed opacity-40" : ""}`}
+          className={`flex h-6 w-6 items-center justify-center rounded-[var(--radius-control)] text-muted transition-colors hover:text-danger ${FOCUS} ${busy ? "cursor-not-allowed opacity-40" : ""}`}
         >
           <Icon name="trash" size={13} />
         </button>
@@ -581,7 +582,7 @@ export function SceneDrillIn({
             },
           ]);
         }}
-        className={`inline-flex items-center gap-1 rounded-[var(--radius-control)] bg-primary px-2 py-0.5 text-meta font-medium text-primary-foreground shadow-sm transition-all hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
+        className={`inline-flex min-h-6 items-center gap-1 rounded-[var(--radius-control)] bg-primary px-2 py-0.5 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
       >
         <Icon name="plus" size={12} /> {t("planning.storyboard.addPlanForScene")}
       </button>
@@ -592,7 +593,7 @@ export function SceneDrillIn({
           data-testid={`link-plan-${scene.id}`}
           disabled={busy}
           onClick={() => setLinkPlanSceneId(scene.id)}
-          className={`inline-flex items-center gap-1 rounded-[var(--radius-control)] border border-rule px-2 py-0.5 text-meta font-medium text-primary transition-colors hover:bg-surface-container ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
+          className={`inline-flex min-h-6 items-center gap-1 rounded-[var(--radius-control)] border border-rule px-2 py-0.5 text-meta font-medium text-primary transition-colors hover:bg-surface-container ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
         >
           <Icon name="unfoldMore" size={12} /> {t("planning.storyboard.linkPlan")}
         </button>
@@ -645,7 +646,7 @@ export function SceneDrillIn({
           <button
             type="button"
             onClick={onRetryScenes}
-            className={`font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
+            className={`inline-flex min-h-6 items-center font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
           >
             {t("planning.storyboard.retry")}
           </button>
@@ -725,7 +726,7 @@ export function SceneDrillIn({
                   type="button"
                   disabled={busy}
                   onClick={() => save(true)}
-                  className={`rounded bg-primary px-2 py-1 text-meta font-medium text-primary-foreground shadow-sm transition-all hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
+                  className={`rounded-[var(--radius-control)] bg-primary px-2 py-1 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
                 >
                   {t("planning.storyboard.conflictOverwrite")}
                 </button>
@@ -738,7 +739,7 @@ export function SceneDrillIn({
               <button
                 type="button"
                 onClick={() => save(lastOverwrite.current)}
-                className={`mt-1 inline-flex items-center gap-1 text-meta font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
+                className={`mt-1 inline-flex min-h-6 items-center gap-1 text-meta font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
               >
                 {t("planning.storyboard.retry")}
                 <Icon name="refresh" size={12} />
@@ -759,11 +760,9 @@ export function SceneDrillIn({
                 type="button"
                 disabled={busy}
                 onClick={() => save()}
-                className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-all hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
+                className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
               >
-                {busy && (
-                  <span aria-hidden="true" className="h-3.5 w-3.5 shrink-0 animate-spin rounded-full border border-primary-foreground border-t-transparent" />
-                )}
+                {busy && <Spinner />}
                 {t("planning.storyboard.saveAggregate")}
               </button>
             </div>
@@ -775,7 +774,7 @@ export function SceneDrillIn({
       <Link
         to="/novels/$novelId"
         params={{ novelId }}
-        className={`flex w-full items-center justify-center gap-2 rounded-[var(--radius-control)] bg-primary py-2 text-label font-semibold text-primary-foreground shadow-sm transition-all hover:opacity-95 ${FOCUS}`}
+        className={`flex w-full items-center justify-center gap-2 rounded-[var(--radius-control)] bg-primary py-2 text-label font-semibold text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 ${FOCUS}`}
       >
         <Icon name="editNote" size={16} /> {t("planning.storyboard.openWorkspace")}
       </Link>

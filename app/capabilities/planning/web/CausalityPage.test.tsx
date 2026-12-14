@@ -823,3 +823,19 @@ describe("the sub-nav doors", () => {
     await waitFor(() => expect(router.state.location.pathname).toContain("/planning/storyboard"));
   });
 });
+describe("Task 8: one visible h1 with the track label under it", () => {
+  it("filled: the chip is the one h1 and the track header is its h2", async () => {
+    await renderCausality();
+    await screen.findByTestId("causality-track");
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toContain(catalogText(de, "planning.sub.causality"));
+    expect(screen.getByRole("heading", { level: 2, name: catalogText(de, "planning.causality.trackLabel") })).toBeTruthy();
+  });
+
+  it("empty: the chip is still the one h1", async () => {
+    chapters = [];
+    await renderCausality();
+    await screen.findByTestId("causality-empty");
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+  });
+});

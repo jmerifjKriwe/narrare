@@ -576,7 +576,7 @@ function SettingsForm({
                 <Input
                   id={`${headingId}-title`}
                   label={t("writing.settings.titleLabel")}
-                  error={fieldErrors.title ? t("writing.settings.titleRequired") : undefined}
+                  {...(fieldErrors.title ? { error: t("writing.settings.titleRequired") } : {})}
                   ref={(el) => {
                     titleRef.current = el instanceof HTMLInputElement ? el : null;
                   }}
@@ -680,7 +680,7 @@ function SettingsForm({
                   id={`${headingId}-target`}
                   label={t("writing.settings.targetLabel")}
                   hint={t("writing.settings.targetNote")}
-                  error={fieldErrors.target ? t("writing.settings.targetInvalid") : undefined}
+                  {...(fieldErrors.target ? { error: t("writing.settings.targetInvalid") } : {})}
                 >
                   {(wire) => (
                     <div className="flex flex-wrap items-center gap-3">
@@ -917,7 +917,7 @@ function SettingsForm({
                 <Input
                   id={`${headingId}-volume`}
                   label={t("writing.settings.volumeLabel")}
-                  error={fieldErrors.volume ? t("writing.settings.volumeInvalid") : undefined}
+                  {...(fieldErrors.volume ? { error: t("writing.settings.volumeInvalid") } : {})}
                   type="text"
                   inputMode="numeric"
                   disabled={seriesId === null}
@@ -936,15 +936,15 @@ function SettingsForm({
                       <Input
                         id={`${headingId}-new-series`}
                         wrapperClassName="min-w-0 flex-1"
-                        error={
-                          createError
-                            ? t(
+                        {...(createError
+                          ? {
+                              error: t(
                                 createError === "duplicate"
                                   ? "writing.settings.seriesDuplicate"
                                   : "writing.settings.seriesCreateError",
-                              )
-                            : undefined
-                        }
+                              ),
+                            }
+                          : {})}
                         type="text"
                         maxLength={200}
                         value={newName}

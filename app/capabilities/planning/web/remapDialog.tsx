@@ -9,7 +9,8 @@ import { useRemapStoryboard } from "./planningQuery";
 import { FOCUS } from "@shell/ui/card";
 import { Icon } from "@shell/ui/icons";
 import { useEscapeRefusal } from "@shell/ui/modalKeys";
-import { ErrorLine, FormHeader, Modal, REMAP_PANEL, Spinner } from "./storyboardPrimitives";
+import { Spinner } from "@shell/ui/spinner";
+import { ErrorLine, FormHeader, Modal, REMAP_PANEL } from "./storyboardPrimitives";
 
 
 // --- The remap dialog -------------------------------------------------------
@@ -181,7 +182,7 @@ export function RemapDialog({
             setConfirming(true);
             run(true);
           }}
-          className={`inline-flex items-center gap-1.5 rounded bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-all hover:opacity-95 ${FOCUS} ${
+          className={`inline-flex items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 ${FOCUS} ${
             busy || preview === null ? "cursor-not-allowed opacity-60" : ""
           }`}
         >

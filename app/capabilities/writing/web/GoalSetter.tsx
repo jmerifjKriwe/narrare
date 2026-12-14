@@ -159,7 +159,7 @@ export function GoalSetterDialog({
             id={fieldId}
             label={label}
             hint={t("writing.workspace.goal.hint")}
-            error={fieldError ? t("writing.workspace.goal.invalid") : undefined}
+            {...(fieldError ? { error: t("writing.workspace.goal.invalid") } : {})}
             ref={(el) => {
               fieldRef.current = el instanceof HTMLInputElement ? el : null;
             }}

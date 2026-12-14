@@ -67,7 +67,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       type={type}
       disabled={disabled || busy}
       aria-busy={busy || undefined}
-      className={buttonClassName({ variant, size, className })}
+      className={buttonClassName({ variant, size, ...(className !== undefined ? { className } : {}) })}
       {...props}
     >
       {busy && <Spinner />}

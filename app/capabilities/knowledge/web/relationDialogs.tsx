@@ -113,7 +113,7 @@ export function CreateRelationDialog({
           value={fromId}
           onChange={setFromId}
           selectRef={fromRef}
-          error={attempted && fromId === "" ? t("knowledge.crud.fromRequired") : undefined}
+          {...(attempted && fromId === "" ? { error: t("knowledge.crud.fromRequired") } : {})}
         >
           <EntityOptions entities={entities} />
         </LabelledSelect>
@@ -128,7 +128,7 @@ export function CreateRelationDialog({
         value={toId}
         onChange={setToId}
         selectRef={toRef}
-        error={attempted && toId === "" ? t("knowledge.crud.toRequired") : undefined}
+        {...(attempted && toId === "" ? { error: t("knowledge.crud.toRequired") } : {})}
       >
         <EntityOptions entities={entities} />
       </LabelledSelect>
@@ -139,7 +139,7 @@ export function CreateRelationDialog({
         maxLength={RELATION_TYPE_MAX}
         list={listId}
         hint={t("knowledge.crud.relationTypeHint")}
-        error={attempted && resolvedType === "" ? t("knowledge.crud.relationTypeRequired") : undefined}
+        {...(attempted && resolvedType === "" ? { error: t("knowledge.crud.relationTypeRequired") } : {})}
       />
       <datalist id={listId}>
         {relationTypeOptions(t).map((option) => (
@@ -237,7 +237,7 @@ export function EditRelationDialog({
         maxLength={RELATION_TYPE_MAX}
         list={listId}
         hint={t("knowledge.crud.editRelationHint")}
-        error={attempted && resolvedType === "" ? t("knowledge.crud.relationTypeRequired") : undefined}
+        {...(attempted && resolvedType === "" ? { error: t("knowledge.crud.relationTypeRequired") } : {})}
       />
       <datalist id={listId}>
         {relationTypeOptions(t).map((option) => (

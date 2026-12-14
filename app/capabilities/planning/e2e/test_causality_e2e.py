@@ -227,6 +227,15 @@ def test_the_chain_renders_the_seeded_scenes(page: Page, installed: Stack) -> No
     # The methodology row counts the same truth.
     expect(page.get_by_test_id("causality-bento")).to_contain_text("Status: 1 offene Lücke")
 
+    # Task 8 (#1386/D2): the filled chain stands under the page h1, the
+    # track header as its h2.
+    h1 = page.get_by_role("heading", level=1)
+    expect(h1).to_have_count(1)
+    expect(h1).to_contain_text(t("planning.sub.causality"))
+    expect(
+        page.get_by_role("heading", name=t("planning.causality.trackLabel"), level=2)
+    ).to_be_visible()
+
     # The light-theme axe floor clears on the populated causality face
     # itself — scanned while this page stands, before the doors walk to
     # the siblings (a scan after the walk would grade the storyboard, not
@@ -294,6 +303,8 @@ def test_the_empty_novel_doors_to_the_storyboard(page: Page, installed: Stack) -
 
     empty = page.get_by_test_id("causality-empty")
     expect(empty).to_contain_text(t("planning.causality.empty"))
+    # Task 8 (D2): the empty face still carries the one visible h1.
+    expect(page.get_by_role("heading", level=1)).to_have_count(1)
     manuscript = page.get_by_test_id("causality-manuscript-door")
     expect(manuscript).to_have_attribute("href", f"/novels/{novel_id}")
 

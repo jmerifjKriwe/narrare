@@ -12,15 +12,15 @@ import {
   useUpdateTimelineEvent,
 } from "./planningQuery";
 import { FOCUS } from "@shell/ui/card";
+import { Input } from "@shell/ui/input";
+import { Select } from "@shell/ui/select";
 import { useEscapeRefusal } from "@shell/ui/modalKeys";
 import {
   CONFIRM_PANEL,
   DATE_MAX,
   FORM_PANEL,
-  INPUT,
   SERIF,
   TITLE_MAX,
-  ChapterOptions,
   ConfirmBadge,
   ConfirmFooter,
   ErrorLine,
@@ -28,7 +28,6 @@ import {
   FormHeader,
   Modal,
   NamesEditor,
-  ValidationLine,
 } from "./timelinePrimitives";
 import type { EventFormState } from "./eventForm";
 import { committedNames, eventChanges, eventFormState, parsePosition } from "./eventForm";
@@ -109,9 +108,14 @@ export function CreateEventDialog({
       {...(retiredRef !== undefined ? { retiredRef } : {})}
     >
       <FormHeader headingId={headingId} title={t("planning.crud.createTitle")} busy={busy} dirty={dirty} onClose={onClose} />
-      <EventFields form={form} onChange={(patch) => setForm((previous) => ({ ...previous, ...patch }))} chapters={chapters} titleRef={titleRef} />
-      {attempted && form.title.trim() === "" && <ValidationLine message={t("planning.crud.titleRequired")} />}
-      {attempted && positionInvalid && <ValidationLine message={t("planning.crud.positionInteger")} />}
+      <EventFields
+        form={form}
+        onChange={(patch) => setForm((previous) => ({ ...previous, ...patch }))}
+        chapters={chapters}
+        titleRef={titleRef}
+        titleError={attempted && form.title.trim() === "" ? t("planning.crud.titleRequired") : undefined}
+        positionError={attempted && positionInvalid ? t("planning.crud.positionInteger") : undefined}
+      />
       {error && <ErrorLine message={t("planning.crud.error")} onRetry={save} />}
       <FormFooter busy={busy} saveLabel={t("planning.crud.save")} onClose={onClose} onSave={save} />
     </Modal>
@@ -193,9 +197,14 @@ export function EditEventDialog({
       {...(retiredRef !== undefined ? { retiredRef } : {})}
     >
       <FormHeader headingId={headingId} title={t("planning.crud.editTitle")} busy={busy} dirty={dirty} onClose={onClose} />
-      <EventFields form={form} onChange={(patch) => setForm((previous) => ({ ...previous, ...patch }))} chapters={chapters} titleRef={titleRef} />
-      {attempted && form.title.trim() === "" && <ValidationLine message={t("planning.crud.titleRequired")} />}
-      {attempted && positionInvalid && <ValidationLine message={t("planning.crud.positionInteger")} />}
+      <EventFields
+        form={form}
+        onChange={(patch) => setForm((previous) => ({ ...previous, ...patch }))}
+        chapters={chapters}
+        titleRef={titleRef}
+        titleError={attempted && form.title.trim() === "" ? t("planning.crud.titleRequired") : undefined}
+        positionError={attempted && positionInvalid ? t("planning.crud.positionInteger") : undefined}
+      />
       {error && <ErrorLine message={t("planning.crud.error")} onRetry={save} />}
       <FormFooter busy={busy} saveLabel={t("planning.crud.saveChanges")} onClose={onClose} onSave={save} />
       {/* The draft's inspector carries the destructive remove at the form's
@@ -224,68 +233,65 @@ function EventFields({
   onChange,
   chapters,
   titleRef,
+  titleError,
+  positionError,
 }: {
   form: EventFormState;
   onChange: (patch: Partial<EventFormState>) => void;
   chapters: readonly Chapter[];
   titleRef: RefObject<HTMLInputElement | null>;
+  titleError: string | undefined;
+  positionError: string | undefined;
 }) {
   const t = useTranslation();
   return (
     <>
-      <div>
-        <label htmlFor="event-title" className="mb-1 block text-meta font-medium text-foreground">
-          {t("planning.crud.titleLabel")}
-        </label>
-        <input
-          id="event-title"
-          ref={titleRef}
-          type="text"
-          value={form.title}
-          maxLength={TITLE_MAX}
-          onChange={(event) => onChange({ title: event.target.value })}
-          className={`${INPUT} font-semibold ${FOCUS}`}
-        />
-      </div>
-      <div>
-        <label htmlFor="event-date" className="mb-1 block text-meta font-medium text-foreground">
-          {t("planning.crud.dateLabel")}
-        </label>
-        <input
-          id="event-date"
-          type="text"
-          value={form.dateLabel}
-          maxLength={DATE_MAX}
-          onChange={(event) => onChange({ dateLabel: event.target.value })}
-          className={`${INPUT} font-mono text-meta ${FOCUS}`}
-        />
-        <p className="mt-0.5 text-[11px] leading-snug text-muted">{t("planning.crud.dateHint")}</p>
-      </div>
-      <div>
-        <label htmlFor="event-description" className="mb-1 block text-meta font-medium text-foreground">
-          {t("planning.crud.descriptionLabel")}
-        </label>
-        <textarea
-          id="event-description"
-          rows={3}
-          value={form.description}
-          onChange={(event) => onChange({ description: event.target.value })}
-          className={`${INPUT} resize-y leading-relaxed ${FOCUS}`}
-        />
-      </div>
-      <div>
-        <label htmlFor="event-chapter" className="mb-1 block text-meta font-medium text-foreground">
-          {t("planning.crud.chapterLabel")}
-        </label>
-        <select
-          id="event-chapter"
-          value={form.chapterId}
-          onChange={(event) => onChange({ chapterId: event.target.value })}
-          className={`${INPUT} ${FOCUS}`}
-        >
-          <ChapterOptions chapters={chapters} />
-        </select>
-      </div>
+      <Input
+        id="event-title"
+        ref={(el) => {
+          titleRef.current = el instanceof HTMLInputElement ? el : null;
+        }}
+        type="text"
+        label={t("planning.crud.titleLabel")}
+        {...(titleError !== undefined ? { error: titleError } : {})}
+        value={form.title}
+        maxLength={TITLE_MAX}
+        onChange={(event) => onChange({ title: event.target.value })}
+        className="font-semibold"
+      />
+      <Input
+        id="event-date"
+        type="text"
+        label={t("planning.crud.dateLabel")}
+        hint={t("planning.crud.dateHint")}
+        value={form.dateLabel}
+        maxLength={DATE_MAX}
+        onChange={(event) => onChange({ dateLabel: event.target.value })}
+        className="font-mono text-meta"
+      />
+      <Input
+        multiline
+        id="event-description"
+        rows={3}
+        label={t("planning.crud.descriptionLabel")}
+        value={form.description}
+        onChange={(event) => onChange({ description: event.target.value })}
+        className="resize-y leading-relaxed"
+      />
+      <Select
+        id="event-chapter"
+        label={t("planning.crud.chapterLabel")}
+        value={form.chapterId}
+        noneLabel={t("planning.crud.noChapterOption")}
+        options={chapters.map((chapter) => ({
+          value: chapter.id,
+          label: t("planning.crud.chapterOption", {
+            position: chapter.position + 1,
+            title: chapter.title.trim() === "" ? t("planning.crud.untitledChapter") : chapter.title,
+          }),
+        }))}
+        onChange={(chapterId) => onChange({ chapterId })}
+      />
       <div>
         <span className="mb-1 block text-meta font-medium text-foreground">{t("planning.crud.namesLabel")}</span>
         <NamesEditor
@@ -295,20 +301,17 @@ function EventFields({
           onChange={(names) => onChange({ names })}
         />
       </div>
-      <div>
-        <label htmlFor="event-position" className="mb-1 block text-meta font-medium text-foreground">
-          {t("planning.crud.positionLabel")}
-        </label>
-        <input
-          id="event-position"
-          type="number"
-          step={1}
-          value={form.positionInput}
-          onChange={(event) => onChange({ positionInput: event.target.value })}
-          className={`${INPUT} font-mono text-meta ${FOCUS}`}
-        />
-        <p className="mt-0.5 text-[11px] leading-snug text-muted">{t("planning.crud.positionHint")}</p>
-      </div>
+      <Input
+        id="event-position"
+        type="number"
+        step={1}
+        label={t("planning.crud.positionLabel")}
+        hint={t("planning.crud.positionHint")}
+        {...(positionError !== undefined ? { error: positionError } : {})}
+        value={form.positionInput}
+        onChange={(event) => onChange({ positionInput: event.target.value })}
+        className="font-mono text-meta"
+      />
     </>
   );
 }

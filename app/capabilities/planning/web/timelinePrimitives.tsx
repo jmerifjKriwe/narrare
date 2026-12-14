@@ -5,11 +5,12 @@
  */
 
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
-import type { Chapter } from "@shell/lib/api/client";
 import { useTranslation } from "@shell/lib/i18n";
 import { FOCUS, SERIF } from "@shell/ui/card";
 export { SERIF };
 import { Icon } from "@shell/ui/icons";
+import { Input } from "@shell/ui/input";
+import { Spinner as SharedSpinner } from "@shell/ui/spinner";
 import { useModalKeys } from "@shell/ui/modalKeys";
 
 
@@ -20,20 +21,6 @@ export const TITLE_MAX = 500;
 
 
 export const DATE_MAX = 200;
-
-
-export const INPUT =
-  "w-full rounded border border-border bg-surface-container-low px-2.5 py-1.5 text-body text-foreground";
-
-
-/** The shell's busy face (the quick menu's spinner): a ring with one
- *  transparent quarter, turning. No glyph — the motion is the mark. */
-function Spinner({ tone = "primary" }: { tone?: "primary" | "danger" }) {
-  const ring = tone === "danger" ? "border-danger" : "border-primary-foreground";
-  return (
-    <span aria-hidden="true" className={`h-3.5 w-3.5 shrink-0 animate-spin rounded-full border border-t-transparent ${ring}`} />
-  );
-}
 
 
 /** The loss-free error line with the retry that re-runs the very ask — the
@@ -51,7 +38,7 @@ export function ErrorLine({ message, onRetry }: { message: string; onRetry: () =
           <button
             type="button"
             onClick={onRetry}
-            className={`mt-1 inline-flex items-center gap-1 text-meta font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
+            className={`mt-1 inline-flex min-h-6 items-center gap-1 text-meta font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
           >
             {t("planning.crud.retry")}
             <Icon name="refresh" size={12} />
@@ -134,7 +121,7 @@ export function Modal({
       aria-hidden={suspended || undefined}
       data-testid={backdropTestId}
       role={backdropRole}
-      className={`fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[1px] ${suspended ? "pointer-events-none" : ""}`}
+      className={`fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[1px] [overscroll-behavior:contain] ${suspended ? "pointer-events-none" : ""}`}
       onMouseDown={(event) => {
         if (scrimDismiss && event.target === event.currentTarget) onDismiss();
       }}
@@ -146,7 +133,7 @@ export function Modal({
         aria-labelledby={headingId}
         aria-describedby={bodyId}
         inert={suspended || undefined}
-        className={panelClassName}
+        className={`${panelClassName} [overscroll-behavior:contain]`}
       >
         {escapeNotice}
         {children}
@@ -183,7 +170,7 @@ export function FormHeader({
         disabled={held}
         aria-label={t("planning.crud.close")}
         onClick={onClose}
-        className={`rounded p-0.5 text-muted transition-colors hover:text-foreground ${FOCUS} ${held ? "cursor-not-allowed opacity-50" : ""}`}
+        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:text-foreground ${FOCUS} ${held ? "cursor-not-allowed opacity-50" : ""}`}
       >
         <Icon name="cross" size={14} />
       </button>
@@ -220,43 +207,12 @@ export function FormFooter({
         type="button"
         disabled={busy}
         onClick={onSave}
-        className={`inline-flex items-center gap-1.5 rounded bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-all hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
+        className={`inline-flex items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
       >
-        {busy && <Spinner />}
+        {busy && <SharedSpinner />}
         {busy ? t("planning.crud.busy") : saveLabel}
       </button>
     </div>
-  );
-}
-
-
-/** A validation line — the required guard's own words, shown once a save was
- *  attempted against an incomplete answer. */
-export function ValidationLine({ message }: { message: string }) {
-  return (
-    <p role="alert" className="text-meta leading-tight text-danger">
-      {message}
-    </p>
-  );
-}
-
-
-/** The chapter options: the placeholder plus the novel's chapters in
- *  position order, each named by its number and title. */
-export function ChapterOptions({ chapters }: { chapters: readonly Chapter[] }) {
-  const t = useTranslation();
-  return (
-    <>
-      <option value="">{t("planning.crud.noChapterOption")}</option>
-      {chapters.map((chapter) => (
-        <option key={chapter.id} value={chapter.id}>
-          {t("planning.crud.chapterOption", {
-            position: chapter.position + 1,
-            title: chapter.title.trim() === "" ? t("planning.crud.untitledChapter") : chapter.title,
-          })}
-        </option>
-      ))}
-    </>
   );
 }
 
@@ -303,17 +259,18 @@ export function NamesEditor({
               type="button"
               aria-label={t("planning.crud.removeName", { name })}
               onClick={() => onChange(names.filter((standing) => standing !== name))}
-              className={`rounded p-0.5 text-muted transition-colors hover:text-danger ${FOCUS}`}
+              className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--radius-control)] text-muted transition-colors hover:text-danger ${FOCUS}`}
             >
               <Icon name="cross" size={12} />
             </button>
           </span>
         ))}
       </div>
-      <input
+      <Input
         type="text"
         value={draft}
         aria-label={t("planning.crud.namesLabel")}
+        hint={t("planning.crud.namesHint")}
         onChange={(event) => onDraftChange(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === "Enter" || event.key === ",") {
@@ -322,9 +279,7 @@ export function NamesEditor({
           }
         }}
         onBlur={commit}
-        className={`${INPUT} ${FOCUS}`}
       />
-      <p className="mt-0.5 text-[11px] leading-snug text-muted">{t("planning.crud.namesHint")}</p>
     </div>
   );
 }
@@ -368,7 +323,7 @@ export function ConfirmFooter({
         ref={cancelRef}
         disabled={busy}
         onClick={onCancel}
-        className={`rounded bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-all hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
+        className={`rounded-[var(--radius-control)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
       >
         {t("planning.crud.cancel")}
       </button>
@@ -379,7 +334,7 @@ export function ConfirmFooter({
         title={confirmTitle}
         className={`inline-flex items-center gap-1.5 rounded border border-danger/40 px-2.5 py-1.5 text-meta font-medium text-danger transition-colors hover:bg-danger/10 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
       >
-        {busy && <Spinner tone="danger" />}
+        {busy && <SharedSpinner />}
         {busy ? busyLabel : confirmLabel}
       </button>
     </div>

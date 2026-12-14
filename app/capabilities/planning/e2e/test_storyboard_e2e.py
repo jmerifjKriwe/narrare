@@ -16,7 +16,7 @@ untouched. The empty novel keeps the columns, the switcher and the doors.
 from typing import TYPE_CHECKING
 
 import pytest
-from playwright.sync_api import Locator, Page, expect
+from playwright.sync_api import FloatRect, Locator, Page, expect
 
 from app.capabilities.planning.e2e.helpers import (
     create_chapter,
@@ -120,6 +120,29 @@ def test_the_board_reads_the_three_act_default(page: Page, installed: Stack) -> 
     expect(page.get_by_test_id("storyboard-timeline-door")).to_be_visible()
     expect(page.get_by_test_id("storyboard-causality-door")).to_be_visible()
     assert_accessible(page)
+
+    # Task 8 (#1386/D2): the filled board stands under the page h1, one h2
+    # per stage column.
+    h1 = page.get_by_role("heading", level=1)
+    expect(h1).to_have_count(1)
+    expect(h1).to_contain_text(t("planning.storyboard.title"))
+    for stage in ("Exposition", "Konfrontation", "Auflösung"):
+        expect(page.get_by_role("heading", name=stage, level=2)).to_be_visible()
+
+    # Task 8 (D3 rendered proof, Task 6/7 precedent): at the audit floor-320
+    # cell the lifted storyboard targets measure at least 24px.
+    def measures_at_least_24(label: str, box: FloatRect | None) -> None:
+        assert box is not None, label
+        assert box["width"] >= 24 and box["height"] >= 24, (label, box)
+
+    page.set_viewport_size({"width": 320, "height": 900})
+    measures_at_least_24(
+        "structure switcher at floor 320",
+        switcher.get_by_role("button", name=t("storyboard.structure.three-act")).bounding_box(),
+    )
+    measures_at_least_24(
+        "stage select at floor 320", ankunft.get_by_role("combobox").bounding_box()
+    )
 
 
 def test_the_stage_put_moves_the_card_by_hand(page: Page, installed: Stack) -> None:
@@ -241,6 +264,11 @@ def test_the_empty_storyboard_keeps_the_switcher(page: Page, installed: Stack) -
     _open(page, novel_id)
 
     expect(page.get_by_test_id("storyboard-empty")).to_contain_text(t("planning.storyboard.empty"))
+    # Task 8 (D2): the empty guidance stands under the one visible h1.
+    expect(page.get_by_role("heading", level=1)).to_have_count(1)
+    expect(
+        page.get_by_role("heading", name=t("planning.storyboard.empty"), level=2)
+    ).to_be_visible()
     door = page.get_by_role("link", name=t("planning.storyboard.emptyDoor"))
     expect(door).to_have_attribute("href", f"/novels/{novel_id}")
     switcher = page.get_by_test_id("storyboard-structure-switcher")

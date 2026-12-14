@@ -18,23 +18,9 @@ import { useModalKeys } from "@shell/ui/modalKeys";
 export const TITLE_MAX = 200;
 
 
-export const INPUT =
-  "w-full rounded border border-border bg-surface-container-low px-2.5 py-1.5 text-body text-foreground";
-
-
 /** The scene lifecycle's three states, the UI's mirror of the server's
  *  own tuple — the select offers nothing the PUT would refuse. */
 export const SCENE_STATUSES = ["planned", "in_progress", "complete"] as const;
-
-
-/** The shell's busy face (the quick menu's spinner): a ring with one
- *  transparent quarter, turning. No glyph — the motion is the mark. */
-export function Spinner({ tone = "primary" }: { tone?: "primary" | "danger" }) {
-  const ring = tone === "danger" ? "border-danger" : "border-primary-foreground";
-  return (
-    <span aria-hidden="true" className={`h-3.5 w-3.5 shrink-0 animate-spin rounded-full border border-t-transparent ${ring}`} />
-  );
-}
 
 
 /** The loss-free error line with the retry that re-runs the very ask — the
@@ -52,7 +38,7 @@ export function ErrorLine({ message, onRetry }: { message: string; onRetry: () =
           <button
             type="button"
             onClick={onRetry}
-            className={`mt-1 inline-flex items-center gap-1 text-meta font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
+            className={`mt-1 inline-flex min-h-6 items-center gap-1 text-meta font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
           >
             {t("planning.storyboard.retry")}
             <Icon name="refresh" size={12} />
@@ -121,7 +107,7 @@ export function Modal({
     <div
       data-testid={scrimTestId}
       role={scrimRole}
-      className={`fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[1px]`}
+      className={`fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[1px] [overscroll-behavior:contain]`}
       onMouseDown={(event) => {
         if (scrimDismiss && event.target === event.currentTarget) onDismiss();
       }}
@@ -132,7 +118,7 @@ export function Modal({
         aria-modal="true"
         aria-labelledby={headingId}
         aria-describedby={bodyId}
-        className={panelClassName}
+        className={`${panelClassName} [overscroll-behavior:contain]`}
       >
         {escapeNotice}
         {children}
@@ -169,7 +155,7 @@ export function FormHeader({
         disabled={held}
         aria-label={t("planning.crud.close")}
         onClick={onClose}
-        className={`rounded p-0.5 text-muted transition-colors hover:text-foreground ${FOCUS} ${held ? "cursor-not-allowed opacity-50" : ""}`}
+        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:text-foreground ${FOCUS} ${held ? "cursor-not-allowed opacity-50" : ""}`}
       >
         <Icon name="cross" size={14} />
       </button>
