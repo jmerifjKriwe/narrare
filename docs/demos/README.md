@@ -65,30 +65,26 @@ lock.
 
 ## When to re-record
 
-The `Demo videos` workflow keeps the committed films current: on every push
-to `main` its decide job (`scripts/demo_video_decide.py`) names the affected
-recipes — every film for a frame-changing `web/` or capability-web change,
-for `i18n/en.json` only (captures are en-US, so non-English catalogs select
-nothing), for the capture/render core, the `video/` renderer, the scripted
-replies (`app/kernel/llm/fake.py`) or the bundled novel every recipe
-captures (`app/kernel/interchange/demos/dead-signal/`); only the using
-recipes for a capture-package or recipe-file change; and nothing for paths
-that cannot change a frame — web test and tooling files, the renderer's
-tests, docs and tooling config, `scripts/demo_video/review.py` and
-`shutdown.py` (review sheets and process teardown only), or the other
-bundled demos. CONTRIBUTING.md carries the exact exclusion list —
-and the run opens an advisory pull request with the re-rendered films when
-they differ; when an update PR is already open the run defers to it instead
-of opening a duplicate. The writing film's footer shows the same
-not-yet-available AI Assistant state; it is the real UI at capture time.
-Re-record by hand with `just demo-video` when you are iterating
-on a package locally, or force every film with a `Demo videos: regenerate`
-commit footer (a `Demo videos: skip` footer suppresses the workflow unless a
-film path changed). Review a regeneration by watching the film and reading
-its review sheets: the run uploads one `demo-sheets-<recipe>` artifact per
-film, and the render log prints the sheet directory and the timing table.
-The workflow is advisory and never a required check; the renderer stays
-gated by `video-check`.
+The `Demo videos` workflow regenerates the committed films only on request:
+a manual dispatch renders every shipped film, and a push to `main` renders
+only when one of its non-merge commits carries the `Demo videos: regenerate`
+footer — the decide job (`scripts/demo_video_decide.py`) scans the pushed
+commit messages for that footer, never a merge commit's generated body
+(GitHub writes an editable pull request title there). There is no schedule
+and no path trigger: without the footer, a push that changes what a film
+shows or only the committed films under `assets/video/` renders nothing, so
+merging the film PR cannot re-render forever. A commit that changes what a
+film shows (the recipes in `docs/demos/` name the filmed surfaces) carries
+the footer; after merge the workflow renders and opens an advisory pull
+request with the re-rendered films — pushing onto an already-open film PR's
+branch instead of dropping the render. Re-record by hand with
+`just demo-video` when you are iterating on a package locally. The writing
+film's footer shows the same not-yet-available AI Assistant state; it is the
+real UI at capture time. Review a regeneration by watching the film and
+reading its review sheets: the run uploads one `demo-sheets-<recipe>`
+artifact per film, and the render log prints the sheet directory and the
+timing table. The workflow is advisory and never a required check; the
+renderer stays gated by `video-check`.
 
 ## Renderer licence
 

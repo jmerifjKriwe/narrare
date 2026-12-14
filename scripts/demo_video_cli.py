@@ -39,6 +39,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.kernel.db.testsupport import drop_database, test_database
 from app.kernel.interchange.demos import DEMO_SLUGS
 from app.kernel.testing.stack import API_URL, ATTACH, WEB_URL, Stack, run_stack, stop_shared_web
+from scripts.capture_clock import clock_init_script
 from scripts.demo_video.alignment import align_marked_clip
 from scripts.demo_video.overlay import OVERLAY_SCRIPT
 from scripts.demo_video.review import timing_table, write_sheets
@@ -215,8 +216,7 @@ def transcript_time(locale: str) -> str:
 
 def init_script(locale: str) -> str:
     """Install the deterministic clock and the recorded pointer before app code runs."""
-    clock = f'Date.prototype.toLocaleTimeString = () => "{transcript_time(locale)}";'
-    return clock + "\n" + OVERLAY_SCRIPT
+    return clock_init_script(transcript_time(locale)) + "\n" + OVERLAY_SCRIPT
 
 
 def context_options(locale: str, raw: Path) -> ContextOptions:

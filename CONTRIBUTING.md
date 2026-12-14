@@ -250,28 +250,19 @@ crop it out to imply a feature the app does not have.
 screenshots and needs system `ffmpeg` 5 or newer for alignment and the
 review sheets. The same recipe
 set runs as the `Demo videos` workflow, advisory like `Screenshots` and never
-a required check. Every push to `main` starts its short `decide` job
-(`scripts/demo_video_decide.py`), which names the affected recipes: a change
-under `web/` or `app/capabilities/*/web/` that can change a frame (the test
-and spec files, test helpers, typecheck-only config and non-English catalogs
-under those prefixes cannot, so they select nothing), in `i18n/en.json`, in
-the capture/render core (`scripts/demo_video_cli.py`,
-`scripts/demo_video_manifest.py`, `scripts/demo_video/*.py` except
-`review.py` and `shutdown.py`, which feed only the review sheets and
-process teardown), in the `video/` renderer (except its tests, docs and
-test/lint/typecheck config), in the scripted demo replies
-(`app/kernel/llm/fake.py`) or in the bundled novel every recipe captures
-(`app/kernel/interchange/demos/dead-signal/`) selects every film; a capture
-package or a recipe file selects only the recipes that use it. Manual dispatch and
-the Sunday schedule (`0 7 * * 0`) always render every shipped film. Each recipe
-renders in its own matrix job; the publish job collects the films, opens a
-pull request when one changed, and defers to an already-open demo-video
-update PR instead of opening a duplicate. Review the films against the
-`demo-sheets-<recipe>` artifacts (and the timing tables in the render logs)
-before merging. The footer `Demo videos: regenerate` forces every film;
-`Demo videos: skip` suppresses a run unless a film path changed too.
-Footers are read from the pushed commits, never from a merge commit's
-generated body.
+a required check. Films regenerate only on request: a manual dispatch always
+renders every shipped film, and a push to `main` renders only when one of its
+non-merge commits carries the `Demo videos: regenerate` footer — the decide
+job (`scripts/demo_video_decide.py`) scans the pushed commit messages for
+that footer, never a merge commit's generated body. A commit that changes
+what a film shows (the recipes in `docs/demos/` name the filmed surfaces)
+should carry the footer; without it the films stay as committed, so a push
+that touches only film paths — including the merge of the film PR itself —
+renders nothing. Each recipe renders in its own matrix job; the publish job
+collects the films, opens a pull request when one changed, and pushes onto an
+already-open demo-video update PR instead of dropping the render. Review the
+films against the `demo-sheets-<recipe>` artifacts (and the timing tables in
+the render logs) before merging.
 
 **What runs on every commit:** The secret scan (`scripts/check_secrets.py
 --staged`) checks the staged blobs against `.gitleaks.toml` and blocks the

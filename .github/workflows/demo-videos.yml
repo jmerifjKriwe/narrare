@@ -1,25 +1,23 @@
 name: Demo videos
 
 # Regenerates the README's demo films from the real app and opens a pull
-# request when they changed. Runs on manual dispatch, on the weekly Sunday
-# schedule, and on every push to main; the decide job skips a push when no
-# film-relevant path changed and no commit carries a `Demo videos:
-# regenerate` footer. A `Demo videos: skip` footer suppresses a run unless a
-# film path changed too. The decision itself lives in
-# `scripts/demo_video_decide.py`: it reads complete git output, ignores
-# merge-commit bodies (GitHub writes an editable pull request title there),
-# and names the affected recipes, so a package change renders one film
-# instead of four. Each recipe renders in its own matrix job and uploads
-# the film plus its review sheets; the publish job collects the films, opens
-# the update PR, and defers to an already-open one instead of duplicating
-# it. This workflow is deliberately not a required check: a flaky film
-# render must never block a merge, and the renderer itself stays gated by
-# the required `video-check` job in ci.yml.
+# request when they changed — but only on request. Runs on manual dispatch
+# (an explicit request: every recipe renders) and on every push to main,
+# where a push regenerates only when one of its non-merge commits carries
+# the `Demo videos: regenerate` footer; every other push, including one
+# that changes only the committed films under assets/video/, renders
+# nothing, so merging the film PR cannot re-render forever. The decision
+# itself lives in `scripts/demo_video_decide.py`: it reads complete git
+# output and ignores merge-commit bodies (GitHub writes an editable pull
+# request title there). Each recipe renders in its own matrix job and
+# uploads the film plus its review sheets; the publish job collects the
+# films, opens the update PR, and pushes onto an already-open one instead
+# of dropping the render. This workflow is not a required check: a flaky
+# film render must never block a merge, and the renderer itself stays
+# gated by the required `video-check` job in ci.yml.
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "0 7 * * 0"
   push:
     branches: [main]
 
@@ -61,10 +59,10 @@ jobs:
           # per concurrency group), which would shrink the decide range to
           # the surviving push alone. Widen the range to the last successful
           # run on this workflow when it is an ancestor of this sha, so a
-          # film change in a displaced push still selects its recipe. A
-          # dispatch or schedule decides from the event alone, so this
-          # lookup runs on push only; the decide step then reads an empty
-          # before from the skipped step's output.
+          # footer in a displaced push still selects its run. A dispatch
+          # decides from the event alone, so this lookup runs on push only;
+          # the decide step then reads an empty before from the skipped
+          # step's output.
           widened=$(python3 -m scripts.regeneration_decide widen \
             --before "$BEFORE" \
             --sha "$SHA" \
@@ -197,7 +195,9 @@ jobs:
           persist-credentials: false
           # Publication always bases its update branch on main, even for a
           # manual dispatch from a feature branch (whose code rendered the
-          # films as a preview): the PR then proposes only the films.
+          # films as a preview): the PR then proposes only the films. When
+          # an update PR is already open, the step below fetches and
+          # adopts its branch instead.
           ref: main
       - name: Collect the rendered films
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -215,18 +215,12 @@ jobs:
         run: |
           set -euo pipefail
           IFS=',' read -ra recipe_ids <<< "$RECIPES"
-          for recipe_id in "${recipe_ids[@]}"; do
-            cp "incoming/demo-video-${recipe_id}/${recipe_id}.mp4" "assets/video/${recipe_id}.mp4"
-            cp "incoming/demo-video-${recipe_id}/${recipe_id}.suggestions.json" "assets/video/${recipe_id}.suggestions.json"
-          done
           branch="chore/demo-videos-${RUN_ID}"
-          git add assets/video
-          if git diff --cached --quiet; then
-            echo "no film changes; nothing to do"
-            exit 0
-          fi
-          # Defer to an already-open update PR instead of duplicating it;
-          # that PR is left untouched and may be stale after newer changes.
+          pr_number=""
+          # An already-open update PR must not swallow an explicit render
+          # request: its branch is adopted, so the freshly rendered films
+          # land there. A failed lookup, a missing head branch, a failed
+          # fetch, checkout or push fails the job (set -e) - never silently.
           pending=$(python3 -m scripts.demo_video_pr --repository "$REPOSITORY")
           fail_lookup() {
             local detail=${pending//$'\n'/ }
@@ -240,26 +234,52 @@ jobs:
               fail_lookup
               ;;
             pending=[1-9]*)
-              echo "demo-video update PR #${pending#pending=} is already open; leaving it in place"
-              exit 0
+              pr_number="${pending#pending=}"
+              pr_branch=$(gh pr view "$pr_number" --repo "$REPOSITORY" --json headRefName --jq .headRefName)
+              if [ -z "$pr_branch" ]; then
+                echo "::error::PR #$pr_number names no head branch to adopt"
+                exit 1
+              fi
+              # The checkout above ran with persist-credentials: false, so
+              # the fetch carries the token itself, like the push below.
+              git fetch --no-tags \
+                "https://x-access-token:${GITHUB_TOKEN}@github.com/${REPOSITORY}.git" \
+                "refs/heads/${pr_branch}:refs/remotes/origin/${pr_branch}"
+              git checkout -B "$pr_branch" "origin/${pr_branch}"
+              branch="$pr_branch"
               ;;
             *)
               fail_lookup
               ;;
           esac
+          if [ -z "$pr_number" ]; then
+            git checkout -b "$branch"
+          fi
+          for recipe_id in "${recipe_ids[@]}"; do
+            cp "incoming/demo-video-${recipe_id}/${recipe_id}.mp4" "assets/video/${recipe_id}.mp4"
+            cp "incoming/demo-video-${recipe_id}/${recipe_id}.suggestions.json" "assets/video/${recipe_id}.suggestions.json"
+          done
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -b "$branch"
+          git add assets/video
+          if git diff --cached --quiet; then
+            echo "no film changes; nothing to do"
+            exit 0
+          fi
           # No `Demo videos: regenerate` footer: the merge back to main must
           # not retrigger this workflow.
           git commit -m "chore(demo-videos): regenerate demo films"
           git push --force-with-lease "https://x-access-token:${GITHUB_TOKEN}@github.com/${REPOSITORY}.git" "HEAD:refs/heads/${branch}"
-          gh pr create \
-            --repo "$REPOSITORY" \
-            --base main \
-            --head "$branch" \
-            --title "Regenerated demo videos" \
-            --body "Automated demo-film regeneration from the Demo videos workflow. Review the films in assets/video/ against the demo-sheets-<recipe> artifacts on run ${RUN_URL}, and merge if they look right."
+          if [ -z "$pr_number" ]; then
+            gh pr create \
+              --repo "$REPOSITORY" \
+              --base main \
+              --head "$branch" \
+              --title "Regenerated demo videos" \
+              --body "Automated demo-film regeneration from the Demo videos workflow. Review the films in assets/video/ against the demo-sheets-<recipe> artifacts on run ${RUN_URL}, and merge if they look right."
+          else
+            echo "pushed the rendered films onto the open update PR #$pr_number ($branch)"
+          fi
 
   # A red demo-videos run must not be discoverable only by scrolling through
   # Actions: one open issue labeled `ci/demo-videos` carries the failed run,
@@ -269,7 +289,7 @@ jobs:
   # manual dispatch reports only to its own run log.
   notify-failure:
     needs: [decide, render, publish]
-    if: always() && !cancelled() && (github.event_name == 'push' || github.event_name == 'schedule') && (needs.decide.result != 'success' || needs.render.result != 'skipped')
+    if: always() && !cancelled() && github.event_name == 'push' && (needs.decide.result != 'success' || needs.render.result != 'skipped')
     runs-on: ubuntu-latest
     permissions:
       contents: read
