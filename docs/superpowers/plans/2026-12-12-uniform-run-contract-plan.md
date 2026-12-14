@@ -2,13 +2,16 @@
 
 > For agentic workers: REQUIRED SUB-SKILL: use superpowers:subagent-driven-development
 > to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **Refreshed 2026-12-14** against merged `narrare/main` `37b1c0eb2` (merge
+> `90210f610`, planning base `f7fb302ec`): knowledge's split modules,
+> centralized errors and migration head `bed4cdecd2b1` are the current cites.
 > **Decisions settled, no implementation release.** The owner settled D1-D7 in
 > the design (section 10) as recommended on 2026-12-12; that is not a release.
 > Implementation starts solely after the owner's separate explicit release for
 > 2.1. If a settled decision is revisited,
 > re-cut the affected task before dispatch — do not silently shrink scope.
 
-**Goal:** Contract 2.1 (`ROADMAP.md:121`) — a run is a job with stored results,
+**Goal:** Contract 2.1 (`ROADMAP.md:122`) — a run is a job with stored results,
 findings and one usage record; one query reads them. Deliver the runs read
 (list per novel, detail per run, one derived usage record, per-call prompt
 identification) and make the extraction job record a uniform run like the
@@ -20,7 +23,9 @@ Indexes-only migration, no UI, no kernel move. Reads compose in the service (the
 tables and a read-time aggregation over `llm_calls`. Extraction mirrors the
 check's run sequence (`run_for_job` → `materialise_scenes` → prompt snapshot →
 `start_run` → audit with `run_id`/`prompt_key` → `finish_run` → one commit)
-without evidence spans or accept-path changes.
+without evidence spans or accept-path changes. (Current homes after main's
+split: `extraction.py`, `consistency.py`, `prose.py`, per-resource
+`*_routes.py` subrouters.)
 
 **Tech Stack:** Python 3.14, FastAPI, SQLAlchemy async, PostgreSQL, pytest,
 Playwright (existing knowledge E2E harness, `de-DE`).
@@ -124,16 +129,22 @@ dock's consistency check.
   `usage_for_run(session, user_id, run_id, job_id)` function with no
   knowledge-specific inputs beyond the ids, so contract 2.8 lifts it
   unchanged; every clause filters `LlmCall.user_id == user_id`.
-- Modify: `app/capabilities/knowledge/service.py` — `list_runs(novel_id,
-  analysis, limit)` and `get_run(run_id)` composing `RunRead`/`RunDetailRead`
-  (the `_compose_findings` pattern, `service.py:803`); novel absence raises the
-  same `NotFoundError` the findings read raises.
-- Modify: `app/capabilities/knowledge/router.py` — `GET
-  /novels/{novel_id}/runs` and `GET /runs/{run_id}`, delegated immediately,
-  `responses` declared in the findings pattern (`router.py:506-528`): 404
-  with plain `KnowledgeErrorRead` detail (`"novel not found"` / `"run not
-  found"`, the findings pattern at `router.py:524-528` — not a coded body),
-  500 with no readable body.
+- Create: `app/capabilities/knowledge/runs.py` — a `RunMixin` with
+  `list_runs(novel_id, analysis, limit)` and `get_run(run_id)` composing
+  `RunRead`/`RunDetailRead` (the `_compose_findings` pattern, now
+  `findings.py:23-75`). Modify: `app/capabilities/knowledge/service.py` — add
+  `RunMixin` to the `KnowledgeService` facade bases (`service.py:63-71`);
+  novel/run absence raises knowledge's plain `NotFoundError`
+  (`errors.py:39-50`), rendered by the central handler.
+- Create: `app/capabilities/knowledge/runs_routes.py` — `GET
+  /novels/{novel_id}/runs` and `GET /runs/{run_id}` on its own
+  `APIRouter(prefix="/api/knowledge")` (the `consistency_routes.py` pattern),
+  delegated immediately via `ServiceDep` (`deps.py:38`), `responses`
+  declaring the plain `KnowledgeErrorRead` 404 and a body-less 500 (no
+  try/except in the route; `NotFoundError` propagates to the central handler,
+  `app/api/error_handlers.py:20-32`). Modify:
+  `app/capabilities/knowledge/router.py` — extend the facade
+  (`router.py:17-22`) with the runs router in registration order.
 - Modify (indexes-only migration, ADR-103): `__table_args__` indexes in
   `app/capabilities/knowledge/models.py` (`analysis_runs`) and
   `app/kernel/contracts/knowledge.py` (`consistency_findings`),
@@ -145,6 +156,10 @@ dock's consistency check.
   (`tests/test_evidence.py:74-123` patterns; no factory library exists).
 - Modify: `app/capabilities/knowledge/e2e/test_evidence_e2e.py` — new test in
   the extended leg (below).
+- Modify (generated, via `just generate` in this task's commit):
+  `web/lib/api/openapi.json`, `web/lib/api/schema.d.ts` — new routes change
+  the committed OpenAPI document (`app/api/test_openapi_doc.py` compares it,
+  `scripts/check_generated.py:55-59` gates it).
 - Modify: `docs/features/INDEX.md` — one row in the Knowledge table: "Run
   history (contract 2.1)", state `backend`, phase `2` (the table has no date
   column; the inventory test `app/kernel/tests/test_feature_inventory.py`
@@ -170,8 +185,10 @@ dock's consistency check.
   (input/output tokens, cost, latency) the sum stands only when every
   counted call reported it, else NULL; deterministic run reads `calls = 0`,
   `errors = 0`, figures NULL.
-- [ ] Service composition + router routes in the findings pattern; absent or
-  foreign novel/run answers 404 (never 403), declared in `responses`.
+- [ ] Service mixin + facade wiring, subrouter + facade extension in the
+  findings pattern (the no-try/except-in-routes gate is
+  `app/api/test_error_handlers.py:319-343`); absent or foreign novel/run answers plain 404 via
+  `NotFoundError` (never 403, never coded), declared in `responses`.
 - [ ] Tests in `test_runs.py`: list newest-first + cap + analysis filter;
   detail joins sources metadata (hash/char_count, no text field anywhere in
   the payload — assert key absence); usage over a check run equals the
@@ -207,24 +224,33 @@ spans, no suggestion-filing change, no accept-path change (design sections
 2, 6.2).
 
 **Files:**
-- Modify: `app/capabilities/knowledge/jobs.py` — `extract_entities`
-  (`:472-575`): replay guard, **single** scene read building prose via
-  `projected_prose` (`:413`) + scene sources (replaces `prose_by_chapter`
-  here), `materialise_scenes`, prompt snapshot bound into `render(...,
+- Modify: `app/capabilities/knowledge/extraction.py` — `extract_entities`
+  (`:62-165`; `jobs.py` is now only the `handlers` facade `:44-54`): replay
+  guard, **single** scene read building prose via `projected_prose`
+  (`prose.py:23`) + scene sources (replaces `prose_by_chapter`, `prose.py:37`,
+  here) — the read goes through a scoped repository method in
+  `repository.py` (new file-list entry below): a new hand-written
+  `Scene.user_id == owner` comparison in `extract_entities` would break
+  the shrink-only pin (`test_user_scoping_rule.py:48`, admitted count 1) —
+  `materialise_scenes`, prompt snapshot bound into `render(...,
   source=..., sources=...)`, `start_run` before `ask_structured`, audit
-  closure gains `prompt_key=EXTRACTION_KEY` + `run_id=run.id` and writes
-  parse failures as `status="error"`/`error`/`EXTRACTION_FAILED`; the same
-  audit-status alignment in `check_consistency`'s closure (its
-  `status="ok"` hard-write is the same defect for `UsageRead.errors`);
-  `finish_run` outcome `{suggestions, truncated, run_id}`, existing
-  `report(100)` + single commit kept. Reuse `evidence.py` unchanged
-  (`materialise_scenes:134`, `start_run:186`, `run_for_job:238`,
+  closure (`:121-146`) gains `prompt_key=EXTRACTION_KEY` + `run_id=run.id`
+  and writes parse failures as `status="error"`/`error`/`EXTRACTION_FAILED`;
+  the same audit-status alignment in `check_consistency`'s closure
+  (`consistency.py:287`); `finish_run` outcome `{suggestions, truncated,
+  run_id}`, existing `report(100)` + single commit kept. Reuse `evidence.py`
+  unchanged (`materialise_scenes:134`, `start_run:186`, `run_for_job:238`,
   `finish_run:250`); import `PromptIdentity`, `prompt_sources`,
-  `prompt_fingerprint` the way the check does (`:745-749`).
+  `prompt_fingerprint` the way the check does (`consistency.py:258-262`).
+- Modify: `app/capabilities/knowledge/repository.py` — the scoped
+  chapter-scenes read for extraction (owner comparison lives at repository
+  level, per the user-scoping pin above).
 - Modify: `app/capabilities/knowledge/tests/test_extraction.py` — run-record
-  assertions (below), the five exact outcome assertions (`:194,213,230,332,445`)
-  updated to include `run_id`, and the writes-nothing tests (`:418-424`)
-  extended to assert zero `analysis_runs`/`source_versions` rows. Modify
+  assertions (below), the five exact outcome assertions (`:195,215,233,337,452`
+  on current main) updated to include `run_id`, and the writes-nothing tests
+  (`:418-430`) extended to assert zero `analysis_runs`/`source_versions`
+  rows. Note the moved monkeypatch targets: provider stubs now patch
+  `app.capabilities.knowledge.extraction.require_provider`, not `knowledge.jobs.*`. Modify
   `app/capabilities/knowledge/tests/test_evidence.py` only if a shared helper
   needs extraction's source-reading twin; prefer local helpers as today.
 - Modify: `app/capabilities/knowledge/e2e/test_knowledge_flow_e2e.py` — the
@@ -247,13 +273,13 @@ spans, no suggestion-filing change, no accept-path change (design sections
 **Steps:**
 - [ ] Replay guard first: `existing = await run_for_job(session, owner(job),
   job.id)` as the handler's first act; committed run with outcome returns it;
-  run without outcome raises `ValueError` (mirror `jobs.py:666-671`).
+  run without outcome raises `ValueError` (mirror `consistency.py:179-184`).
 - [ ] Scene sources, **one read**: read the chapter's scenes in position
   order under owner scope once, build the prose with `projected_prose`
-  (`jobs.py:413`) and the `SceneSource` list from those same rows
+  (`prose.py:23`) and the `SceneSource` list from those same rows
   (replacing `prose_by_chapter` in this handler — two reads under READ
-  COMMITTED can disagree, `jobs.py:694-699`), and `materialise_scenes` them
-  before provider resolution, mirroring the check (`:723`). `run_sources` =
+  COMMITTED can disagree, `consistency.py:211`), and `materialise_scenes`
+  them before provider resolution, mirroring the check (`consistency.py:236`). `run_sources` =
   scenes the join was built from, as read (design section 6.2 step 2).
   `materialise_scenes` also re-resolves existing spans for those scenes —
   intended, pinned by test (no new spans). Version text = scene body as
@@ -262,9 +288,9 @@ spans, no suggestion-filing change, no accept-path change (design sections
   handler fails terminally exactly as today — and the flushed versions roll
   back with the transaction (no run, as no audit row today).
 - [ ] One prompt snapshot over `EXTRACTION_KEY` scoped to the chapter's novel
-  (`prompt_sources` + `prompt_fingerprint`, mirror `:745-749`), the render
-  bound to it (`render(..., source=sources[EXTRACTION_KEY],
-  sources=sources)`, mirror `:804-819`), order snapshot → render →
+  (`prompt_sources` + `prompt_fingerprint`, mirror `consistency.py:258-262`),
+  the render bound to it (`render(..., source=sources[EXTRACTION_KEY],
+  sources=sources)`, mirror `consistency.py:330-331`), order snapshot → render →
   `require_provider` → `start_run(job=job,
   analysis="knowledge.extract-entities", novel_id=chapter.novel_id,
   versions=..., prompt=identity, schema=ENTITIES_SCHEMA, resolved=resolved)`
@@ -274,15 +300,16 @@ spans, no suggestion-filing change, no accept-path change (design sections
   extraction's `record_call`, and in **both** closures write each attempt's
   own outcome (`status="error"`, `error=call.parse_error`,
   `error_code=ErrorCode.EXTRACTION_FAILED` when `call.parse_error` is set —
-  the chat pattern, `chat/interviews.py:1163-1177`). All other arguments
+  the chat pattern, now `chat/turns.py:462-500`). All other arguments
   unchanged.
 - [ ] Outcome: `finish_run(run, {"suggestions": len(entities), "truncated":
   truncated, "run_id": str(run.id)})`, then the existing `report(100)` and the
   single terminal commit. Suggestion filing code untouched; assert no
   `EvidenceSpan`/`FindingEvidence` row is written for suggestions.
 - [ ] Tests: update the five exact outcome assertions (`test_extraction.py`
-  `:194,213,230,332,445`) to include `run_id`; extend the writes-nothing
-  tests (`:418-424`) with zero-run/zero-version assertions. Run row fields
+  `:195,215,233,337,452`) to include `run_id`; extend the writes-nothing
+  tests (`:418-430`) with zero-run/zero-version assertions; provider stubs
+  patch `knowledge.extraction.require_provider` (moved target). Run row fields
   (prompt key/fingerprint/schema/model) after a real lane run
   (`_run_lane_once` pattern, `test_extraction.py:74-79`); malformed first
   attempt + good retry reads `errors = 1` in the usage record; no new

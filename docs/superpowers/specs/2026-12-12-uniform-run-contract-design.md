@@ -10,14 +10,14 @@
 > implementer and one reviewer per task, one whole-branch review and a new
 > E2E leg in the existing evidence suite. This document is the design doc; the plan is
 > `docs/superpowers/plans/2026-12-12-uniform-run-contract-plan.md`.
-> **Origin:** `ROADMAP.md:121` — contract 2.1: "A run is a job with stored
+> **Origin:** `ROADMAP.md:122` — contract 2.1: "A run is a job with stored
 > results, findings and one usage record; one query reads them." Unlocks:
 > Analysis, planning AI, plot checks, title and name lists, prompt history.
-> Phase-2 exit (`ROADMAP.md:132-133`): "every family below can be built as a
+> Phase-2 exit (`ROADMAP.md:133-134`): "every family below can be built as a
 > variant of a contract, not as a new subsystem."
 > **Authority:** the v2 architecture spec
 > `docs/superpowers/specs/2026-10-21-narrare-v2-architecture-design.md` (section 3
-> evidence-and-run insert, `:178-190`: an analysis run is the domain shape of
+> evidence-and-run insert, `:183-195`: an analysis run is the domain shape of
 > a job (D10), not a second run mechanism; the objects are kernel domain once
 > two capabilities use them, the capability's own until then) and
 > `docs/_shared/CONSTRAINTS.md` (nine standing rules).
@@ -28,10 +28,12 @@
 > as non-goals (`:107-108`). Contract 2.8 (stats and cost) reads the same
 > `llm_calls` audit from the other side (section 9).
 > **Verified:** 2026-12-12 against `f7fb302ec` (branch
-> `feat/phase2-21-uniform-run`). Research rounds 1-4 were carried over from
-> the predecessor session; round 5 (audit/worker session mechanics,
-> extraction job, fixtures, E2E harness, API conventions, doc formats) was
-> repeated for this draft.
+> `feat/phase2-21-uniform-run`); refreshed 2026-12-14 against merged
+> `narrare/main` `37b1c0eb2` (merge `90210f610`) — knowledge's job/router/
+> service split, the centralized error handling, the chat split, the auth
+> module and the v2 spec insert moved the cited lines,
+> behavior and decisions D1-D7 unchanged. Research rounds 1-4 from the
+> predecessor session; round 5 repeated 2026-12-12 and re-mapped 2026-12-14.
 
 ## 1. Intent and why
 
@@ -68,8 +70,8 @@ to prevent.
 
 - G1 — Every knowledge analysis job records one `AnalysisRun` with input
   versions, prompt/schema identity, model facts and stored outcome:
-  today the check (`jobs.py:750` `start_run`), after this contract also the
-  extraction (`jobs.py:472`).
+  today the check (`consistency.py:263` `start_run`), after this contract also the
+  extraction (`extraction.py:62`).
 - G2 — One read query per run and one list query per novel return run,
   stored-result counts/references, input-source metadata and exactly one
   usage record (aggregated calls, tokens, cost, latency, errors). Result
@@ -115,7 +117,8 @@ to prevent.
 - Contract 2.8's cost surface (per-task spend over time). Section 9 names the seam
   so 2.1 and 2.8 share one aggregation reading, not two.
 - Chat interviews and other `ask_structured` callers
-  (`app/capabilities/chat/interviews.py:932`) becoming runs. They are not
+  (`app/capabilities/chat/turns.py:247`, the chat split's home of the
+  interview ask) becoming runs. They are not
   jobs; the kernel move waits for a second capability (Approach B).
 
 **Anti-goals**
@@ -147,7 +150,7 @@ to prevent.
   per task, a whole-branch review, a new E2E leg. A task is a seam: surface,
   code and E2E leg are one task and one commit.
 - Jobs (evidence design section 9.1, spec D10/D14): handlers commit once at the end
-  (`jobs.py:872-874` for the check), `MAX_ATTEMPTS = 2`
+  (`consistency.py:386-387` for the check), `MAX_ATTEMPTS = 2`
   (`app/kernel/jobs/worker.py:41`), the enqueue rides the request's
   transaction, and the evidence writer never commits
   (`app/capabilities/knowledge/evidence.py:5-8`).
@@ -163,21 +166,21 @@ to prevent.
   (D4). One E2E stack at a time on the 9-GB machine; `de-DE` contexts
   (`app/capabilities/conftest.py:12-14`).
 
-## 4. Where `main` stands (verified 2026-12-12)
+## 4. Where `main` stands (verified 2026-12-12, re-verified 2026-12-14)
 
 | Fact | Where |
 |---|---|
-| Run tables exist, knowledge-owned: `SourceVersion`, `AnalysisRun`, `RunSource`, `EvidenceSpan`, `FindingEvidence`; `job_id` unique, no FK, so a run outlives the lane row; deterministic runs carry NULL provider/prompt with schema fingerprint kept | `app/capabilities/knowledge/models.py:93,107,135`; migrations `9d3b71c4ae52` (runs) and `a2a1bab7a298` (spans) |
-| Only the consistency check records a run: idempotency look first, `materialise_scenes`, `start_run` before the provider loop, audit closure writes `run_id`, `finish_run`, `report(100)`, one commit | `app/capabilities/knowledge/jobs.py:666-671,723,750-760,762-787,872-874` |
-| The check's outcome already stores `run_id`, filed count and quote counters | `jobs.py:865-871` |
-| Extraction is a job with a stored result but **no run**: suggestions filed, audit row names `job_id` only (no `run_id`, no `prompt_key`), outcome `{suggestions, truncated}` is the lane's copy only | `jobs.py:472-575` (audit closure `:531-556`), `repository.py:414` (`create_many` returns `None`) |
-| Findings carry `run_id` (NULL = pre-foundation) and the findings read already composes evidence per finding, but no run facts (prompt, model, sources, usage) are readable anywhere | `app/kernel/contracts/knowledge.py:180`; `schemas.py:477-489`; `service.py:803-864`; router has no `/runs` route (`router.py:66` prefix, findings `:506-528`) |
+| Run tables exist, knowledge-owned: `SourceVersion`, `AnalysisRun`, `RunSource`, `EvidenceSpan`, `FindingEvidence`; `job_id` unique, no FK, so a run outlives the lane row; deterministic runs carry NULL provider/prompt with schema fingerprint kept | `app/capabilities/knowledge/models.py:93,107,135`; migrations `9d3b71c4ae52` (runs) and `a2a1bab7a298` (spans); current head `bed4cdecd2b1` (three unrelated scene migrations since the planning base, planned indexes still absent) |
+| Only the consistency check records a run: idempotency look first, `materialise_scenes`, `start_run` before the provider loop, audit closure writes `run_id`, `finish_run`, `report(100)`, one commit | `app/capabilities/knowledge/consistency.py:179-184,236,258-273,287,293-295,321-332,378-387` (audit still hard-writes `status="ok"` at `:287`) |
+| The check's outcome already stores `run_id`, filed count and quote counters | `consistency.py:378-384` |
+| Extraction is a job with a stored result but **no run**: suggestions filed, audit row names `job_id` only (no `run_id`, no `prompt_key`, hard `status="ok"`), outcome `{suggestions, truncated}` is the lane's copy only; `jobs.py` is now a thin facade (`:44-54` registry) | `app/capabilities/knowledge/extraction.py:62-165` (audit closure `:121-146`), `prose.py:37` (`prose_by_chapter`), `repository.py:414` (`create_many` returns `None`) |
+| Findings carry `run_id` (NULL = pre-foundation) and the findings read already composes evidence per finding, but no run facts (prompt, model, sources, usage) are readable anywhere | `app/kernel/contracts/knowledge.py:180`; `schemas.py:477-503`; `findings.py:23-84`; route in `consistency_routes.py:59-78`; no `/runs` route exists (searched 2026-12-14) |
 | `llm_calls` carries `job_id`/`run_id` as plain values (no FK) and `record_call` accepts both; unknown cost is NULL by contract ("never 0") | `app/kernel/llm/models.py:250,260-261`; `app/kernel/llm/audit.py:46-80` |
 | Prompt overrides are replaced in place (one row per key/scope, upsert); there is no revision history table or endpoint. The run's `prompt_version` fingerprint is the only stable identity of a past prompt | `app/kernel/prompts/models.py:34-76,131-175`; `models.py:115-117` |
 | Evidence writer is reusable as-is: `materialise_scenes` (dedup by content hash, flush-only), `start_run` (provider run requires prompt identity; deterministic refuses it), `run_for_job`, `finish_run` (second outcome write refused) | `app/capabilities/knowledge/evidence.py:134,186,238,250` |
 | Worker/session mechanics: handler owns its session and commits once; audit callbacks ride that commit (D3); retry after a dead outcome write must read the stored run instead of re-asking | `app/kernel/jobs/worker.py:41,65-72,157-197`; `app/kernel/llm/audit.py:70-71` (audit rides the caller's commit); `evidence.py:238-247` (replay look), `:209-210` (never commits) |
-| API conventions for the new read: capability auto-mount, `user_id` scope with foreign = 404, `*Read` schemas with `from_attributes`, full-list reads today, no pagination convention, coded error envelope | `app/api/main.py:202-230`; `app/kernel/auth/__init__.py:9-22`; `schemas.py:301-312`; `app/kernel/errors.py:3-55` |
-| E2E today proves runs only as SQL rows behind the dock's check; no `/runs` read is touched by any E2E. The extraction dock flow lives in the knowledge-flow E2E, the check flow in the evidence E2E. Fixtures are hand-written helpers + truncate conftests, no factory library | `app/capabilities/knowledge/e2e/test_evidence_e2e.py:112-293`; `app/capabilities/knowledge/e2e/test_knowledge_flow_e2e.py:133`; `app/capabilities/knowledge/tests/conftest.py:15-40`; `app/capabilities/knowledge/tests/test_evidence.py:74-123` |
+| API conventions for the new read: capability auto-mount, `user_id` scope with foreign = 404, `*Read` schemas, full-list reads today, no pagination convention; errors centralized (plain `DomainError` detail vs coded) and the router is now per-resource `*_routes.py` subrouters mounted by a facade, service logic in mixins on a facade — a new runs read follows that split | `app/api/main.py:205-207`; `app/api/error_handlers.py:20-32`; `app/kernel/errors.py:60-92`; `app/capabilities/knowledge/errors.py:39-62`; `router.py:17-22`; `service.py:63-71`; `deps.py:38` (`ServiceDep`) |
+| E2E today proves runs only as SQL rows behind the dock's check; no `/runs` read is touched by any E2E. The extraction dock flow lives in the knowledge-flow E2E (`test_knowledge_flow_e2e.py:133` click), the check flow in the evidence E2E (`_run_check` `:102-109`); `test_extraction.py` outcome assertions moved to `:195,215,233,337,452`. Fixtures are hand-written helpers + truncate conftests, no factory library | `app/capabilities/knowledge/e2e/test_evidence_e2e.py:112-293`; `app/capabilities/knowledge/e2e/test_knowledge_flow_e2e.py:133`; `app/capabilities/knowledge/tests/conftest.py:15-40`; `app/capabilities/knowledge/tests/test_evidence.py:74-123` |
 | No Stitch draft for a runs or prompt-history screen exists (`screens/editing/revision-history.html` is scene revision history, not runs) | `docs/design/stitch/screens/` (searched 2026-12-12) |
 
 ## 5. Approaches considered
@@ -241,22 +244,28 @@ close. Rejected as the recommendation; it is the fallback if D1 is refused.
 
 ### 6.1 Read endpoints
 
-Two routes in the existing knowledge router (auto-mounted, prefix
-`/api/knowledge`, `router.py:66`), delegating to the service, foreign or
-absent rows answering 404 with the plain `KnowledgeErrorRead` detail — the
-`list_findings` pattern (`router.py:524-528`), not a coded body:
+Two routes in a new per-resource subrouter `runs_routes.py` (the current
+convention: `consistency_routes.py:22` pattern, mounted by extending the
+facade router `router.py:17-22`, prefix `/api/knowledge`), delegating to
+the service (`ServiceDep`, `deps.py:38`). Foreign or absent rows answer
+404 with the plain `KnowledgeErrorRead` detail: the service raises
+knowledge's plain `NotFoundError` (`errors.py:39-50`) and the central
+handler (`app/api/error_handlers.py:20-32`) renders it — no try/except in
+the route, the `list_findings` pattern (`consistency_routes.py:59-78`):
 
 - `GET /api/knowledge/novels/{novel_id}/findings` keeps its shape; the new
   list is `GET /api/knowledge/novels/{novel_id}/runs` — newest first,
   `limit` capped (D7), optional `analysis` filter. Absent/unowned novel:
-  404, the `list_findings` pattern (`router.py:506-528`). Order is
+  404, the `list_findings` pattern (`consistency_routes.py:59-78`). Order is
   `created_at DESC, id DESC` (id as tiebreaker); a `limit` above the max is
   a 422 from FastAPI validation, not a clamp.
 - `GET /api/knowledge/runs/{run_id}` — one run with its usage record,
   source metadata and per-call prompt identification.
 
 Schemas in `app/capabilities/knowledge/schemas.py`, composed in the service
-(the `_compose_findings` pattern, `service.py:803`):
+(the `_compose_findings` pattern, now `findings.py:23-75` on the
+`FindingMixin`; runs composition follows as its own mixin on the facade
+`service.py:63-71`):
 
 - `RunRead`: `id`, `analysis`, `novel_id`, `job_id`, `status` (the driving
   job's status via `job_id` — `queued`/`running`/`done`/`failed`; `null`
@@ -288,20 +297,20 @@ capability is imported; `llm_calls` is a kernel table and reading it is the
 
 ### 6.2 Extraction records a run
 
-Mirror the check's sequence (`jobs.py:666-874`) inside `extract_entities`,
+Mirror the check's sequence (`consistency.py:179-387`) inside `extract_entities`,
 keeping every existing behavior that is not the run record:
 
-1. `run_for_job` as the first act; a committed run returns its stored
+1. `run_for_job` as the first act (mirror `consistency.py:179-184`); a committed run returns its stored
    outcome (today's `{suggestions, truncated}` plus `run_id`) — a retry
    after a dead outcome write must not re-ask the provider or re-file
    suggestions (evidence design section 9.1). `create_many`'s pending-dedupe
    (`repository.py:414-440`) already makes a re-file harmless, but the
    provider pass is the expensive half and the run read is the cheap guard.
 2. Read the chapter's scenes **once**, in order, and build both the joined
-   prose (`projected_prose`, `jobs.py:413`) and the `SceneSource` list from
-   that single read — replacing `prose_by_chapter` for extraction, not
-   running beside it (two reads under READ COMMITTED can disagree, the
-   check's pinned hazard, `jobs.py:694-699`). `materialise_scenes` them.
+   prose (`projected_prose`, `prose.py:23`) and the `SceneSource` list from
+   that single read — replacing `prose_by_chapter` (`prose.py:37`) for
+   extraction, not running beside it (two reads under READ COMMITTED can
+   disagree, the check's pinned hazard, `consistency.py:211`). `materialise_scenes` them.
    `run_sources` then means: the scenes the join was built from, as read —
    including any beyond the prompt cut. The version stores the scene body
    as read; the `BODY_LIMIT` cut stays a prompt-side fact reported as
@@ -311,12 +320,12 @@ keeping every existing behavior that is not the run record:
    every source read does. No new span is created for a suggestion.
 3. One prompt-identity snapshot (`prompt_sources` + `prompt_fingerprint`
    over `EXTRACTION_KEY`, novel scope = the chapter's novel), as the check
-   does (`jobs.py:745-749`), and the render consumes that same snapshot
+   does (`consistency.py:258-262`), and the render consumes that same snapshot
    (`source=sources[EXTRACTION_KEY]`, `sources=sources` — mirror
-   `jobs.py:804-819`), so fingerprint and rendered prompt cannot drift
+   `consistency.py:330-331`), so fingerprint and rendered prompt cannot drift
    apart mid-job. Order is snapshot → render → provider resolution →
    `start_run`, preserving today's error precedence (render refusal before
-   provider refusal, `jobs.py:511-519`).
+   provider refusal, `extraction.py:101-119`).
 4. `start_run(job=job, analysis="knowledge.extract-entities", ...)` before
    `ask_structured`; the audit closure additionally writes
    `prompt_key=EXTRACTION_KEY` and `run_id=run.id` (`record_call` already
@@ -370,8 +379,8 @@ against the runs that used it.
 
 | Surface | Change |
 |---|---|
-| Schema | **Indexes only — one small additive migration, no column or table change.** `analysis_runs(user_id, novel_id, created_at)` for the list read; `llm_calls(user_id, run_id)` and `(user_id, job_id)` for the usage aggregation (today only `(user_id, profile_id, created_at)` exists, `llm/models.py:232`); `consistency_findings(user_id, run_id)` for the count. ADR-103 process applies (model + reviewed revision in one commit); the migration gates in `just test` cover it. |
-| Endpoints | New: `GET /novels/{novel_id}/runs`, `GET /runs/{run_id}` (knowledge). Unchanged: findings read, jobs poll, extraction/check enqueue. |
+| Schema | **Indexes only — one small additive migration, no column or table change.** `analysis_runs(user_id, novel_id, created_at)` for the list read; `llm_calls(user_id, run_id)` and `(user_id, job_id)` for the usage aggregation (today only `(user_id, profile_id, created_at)` exists, `llm/models.py:232`); `consistency_findings(user_id, run_id)` for the count. ADR-103 process applies (model + reviewed revision in one commit, revising current head `bed4cdecd2b1`); the migration gates in `just test` cover it. |
+| Endpoints | New: `GET /novels/{novel_id}/runs`, `GET /runs/{run_id}` (knowledge). Unchanged: findings read, jobs poll, extraction/check enqueue. The generated API files (`web/lib/api/openapi.json`, `web/lib/api/schema.d.ts`) regenerate in Task 1 (`just generate`, gated by `just check-generated` / `test_openapi_doc`). |
 | Job behavior | `extract_entities` additionally writes one run + source versions in its existing terminal commit; audit rows gain `run_id`/`prompt_key`. Observable job result gains `run_id` in the outcome copy. |
 | UI | None in this contract (D4). The dock flows that drive check/extraction are unchanged and are the E2E entry. |
 | E2E leg | New tests in the existing suites: `test_evidence_e2e.py` (dock check → runs list/detail over HTTP, usage cross-checked against `llm_calls` SQL) and `test_knowledge_flow_e2e.py` (dock extraction → extraction run readable the same way). |
@@ -384,13 +393,13 @@ session, the audit callback rides the terminal commit, `evidence.py`
 flushes only. The one new correctness obligation is extraction's replay
 path: `run_for_job` returns the stored outcome before any scene read or
 provider call, and a run row without an outcome is a loud `ValueError`,
-the check's pinned behavior (`jobs.py:666-671`). Both knowledge audit
+the check's pinned behavior (`consistency.py:179-184`). Both knowledge audit
   closures also write each attempt's own outcome — `status="error"`,
   `error=call.parse_error`, `error_code=EXTRACTION_FAILED` when
-  `parse_error` is set (the chat pattern, `chat/interviews.py:1163-1177`;
+  `parse_error` is set (the chat pattern, now `chat/turns.py:462-500`;
   `AuditedCall.parse_error`, `structured.py:42-54`) — otherwise
   `UsageRead.errors` could never count a parse failure, since both closures
-  hard-write `status="ok"` today (`jobs.py:545,774`). A malformed first
+  hard-write `status="ok"` today (`extraction.py:135`, `consistency.py:287`). A malformed first
   attempt followed by a good retry reads `errors = 1` beside the good call.
   Retry semantics stay
 `MAX_ATTEMPTS = 2`; a first attempt that dies before its commit leaves no
@@ -420,7 +429,8 @@ run, no versions and no audit row — rollback takes all three together.
   refuse/allow exactly that split (section 6.3's zero-call record is their usage
   shape).
 - **Planning AI / title and name lists** (unlocks): each registers a job kind
-  in the same `handlers` dict (`jobs.py:988`) and records its run the
+  in the same `handlers` facade (`jobs.py:50-54`, re-exporting the split
+  job modules) and records its run the
   section 6.2 way. No schema step remains for them to invent.
 - **Prompt history feature** (unlock): section 6.4 states what 2.1 delivers and
   what the prompts-capability follow-up still owes.
@@ -509,8 +519,7 @@ then `just check`, then the E2E file `just test-e2e-file
 app/capabilities/knowledge/e2e/test_evidence_e2e.py` (check seam) and
 `test_knowledge_flow_e2e.py` (extraction seam), then `just verify`
 (affected suites). Whole-branch: `just verify all` only if the branch
-review asks for it — the affected set is knowledge plus kernel llm/jobs
-reads, which `just verify` selects. The indexes-only migration (section 7) runs under the normal migration
+review asks for it — Task 1 touches SHARED surfaces (`app/kernel/llm/models.py`, the knowledge contract, migrations), so `just verify` owes effectively every suite, not only knowledge's. The indexes-only migration (section 7) runs under the normal migration
 gates (`app/kernel/db/tests/test_migrations.py` via `just test`). A gate counts only when its output was read (`AGENTS.md`,
 Verify). No E2E stack runs twice concurrently; the leg reuses the existing
 module-scoped stack and `de-DE` context.
@@ -522,7 +531,7 @@ dock extraction (in `test_knowledge_flow_e2e.py`, where that flow lives),
 an `analysis = knowledge.extract-entities` run exists with
 source links per scene sent and suggestions count in the outcome; (iii) a
 foreign/absent run or novel answers 404 (unit/API tests, single-user local
-service: scope is `user_id`, `app/kernel/auth/__init__.py:9-22`).
+service: scope is `user_id`, `app/kernel/auth/__init__.py:11,23-29`).
 
 ## 13. Size
 
