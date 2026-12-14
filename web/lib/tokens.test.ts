@@ -507,10 +507,10 @@ describe("the cover's dimmed text (R15)", () => {
 // Task 3 foundations (D3/D4/D7/D10/D11/D12, owner decisions 2026-12-13):
 // token-definition gates for the foundations the norm needs, kept separate
 // from the corpus call-site ratchet below. Definitions fail before the
-// globals.css values land and pass after; the ratchet is upper-bound only
-// during Tasks 3-10 (a new violation, or a count above its file's baseline,
-// fails; cleaning a site never does, and now-unused baseline entries are
-// tolerated until Task 11 empties the baseline and asserts zero).
+// globals.css values land and pass after; the ratchet is upper-bound against its per-file baseline (a count
+// above baseline fails; cleaning a site never does) — except
+// transition-all and BookCover, which sit at zero with no baseline
+// entries and fail on any occurrence (Task 11).
 // ---------------------------------------------------------------------------
 
 /** The spacing tokens the layouts actually use (D7): DESIGN.md's frontmatter
@@ -729,14 +729,19 @@ describe("the foundation tokens (D7)", () => {
 
 // ---------------------------------------------------------------------------
 // The corpus call-site ratchet (D12, Task 3; transition-all from #1388,
-// Task 4): upper-bound only during
-// Tasks 3-10 against the per-file baseline below, re-measured on the Task 3
-// HEAD. A file may drop below its baseline freely (cleaning a site in a seam
-// never fails, and never requires touching this file from a capability
-// seam); a count above the baseline — or any occurrence in a file the
-// baseline does not name — fails. BookCover.tsx is deliberately absent from
-// the baseline: fully tokenised under D11, it is already at zero, and Task
-// 11 empties the baseline and asserts zero corpus-wide including BookCover.
+// Task 4): upper-bound against the per-file baseline below, re-measured
+// on the Task 3 HEAD. A file may drop below its baseline freely
+// (cleaning a site never fails, and never requires touching this file
+// from a capability seam); a count above the baseline — or any
+// occurrence in a file the baseline does not name — fails. Two patterns
+// sit at zero with no baseline entries, so any occurrence fails:
+// transition-all (Task 11 burned the last 16 writing sites to zero and
+// closed #1388 — see the Motion norm in DESIGN.md) and every pattern in
+// BookCover.tsx (fully tokenised under D11). The remaining patterns
+// keep their upper-bound baselines: seams migrated call sites in the
+// files they touched, but corpus-wide zero was not reached for
+// micro-type, shadows or radii — the baseline stands as the standing
+// upper bound (recorded at branch close, Task 11).
 // Patterns are quoted here so a failure names the rule it broke.
 // ---------------------------------------------------------------------------
 
@@ -761,10 +766,11 @@ const RATCHET_PATTERNS: Record<string, RegExp> = {
   "transition-all": /\btransition-all\b/g,
 };
 
-/** Per-file upper bounds, re-measured on the Task 3 HEAD — the
- * transition-all counts on the Task 4 HEAD (73 in 44 files, #1388).
- * Paths are relative to the repo root, POSIX separators. Entries a seam
- * cleans are tolerated until Task 11 deletes this record. */
+/** Per-file upper bounds, re-measured on the Task 3 HEAD. Paths are
+ * relative to the repo root, POSIX separators. transition-all carries
+ * no entries: at zero since Task 11 it fails on any occurrence (its
+ * Task 4 baseline was 73 sites in 44 files, #1388). Entries a seam
+ * cleans are tolerated — an upper bound never fails downward. */
 const RATCHET_BASELINE: Record<string, Partial<Record<string, number>>> = {
   "app/capabilities/knowledge/web/DossiersPage.tsx": { "micro-type": 4, "bare-rounded": 4 },
   "app/capabilities/knowledge/web/EntityDossier.tsx": { "micro-type": 2, "banned-shadow": 1, "bare-rounded": 8 },
@@ -824,38 +830,38 @@ const RATCHET_BASELINE: Record<string, Partial<Record<string, number>>> = {
   "app/capabilities/setup/web/steps/connection/LlmFace.tsx": { "banned-shadow": 1, "bare-rounded": 2, "scale-rounded": 3 },
   "app/capabilities/writing/web/BookSettings.tsx": { "banned-shadow": 4, "bare-rounded": 20, "scale-rounded": 2 },
   "app/capabilities/writing/web/EditorColumn.tsx": { "micro-type": 8, "banned-shadow": 2, "bare-rounded": 5, "scale-rounded": 3 },
-  "app/capabilities/writing/web/ExplorerColumn.tsx": { "micro-type": 9, "banned-shadow": 2, "bare-rounded": 3, "scale-rounded": 3, "transition-all": 1 },
+  "app/capabilities/writing/web/ExplorerColumn.tsx": { "micro-type": 9, "banned-shadow": 2, "bare-rounded": 3, "scale-rounded": 3 },
   "app/capabilities/writing/web/GoalSetter.tsx": { "banned-shadow": 1, "bare-rounded": 3, "scale-rounded": 1 },
-  "app/capabilities/writing/web/InspectorDock.tsx": { "micro-type": 9, "banned-shadow": 1, "bare-rounded": 5, "scale-rounded": 3, "transition-all": 1 },
+  "app/capabilities/writing/web/InspectorDock.tsx": { "micro-type": 9, "banned-shadow": 1, "bare-rounded": 5, "scale-rounded": 3 },
   "app/capabilities/writing/web/LoreGraphDock.tsx": { "micro-type": 5, "bare-rounded": 6, "scale-rounded": 4 },
   "app/capabilities/writing/web/NewBookDialog.tsx": { "micro-type": 1, "banned-shadow": 4, "bare-rounded": 10, "scale-rounded": 2 },
-  "app/capabilities/writing/web/PromptBar.tsx": { "micro-type": 1, "banned-shadow": 1, "bare-rounded": 1, "scale-rounded": 4, "transition-all": 1 },
-  "app/capabilities/writing/web/SceneEditor.tsx": { "micro-type": 4, "banned-shadow": 2, "bare-rounded": 8, "transition-all": 2 },
-  "app/capabilities/writing/web/SceneSplit.tsx": { "micro-type": 4, "banned-shadow": 1, "bare-rounded": 6, "scale-rounded": 1, "transition-all": 1 },
-  "app/capabilities/writing/web/ShelfBanner.tsx": { "banned-shadow": 2, "scale-rounded": 4, "transition-all": 1 },
-  "app/capabilities/writing/web/ShelfBookCard.tsx": { "banned-shadow": 2, "scale-rounded": 2, "transition-all": 1 },
+  "app/capabilities/writing/web/PromptBar.tsx": { "micro-type": 1, "banned-shadow": 1, "bare-rounded": 1, "scale-rounded": 4 },
+  "app/capabilities/writing/web/SceneEditor.tsx": { "micro-type": 4, "banned-shadow": 2, "bare-rounded": 8 },
+  "app/capabilities/writing/web/SceneSplit.tsx": { "micro-type": 4, "banned-shadow": 1, "bare-rounded": 6, "scale-rounded": 1 },
+  "app/capabilities/writing/web/ShelfBanner.tsx": { "banned-shadow": 2, "scale-rounded": 4 },
+  "app/capabilities/writing/web/ShelfBookCard.tsx": { "banned-shadow": 2, "scale-rounded": 2 },
   "app/capabilities/writing/web/ShelfEmpty.tsx": { "micro-type": 1, "banned-shadow": 5, "bare-rounded": 1, "scale-rounded": 6 },
   "app/capabilities/writing/web/ShelfHero.tsx": { "banned-shadow": 3, "scale-rounded": 3 },
   "app/capabilities/writing/web/ShelfPage.tsx": { "banned-shadow": 3, "bare-rounded": 1, "scale-rounded": 5 },
   "app/capabilities/writing/web/ShelfQuickMenu.tsx": { "banned-shadow": 5, "bare-rounded": 4, "scale-rounded": 5 },
   "app/capabilities/writing/web/ShelfSearch.tsx": { "micro-type": 1, "banned-shadow": 5, "bare-rounded": 3, "scale-rounded": 8 },
   "app/capabilities/writing/web/ShelfSearchEmpty.tsx": { "banned-shadow": 2, "scale-rounded": 2 },
-  "app/capabilities/writing/web/ShelfStates.tsx": { "banned-shadow": 2, "bare-rounded": 1, "scale-rounded": 7, "arbitrary-rounded": 2, "transition-all": 1 },
+  "app/capabilities/writing/web/ShelfStates.tsx": { "banned-shadow": 2, "bare-rounded": 1, "scale-rounded": 7, "arbitrary-rounded": 2 },
   "app/capabilities/writing/web/StatisticsBooks.tsx": { "scale-rounded": 3 },
   "app/capabilities/writing/web/StatisticsChart.tsx": { "banned-shadow": 1, "scale-rounded": 3 },
-  "app/capabilities/writing/web/StatisticsPage.tsx": { "banned-shadow": 1, "scale-rounded": 5, "transition-all": 1 },
+  "app/capabilities/writing/web/StatisticsPage.tsx": { "banned-shadow": 1, "scale-rounded": 5 },
   "app/capabilities/writing/web/StatisticsStrip.tsx": { "scale-rounded": 1 },
   "app/capabilities/writing/web/StatisticsWindowSwitch.tsx": { "scale-rounded": 2 },
-  "app/capabilities/writing/web/TreeDialogs.tsx": { "micro-type": 1, "banned-shadow": 2, "bare-rounded": 6, "scale-rounded": 3, "transition-all": 2 },
+  "app/capabilities/writing/web/TreeDialogs.tsx": { "micro-type": 1, "banned-shadow": 2, "bare-rounded": 6, "scale-rounded": 3 },
   "app/capabilities/writing/web/TreeMenu.tsx": { "banned-shadow": 1, "bare-rounded": 4, "scale-rounded": 1 },
-  "app/capabilities/writing/web/WorkspacePage.tsx": { "micro-type": 3, "bare-rounded": 7, "scale-rounded": 2, "transition-all": 1 },
+  "app/capabilities/writing/web/WorkspacePage.tsx": { "micro-type": 3, "bare-rounded": 7, "scale-rounded": 2 },
   "app/capabilities/writing/web/WorkspaceStates.tsx": { "micro-type": 2, "banned-shadow": 2, "bare-rounded": 6, "scale-rounded": 2 },
   "app/capabilities/writing/web/ZenMode.tsx": { "micro-type": 3, "banned-shadow": 5, "bare-rounded": 1, "scale-rounded": 4 },
   "app/capabilities/writing/web/chat/ChatDock.tsx": { "micro-type": 20, "bare-rounded": 18 },
   "app/capabilities/writing/web/explorerCards.tsx": { "micro-type": 7, "bare-rounded": 2, "scale-rounded": 3 },
   "app/capabilities/writing/web/explorerRows.tsx": { "micro-type": 4, "banned-shadow": 2, "arbitrary-shadow": 2, "bare-rounded": 6, "scale-rounded": 2 },
-  "app/capabilities/writing/web/ghostFaces.tsx": { "micro-type": 6, "banned-shadow": 2, "bare-rounded": 4, "scale-rounded": 2, "transition-all": 2 },
-  "app/capabilities/writing/web/passageDialogs.tsx": { "micro-type": 4, "banned-shadow": 1, "bare-rounded": 7, "scale-rounded": 3, "transition-all": 1 },
+  "app/capabilities/writing/web/ghostFaces.tsx": { "micro-type": 6, "banned-shadow": 2, "bare-rounded": 4, "scale-rounded": 2 },
+  "app/capabilities/writing/web/passageDialogs.tsx": { "micro-type": 4, "banned-shadow": 1, "bare-rounded": 7, "scale-rounded": 3 },
   "app/capabilities/writing/web/sinkPlugin.ts": { "bare-rounded": 2 },
   "web/components/ChromeFrame.tsx": { "bare-rounded": 1 },
   "web/components/HelpCentreDialog.tsx": { "bare-rounded": 3, "scale-rounded": 1 },
@@ -1098,8 +1104,8 @@ describe("the ratchet lexer", () => {
     expect(stringContents(source).match(/rounded/g)).toHaveLength(2);
   });
 });
-describe("the corpus call-site ratchet (D12 upper bound)", () => {
-  it("never exceeds the per-file baseline; BookCover is already at zero (D11)", () => {
+describe("the corpus call-site ratchet (D12 upper bound; transition-all zero)", () => {
+  it("never exceeds the per-file baseline; transition-all and BookCover are at zero", () => {
     const wrong: string[] = [];
     for (const file of corpusFiles()) {
       const rel = relative(REPO, file).split(sep).join("/");
@@ -1112,5 +1118,16 @@ describe("the corpus call-site ratchet (D12 upper bound)", () => {
       }
     }
     expect(wrong).toEqual([]);
+  });
+  it("bans transition-all corpus-wide (#1388, zero since Task 11)", () => {
+    const pattern = RATCHET_PATTERNS["transition-all"]!;
+    const offenders: string[] = [];
+    for (const file of corpusFiles()) {
+      pattern.lastIndex = 0;
+      if (pattern.test(stringContents(readFileSync(file, "utf8")))) {
+        offenders.push(relative(REPO, file).split(sep).join("/"));
+      }
+    }
+    expect(offenders).toEqual([]);
   });
 });
