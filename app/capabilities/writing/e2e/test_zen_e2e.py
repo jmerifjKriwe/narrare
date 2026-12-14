@@ -223,8 +223,9 @@ def test_the_dim_exemption_fails_without_its_exact_selector(page: Page, installe
     under DIM_EXEMPT; on the undimmed Normal face the same exemption is stale
     and the guard refuses it. Real dim nodes only — no injected markup. The
     mixed-report case exempts one flagged node and pins the failure to the
-    others, and DIM_EXEMPT's literal plus its per-preset counts are asserted
-    so a broadened selector fails here (PR #1394 review)."""
+    others (the unfiltered failure names both nodes first, so the omission
+    is the exemption at work), and DIM_EXEMPT's literal plus its per-preset
+    counts are asserted so a broadened selector fails here (PR #1394 review)."""
     novel_id = _seed_zen_book()
     _enter_zen(page, novel_id)
     presets = page.get_by_role("group", name=t("writing.workspace.zen.focus.label"))
@@ -238,20 +239,28 @@ def test_the_dim_exemption_fails_without_its_exact_selector(page: Page, installe
     expect(page.locator(".zen-dim-block")).to_have_count(2)
     expect(page.locator(".zen-dim-inline")).to_have_count(0)
     expect(page.locator(DIM_EXEMPT)).to_have_count(2)
-    with pytest.raises(pytest.fail.Exception, match="color-contrast"):
+    blocks = page.locator(".zen-dim-block")
+    first_block_opening = _opening_text(blocks.first)
+    other_block_opening = _opening_text(blocks.nth(1))
+    # Unfiltered, the failure must name BOTH dimmed paragraphs — proof the
+    # first is really flagged, so its omission under the exemption below is
+    # the exemption removing a flagged node, not axe never flagging it.
+    with pytest.raises(pytest.fail.Exception, match="color-contrast") as caught:
         assert_accessible(page)
+    unfiltered = str(caught.value)
+    assert first_block_opening in unfiltered
+    assert other_block_opening in unfiltered
     with pytest.raises(pytest.fail.Exception, match="color-contrast"):
         assert_accessible(page, contrast_exempt_selector=".zen-dim-inline")
     # Mixed report: exempt exactly the first dimmed paragraph — the failure
     # must name the other paragraph and omit the exempted one.
-    blocks = page.locator(".zen-dim-block")
     only_first = _structural_selector(blocks.first)
     expect(page.locator(only_first)).to_have_count(1)
     with pytest.raises(pytest.fail.Exception, match="color-contrast") as caught:
         assert_accessible(page, contrast_exempt_selector=only_first)
     failure = str(caught.value)
-    assert _opening_text(blocks.nth(1)) in failure
-    assert _opening_text(blocks.first) not in failure
+    assert other_block_opening in failure
+    assert first_block_opening not in failure
     assert_accessible(page, contrast_exempt_selector=DIM_EXEMPT)
 
     # Satz-Fokus: the inline spans carry the same three states mirrored.
@@ -264,20 +273,27 @@ def test_the_dim_exemption_fails_without_its_exact_selector(page: Page, installe
     # no block, nothing else (a broadened selector breaks this count).
     assert page.locator(".zen-dim-inline").count() > 1
     expect(page.locator(DIM_EXEMPT)).to_have_count(page.locator(".zen-dim-inline").count())
-    with pytest.raises(pytest.fail.Exception, match="color-contrast"):
+    spans = page.locator(".zen-dim-inline")
+    first_span_opening = _opening_text(spans.first)
+    other_span_opening = _opening_text(spans.nth(1))
+    # Unfiltered, the failure must name the first two dimmed spans (both
+    # inside the shown slice) — the same flagged-first proof as above.
+    with pytest.raises(pytest.fail.Exception, match="color-contrast") as caught:
         assert_accessible(page)
+    unfiltered = str(caught.value)
+    assert first_span_opening in unfiltered
+    assert other_span_opening in unfiltered
     with pytest.raises(pytest.fail.Exception, match="color-contrast"):
         assert_accessible(page, contrast_exempt_selector=".zen-dim-block")
     # Mixed report mirrored: exempt exactly the first dimmed span — the
     # failure must name another span and omit the exempted one.
-    spans = page.locator(".zen-dim-inline")
     only_first_span = _structural_selector(spans.first)
     expect(page.locator(only_first_span)).to_have_count(1)
     with pytest.raises(pytest.fail.Exception, match="color-contrast") as caught:
         assert_accessible(page, contrast_exempt_selector=only_first_span)
     failure = str(caught.value)
-    assert _opening_text(spans.nth(1)) in failure
-    assert _opening_text(spans.first) not in failure
+    assert other_span_opening in failure
+    assert first_span_opening not in failure
     assert_accessible(page, contrast_exempt_selector=DIM_EXEMPT)
 
     # Normal: nothing dimmed, so the exemption matches no flagged node and
