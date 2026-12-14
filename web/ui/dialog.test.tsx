@@ -5,7 +5,7 @@
  * the opener — the AiOffDialog/knowledge-Modal contract, generalised.
  */
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { useRef, useState } from "react";
+import { createRef, useRef, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Dialog } from "./dialog";
@@ -189,5 +189,391 @@ describe("Dialog", () => {
     );
     expect(screen.getByTestId("modal-scrim-x")).toBeTruthy();
     expect(screen.getByTestId("panel-x")).toBe(screen.getByRole("dialog"));
+  });
+
+  it("panelClassName replaces the whole panel string, width included", () => {
+    render(
+      <Dialog title="T" closeLabel="Schließen" onClose={vi.fn()} panelClassName="custom-panel max-w-sm" className="legacy-append">
+        <button type="button">drinnen</button>
+      </Dialog>,
+    );
+    const panel = screen.getByRole("dialog");
+    expect(panel.className).toBe("custom-panel max-w-sm");
+    expect(panel.className).not.toContain("max-w-lg");
+    expect(panel.className).not.toContain("space-y-4");
+    expect(panel.className).not.toContain("legacy-append");
+  });
+
+  it("scrimClassName replaces the scrim string", () => {
+    render(
+      <Dialog title="T" closeLabel="Schließen" onClose={vi.fn()} scrimClassName="custom-scrim">
+        <button type="button">drinnen</button>
+      </Dialog>,
+    );
+    expect(screen.getByTestId("dialog-scrim").className).toBe("custom-scrim");
+  });
+
+  it("headingClassName replaces the heading string and the default cross gains disabled variants", () => {
+    render(
+      <Dialog title="T" closeLabel="Schließen" onClose={vi.fn()} headingClassName="custom-heading">
+        <button type="button">drinnen</button>
+      </Dialog>,
+    );
+    expect(screen.getByRole("heading", { name: "T" }).className).toBe("custom-heading");
+    const close = screen.getByRole("button", { name: "Schließen" });
+    expect(close.className).toContain("disabled:cursor-not-allowed");
+    expect(close.className).toContain("disabled:opacity-50");
+    expect(close.querySelector("svg")).not.toBeNull();
+  });
+
+  it("crossClassName replaces the cross string", () => {
+    render(
+      <Dialog title="T" closeLabel="Schließen" onClose={vi.fn()} crossClassName="custom-cross">
+        <button type="button">drinnen</button>
+      </Dialog>,
+    );
+    expect(screen.getByRole("button", { name: "Schließen" }).className).toBe("custom-cross");
+  });
+
+  it("headerClassName and footerClassName replace their wrapper strings", () => {
+    render(
+      <Dialog
+        title="T"
+        closeLabel="Schließen"
+        onClose={vi.fn()}
+        headerClassName="custom-header"
+        footerClassName="custom-footer"
+        footer={<button type="button">speichern</button>}
+      >
+        <button type="button">drinnen</button>
+      </Dialog>,
+    );
+    expect(screen.getByRole("heading", { name: "T" }).parentElement?.className).toBe("custom-header");
+    expect(screen.getByRole("button", { name: "speichern" }).parentElement?.className).toBe("custom-footer");
+  });
+
+  it("closeContent renders instead of the cross glyph", () => {
+    render(
+      <Dialog
+        title="T"
+        closeLabel="Schließen"
+        onClose={vi.fn()}
+        closeContent={<span data-testid="close-glyph">eigenes Zeichen</span>}
+      >
+        <button type="button">drinnen</button>
+      </Dialog>,
+    );
+    const close = screen.getByRole("button", { name: "Schließen" });
+    expect(screen.getByTestId("close-glyph")).toBeTruthy();
+    expect(close.contains(screen.getByTestId("close-glyph"))).toBe(true);
+    expect(close.querySelector("svg")).toBeNull();
+  });
+
+  it("closeDisabled disables the cross and suppresses its click", () => {
+    const onClose = vi.fn();
+    render(
+      <Dialog title="T" closeLabel="Schließen" onClose={onClose} closeDisabled>
+        <button type="button">drinnen</button>
+      </Dialog>,
+    );
+    const close = screen.getByRole("button", { name: "Schließen" }) as HTMLButtonElement;
+    expect(close.disabled).toBe(true);
+    fireEvent.click(close);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("badge above renders the caller's node bare, before the heading", () => {
+    render(
+      <Dialog
+        title="T"
+        closeLabel="Schließen"
+        onClose={vi.fn()}
+        badge={<span className="badge-face" data-testid="badge">Kennzeichen</span>}
+      >
+        <button type="button">drinnen</button>
+      </Dialog>,
+    );
+    const badge = screen.getByTestId("badge");
+    expect(badge.className).toBe("badge-face");
+    expect(badge.parentElement).toBe(screen.getByRole("dialog"));
+    const heading = screen.getByRole("heading", { name: "T" });
+    expect(badge.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("badge beside sits bare in the heading row beside the heading", () => {
+    render(
+      <Dialog
+        title="T"
+        closeLabel="Schließen"
+        onClose={vi.fn()}
+        badgePlacement="beside"
+        badge={<span className="badge-face" data-testid="badge">Kennzeichen</span>}
+      >
+        <button type="button">drinnen</button>
+      </Dialog>,
+    );
+    const badge = screen.getByTestId("badge");
+    const heading = screen.getByRole("heading", { name: "T" });
+    expect(badge.className).toBe("badge-face");
+    expect(badge.parentElement).toBe(heading.parentElement);
+    expect(heading.parentElement?.className).toContain("justify-between");
+  });
+
+  it("a beside badge keeps the heading row when there is no cross", () => {
+    render(
+      <Dialog
+        title="T"
+        closeLabel="Schließen"
+        onClose={vi.fn()}
+        showCloseButton={false}
+        badgePlacement="beside"
+        badge={<span className="badge-face" data-testid="badge">Kennzeichen</span>}
+      >
+        <button type="button">drinnen</button>
+      </Dialog>,
+    );
+    const heading = screen.getByRole("heading", { name: "T" });
+    expect(heading.parentElement).not.toBe(screen.getByRole("dialog"));
+    expect(screen.getByTestId("badge").parentElement).toBe(heading.parentElement);
+    expect(screen.queryByRole("button", { name: "Schließen" })).toBeNull();
+  });
+
+  it("no cross and no beside badge: the heading is a bare block in the panel", () => {
+    render(
+      <Dialog title="T" closeLabel="Schließen" onClose={vi.fn()} showCloseButton={false}>
+        <button type="button">drinnen</button>
+      </Dialog>,
+    );
+    const heading = screen.getByRole("heading", { name: "T" });
+    expect(heading.parentElement).toBe(screen.getByRole("dialog"));
+    expect(screen.queryByRole("button", { name: "Schließen" })).toBeNull();
+  });
+
+  it("headingId and descriptionId overrides drive aria-labelledby and aria-describedby", () => {
+    render(
+      <Dialog
+        title="Titel"
+        description="Beschreibungstext"
+        headingId="my-heading"
+        descriptionId="my-desc"
+        closeLabel="Schließen"
+        onClose={vi.fn()}
+      >
+        <button type="button">drinnen</button>
+      </Dialog>,
+    );
+    const panel = screen.getByRole("dialog");
+    expect(panel.getAttribute("aria-labelledby")).toBe("my-heading");
+    expect(panel.getAttribute("aria-describedby")).toBe("my-desc");
+    expect(screen.getByRole("heading", { name: "Titel" }).id).toBe("my-heading");
+    expect(screen.getByText("Beschreibungstext").id).toBe("my-desc");
+  });
+
+  it("the heading slot replaces the h2 node and title becomes optional", () => {
+    render(
+      <Dialog
+        heading={<h3 id="slot-heading">Eigener Titel</h3>}
+        headingId="slot-heading"
+        closeLabel="Schließen"
+        onClose={vi.fn()}
+      >
+        <button type="button">drinnen</button>
+      </Dialog>,
+    );
+    expect(screen.queryByRole("heading", { level: 2 })).toBeNull();
+    expect(screen.getByRole("heading", { level: 3, name: "Eigener Titel" })).toBeTruthy();
+    expect(screen.getByRole("dialog").getAttribute("aria-labelledby")).toBe("slot-heading");
+  });
+
+  it("topSlot renders bare inside the panel before the heading", () => {
+    render(
+      <Dialog
+        title="T"
+        closeLabel="Schließen"
+        onClose={vi.fn()}
+        topSlot={<div className="top-strip" data-testid="top-slot">Streifen</div>}
+      >
+        <button type="button">drinnen</button>
+      </Dialog>,
+    );
+    const slot = screen.getByTestId("top-slot");
+    expect(slot.className).toBe("top-strip");
+    expect(slot.parentElement).toBe(screen.getByRole("dialog"));
+    const heading = screen.getByRole("heading", { name: "T" });
+    expect(slot.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("suspended stands the trap down, inerts the panel, hides the scrim, and re-lands on unsuspend without a return", () => {
+    const onClose = vi.fn();
+    function SuspendHarness({ suspended }: { suspended: boolean }) {
+      const firstRef = useRef<HTMLButtonElement | null>(null);
+      return (
+        <>
+          <button type="button" id="elsewhere">anderswo</button>
+          <Dialog
+            title="T"
+            closeLabel="Schließen"
+            onClose={onClose}
+            suspended={suspended}
+            panelTestId="suspended-panel"
+            initialFocusRef={firstRef}
+          >
+            <button type="button" ref={firstRef}>innen</button>
+            <button type="button">zwei</button>
+          </Dialog>
+        </>
+      );
+    }
+    const { rerender } = render(<SuspendHarness suspended={false} />);
+    const inside = screen.getByRole("button", { name: "innen" });
+    expect(document.activeElement).toBe(inside);
+    const elsewhere = screen.getByRole("button", { name: "anderswo" });
+    elsewhere.focus();
+    rerender(<SuspendHarness suspended />);
+    // While suspended the scrim is aria-hidden, so the panel leaves the
+    // accessibility tree and is addressed by its testid instead of a role.
+    const panel = screen.getByTestId("suspended-panel");
+    expect(panel.hasAttribute("inert")).toBe(true);
+    const scrim = screen.getByTestId("dialog-scrim");
+    expect(scrim.getAttribute("aria-hidden")).toBe("true");
+    expect(scrim.className).toContain("pointer-events-none");
+    expect(document.activeElement).toBe(elsewhere);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.mouseDown(scrim);
+    expect(onClose).not.toHaveBeenCalled();
+    rerender(<SuspendHarness suspended={false} />);
+    expect(screen.getByTestId("suspended-panel").hasAttribute("inert")).toBe(false);
+    expect(scrim.getAttribute("aria-hidden")).toBeNull();
+    expect(document.activeElement).toBe(inside);
+  });
+
+  it("returnFocusId outranks the opener at unmount", () => {
+    function ReturnHarness() {
+      const [open, setOpen] = useState(true);
+      return (
+        <>
+          <button type="button" id="opener">öffner</button>
+          <button type="button" id="target">ziel</button>
+          {open && (
+            <Dialog
+              title="T"
+              closeLabel="Schließen"
+              onClose={() => setOpen(false)}
+              openerId="opener"
+              returnFocusId={() => "target"}
+            >
+              <button type="button">innen</button>
+            </Dialog>
+          )}
+        </>
+      );
+    }
+    render(<ReturnHarness />);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "ziel" }));
+  });
+
+  it("returnFocusId returning null falls through to the opener", () => {
+    function NullReturnHarness() {
+      const [open, setOpen] = useState(true);
+      return (
+        <>
+          <button type="button" id="opener">öffner</button>
+          <button type="button" id="target">ziel</button>
+          {open && (
+            <Dialog
+              title="T"
+              closeLabel="Schließen"
+              onClose={() => setOpen(false)}
+              openerId="opener"
+              returnFocusId={() => null}
+            >
+              <button type="button">innen</button>
+            </Dialog>
+          )}
+        </>
+      );
+    }
+    render(<NullReturnHarness />);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "öffner" }));
+  });
+
+  it("a fresh returnFocusId identity never moves focus; unmount uses the latest callback", () => {
+    function LatestReturnHarness({ targetId }: { targetId: string }) {
+      const [open, setOpen] = useState(true);
+      return (
+        <>
+          <button type="button" id="opener">öffner</button>
+          <button type="button" id="target-a">ziel a</button>
+          <button type="button" id="target-b">ziel b</button>
+          {open && (
+            <Dialog
+              title="T"
+              closeLabel="Schließen"
+              onClose={() => setOpen(false)}
+              openerId="opener"
+              returnFocusId={() => targetId}
+            >
+              <button type="button">innen</button>
+            </Dialog>
+          )}
+        </>
+      );
+    }
+    const { rerender } = render(<LatestReturnHarness targetId="target-a" />);
+    const inside = screen.getByRole("button", { name: "innen" });
+    expect(document.activeElement).toBe(inside);
+    rerender(<LatestReturnHarness targetId="target-b" />);
+    expect(document.activeElement).toBe(inside);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "ziel b" }));
+  });
+
+  it("layout pinned spells the pinned panel, header, children and footer strings", () => {
+    render(
+      <Dialog
+        title="T"
+        closeLabel="Schließen"
+        onClose={vi.fn()}
+        layout="pinned"
+        footer={<button type="button">speichern</button>}
+      >
+        <button type="button">innen</button>
+      </Dialog>,
+    );
+    expect(screen.getByRole("dialog").className).toBe(
+      "flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden w-full max-w-lg rounded-[var(--radius-surface)] border border-border bg-card shadow-overlay [overscroll-behavior:contain]",
+    );
+    expect(screen.getByRole("heading", { name: "T" }).parentElement?.className).toBe(
+      "flex shrink-0 items-start justify-between gap-2 px-6 pt-6",
+    );
+    expect(screen.getByRole("button", { name: "innen" }).parentElement?.className).toBe(
+      "min-h-0 flex-1 overflow-y-auto px-6 py-4 [overscroll-behavior:contain]",
+    );
+    expect(screen.getByRole("button", { name: "speichern" }).parentElement?.className).toBe(
+      "flex shrink-0 items-center justify-end gap-2 border-t border-rule px-6 py-4",
+    );
+  });
+
+  it("childrenClassName replaces the pinned children region string", () => {
+    render(
+      <Dialog title="T" closeLabel="Schließen" onClose={vi.fn()} layout="pinned" childrenClassName="custom-children">
+        <button type="button">innen</button>
+      </Dialog>,
+    );
+    expect(screen.getByRole("button", { name: "innen" }).parentElement?.className).toBe("custom-children");
+  });
+
+  it("closeButtonRef is forwarded to the cross", () => {
+    const closeRef = createRef<HTMLButtonElement>();
+    render(
+      <Dialog title="T" closeLabel="Schließen" onClose={vi.fn()} closeButtonRef={closeRef}>
+        <button type="button">drinnen</button>
+      </Dialog>,
+    );
+    expect(closeRef.current).toBe(screen.getByRole("button", { name: "Schließen" }));
   });
 });
