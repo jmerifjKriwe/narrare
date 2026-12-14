@@ -177,6 +177,7 @@
   "settings.ai.profile.custom": "Custom (own value)",
   "settings.ai.profile.customHint": "A whole number between 1 and 2,147,483,647. If it sits above the model's stored ceiling, the atelier refuses to store it.",
   "settings.ai.profile.customInput": "Own token count",
+  "settings.ai.profile.customInvalid": "The custom token count must be a whole number between 1 and 2,147,483,647.",
   "settings.ai.profile.customOverLimit": "Above the model's known output limit ({tokens} tokens) — the provider would refuse the call. The atelier does not clamp: pick a number up to the limit or a named profile.",
   "settings.ai.profile.customPlaceholder": "e.g. 2,000",
   "settings.ai.profile.knownMax": "The model's catalogued output limit: {tokens} tokens.",
