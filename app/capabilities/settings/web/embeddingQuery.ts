@@ -24,6 +24,9 @@ import { client } from "@shell/lib/api/client";
 import { formatNumber } from "@shell/lib/format";
 import { queryClient } from "@shell/lib/query";
 import type { components, operations } from "@shell/lib/api/schema";
+import { enrichWireError, type WireError } from "./wireError";
+
+export type { WireError } from "./wireError";
 
 export type CatalogEntry = components["schemas"]["CatalogEntryRead"];
 export type EmbeddingProfile = components["schemas"]["EmbeddingProfileRead"];
@@ -38,23 +41,6 @@ export type EmbeddingProfileBody = components["schemas"]["EmbeddingProfileCreate
 export type EmbeddingProbeBody =
   operations["probe_embedding_endpoint_api_settings_embedding_profiles_probe_post"]["requestBody"]["content"]["application/json"];
 export type DownloadJob = components["schemas"]["JobRead"];
-
-/** The wire's failure, enriched for the faces: the status picks the copy
- *  family, the detail carries the backend's own facts (the guard's count,
- *  the probe's sentence) — the same enricher shape the ai-rules seam uses. */
-export type WireError = Error & { status?: number; detail?: unknown };
-
-function enrich(cause: unknown, what: string): WireError {
-  const failure = cause as { response?: Response; error?: { detail?: unknown } };
-  const response = failure?.response;
-  const detail = failure?.error?.detail;
-  return Object.assign(new Error(`${what} refused: ${response?.status ?? "unknown"}`), {
-    // Under exactOptionalPropertyTypes an unknown status or detail omits the
-    // key instead of carrying undefined into the enriched failure.
-    ...(response?.status !== undefined ? { status: response.status } : {}),
-    ...(detail !== undefined ? { detail } : {}),
-  });
-}
 
 function invalidate(keys: string[][]): void {
   for (const key of keys) void queryClient.invalidateQueries({ queryKey: key });
@@ -149,7 +135,7 @@ export function useEmbeddingDownload(): UseMutationResult<
         params: { path: { entry_id: entryId } },
         body: { accept_license: acceptLicense },
       });
-      if (!response.ok || !data) throw enrich({ response, error }, "embedding download");
+      if (!response.ok || !data) throw enrichWireError({ response, error }, "embedding download");
       return data;
     },
     onSettled: () => {
@@ -175,7 +161,7 @@ export function useEmbeddingActivateEntry(): UseMutationResult<
         params: { path: { entry_id: entryId } },
         body: { name },
       });
-      if (!response.ok || !data) throw enrich({ response, error }, "embedding activation");
+      if (!response.ok || !data) throw enrichWireError({ response, error }, "embedding activation");
       return data;
     },
     onSuccess: () => {
@@ -191,7 +177,7 @@ export function useEmbeddingProbe(): UseMutationResult<EmbeddingTestResult, Wire
   return useMutation({
     mutationFn: async (body) => {
       const { data, error, response } = await client.POST("/api/settings/embedding-profiles/probe", { body });
-      if (!response.ok || !data) throw enrich({ response, error }, "embedding probe");
+      if (!response.ok || !data) throw enrichWireError({ response, error }, "embedding probe");
       return data;
     },
   });
@@ -203,7 +189,7 @@ export function useCreateEmbeddingProfile(): UseMutationResult<EmbeddingProfile,
   return useMutation({
     mutationFn: async (body) => {
       const { data, error, response } = await client.POST("/api/settings/embedding-profiles", { body });
-      if (!response.ok || !data) throw enrich({ response, error }, "embedding profile create");
+      if (!response.ok || !data) throw enrichWireError({ response, error }, "embedding profile create");
       return data;
     },
     onSuccess: () => {
@@ -221,7 +207,7 @@ export function useTestEmbeddingProfile(): UseMutationResult<EmbeddingTestResult
       const { data, error, response } = await client.POST("/api/settings/embedding-profiles/{profile_id}/test", {
         params: { path: { profile_id: id } },
       });
-      if (!response.ok || !data) throw enrich({ response, error }, "embedding profile test");
+      if (!response.ok || !data) throw enrichWireError({ response, error }, "embedding profile test");
       return data;
     },
     onSuccess: () => {
@@ -243,7 +229,7 @@ export function useActivateEmbeddingProfile(): UseMutationResult<EmbeddingProfil
         // (or null, or empty) is the wire's own "keep the stored one".
         body: { is_active: true },
       });
-      if (!response.ok || !data) throw enrich({ response, error }, "embedding activation");
+      if (!response.ok || !data) throw enrichWireError({ response, error }, "embedding activation");
       return data;
     },
     onSuccess: () => {
@@ -265,7 +251,7 @@ export function useDeleteEmbeddingProfile(): UseMutationResult<void, WireError, 
       const { error, response } = await client.DELETE("/api/settings/embedding-profiles/{profile_id}", {
         params: { path: { profile_id: id } },
       });
-      if (!response.ok) throw enrich({ response, error }, "embedding profile delete");
+      if (!response.ok) throw enrichWireError({ response, error }, "embedding profile delete");
     },
     onSuccess: () => {
       invalidate(EMBEDDING_KEYS);
@@ -281,7 +267,7 @@ export function useReembed(): UseMutationResult<{ job_id: string }, WireError> {
   return useMutation({
     mutationFn: async () => {
       const { data, error, response } = await client.POST("/api/knowledge/reembed");
-      if (!response.ok || !data) throw enrich({ response, error }, "re-embed");
+      if (!response.ok || !data) throw enrichWireError({ response, error }, "re-embed");
       return data;
     },
     onSuccess: () => {
