@@ -19,7 +19,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The full-suite run spawns one worker per file (46 on this repo) on a
 // four-core box: the default 1 s findBy budget is tighter than the loaded
@@ -31,6 +31,21 @@ configure({ asyncUtilTimeout: 5000 });
 // waits on six independent reads. The default 5 s test budget can expire
 // between two successful findBy calls when the full suite runs in parallel.
 vi.setConfig({ testTimeout: 25_000 });
+// The first test in this worker pays the lazy WorkspacePage chunk's module
+// execution — its static graph including TipTap — inside the heading wait.
+// Under full-suite CPU load that cold execution is the largest single stage
+// of the 5 s findBy budget (measured 1.0-2.0 s under four-way CPU
+// contention); preloading the route's exact module specifier (routes.tsx's
+// `import("./WorkspacePage")`) before the test clock starts leaves the wait
+// covering only the boot gate, the query rounds and the render: the whole
+// first test took 1.3-1.5 s total under the same pressure post-preload
+// (heading wait itself shorter), inside the unchanged 5 s budget. The
+// measured pressured preload was 0.8-1.2 s; Vitest's default 10 s hook
+// timeout leaves the headroom — a tighter explicit hook timeout would risk
+// relocating the flake into beforeAll.
+beforeAll(async () => {
+  await import("./WorkspacePage");
+});
 
 vi.mock("@shell/lib/api/client", () => ({
   client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
