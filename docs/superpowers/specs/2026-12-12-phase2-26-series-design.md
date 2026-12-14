@@ -1,13 +1,14 @@
 # Phase 2 Contract 2.6 — Series — Design
 
-**Contract line (`ROADMAP.md:126`):** *"A series owns canon and voice; volumes share them."*
+**Contract line (`ROADMAP.md:127`):** *"A series owns canon and voice; volumes share them."*
 **Unlocks:** Series architecture, cross-volume generation and drift (`Wave 3.2`, `Wave 3.8`).
-**Phase 2 exit criterion (`ROADMAP.md:132-133`):** Every Phase 3 family can be built as a variant of a contract, not as a new subsystem.
+**Phase 2 exit criterion (`ROADMAP.md:133-134`):** Every Phase 3 family can be built as a variant of a contract, not as a new subsystem.
 **Lane:** Lane A — schema changes, new API endpoints, new user-reachable route (`/series/$seriesId`) and canon-scoping UI, new E2E legs.
 **Tracked enhancement:** Closes `#418` (*Series / cross-novel entities*).
-**Baseline verified against:** `f7fb302ec` (`feat/phase2-26-series-fallback`, 2026-12-12; Alembic head `eaf568b9ffc7`).
-**Status:** Planning only — awaits Owner verdict on Open Decisions #1–#5 (especially `ROADMAP.md:234`: *"How deep is a series?"*) before any product code is written.
-**Independent review (2026-12-12, fallback takeover, `opencode-go/deepseek-v4.1-flash`):** REQUEST-CHANGES — findings incorporated in this revision: bulk demote/unlink refuse with `409` blockers instead of silently clearing overlays/edges (§7.2–7.3, §9); kernel `get_series` read for cross-capability `404`s (§7.2); suggestion-accept (`knowledge/service.py:719`) and live-preview (`knowledge/prompts.py:342`) read sites (§7.4); prompt `save`/`fingerprint` series seam (§7.3).
+**Baseline verified against:** `f7fb302ec` (2026-12-12; Alembic head then `eaf568b9ffc7`); **refreshed 2026-12-14** against merged `narrare/main` `b478c6d92` (merge commit `727be8d44`; Alembic head now `bed4cdecd2b1`).
+**Status:** Planning only — awaits Owner verdict on Open Decisions #1–#5 (especially `ROADMAP.md:235`: *"How deep is a series?"*) before any product code is written.
+**Independent review (2026-12-12, fallback takeover, `opencode-go/deepseek-v4.1-flash`):** REQUEST-CHANGES — findings incorporated in this revision: bulk demote/unlink refuse with `409` blockers instead of silently clearing overlays/edges (§7.2–7.3, §9); kernel `get_series` read for cross-capability `404`s (§7.2); suggestion-accept (then `knowledge/service.py:719`, now `knowledge/entities.py:178`) and live-preview (`knowledge/prompts.py:342`) read sites (§7.4); prompt `save`/`fingerprint` series seam (§7.3).
+**Refresh (2026-12-14, round 5):** §4 facts re-verified on merged main — no series-shaped landing in 444 commits (kernel contracts, kernel prompts, frontend series state, live-preview read site unchanged); only locations moved (knowledge/writing capability splits), Alembic head `bed4cdecd2b1`, ROADMAP citations +1. Decision #2 sequencing fact unchanged: still zero `VoiceProfile` code on main.
 
 ---
 
@@ -21,7 +22,7 @@ For multi-book fiction, that breaks down immediately:
 - Running a consistency check on Book 2 cannot catch contradictions against world rules established in Book 1.
 - Author/series voice instructions and prompt overrides must be recreated per novel.
 
-Contract 2.6 establishes the single foundational ownership contract so that later feature waves — Wave 3.2 (author/character voice & cross-volume drift) and Wave 3.8 (the full Stitch Series Canvas with multi-book timelines, character evolution matrices, and causal bridges) — plug in as variants of this contract instead of inventing parallel tables or a new subsystem (`ROADMAP.md:116-117,132-133`).
+Contract 2.6 establishes the single foundational ownership contract so that later feature waves — Wave 3.2 (author/character voice & cross-volume drift) and Wave 3.8 (the full Stitch Series Canvas with multi-book timelines, character evolution matrices, and causal bridges) — plug in as variants of this contract instead of inventing parallel tables or a new subsystem (`ROADMAP.md:133-134`).
 
 **Distinction from `WRITE-011` Volumes (`docs/features/INDEX.md:81` vs `:175`):**
 `WRITE-011` represents intra-novel chapter groupings inside one book. Contract 2.6 (`SERIES-001…004`) represents an inter-novel work: multiple `Novel` rows belonging to one `Series` row, sharing canon and voice across books.
@@ -72,11 +73,11 @@ Verified against `docs/_shared/CONSTRAINTS.md:7-106` and `docs/superpowers/specs
 
 ---
 
-## 4. Verified Current State (IST-Stand at `f7fb302ec`)
+## 4. Verified Current State (IST-Stand at `f7fb302ec`, re-verified 2026-12-14 at `b478c6d92`)
 
 ### 4.1 Kernel Models & Migrations
 - **`app/kernel/contracts/series.py:12-39`:** `Series(UserOwned)` (`__tablename__ = "series"`) has only `id` (UUID PK), `user_id` (FK `users.id` CASCADE, single-column index dropped in favor of leading unique index), `title` (`String(200)`), `created_at` (`DateTime(timezone=True)`), and functional unique index `uq_series_user_id_lower_title` on `(user_id, lower(title))`. No `description`, no `updated_at`, no voice/canon link.
-- **`app/kernel/contracts/novel.py:37-82`:** `Novel(UserOwned)` has `series_id: UUID | None` (`FK("series.id", ondelete="SET NULL")`, `:76`) and `series_volume: int | None` (`:79`, no DB uniqueness or range check — validated at `writing/metadata.py:77-85` for `1..2_147_483_647` and cleared when `series_id=None` at `writing/service.py:293-298`). Wizard/style-adjacent columns are `genre`, `blurb`, `author_typology`, `dramatic_form`, `ai_role`, `canon_strictness` (`:42-57`); there is **no** `ai_rules`, `voice`, or `inherit_series_voice` column.
+- **`app/kernel/contracts/novel.py:37-82`:** `Novel(UserOwned)` has `series_id: UUID | None` (`FK("series.id", ondelete="SET NULL")`, `:76`) and `series_volume: int | None` (`:79`, no DB uniqueness or range check — validated at `writing/metadata.py:80-87` and cleared when `series_id=None` at `writing/novels.py:157-162`). Wizard/style-adjacent columns are `genre`, `blurb`, `author_typology`, `dramatic_form`, `ai_role`, `canon_strictness` (`:42-57`); there is **no** `ai_rules`, `voice`, or `inherit_series_voice` column.
 - **`app/kernel/contracts/knowledge.py:47-227`:** All shared canon/retrieval ORM models ALREADY live in `app/kernel/contracts/`:
   - `Entity` (`entities`, `:47-93`): `novel_id` (`FK("novels.id", ondelete="CASCADE")`, **NOT NULL**, `:62`), `name`, `type` (`ENTITY_TYPES`, `:21-30`), `content`, `aliases` (JSONB), `tags` (JSONB), `search_text` (GIN trigram index `ix_entities_search_text`, `:87-92`), `created_at`, `updated_at`. No `series_id`, no `overrides_entity_id`, no unique constraint.
   - `EntityRelation` (`entity_relations`, `:96-129`): `from_entity_id`, `to_entity_id` (both FK `entities.id` CASCADE), `relation_type`, `note`, unique `uq_entity_relations_edge` on `(user_id, from_entity_id, to_entity_id, relation_type)`. **No `novel_id` column** — scope is derived from its endpoints.
@@ -84,21 +85,21 @@ Verified against `docs/_shared/CONSTRAINTS.md:7-106` and `docs/superpowers/specs
   - `ConsistencyFinding` (`consistency_findings`, `:159-183`): `novel_id` FK CASCADE, `summary`, `detail`, `status` (`pending|acknowledged|dismissed`), `run_id` nullable `Uuid` (no FK).
   - `Document` & `Chunk` (`:186-227`): user-wide library corpus (no `novel_id`), searched by `app/kernel/retrieval.py:49-111` (`PassageRepository`) filtered only by `user_id` and `embedding_profile_id`.
 - **`app/kernel/db/base.py:31-69`:** `UserOwned` + `ScopedRepository[ModelT]` enforces `user_id` only; `novel_id` scoping is always added in subclass queries.
-- **Alembic (`alembic.ini:5`, `app/kernel/db/migrations/versions/`):** Current single head is `eaf568b9ffc7` (`eaf568b9ffc7_jobs_can_be_installation_work.py:17-18`). Series was created by `5f0abb086f07_novels_carry_series_status_archive.py` and indexed by `25f1cd5a386a_series_titles_are_unique_per_user.py`.
+- **Alembic (`alembic.ini:5`, `app/kernel/db/migrations/versions/`):** Current single head is `bed4cdecd2b1` (`bed4cdecd2b1_merge_scene_passages_and_scene_link_heads.py:23-24`, an empty splice over `85e7c943bc2e_add_scene_passages` + `9f2c7a1b4e60_link_scene_plans_to_written_scenes` — neither touches series/entities/novels/prompts; former head was `eaf568b9ffc7`). Series was created by `5f0abb086f07_novels_carry_series_status_archive.py` and indexed by `25f1cd5a386a_series_titles_are_unique_per_user.py`.
 
 ### 4.2 Writing Backend & Frontend
-- **`app/capabilities/writing/router.py:253-292`:** Only `GET /api/writing/series` (`list[SeriesRead]`) and `POST /api/writing/series` (`SeriesCreate → SeriesRead`, 201/409/422) exist. **No** `GET /series/{id}`, `PATCH /series/{id}`, or `DELETE /series/{id}`.
+- **`app/capabilities/writing/novels_routes.py:126-158`** (mounted by the slim `router.py` facade): Only `GET /api/writing/series` (`list[SeriesRead]`, `:126-130`) and `POST /api/writing/series` (`SeriesCreate → SeriesRead`, `:134-158`, 201/409/422) exist. **No** `GET /series/{id}`, `PATCH /series/{id}`, or `DELETE /series/{id}`.
 - **`app/capabilities/writing/schemas.py:82-83,131-154`:** `NovelRead` exposes `series_title` and `series_volume` — **not `series_id`**. `NovelUpdate` accepts `series_id` and `series_volume`.
-- **`app/capabilities/writing/repository.py:88-156,237-264`:** `SeriesRepository` has `get`, `create`, `list`, `find_by_title`; `NovelRepository.series_titles` resolves titles on read; `NovelRepository.duplicate` copies `series_id` and intentionally resets `series_volume = None`.
-- **`app/capabilities/writing/service.py:507-660` & `prompts.py:86-466`:** `continuation_prompt` allocates budgets via `app/kernel/context.py:29-80` (`immediate_text 60% / referenced_entities 25% / recent_chapters 10% / style_hints 5%`), reads ONLY `self.entities.list_for_novel(chapter.novel_id)` filtered by name/alias occurrence in the scene tail, reads `_continuation_predecessors` from the same novel only, and passes only `novel.genre` + `novel.blurb` into `style_section`. `series_id` and sibling volumes are never read.
+- **`app/capabilities/writing/series_repository.py:18-45`:** `SeriesRepository` has `get` (`:21`), `create` (`:24`), `list` (`:31`), `find_by_title` (`:37`); `NovelRepository.series_titles` (`writing/novel_repository.py:34`) resolves titles on read; `NovelRepository.duplicate` (`:140`) copies `series_id` and intentionally resets `series_volume = None`.
+- **`app/capabilities/writing/continuation.py:21`** (`ContinuationMixin`; entity read `self.entities.list_for_novel(chapter.novel_id)` at `:93`) **& `prompts.py:335`** (pure builder): `continuation_prompt` allocates budgets via `app/kernel/context.py:29-80` (`immediate_text 60% / referenced_entities 25% / recent_chapters 10% / style_hints 5%`), reads ONLY `self.entities.list_for_novel(chapter.novel_id)` filtered by name/alias occurrence in the scene tail, reads `_continuation_predecessors` from the same novel only, and passes only `novel.genre` + `novel.blurb` into `style_section`. `series_id` and sibling volumes are never read.
 - **Frontend (`app/capabilities/writing/web/`):**
-  - `BookSettings.tsx:306-314,877-1002` + `bookSettings.ts:65-88`: Links/unlinks a novel to a series, sets volume integer, and creates a new series inline; resolves `seriesId` via `seriesIdForTitle(series, novel.series_title)` because `NovelRead` lacks `series_id`.
-  - `ShelfHero.tsx:97-110`: Renders `"{series}, Volume {volume}"` (`i18n/en.json:222`, localized) on the hero novel card only.
+  - `BookSettings.tsx` (series calls at `:309`, `:325`) + `bookSettings.ts:68-74`: Links/unlinks a novel to a series, sets volume integer, and creates a new series inline; resolves `seriesId` via `seriesIdForTitle(series, novel.series_title)` because `NovelRead` lacks `series_id`.
+  - `ShelfHero.tsx:97-105`: Renders `"{series}, Volume {volume}"` (`i18n/en.json:278`, localized) on the hero novel card only.
   - `ShelfPage.tsx`, `ShelfBookCard.tsx`, `NewBookDialog.tsx`, `routes.tsx`: Zero series support, no series route, no series filter, no series picker on book creation.
 
 ### 4.3 Knowledge, Consistency & Evidence Foundation
-- **`app/capabilities/knowledge/repository.py:198,345-364,409,482`:** `EntityRepository`, `EntitySuggestionRepository`, and `ConsistencyFindingRepository` filter strictly by `novel_id == novel_id`; relation queries join `Entity` endpoints to scope by `novel_id`.
-- **`app/capabilities/knowledge/jobs.py:613-875`:** `check_consistency` (`KIND_CHECK = "check-consistency"`, prompt `knowledge.check-consistency`) loads `EntityRepository.list_for_novel(novel_id)` and chapters of ONE novel, materializes `SourceVersion` rows, records `AnalysisRun` + `RunSource` + `EvidenceSpan` + `FindingEvidence`, and writes deduplicated `ConsistencyFinding` rows.
+- **`app/capabilities/knowledge/repository.py:180-198,345,405,478`:** `EntityRepository`, `RelationRepository` (`:304`), `EntitySuggestionRepository`, and `ConsistencyFindingRepository` filter strictly by `novel_id == novel_id`; relation queries join `Entity` endpoints to scope by `novel_id`.
+- **`app/capabilities/knowledge/consistency.py:126`** (`jobs.py` is now a slim facade re-exporting it; `KIND_CHECK` at `jobs.py:45`): `check_consistency` (prompt `knowledge.check-consistency`) loads `EntityRepository.list_for_novel(novel_id)` (`consistency.py:203`) and chapters of ONE novel, materializes `SourceVersion` rows, records `AnalysisRun` + `RunSource` + `EvidenceSpan` + `FindingEvidence`, and writes deduplicated `ConsistencyFinding` rows.
 - **`app/capabilities/knowledge/models.py:49-212`:** Holds `SourceVersion` (`novel_id NOT NULL`), `AnalysisRun` (`novel_id` nullable, `job_id` unique without FK), `RunSource`, `EvidenceSpan`, `FindingEvidence`. Pure hashing/quote helpers live in `app/kernel/evidence/{hashing,quotes}.py`.
 - **`app/capabilities/knowledge/web/routes.tsx:48-137`:** Dock route `knowledge` under `/novels/$novelId` plus standalone pages `/novels/$novelId/knowledge/{graph,dossiers,sources}` — all strictly keyed by `$novelId`.
 
@@ -118,7 +119,7 @@ Verified against `docs/_shared/CONSTRAINTS.md:7-106` and `docs/superpowers/specs
 Keep `entities` strictly single-novel (`novel_id NOT NULL`). Extend `Series` with full CRUD + `description`/`updated_at`, add a series tier to `PromptTemplate` (and later bind Contract 2.3 voice), and let cross-volume generation/consistency read sibling novels' `entities` at query time (`series_volume <= current`).
 
 - **Pros:** Minimal migration footprint (~2 columns on `series`, 1 nullable column on `prompt_templates`); zero risk to existing `knowledge` queries; fastest to build (~2 tasks).
-- **Cons:** Directly contradicts `ROADMAP.md:126` (*"A series owns canon and voice"*). Editing a recurring character in Book 2 never updates Book 1 or Book 3 — duplicate rows silently diverge. Deleting Book 1 deletes canon for Book 2. Cross-volume relations cannot target a shared entity. Issue `#418` remains unsolved, and Wave 3.8's Series Architecture has no canonical entity anchor.
+- **Cons:** Directly contradicts `ROADMAP.md:127` (*"A series owns canon and voice"*). Editing a recurring character in Book 2 never updates Book 1 or Book 3 — duplicate rows silently diverge. Deleting Book 1 deletes canon for Book 2. Cross-volume relations cannot target a shared entity. Issue `#418` remains unsolved, and Wave 3.8's Series Architecture has no canonical entity anchor.
 
 ### Approach B (Recommended) — Two-Tier XOR-Scoped `Entity` + Shared Kernel Canon Resolver + Voice/Prompt Seam
 Extend `Series` with full CRUD and shelf-adjacent overview canvas under `writing`, and upgrade the existing Kernel `Entity` table to two-tier ownership:
@@ -129,7 +130,7 @@ Extend `Series` with full CRUD and shelf-adjacent overview canvas under `writing
 5. **Voice & prompt inheritance seam:** Add `series_id` tier to `PromptTemplate` (`novel → series → global → bundled`), add `Novel.inherit_series_voice: bool = True`, and bind Contract 2.3's `VoiceProfile` cleanly to `Series` (sequenced via Owner Decision #2 — zero throwaway voice schema).
 6. **Minimal shelf-adjacent UI under `writing` + Canon badges in `knowledge`:** `/series/$seriesId` under `writing/web/routes.tsx` (P10, no rail entry) manages series metadata, volumes, safe delete, voice/prompt rules, and displays shared canon summary via OpenAPI client; `DossiersPage` and `LoreGraphPage` show `Series Canon` / `Volume Overlay` badges and Promote / Demote / Override controls.
 
-- **Pros:** Satisfies `ROADMAP.md:126` and Phase 2 Exit Criterion verbatim; closes `#418`; reuses one `entities` and one `entity_relations` table (zero twin-table joins); keeps all shared contracts in `app/kernel/`; zero new capabilities or governance-budget additions; unlocks Wave 3.2 and Wave 3.8 cleanly.
+- **Pros:** Satisfies `ROADMAP.md:127` and Phase 2 Exit Criterion verbatim; closes `#418`; reuses one `entities` and one `entity_relations` table (zero twin-table joins); keeps all shared contracts in `app/kernel/`; zero new capabilities or governance-budget additions; unlocks Wave 3.2 and Wave 3.8 cleanly.
 - **Cons:** Moderate migration touching `entities.novel_id` nullability; requires auditing all `knowledge` and `writing` entity queries to pass through `EffectiveCanonRepository` and implementing explicit promote/demote/delete conflict guards.
 
 ### Approach C — Dedicated `app/capabilities/series/` Capability + Twin `series_entities` / `series_relations` Tables
@@ -142,7 +143,7 @@ Introduce an 8th capability folder `app/capabilities/series/` owning `series_ent
 
 | Criterion | Approach A (Shallow) | Approach B (Two-Tier XOR — Recommended) | Approach C (Dedicated Capability + Twin Tables) |
 |---|---|---|---|
-| Satisfies `ROADMAP.md:126` (*owns canon and voice*) | Partial (no shared canon ownership) | **Yes — verbatim** | Yes, with severe duplication |
+| Satisfies `ROADMAP.md:127` (*owns canon and voice*) | Partial (no shared canon ownership) | **Yes — verbatim** | Yes, with severe duplication |
 | Satisfies Phase 2 Exit (no new subsystem for 3.2/3.8) | No (3.8 must redesign canon) | **Yes** | No (creates twin canon subsystem) |
 | Standing Rule 1 (no cross-capability imports) | Clean | **Clean (`app/kernel/canon.py`)** | High friction (forced Kernel hoist) |
 | `entity_relations` FK integrity | Single-novel only | **Native single FK (`entities.id`)** | Broken (polymorphic or twin FKs) |
@@ -157,9 +158,9 @@ Introduce an 8th capability folder `app/capabilities/series/` owning `series_ent
 
 No product code may be written until the Owner decides these five questions. Each is framed for a one-sentence answer; the implementation plan assumes the recommended option and marks exact pivot points where another option changes scope.
 
-### Decision 1 (MANDATORY — `ROADMAP.md:234`): How deep is a series?
+### Decision 1 (MANDATORY — `ROADMAP.md:235`): How deep is a series?
 - **Options:**
-  - **(A) Cheap volume grouping only** (Approach A: Series CRUD + shelf grouping + series prompt overrides; entities stay strictly per-novel; downgrades `ROADMAP.md:126`).
+  - **(A) Cheap volume grouping only** (Approach A: Series CRUD + shelf grouping + series prompt overrides; entities stay strictly per-novel; downgrades `ROADMAP.md:127`).
   - **(B) Two-tier shared Series Canon + Volume Overlays + Voice/Prompt inheritance (Recommended, Approach B):** `Entity` gets XOR ownership (`novel_id` XOR `series_id`) + `overrides_entity_id`, shared Kernel resolver for generation and consistency, and a minimal shelf-adjacent `/series/$seriesId` overview canvas.
   - **(C) Pull Wave 3.8 into Phase 2:** Option (B) plus LLM-generated `BandSummary` jobs and the full Stitch Series Canvas (multi-book timeline, causal bridges, drift matrix).
 - **Recommendation:** **Option (B)** — fulfills Contract 2.6 and the Phase 2 Exit Criterion without dragging Wave 3.8 UI and unmeasured LLM summaries (Rules 8–9) into Phase 2.
@@ -188,7 +189,7 @@ No product code may be written until the Owner decides these five questions. Eac
   - **(A) Partial unique index `uq_novels_series_volume` on `(series_id, series_volume) WHERE series_id IS NOT NULL AND series_volume IS NOT NULL`, allowing gaps (e.g., 1 and 3) and `NULL` for unnumbered spin-offs (Recommended):** Deterministic cross-volume ordering while still permitting out-of-order writing and companion books.
   - **(B) Keep duplicates allowed and tie-break by `created_at`:** Avoids uniqueness errors on legacy data, but makes volume order ambiguous in prompts and UI.
 - **Recommendation:** **Option (A)** — deterministic ordering with safe deduplication in the forward-only migration if legacy duplicates exist.
-- **What the answer changes:** Whether Task 1 adds `uq_novels_series_volume`, a `409 Conflict` duplicate-volume error path in `writing/service.py`, and a duplicate-volume migration test.
+- **What the answer changes:** Whether Task 1 adds `uq_novels_series_volume`, a `409 Conflict` duplicate-volume error path in `writing/novels.py`, and a duplicate-volume migration test.
 
 ### Decision 5: Cross-volume prose context in Contract 2.6 (`writing.continuation`)
 - **Context:** Shared Series Canon automatically enters the existing `25% referenced_entities` budget (`app/kernel/context.py:29-34`). Prior-volume plot context is a separate choice.
@@ -196,13 +197,13 @@ No product code may be written until the Owner decides these five questions. Eac
   - **(A) Inject Series Canon into `referenced_entities` AND deterministic `blurb` text of earlier numbered volumes (`series_volume < current.series_volume`) capped inside existing `recent_chapters` / `style_hints` budgets — no LLM-generated `BandSummary` (Recommended):** Zero extra LLM cost or Rules 8–9 evaluation debt, deterministic, immediately delivers cross-volume plot awareness.
   - **(B) Inject Series Canon only in Contract 2.6; defer all prior-volume plot context to Wave 3.8:** Smallest change to `writing/prompts.py`, thinner cross-volume continuity until Wave 3.8.
 - **Recommendation:** **Option (A)** — deterministic, zero-cost, and immediately useful for authors drafting Book 2+.
-- **What the answer changes:** Whether Task 4 adds a bounded prior-volume blurb block to `writing/service.py` + `writing/prompts.py`.
+- **What the answer changes:** Whether Task 4 adds a bounded prior-volume blurb block to `writing/continuation.py` + `writing/prompts.py`.
 
 ---
 
 ## 7. Concrete Architecture & Touched Surfaces (Approach B)
 
-### 7.1 Database Schema & Migrations (`app/kernel/db/migrations/versions/`, from head `eaf568b9ffc7`)
+### 7.1 Database Schema & Migrations (`app/kernel/db/migrations/versions/`, from head `bed4cdecd2b1`)
 All migrations follow ADR-103 (forward-only, `downgrade()` raises `RuntimeError`, verified by `app/kernel/db/tests/test_migrations.py`):
 
 1. **`series` (`app/kernel/contracts/series.py`):**
@@ -243,7 +244,7 @@ Read-only, `ScopedRepository`-based module shared by `writing` and `knowledge` (
 
 ### 7.3 Backend API Endpoints & Schemas
 
-**Writing (`app/capabilities/writing/router.py` & `schemas.py`):**
+**Writing (`app/capabilities/writing/novels_routes.py`, mounted by the `router.py` facade, & `schemas.py`):**
 - `NovelRead`: add `series_id: UUID | None = None` and `inherit_series_voice: bool = True`.
 - `NovelUpdate`: add `inherit_series_voice: bool | None = None`; return `409 Conflict` on duplicate `(series_id, series_volume)`.
 - `SeriesRead`: add `description: str | None = None`, `updated_at: datetime`, `volume_count: int = 0`, `canon_count: int = 0`.
@@ -252,7 +253,7 @@ Read-only, `ScopedRepository`-based module shared by `writing` and `knowledge` (
 - `PATCH /api/writing/series/{series_id}` (`SeriesUpdate`: `title`, `description`) → `SeriesRead` (`404`, `409` on duplicate lower title, `422` on blank title).
 - `DELETE /api/writing/series/{series_id}` (`SeriesDeleteRequest` optional body/query: `canon_action: Literal["demote", "delete"] | None`, `demote_to_novel_id: UUID | None`) → `204 No Content` (`404`, `409` with `{detail, canon_count, blockers}` when canon exists and no valid `canon_action` was supplied — and likewise for `canon_action="demote"` while other volumes' overlays/relations block the move (`blockers` lists volume ids with overlay/relation counts; nothing is mutated, the user clears blockers or chooses `"delete"` explicitly); `422` if `demote_to_novel_id` does not belong to the series).
 
-**Knowledge (`app/capabilities/knowledge/router.py` & `schemas.py`):**
+**Knowledge (`app/capabilities/knowledge/entities_routes.py` / `relations_routes.py`, mounted by the `router.py` facade, & `schemas.py`):**
 - `EntityRead`: add `scope: Literal["series", "volume"]`, `series_id: UUID | None = None`, `overrides_entity_id: UUID | None = None`.
 - Existing `GET /api/knowledge/novels/{novel_id}/entities` and graph endpoint return effective canon (volume + non-shadowed series canon) with explicit `scope` and `overrides_entity_id`, plus optional `include_overridden: bool = False` for UI inspection.
 - `GET /api/knowledge/series/{series_id}/entities` → `list[EntityRead]` (all series-owned canon rows; `404` when the series is not owned — resolved via `EffectiveCanonRepository.get_series` (§7.2) — `[]` for an owned-but-empty series).
@@ -261,24 +262,24 @@ Read-only, `ScopedRepository`-based module shared by `writing` and `knowledge` (
 - `POST /api/knowledge/entities/{entity_id}/demote` (`EntityDemoteRequest`: `target_novel_id: UUID`) → `200 EntityRead` (moves series canon into `target_novel_id`; `409` if another volume has an `EntityRelation` or `overrides_entity_id` referencing it).
 - `POST /api/knowledge/novels/{novel_id}/entities/{canon_entity_id}/override` (`EntityOverrideCreate`: optional initial `content`, `aliases`, `tags`) → `201 EntityRead` (creates volume overlay shadowing `canon_entity_id` for `novel_id`; `409` if novel not in same series or overlay already exists).
 - Relation creation invariant: `from_entity` and `to_entity` must share scope compatibility (same `novel_id`, OR both in same `series_id`, OR one in `novel` and one in `novel.series_id`); otherwise `422`.
-- Novel unlink invariant: when a novel is unlinked from a series (`series_id` changed or cleared in `writing/service.py:update_novel`), the move is **refused with `409`** listing blockers (this novel's overlays on the old series's canon and its relations to that canon) while any exist — unlinking never silently deletes overlays or graph edges (§2 anti-goal). The user removes/converts the blockers first (BookSettings surfaces the `409` honestly), then unlink proceeds with zero dangling cross-series edges.
+- Novel unlink invariant: when a novel is unlinked from a series (`series_id` changed or cleared in `writing/novels.py:update_novel` (`:129`)), the move is **refused with `409`** listing blockers (this novel's overlays on the old series's canon and its relations to that canon) while any exist — unlinking never silently deletes overlays or graph edges (§2 anti-goal). The user removes/converts the blockers first (BookSettings surfaces the `409` honestly), then unlink proceeds with zero dangling cross-series edges.
 
 **Prompts (`app/capabilities/prompts/` & `app/kernel/prompts/`):**
-- `PromptTemplateRepository` (`app/kernel/prompts/models.py:79-185`): `_row`, `effective`, `save`, and `delete` all gain `series_id` scope handling. `effective(prompt_key, novel_id=None, series_id=None)` resolves `novel → series → global` in one query (`ORDER BY` precedence) and returns `PromptTemplate | None` — the bundled template is `render(...)`'s fallback, not `effective()`'s. `save`'s global upsert (`index_where=text("novel_id IS NULL")`, `models.py:158`) becomes `novel_id IS NULL AND series_id IS NULL`, with a series-scoped upsert arm against `uq_prompt_templates_series_scope`, or global saves break against series rows.
-- Fingerprint seam (`app/kernel/prompts/fingerprint.py`, Rule 7): `prompt_sources` / `prompt_fingerprint` / `_closure_pairs` gain the same optional `series_id`, threaded from every versioned caller (e.g. `knowledge/jobs.py:745-748`), so a series override that reaches an `AnalysisRun` is covered by the recorded `prompt_version`. The series tier applies to every prompt key resolved with a series context; `writing.continuation` passes it only when `novel.inherit_series_voice` is true, versioned analyses pass their novel's series whenever the novel belongs to one.
-- `writing/service.py:continuation_prompt` passes `series_id=novel.series_id if novel.inherit_series_voice else None` to `render(...)`.
+- `PromptTemplateRepository` (`app/kernel/prompts/models.py:79-184`): `_row`, `effective`, `save`, and `delete` all gain `series_id` scope handling. `effective(prompt_key, novel_id=None, series_id=None)` resolves `novel → series → global` in one query (`ORDER BY` precedence) and returns `PromptTemplate | None` — the bundled template is `render(...)`'s fallback, not `effective()`'s. `save`'s global upsert (`index_where=text("novel_id IS NULL")`, `models.py:158`) becomes `novel_id IS NULL AND series_id IS NULL`, with a series-scoped upsert arm against `uq_prompt_templates_series_scope`, or global saves break against series rows.
+- Fingerprint seam (`app/kernel/prompts/fingerprint.py`, Rule 7): `prompt_sources` / `prompt_fingerprint` / `_closure_pairs` gain the same optional `series_id`, threaded from every versioned caller (e.g. `knowledge/consistency.py:258-261`), so a series override that reaches an `AnalysisRun` is covered by the recorded `prompt_version`. The series tier applies to every prompt key resolved with a series context; `writing.continuation` passes it only when `novel.inherit_series_voice` is true, versioned analyses pass their novel's series whenever the novel belongs to one.
+- `writing/continuation.py:continuation_prompt` passes `series_id=novel.series_id if novel.inherit_series_voice else None` to `render(...)`.
 - Prompts API accepts optional `series_id` scope query/path param for reading, saving, and resetting series-level prompt overrides.
 
 ### 7.4 Cross-Volume Generation & Consistency Wiring
-- **`writing/service.py:continuation_prompt` & `writing/prompts.py`:**
+- **`writing/continuation.py:continuation_prompt` & `writing/prompts.py`:**
   - Switch entity lookup from `self.entities.list_for_novel(chapter.novel_id)` to `EffectiveCanonRepository(session, user_id).list_for_novel(chapter.novel_id)`.
   - Tail-mention ranking scans both volume entities and non-shadowed series canon; `_entities_block` marks scope cleanly (`### {name} ({type} · Series Canon)` vs `### {name} ({type})`) within the existing `25% referenced_entities` budget (`app/kernel/context.py:29-34`).
   - *(Decision 5 = A)*: When `novel.series_id` and `novel.series_volume` are set, fetch earlier volumes (`series_volume < novel.series_volume`, ordered descending by recency) with non-empty `blurb` and inject a compact `Prior volumes` section capped to at most 30% of `recent_chapters` budget (never starving active-chapter predecessors).
-- **`knowledge/jobs.py:check_consistency` & `knowledge/prompts.py`:**
+- **`knowledge/consistency.py:check_consistency` & `knowledge/prompts.py`:**
   - Switch entity lookup from `EntityRepository.list_for_novel(novel_id)` to `EffectiveCanonRepository(session, user_id).list_for_novel(novel_id)`.
   - Grounding block labels `[Series Canon]` vs `[Volume]` and enforces a deterministic cap (`CANON_GROUNDING_LIMIT`) prioritizing volume entities and series canon entities mentioned in the chapter batch so large series cannot overflow `BODY_LIMIT = 20_000`.
   - Preserves existing `AnalysisRun`, `SourceVersion`, `RunSource`, `EvidenceSpan`, `FindingEvidence` recording (Rules 6–7).
-  - The same switch covers the two remaining novel-only reads (verified 2026-12-12): suggestion-accept relation-target resolution (`knowledge/service.py:719` — proposed relations may target Series Canon) and the live consistency preview (`knowledge/prompts.py:342`). Both resolve through `EffectiveCanonRepository`; accepting a suggestion still never auto-promotes to Series Canon (Rule 6).
+  - The same switch covers the two remaining novel-only reads (verified 2026-12-12): suggestion-accept relation-target resolution (`knowledge/entities.py:178`, in `EntityMixin._resolve_proposals` — proposed relations may target Series Canon) and the live consistency preview (`knowledge/prompts.py:342`). Both resolve through `EffectiveCanonRepository`; accepting a suggestion still never auto-promotes to Series Canon (Rule 6).
 
 ### 7.5 Frontend UI Surfaces, Routes, Design Authority & i18n
 - **Route & Entry Points (`app/capabilities/writing/web/routes.tsx`):**
@@ -308,12 +309,12 @@ Read-only, `ScopedRepository`-based module shared by `writing` and `knowledge` (
 
 | Contract / Wave / Issue | Relationship | Concrete Interface / Impact |
 |---|---|---|
-| **Contract 2.3 — Voice profile** (`ROADMAP.md:123`) | **Upstream dependency (Owner Decision #2)** | 2.6's *"owns ... voice"* binds to 2.3's `VoiceProfile` shape. Recommended sequencing: **2.3 before 2.6**. If 2.6 runs first, Task 5 ships `PromptTemplate` series tier + `Novel.inherit_series_voice` as a zero-waste seam that 2.3 binds directly. |
-| **Contract 2.1 — Uniform run** (`ROADMAP.md:121`) | **Forward-compatible (non-blocking)** | 2.6 reuses existing `AnalysisRun` + `ConsistencyFinding` + `EvidenceSpan`. When 2.1 promotes `AnalysisRun` to Kernel with a unified read query, 2.6 runs are already compatible. |
-| **Contract 2.9 — Command and search** (`ROADMAP.md:129`) | **Downstream consumer (non-blocking)** | 2.9's universal search over `scenes, canon and events` can query `app/kernel/canon.py` (`Entity` rows with `series_id` or `novel_id`) directly with zero schema rework. |
-| **Contract 2.10 — Help content** (`ROADMAP.md:130`) | **Aligned (already shipped/in-flight)** | `/series/$seriesId` adds matching `help/{de,en,fr}/` coverage so `test_generate_help.py` stays green. |
-| **Wave 3.2 — Analysis (voice & drift)** (`ROADMAP.md:151-154`) | **Unlocked by 2.6 (+ 2.1, 2.3)** | Cross-volume voice drift reads `Series` voice baseline + `Novel.inherit_series_voice` + `EffectiveCanonRepository` without any new series subsystem. |
-| **Wave 3.8 — Series and stats** (`ROADMAP.md:164`) | **Unlocked by 2.6** | Replaces/expands the minimal `/series/$seriesId` overview with the full Stitch Series Canvas (`series-architecture.html`: multi-book timeline, character evolution matrices, causal bridges) directly over 2.6's schema and endpoints. |
+| **Contract 2.3 — Voice profile** (`ROADMAP.md:124`) | **Upstream dependency (Owner Decision #2)** | 2.6's *"owns ... voice"* binds to 2.3's `VoiceProfile` shape. Recommended sequencing: **2.3 before 2.6**. If 2.6 runs first, Task 5 ships `PromptTemplate` series tier + `Novel.inherit_series_voice` as a zero-waste seam that 2.3 binds directly. |
+| **Contract 2.1 — Uniform run** (`ROADMAP.md:122`) | **Forward-compatible (non-blocking)** | 2.6 reuses existing `AnalysisRun` + `ConsistencyFinding` + `EvidenceSpan`. When 2.1 promotes `AnalysisRun` to Kernel with a unified read query, 2.6 runs are already compatible. |
+| **Contract 2.9 — Command and search** (`ROADMAP.md:130`) | **Downstream consumer (non-blocking)** | 2.9's universal search over `scenes, canon and events` can query `app/kernel/canon.py` (`Entity` rows with `series_id` or `novel_id`) directly with zero schema rework. |
+| **Contract 2.10 — Help content** (`ROADMAP.md:131`) | **Aligned (already shipped/in-flight)** | `/series/$seriesId` adds matching `web/help/en/` coverage (§7.5) so `test_generate_help.py` stays green. |
+| **Wave 3.2 — Analysis (voice & drift)** (`ROADMAP.md:152-155`) | **Unlocked by 2.6 (+ 2.1, 2.3)** | Cross-volume voice drift reads `Series` voice baseline + `Novel.inherit_series_voice` + `EffectiveCanonRepository` without any new series subsystem. |
+| **Wave 3.8 — Series and stats** (`ROADMAP.md:165`) | **Unlocked by 2.6** | Replaces/expands the minimal `/series/$seriesId` overview with the full Stitch Series Canvas (`series-architecture.html`: multi-book timeline, character evolution matrices, causal bridges) directly over 2.6's schema and endpoints. |
 | **Issue `#418`** (*Series / cross-novel entities*) | **Closed by Contract 2.6** | Resolved by Task 2 + Task 3 (`Closes #418` in Task 3 commit). |
 | **Issues `#408`, `#409`, `#915`, `#878`, `#1312`** | **Orthogonal / compatible** | Temporal entity revisions (`#408`), entity `attributes` JSONB (`#409`), dossier profile fields (`#915`), style presets (`#878`), and scene context attachments (`#1312`) apply identically to `Entity` rows regardless of `novel_id` vs `series_id` scope. |
 
