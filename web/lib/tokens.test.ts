@@ -793,6 +793,16 @@ describe("the foundation tokens (D7)", () => {
         layer.replace(/\s*(rgba\([^)]*\)|transparent)$/, "").trim(),
       );
     expect(offsets("dark")).toEqual(offsets("light"));
+    // The raw token's boundary: resolving erases the light-dark()
+    // function boundary, so geometry spelled inside both arguments would
+    // resolve to the same painted lists above while the browser rejects
+    // the whole shadow (light-dark() takes colours only). Check each raw
+    // layer ends in light-dark(<color>, <color>) before resolving.
+    const layerColor =
+      /^[^()]*light-dark\((?:rgba\([^()]*\)|transparent), (?:rgba\([^()]*\)|transparent)\)$/;
+    for (const layer of parts(tokens["cover-shadow"]!)) {
+      expect(layer).toMatch(layerColor);
+    }
   });
 
   it("carries the cover micro-type and radius scales as tokens (D11)", () => {
