@@ -22,6 +22,25 @@
    * pins 64/168; the pre-rebuild shell's 48 px rail is gone). The top bar
    * reads it so its container stays on the page's axis. */
   --rail-width: 64px;
+
+  /* The spacing scale (D7, DESIGN.md's frontmatter implemented): the
+   * gutter/margin and the space-* steps the layouts actually use, plus the
+   * chrome widths as tokens beside --rail-width — collapsed rail 64 px
+   * (the code's width, D15), expanded rail 168 px, inspector dock,
+   * reading measure and container cap. Call sites migrate onto them in
+   * the seam tasks; the definitions are gated in tokens.test.ts. */
+  --space-gutter: 1rem;
+  --space-margin: 1.5rem;
+  --space-xs: 0.25rem;
+  --space-sm: 0.5rem;
+  --space-md: 1rem;
+  --space-lg: 1.5rem;
+  --space-xl: 2rem;
+  --space-rail-collapsed: 64px;
+  --space-rail-expanded: 168px;
+  --space-dock: 21rem;
+  --space-prose-max: 34rem;
+  --space-container-max: 75rem;
   /* The tokens follow the reader's choice; `light-dark()` resolves against
    * `color-scheme`, which makes the browser's own surfaces follow too:
    * scrollbars, native select popups and form controls are painted light on a
@@ -153,6 +172,61 @@
    * (`border-cover-deboss/20`), not the token. */
   --cover-deboss: oklch(87.9% 0.169 91.605);
 
+  /* The procedural cover's tactile surface (D11 full tokenisation, cover-
+   * system spec Sektion 01, 147-178): the spine creases, the dark rim and
+   * the contact shadow formerly spelled as literals in BookCover.tsx.
+   * Values are the spec's (147-178) — colours and gradients verbatim; the
+   * shadow's offsets are theme-constant for valid light-dark() (see
+   * --cover-shadow below). The component reads them through
+   * literal arbitrary utilities (`[background-image:var(--cover-crease)]`
+   * and kin) the scanner sees. */
+  --cover-crease: linear-gradient(90deg, rgba(0, 0, 0, 0.28) 0%, rgba(0, 0, 0, 0.12) 3%, rgba(255, 255, 255, 0.25) 5%, rgba(0, 0, 0, 0.08) 8%, transparent 14%);
+  --cover-crease-pale: linear-gradient(90deg, rgba(44, 24, 16, 0.2) 0%, rgba(44, 24, 16, 0.08) 3%, rgba(255, 255, 255, 0.6) 5%, rgba(44, 24, 16, 0.05) 8%, transparent 14%);
+  --cover-rim: light-dark(transparent, rgba(255, 255, 255, 0.08));
+  /* ShelfEmpty's blank book (Task 6): the wide soft spine shadow of the
+     book that holds no book — the draft's gradient verbatim, tokenised
+     beside the cover creases it cousins. */
+  --cover-crease-blank: linear-gradient(90deg, rgba(0, 0, 0, 0.45) 0%, rgba(255, 255, 255, 0.15) 50%, transparent 100%);
+  /* light-dark() carries colours only (CSS Color 5), so the offsets are
+   * theme-constant (the light spec values) and the colours carry the
+   * per-theme switch, matching --shadow-card's shape. The spec's per-theme
+   * offsets sat inside light-dark() in the pre-token component, which
+   * browsers reject wholesale — valid CSS here is the fix (review Task 3);
+   * the colours are the spec's (Sektion 01, 165-178) verbatim. */
+  --cover-shadow:
+    0 1px 2px light-dark(rgba(44, 24, 16, 0.06), rgba(0, 0, 0, 0.6)),
+    0 4px 12px light-dark(rgba(44, 24, 16, 0.08), rgba(0, 0, 0, 0.45)),
+    inset 1px 0 0 light-dark(rgba(255, 255, 255, 0.15), rgba(255, 255, 255, 0.08)),
+    inset -1px 0 0 light-dark(rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.4));
+
+  /* The cover's micro-type scale (D11): every px size the per-size tables
+   * spelled arbitrarily, as the token a `[font-size:var(--cover-font-N)]`
+   * utility reads. Below the UI type floor on purpose — a cover is a
+   * printed object at miniature sizes, and its scale is tokenised, never
+   * arbitrary at the call site. */
+  --cover-font-6: 6px;
+  --cover-font-7: 7px;
+  --cover-font-8: 8px;
+  --cover-font-9: 9px;
+  --cover-font-10: 10px;
+  --cover-font-11: 11px;
+  --cover-font-12: 12px;
+  --cover-font-14: 14px;
+  --cover-font-15: 15px;
+  --cover-font-16: 16px;
+  --cover-font-18: 18px;
+  --cover-font-20: 20px;
+  --cover-font-21: 21px;
+  --cover-font-24: 24px;
+  --cover-font-28: 28px;
+
+  /* The cover's right-edge radii, scaling with the book (R13): the spine
+   * side stays square at every size. */
+  --cover-radius-2: 2px;
+  --cover-radius-4: 4px;
+  --cover-radius-5: 5px;
+  --cover-radius-6: 6px;
+
   /* The shape ladder (spec §6.4): a control is never rounded like the
    * surface that holds it, so each step carries its role's name —
    * `rounded-[var(--radius-control)]`, `rounded-[var(--radius-surface)]`.
@@ -162,6 +236,7 @@
   --radius-sm: 4px;
   --radius-control: 8px;
   --radius-surface: 12px;
+  --radius-xl: 12px;
   --radius: var(--radius-sm);
   --radius-lg: var(--radius-control);
 
@@ -189,6 +264,12 @@
   --scrim: oklch(0 0 0 / 0.4);
   --overlay-shadow:
     0 20px 25px -5px oklch(0 0 0 / 0.1), 0 8px 10px -6px oklch(0 0 0 / 0.1);
+  /* The floating tier (D7): above the overlay — the command palette and
+   * floating bars that sit over dialogs. Theme-constant like the overlay.
+   * No call site yet; the primitive/seam tasks consume it. */
+  --floating-shadow:
+    0 24px 48px -12px oklch(0 0 0 / 0.18), 0 8px 16px -8px oklch(0 0 0 / 0.12);
+  --shadow-floating: var(--floating-shadow);
   /* The UI voice: Plus Jakarta Sans, self-hosted (the faces are declared
    * below; the licence notice sits beside them). The system sans follows it
    * as the fallback, so a reader whose browser never fetches the face still
@@ -319,6 +400,21 @@
   }
 }
 
+/* Reduced motion (D4): one global guard — motion elsewhere (rail glide,
+ * drawers, streaming text, pulse loaders) collapses to its end state for a
+ * reader who asked the OS to minimise it. JS-driven motion CSS cannot
+ * reach is the primitives' job (Task 4), never this guard's second copy. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 /* The page surface. Explicit rather than a utility on <body>: the shell is the
  * only place the app's background and text colour are set, and a class in
  * index.html would depend on the scanner finding that file. */
@@ -395,6 +491,7 @@ body {
   --color-danger: var(--danger);
   --color-scrim: var(--scrim);
   --shadow-overlay: var(--overlay-shadow);
+  --shadow-floating: var(--floating-shadow);
   /* The theme's sans IS the UI voice: every `text-*` step and every element
    * without a family of its own speaks in Plus Jakarta Sans. */
   --font-sans: var(--font-ui);

@@ -7,9 +7,11 @@ import { useId, useRef, useState } from "react";
 import { useTranslation, type MessageKey } from "@shell/lib/i18n";
 import { type SceneDraft } from "./planningQuery";
 import { FOCUS } from "@shell/ui/card";
+import { Input } from "@shell/ui/input";
+import { Select } from "@shell/ui/select";
 import { Icon } from "@shell/ui/icons";
 import { useEscapeRefusal } from "@shell/ui/modalKeys";
-import { FORM_PANEL, FormHeader, INPUT, Modal, SCENE_STATUSES, TITLE_MAX } from "./storyboardPrimitives";
+import { FORM_PANEL, FormHeader, Modal, SCENE_STATUSES, TITLE_MAX } from "./storyboardPrimitives";
 
 
 // --- The scene edit ---------------------------------------------------------
@@ -51,17 +53,18 @@ function BeatsEditor({
               type="button"
               aria-label={t("planning.crud.removeName", { name: beat })}
               onClick={() => onChange(beats.filter((_, index) => index !== at))}
-              className={`rounded p-0.5 text-muted transition-colors hover:text-danger ${FOCUS}`}
+              className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--radius-control)] text-muted transition-colors hover:text-danger ${FOCUS}`}
             >
               <Icon name="cross" size={12} />
             </button>
           </span>
         ))}
       </div>
-      <input
+      <Input
         type="text"
         value={draft}
         aria-label={t("planning.storyboard.beats")}
+        hint={t("planning.storyboard.beatsHint")}
         onChange={(event) => setDraft(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === "Enter" || event.key === ",") {
@@ -70,9 +73,7 @@ function BeatsEditor({
           }
         }}
         onBlur={commit}
-        className={`${INPUT} ${FOCUS}`}
       />
-      <p className="mt-0.5 text-[11px] leading-snug text-muted">{t("planning.storyboard.beatsHint")}</p>
     </div>
   );
 }
@@ -182,78 +183,62 @@ export function SceneEditDialog({
           </>
         ) : (
           <>
-            <label htmlFor={`scene-title-${suffix}`} className="mb-1 block text-meta font-medium text-foreground">
-              {t("planning.storyboard.sceneTitleField")}
-            </label>
-            <input
+            <Input
               id={`scene-title-${suffix}`}
-              ref={titleRef}
+              ref={(el) => {
+                titleRef.current = el instanceof HTMLInputElement ? el : null;
+              }}
               type="text"
+              label={t("planning.storyboard.sceneTitleField")}
+              hint={t("planning.storyboard.sceneTitleHint")}
               value={form.title}
               maxLength={TITLE_MAX}
               onChange={(event) => setForm((previous) => ({ ...previous, title: event.target.value }))}
-              className={`${INPUT} font-semibold ${FOCUS}`}
+              className="font-semibold"
             />
           </>
         )}
-        {!titleLocked && (
-          <p className="mt-0.5 text-[11px] leading-snug text-muted">{t("planning.storyboard.sceneTitleHint")}</p>
-        )}
       </div>
-      <div>
-        <label htmlFor={`scene-purpose-${suffix}`} className="mb-1 block text-meta font-medium text-foreground">
-          {t("planning.storyboard.purpose")}
-        </label>
-        <textarea
-          id={`scene-purpose-${suffix}`}
-          ref={purposeRef}
-          rows={2}
-          value={form.purpose}
-          onChange={(event) => setForm((previous) => ({ ...previous, purpose: event.target.value }))}
-          className={`${INPUT} resize-y leading-relaxed ${FOCUS}`}
-        />
-      </div>
-      <div>
-        <label htmlFor={`scene-conflict-${suffix}`} className="mb-1 block text-meta font-medium text-foreground">
-          {t("planning.storyboard.conflict")}
-        </label>
-        <textarea
-          id={`scene-conflict-${suffix}`}
-          rows={2}
-          value={form.conflict}
-          onChange={(event) => setForm((previous) => ({ ...previous, conflict: event.target.value }))}
-          className={`${INPUT} resize-y leading-relaxed ${FOCUS}`}
-        />
-      </div>
-      <div>
-        <label htmlFor={`scene-resolution-${suffix}`} className="mb-1 block text-meta font-medium text-foreground">
-          {t("planning.storyboard.resolutionField")}
-        </label>
-        <textarea
-          id={`scene-resolution-${suffix}`}
-          rows={2}
-          value={form.resolution}
-          onChange={(event) => setForm((previous) => ({ ...previous, resolution: event.target.value }))}
-          className={`${INPUT} resize-y leading-relaxed ${FOCUS}`}
-        />
-      </div>
-      <div>
-        <label htmlFor={`scene-status-${suffix}`} className="mb-1 block text-meta font-medium text-foreground">
-          {t("planning.storyboard.statusLabel")}
-        </label>
-        <select
-          id={`scene-status-${suffix}`}
-          value={form.status}
-          onChange={(event) => setForm((previous) => ({ ...previous, status: event.target.value }))}
-          className={`${INPUT} ${FOCUS}`}
-        >
-          {SCENE_STATUSES.map((status) => (
-            <option key={status} value={status}>
-              {t(`planning.sceneStatus.${status}` as MessageKey)}
-            </option>
-          ))}
-        </select>
-      </div>
+      <Input
+        multiline
+        id={`scene-purpose-${suffix}`}
+        ref={(el) => {
+          purposeRef.current = el instanceof HTMLTextAreaElement ? el : null;
+        }}
+        rows={2}
+        label={t("planning.storyboard.purpose")}
+        value={form.purpose}
+        onChange={(event) => setForm((previous) => ({ ...previous, purpose: event.target.value }))}
+        className="resize-y leading-relaxed"
+      />
+      <Input
+        multiline
+        id={`scene-conflict-${suffix}`}
+        rows={2}
+        label={t("planning.storyboard.conflict")}
+        value={form.conflict}
+        onChange={(event) => setForm((previous) => ({ ...previous, conflict: event.target.value }))}
+        className="resize-y leading-relaxed"
+      />
+      <Input
+        multiline
+        id={`scene-resolution-${suffix}`}
+        rows={2}
+        label={t("planning.storyboard.resolutionField")}
+        value={form.resolution}
+        onChange={(event) => setForm((previous) => ({ ...previous, resolution: event.target.value }))}
+        className="resize-y leading-relaxed"
+      />
+      <Select
+        id={`scene-status-${suffix}`}
+        label={t("planning.storyboard.statusLabel")}
+        value={form.status}
+        options={SCENE_STATUSES.map((status) => ({
+          value: status,
+          label: t(`planning.sceneStatus.${status}` as MessageKey),
+        }))}
+        onChange={(status) => setForm((previous) => ({ ...previous, status }))}
+      />
       <div>
         <span className="mb-1 block text-meta font-medium text-foreground">{t("planning.storyboard.beats")}</span>
         <BeatsEditor beats={form.beats} onChange={(beats) => setForm((previous) => ({ ...previous, beats }))} />
@@ -272,7 +257,7 @@ export function SceneEditDialog({
             onApply({ ...form, title: form.title, beats: [...form.beats] });
             onClose();
           }}
-          className={`inline-flex items-center gap-1.5 rounded bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-all hover:opacity-95 ${FOCUS}`}
+          className={`inline-flex items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 ${FOCUS}`}
         >
           {t("planning.crud.saveChanges")}
         </button>

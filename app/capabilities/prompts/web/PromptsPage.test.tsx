@@ -1428,3 +1428,26 @@ describe("the reset revision observer", () => {
     }
   });
 });
+
+describe("Task 9 — D2 heading conformance and the scope row wrap", () => {
+  it("the prompts heading is the one visible h1 on the shared size (D2)", async () => {
+    renderPage();
+    const h1 = await screen.findByRole("heading", { level: 1, name: catalogText(de, "prompts.title") });
+    expect(h1.className).toContain("text-3xl");
+    expect(h1.className).toContain("font-semibold");
+    expect(h1.className).not.toContain("text-hero");
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+  });
+
+  it("the refusal-grounds disclosure carries a 24px hit area (D3)", async () => {
+    renderPage();
+    const summary = await screen.findByText(catalogText(de, "prompts.reasons.title"));
+    expect(summary.className).toContain("min-h-6");
+  });
+
+  it("the scope row wraps instead of widening the page (overflow)", async () => {
+    renderPage();
+    const scope = await screen.findByTestId("scope-select");
+    expect(scope.className).toContain("flex-wrap");
+  });
+});

@@ -39,10 +39,7 @@ import { Icon } from "@shell/ui/icons";
 
 import type { GenreFacet, StatusFacet } from "./shelfFilter";
 import { STATUS_PILL } from "./ShelfBookCard";
-
-/** The shell's focus ring on every control this chrome offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
+import { FOCUS } from "@shell/ui/card";
 
 /** One facet row — the draft's label geometry over a real checkbox: the
  *  input is sr-only, the drafted box wears its state and the focus ring,

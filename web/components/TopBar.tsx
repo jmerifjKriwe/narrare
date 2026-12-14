@@ -3,14 +3,21 @@
  * shell's tokens, spanning the page above the rail with its left group on
  * the content axis (`--rail-width`, the light stage's own indent).
  *
- * Two faces, one bar: on the shelf the breadcrumb reads „Atelier / Das
- * Bücherregal" and the word chip the atelier's real total (tile 7, light
- * wins over the dark's book count); on a workspace route it reads
- * „Atelier / <book>" with the book's own word count and the volume chip
- * when the book belongs to a series (the live stage). The brand link is
- * the same door (`/`) on every face, so it carries the same name
- * everywhere (#1027) — a second label would rename the destination, not
- * describe it.
+ * One bar, one place name (D1): the breadcrumb's second crumb is the
+ * name the showing page publishes through `usePageTitle`, read back via
+ * `usePageTitleValue` — on the shelf that is „Das Bücherregal", on a
+ * workspace route the book's own title, on a settings subpage that
+ * subpage's name. The route-computed faces (book, settings, statistics,
+ * shelf) stand only as the fallback while a page has published nothing
+ * yet (a chunk still loading, a harness without a provider). The word
+ * chip is the atelier's real total (tile 7, light wins over the dark's
+ * book count) or the book's own count on a book route, with the volume
+ * chip when the book belongs to a series (the live stage). The brand
+ * link is the same door (`/`) on every face, so it carries the same
+ * name everywhere (#1027) — a second label would rename the
+ * destination, not describe it. There is no Breadcrumb component (D1):
+ * this crumb is the shell's place indicator, and the workspace ribbon
+ * survives inside the writing workspace as the designed second level.
  *
  * Beside the breadcrumb: the save chip, reading the same LIVE sync owner
  * as the rail foot and the editor foot (`saveStatus.ts` — Task 12 wired it;
@@ -53,16 +60,10 @@ import { useSettingsQuery } from "../lib/query";
 import { SAVE_FACES, SAVE_TONE_CLASS, useSaveStatus } from "../lib/saveStatus";
 import { useShellOverlay } from "../lib/shellOverlays";
 import { Icon } from "../ui/icons";
+import { usePageTitleValue } from "../lib/pageTitle";
 import { initialsFrom, useChromeNovels } from "./chrome";
 import { HelpCentreDialog } from "./HelpCentreDialog";
-
-/** The brand serif, the BookCover pattern: one stack, read from the token.
- *  Book titles wear it — the typographic discipline reserves it for them. */
-const SERIF = "[font-family:var(--font-serif)]";
-
-/** The shell's focus ring on every control the bar offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
+import { FOCUS, SERIF } from "../ui/card";
 
 /**
  * The user block (W7 Task 3) — the settings-allgemein draft's wired tile.
@@ -354,6 +355,22 @@ export function TopBar({
   // The statistics face (#1037): writing's second shelf surface — a global
   // page, so the shelf's face would name the wrong place, as on settings.
   const statisticsFace = !bookFace && pathname === "/statistics";
+  // D1: the showing page's published name is the crumb's second term —
+  // read through the shared hook the shelves publish with, so the bar
+  // and the tab can never disagree about where the reader stands. The
+  // route-computed faces below are only the fallback while nothing has
+  // published yet (the chunk still loading, or no provider above):
+  // the book's title on a book route, the settings location across the
+  // hub and its subpages (#981), statistics, then the shelf.
+  const publishedTitle = usePageTitleValue();
+  const fallbackPlace = bookFace
+    ? (active?.title ?? "—")
+    : settingsFace
+      ? t("shell.nav.settings")
+      : statisticsFace
+        ? t("shell.topbar.statistics")
+        : t("shell.topbar.shelf");
+  const place = publishedTitle ?? fallbackPlace;
   const rows = (novels.data ?? []).filter((novel) => novel.archived_at == null);
   const totalWords = rows.reduce((sum, novel) => sum + novel.word_count, 0);
 
@@ -396,7 +413,7 @@ export function TopBar({
                 room) on B14's label (#1027 — one name for `/` on every face). */}
             <Link
               to="/"
-              className={`hidden shrink-0 text-muted transition-colors hover:text-foreground sm:inline ${FOCUS}`}
+              className={`hidden min-h-6 shrink-0 items-center text-muted transition-colors hover:text-foreground sm:inline-flex ${FOCUS}`}
             >
               {t("shell.topbar.atelier")}
             </Link>
@@ -404,7 +421,7 @@ export function TopBar({
               /
             </span>
             <span className={`${SERIF} truncate text-base font-semibold tracking-tight text-foreground`}>
-              {active?.title ?? "—"}
+              {place}
             </span>
             {active?.series_volume != null && (
               <span className="ml-2 shrink-0 rounded border border-border bg-surface-container-low px-1.5 py-0.5 font-mono text-[10px] text-muted">
@@ -412,35 +429,15 @@ export function TopBar({
               </span>
             )}
           </>
-        ) : settingsFace ? (
-          <>
-            <Link to="/" className={`shrink-0 text-muted transition-colors hover:text-foreground ${FOCUS}`}>
-              {t("shell.topbar.atelier")}
-            </Link>
-            <span aria-hidden="true" className="text-outline-variant">
-              /
-            </span>
-            <span className="truncate font-semibold text-foreground">{t("shell.nav.settings")}</span>
-          </>
-        ) : statisticsFace ? (
-          <>
-            <Link to="/" className={`shrink-0 text-muted transition-colors hover:text-foreground ${FOCUS}`}>
-              {t("shell.topbar.atelier")}
-            </Link>
-            <span aria-hidden="true" className="text-outline-variant">
-              /
-            </span>
-            <span className="truncate font-semibold text-foreground">{t("shell.topbar.statistics")}</span>
-          </>
         ) : (
           <>
-            <Link to="/" className={`shrink-0 text-muted transition-colors hover:text-foreground ${FOCUS}`}>
+            <Link to="/" className={`inline-flex min-h-6 shrink-0 items-center text-muted transition-colors hover:text-foreground ${FOCUS}`}>
               {t("shell.topbar.atelier")}
             </Link>
             <span aria-hidden="true" className="text-outline-variant">
               /
             </span>
-            <span className="truncate font-semibold text-foreground">{t("shell.topbar.shelf")}</span>
+            <span className="truncate font-semibold text-foreground">{place}</span>
           </>
         )}
         {/* The save chip — the draft's sync-state geometry (tile 3), the

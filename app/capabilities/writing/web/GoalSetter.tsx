@@ -22,15 +22,11 @@ import { queryClient, useSettings } from "@shell/lib/query";
 import { useEscapeRefusal, useModalKeys } from "@shell/ui/modalKeys";
 
 import { formatGoalInput, parseWordGoal } from "./bookSettings";
-import { ErrorLine, Spinner } from "./TreeDialogs";
+import { ErrorLine } from "./TreeDialogs";
 import { useUpdateChapter, useUpdateSettings } from "./workspace";
-
-/** The shell's focus ring on every control the dialog offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
-
-/** The brand serif, the BookCover pattern: one stack, read from the token. */
-const SERIF = "[font-family:var(--font-serif)]";
+import { Button } from "@shell/ui/button";
+import { SERIF } from "@shell/ui/card";
+import { Input } from "@shell/ui/input";
 
 export function GoalSetterDialog({
   kind,
@@ -79,7 +75,6 @@ export function GoalSetterDialog({
   const fieldRef = useRef<HTMLInputElement | null>(null);
   const headingId = useId();
   const fieldId = useId();
-  const hintId = useId();
 
   // Focus lands on the one field; every close returns it to the opener —
   // the element whose affordance raised the setter.
@@ -156,54 +151,36 @@ export function GoalSetterDialog({
           )}
         </div>
         <div>
-          <label htmlFor={fieldId} className="mb-1 block text-meta font-medium text-foreground">
-            {label}
-          </label>
-          <input
+          {/* D8: the shared Input owns the wiring — aria-describedby names
+              the hint AND the error together, always (the audit's live
+              defect: the hint dropped out exactly when the error stood,
+              and the error carried no id to name). */}
+          <Input
             id={fieldId}
-            ref={fieldRef}
+            label={label}
+            hint={t("writing.workspace.goal.hint")}
+            {...(fieldError ? { error: t("writing.workspace.goal.invalid") } : {})}
+            ref={(el) => {
+              fieldRef.current = el instanceof HTMLInputElement ? el : null;
+            }}
             type="text"
             inputMode="numeric"
             value={raw}
-            aria-invalid={fieldError}
-            aria-describedby={fieldError ? undefined : hintId}
             onChange={(event) => {
               setRaw(event.target.value);
               setFieldError(false);
             }}
-            className={`w-full rounded border bg-surface-container-low px-2.5 py-1.5 font-mono text-body tabular-nums text-foreground ${FOCUS} ${
-              fieldError ? "border-danger" : "border-border"
-            }`}
+            className="font-mono tabular-nums"
           />
-          {fieldError ? (
-            <p role="alert" className="mt-1 text-meta leading-tight text-danger">
-              {t("writing.workspace.goal.invalid")}
-            </p>
-          ) : (
-            <p id={hintId} className="mt-1 text-meta text-muted">
-              {t("writing.workspace.goal.hint")}
-            </p>
-          )}
         </div>
         {error && <ErrorLine message={t("writing.workspace.goal.error")} onRetry={save} />}
         <div className="flex items-center justify-end gap-2 border-t border-rule pt-3">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onClose}
-            className={`rounded border border-border px-2.5 py-1.5 text-meta text-muted transition-colors hover:bg-surface-container-low ${FOCUS} ${busy ? "cursor-not-allowed opacity-50" : ""}`}
-          >
+          <Button variant="secondary" size="sm" disabled={busy} onClick={onClose}>
             {t("writing.workspace.crud.cancel")}
-          </button>
-          <button
-            type="button"
-            disabled={busy || !ready}
-            onClick={save}
-            className={`inline-flex items-center gap-1.5 rounded bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-all hover:opacity-95 ${FOCUS} ${busy || !ready ? "cursor-not-allowed opacity-60" : ""}`}
-          >
-            {busy && <Spinner />}
+          </Button>
+          <Button variant="primary" size="sm" busy={busy} disabled={busy || !ready} onClick={save}>
             {busy ? t("writing.workspace.crud.busy") : t("writing.workspace.crud.save")}
-          </button>
+          </Button>
         </div>
       </div>
     </div>

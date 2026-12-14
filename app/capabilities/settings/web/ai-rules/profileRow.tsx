@@ -6,6 +6,7 @@
 import { useTranslation } from "@shell/lib/i18n";
 import type { MessageKey } from "@shell/lib/i18n";
 import { Icon } from "@shell/ui/icons";
+import { Spinner } from "@shell/ui/spinner";
 import { type EmbeddingProfile, type WireError } from "../embeddingQuery";
 import {
   BUTTON,
@@ -13,7 +14,6 @@ import {
   GHOST_BUTTON,
   CheckStamp,
   DeleteRefusalFace,
-  Spinner,
   TestRefusalFace,
 } from "./embeddingShared";
 

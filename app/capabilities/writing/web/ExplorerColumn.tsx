@@ -245,7 +245,7 @@ export function ExplorerColumn({
               type="button"
               disabled={createBusy}
               onClick={onCreateChapter}
-              className={`mt-3 flex w-full items-center justify-center gap-1 rounded bg-primary px-2 py-1.5 text-[11px] font-medium text-primary-foreground shadow-sm transition-all hover:opacity-95 ${FOCUS} ${createBusy ? "cursor-not-allowed opacity-50" : ""}`}
+              className={`mt-3 flex w-full items-center justify-center gap-1 rounded bg-primary px-2 py-1.5 text-[11px] font-medium text-primary-foreground shadow-sm transition-[opacity] hover:opacity-95 ${FOCUS} ${createBusy ? "cursor-not-allowed opacity-50" : ""}`}
             >
               <Icon name="plus" size={13} />
               <span>{t("writing.workspace.emptyBook.action")}</span>

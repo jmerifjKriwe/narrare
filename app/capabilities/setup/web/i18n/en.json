@@ -89,7 +89,7 @@
   "setup.basis.status.incomplete": "Step {step} of {total} incomplete",
   "setup.basis.titleError": "A working title is still missing — it carries your work until the first page.",
   "setup.basis.titleLabel": "Working title of the manuscript",
-  "setup.basis.titlePlaceholder": "e.g. The Sound of the Ice...",
+  "setup.basis.titlePlaceholder": "e.g. The Sound of the Ice…",
   "setup.basis.titleSync": "The title syncs to the cover in real time",
   "setup.basis.wordsLabel": "Target length of the manuscript",
   "setup.basis.wordsUnit": "words",

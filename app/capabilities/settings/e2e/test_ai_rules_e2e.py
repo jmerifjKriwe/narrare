@@ -48,6 +48,7 @@ from app.capabilities.settings.e2e.helpers import (
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.stack import WEB_URL
 from app.kernel.testing.texts import t
+from app.kernel.testing.viewport import assert_page_fits
 
 if TYPE_CHECKING:
     from app.kernel.testing.stack import Stack
@@ -61,7 +62,6 @@ HUB_LABEL = t("shell.hub.label")
 GENERAL = t("shell.hub.general")
 AI_RULES = t("shell.hub.aiRules")
 ATELIER = t("shell.topbar.atelier")
-SETTINGS_LABEL = t("shell.nav.settings")
 SHELF_LABEL = t("shell.topbar.shelf")
 PROVIDERS_HEADING = t("settings.ai.section.providers")
 CREATE_SUBMIT = t("settings.ai.create.submit")
@@ -116,14 +116,23 @@ def test_the_hub_chrome_carries_the_area_routes_on_both_pages(page: Page, instal
     expect(nav.get_by_role("link", name=GENERAL)).not_to_have_attribute("aria-current", "page")
 
     # A direct load of the subroute carries the same topbar — the browser's
-    # own entry, not only the hub's client-side door. The crumb names the
-    # settings location; the shelf is never the place here (#981).
+    # own entry, not only the hub's client-side door. The crumb's place is
+    # the published page title (D1's hook consolidation): the AI-rules page
+    # publishes its name, so the bar reads KI-Regeln — the subpage's own
+    # published name, never the shelf (#981).
     goto_ai_rules(page)
     topbar = page.get_by_role("banner")
     expect(topbar.get_by_role("link", name=ATELIER)).to_have_attribute("href", "/")
-    expect(topbar.get_by_text(SETTINGS_LABEL)).to_be_visible()
+    expect(topbar.get_by_text(t("settings.ai.pageTitle"))).to_be_visible()
     expect(topbar).not_to_contain_text(SHELF_LABEL)
     assert_accessible(page)
+
+    # Task 9 (catalog A9): the composed document fits its width — the task
+    # rows' selects wrap instead of widening the page (the audit's clipped
+    # 1604px cells), at the standing width and at the 320px floor.
+    assert_page_fits(page)
+    page.set_viewport_size({"width": 320, "height": 900})
+    assert_page_fits(page)
 
 
 def test_the_provider_create_keeps_the_key_exactly_once(page: Page, installed: Stack) -> None:
@@ -468,3 +477,29 @@ def test_the_dark_ai_rules_clear_the_axe_floor(page: Page, installed: Stack) -> 
     page.keyboard.press("Escape")
     expect(page.get_by_role("alertdialog")).to_have_count(0)
     assert_accessible(page)
+
+    # Task 9 (D3 rendered proof): the make-default door on the non-default
+    # card measures at least 24px in both dimensions.
+    box = card.get_by_role("button", name=t("settings.ai.models.makeDefault")).bounding_box()
+    assert box is not None and box["width"] >= 24 and box["height"] >= 24, box
+
+
+def test_the_master_switch_asks_before_it_turns_ai_off(page: Page, installed: Stack) -> None:
+    """The D12-promoted AiOffDialog face on the settings path (Task 9): the
+    diagnose card's master switch, turned toward off, opens the shared
+    confirmation — axe-clean on the settings tokens — and the safe answer
+    writes nothing: the switch still stands on afterwards."""
+    goto_ai_rules(page)
+    expect_ai_rules(page)
+    switch = page.get_by_test_id("ai-master-switch")
+    expect(switch).to_be_visible()
+    expect(switch).to_have_attribute("aria-checked", "true")
+    switch.scroll_into_view_if_needed()
+    switch.click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog).to_be_visible()
+    expect(dialog.get_by_text(t("app.aiOff.title"))).to_be_visible()
+    assert_accessible(page)
+    dialog.get_by_role("button", name=t("app.aiOff.back")).click()
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    expect(switch).to_have_attribute("aria-checked", "true")

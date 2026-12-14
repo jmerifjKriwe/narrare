@@ -933,3 +933,46 @@ describe("du-tone — the catalogs speak to the writer", () => {
     );
   });
 });
+
+describe("Task 9 — D2 heading conformance and the D8 form standard", () => {
+  it("the page heading is the one visible h1 on the shared size (D2)", async () => {
+    renderSettings();
+    const h1 = await screen.findByRole("heading", { level: 1, name: catalogText(de, "settings.heading") });
+    expect(h1.className).toContain("text-3xl");
+    expect(h1.className).toContain("font-semibold");
+    expect(h1.className).not.toContain("text-hero");
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+  });
+
+  it("the profile fields wear the shared control face", async () => {
+    renderSettings();
+    await screen.findByLabelText(catalogText(de, "settings.author.label"));
+    expect(authorInput().className).toContain("rounded-[var(--radius-control)]");
+    expect(authorInput().className).toContain("h-9");
+    expect(goalInput().className).toContain("h-9");
+  });
+
+  it("the goal field names hint and error together while the error stands (D8)", async () => {
+    renderSettings();
+    await screen.findByLabelText(catalogText(de, "settings.author.label"));
+    fireEvent.change(goalInput(), { target: { value: "abc" } });
+    fireEvent.click(saveButton());
+    const goal = goalInput();
+    expect(goal.getAttribute("aria-invalid")).toBe("true");
+    const describedBy = goal.getAttribute("aria-describedby") ?? "";
+    expect(describedBy).toContain("settings-daily-goal-hint");
+    expect(describedBy).toContain("settings-daily-goal-error");
+    expect(document.getElementById("settings-daily-goal-error")?.textContent).toBe(
+      catalogText(de, "settings.goal.invalid"),
+    );
+    expect(document.getElementById("settings-daily-goal-hint")?.textContent).toBe(
+      catalogText(de, "settings.goal.hint"),
+    );
+  });
+
+  it("the follow-browser door carries a 24px hit area (D3)", async () => {
+    renderSettings();
+    const label = await screen.findByText(catalogText(de, "settings.language.followBrowser"));
+    expect(label.closest("label")?.className).toContain("min-h-6");
+  });
+});

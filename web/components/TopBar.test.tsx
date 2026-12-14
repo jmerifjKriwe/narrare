@@ -40,6 +40,7 @@ import { setSaveStatus } from "@shell/lib/saveStatus";
 import { apiMock, reply } from "@shell/lib/test/api";
 import { catalogText, de } from "@shell/lib/test/catalogs";
 import { settings } from "@shell/lib/test/fixtures";
+import { PageTitleProvider, usePageTitle } from "@shell/lib/pageTitle";
 import { TopBar } from "./TopBar";
 
 const api = apiMock();
@@ -179,6 +180,33 @@ const statisticsRoute = createRoute({
   ),
 });
 
+/** A page that publishes its own name the way the real pages do — the
+ * provider stands over the bar and the page alike, as in the shell. */
+function Publisher({ title }: { title: string }) {
+  usePageTitle(title);
+  return null;
+}
+const publishedShelfRoute = createRoute({
+  getParentRoute: () => testRoot,
+  path: "/published-shelf",
+  component: () => (
+    <PageTitleProvider>
+      <TopBar />
+      <Publisher title="Veröffentlichter Regalname" />
+    </PageTitleProvider>
+  ),
+});
+const publishedSettingsRoute = createRoute({
+  getParentRoute: () => testRoot,
+  path: "/settings/published",
+  component: () => (
+    <PageTitleProvider>
+      <TopBar />
+      <Publisher title="KI-Regeln" />
+    </PageTitleProvider>
+  ),
+});
+
 function renderTopBar(path = "/") {
   const router = createRouter({
     routeTree: testRoot.addChildren([
@@ -188,6 +216,8 @@ function renderTopBar(path = "/") {
       aiRulesRoute,
       promptsRoute,
       statisticsRoute,
+      publishedShelfRoute,
+      publishedSettingsRoute,
     ]),
     history: createMemoryHistory({ initialEntries: [path] }),
   });
@@ -229,6 +259,8 @@ describe("the topbar — the shelf face (tile 7)", () => {
     renderTopBar("/");
     const root = await screen.findByRole("link", { name: catalogText(de, "shell.topbar.atelier") });
     expect(root.getAttribute("href")).toBe("/");
+    // D3: the crumb link carries the 24px height floor (measured 38x17px).
+    expect(root.className).toContain("min-h-6");
     expect(screen.getByText(catalogText(de, "shell.topbar.shelf"))).toBeTruthy();
   });
 
@@ -270,6 +302,20 @@ describe("the topbar — the book face (the live stage)", () => {
     renderTopBar("/novels/bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
     await screen.findByText("Winterhaus");
     expect(screen.queryByText(/Band/)).toBeNull();
+  });
+});
+
+describe("the topbar — the published page title (D1)", () => {
+  it("reads the shelf crumb from usePageTitleValue when the page publishes", async () => {
+    renderTopBar("/published-shelf");
+    expect(await screen.findByText("Veröffentlichter Regalname")).toBeTruthy();
+    expect(screen.queryByText(catalogText(de, "shell.topbar.shelf"))).toBeNull();
+  });
+
+  it("reads a settings subpage crumb from its published name, not the generic settings face", async () => {
+    renderTopBar("/settings/published");
+    expect(await screen.findByText("KI-Regeln")).toBeTruthy();
+    expect(screen.queryByText(catalogText(de, "shell.nav.settings"))).toBeNull();
   });
 });
 

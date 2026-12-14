@@ -68,13 +68,7 @@ import {
   type SceneEntry,
   type ZenFocusMode,
 } from "./workspace";
-
-/** The brand serif, the BookCover pattern: one stack, read from the token. */
-const SERIF = "[font-family:var(--font-serif)]";
-
-/** The shell's focus ring on every control the room offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
+import { FOCUS, SERIF } from "@shell/ui/card";
 
 /** The trap's stop list — the LeaveGuard's own, plus the prose textbox
  *  (contenteditable), so the wrap reads the room's real seats. */
@@ -261,7 +255,7 @@ export function ZenMode({
             disabled={zenBusy}
             aria-label={t(zenBusy ? "writing.workspace.zen.exitBusy" : "writing.workspace.zen.exit")}
             aria-keyshortcuts="Escape"
-            className={`group flex items-center gap-2 rounded-lg border border-border/70 bg-card/80 px-3 py-1.5 text-meta text-muted shadow-sm backdrop-blur-md transition-all hover:bg-card hover:text-foreground ${FOCUS} ${zenBusy ? "cursor-not-allowed opacity-60" : ""}`}
+            className={`group flex items-center gap-2 rounded-lg border border-border/70 bg-card/80 px-3 py-1.5 text-meta text-muted shadow-sm backdrop-blur-md transition-colors hover:bg-card hover:text-foreground ${FOCUS} ${zenBusy ? "cursor-not-allowed opacity-60" : ""}`}
           >
             {zenBusy ? <Spinner tone="muted" /> : <Icon name="arrowLeft" size={15} />}
             <span>{t(zenBusy ? "writing.workspace.zen.exitBusy" : "writing.workspace.zen.exit")}</span>
@@ -281,7 +275,7 @@ export function ZenMode({
               <button
                 type="button"
                 onClick={onOverwrite}
-                className={`flex items-center gap-1 text-[11px] font-semibold underline underline-offset-2 hover:opacity-80 ${FOCUS}`}
+                className={`flex min-h-6 items-center gap-1 text-[11px] font-semibold underline underline-offset-2 hover:opacity-80 ${FOCUS}`}
               >
                 {t("writing.workspace.foot.overwrite")}
               </button>
@@ -310,7 +304,7 @@ export function ZenMode({
               type="button"
               onClick={timer.toggle}
               aria-label={t(timer.running ? "writing.workspace.zen.timer.pause" : "writing.workspace.zen.timer.resume")}
-              className={`flex h-5 w-5 items-center justify-center rounded-full bg-secondary-container/60 text-primary transition-colors hover:bg-secondary-container ${FOCUS}`}
+              className={`flex h-6 w-6 items-center justify-center rounded-full bg-secondary-container/60 text-primary transition-colors hover:bg-secondary-container ${FOCUS}`}
             >
               <Icon name={timer.running ? "pause" : "play"} size={12} />
             </button>
@@ -321,7 +315,7 @@ export function ZenMode({
               type="button"
               onClick={timer.reset}
               aria-label={t("writing.workspace.zen.timer.reset")}
-              className={`flex h-5 w-5 items-center justify-center rounded-full text-muted transition-colors hover:text-foreground ${FOCUS}`}
+              className={`flex h-6 w-6 items-center justify-center rounded-full text-muted transition-colors hover:text-foreground ${FOCUS}`}
             >
               <Icon name="refresh" size={12} />
             </button>
@@ -414,7 +408,7 @@ export function ZenMode({
                 type="button"
                 onClick={() => setFocus(preset.mode)}
                 aria-pressed={focus === preset.mode}
-                className={`rounded-full px-3 py-1 text-meta transition-all ${FOCUS} ${
+                className={`min-h-6 rounded-full px-3 py-1 text-meta transition-[background-color,border-color,color,box-shadow] ${FOCUS} ${
                   focus === preset.mode
                     ? "border border-border/50 bg-card font-semibold text-primary shadow-sm"
                     : "zen-preset-idle font-medium hover:text-foreground"
@@ -443,7 +437,7 @@ export function ZenMode({
             type="button"
             onClick={toggleFullscreen}
             aria-label={t(fullscreen ? "writing.workspace.zen.fullscreenExit" : "writing.workspace.zen.fullscreen")}
-            className={`flex h-8 w-8 items-center justify-center rounded-full text-muted transition-all hover:bg-soft hover:text-foreground ${FOCUS}`}
+            className={`flex h-8 w-8 items-center justify-center rounded-full text-muted transition-colors hover:bg-soft hover:text-foreground ${FOCUS}`}
           >
             <Icon name={fullscreen ? "fullscreenExit" : "fullscreen"} size={16} />
           </button>

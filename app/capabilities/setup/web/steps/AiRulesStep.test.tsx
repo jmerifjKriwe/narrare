@@ -104,7 +104,7 @@ describe("the AI-rules step — the draft's catalog", () => {
     renderAiRules();
 
     expect(
-      await screen.findByRole("heading", { level: 1, name: catalogText(de, "setup.aiRules.heroTitle") }),
+      await screen.findByRole("heading", { level: 2, name: catalogText(de, "setup.aiRules.heroTitle") }),
     ).toBeTruthy();
     // The tab's name is pushed by `usePageTitle`'s effect, one commit after the
     // heading exists — and the shell's `applyBaseTitle` effect re-composes it
@@ -315,7 +315,19 @@ describe("the AI-rules step's header", () => {
     expect(radios[0]!.getAttribute("aria-checked")).toBe("true");
 
     fireEvent.click(screen.getByRole("radio", { name: "English" }));
-    await screen.findByRole("heading", { level: 1, name: en["setup.aiRules.heroTitle"] });
+    await screen.findByRole("heading", { level: 2, name: en["setup.aiRules.heroTitle"] });
     expect(api.PATCH).toHaveBeenCalledWith("/api/settings", { body: { locale: "en" } });
+  });
+});
+
+describe("Task 10 — heading ownership (D2)", () => {
+  it("the WizardHeader owns the one h1; the step hero stands below it as the step title", async () => {
+    renderAiRules();
+    await screen.findByRole("heading", { level: 1, name: catalogText(de, "setup.welcome.wordmark") });
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    expect(
+      screen.getByRole("heading", { level: 2, name: catalogText(de, "setup.aiRules.heroTitle") }),
+    ).toBeTruthy();
+    expect(screen.getAllByRole("banner")).toHaveLength(1);
   });
 });

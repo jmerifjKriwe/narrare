@@ -38,12 +38,9 @@ import {
   usePassageSearch,
 } from "./writingQuery";
 import { useDocumentsQuery } from "@shell/lib/query";
-import { FOCUS } from "@shell/ui/card";
+import { FOCUS, SERIF } from "@shell/ui/card";
 import { Icon } from "@shell/ui/icons";
 import { useEscapeRefusal, useModalKeys } from "@shell/ui/modalKeys";
-
-/** The brand serif, the BookCover pattern: one stack, read from the token. */
-const SERIF = "[font-family:var(--font-serif)]";
 
 /** The chip and row excerpt budget: past 80 characters the visible text
  *  truncates with an ellipsis; the full passage stays on the chip's
@@ -471,7 +468,7 @@ export function DetachPassageDialog({
           ref={cancelRef}
           disabled={busy}
           onClick={onClose}
-          className={`rounded bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-all hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
+          className={`rounded bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity] hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
         >
           {t("writing.workspace.crud.cancel")}
         </button>

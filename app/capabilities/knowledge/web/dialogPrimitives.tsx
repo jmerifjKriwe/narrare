@@ -4,15 +4,15 @@
  * composes. Pure presentation over the translation seam.
  */
 
-import { useEffect, useId, useRef, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import type { Entity } from "@shell/lib/api/client";
 import { useTranslation } from "@shell/lib/i18n";
-import { FOCUS } from "@shell/ui/card";
+import { FOCUS, SERIF } from "@shell/ui/card";
+export { SERIF };
 import { Icon } from "@shell/ui/icons";
+import { FieldShell, Input, inputFace } from "@shell/ui/input";
 import { useModalKeys } from "@shell/ui/modalKeys";
-
-/** The brand serif, the BookCover pattern: one stack, read from the token. */
-export const SERIF = "[font-family:var(--font-serif)]";
+import { Spinner as SharedSpinner } from "@shell/ui/spinner";
 
 /** The schema's bounds, mirrored on the inputs so the writer meets them
  *  before the wire does: the name column's width, the relation type's cap. */
@@ -20,15 +20,14 @@ export const NAME_MAX = 200;
 
 export const RELATION_TYPE_MAX = 80;
 
-export const INPUT =
-  "w-full rounded border border-border bg-surface-container-low px-2.5 py-1.5 text-body text-foreground";
-
-/** The shell's busy face (the quick menu's spinner): a ring with one
- *  transparent quarter, turning. No glyph — the motion is the mark. */
+/** The shell's busy face: the shared spinner (Task 7) in the tone the
+ *  button it rides speaks — primary ink on the primary door, danger on
+ *  the destructive one. */
 export function Spinner({ tone = "primary" }: { tone?: "primary" | "danger" }) {
-  const ring = tone === "danger" ? "border-danger" : "border-primary-foreground";
   return (
-    <span aria-hidden="true" className={`h-3.5 w-3.5 shrink-0 animate-spin rounded-full border border-t-transparent ${ring}`} />
+    <span className={tone === "danger" ? "text-danger" : "text-primary-foreground"}>
+      <SharedSpinner />
+    </span>
   );
 }
 
@@ -47,7 +46,7 @@ export function ErrorLine({ message, onRetry }: { message: string; onRetry: () =
           <button
             type="button"
             onClick={onRetry}
-            className={`mt-1 inline-flex items-center gap-1 text-meta font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
+            className={`mt-1 inline-flex min-h-6 items-center gap-1 text-meta font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
           >
             {t("knowledge.crud.retry")}
             <Icon name="refresh" size={12} />
@@ -110,7 +109,7 @@ export function Modal({
     <div
       data-testid="modal-scrim"
       role="presentation"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[1px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[1px] [overscroll-behavior:contain]"
       onMouseDown={(event) => {
         if (scrimDismiss && event.target === event.currentTarget) onDismiss();
       }}
@@ -122,7 +121,7 @@ export function Modal({
         aria-labelledby={headingId}
         aria-describedby={bodyId}
         data-testid={panelTestId}
-        className={panelClassName}
+        className={`${panelClassName} [overscroll-behavior:contain]`}
       >
         {/* The edit's keyboard hold note: empty until Escape meets an
             unsaved or running dialog, then the sentence the reader hears. */}
@@ -194,7 +193,7 @@ export function FormFooter({ busy, onClose, onSave }: { busy: boolean; onClose: 
         type="button"
         disabled={busy}
         onClick={onSave}
-        className={`inline-flex items-center gap-1.5 rounded bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-all hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
+        className={`inline-flex items-center gap-1.5 rounded bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
       >
         {busy && <Spinner />}
         {busy ? t("knowledge.crud.busy") : t("knowledge.crud.save")}
@@ -203,6 +202,10 @@ export function FormFooter({ busy, onClose, onSave }: { busy: boolean; onClose: 
   );
 }
 
+/** The labelled fields ride the shared Input and FieldShell (Task 7, D8):
+ *  hint and error stand beside the field under it, and the control's
+ *  aria-describedby names both whenever they stand — the required guard's
+ *  words are the field's own error now, never a sibling line beside it. */
 export function LabelledInput({
   label,
   value,
@@ -210,6 +213,8 @@ export function LabelledInput({
   inputRef,
   maxLength,
   list,
+  hint,
+  error,
 }: {
   label: string;
   value: string;
@@ -217,24 +222,23 @@ export function LabelledInput({
   inputRef?: RefObject<HTMLInputElement | null>;
   maxLength?: number;
   list?: string;
+  hint?: string;
+  error?: string;
 }) {
-  const id = useId();
   return (
-    <div>
-      <label htmlFor={id} className="mb-1 block text-meta font-medium text-foreground">
-        {label}
-      </label>
-      <input
-        id={id}
-        ref={inputRef}
-        type="text"
-        value={value}
-        maxLength={maxLength}
-        list={list}
-        onChange={(event) => onChange(event.target.value)}
-        className={`${INPUT} ${FOCUS}`}
-      />
-    </div>
+    <Input
+      ref={(el) => {
+        if (inputRef !== undefined) inputRef.current = el instanceof HTMLInputElement ? el : null;
+      }}
+      type="text"
+      label={label}
+      {...(hint !== undefined ? { hint } : {})}
+      {...(error !== undefined ? { error } : {})}
+      value={value}
+      {...(maxLength !== undefined ? { maxLength } : {})}
+      {...(list !== undefined ? { list } : {})}
+      onChange={(event) => onChange(event.target.value)}
+    />
   );
 }
 
@@ -242,25 +246,26 @@ export function LabelledTextarea({
   label,
   value,
   onChange,
+  hint,
+  error,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
+  hint?: string;
+  error?: string;
 }) {
-  const id = useId();
   return (
-    <div>
-      <label htmlFor={id} className="mb-1 block text-meta font-medium text-foreground">
-        {label}
-      </label>
-      <textarea
-        id={id}
-        value={value}
-        rows={4}
-        onChange={(event) => onChange(event.target.value)}
-        className={`${INPUT} resize-y leading-relaxed ${FOCUS}`}
-      />
-    </div>
+    <Input
+      multiline
+      rows={4}
+      label={label}
+      {...(hint !== undefined ? { hint } : {})}
+      {...(error !== undefined ? { error } : {})}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      className="resize-y leading-relaxed"
+    />
   );
 }
 
@@ -269,30 +274,38 @@ export function LabelledSelect({
   value,
   onChange,
   selectRef,
+  hint,
+  error,
   children,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   selectRef?: RefObject<HTMLSelectElement | null>;
+  hint?: string;
+  error?: string;
   children: ReactNode;
 }) {
-  const id = useId();
   return (
-    <div>
-      <label htmlFor={id} className="mb-1 block text-meta font-medium text-foreground">
-        {label}
-      </label>
-      <select
-        id={id}
-        ref={selectRef}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        className={`${INPUT} ${FOCUS}`}
-      >
-        {children}
-      </select>
-    </div>
+    <FieldShell
+      label={label}
+      {...(hint !== undefined ? { hint } : {})}
+      {...(error !== undefined ? { error } : {})}
+    >
+      {(wire) => (
+        <select
+          id={wire.id}
+          ref={selectRef}
+          value={value}
+          aria-describedby={wire.describedBy}
+          aria-invalid={wire.invalid}
+          onChange={(event) => onChange(event.target.value)}
+          className={`h-9 ${inputFace} ${error !== undefined ? "border-danger" : "border-border"} ${FOCUS}`}
+        >
+          {children}
+        </select>
+      )}
+    </FieldShell>
   );
 }
 
@@ -312,16 +325,6 @@ export function EntityOptions({ entities, exclude }: { entities: readonly Entity
           </option>
         ))}
     </>
-  );
-}
-
-/** A validation line — the required guard's own words, shown once a save was
- *  attempted against an incomplete answer. */
-export function ValidationLine({ message }: { message: string }) {
-  return (
-    <p role="alert" className="text-meta leading-tight text-danger">
-      {message}
-    </p>
   );
 }
 
@@ -365,7 +368,7 @@ export function ConfirmFooter({
         ref={cancelRef}
         disabled={busy}
         onClick={onCancel}
-        className={`rounded bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-all hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
+        className={`rounded bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
       >
         {t("knowledge.crud.cancel")}
       </button>

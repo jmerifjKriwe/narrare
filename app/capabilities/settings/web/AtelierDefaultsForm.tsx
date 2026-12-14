@@ -36,15 +36,9 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation, type MessageKey } from "@shell/lib/i18n";
 import { queryClient } from "@shell/lib/query";
 import { useUpdateSettings } from "./settingsQuery";
-import { FOCUS } from "@shell/ui/card";
-import { DramaticFormSelect } from "@shell/ui/dramaticFormSelect";
+import { FOCUS, SERIF } from "@shell/ui/card";
+import { Select } from "@shell/ui/select";
 import { Icon } from "@shell/ui/icons";
-
-/** The brand serif, the BookCover pattern: one stack, read from the token. */
-const SERIF = "[font-family:var(--font-serif)]";
-
-/** The draft's input face — the card ground, the amber focus border. */
-const INPUT = `w-full rounded border border-border bg-panel px-3.5 py-2.5 text-body text-foreground transition-colors focus:border-primary ${FOCUS}`;
 
 /** The three author typologies — the kernel's ids, the draft's cards. */
 const TYPOLOGIES: readonly { id: string; label: MessageKey; body: MessageKey }[] = [
@@ -219,7 +213,7 @@ export function AtelierDefaultsForm({ row }: { row: AtelierRow }) {
           clear();
         }}
         aria-label={t("settings.atelier.clearField", { field: t(field) })}
-        className={`rounded px-1.5 py-0.5 text-[11px] text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
+        className={`inline-flex min-h-6 items-center rounded px-1.5 py-0.5 text-meta text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
       >
         {t("settings.atelier.clear")}
       </button>
@@ -334,18 +328,24 @@ export function AtelierDefaultsForm({ row }: { row: AtelierRow }) {
           >
             {t("settings.atelier.form.label")}
           </label>
-          <DramaticFormSelect
+          <Select
             id="settings-atelier-form"
             name="dramatic_form"
-            value={form}
-            options={FORMS.map((entry) => ({ id: entry.id, label: t(entry.label) }))}
+            value={form ?? ""}
+            options={[
+              ...FORMS.map((entry) => ({ value: entry.id, label: t(entry.label) })),
+              // A stored answer outside the canonical vocabulary rides as
+              // its own option, so it stays visible and clearable instead
+              // of reading as no form (the DramaticFormSelect contract).
+              ...(form !== null && form !== "" && !FORMS.some((entry) => entry.id === form)
+                ? [{ value: form, label: t("settings.atelier.form.custom", { form }) }]
+                : []),
+            ]}
             noneLabel={t("settings.atelier.form.none")}
-            customLabel={(custom) => t("settings.atelier.form.custom", { form: custom })}
             onChange={(value) => {
               if (busy) return;
-              setForm(value);
+              setForm(value === "" ? null : value);
             }}
-            inputClassName={INPUT}
             wrapperClassName="md:w-1/2"
           />
         </div>
@@ -489,7 +489,7 @@ export function AtelierDefaultsForm({ row }: { row: AtelierRow }) {
                 if (busy) return;
                 setCanon(Number(event.target.value));
               }}
-              className={`h-2 w-full cursor-pointer accent-primary ${FOCUS}`}
+              className={`min-h-6 w-full cursor-pointer accent-primary ${FOCUS}`}
             />
             <div className="flex justify-between gap-2 px-0.5 text-meta text-muted">
               <span>{t("settings.atelier.canon.stop1")}</span>
@@ -539,7 +539,7 @@ export function AtelierDefaultsForm({ row }: { row: AtelierRow }) {
             <button
               type="submit"
               disabled={busy || !dirty}
-              className={`rounded bg-primary px-4 py-2 text-meta font-semibold text-primary-foreground shadow-sm transition-all hover:opacity-95 ${FOCUS} ${busy || !dirty ? "cursor-not-allowed opacity-60" : ""}`}
+              className={`rounded-[var(--radius-control)] bg-primary px-4 py-2 text-meta font-semibold text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 ${FOCUS} ${busy || !dirty ? "cursor-not-allowed opacity-60" : ""}`}
             >
               {busy ? t("settings.atelier.saving") : t("settings.atelier.save")}
             </button>

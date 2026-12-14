@@ -366,3 +366,25 @@ describe("the Updates section", () => {
     fetchState.mockRestore();
   });
 });
+
+describe("Task 9 — D8 shared-Input wiring", () => {
+  it("invalid stands beside the field and both hint and error are named", () => {
+    renderSection();
+    fireEvent.change(intervalInput(), { target: { value: "0" } });
+    const input = intervalInput();
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    const describedBy = input.getAttribute("aria-describedby") ?? "";
+    expect(describedBy).toContain("settings-update-interval-hint");
+    expect(describedBy).toContain("settings-update-interval-error");
+    expect(document.getElementById("settings-update-interval-error")?.textContent).toBe(INVALID);
+    expect(document.getElementById("settings-update-interval-hint")?.textContent).toBe(
+      catalogText(de, "settings.update.hint"),
+    );
+  });
+
+  it("the field wears the shared control face", () => {
+    renderSection();
+    expect(intervalInput().className).toContain("rounded-[var(--radius-control)]");
+    expect(intervalInput().className).toContain("h-9");
+  });
+});

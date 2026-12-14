@@ -6,9 +6,10 @@
  * already pins the mapping, the variant axis and the edges; this file pins
  * what the component does with them.
  *
- * The rulings it obeys: ground/ink ride LITERAL Tailwind utilities (R2 — no
- * dynamic concatenation, no inline var(), because Tailwind v4 only emits the
- * classes it sees verbatim); the three variants are three real compositions,
+ * The rulings it obeys: ground/ink ride LITERAL Tailwind utilities (R2 — no dynamic
+ * concatenation; the cover's crease, rim, shadow, type and edge radius ride
+ * their tokens through literal var() utilities (D11), because Tailwind v4
+ * only emits the classes it sees verbatim); the three variants are three real compositions,
  * not one layout with a different attribute (R10, spec Sektion 03); dark mode
  * keeps the pigment and adds only the uniform white-8% rim and the deeper
  * contact shadow (R9, spec Sektion 06). The edges (Sektion 05) must never break
@@ -97,7 +98,7 @@ describe("BookCover anatomy", () => {
     const { container } = render(<BookCover title="Dead Signal" size="wizard" />);
     const cls = root(container).className;
     expect(root(container).classList.contains("rounded-l-none")).toBe(true);
-    expect(root(container).classList.contains("rounded-r-[6px]")).toBe(true);
+    expect(root(container).classList.contains("rounded-r-[var(--cover-radius-6)]")).toBe(true);
     // The uniform 1px rim on three sides (R9): never the spine side.
     for (const side of ["border-t", "border-r", "border-b"]) {
       expect(root(container).classList.contains(side)).toBe(true);
@@ -105,23 +106,23 @@ describe("BookCover anatomy", () => {
     expect(root(container).classList.contains("border-l")).toBe(false);
     // white/8 in the dark half, transparent in the light one — the app's
     // color-scheme mechanism, not a media query that a forced theme outruns.
-    expect(cls).toContain("[border-color:light-dark(transparent,rgba(255,255,255,0.08))]");
+    expect(cls).toContain("[border-color:var(--cover-rim)]");
     // Both tactile shadows ported verbatim, switched by light-dark(). The
     // arbitrary-property form is deliberate: a shadow utility with an
     // arbitrary light-dark() value would misread it as a shadow *color*,
     // since light-dark() is a color function.
-    expect(cls).toContain("[box-shadow:light-dark(");
-    expect(cls).toContain("rgba(44,24,16,0.06)");
-    expect(cls).toContain("rgba(0,0,0,0.6)");
-    expect(cls).toContain("rgba(0,0,0,0.45)");
+    // The tactile shadows ride --cover-shadow (D11): the token carries the
+    // light-dark() layers, no literal colours ride the class.
+    expect(cls).toContain("[box-shadow:var(--cover-shadow)]");
+    expect(cls).not.toContain("rgba(");
   });
 
   it("scales the right radius with the book (R13, Sektion 04); the spine stays square", () => {
     const radii: Record<CoverSize, string> = {
-      wizard: "rounded-r-[6px]", // spec 701
-      hero: "rounded-r-[5px]", // spec 724
-      shelf: "rounded-r-[4px]", // spec 747
-      mini: "rounded-r-[2px]", // spec 764
+      wizard: "rounded-r-[var(--cover-radius-6)]", // spec 701 (D11 token)
+      hero: "rounded-r-[var(--cover-radius-5)]", // spec 724 (D11 token)
+      shelf: "rounded-r-[var(--cover-radius-4)]", // spec 747 (D11 token)
+      mini: "rounded-r-[var(--cover-radius-2)]", // spec 764 (D11 token)
     };
     for (const size of Object.keys(radii) as CoverSize[]) {
       const { container, unmount } = render(<BookCover title="Dead Signal" size={size} />);
@@ -139,10 +140,10 @@ describe("BookCover anatomy", () => {
 
   it("ports the spine crease: pale grounds the pale crease, dark grounds the black", () => {
     const cases: Array<[string, string]> = [
-      ["Mystery", "rgba(44,24,16,0.2)"], // pale ground → pale crease
-      ["Lyrik", "rgba(44,24,16,0.2)"], // fallback linen → pale crease
-      ["Literary", "rgba(0,0,0,0.28)"], // sepia → black crease
-      ["Science Fiction", "rgba(0,0,0,0.28)"], // ink → black crease
+      ["Mystery", "[background-image:var(--cover-crease-pale)]"], // pale ground -> pale crease (D11 token)
+      ["Lyrik", "[background-image:var(--cover-crease-pale)]"], // fallback linen -> pale crease (D11 token)
+      ["Literary", "[background-image:var(--cover-crease)]"], // sepia -> black crease (D11 token)
+      ["Science Fiction", "[background-image:var(--cover-crease)]"], // ink -> black crease (D11 token)
     ];
     for (const [genre, marker] of cases) {
       const { container, unmount } = render(
@@ -160,7 +161,7 @@ describe("BookCover anatomy", () => {
     const full = render(<BookCover title="Dead Signal" size="wizard" />);
     const deboss = root(full.container).querySelector(".inset-\\[6px\\]");
     expect(deboss).not.toBeNull();
-    expect(deboss?.classList.contains("rounded-r-[4px]")).toBe(true);
+    expect(deboss?.classList.contains("rounded-r-[var(--cover-radius-4)]")).toBe(true);
     // The drafted gold rides the cover's own token (--cover-deboss in
     // globals.css), not the raw Tailwind palette; the opacity stays drafted.
     expect(deboss?.classList.contains("border-cover-deboss/20")).toBe(true);
@@ -174,9 +175,9 @@ describe("BookCover anatomy", () => {
 describe("BookCover per-size matrix (Sektion 04)", () => {
   it("sets the eyebrow type per size (R14): wizard 9px, hero 8px, shelf 7px", () => {
     const types: Record<"wizard" | "hero" | "shelf", [string, string]> = {
-      wizard: ["text-[9px]", "tracking-widest"], // spec 704
-      hero: ["text-[8px]", "tracking-widest"], // spec 727
-      shelf: ["text-[7px]", "tracking-wider"], // spec 750
+      wizard: ["[font-size:var(--cover-font-9)]", "tracking-widest"], // spec 704 (D11 token)
+      hero: ["[font-size:var(--cover-font-8)]", "tracking-widest"], // spec 727 (D11 token)
+      shelf: ["[font-size:var(--cover-font-7)]", "tracking-wider"], // spec 750 (D11 token)
     };
     for (const size of Object.keys(types) as Array<"wizard" | "hero" | "shelf">) {
       const { container, unmount } = render(
@@ -460,13 +461,13 @@ describe("BookCover edges (spec Sektion 05)", () => {
   it("gives a one-word title the larger monumental scale", () => {
     const short = render(<BookCover title="Echo" genre="Fantasy" size="wizard" />);
     const shortTitle = short.getByText("Echo");
-    expect(shortTitle.classList.contains("text-[28px]")).toBe(true);
+    expect(shortTitle.classList.contains("[font-size:var(--cover-font-28)]")).toBe(true);
     expect(shortTitle.classList.contains("leading-none")).toBe(true);
     expect(shortTitle.classList.contains("tracking-wide")).toBe(true);
     short.unmount();
 
     const normal = render(<BookCover title="Dead Signal" genre="Fantasy" size="wizard" />);
-    expect(normal.getByText("Dead Signal").classList.contains("text-[21px]")).toBe(true);
+    expect(normal.getByText("Dead Signal").classList.contains("[font-size:var(--cover-font-21)]")).toBe(true);
   });
 
   it("shows the localized Anonymus for a null, empty or whitespace author", () => {

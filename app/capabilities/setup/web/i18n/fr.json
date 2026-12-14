@@ -89,7 +89,7 @@
   "setup.basis.status.incomplete": "Étape {step} sur {total} incomplète",
   "setup.basis.titleError": "Un titre de travail manque encore — il porte ton œuvre jusqu'à la première page.",
   "setup.basis.titleLabel": "Titre de travail du manuscrit",
-  "setup.basis.titlePlaceholder": "p. ex. Le Son de la glace...",
+  "setup.basis.titlePlaceholder": "p. ex. Le Son de la glace…",
   "setup.basis.titleSync": "Le titre se synchronise en temps réel sur la couverture",
   "setup.basis.wordsLabel": "Longueur cible du manuscrit",
   "setup.basis.wordsUnit": "mots",

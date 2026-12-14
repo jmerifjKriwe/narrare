@@ -27,6 +27,7 @@
 import { useRef, useState } from "react";
 import { useTranslation } from "@shell/lib/i18n";
 import { FOCUS } from "@shell/ui/card";
+import { FieldShell, inputFace } from "@shell/ui/input";
 import { Icon, type IconName } from "@shell/ui/icons";
 import { usePreviewPrompt, usePromptDiff, useSavePrompt, type WireError } from "./promptsQuery";
 import { RefusalFace } from "./refusal";
@@ -37,11 +38,7 @@ const MONO = "[font-family:var(--font-mono)]";
 
 
 const CHIP =
-  `rounded px-2.5 py-1 text-meta font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`;
-
-
-const TEXTAREA =
-  `min-h-56 w-full resize-y rounded border border-border bg-surface p-3 text-meta leading-relaxed text-foreground outline-none transition-shadow focus:border-focus focus:ring-1 focus:ring-focus disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`;
+  `rounded-[var(--radius-control)] px-2.5 py-1 text-meta font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`;
 
 
 /** The bundled keys' glyphs, in the draft's icon order. The registry's key
@@ -280,24 +277,31 @@ export function PromptEditor(props: {
               </span>
             </div>
             <div className="p-3">
-              <textarea
-                ref={textareaRef}
-                data-testid="draft-textarea"
-                aria-label={
-                  scope.tier === "novel" && scope.novelTitle !== null
-                    ? t("prompts.editor.draft.title.novel", { novel: scope.novelTitle })
-                    : t("prompts.editor.draft.title.global")
-                }
-                spellCheck={false}
-                value={draft}
-                disabled={resetPending}
-                onChange={(event) => {
-                  if (resetPending) return;
-                  setDraft(event.target.value);
-                  setSavedFace(false);
-                }}
-                className={TEXTAREA}
-              />
+              <FieldShell id="prompts-draft">
+                {(wire) => (
+                  <textarea
+                    ref={textareaRef}
+                    id={wire.id}
+                    data-testid="draft-textarea"
+                    aria-label={
+                      scope.tier === "novel" && scope.novelTitle !== null
+                        ? t("prompts.editor.draft.title.novel", { novel: scope.novelTitle })
+                        : t("prompts.editor.draft.title.global")
+                    }
+                    aria-describedby={wire.describedBy}
+                    aria-invalid={wire.invalid}
+                    spellCheck={false}
+                    value={draft}
+                    disabled={resetPending}
+                    onChange={(event) => {
+                      if (resetPending) return;
+                      setDraft(event.target.value);
+                      setSavedFace(false);
+                    }}
+                    className={`${inputFace} border-border min-h-56 w-full resize-y py-2 leading-relaxed disabled:cursor-not-allowed ${FOCUS}`}
+                  />
+                )}
+              </FieldShell>
             </div>
           </div>
         </div>
@@ -312,7 +316,7 @@ export function PromptEditor(props: {
           {failure !== null && <RefusalFace failure={failure} />}
           {save.isPending && <p className="text-meta text-muted">{t("prompts.editor.save.busy")}</p>}
           <details className="rounded border border-border bg-surface p-3 text-meta">
-            <summary className="cursor-pointer text-muted transition-colors hover:text-foreground">
+            <summary className="min-h-6 cursor-pointer text-muted transition-colors hover:text-foreground">
               {t("prompts.reasons.title")}
             </summary>
             <div className="mt-2 grid grid-cols-1 gap-2 md:grid-cols-2">

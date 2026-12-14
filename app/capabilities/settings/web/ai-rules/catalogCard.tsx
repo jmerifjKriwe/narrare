@@ -9,6 +9,7 @@ import { useLocalizedError } from "@shell/lib/api/errors";
 import { formatNumber } from "@shell/lib/format";
 import { useTranslation } from "@shell/lib/i18n";
 import { Icon } from "@shell/ui/icons";
+import { Spinner } from "@shell/ui/spinner";
 import {
   formatSize,
   useEmbeddingActivateEntry,
@@ -17,7 +18,7 @@ import {
   type CatalogEntry,
   type WireError,
 } from "../embeddingQuery";
-import { BUTTON, CHIP, FOCUS, PRIMARY_BUTTON, Spinner, entryName, isCatalogKey } from "./embeddingShared";
+import { BUTTON, CHIP, FOCUS, PRIMARY_BUTTON, entryName, isCatalogKey } from "./embeddingShared";
 
 
 /** One catalogue card: the entry's facts, its state's footer, and the
@@ -125,7 +126,7 @@ export function CatalogCard({
             href={entry.license_url}
             target="_blank"
             rel="noreferrer"
-            className={`inline-flex items-center gap-1 text-meta text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
+            className={`inline-flex min-h-6 items-center gap-1 text-meta text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
           >
             <Icon name="openInNew" size={12} />
             {entry.license_key !== null && isCatalogKey(entry.license_key) ? t(entry.license_key) : entry.license_id}
@@ -137,7 +138,7 @@ export function CatalogCard({
         )}
         {gated && (
           <div className="flex flex-wrap items-center gap-2 pt-1.5">
-            <label className="flex cursor-pointer select-none items-center gap-2">
+            <label className="flex min-h-6 cursor-pointer select-none items-center gap-2">
               <input
                 type="checkbox"
                 data-testid={`embedding-license-${entry.id}`}

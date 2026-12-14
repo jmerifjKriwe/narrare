@@ -67,7 +67,10 @@ import { useTranslation, type MessageKey } from "@shell/lib/i18n";
 import { usePageTitle } from "@shell/lib/pageTitle";
 import { invalidateSourceSearch, useSourceSearch, useUploadDocument } from "./knowledgeQuery";
 import { queryClient, refused, useDocumentsQuery, useNovelQuery } from "@shell/lib/query";
-import { CARD_EYEBROW, FOCUS } from "@shell/ui/card";
+import { CARD_EYEBROW, FOCUS, SERIF } from "@shell/ui/card";
+import { EmptyState, ErrorState, LoadingState } from "@shell/ui/feedback";
+import { Spinner } from "@shell/ui/spinner";
+import { SubBar } from "@shell/ui/subBar";
 import { Icon } from "@shell/ui/icons";
 
 import { DeleteDocumentDialog } from "./crudDialogs";
@@ -76,9 +79,6 @@ import { formatBytes, isTextFile, MAX_UPLOAD_BYTES, titleExtensions } from "./so
 const SOURCES_PATH = "/novels/$novelId/knowledge/sources";
 const GRAPH_PATH = "/novels/$novelId/knowledge/graph";
 const DOSSIERS_PATH = "/novels/$novelId/knowledge/dossiers";
-
-/** The brand serif, the BookCover pattern: one stack, read from the token. */
-const SERIF = "[font-family:var(--font-serif)]";
 
 /** The upload's refusals, each named in its own words — the client-side
  *  bounds and the server's answers share the vocabulary (a 413 IS the
@@ -117,13 +117,6 @@ function classifyUpload(error: unknown): UploadRefusal {
   return "failed";
 }
 
-/** The shell's busy face (the crud dialogs' spinner): a ring with one
- *  transparent quarter, turning. No glyph — the motion is the mark. */
-function Spinner() {
-  return (
-    <span aria-hidden="true" className="h-3.5 w-3.5 shrink-0 animate-spin rounded-full border border-primary-foreground border-t-transparent" />
-  );
-}
 
 type EmbeddingState = components["schemas"]["EmbeddingStateRead"];
 
@@ -283,13 +276,16 @@ export function SourcesPage() {
       {/* The subbar — the view label and the two sibling doors (the Tasks
           3/5 mechanism, extended to the third surface). Documents are the
           library's, so no selection travels. */}
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-surface-container-low px-4 py-2">
-        <span className="flex items-center gap-1.5 rounded-full border border-rule bg-card px-3 py-1 text-meta font-semibold text-foreground shadow-card">
-          <span className="text-primary">
-            <Icon name="autoStories" size={15} />
-          </span>
-          {t("knowledge.sources.title")}
-        </span>
+      <SubBar
+        label={
+          <>
+            <span className="text-primary">
+              <Icon name="autoStories" size={15} />
+            </span>
+            {t("knowledge.sources.title")}
+          </>
+        }
+      >
         <button
           type="button"
           data-testid="sources-graph-door"
@@ -306,7 +302,7 @@ export function SourcesPage() {
         >
           <Icon name="viewList" size={14} /> {t("knowledge.dossiers.title")}
         </button>
-      </div>
+      </SubBar>
 
       {/* The draft's centered column: the header, the search, the archive,
           the two honest gap areas. The body scrolls; the subbar stays. */}
@@ -327,7 +323,7 @@ export function SourcesPage() {
                   </>
                 )}
               </div>
-              <h1 className={`${SERIF} text-2xl font-semibold text-foreground lg:text-3xl`}>{t("knowledge.sources.title")}</h1>
+              <h1 className={`${SERIF} text-3xl font-semibold tracking-tight text-foreground`}>{t("knowledge.sources.title")}</h1>
               <p className="mt-1 max-w-2xl text-body text-muted">{t("knowledge.sources.description")}</p>
             </div>
             <button
@@ -336,7 +332,7 @@ export function SourcesPage() {
               disabled={uploadBusy}
               aria-busy={uploadBusy}
               onClick={() => fileInputRef.current?.click()}
-              className={`flex shrink-0 items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-4 py-2 text-label font-semibold text-primary-foreground shadow-sm transition-all hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
+              className={`flex shrink-0 items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-4 py-2 text-label font-semibold text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
             >
               {uploadBusy ? <Spinner /> : <Icon name="uploadFile" size={16} />}
               {uploadBusy ? t("knowledge.sources.uploadBusy") : t("knowledge.sources.upload")}
@@ -377,7 +373,7 @@ export function SourcesPage() {
                   uploadSetupPath !== null && (
                     <a
                       href={uploadSetupPath}
-                      className={`mt-1 inline-block text-meta font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
+                      className={`mt-1 inline-flex min-h-6 items-center text-meta font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
                     >
                       {t("errors.aiSetup")}
                     </a>
@@ -386,7 +382,7 @@ export function SourcesPage() {
                   <button
                     type="button"
                     onClick={retryUpload}
-                    className={`mt-1 inline-flex items-center gap-1 text-meta font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
+                    className={`mt-1 inline-flex min-h-6 items-center gap-1 text-meta font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
                   >
                     {t("knowledge.graph.retry")}
                     <Icon name="refresh" size={12} />
@@ -487,7 +483,7 @@ export function SourcesPage() {
                         searchSetupPath !== null && (
                           <a
                             href={searchSetupPath}
-                            className={`inline-block text-meta font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
+                            className={`inline-flex min-h-6 items-center text-meta font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
                           >
                             {t("errors.aiSetup")}
                           </a>
@@ -530,7 +526,7 @@ export function SourcesPage() {
                               data-testid="sources-open-original"
                               disabled
                               title={t("knowledge.sources.viewNote")}
-                              className="flex cursor-not-allowed items-center gap-1 text-meta text-primary opacity-60"
+                              className="flex min-h-6 cursor-not-allowed items-center gap-1 text-meta text-primary opacity-60"
                             >
                               <Icon name="openInNew" size={13} /> {t("knowledge.sources.openOriginal")}
                             </button>
@@ -580,7 +576,7 @@ export function SourcesPage() {
                   {t("knowledge.sources.embedding.notConfiguredBody")}{" "}
                   <a
                     href="/settings/ai-regeln#sektion-einbettung"
-                    className={`inline-block text-meta font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
+                    className={`inline-flex min-h-6 items-center text-meta font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
                   >
                     {t("knowledge.sources.embedding.chooseModel")}
                   </a>
@@ -616,7 +612,7 @@ export function SourcesPage() {
                 disabled={reembed.isPending}
                 aria-busy={reembed.isPending}
                 onClick={() => reembed.mutate()}
-                className={`flex shrink-0 items-center gap-1.5 self-start rounded-[var(--radius-control)] bg-primary px-4 py-2 text-label font-semibold text-primary-foreground shadow-sm transition-all hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60 sm:self-center ${FOCUS}`}
+                className={`flex shrink-0 items-center gap-1.5 self-start rounded-[var(--radius-control)] bg-primary px-4 py-2 text-label font-semibold text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60 sm:self-center ${FOCUS}`}
               >
                 {reembed.isPending && <Spinner />}
                 {t("knowledge.sources.embedding.reembed", { count: staleCount })}
@@ -701,42 +697,34 @@ export function SourcesPage() {
               )}
             </div>
             {documents.isPending ? (
-              <p role="status" data-testid="sources-loading" className="py-4 text-center text-meta text-muted">
-                {t("knowledge.sources.loading")}
-              </p>
+              <LoadingState label={t("knowledge.sources.loading")} testId="sources-loading" />
             ) : documents.isError ? (
-              <div
-                role="alert"
-                data-testid="sources-load-error"
-                className="space-y-1.5 rounded-[var(--radius-surface)] border border-danger/40 bg-panel p-4 text-center"
-              >
-                <p className="text-meta text-danger">{t("knowledge.sources.loadFailed")}</p>
-                <button
-                  type="button"
-                  onClick={() => void documents.refetch()}
-                  className={`rounded border border-border bg-surface-container-low px-2.5 py-1 text-meta font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS}`}
-                >
-                  {t("knowledge.graph.retry")}
-                </button>
+              <div data-testid="sources-load-error">
+                <ErrorState
+                  title={t("knowledge.sources.loadFailed")}
+                  retryLabel={t("knowledge.graph.retry")}
+                  onRetry={() => void documents.refetch()}
+                />
               </div>
             ) : documentList.length === 0 ? (
-              <div data-testid="sources-empty" className="flex flex-col items-center gap-2 rounded-[var(--radius-surface)] border border-rule bg-card p-8 text-center shadow-card">
-                <span className="text-muted">
-                  <Icon name="uploadFile" size={28} />
-                </span>
-                <p className="text-body font-semibold text-foreground">{t("knowledge.sources.empty")}</p>
-                <p className="max-w-sm text-meta text-muted">{t("knowledge.sources.emptyNote")}</p>
+              <div data-testid="sources-empty">
+                <EmptyState
+                  icon={<Icon name="uploadFile" size={28} />}
+                  title={t("knowledge.sources.empty")}
+                  description={t("knowledge.sources.emptyNote")}
+                >
                 <button
                   type="button"
                   data-testid="sources-empty-upload"
                   disabled={uploadBusy}
                   aria-busy={uploadBusy}
                   onClick={() => fileInputRef.current?.click()}
-                  className={`mt-1 flex items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-4 py-2 text-label font-semibold text-primary-foreground shadow-sm transition-all hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
+                  className={`mt-1 flex items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-4 py-2 text-label font-semibold text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
                 >
                   {uploadBusy ? <Spinner /> : <Icon name="uploadFile" size={16} />}
                   {uploadBusy ? t("knowledge.sources.uploadBusy") : t("knowledge.sources.upload")}
                 </button>
+                </EmptyState>
               </div>
             ) : (
               <div className="overflow-hidden rounded-[var(--radius-surface)] border border-rule bg-card shadow-card">

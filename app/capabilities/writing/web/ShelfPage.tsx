@@ -18,6 +18,7 @@ import { ShelfHero } from "./ShelfHero";
 import { ShelfSearch } from "./ShelfSearch";
 import { ShelfSearchEmpty } from "./ShelfSearchEmpty";
 import { ShelfError, ShelfLoading } from "./ShelfStates";
+import { FOCUS, SERIF } from "@shell/ui/card";
 
 /**
  * The library shelf — the `shelf` draft family ported 1:1 onto the shell's
@@ -67,13 +68,6 @@ import { ShelfError, ShelfLoading } from "./ShelfStates";
  * cloud_off → warning (the set's established failure face), quill →
  * editNote, info → document.
  */
-
-/** The brand serif, the BookCover pattern: one stack, read from the token. */
-const SERIF = "[font-family:var(--font-serif)]";
-
-/** The shell's focus ring on every control this page offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
 
 /** One metric chip — the draft's quick-metrics geometry. */
 function MetricChip({

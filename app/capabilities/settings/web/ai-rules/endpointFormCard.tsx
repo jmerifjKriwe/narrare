@@ -13,7 +13,9 @@ import {
   type EmbeddingTestResult,
 } from "../embeddingQuery";
 import { FamilyFace } from "./providersSection";
-import { BUTTON, INPUT, PRIMARY_BUTTON, Spinner } from "./embeddingShared";
+import { Input } from "@shell/ui/input";
+import { Spinner } from "@shell/ui/spinner";
+import { BUTTON, PRIMARY_BUTTON } from "./embeddingShared";
 
 
 /** The endpoint form: the fields, the by-value probe, the immediate
@@ -69,61 +71,45 @@ export function EndpointFormCard() {
         <p className="text-meta text-muted">{t("settings.ai.embedding.endpoint.subtitle")}</p>
       </div>
       <form data-testid="embedding-endpoint-form" className="space-y-4" onSubmit={submit}>
-        <label className="block space-y-1">
-          <span className="block text-label font-medium text-foreground">{t("settings.ai.embedding.endpoint.name")}</span>
-          <input
-            type="text"
-            value={name}
-            required
-            maxLength={120}
-            onChange={(event) => setName(event.target.value)}
-            className={INPUT}
-          />
-        </label>
-        <label className="block space-y-1">
-          <span className="block text-label font-medium text-foreground">{t("settings.ai.embedding.endpoint.baseUrl")}</span>
-          <input
-            type="text"
-            value={baseUrl}
-            required
-            onChange={(event) => setBaseUrl(event.target.value)}
-            className={`${INPUT} font-mono text-meta`}
-          />
-        </label>
-        <label className="block space-y-1">
-          <span className="block text-label font-medium text-foreground">{t("settings.ai.embedding.endpoint.apiKey")}</span>
-          <input
-            type="password"
-            value={apiKey}
-            autoComplete="off"
-            aria-describedby="embedding-endpoint-api-key-hint"
-            onChange={(event) => setApiKey(event.target.value)}
-            className={INPUT}
-          />
-        </label>
-        <span id="embedding-endpoint-api-key-hint" className="block text-[11px] text-muted">
-          {t("settings.ai.embedding.endpoint.apiKeyHint")}
-        </span>
-        <label className="block space-y-1">
-          <span className="block text-label font-medium text-foreground">{t("settings.ai.embedding.endpoint.model")}</span>
-          <input
-            type="text"
-            value={model}
-            required
-            onChange={(event) => setModel(event.target.value)}
-            className={INPUT}
-          />
-        </label>
-        <label className="block space-y-1">
-          <span className="block text-label font-medium text-foreground">{t("settings.ai.embedding.endpoint.dimensions")}</span>
-          <input
-            type="text"
-            inputMode="numeric"
-            value={dimensions}
-            onChange={(event) => setDimensions(event.target.value)}
-            className={INPUT}
-          />
-        </label>
+        <Input
+          label={t("settings.ai.embedding.endpoint.name")}
+          type="text"
+          value={name}
+          required
+          maxLength={120}
+          onChange={(event) => setName(event.target.value)}
+        />
+        <Input
+          label={t("settings.ai.embedding.endpoint.baseUrl")}
+          type="text"
+          value={baseUrl}
+          required
+          onChange={(event) => setBaseUrl(event.target.value)}
+          className="font-mono"
+        />
+        <Input
+          id="embedding-endpoint-api-key"
+          label={t("settings.ai.embedding.endpoint.apiKey")}
+          hint={t("settings.ai.embedding.endpoint.apiKeyHint")}
+          type="password"
+          value={apiKey}
+          autoComplete="off"
+          onChange={(event) => setApiKey(event.target.value)}
+        />
+        <Input
+          label={t("settings.ai.embedding.endpoint.model")}
+          type="text"
+          value={model}
+          required
+          onChange={(event) => setModel(event.target.value)}
+        />
+        <Input
+          label={t("settings.ai.embedding.endpoint.dimensions")}
+          type="text"
+          inputMode="numeric"
+          value={dimensions}
+          onChange={(event) => setDimensions(event.target.value)}
+        />
         <p className="text-meta leading-relaxed text-muted">{t("settings.ai.embedding.endpoint.containerHint")}</p>
         {probe.isError && <FamilyFace error={probe.error} />}
         {create.isError && <FamilyFace error={create.error} />}

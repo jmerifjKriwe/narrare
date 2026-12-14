@@ -3,9 +3,7 @@ import { formatDay, formatNumber } from "@shell/lib/format";
 import { useTranslation } from "@shell/lib/i18n";
 
 import { bookRows } from "./statistics";
-
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
+import { FOCUS } from "@shell/ui/card";
 
 /** The book choice and the per-book table: one select above the chart's
  *  table, every book with its window total, share, active days and best

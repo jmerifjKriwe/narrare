@@ -377,3 +377,28 @@ describe("the language switcher", () => {
     await waitFor(() => expect(readPreSetupLocale()).toBe("fr"));
   });
 });
+
+describe("Task 10 — welcome banner and door targets (D2/D3)", () => {
+  it("the welcome header is the one banner and its hero stays the one h1", async () => {
+    renderWelcome();
+    await screen.findByRole("heading", { level: 1 });
+    expect(screen.getAllByRole("banner")).toHaveLength(1);
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+  });
+
+  it("the demo card's door carries a 24px hit area (D3)", async () => {
+    renderWelcome();
+    await screen.findByRole("heading", { level: 1 });
+    const door = screen.getByRole("link", { name: new RegExp(catalogText(de, "setup.welcome.card2.cta")) });
+    expect(door.className).toContain("min-h-6");
+  });
+
+  it("the handbook door and the disabled import door carry 24px hit areas (D3, review I2)", async () => {
+    renderWelcome();
+    await screen.findByRole("heading", { level: 1 });
+    const handbook = screen.getByText(catalogText(de, "setup.welcome.trustLink")).closest("a")!;
+    expect(handbook.className).toContain("min-h-6");
+    const importDoor = screen.getByText(catalogText(de, "setup.welcome.card3.cta")).closest("button")!;
+    expect(importDoor.className).toContain("min-h-6");
+  });
+});
