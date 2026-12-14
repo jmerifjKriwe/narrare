@@ -306,11 +306,16 @@ def _reopen_settings_dark(page: Page, settings: Locator, profile: Locator) -> No
     _scroll_to_show_bottom(settings, profile, margin=20)
 
 
-def _reopen_prompts_dark(page: Page, prompts: Locator) -> None:
-    page.goto(f"{WEB}/settings/prompts")
+def _require_prompts_ready(page: Page, prompts: Locator) -> None:
+    """Wait until the prompts page shows its catalog and selected editor."""
     expect(prompts).to_be_visible()
     expect(page.get_by_test_id("prompt-card")).to_have_count(6)
     expect(page.get_by_test_id("prompts-editor")).to_be_visible()
+
+
+def _reopen_prompts_dark(page: Page, prompts: Locator) -> None:
+    page.goto(f"{WEB}/settings/prompts")
+    _require_prompts_ready(page, prompts)
 
 
 def _open_workspace(page: Page, novel_id: str) -> None:
@@ -1063,10 +1068,8 @@ def _capture(
     #     catalog to its bottom.
     page.goto(f"{WEB}/settings/prompts")
     prompts = page.get_by_test_id("prompts-page")
-    expect(prompts).to_be_visible()
     cards = page.get_by_test_id("prompt-card")
-    expect(cards).to_have_count(6)
-    expect(page.get_by_test_id("prompts-editor")).to_be_visible()
+    _require_prompts_ready(page, prompts)
     _require_inside(cards.nth(0), name="first prompt card", top=TOP_BAR_HEIGHT)
     _append_written(written, _shot(page, out, "30-prompts", only=shots))
     _append_written(
