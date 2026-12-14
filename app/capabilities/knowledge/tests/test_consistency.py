@@ -70,7 +70,7 @@ AGREEING_BODIES = (
 
 def _client() -> AsyncClient:
     """Create an HTTP client that drives the real application through ASGI."""
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    return AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost")
 
 
 def _resolving(
@@ -505,10 +505,11 @@ async def test_a_rerun_after_a_dead_outcome_write_makes_one_run_and_one_call(
     """The terminal commit landed, the lane's outcome write died: the re-run
     finds the run, returns its outcome, and makes no second provider pass
     (design §9.1) — one run, one call, one finding set."""
-    import app.capabilities.knowledge.jobs as jobs
 
     provider = _ScriptedProvider((_findings_json("Mira: 34 vs. 37"),))
-    monkeypatch.setattr(jobs, "require_provider", _resolving(provider))
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.consistency.require_provider", _resolving(provider)
+    )
     async with _client() as client:
         novel_id = await _novel_with_chapters(client, CONTRADICTING_BODIES)
         job_id = await _enqueue_check(client, novel_id)
@@ -601,9 +602,10 @@ async def test_a_malformed_answer_fails_the_job_and_writes_nothing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Verify invalid provider output exhausts retries without findings or audit rows."""
-    import app.capabilities.knowledge.jobs as jobs
 
-    monkeypatch.setattr(jobs, "require_provider", _resolving(_GarbageProvider()))
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.consistency.require_provider", _resolving(_GarbageProvider())
+    )
 
     async with _client() as client:
         novel_id = await _novel_with_chapters(client, CONTRADICTING_BODIES)
@@ -893,10 +895,11 @@ async def test_a_novel_beyond_the_bound_is_checked_in_groups(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Two chapters that cannot share a pass become two calls and one merge."""
-    import app.capabilities.knowledge.jobs as jobs
 
     provider = _ScriptedProvider((_findings_json("Mira altert"), _findings_json("Tom altert")))
-    monkeypatch.setattr(jobs, "require_provider", _resolving(provider))
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.consistency.require_provider", _resolving(provider)
+    )
 
     async with _client() as client:
         novel_id = await _novel_with_chapters(client, ("x" * 12_000, "y" * 12_000))
@@ -921,10 +924,11 @@ async def test_the_same_summary_from_two_groups_is_filed_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A contradiction both passes report is one card, not two."""
-    import app.capabilities.knowledge.jobs as jobs
 
     provider = _ScriptedProvider((_findings_json("Mira altert"), _findings_json("Mira altert")))
-    monkeypatch.setattr(jobs, "require_provider", _resolving(provider))
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.consistency.require_provider", _resolving(provider)
+    )
 
     async with _client() as client:
         novel_id = await _novel_with_chapters(client, ("x" * 12_000, "y" * 12_000))
@@ -947,10 +951,11 @@ async def test_an_oversized_chapter_is_skipped_by_name(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The chapter over the bound never reaches the provider and is named."""
-    import app.capabilities.knowledge.jobs as jobs
 
     provider = _ScriptedProvider((_findings_json(),))
-    monkeypatch.setattr(jobs, "require_provider", _resolving(provider))
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.consistency.require_provider", _resolving(provider)
+    )
 
     async with _client() as client:
         novel_id = await _novel_with_chapters(client, ("x" * 20_001, "Mira ist 34."))
@@ -973,10 +978,11 @@ async def test_a_novel_of_only_oversized_chapters_makes_no_call(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Nothing to check is done, not a failure: no call, every name skipped."""
-    import app.capabilities.knowledge.jobs as jobs
 
     provider = _ScriptedProvider(())
-    monkeypatch.setattr(jobs, "require_provider", _resolving(provider))
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.consistency.require_provider", _resolving(provider)
+    )
 
     async with _client() as client:
         novel_id = await _novel_with_chapters(client, ("x" * 20_001, "y" * 20_001))
@@ -1004,10 +1010,11 @@ async def test_a_novel_of_only_skipped_chapters_still_leaves_one_run(
     """The second zero-pass shape pins the same one-run rule: every chapter
     over the bound is done with the same skipped result, one run row, zero
     versions and zero calls — nothing skipped is ever referenced."""
-    import app.capabilities.knowledge.jobs as jobs
 
     provider = _ScriptedProvider(())
-    monkeypatch.setattr(jobs, "require_provider", _resolving(provider))
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.consistency.require_provider", _resolving(provider)
+    )
 
     async with _client() as client:
         novel_id = await _novel_with_chapters(client, ("x" * 20_001, "y" * 20_001))
@@ -1041,7 +1048,6 @@ async def test_an_override_saved_midrun_moves_neither_the_prompts_nor_the_versio
     renders differ by nothing but the snapshot's source — so byte-identical
     prompts are the pin (design §9.3: the fingerprint is the recorded
     prompt's identity, and the renders read the same snapshot it hashed)."""
-    import app.capabilities.knowledge.jobs as jobs
     from app.kernel.auth import LOCAL_USER_ID
     from app.kernel.prompts import prompt_fingerprint, prompt_sources
 
@@ -1070,7 +1076,9 @@ async def test_an_override_saved_midrun_moves_neither_the_prompts_nor_the_versio
     provider = _MidrunSaveProvider(
         (_findings_json("Mira altert"), _findings_json("Tom altert")), UUID(novel_id)
     )
-    monkeypatch.setattr(jobs, "require_provider", _resolving(provider))
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.consistency.require_provider", _resolving(provider)
+    )
     async with _client() as client:
         job_id = await _enqueue_check(client, novel_id)
         assert await _run_lane_once() is True
@@ -1119,7 +1127,6 @@ async def test_a_consistency_runner_without_a_provider_fails_the_job_by_name(
 ) -> None:
     """The runner's own check is the race guard: a job whose provider vanished
     ends failed, and its recorded failure carries the code the lane renders."""
-    import app.capabilities.knowledge.jobs as jobs
     from app.kernel.errors import ErrorCode, NotConfiguredError
 
     async def missing(session: AsyncSession, user_id: UUID, task_key: str) -> ResolvedProvider:
@@ -1128,7 +1135,7 @@ async def test_a_consistency_runner_without_a_provider_fails_the_job_by_name(
     async with _client() as client:
         novel_id = await _novel_with_chapters(client, AGREEING_BODIES)
         job_id = await _enqueue_check(client, novel_id)
-        monkeypatch.setattr(jobs, "require_provider", missing)
+        monkeypatch.setattr("app.capabilities.knowledge.consistency.require_provider", missing)
         assert await _run_lane_once() is True
         assert await _run_lane_once() is True
         job = (await client.get(f"/api/jobs/{job_id}")).json()
@@ -1183,7 +1190,6 @@ async def test_a_malformed_quote_drops_only_itself_in_the_job(
 ) -> None:
     """The job-level counterpart of the parse pin: three malformed quotes
     drop themselves, the valid one writes its span, the finding files."""
-    import app.capabilities.knowledge.jobs as jobs
 
     answer = dumps(
         {
@@ -1202,7 +1208,9 @@ async def test_a_malformed_quote_drops_only_itself_in_the_job(
         }
     )
     provider = _ScriptedProvider((answer,))
-    monkeypatch.setattr(jobs, "require_provider", _resolving(provider))
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.consistency.require_provider", _resolving(provider)
+    )
     async with _client() as client:
         novel_id = await _novel_with_chapters(client, CONTRADICTING_BODIES)
         job_id = await _enqueue_check(client, novel_id)
@@ -1311,14 +1319,15 @@ async def test_an_old_override_answer_still_files_its_finding(
     grounding and marked chapters kept, no quotes ask — plus a scripted
     answer without ``quotes`` still files its finding, bare, and fails
     nothing."""
-    import app.capabilities.knowledge.jobs as jobs
     from app.kernel.auth import LOCAL_USER_ID
     from app.kernel.prompts.models import PromptTemplateRepository
 
     provider = _ScriptedProvider(
         (_findings_json("Mira: 34 vs. 37"),),  # the old shape: no quotes key
     )
-    monkeypatch.setattr(jobs, "require_provider", _resolving(provider))
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.consistency.require_provider", _resolving(provider)
+    )
     async with Session() as session:
         await PromptTemplateRepository(session, LOCAL_USER_ID).save(
             CONSISTENCY_KEY, _PRE_WAVE_CONSISTENCY_TEMPLATE, None

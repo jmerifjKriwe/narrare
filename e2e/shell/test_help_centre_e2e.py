@@ -14,10 +14,12 @@ stored locale through the settings PATCH before the first navigation — the
 shell adopts it at boot, as the language switcher's own write does.
 """
 
+import time
+from contextlib import suppress
 from typing import TYPE_CHECKING
 
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Error, Page, Route, expect
 
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.stack import WEB_URL
@@ -40,6 +42,12 @@ FALLBACK_HINT_EN = "Shown in English — this topic has no translation in your l
 FALLBACK_HINT_DE = (
     "Wird auf Englisch gezeigt — für dieses Thema gibt es noch keine Übersetzung in deiner Sprache."
 )
+
+# The settled chrome's skip link and the published page names (D1/D5), in
+# the stored German the shell adopts at boot.
+SKIP_LINK_DE = "Zum Hauptinhalt springen"
+SHELF_TITLE_DE = "Das Bücherregal"
+SETTINGS_TITLE_DE = "Atelier-Einstellungen"
 
 # One writing topic, named by its registry title; its body's own sentence is
 # the proof the English text arrived (the topic exists only in English).
@@ -125,4 +133,96 @@ def test_the_help_chip_stays_visible_and_the_page_fits_on_a_phone(
     dialog_box = page.get_by_role("dialog").bounding_box()
     assert dialog_box is not None, "the help dialog did not render"
     assert dialog_box["x"] >= 0 and dialog_box["x"] + dialog_box["width"] <= 390, dialog_box
+    assert_accessible(page)
+
+
+def _hold(page: Page, pattern: str) -> list[Route]:
+    """Keep every matching request pending until the test releases it."""
+    held: list[Route] = []
+
+    def hold(route: Route) -> None:
+        held.append(route)
+
+    page.route(pattern, hold)
+    return held
+
+
+def _wait_held(page: Page, held: list[Route]) -> None:
+    deadline = time.monotonic() + 15
+    while not held and time.monotonic() < deadline:
+        page.wait_for_timeout(50)
+    assert held, "the held ask never reached the route handler"
+
+
+def _release(page: Page, pattern: str, held: list[Route]) -> None:
+    for route in held:
+        with suppress(Error):
+            route.continue_()
+    page.unroute(pattern)
+
+
+def test_the_first_tab_reaches_the_skip_link_and_activation_lands_on_main(
+    page: Page, installed: Stack
+) -> None:
+    """Settled chrome (D5): the first Tab lands on the skip link, it stands
+    visible while focused, and activating it moves focus to the one
+    ``#main`` — exactly one main and one banner header in the settled view."""
+    set_locale("de")
+    page.goto(BASE + "/")
+    skip = page.get_by_role("link", name=SKIP_LINK_DE, exact=True)
+    expect(skip).to_have_count(1)
+    expect(page.get_by_role("main")).to_have_count(1)
+    expect(page.get_by_role("banner")).to_have_count(1)
+
+    page.keyboard.press("Tab")
+    expect(skip).to_be_visible()
+    assert skip.evaluate("el => el === document.activeElement")
+
+    page.keyboard.press("Enter")
+    assert page.evaluate("document.activeElement?.id") == "main"
+    assert_accessible(page)
+
+
+def test_the_boot_face_carries_no_skip_link_until_the_chrome_settles(
+    page: Page, installed: Stack
+) -> None:
+    """While the settings ask pends, the boot branch is the face: it keeps
+    the single ``#main`` contract and renders no skip link (D5 settled-only);
+    releasing the ask settles the chrome, whose first focusable is the link."""
+    set_locale("de")
+    held = _hold(page, "**/api/settings*")
+    try:
+        page.goto(BASE + "/")
+        expect(page.get_by_test_id("shell-boot")).to_be_visible(timeout=30_000)
+        _wait_held(page, held)
+        expect(page.get_by_role("link", name=SKIP_LINK_DE, exact=True)).to_have_count(0)
+        expect(page.get_by_role("main")).to_have_count(1)
+        assert_accessible(page)
+    finally:
+        _release(page, "**/api/settings*", held)
+    expect(page.get_by_role("heading", name=SHELF_TITLE_DE, exact=True)).to_be_visible(
+        timeout=30_000
+    )
+    expect(page.get_by_role("link", name=SKIP_LINK_DE, exact=True)).to_have_count(1)
+
+
+def test_the_topbar_crumb_and_tab_read_the_published_page_title(
+    page: Page, installed: Stack
+) -> None:
+    """D1: the TopBar's second crumb and the tab both wear the name the page
+    publishes through ``usePageTitle`` — on the shelf and on the settings
+    hub, whose published name is its own heading, never a computed face."""
+    set_locale("de")
+    page.goto(BASE + "/")
+    expect(page.get_by_role("heading", name=SHELF_TITLE_DE, exact=True)).to_be_visible()
+    banner = page.get_by_role("banner")
+    expect(banner.get_by_text(SHELF_TITLE_DE, exact=True)).to_be_visible()
+    assert page.title() == f"{SHELF_TITLE_DE} — Narrare"
+    assert_accessible(page)
+
+    page.goto(BASE + "/settings")
+    expect(page.get_by_role("heading", name=SETTINGS_TITLE_DE, exact=True)).to_be_visible()
+    banner = page.get_by_role("banner")
+    expect(banner.get_by_text(SETTINGS_TITLE_DE, exact=True)).to_be_visible()
+    assert page.title() == f"{SETTINGS_TITLE_DE} — Narrare"
     assert_accessible(page)

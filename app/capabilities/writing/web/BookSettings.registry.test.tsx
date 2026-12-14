@@ -35,7 +35,7 @@ import type { Novel, Series } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import { apiMock, reply } from "@shell/lib/test/api";
-import { de } from "@shell/lib/test/catalogs";
+import { catalogText, de } from "@shell/lib/test/catalogs";
 
 import { BookSettings } from "./BookSettings";
 
@@ -123,7 +123,7 @@ it("offers a language the registry adds, in the registry's order, without a code
     <BookSettings novel={NOVEL} openerId={openerId} onClose={onClose} />
   ));
   const segment = await screen.findByRole("radiogroup", {
-    name: de["writing.settings.languageLabel"],
+    name: catalogText(de, "writing.settings.languageLabel"),
   });
   const options = within(segment).getAllByRole("radio");
   expect(options.map((option) => option.textContent)).toEqual(["DE", "EN", "FR", "PT-BR"]);

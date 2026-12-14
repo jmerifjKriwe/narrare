@@ -41,9 +41,7 @@ import { progress } from "./shelf";
 import { ProgressTrack, StatusPill } from "./ShelfBookCard";
 import { ShelfQuickMenu } from "./ShelfQuickMenu";
 import { lastEditedEntry, orderedSceneEntries, scenesByChapterFrom, useChapterScenes } from "./workspace";
-
-/** The brand serif, the BookCover pattern: one stack, read from the token. */
-const SERIF = "[font-family:var(--font-serif)]";
+import { SERIF } from "@shell/ui/card";
 
 export function ShelfHero({ novel }: { novel: Novel }) {
   const t = useTranslation();

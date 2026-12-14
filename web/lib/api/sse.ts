@@ -5,7 +5,7 @@
  * the stream. Writing's continuation is the first consumer; chat's stream
  * speaks the same frames.
  *
- * fetch, not the typed client: openapi-fetch buffers the whole answer before
+ * fetch, not the typed client: openapi-typesafe-fetch buffers the whole answer before
  * it parses, and a continuation must arrive piece by piece — the ghost
  * preview grows with the wire. The reader owns only the framing (the SSE
  * field grammar the kernel spells); what a frame's payload means belongs to

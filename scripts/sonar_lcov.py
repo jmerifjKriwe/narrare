@@ -18,9 +18,8 @@ The rewrite is purely textual and idempotent:
 - ``SF:<prefix>/...`` / ``SF:web/...`` / ``SF:app/...`` already
   root-relative -> untouched
 
-The prefix defaults to ``web``; ``just test-video-cov`` passes ``video``.
-Used by ``just test-frontend-cov`` and ``just test-video-cov`` so local and
-CI produce the same report.
+The prefix defaults to ``web``; ``just test-package-cov video`` passes ``video``.
+Used by ``just test-package-cov`` so local and CI produce the same report.
 """
 
 from __future__ import annotations

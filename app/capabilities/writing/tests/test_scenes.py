@@ -28,7 +28,7 @@ from sqlalchemy import delete, text
 from app.api.main import app
 from app.capabilities.writing.repository import SceneRepository
 from app.capabilities.writing.schemas import SceneUpdate
-from app.capabilities.writing.service import NotFoundError, WritingService
+from app.capabilities.writing.service import NotFoundError, OrderMismatchError, WritingService
 from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.content import project_text
 from app.kernel.content.profiles import SCENE_PROFILE_ID
@@ -42,7 +42,7 @@ OTHER_USER = UUID("00000000-0000-0000-0000-000000000002")
 
 
 def _client() -> AsyncClient:
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    return AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost")
 
 
 async def _create_novel(client: AsyncClient, title: str = "Der Nebel") -> str:
@@ -477,6 +477,24 @@ async def test_delete_advances_the_novel_timestamp() -> None:
     assert after > before
 
 
+async def test_delete_advances_the_chapter_timestamp() -> None:
+    """The chapter stamp is also planning's compare-and-swap: deleting a scene
+    nulls any plan's scene_id through the FK, so the stamp the dock holds must
+    move and the next save meets a conflict, not a 422 for the lost id."""
+    async with _client() as client:
+        novel_id = await _create_novel(client)
+        chapter_id = await _create_chapter(client, novel_id)
+        scenes = await _three_scenes(client, chapter_id)
+        before = datetime.fromisoformat(
+            (await client.get(f"/api/writing/chapters/{chapter_id}")).json()["updated_at"]
+        )
+        await client.delete(f"/api/writing/scenes/{scenes[1]['id']}")
+        after = datetime.fromisoformat(
+            (await client.get(f"/api/writing/chapters/{chapter_id}")).json()["updated_at"]
+        )
+    assert after > before
+
+
 async def test_the_last_scene_can_be_deleted_an_empty_chapter_is_real() -> None:
     """D16: an empty chapter is a real state — the last scene may go, and
     the chapter reads honestly at zero, never a refused delete."""
@@ -746,6 +764,25 @@ async def test_reorder_answers_404_for_a_foreign_chapter() -> None:
     assert refused.status_code == 404
 
 
+async def test_reorder_conflicts_carry_their_order_key() -> None:
+    """The service refusal names the ids it carries by key: a chapter whole
+    answers ``chapter_ids``, a scene whole ``scene_ids`` — the one field the
+    409 body names beside its code, so the client reverts to the stored
+    order by the same key at both levels."""
+    async with _client() as client:
+        novel_id = await _create_novel(client)
+        chapter_id = await _create_chapter(client, novel_id)
+        scenes = await _three_scenes(client, chapter_id)
+    async with Session() as session:
+        service = WritingService(session, LOCAL_USER_ID)
+        with pytest.raises(OrderMismatchError) as chapters_refused:
+            await service.reorder_chapters(UUID(novel_id), [UUID(chapter_id), uuid4()])
+        with pytest.raises(OrderMismatchError) as scenes_refused:
+            await service.reorder_scenes(UUID(chapter_id), [UUID(scenes[0]["id"])])
+    assert chapters_refused.value.key == "chapter_ids"
+    assert scenes_refused.value.key == "scene_ids"
+
+
 # --- Split: one atomic seat, one atomic undo ------------------------------
 
 
@@ -940,6 +977,33 @@ async def test_undo_restores_the_original_body_and_removes_the_new_scene() -> No
     assert [row["id"] for row in listed.json()] == [scene["id"]]
     assert [row["position"] for row in listed.json()] == [1]
     assert novel.json()["word_count"] == 9
+
+
+async def test_undo_advances_the_chapter_timestamp() -> None:
+    """The chapter stamp is also planning's compare-and-swap: the undo deletes
+    the split's successor, nulling any plan's scene_id through the FK, so the
+    stamp the dock holds must move and the next save meets a conflict, not a
+    422 for the lost id."""
+    async with _client() as client:
+        novel_id = await _create_novel(client)
+        chapter_id = await _create_chapter(client, novel_id)
+        old_scene, created = await _split_for_undo(client, chapter_id)
+        before = datetime.fromisoformat(
+            (await client.get(f"/api/writing/chapters/{chapter_id}")).json()["updated_at"]
+        )
+        undone = await _undo_split(
+            client,
+            old_scene["id"],
+            body="Der Nebel kam von See.\n\nDer Hafen lag still.",
+            next_scene_id=created["id"],
+            expected_version=old_scene["body_version"],
+            next_expected_version=created["body_version"],
+        )
+        after = datetime.fromisoformat(
+            (await client.get(f"/api/writing/chapters/{chapter_id}")).json()["updated_at"]
+        )
+    assert undone.status_code == 200
+    assert after > before
 
 
 async def test_undo_refuses_when_the_next_scene_moved() -> None:

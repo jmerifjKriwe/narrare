@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { locales } from "../generated/catalogs";
 import { ERROR_CODES } from "../generated/errorCodes";
-import { merged } from "../test/catalogs";
+import { catalogText, merged } from "../test/catalogs";
 import {
   ApiError,
   CODE_KEY,
@@ -82,7 +82,7 @@ describe("the one failure shape", () => {
 
   it("gives every code a sentence in every language", () => {
     for (const code of ERROR_CODES) {
-      for (const language of locales) expect(merged[language][CODE_KEY[code]]).toMatch(/\S/);
+      for (const language of locales) expect(catalogText(merged[language], CODE_KEY[code])).toMatch(/\S/);
     }
   });
 
@@ -95,12 +95,25 @@ describe("the one failure shape", () => {
     // constructor keyword is optional in this scan.
     const bare =
       /\b(?:new\s+)?(?:Error|TypeError|RangeError|ReferenceError|SyntaxError|EvalError|URIError|AggregateError)\s*\(/;
-    for (const file of ["lib/query.ts", "lib/updates.ts"]) {
+    for (const file of [
+      "lib/query.ts",
+      "lib/queryCore.ts",
+      "lib/settingsQueries.ts",
+      "lib/novelQueries.ts",
+      "lib/knowledgeQueries.ts",
+      "lib/queryInvalidation.ts",
+      "lib/assistantQueries.ts",
+      "lib/updates.ts",
+      "../app/capabilities/writing/web/writingQuery.ts",
+      "../app/capabilities/knowledge/web/knowledgeQuery.ts",
+      "../app/capabilities/planning/web/planningQuery.ts",
+      "../app/capabilities/settings/web/settingsQuery.ts",
+    ]) {
       const source = readFileSync(join(WEB, file), "utf8");
       expect(
         source,
-        `${file} must not construct a bare Error — request clients ` +
-          "(web/lib/query.ts, web/lib/updates.ts) use refused() from web/lib/query.ts",
+        `${file} must not construct a bare Error — request clients use ` +
+          "refused() from web/lib/query.ts",
       ).not.toMatch(bare);
     }
   });

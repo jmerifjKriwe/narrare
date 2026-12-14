@@ -56,7 +56,7 @@ otherwise. Two numbers from the design dialogue had moved and are corrected here
 | Documentation | **406 files / 160,689 lines** | 406 / 161k | editorial only |
 | Intent declaration surfaces | **8** — cited from the 2026-10-19 throughput spec, *not re-counted* | 8 | 0 hand-edited |
 | Provider declaration surfaces | **1 hand-edited** (`llm/_providers/catalog.yaml`) + 2 generated; was 15 | 15 → 1 | 1 catalog entry |
-| `justfile` public recipes | **95** | 95 | 24 |
+| `justfile` public recipes | **95** | 95 | §6 criterion (was 24) |
 | CI jobs | **7 in `ci.yml` (5 gates + `changes` + `nightly-guard`) + `release-please`** | 7 | ≤ 7 (5 gates + 2 scheduling guards) |
 | Hand-written TS API type modules (`packages/web/lib/api/*.ts`) | **64** | — | 0 |
 
@@ -89,11 +89,14 @@ Corrections and notes:
   that shape — is recorded in
   [the 2026-11-05 GitHub platform design](2026-11-05-github-platform-design.md)
   and its plan; the target above stays as written.
-- **Recipes: the target is 24.** The §6 list and this target read 22, then a
-  corrected 21; the justfile actually carried 23 without `test-cov`, and the
-  GitHub platform work (2026-11-05) added `test-cov` — §6 lists 24 since
-  2026-11-05, and both targets here were aligned to it at the same time.
-- **Governance counters: hooks 10, check scripts 3, recipes 27 (2026-11-09).**
+- **Recipes: target was 24 (2026-11-05; superseded 2026-12-13 below).** The §6
+  list and this target read 22, then a corrected 21; the justfile actually
+  carried 23 without `test-cov`, and the GitHub platform work (2026-11-05)
+  added `test-cov`. Both targets here were aligned to 24 at the same time,
+  and §6 listed 24 from 2026-11-05 until 2026-12-13, when the fixed cap and
+  its list were replaced by the §6 criterion.
+- **Governance counters: hooks 10, check scripts 3 (2026-11-09); recipes by
+  criterion (2026-12-13).**
   The hook target is met: the two web pre-commit hooks were merged into one
   (`web` runs the typecheck and the changed tests), so ten stand where eleven
   did, inside ≤ 10. The check-script target is met: `check_doc_links.py` is
@@ -101,10 +104,12 @@ Corrections and notes:
   `check_commit_msg.py` (release-please grammar and the user-visible marker,
   duplicate lines in v0.3.0/v0.3.1) and `check_pins.py` (tool pins Dependabot
   cannot see) remain, each naming a failure that has occurred.
-  Recipes 27 is the one remaining deviation from the 24 target — the three
-  names are `check-generated`, `test-frontend-changed` and `fuzz` — and the
-  deviation stays recorded here; the target values (≤ 10 / ≤ 3 / 24) remain
-  the standard.
+  Recipes carry no fixed numeric cap: a public recipe exists only where it
+  names a failure the compiler cannot catch (§6's criterion) or is a justified
+  tool entry point, with that justification recorded in the same change;
+  internal-only legs are `[private]`. The live count is `just --summary`'s
+  (29 when recorded), not a figure kept here. The hook and check-script
+  targets remain ≤ 10 / ≤ 3.
 - **Mutation sweep returned (2026-11-09).** Mutation testing returned on
   2026-11-09 as an advisory monthly sweep (`mutation.yml`), approved the same
   day with the three §8 statements recorded verbatim in
@@ -278,18 +283,12 @@ direct push is covered by the nightly; the nightly runs every capability.
 `release-please` runs separately. The wall clock is the longest capability suite —
 the suites run side by side, the aggregator waits on them in seconds.
 
-**`justfile` budgets 24 public recipes.** The live count is `just --list`'s, not a
-number kept here; `check-generated`, `test-frontend-changed` and `fuzz` were the
-first three additions beyond the budget (§2's governance counters, 2026-11-09),
-and later gates added more. The list below is the 24 the architecture targets.
-
-```text
-dev, dev-api, dev-web, dev-services, dev-services-stop, dev-setup,
-check, verify, lint, typecheck, format, callers,
-test, test-cov, test-file, test-e2e, test-frontend,
-build, db-init, db-reset, db-revision, db-shell,
-generate, new-capability
-```
+**`justfile` public recipes carry no fixed numeric cap (2026-12-13).** A public
+recipe exists only where it names a failure the compiler cannot catch — the
+gate-survival criterion above — or is a justified tool entry point, with that
+justification recorded in the same change; internal-only legs are `[private]` for
+discoverability, never to hit a number. The live count is `just --summary`'s
+(29 public recipes when this criterion was recorded), not a figure kept here.
 
 `check` is the fast gate on changed files; `verify` is the full gate and composes it.
 `test-file` runs one file, because that is the loop a developer lives in.
@@ -528,7 +527,8 @@ not by a document:
 3. **A capability is done only with a green E2E** through the real UI, real backend and
    real database, with the fake provider at the boundary.
 4. **The §2 numbers reach their targets**: ADRs ≤ 15, rules ≤ 5, hooks ≤ 10, check
-   scripts ≤ 3, recipes 24, CI jobs ≤ 7 (5 gates + 2 scheduling guards), zero hand-written API type modules.
+   scripts ≤ 3, recipes justified per §6 (2026-12-13; replaces 24), CI jobs ≤ 7
+   (5 gates + 2 scheduling guards), zero hand-written API type modules.
    CI jobs is beyond that target deliberately; see the 2026-11-05 deviation note
    in §2 and the [2026-11-05 GitHub platform design](2026-11-05-github-platform-design.md).
 5. **The local gate runs in under 10 s and under 60 s**, and a capability port is a
@@ -556,10 +556,10 @@ dependency that cannot answer is removed.
 
 ---
 
-## 14. As built, 2026-10-25 (updated 2026-11-09)
+## 14. As built, 2026-10-25 (updated 2026-12-13)
 
-The six capabilities — writing, knowledge, chat, setup, settings, prompts —
-are built.
+The seven capabilities — writing, knowledge, chat, setup, settings, prompts,
+planning — are built.
 These are the places the code is simpler than §3–§6 describe, recorded here so
 the authority and the tree cannot disagree silently. Each entry names the
 trigger that would build the missing piece.
@@ -593,12 +593,15 @@ trigger that would build the missing piece.
   `PURPOSE_PREFIX` markers stay in the provider contract.
 - **Prove-it outcomes:** pydantic-ai removed (a streaming completion over a
   fixed prompt needs one async method), mem0 removed (pgvector plus
-  `kernel/retrieval.py` covers the ground), pgvector kept, Alembic removed
-  (§6). TanStack Query entered with the frontend foundation: multi-surface
+  `kernel/retrieval.py` covers the ground), pgvector kept, Alembic kept
+  (§9: 35 revisions under `app/kernel/db/migrations/versions/`,
+  `prepare_database` before workers and requests). TanStack Query entered
+  with the frontend foundation: multi-surface
   invalidation and job polling were the hand cache the generated client alone
   could not replace.
 - **CI runs the E2E of the affected capabilities on each PR, in parallel per
-  capability behind one `e2e` check; a push to `main` owes nothing; all of them
+  capability behind the `ci-required` aggregator (the standalone `e2e`
+  check is retired); a push to `main` owes no E2E; all of them
   nightly (§6):** a `changes` job narrows a PR to the capabilities
   it touched — everything when a shared surface moved (`SHARED` in
   `scripts/affected.py` names the set); the `settings` smoke for a CI-only
@@ -607,9 +610,10 @@ trigger that would build the missing piece.
   only when `main` carries a commit the last successful nightly did not test;
   an unchanged `main` skips every job through one guard, and a direct push
   to `main` is covered by it.
-- **The recipe count is `just --list`'s, not a figure kept here.** §6 budgets
-  24 and §2 records the deviation; a snapshot in this section would go stale
-  with the next recipe, so the command is the authority.
+- **The recipe count is `just --summary`'s, not a figure kept here.** §6 sets
+  the justification criterion (2026-12-13, replacing the 24 budget, with no
+  fixed cap) and §2 records the change; a snapshot in this section would go
+  stale with the next recipe, so the command is the authority.
 - **The web shell is a Vite SPA, not Next.js.** Every page was a client
   component, so Next contributed a file router and a dev proxy while costing a
   third runtime in the packaging ladder (ADR-101) and a `next start` process in

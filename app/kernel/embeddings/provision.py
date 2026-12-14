@@ -49,8 +49,8 @@ from app.kernel.embeddings.openai_compat import (
     OpenAICompatibleEmbeddingProvider,
     OpenAIEmbeddingSettings,
 )
-from app.kernel.errors import CLEARTEXT_REFUSAL_TYPE
-from app.kernel.network import is_private_endpoint
+from app.kernel.errors import CLEARTEXT_REFUSAL_TYPE, DomainError, field_refusal_detail
+from app.kernel.network import is_private_endpoint, is_strict_private_endpoint
 from app.kernel.secrets import (
     PROBE_KEY_STORE_REMEDY,
     NoKeyStoreError,
@@ -208,7 +208,7 @@ def _cleartext_message(*, has_key: bool) -> str:
     )
 
 
-class EmbeddingProvisionRefusedError(ValueError):
+class EmbeddingProvisionRefusedError(DomainError, ValueError):
     """The gate refuses this create, update or probe; ``fields`` names the columns.
 
     Same shape as the language-model provision's refusal: ``field_messages``
@@ -217,6 +217,8 @@ class EmbeddingProvisionRefusedError(ValueError):
     cleartext scheme rule — the router gives them the machine-readable
     detail type.
     """
+
+    status = 422
 
     def __init__(
         self,
@@ -239,6 +241,9 @@ class EmbeddingProvisionRefusedError(ValueError):
         """The 422 detail type for one field; the cleartext rule has its own."""
         return CLEARTEXT_REFUSAL_TYPE if field in self.cleartext_fields else "value_error"
 
+    def response_detail(self) -> list[dict[str, object]]:
+        return field_refusal_detail(self.fields, self.message_for, self.type_for)
+
 
 def gate_endpoint(*, base_url: str | None, has_key: bool) -> None:
     """Refuse an endpoint configuration that could never answer, naming the fields.
@@ -248,7 +253,10 @@ def gate_endpoint(*, base_url: str | None, has_key: bool) -> None:
     refused; a remote endpoint needs an ``api_key`` (a local server may
     answer without one); and an ``https://`` endpoint is required whenever
     the key would cross the network — except to a private target, where
-    plain http is the normal homelab layout. A present but unsupported
+    plain http is the normal homelab layout; once a key is carried, only a
+    private literal or an exact local name spares http (the strict
+    predicate in :mod:`app.kernel.network`), never a homelab suffix alone.
+    A present but unsupported
     scheme keeps the missing-field wording, and so does a scheme without an
     authority.
     """
@@ -263,7 +271,10 @@ def gate_endpoint(*, base_url: str | None, has_key: bool) -> None:
         if not url.host:
             messages["base_url"] = _missing_field("base_url")
         elif url.scheme == "http":
-            if not is_private_endpoint(url.host):
+            private = (
+                is_strict_private_endpoint(url.host) if has_key else is_private_endpoint(url.host)
+            )
+            if not private:
                 messages["base_url"] = _cleartext_message(has_key=has_key)
                 cleartext_fields.append("base_url")
         elif url.scheme != "https":
@@ -277,7 +288,7 @@ def gate_endpoint(*, base_url: str | None, has_key: bool) -> None:
         )
 
 
-class EmbeddingEntryRefusedError(Exception):
+class EmbeddingEntryRefusedError(DomainError):
     """A catalog entry the activation refuses before anything loads.
 
     ``reason`` is the download's own closed set this path shares —
@@ -291,8 +302,15 @@ class EmbeddingEntryRefusedError(Exception):
         self.message = message
         self.reason = reason
 
+    @property
+    def status(self) -> int:  # pyright: ignore[reportIncompatibleVariableOverride]
+        return 404 if self.reason == "unknown" else 422
 
-class EmbeddingLicenseMissingError(RuntimeError):
+    def response_detail(self) -> str:
+        return self.message
+
+
+class EmbeddingLicenseMissingError(DomainError, RuntimeError):
     """A licence-accepting entry whose manifest records no acceptance.
 
     ``license_id`` names the licence the card must offer the checkbox for;
@@ -300,12 +318,17 @@ class EmbeddingLicenseMissingError(RuntimeError):
     it is the fix, exactly as the listing's licence mark reads it.
     """
 
+    status = 422
+
     def __init__(self, license_id: str, message: str) -> None:
         super().__init__(message)
         self.license_id = license_id
 
+    def response_detail(self) -> dict[str, object]:
+        return {"detail": str(self), "license_id": self.license_id}
 
-class EmbeddingModelNotReadyError(RuntimeError):
+
+class EmbeddingModelNotReadyError(DomainError, RuntimeError):
     """The entry's install is not ``ready``; ``state`` and ``problems`` name it.
 
     ``problems`` is the download's own ``configuration_problems`` list — one
@@ -313,14 +336,25 @@ class EmbeddingModelNotReadyError(RuntimeError):
     and every missing file, never a bare word.
     """
 
+    status = 409
+
     def __init__(self, state: str, problems: Sequence[str], message: str) -> None:
         super().__init__(message)
         self.state = state
         self.problems = tuple(problems)
 
+    def response_detail(self) -> dict[str, object]:
+        return {
+            "detail": str(self),
+            "state": self.state,
+            "problems": list(self.problems),
+        }
 
-class EmbeddingProbeFailedError(RuntimeError):
+
+class EmbeddingProbeFailedError(DomainError, RuntimeError):
     """The activation's probe failed: the provider's own sentence is the answer."""
+
+    status = 422
 
 
 @dataclass(frozen=True)

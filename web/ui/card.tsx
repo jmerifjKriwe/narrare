@@ -17,6 +17,11 @@ export const CARD_EYEBROW = "text-[10px] font-bold uppercase tracking-wider text
 /** The shell's focus ring on every control a face offers. */
 export const FOCUS = "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
 
+/** The brand serif utility — the one stack, read from the --font-serif
+ * token (the cover title's voice, R17). One home beside FOCUS: faces import
+ * it instead of spelling the arbitrary property themselves. */
+export const SERIF = "[font-family:var(--font-serif)]";
+
 /** One neutral field row — the label left, the dash right, mono. */
 export function NeutralRow({ label }: { label: string }) {
   return (

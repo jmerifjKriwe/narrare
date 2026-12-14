@@ -57,8 +57,8 @@ function trimEndSpaces(value: string): string {
 function trimBreaks(nodes: Inline[]): Inline[] {
   let start = 0;
   let end = nodes.length;
-  while (start < end && nodes[start].type === "break") start += 1;
-  while (end > start && nodes[end - 1].type === "break") end -= 1;
+  while (start < end && nodes[start]?.type === "break") start += 1;
+  while (end > start && nodes[end - 1]?.type === "break") end -= 1;
   return nodes.slice(start, end);
 }
 

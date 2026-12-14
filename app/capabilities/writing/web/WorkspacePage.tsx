@@ -85,29 +85,32 @@
  * the states sheet's skeleton, error in its honest retry card (#887's
  * fictional offline claim never ships).
  */
-import { getRouteApi, useBlocker, useNavigate } from "@tanstack/react-router";
+import type { Editor } from "@tiptap/core";
+import { getRouteApi, useBlocker, useChildMatches, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { Chapter, Scene } from "@shell/lib/api/client";
 import { type MessageKey, useTranslation } from "@shell/lib/i18n";
+import { docks } from "@shell/lib/generated/docks";
 import { usePageTitle } from "@shell/lib/pageTitle";
+import { isMac } from "@shell/lib/platform";
 import { useShellOverlaysOpen } from "@shell/lib/shellOverlays";
 import { Icon } from "@shell/ui/icons";
 import { useModalKeys } from "@shell/ui/modalKeys";
 import {
   activeChapterFallback,
-  noteNovelDeletedElsewhere,
   queryClient,
-  useActivityQuery,
   useChaptersQuery,
   useNovelQuery,
   useSettingsQuery,
 } from "@shell/lib/query";
+import { noteNovelDeletedElsewhere, useActivityQuery } from "./writingQuery";
 
 import { BookSettings } from "./BookSettings";
 import { EditorColumn } from "./EditorColumn";
 import { ExplorerColumn } from "./ExplorerColumn";
 import { GoalSetterDialog } from "./GoalSetter";
+import { ChatHost } from "./chat/ChatDock";
 import { InspectorDock } from "./InspectorDock";
 import { DeleteTreeDialog, TreeEditDialog } from "./TreeDialogs";
 import type { SceneSplitRequest } from "./SceneSplit";
@@ -127,6 +130,7 @@ import {
   useContinuation,
   useCreateChapter,
   useCreateScene,
+  useProseSink,
   useReorderChapters,
   useReorderScenes,
   useSplitScene,
@@ -134,16 +138,14 @@ import {
   useUndoSplit,
   sceneTitle,
   type SceneEntry,
+  type SinkController,
   type TreeNotice,
 } from "./workspace";
 import { LeaveGuardDialog, WorkspaceError, WorkspaceLoading } from "./WorkspaceStates";
 import { ZenMode } from "./ZenMode";
+import { FOCUS } from "@shell/ui/card";
 
 const routeApi = getRouteApi("/novels/$novelId");
-
-/** The shell's focus ring on the phone bar's two doors. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
 
 /** Tailwind's `lg` (64rem), named once for the one script that must agree
  *  with the stylesheet: the drawer closes when the desk columns return. */
@@ -249,6 +251,12 @@ export function WorkspacePage() {
   // re-captures the restored stamp. A selection that already names the
   // restored scene does not change the id, so the id alone cannot carry it.
   const [sceneEpoch, setSceneEpoch] = useState(0);
+  // Stage 2 (spec 8.2.1/8.7): the live desk editor instance as state —
+  // the sink hook subscribes per instance, so a per-scene remount must
+  // re-run it; the split panel's lock the editor reports up. A dying
+  // editor's lock dies with it (the onReady null below clears both).
+  const [editor, setEditor] = useState<Editor | null>(null);
+  const [splitLocked, setSplitLocked] = useState(false);
   // A menu split whose flush failed: the target waits with pendingSelect,
   // and the token opens once the guard's discard has selected the scene.
   const [pendingSplitSceneId, setPendingSplitSceneId] = useState<string | null>(null);
@@ -404,6 +412,67 @@ export function WorkspacePage() {
   // retry (the leave guard's own rule) — the server continues the SAVED
   // body, and a failed save keeps the ask home.
   const continuation = useContinuation(activeEntry?.scene.id ?? null, autosave.flush);
+  // The prose sink lives beside the continuation (stage 2, spec 8.2):
+  // page-owned, the editor instance and split lock fed up from below.
+  // The wrapper handed to the dock dismisses the continuation first
+  // (spec 8.8, direction 1) — a sink door-click is the newest intent.
+  const sink = useProseSink({
+    sceneId: activeEntry?.scene.id ?? null,
+    epoch: sceneEpoch,
+    novelId,
+    editor,
+    splitLocked,
+    zenBusy: zenTransition,
+  });
+  const chatSink: SinkController = {
+    proposal: sink.proposal,
+    canInsert: sink.canInsert,
+    canReplace: sink.canReplace,
+    propose: (kind, text) => {
+      continuation.dismiss();
+      sink.propose(kind, text);
+    },
+    dismiss: sink.dismiss,
+  };
+  // Active-only derivation (stage 2, spec 8.5): the desk editor receives
+  // the standing proposal only while its identity matches the live
+  // document — a fresh instance after any remount therefore receives a
+  // matching proposal or none, never decorations at stale anchors in the
+  // render before the hook's dismissal effect runs. The controller itself
+  // is always defined at the desk (proposal null when unmatched) so the
+  // editor's sink voice region stands mounted-empty from the first render
+  // (spec 8.6) — a region that mounts with the proposal would never speak.
+  const deskSink: SinkController = {
+    ...chatSink,
+    proposal:
+      sink.proposal !== null &&
+      sink.proposal.sceneId === (activeEntry?.scene.id ?? null) &&
+      sink.proposal.epoch === String(sceneEpoch) &&
+      sink.proposal.novelId === novelId &&
+      // One provisional at a time (spec 8.8): the render that begins a
+      // continuation stream never carries the sink beside the ghost — the
+      // dismissal effect below clears the state in the same beat.
+      continuation.phase !== "streaming"
+        ? sink.proposal
+        : null,
+  };
+  const sinkDismiss = sink.dismiss;
+  const continuationPhase = continuation.phase;
+  // One provisional at a time (spec 8.8): the sink dies when the
+  // continuation ENTERS streaming — not at the ask, so a failed save-first
+  // flush leaves the proposal standing untouched. (Accepting the sink
+  // inside that window emits a body change, whose handleBodyChange
+  // dismissal aborts the pending ask — the landed path, no seam needed.)
+  useEffect(() => {
+    if (continuationPhase === "streaming") sinkDismiss();
+  }, [continuationPhase, sinkDismiss]);
+  // Zen entry retires a standing proposal at the COMMIT that stands zen
+  // (spec 8.5.4) — never at requestZenEntry, whose flush can fail and
+  // leave the writer in the desk. During the zenBusy window the desk
+  // editor is locked, so acceptance is refused while the proposal waits.
+  useEffect(() => {
+    if (zen) sinkDismiss();
+  }, [zen, sinkDismiss]);
   // The blocker reads the live autosave through a ref, so its callbacks stay
   // stable (a fresh closure per render would re-register the history block).
   const autosaveRef = useRef(autosave);
@@ -539,6 +608,45 @@ export function WorkspacePage() {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [requestZenEntry, requestZenExit]);
+
+  // The chat door's keybinding (⌘J / Ctrl+J, #869): toggles to/from the
+  // writing dock row, looked up in the registry — never a literal path.
+  // It stands down while a dialog, guard or shell overlay owns the
+  // foreground (the same overlayRef the zen keys read) and while the
+  // writer types in a field; hiding only unmounts the face, never the
+  // host's stream above the route.
+  const childMatches = useChildMatches();
+  const chatActiveRef = useRef(false);
+  chatActiveRef.current = childMatches.some(
+    (match) =>
+      match.routeId ===
+      docks.find((dock) => dock.titleKey === "writing.narratrixDockTitle")?.path,
+  );
+  useEffect(() => {
+    function onChatKey(event: KeyboardEvent) {
+      if (event.repeat || zenTransitionRef.current || zenRef.current) return;
+      if (overlayRef.current) return;
+      const target = event.target;
+      if (target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))) return;
+      const mac = isMac();
+      const chord = mac
+        ? event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey
+        : event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
+      if (!chord || event.key.toLowerCase() !== "j") return;
+      const narratrixDock = docks.find(
+        (dock) => dock.titleKey === "writing.narratrixDockTitle",
+      );
+      if (!narratrixDock) return;
+      event.preventDefault();
+      void navigate(
+        chatActiveRef.current
+          ? { to: "/novels/$novelId", params: { novelId } }
+          : { to: narratrixDock.path, params: { novelId } },
+      );
+    }
+    document.addEventListener("keydown", onChatKey);
+    return () => document.removeEventListener("keydown", onChatKey);
+  }, [navigate, novelId]);
 
   // The one guard, two triggers: a blocked route leave or a failed switch.
   // „Bleiben" resets the leave; „Verwerfen und verlassen" drops the draft
@@ -965,6 +1073,9 @@ export function WorkspacePage() {
   // the workspace's editor feed the same door.
   function handleBodyChange(body: string) {
     continuation.dismiss();
+    // The writer's own words win over a standing sink proposal too (§8.5.2
+    // — the plugin's docChanged auto-clear is the synchronous half).
+    sink.dismiss();
     // The writer's own words end the split's offer: an undo after fresh
     // typing would restore a body that no longer matches what they wrote.
     setSplitUndo(null);
@@ -994,7 +1105,7 @@ export function WorkspacePage() {
           conflict={autosave.conflict}
           onOverwrite={() => void autosave.overwrite()}
           onSplit={handleSplit}
-          splitRequest={activeSplitRequest}
+          {...(activeSplitRequest !== undefined ? { splitRequest: activeSplitRequest } : {})}
         />
       ) : (
         /* The desk and the phone are one tree: below lg the mobile bar
@@ -1145,7 +1256,13 @@ export function WorkspacePage() {
               zenBusy={zenTransition}
               inert={mobilePanel !== null}
               onSplit={handleSplit}
-              splitRequest={activeSplitRequest}
+              {...(activeSplitRequest !== undefined ? { splitRequest: activeSplitRequest } : {})}
+              onReady={(instance) => {
+                setEditor(instance);
+                if (instance === null) setSplitLocked(false);
+              }}
+              onSplitPanel={setSplitLocked}
+              sink={deskSink}
             />
             <div
               id="workspace-dock-panel"
@@ -1176,7 +1293,9 @@ export function WorkspacePage() {
                 </button>
               </div>
               <div className="flex min-h-0 flex-1 lg:h-full">
-                <InspectorDock novel={novel.data} entry={activeEntry ?? undefined} />
+                <ChatHost key={novelId} novelId={novelId} sink={chatSink}>
+                  <InspectorDock novel={novel.data} entry={activeEntry ?? undefined} />
+                </ChatHost>
               </div>
             </div>
           </div>
@@ -1261,7 +1380,7 @@ export function WorkspacePage() {
             type="button"
             onClick={() => void handleUndoSplit()}
             disabled={undoSplit.isPending}
-            className={`rounded bg-primary px-2.5 py-1 text-[11px] font-semibold text-primary-foreground transition-all hover:opacity-95 ${FOCUS} ${undoSplit.isPending ? "cursor-not-allowed opacity-60" : ""}`}
+            className={`rounded bg-primary px-2.5 py-1 text-[11px] font-semibold text-primary-foreground transition-[opacity] hover:opacity-95 ${FOCUS} ${undoSplit.isPending ? "cursor-not-allowed opacity-60" : ""}`}
           >
             {t("writing.workspace.split.undoAction")}
           </button>

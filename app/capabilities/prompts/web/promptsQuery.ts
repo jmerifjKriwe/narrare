@@ -17,7 +17,7 @@
  * faces can name the refusal families the backend answers with (the save
  * gate's 422 by reason).
  *
- * The live test rides `fetch`, not the typed client: openapi-fetch buffers
+ * The live test rides `fetch`, not the typed client: openapi-typesafe-fetch buffers
  * the whole answer before it parses, and the test's answer must arrive piece
  * by piece — the writing continuation's transport (W4), the same `readAnswer`
  * reader, the same frame grammar (one context frame, then deltas, then the
@@ -47,7 +47,9 @@ function enrich(cause: unknown, what: string): WireError {
   const failure = cause as { response?: Response; error?: unknown };
   const response = failure?.response;
   return Object.assign(new Error(`${what} refused: ${response?.status ?? "unknown"}`), {
-    status: response?.status,
+    // Under exactOptionalPropertyTypes an unknown status omits the key
+    // instead of carrying undefined into the enriched failure.
+    ...(response?.status !== undefined ? { status: response.status } : {}),
     body: failure?.error,
   });
 }

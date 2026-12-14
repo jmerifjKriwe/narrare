@@ -34,13 +34,12 @@ import { SettingsHub } from "@shell/components/SettingsHub";
 import { useTranslation } from "@shell/lib/i18n";
 import { usePageTitle } from "@shell/lib/pageTitle";
 import { queryClient, useNovelsQuery } from "@shell/lib/query";
-import { FOCUS } from "@shell/ui/card";
+import { FOCUS, SERIF } from "@shell/ui/card";
 import { Icon, type IconName } from "@shell/ui/icons";
 
 import { PromptEditor, type EditorScope } from "./PromptEditor";
 import { usePromptDetail, usePromptsList, useResetPending, useResetPrompt, useResetRevision } from "./promptsQuery";
 
-const SERIF = "[font-family:var(--font-serif)]";
 const MONO = "[font-family:var(--font-mono)]";
 
 /** The bundled keys' glyphs, in the draft's icon order. The registry's key
@@ -166,18 +165,18 @@ export function PromptsPage() {
         <section className="flex flex-col gap-4 border-b border-border/60 pb-4 lg:flex-row lg:items-end lg:justify-between">
           <div className="space-y-1">
             <div className="text-eyebrow uppercase tracking-wider text-muted">{t("prompts.catalog.title")}</div>
-            <h1 className={`${SERIF} text-hero font-normal tracking-tight text-foreground`}>{t("prompts.title")}</h1>
+            <h1 className={`${SERIF} text-3xl font-semibold tracking-tight text-foreground`}>{t("prompts.title")}</h1>
             <p className="text-body text-muted">{t("prompts.catalog.sub")}</p>
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            <label data-testid="scope-select" className="flex items-center gap-2 text-meta text-muted">
+            <label data-testid="scope-select" className="flex flex-wrap items-center gap-2 text-meta text-muted">
               <span>{t("prompts.scope.label")}</span>
               <select
                 value={novelId ?? ""}
                 onChange={(event) => changeScope(event.target.value === "" ? null : event.target.value)}
                 disabled={resetPending}
-                className={`rounded border border-border bg-panel px-2 py-1.5 text-meta font-semibold text-foreground shadow-sm disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
+                className={`max-w-full rounded border border-border bg-panel px-2 py-1.5 text-meta font-semibold text-foreground shadow-sm disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
               >
                 <option value="">{t("prompts.scope.global")}</option>
                 {(novels.data ?? []).map((novel) => (
@@ -265,7 +264,7 @@ export function PromptsPage() {
                             <Icon name="arrowRight" size={14} />
                           </span>
                         </span>
-                        <span className={`${MONO} mt-0.5 block text-[11px] text-muted`}>{row.key}</span>
+                        <span className={`${MONO} mt-0.5 block text-meta text-muted`}>{row.key}</span>
                         <span className="mt-1 block text-xs leading-snug text-muted">{row.bundled_summary}</span>
                         <span className="mt-2.5 flex flex-wrap items-center gap-1.5" data-testid={`prompt-mark-${row.key}`}>
                           <Mark row={row} novelTitle={novelId !== null ? novelTitle : null} />
@@ -364,7 +363,7 @@ function MarkChip({ accent, muted = false, children }: { accent?: boolean; muted
       ? "bg-panel text-muted"
       : "border border-border bg-panel text-muted";
   return (
-    <span className={`rounded px-2 py-0.5 text-[10px] font-medium ${face}`}>
+    <span className={`rounded px-2 py-0.5 text-meta font-medium ${face}`}>
       {children}
     </span>
   );

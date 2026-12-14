@@ -154,11 +154,15 @@ class PromptLiveTestBody(BaseModel):
 
 
 class PromptCodedDetail(BaseModel):
-    """The live test's coded face: the code the surfaces localize, the detail
-    behind it — the chat frames' vocabulary, one spelling for both routers."""
+    """The live test's coded face: the code the surfaces localize, then the
+    face's own fact — its sentence (``detail``) on the sentence faces, the
+    two widths (``stored``/``found``) on the embedding mismatch, and neither
+    on a code-only face (a missing model with no sentence, no context)."""
 
     code: str
-    detail: str
+    detail: str | None = None
+    stored: int | None = None
+    found: int | None = None
 
 
 class PromptCodedError(BaseModel):

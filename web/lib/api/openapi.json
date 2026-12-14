@@ -22,6 +22,34 @@
         "title": "AcceptRead",
         "type": "object"
       },
+      "ActivityNovel": {
+        "description": "One book's series over the same window as ``ActivityRead.points``.\n\nDense and oldest-first, zero-days included, negative nets honest. On\nevery day the books' words sum to the atelier point of that day.",
+        "properties": {
+          "novel_id": {
+            "format": "uuid",
+            "title": "Novel Id",
+            "type": "string"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/ActivityPoint"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "novel_id",
+          "title",
+          "points"
+        ],
+        "title": "ActivityNovel",
+        "type": "object"
+      },
       "ActivityPoint": {
         "description": "One day of the activity window: the date and the atelier's net words.\n\nThe net is honest — a day that removed more text than it added carries\na negative count, and a day without a row carries zero.",
         "properties": {
@@ -43,7 +71,7 @@
         "type": "object"
       },
       "ActivityRead": {
-        "description": "The atelier's activity across all the user's novels (W3).\n\n``points`` cover the requested window oldest-first, zero-days\nincluded; ``streak_days`` counts consecutive days with a nonzero net\nending today — or yesterday, which keeps the streak alive until the\nday after tomorrow without writing; ``weekly_average`` is the mean\nnet words per day over ALL days of the window (zero-days in the\nbasis), one decimal; ``today_words`` is today's net across novels.\n\nThe daily goal (W4 row 25) is the user's own ``daily_goal_words`` —\natelier scope, never a book target; ``None`` is the honest unset.\n``goal_met`` is true exactly when a goal is stored and today's net\nreaches it; ``goal_remaining`` is what the day still owes,\n``max(0, goal - today_words)`` — a negative day owes the goal plus\nthe removal — and 0 when no goal is stored or the day is done.",
+        "description": "The atelier's activity across all the user's novels (W3).\n\n``points`` cover the requested window oldest-first, zero-days\nincluded; ``streak_days`` counts consecutive days with a nonzero net\nending today — or yesterday, which keeps the streak alive until the\nday after tomorrow without writing; ``weekly_average`` is the mean\nnet words per day over ALL days of the window (zero-days in the\nbasis), one decimal; ``today_words`` is today's net across novels.\n\nThe daily goal (W4 row 25) is the user's own ``daily_goal_words`` —\natelier scope, never a book target; ``None`` is the honest unset.\n``goal_met`` is true exactly when a goal is stored and today's net\nreaches it; ``goal_remaining`` is what the day still owes,\n``max(0, goal - today_words)`` — a negative day owes the goal plus\nthe removal — and 0 when no goal is stored or the day is done.\n``novels`` carries one dense series per book with a row inside the\nwindow, archived books included, ordered by ``novel_id``.",
         "properties": {
           "daily_goal_words": {
             "anyOf": [
@@ -63,6 +91,13 @@
           "goal_remaining": {
             "title": "Goal Remaining",
             "type": "integer"
+          },
+          "novels": {
+            "items": {
+              "$ref": "#/components/schemas/ActivityNovel"
+            },
+            "title": "Novels",
+            "type": "array"
           },
           "points": {
             "items": {
@@ -91,7 +126,8 @@
           "today_words",
           "daily_goal_words",
           "goal_met",
-          "goal_remaining"
+          "goal_remaining",
+          "novels"
         ],
         "title": "ActivityRead",
         "type": "object"
@@ -627,6 +663,43 @@
           "question"
         ],
         "title": "ChatRequest",
+        "type": "object"
+      },
+      "ChunkRead": {
+        "description": "One passage of a document, for browsing its chunks in order.\n\nThe read carries no embedding: the vector stays in the store, and\nthe picker needs the text, the place in the document and the id an\nattach names.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "document_id": {
+            "format": "uuid",
+            "title": "Document Id",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "document_id",
+          "position",
+          "text",
+          "created_at"
+        ],
+        "title": "ChunkRead",
         "type": "object"
       },
       "CodedSentenceDetail": {
@@ -2497,6 +2570,24 @@
         "title": "FindingRead",
         "type": "object"
       },
+      "FreeTurnCreate": {
+        "description": "One free-chat turn: what the writer sent, or a regenerate of the last answer.\n\n``text`` may be empty only when ``regenerate`` asks for a second answer to\nthe stored question; the two shapes never mix.",
+        "properties": {
+          "regenerate": {
+            "default": false,
+            "title": "Regenerate",
+            "type": "boolean"
+          },
+          "text": {
+            "default": "",
+            "maxLength": 4000,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "title": "FreeTurnCreate",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -2962,6 +3053,36 @@
           "code"
         ],
         "title": "LlmNotConfiguredDetail",
+        "type": "object"
+      },
+      "ManuscriptSceneRead": {
+        "description": "One written scene of the chapter, as the planning views list it: the\nmanuscript's own order and title, with its derived word count. Planning\nreads this row; it never writes it.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "word_count": {
+            "title": "Word Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "position",
+          "word_count"
+        ],
+        "title": "ManuscriptSceneRead",
         "type": "object"
       },
       "ModelCreate": {
@@ -3962,20 +4083,48 @@
         "type": "object"
       },
       "PromptCodedDetail": {
-        "description": "The live test's coded face: the code the surfaces localize, the detail\nbehind it — the chat frames' vocabulary, one spelling for both routers.",
+        "description": "The live test's coded face: the code the surfaces localize, then the\nface's own fact — its sentence (``detail``) on the sentence faces, the\ntwo widths (``stored``/``found``) on the embedding mismatch, and neither\non a code-only face (a missing model with no sentence, no context).",
         "properties": {
           "code": {
             "title": "Code",
             "type": "string"
           },
           "detail": {
-            "title": "Detail",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "found": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Found"
+          },
+          "stored": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stored"
           }
         },
         "required": [
-          "code",
-          "detail"
+          "code"
         ],
         "title": "PromptCodedDetail",
         "type": "object"
@@ -4525,19 +4674,8 @@
         "type": "object"
       },
       "ProviderCreated": {
-        "description": "The create's answer: the one response that carries the full key.\n\n``api_key`` is the plaintext exactly once, for the client that just sent\nit to confirm against; it is ``None`` when no key was stored (a fake, or\na local endpoint without one).",
+        "description": "The create's answer: the read shape, never the key.\n\nThe key the caller just sent is not echoed — it rides only the\nrequest, and every answer, this one included, shows the mask.",
         "properties": {
-          "api_key": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Api Key"
-          },
           "api_key_mask": {
             "anyOf": [
               {
@@ -5248,12 +5386,22 @@
         "type": "object"
       },
       "SceneAggregateRead": {
-        "description": "The chapter's scenes in position order, with the version the dock\ncompares its snapshot against: the chapter's own stamp, touched by\nevery aggregate write.",
+        "description": "The chapter's scenes in position order, with the version the dock\ncompares its snapshot against: the chapter's own stamp, touched by\nevery aggregate write.\n\nTwo sources, one shape: ``manuscript_scenes`` lists the written scenes\nin manuscript order and ``scenes`` the plans (a linked one carries its\n``scene_id``; an unlinked one is planned-only). ``counts`` names both\nsources so the views never derive them.",
         "properties": {
           "chapter_id": {
             "format": "uuid",
             "title": "Chapter Id",
             "type": "string"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/SceneCountsRead"
+          },
+          "manuscript_scenes": {
+            "items": {
+              "$ref": "#/components/schemas/ManuscriptSceneRead"
+            },
+            "title": "Manuscript Scenes",
+            "type": "array"
           },
           "scenes": {
             "items": {
@@ -5270,7 +5418,9 @@
         },
         "required": [
           "chapter_id",
+          "manuscript_scenes",
           "scenes",
+          "counts",
           "version_updated_at"
         ],
         "title": "SceneAggregateRead",
@@ -5349,6 +5499,40 @@
           }
         },
         "title": "SceneContinue",
+        "type": "object"
+      },
+      "SceneCountsRead": {
+        "description": "The aggregate's counts, so the views never derive them.\n\n``written`` is the manuscript's scenes; ``planned`` the plans that link\none; ``unplanned`` the written scenes no plan links; ``planned_only``\nthe plans without a link; ``backfill`` the links the one-time migration\npaired and the writer has not confirmed.",
+        "properties": {
+          "backfill": {
+            "title": "Backfill",
+            "type": "integer"
+          },
+          "planned": {
+            "title": "Planned",
+            "type": "integer"
+          },
+          "planned_only": {
+            "title": "Planned Only",
+            "type": "integer"
+          },
+          "unplanned": {
+            "title": "Unplanned",
+            "type": "integer"
+          },
+          "written": {
+            "title": "Written",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "written",
+          "planned",
+          "unplanned",
+          "planned_only",
+          "backfill"
+        ],
+        "title": "SceneCountsRead",
         "type": "object"
       },
       "SceneCreate": {
@@ -5442,6 +5626,79 @@
           "ids"
         ],
         "title": "SceneOrderUpdate",
+        "type": "object"
+      },
+      "ScenePassageCreate": {
+        "description": "The attach body: the library passage to link to the scene.",
+        "properties": {
+          "chunk_id": {
+            "format": "uuid",
+            "title": "Chunk Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "chunk_id"
+        ],
+        "title": "ScenePassageCreate",
+        "type": "object"
+      },
+      "ScenePassageRead": {
+        "description": "One attached passage as the dock lists it: the link, the chunk's\ntext and place in its document, the document's title, and the budget\nverdict — ``included`` is the packing helper's say-so over the scene's\nordered texts, the same verdict the continuation packs by.",
+        "properties": {
+          "chunk_id": {
+            "format": "uuid",
+            "title": "Chunk Id",
+            "type": "string"
+          },
+          "chunk_position": {
+            "title": "Chunk Position",
+            "type": "integer"
+          },
+          "document_id": {
+            "format": "uuid",
+            "title": "Document Id",
+            "type": "string"
+          },
+          "document_title": {
+            "title": "Document Title",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "included": {
+            "title": "Included",
+            "type": "boolean"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "scene_id": {
+            "format": "uuid",
+            "title": "Scene Id",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "scene_id",
+          "chunk_id",
+          "document_id",
+          "document_title",
+          "text",
+          "chunk_position",
+          "position",
+          "included"
+        ],
+        "title": "ScenePassageRead",
         "type": "object"
       },
       "SceneSplitCreate": {
@@ -5616,6 +5873,11 @@
             "title": "Beats",
             "type": "array"
           },
+          "confirm_link": {
+            "default": false,
+            "title": "Confirm Link",
+            "type": "boolean"
+          },
           "conflict": {
             "default": "",
             "title": "Conflict",
@@ -5635,6 +5897,18 @@
             "default": "",
             "title": "Resolution",
             "type": "string"
+          },
+          "scene_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scene Id"
           },
           "status": {
             "default": "planned",
@@ -7013,7 +7287,7 @@
         "type": "object"
       },
       "StoryboardChapterRead": {
-        "description": "One chapter in its storyboard column: the effective stage, where the\nstage came from, and how closely the writing follows the plan.\n\n``assignment_source`` is ``assigned`` when the writer set the stage by\nhand, ``suggested`` when the column is the position-ratio suggestion —\na suggestion is computed, never persisted. ``sync_status`` is one of\n``empty | planned | deviated | completed | on_track``.",
+        "description": "One chapter in its storyboard column: the effective stage, where the\nstage came from, and how closely the writing follows the plan.\n\n``assignment_source`` is ``assigned`` when the writer set the stage by\nhand, ``suggested`` when the column is the position-ratio suggestion —\na suggestion is computed, never persisted. ``sync_status`` is one of\n``empty | planned | unplanned | deviated | completed | on_track``.",
         "properties": {
           "assignment_source": {
             "title": "Assignment Source",
@@ -7922,6 +8196,10 @@
             "title": "Id",
             "type": "string"
           },
+          "link_source": {
+            "title": "Link Source",
+            "type": "string"
+          },
           "position": {
             "title": "Position",
             "type": "integer"
@@ -7933,6 +8211,18 @@
           "resolution": {
             "title": "Resolution",
             "type": "string"
+          },
+          "scene_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scene Id"
           },
           "status": {
             "title": "Status",
@@ -7951,6 +8241,8 @@
         "required": [
           "id",
           "chapter_id",
+          "scene_id",
+          "link_source",
           "position",
           "title",
           "purpose",
@@ -7964,7 +8256,7 @@
         "title": "SceneRead",
         "type": "object"
       },
-      "app__capabilities__settings__schemas__DownloadAccepted": {
+      "app__capabilities__settings__embedding_schemas__DownloadAccepted": {
         "description": "The 202's answer: the job the UI polls for progress.",
         "properties": {
           "job_id": {
@@ -7979,11 +8271,11 @@
         "title": "DownloadAccepted",
         "type": "object"
       },
-      "app__capabilities__settings__schemas__JobLaneBusyBody": {
+      "app__capabilities__settings__settings_schemas__JobLaneBusyBody": {
         "description": "The download lane's wire body: the facts nested under ``detail``,\nas every ``HTTPException`` body is.",
         "properties": {
           "detail": {
-            "$ref": "#/components/schemas/app__capabilities__settings__schemas__JobLaneBusyDetail"
+            "$ref": "#/components/schemas/app__capabilities__settings__settings_schemas__JobLaneBusyDetail"
           }
         },
         "required": [
@@ -7992,7 +8284,7 @@
         "title": "JobLaneBusyBody",
         "type": "object"
       },
-      "app__capabilities__settings__schemas__JobLaneBusyDetail": {
+      "app__capabilities__settings__settings_schemas__JobLaneBusyDetail": {
         "description": "The download lane's refusal facts: the code and the running job —\nthe coded detail the surfaces localize (the knowledge capability's\nown copy declares the re-embed door's same shape).",
         "properties": {
           "code": {
@@ -8113,7 +8405,7 @@
   },
   "info": {
     "title": "Narrare",
-    "version": "0.9.0"
+    "version": "0.10.1"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -8172,7 +8464,7 @@
     },
     "/api/chat/sessions": {
       "get": {
-        "description": "The novel's interviews for this user, open first then closed, newest first per state.\n\nUp to ``SESSION_LIST_LIMIT`` per state.",
+        "description": "The novel's sessions for this user, open first then closed, newest first per state.\n\nUp to ``SESSION_LIST_LIMIT`` per state. ``mode`` narrows the list to one\nmode's rows (``knowledge.entity`` for the interview, ``chat.free`` for the\nconversations); no mode lists every mode's rows, and an unknown mode\nanswers the coded 422.",
         "operationId": "list_sessions_api_chat_sessions_get",
         "parameters": [
           {
@@ -8183,6 +8475,22 @@
               "format": "uuid",
               "title": "Novel Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mode",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mode"
             }
           }
         ],
@@ -8211,11 +8519,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InterviewOpenRefusalBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InterviewValidationBody"
+                    }
+                  ],
+                  "title": "Response 422 List Sessions Api Chat Sessions Get"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "A framework field list, or a coded mode refusal"
           }
         },
         "summary": "List Sessions",
@@ -8488,6 +8804,89 @@
           }
         },
         "summary": "Take Turn",
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/api/chat/sessions/{session_id}/turns/stream": {
+      "post": {
+        "description": "Stream one free-chat turn; the refusals before the stream opens stay JSON.",
+        "operationId": "stream_free_turn_api_chat_sessions__session_id__turns_stream_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FreeTurnCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "description": "Server-sent events: the sources prelude, the answer deltas, then one terminal event: done or error.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionNotFoundBody"
+                }
+              }
+            },
+            "description": "Session not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/EmbeddingMismatchRead"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SessionClosedBody"
+                    }
+                  ],
+                  "title": "Response 409 Stream Free Turn Api Chat Sessions  Session Id  Turns Stream Post"
+                }
+              }
+            },
+            "description": "Incompatible source embeddings, or the session ended"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterviewValidationBody"
+                }
+              }
+            },
+            "description": "A framework field list, or a coded mode/context refusal"
+          }
+        },
+        "summary": "Stream Free Turn",
         "tags": [
           "chat"
         ]
@@ -8795,6 +9194,67 @@
         ]
       }
     },
+    "/api/knowledge/documents/{document_id}/chunks": {
+      "get": {
+        "description": "List one owned document's passages in position order, for picking\npassages to attach to a scene. The read carries no embedding.\n\nRaise HTTP 404 for an absent or unowned document.",
+        "operationId": "list_document_chunks_api_knowledge_documents__document_id__chunks_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ChunkRead"
+                  },
+                  "title": "Response List Document Chunks Api Knowledge Documents  Document Id  Chunks Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Document not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
+          }
+        },
+        "summary": "List Document Chunks",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
     "/api/knowledge/embedding": {
       "get": {
         "description": "The corpus's position: which generation serves, how many documents\nsit outside it, and where the last re-embed job stands. The settings\nsection reads this one endpoint; the sources page's stale flags read\nthe same generation.",
@@ -8990,14 +9450,14 @@
                       "$ref": "#/components/schemas/KnowledgeValidationBody"
                     },
                     {
-                      "$ref": "#/components/schemas/KnowledgeErrorRead"
+                      "$ref": "#/components/schemas/EntityInvalidRefusalBody"
                     }
                   ],
                   "title": "Response 422 Update Entity Api Knowledge Entities  Entity Id  Patch"
                 }
               }
             },
-            "description": "A framework field list or a refusal sentence"
+            "description": "A framework field list or a coded entity-invalid refusal"
           },
           "500": {
             "description": "A server fault answers 500, with no body the client reads"
@@ -10145,7 +10605,7 @@
     },
     "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes": {
       "get": {
-        "description": "Read the chapter's scenes in position order, with the version stamp.\n\nNo auto-create: a chapter without plans answers with an empty list.\nRaise HTTP 404 for an absent or unowned chapter — a foreign novel reads\nas missing, never as an oracle.",
+        "description": "Read the chapter's scenes in position order, with the version stamp.\n\nNo auto-create: a chapter without plans still lists its written scenes\nin `manuscript_scenes`, with an empty `scenes` list. Raise HTTP 404 for\nan absent or unowned chapter — a foreign novel reads as missing, never\nas an oracle.",
         "operationId": "read_scenes_api_planning_novels__novel_id__chapters__chapter_id__scenes_get",
         "parameters": [
           {
@@ -10207,7 +10667,7 @@
         ]
       },
       "put": {
-        "description": "Diff the chapter's whole scene list by stable id and return the result.\n\nA known id updates, an id from another chapter is a 422, a doubled id is\na 422 before any write, an absent id deletes, and positions renumber 1..N\nby payload order. A carried `expected_version` makes the save a\ncompare-and-swap: a moved stamp answers 409 with the server's current\naggregate, and no row is written. Raise HTTP 404 for an absent or unowned\nchapter, or HTTP 409 when setup has not created the owning user.",
+        "description": "Diff the chapter's whole scene list by stable id and return the result.\n\nA known id updates, an id from another chapter is a 422, a doubled id is\na 422 before any write, an absent id deletes, and positions renumber 1..N\nby payload order. A plan's scene link is refused as a 422 before any\nwrite when one payload doubles a link, when its `scene_id` names no\nwritten scene of this chapter and user, or when another plan already\nlinks that written scene (\"scene already planned\"). A carried\n`expected_version` makes the save a compare-and-swap: a moved stamp\nanswers 409 with the server's current aggregate, and no row is written.\nRaise HTTP 404 for an absent or unowned chapter, or HTTP 409 when setup\nhas not created the owning user.",
         "operationId": "save_scenes_api_planning_novels__novel_id__chapters__chapter_id__scenes_put",
         "parameters": [
           {
@@ -11564,6 +12024,16 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "Profile not found"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -11586,7 +12056,7 @@
     },
     "/api/settings/driver": {
       "get": {
-        "description": "The instance's driver kind as one word, and whether fakes are allowed:\n``unconfigured`` while nothing serves, ``fake`` while every serving tier\nis the fake adapter, ``disabled`` while the user's own AI switch stands,\nelse ``configured``.\n\nThe offline card's one-word truth, the tasks read's own resolution\nreduced — so its failure is the tasks read's failure: a provider whose\nkey its tier can no longer produce fails the read by name (502, the\nsame mapping as the tasks read), and the card claims nothing. The\nswitch's own answer rides beside the word.",
+        "description": "The instance's driver kind as one word, and whether fakes are allowed:\n``unconfigured`` while nothing serves, ``fake`` while every serving tier\nis the fake adapter, ``disabled`` while the user's own AI switch stands,\nelse ``configured``.\n\nThe offline card's one-word truth, the tasks read's own resolution\nreduced — so its failure is the tasks read's failure: a provider whose\nkey its tier can no longer produce fails the read by name (the coded\n503, the same mapping as the tasks read), and the card claims nothing.\nThe switch's own answer rides beside the word.",
         "operationId": "get_driver_api_settings_driver_get",
         "responses": {
           "200": {
@@ -11599,11 +12069,11 @@
             },
             "description": "Successful Response"
           },
-          "502": {
+          "503": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SettingsErrorRead"
+                  "$ref": "#/components/schemas/KeyUnavailableBody"
                 }
               }
             },
@@ -11761,17 +12231,27 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/app__capabilities__settings__schemas__DownloadAccepted"
+                  "$ref": "#/components/schemas/app__capabilities__settings__embedding_schemas__DownloadAccepted"
                 }
               }
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "The catalog carries no such entry"
+          },
           "409": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/app__capabilities__settings__schemas__JobLaneBusyBody"
+                  "$ref": "#/components/schemas/app__capabilities__settings__settings_schemas__JobLaneBusyBody"
                 }
               }
             },
@@ -11781,11 +12261,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SettingsValidationBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SettingsErrorRead"
+                    }
+                  ],
+                  "title": "Response 422 Download Embedding Model Api Settings Embedding Catalog  Entry Id  Download Post"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "A framework field list, or an unaccepted licence or unpinned entry"
           }
         },
         "summary": "Download Embedding Model",
@@ -12493,7 +12981,7 @@
         ]
       },
       "post": {
-        "description": "Store one provider endpoint; the full key returns once.",
+        "description": "Store one provider endpoint; the answer carries the mask, never the key.",
         "operationId": "create_provider_api_settings_providers_post",
         "requestBody": {
           "content": {
@@ -12607,6 +13095,16 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "Provider not found"
           },
           "409": {
             "content": {
@@ -12756,6 +13254,16 @@
             },
             "description": "Successful Response"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "Provider not found"
+          },
           "409": {
             "content": {
               "application/json": {
@@ -12784,7 +13292,17 @@
                 }
               }
             },
-            "description": "The endpoint did not answer, or its key is gone"
+            "description": "The endpoint did not answer with a usable model list"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeyUnavailableBody"
+                }
+              }
+            },
+            "description": "The provider's key its tier cannot produce"
           }
         },
         "summary": "List Provider Models",
@@ -12795,7 +13313,7 @@
     },
     "/api/settings/tasks": {
       "get": {
-        "description": "The effective provider per known task key, for the page's task list.\n\nReads only: each row is the resolution cascade's answer, never a write\nand never an audit row. A provider whose key its tier can no longer\nproduce fails the read by name — 502, as discovery maps the same class —\nso a lost key is never a bare 500.",
+        "description": "The effective provider per known task key, for the page's task list.\n\nReads only: each row is the resolution cascade's answer, never a write\nand never an audit row. A provider whose key its tier can no longer\nproduce fails the read by name — the coded 503, as discovery answers\nthe same class — so a lost key is never a bare 500.",
         "operationId": "list_tasks_api_settings_tasks_get",
         "responses": {
           "200": {
@@ -12812,11 +13330,11 @@
             },
             "description": "Successful Response"
           },
-          "502": {
+          "503": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SettingsErrorRead"
+                  "$ref": "#/components/schemas/KeyUnavailableBody"
                 }
               }
             },
@@ -14565,6 +15083,202 @@
           }
         },
         "summary": "Continue Scene",
+        "tags": [
+          "writing"
+        ]
+      }
+    },
+    "/api/writing/scenes/{scene_id}/passages": {
+      "get": {
+        "description": "Return an owned scene's attached passages in attach order, each with\nits budget verdict; respond with HTTP 404 when the scene is not found.",
+        "operationId": "list_scene_passages_api_writing_scenes__scene_id__passages_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ScenePassageRead"
+                  },
+                  "title": "Response List Scene Passages Api Writing Scenes  Scene Id  Passages Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Scene not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
+          }
+        },
+        "summary": "List Scene Passages",
+        "tags": [
+          "writing"
+        ]
+      },
+      "post": {
+        "description": "Attach one owned library passage to an owned scene.\n\nRespond with HTTP 404 ``scene not found`` for an absent or unowned\nscene, HTTP 404 ``passage not found`` for an absent or unowned chunk,\nor HTTP 409 when the chunk is already attached to this scene.",
+        "operationId": "attach_scene_passage_api_writing_scenes__scene_id__passages_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScenePassageCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScenePassageRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Scene or passage not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "This passage is already attached to this scene"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
+          }
+        },
+        "summary": "Attach Scene Passage",
+        "tags": [
+          "writing"
+        ]
+      }
+    },
+    "/api/writing/scenes/{scene_id}/passages/{passage_id}": {
+      "delete": {
+        "description": "Detach one passage from an owned scene: only the link is removed,\nthe passage stays in the library.\n\nRespond with HTTP 404 ``scene not found`` for an absent or unowned\nscene, or HTTP 404 ``passage not found`` for a link that is absent,\nforeign, or belongs to another scene.",
+        "operationId": "detach_scene_passage_api_writing_scenes__scene_id__passages__passage_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "passage_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Passage Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Scene or passage not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
+          }
+        },
+        "summary": "Detach Scene Passage",
         "tags": [
           "writing"
         ]

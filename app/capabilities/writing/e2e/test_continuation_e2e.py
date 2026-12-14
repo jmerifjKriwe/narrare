@@ -10,7 +10,10 @@ does not prove incremental delivery. Everything else about the door — the
 missing scene's 404, the over-long prompt's 422, the coded refusal frames
 (key-unavailable, budget-refused, prompt-refused), the prompt that reaches the
 provider byte for byte, and the foreign-user boundary — is pinned by the
-integration oracle (``tests/test_continuation.py``).
+integration oracle (``tests/test_continuation.py``). The override legs below
+pin attached-passages placement through ``passages_section|trim`` and the
+true-omission refusal, both on the real stack, so the prompt-refused frame is
+covered here too.
 
 The UI legs (W4 Task 16, design G4) ride the same stack: the prompt bar's ask
 streams into the ghost preview at the scene tail, Tab accepts into the
@@ -31,6 +34,7 @@ import json
 import re
 from typing import TYPE_CHECKING
 
+import httpx
 import pytest
 from playwright.sync_api import Dialog, Locator, Page, Request, expect
 
@@ -41,8 +45,10 @@ from app.capabilities.writing.e2e.helpers import (
     create_chapter,
     create_novel,
     set_theme,
+    upload_passage,
     write_scene,
 )
+from app.capabilities.writing.passages import PASSAGES_HEADING
 from app.kernel.llm.fake import (
     MARKED_CONTINUATION_INSTRUCTION,
     STREAM_CHUNK_DELAY_ENV,
@@ -50,7 +56,7 @@ from app.kernel.llm.fake import (
 )
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.db_rows import rows
-from app.kernel.testing.stack import ATTACH, WEB_URL
+from app.kernel.testing.stack import API_URL, ATTACH, WEB_URL
 from app.kernel.testing.streams import event_names
 from app.kernel.testing.texts import t
 
@@ -69,6 +75,49 @@ def _deltas(body: str) -> list[str]:
             if "delta" in payload:
                 deltas.append(payload["delta"])
     return deltas
+
+
+def _save_continuation_override(novel_id: str, content: str) -> None:
+    """One novel-scoped continuation override through the prompts save door."""
+    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+        response = client.put(
+            "/api/prompts/writing.continuation",
+            json={"content": content, "novel_id": novel_id},
+        )
+    assert response.status_code == 200, response.text
+
+
+def _attach_passage(scene_id: str, text: str) -> None:
+    """Upload one library passage and attach its first chunk to the scene.
+
+    The writing API reads the same knowledge and attach doors the lore dock
+    drives."""
+    document = upload_passage("Logbuch.md", text)
+    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+        chunks = client.get(f"/api/knowledge/documents/{document['id']}/chunks")
+        chunks.raise_for_status()
+        attached = client.post(
+            f"/api/writing/scenes/{scene_id}/passages",
+            json={"chunk_id": chunks.json()[0]["id"]},
+        )
+    assert attached.status_code == 201, attached.text
+
+
+TRIMMED_OVERRIDE = (
+    "Novel: {{ novel_title }}\nChapter: {{ chapter_title }}\n\n"
+    "Text so far:\n{{ tail }}\n\n"
+    "{{ entities_section }}{{ predecessors_section }}"
+    "{{ passages_section|trim }}"
+    "{{ style_section }}"
+    "Continue the chapter in the same voice."
+)
+
+OMITTING_OVERRIDE = (
+    "Novel: {{ novel_title }}\nChapter: {{ chapter_title }}\n\n"
+    "Text so far:\n{{ tail }}\n\n"
+    "{{ entities_section }}{{ predecessors_section }}{{ style_section }}"
+    "Continue the chapter in the same voice."
+)
 
 
 def test_the_scene_continuation_streams_and_audits(installed: object) -> None:
@@ -102,6 +151,48 @@ def test_the_scene_continuation_streams_and_audits(installed: object) -> None:
     assert str(novel_id) == str(novel["id"])
     assert response_text == "".join(FakeProvider.CHUNKS)
     assert cost_usd == 0.0
+
+
+def test_a_trimmed_passages_override_places_the_attached_research(installed: object) -> None:
+    """A saved override placing ``passages_section|trim`` renders the attached
+    passage into the prompt the real stack sends the provider. The false
+    refusal this pins: the section always ends with a blank separator, so the
+    verbatim-era check refused a placement that had rendered in full."""
+    novel = create_novel("Der Nebel")
+    chapter = create_chapter(str(novel["id"]), "Ankunft")
+    scene = write_scene(str(chapter["id"]), "Der Nebel kam von See.")
+    passage = "Der Leuchtturmwärter trug die Nebelhörner ins Logbuch ein."
+    _attach_passage(str(scene["id"]), passage)
+    _save_continuation_override(str(novel["id"]), TRIMMED_OVERRIDE)
+
+    response = continue_scene(str(scene["id"]))
+
+    assert response.status_code == 200
+    names = event_names(response.text)
+    assert "done" in names
+    assert "error" not in names
+    audit = rows(DATABASE, "SELECT prompt_text FROM llm_calls")
+    assert len(audit) == 1
+    prompt_text = audit[0][0]
+    assert PASSAGES_HEADING in prompt_text
+    assert passage in prompt_text
+
+
+def test_an_override_omitting_attached_passages_is_refused(installed: object) -> None:
+    """A true omission still surfaces the prompt-refused frame on the real
+    stack and writes no audit row — attached research is never dropped silently."""
+    novel = create_novel("Der Nebel")
+    chapter = create_chapter(str(novel["id"]), "Ankunft")
+    scene = write_scene(str(chapter["id"]), "Der Nebel kam von See.")
+    _attach_passage(str(scene["id"]), "Der Leuchtturmwärter trug die Nebelhörner ein.")
+    _save_continuation_override(str(novel["id"]), OMITTING_OVERRIDE)
+
+    response = continue_scene(str(scene["id"]))
+
+    assert response.status_code == 200
+    assert event_names(response.text).count("error") == 1
+    assert '"code": "prompt-refused"' in response.text
+    assert rows(DATABASE, "SELECT count(*) FROM llm_calls") == [(0,)]
 
 
 # --- The UI legs (W4 Task 16): ghost text + the prompt bar -----------------

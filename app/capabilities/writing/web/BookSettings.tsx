@@ -49,33 +49,33 @@ import type { Novel, NovelChanges, Series } from "@shell/lib/api/client";
 import { localeOrder } from "@shell/lib/generated/catalogs";
 import { useTranslation, type MessageKey } from "@shell/lib/i18n";
 import { queryClient } from "@shell/lib/query";
-import { DramaticFormSelect } from "@shell/ui/dramaticFormSelect";
+import { Button } from "@shell/ui/button";
 import { Icon, type IconName } from "@shell/ui/icons";
+import { FieldShell, Input, inputFace } from "@shell/ui/input";
 import { useEscapeRefusal, useModalKeys } from "@shell/ui/modalKeys";
+import { Select } from "@shell/ui/select";
 
 import {
   formatGoalInput,
+  genreFromBaseline,
   genresFromNovel,
   joinGenresWithRest,
+  novelBaseline,
   parseVolume,
   parseWordGoal,
+  sameNovelBaseline,
   seriesIdForTitle,
+  type NovelBaseline,
 } from "./bookSettings";
 import { GENRE_PILL_DEFS, GENRE_CAP, wordBand, wouldOverflow, type Band } from "./newBook";
 import { progress } from "./shelf";
-import { ErrorLine, Spinner } from "./TreeDialogs";
+import { ErrorLine } from "./TreeDialogs";
 import { useCreateSeries, useSeriesQuery, useUpdateNovel } from "./workspace";
+import { FOCUS, SERIF } from "@shell/ui/card";
 
-/** The brand serif, the BookCover pattern: one stack, read from the token. */
-const SERIF = "[font-family:var(--font-serif)]";
-
-/** The shell's focus ring on every control the dialog offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
-
-/** The draft's input face — the card ground, the amber focus border. */
-const INPUT =
-  "h-9 w-full rounded border border-border bg-surface-container-lowest px-3 text-body text-foreground outline-none transition-shadow focus:border-focus focus:ring-1 focus:ring-focus";
+/* The text fields ride the shared Input/Select primitives (Task 6, D8):
+   label, hint and error wiring is primitive-owned; the one bespoke
+   control (the unit-suffixed target) rides FieldShell with inputFace. */
 
 /** The gauge's format categories — the new-book dialog's own keys, so a
  *  target bands identically on both surfaces. */
@@ -148,6 +148,7 @@ function radioKey<T extends string>(
   else return;
   event.preventDefault();
   const id = order[next];
+  if (id === undefined) return;
   choose(id);
   refs.current[id]?.focus();
 }
@@ -282,27 +283,28 @@ function SettingsForm({
   const navigate = useNavigate();
 
   // --- The answers, transient against the stored baseline ---------------
-  // The wizard baselines normalize undefined to null — the server's JSON
-  // always carries the keys, the client's optional types may not.
-  const baseTypology = novel.author_typology ?? null;
-  const baseForm = novel.dramatic_form ?? null;
-  const baseRole = novel.ai_role ?? null;
-  const baseCanon = novel.canon_strictness ?? null;
-  const genreSplit = genresFromNovel(novel.genre);
-  const [title, setTitle] = useState(novel.title);
-  const [author, setAuthor] = useState(novel.author ?? "");
+  // The stored answers are FROZEN at mount (#1360): the dirty rule and the
+  // save diff measure against this snapshot, never the live `novel` prop.
+  // The workspace keeps refetching the row under the open dialog; a save's
+  // refetch landing after a reopen used to move the comparison side while
+  // the form state stayed at its seed — forever dirty, every clean-only
+  // door dead. A late row is adopted below, only while the draft is clean.
+  const [baseline, setBaseline] = useState<NovelBaseline>(() => novelBaseline(novel));
+  const genreSplit = genresFromNovel(baseline.genre);
+  const [title, setTitle] = useState(baseline.title);
+  const [author, setAuthor] = useState(baseline.author ?? "");
   const [pills, setPills] = useState<readonly string[]>(genreSplit.pills);
   // A free-text genre part no pill names rides verbatim — a save never
   // silently drops what the pills cannot show.
-  const genreRest = useRef(genreSplit.rest);
-  const [language, setLanguage] = useState<string | null>(novel.language ?? null);
-  const [blurb, setBlurb] = useState(novel.blurb ?? "");
-  const [status, setStatus] = useState<string | null>(novel.status ?? null);
-  const [targetRaw, setTargetRaw] = useState(formatGoalInput(novel.target_words ?? null));
-  const [typology, setTypology] = useState<string | null>(baseTypology);
-  const [form, setForm] = useState(baseForm ?? "");
-  const [role, setRole] = useState<string | null>(baseRole);
-  const [canon, setCanon] = useState<number | null>(baseCanon);
+  const [genreRest, setGenreRest] = useState(genreSplit.rest);
+  const [language, setLanguage] = useState<string | null>(baseline.language);
+  const [blurb, setBlurb] = useState(baseline.blurb ?? "");
+  const [status, setStatus] = useState<string | null>(baseline.status);
+  const [targetRaw, setTargetRaw] = useState(formatGoalInput(baseline.target_words));
+  const [typology, setTypology] = useState<string | null>(baseline.author_typology);
+  const [form, setForm] = useState(baseline.dramatic_form ?? "");
+  const [role, setRole] = useState<string | null>(baseline.ai_role);
+  const [canon, setCanon] = useState<number | null>(baseline.canon_strictness);
   const [seriesId, setSeriesId] = useState<string | null>(
     seriesIdForTitle(series.data ?? [], novel.series_title ?? null),
   );
@@ -311,7 +313,9 @@ function SettingsForm({
   // a late list never reads as a typed change.
   const seriesBaseline = useRef(seriesId);
   const seriesTouched = useRef(false);
-  const [volumeRaw, setVolumeRaw] = useState(novel.series_volume != null ? String(novel.series_volume) : "");
+  const [volumeRaw, setVolumeRaw] = useState(
+    baseline.series_volume != null ? String(baseline.series_volume) : "",
+  );
 
   // The series list may land after the form mounted (a retry after a
   // refusal): adopt the book's link once, until the writer touches the
@@ -339,22 +343,47 @@ function SettingsForm({
 
   const targetValue = parseWordGoal(targetRaw);
   const volumeValue = parseVolume(volumeRaw);
-  const genreValue = joinGenresWithRest(pills, genreRest.current);
+  const genreValue = joinGenresWithRest(pills, genreRest);
+  const baselineGenre = genreFromBaseline(baseline);
 
   const dirty =
-    title !== novel.title ||
-    author !== (novel.author ?? "") ||
-    genreValue !== novel.genre ||
-    language !== novel.language ||
-    blurb !== (novel.blurb ?? "") ||
-    status !== novel.status ||
-    targetValue !== novel.target_words ||
-    typology !== baseTypology ||
-    (form === "" ? null : form) !== baseForm ||
-    role !== baseRole ||
-    canon !== baseCanon ||
+    title !== baseline.title ||
+    author !== (baseline.author ?? "") ||
+    genreValue !== baselineGenre ||
+    language !== baseline.language ||
+    blurb !== (baseline.blurb ?? "") ||
+    status !== baseline.status ||
+    targetValue !== baseline.target_words ||
+    typology !== baseline.author_typology ||
+    (form === "" ? null : form) !== baseline.dramatic_form ||
+    role !== baseline.ai_role ||
+    canon !== baseline.canon_strictness ||
     seriesId !== seriesBaseline.current ||
-    (seriesId !== null && volumeValue !== novel.series_volume);
+    (seriesId !== null && volumeValue !== baseline.series_volume);
+
+  // A refetch that lands while the dialog stands (#1360): adopt the newer
+  // row into the snapshot and the answers ONLY while the draft still reads
+  // clean against the old snapshot — the UpdatesSection pattern. A typed
+  // answer stands; once the writer returns it to clean, the next render
+  // adopts the row the server settled on.
+  const arriving = novelBaseline(novel);
+  if (!sameNovelBaseline(arriving, baseline) && !dirty) {
+    const nextGenre = genresFromNovel(arriving.genre);
+    setBaseline(arriving);
+    setTitle(arriving.title);
+    setAuthor(arriving.author ?? "");
+    setPills(nextGenre.pills);
+    setGenreRest(nextGenre.rest);
+    setLanguage(arriving.language);
+    setBlurb(arriving.blurb ?? "");
+    setStatus(arriving.status);
+    setTargetRaw(formatGoalInput(arriving.target_words));
+    setTypology(arriving.author_typology);
+    setForm(arriving.dramatic_form ?? "");
+    setRole(arriving.ai_role);
+    setCanon(arriving.canon_strictness);
+    setVolumeRaw(arriving.series_volume != null ? String(arriving.series_volume) : "");
+  }
 
   const panelRef = useRef<HTMLDivElement | null>(null);
   const titleRef = useRef<HTMLInputElement | null>(null);
@@ -377,7 +406,7 @@ function SettingsForm({
   // The settings' Escape hold (#1024): a running write or standing answers
   // speak the reason instead of holding the key silently.
   const escapeRefusal = useEscapeRefusal(busy, dirty);
-  const escapeNotice = useModalKeys(panelRef, onClose, { refusal: escapeRefusal });
+  const escapeNotice = useModalKeys(panelRef, onClose, { ...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {}) });
 
   /** The one save: validate, build the diff, ride the novel PATCH, close
    *  on success. A refusal keeps every answer and stands the family's
@@ -394,29 +423,32 @@ function SettingsForm({
     const target = targetValue as number | null;
     const volume = volumeValue as number | null;
 
+    // The diff is measured against the FROZEN baseline, the answers the
+    // writer actually edited from — never the live prop a refetch may have
+    // moved under a dirty draft (#1360).
     const changes: NovelChanges = {};
     const trimmedTitle = title.trim();
-    if (trimmedTitle !== novel.title) changes.title = trimmedTitle;
+    if (trimmedTitle !== baseline.title) changes.title = trimmedTitle;
     const trimmedAuthor = author.trim() === "" ? null : author.trim();
-    if (trimmedAuthor !== novel.author) changes.author = trimmedAuthor;
-    if (genreValue !== novel.genre) changes.genre = genreValue;
-    if (language !== novel.language) changes.language = language;
+    if (trimmedAuthor !== baseline.author) changes.author = trimmedAuthor;
+    if (genreValue !== baselineGenre) changes.genre = genreValue;
+    if (language !== baseline.language) changes.language = language;
     const trimmedBlurb = blurb.trim() === "" ? null : blurb.trim();
-    if (trimmedBlurb !== novel.blurb) changes.blurb = trimmedBlurb;
-    if (status !== novel.status) changes.status = status;
-    if (target !== novel.target_words) changes.target_words = target;
-    if (typology !== baseTypology) changes.author_typology = typology;
+    if (trimmedBlurb !== baseline.blurb) changes.blurb = trimmedBlurb;
+    if (status !== baseline.status) changes.status = status;
+    if (target !== baseline.target_words) changes.target_words = target;
+    if (typology !== baseline.author_typology) changes.author_typology = typology;
     const formValue = form === "" ? null : form;
-    if (formValue !== baseForm) changes.dramatic_form = formValue;
-    if (role !== baseRole) changes.ai_role = role;
-    if (canon !== baseCanon) changes.canon_strictness = canon;
+    if (formValue !== baseline.dramatic_form) changes.dramatic_form = formValue;
+    if (role !== baseline.ai_role) changes.ai_role = role;
+    if (canon !== baseline.canon_strictness) changes.canon_strictness = canon;
     if (seriesId !== seriesBaseline.current) {
       changes.series_id = seriesId;
       // Leaving a series takes the volume with it — the number belongs
       // to the link (the service's own rule, mirrored).
       if (seriesId === null) changes.series_volume = null;
-      else if (volume !== novel.series_volume) changes.series_volume = volume;
-    } else if (seriesId !== null && volume !== novel.series_volume) {
+      else if (volume !== baseline.series_volume) changes.series_volume = volume;
+    } else if (seriesId !== null && volume !== baseline.series_volume) {
       changes.series_volume = volume;
     }
 
@@ -541,38 +573,30 @@ function SettingsForm({
             <SectionHead icon="menuBook" title={t("writing.settings.book.heading")} eyebrow={t("writing.settings.book.eyebrow")} />
             <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
               <div className="md:col-span-7">
-                <label htmlFor={`${headingId}-title`} className="mb-1.5 block text-label font-medium text-foreground">
-                  {t("writing.settings.titleLabel")}
-                </label>
-                <input
+                <Input
                   id={`${headingId}-title`}
-                  ref={titleRef}
+                  label={t("writing.settings.titleLabel")}
+                  {...(fieldErrors.title ? { error: t("writing.settings.titleRequired") } : {})}
+                  ref={(el) => {
+                    titleRef.current = el instanceof HTMLInputElement ? el : null;
+                  }}
                   type="text"
                   maxLength={200}
                   value={title}
-                  aria-invalid={fieldErrors.title === true}
                   onChange={(event) => setTitle(event.target.value)}
-                  className={`${INPUT} ${SERIF} text-lg text-primary ${fieldErrors.title ? "border-danger" : ""}`}
+                  className={`${SERIF} text-lg text-primary`}
                 />
-                {fieldErrors.title && (
-                  <p role="alert" className="mt-1 text-meta text-danger">
-                    {t("writing.settings.titleRequired")}
-                  </p>
-                )}
               </div>
               <div className="md:col-span-5">
-                <label htmlFor={`${headingId}-author`} className="mb-1.5 block text-label font-medium text-foreground">
-                  {t("writing.settings.authorLabel")}
-                </label>
-                <input
+                <Input
                   id={`${headingId}-author`}
+                  label={t("writing.settings.authorLabel")}
+                  hint={t("writing.settings.authorNote")}
                   type="text"
                   maxLength={200}
                   value={author}
                   onChange={(event) => setAuthor(event.target.value)}
-                  className={INPUT}
                 />
-                <p className="mt-1 text-meta text-muted">{t("writing.settings.authorNote")}</p>
               </div>
               <div className="md:col-span-8">
                 <span id={`${headingId}-genre`} className="mb-1.5 block text-label font-medium text-foreground">
@@ -624,18 +648,15 @@ function SettingsForm({
                 />
               </div>
               <div className="md:col-span-12">
-                <div className="mb-1.5 flex items-center justify-between gap-2">
-                  <label htmlFor={`${headingId}-blurb`} className="text-label font-medium text-foreground">
-                    {t("writing.settings.blurbLabel")}
-                  </label>
-                  <span className="text-meta text-muted">{t("writing.settings.blurbNote")}</span>
-                </div>
-                <textarea
+                <Input
                   id={`${headingId}-blurb`}
+                  label={t("writing.settings.blurbLabel")}
+                  hint={t("writing.settings.blurbNote")}
+                  multiline
                   rows={3}
                   value={blurb}
                   onChange={(event) => setBlurb(event.target.value)}
-                  className={`${INPUT} h-auto resize-y p-3 leading-relaxed`}
+                  className="resize-y leading-relaxed"
                 />
               </div>
             </div>
@@ -655,43 +676,42 @@ function SettingsForm({
                 <p className="mt-1.5 text-meta text-muted">{t("writing.settings.chapterGoalNote")}</p>
               </div>
               <div className="md:col-span-7">
-                <div className="mb-1.5 flex items-center justify-between gap-2">
-                  <label htmlFor={`${headingId}-target`} className="text-label font-medium text-foreground">
-                    {t("writing.settings.targetLabel")}
-                  </label>
-                  <span className="text-meta text-muted">{t("writing.settings.targetNote")}</span>
-                </div>
-                <div className="flex flex-wrap items-center gap-3">
-                  <div className="relative w-44">
-                    <input
-                      id={`${headingId}-target`}
-                      type="text"
-                      inputMode="numeric"
-                      value={targetRaw}
-                      aria-invalid={fieldErrors.target === true}
-                      onChange={(event) => setTargetRaw(event.target.value)}
-                      className={`${INPUT} pr-16 font-mono tabular-nums ${fieldErrors.target ? "border-danger" : ""}`}
-                    />
-                    <span className="pointer-events-none absolute right-3 top-2 text-meta text-muted">
-                      {t("writing.settings.targetUnit")}
-                    </span>
-                  </div>
-                  {band !== null && (
-                    <span className="inline-flex items-center gap-2 rounded border border-border bg-surface-container-lowest px-3 py-1.5">
-                      <span className="text-primary">
-                        <Icon name="autoStories" size={15} />
-                      </span>
-                      <span className="text-meta font-medium text-foreground">
-                        {t(BANDS[band].band)} ({t(BANDS[band].range)})
-                      </span>
-                    </span>
+                <FieldShell
+                  id={`${headingId}-target`}
+                  label={t("writing.settings.targetLabel")}
+                  hint={t("writing.settings.targetNote")}
+                  {...(fieldErrors.target ? { error: t("writing.settings.targetInvalid") } : {})}
+                >
+                  {(wire) => (
+                    <div className="flex flex-wrap items-center gap-3">
+                      <div className="relative w-44">
+                        <input
+                          id={wire.id}
+                          aria-describedby={wire.describedBy}
+                          aria-invalid={wire.invalid}
+                          type="text"
+                          inputMode="numeric"
+                          value={targetRaw}
+                          onChange={(event) => setTargetRaw(event.target.value)}
+                          className={`h-9 ${inputFace} ${FOCUS} pr-16 font-mono tabular-nums ${fieldErrors.target ? "border-danger" : "border-border"}`}
+                        />
+                        <span className="pointer-events-none absolute right-3 top-2 text-meta text-muted">
+                          {t("writing.settings.targetUnit")}
+                        </span>
+                      </div>
+                      {band !== null && (
+                        <span className="inline-flex items-center gap-2 rounded border border-border bg-surface-container-lowest px-3 py-1.5">
+                          <span className="text-primary">
+                            <Icon name="autoStories" size={15} />
+                          </span>
+                          <span className="text-meta font-medium text-foreground">
+                            {t(BANDS[band].band)} ({t(BANDS[band].range)})
+                          </span>
+                        </span>
+                      )}
+                    </div>
                   )}
-                </div>
-                {fieldErrors.target && (
-                  <p role="alert" className="mt-1 text-meta text-danger">
-                    {t("writing.settings.targetInvalid")}
-                  </p>
-                )}
+                </FieldShell>
                 <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-surface-container">
                   {targetProgress !== null && (
                     <div
@@ -773,21 +793,20 @@ function SettingsForm({
                 })}
               </div>
             </div>
-            <div>
-              <label htmlFor={`${headingId}-form`} className="mb-1.5 block text-label font-medium text-foreground">
-                {t("writing.settings.formLabel")}
-              </label>
-              <DramaticFormSelect
-                id={`${headingId}-form`}
-                value={form}
-                options={FORMS.map((entry) => ({ id: entry.id, label: t(entry.label) }))}
-                noneLabel={t("writing.settings.formNone")}
-                customLabel={(custom) => t("writing.settings.formCustom", { form: custom })}
-                onChange={(value) => setForm(value ?? "")}
-                inputClassName={INPUT}
-                wrapperClassName="md:w-1/2"
-              />
-            </div>
+            <Select
+              id={`${headingId}-form`}
+              label={t("writing.settings.formLabel")}
+              value={form}
+              noneLabel={t("writing.settings.formNone")}
+              options={[
+                ...FORMS.map((entry) => ({ value: entry.id, label: t(entry.label) })),
+                ...(form !== "" && !FORMS.some((entry) => entry.id === form)
+                  ? [{ value: form, label: t("writing.settings.formCustom", { form }) }]
+                  : []),
+              ]}
+              onChange={setForm}
+              wrapperClassName="md:w-1/2"
+            />
             <div>
               <span id={`${headingId}-role`} className="mb-1.5 block text-label font-medium text-foreground">
                 {t("writing.settings.roleLabel")}
@@ -879,47 +898,32 @@ function SettingsForm({
             <SectionHead icon="bookmarkCollection" title={t("writing.settings.series.heading")} eyebrow={t("writing.settings.series.eyebrow")} />
             <div className="grid grid-cols-1 items-end gap-4 md:grid-cols-12">
               <div className="md:col-span-6">
-                <label htmlFor={`${headingId}-series`} className="mb-1.5 block text-label font-medium text-foreground">
-                  {t("writing.settings.seriesLabel")}
-                </label>
-                <div className="relative">
-                  <select
-                    id={`${headingId}-series`}
-                    value={seriesId ?? ""}
-                    onChange={(event) => {
-                      seriesTouched.current = true;
-                      const next = event.target.value === "" ? null : event.target.value;
-                      setSeriesId(next);
-                      // Leaving the series takes the volume's face with it.
-                      if (next === null) setVolumeRaw("");
-                    }}
-                    className={`${INPUT} appearance-none pr-8`}
-                  >
-                    <option value="">{t("writing.settings.seriesNone")}</option>
-                    {seriesOptions.map((row) => (
-                      <option key={row.id} value={row.id}>
-                        {row.title}
-                      </option>
-                    ))}
-                  </select>
-                  <span className="pointer-events-none absolute right-2.5 top-2.5 text-muted">
-                    <Icon name="selectChevron" size={14} />
-                  </span>
-                </div>
+                <Select
+                  id={`${headingId}-series`}
+                  label={t("writing.settings.seriesLabel")}
+                  value={seriesId ?? ""}
+                  noneLabel={t("writing.settings.seriesNone")}
+                  options={seriesOptions.map((row) => ({ value: row.id, label: row.title }))}
+                  onChange={(value) => {
+                    seriesTouched.current = true;
+                    const next = value === "" ? null : value;
+                    setSeriesId(next);
+                    // Leaving the series takes the volume's face with it.
+                    if (next === null) setVolumeRaw("");
+                  }}
+                />
               </div>
               <div className="md:col-span-2">
-                <label htmlFor={`${headingId}-volume`} className="mb-1.5 block text-label font-medium text-foreground">
-                  {t("writing.settings.volumeLabel")}
-                </label>
-                <input
+                <Input
                   id={`${headingId}-volume`}
+                  label={t("writing.settings.volumeLabel")}
+                  {...(fieldErrors.volume ? { error: t("writing.settings.volumeInvalid") } : {})}
                   type="text"
                   inputMode="numeric"
                   disabled={seriesId === null}
                   value={volumeRaw}
-                  aria-invalid={fieldErrors.volume === true}
                   onChange={(event) => setVolumeRaw(event.target.value)}
-                  className={`${INPUT} text-center font-mono tabular-nums ${fieldErrors.volume ? "border-danger" : ""} ${seriesId === null ? "cursor-not-allowed opacity-50" : ""}`}
+                  className={`text-center font-mono tabular-nums ${seriesId === null ? "cursor-not-allowed opacity-50" : ""}`}
                 />
               </div>
               <div className="md:col-span-4">
@@ -929,8 +933,18 @@ function SettingsForm({
                       {t("writing.settings.seriesCreateLabel")}
                     </label>
                     <div className="flex items-center gap-2">
-                      <input
+                      <Input
                         id={`${headingId}-new-series`}
+                        wrapperClassName="min-w-0 flex-1"
+                        {...(createError
+                          ? {
+                              error: t(
+                                createError === "duplicate"
+                                  ? "writing.settings.seriesDuplicate"
+                                  : "writing.settings.seriesCreateError",
+                              ),
+                            }
+                          : {})}
                         type="text"
                         maxLength={200}
                         value={newName}
@@ -942,38 +956,28 @@ function SettingsForm({
                             submitSeries();
                           }
                         }}
-                        className={INPUT}
                       />
-                      <button
-                        type="button"
-                        disabled={newName.trim() === "" || createSeries.isPending}
+                      <Button
+                        variant="primary"
+                        size="md"
+                        busy={createSeries.isPending}
+                        disabled={newName.trim() === ""}
                         onClick={submitSeries}
-                        className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded bg-primary px-3 text-label font-medium text-primary-foreground shadow-sm transition-all hover:opacity-95 ${FOCUS} ${newName.trim() === "" || createSeries.isPending ? "cursor-not-allowed opacity-60" : ""}`}
                       >
-                        {createSeries.isPending && <Spinner />}
                         {t("writing.settings.seriesCreateConfirm")}
-                      </button>
-                      <button
-                        type="button"
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        size="md"
                         onClick={() => {
                           setCreating(false);
                           setNewName("");
                           setCreateError(null);
                         }}
-                        className={`h-9 shrink-0 rounded border border-border px-2.5 text-label text-muted transition-colors hover:bg-surface-container ${FOCUS}`}
                       >
                         {t("writing.workspace.crud.cancel")}
-                      </button>
+                      </Button>
                     </div>
-                    {createError && (
-                      <p role="alert" className="text-meta text-danger">
-                        {t(
-                          createError === "duplicate"
-                            ? "writing.settings.seriesDuplicate"
-                            : "writing.settings.seriesCreateError",
-                        )}
-                      </p>
-                    )}
                   </div>
                 ) : (
                   <button
@@ -992,11 +996,7 @@ function SettingsForm({
                 ) : (
                   <p className="text-meta text-muted">{t("writing.settings.seriesNote")}</p>
                 )}
-                {fieldErrors.volume && (
-                  <p role="alert" className="mt-1 text-meta text-danger">
-                    {t("writing.settings.volumeInvalid")}
-                  </p>
-                )}
+
               </div>
             </div>
           </section>
@@ -1050,23 +1050,13 @@ function SettingsForm({
               <span>{t("writing.settings.inheritance")}</span>
             </div>
             <div className="flex w-full items-center justify-end gap-3 sm:w-auto">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={onClose}
-                className={`rounded border border-border bg-surface-container-lowest px-4 py-1.5 text-label text-foreground transition-colors hover:bg-surface-container ${FOCUS} ${busy ? "cursor-not-allowed opacity-50" : ""}`}
-              >
+              <Button variant="secondary" size="md" disabled={busy} onClick={onClose}>
                 {t("writing.workspace.crud.cancel")}
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void save()}
-                className={`inline-flex items-center gap-1.5 rounded bg-primary px-5 py-1.5 text-label font-medium text-primary-foreground shadow-sm transition-all hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
-              >
-                {busy ? <Spinner /> : <Icon name="check" size={14} />}
+              </Button>
+              <Button variant="primary" size="md" busy={busy} onClick={() => void save()}>
+                {busy ? null : <Icon name="check" size={14} />}
                 {busy ? t("writing.settings.busy") : t("writing.workspace.crud.save")}
-              </button>
+              </Button>
             </div>
           </footer>
         </div>

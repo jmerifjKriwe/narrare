@@ -86,7 +86,7 @@ export function BookCard({ novel }: { novel: Novel }) {
   const t = useTranslation();
   const result = progress(novel.word_count, novel.target_words);
   return (
-    <article className="group relative flex flex-col justify-between rounded-xl border border-border bg-surface shadow-sm transition-all duration-200 hover:shadow-md">
+    <article className="group relative flex flex-col justify-between rounded-xl border border-border bg-surface shadow-sm transition-[box-shadow] duration-200 hover:shadow-md">
       {/* The cover pedestal — the book object at shelf size. It rounds its
           own top corners (the article's radius) and keeps its own clip for
           the cover's hover lift; the article carries NO overflow clip, so

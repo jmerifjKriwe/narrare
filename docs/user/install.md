@@ -128,8 +128,10 @@ docker run -d --name narrare --restart unless-stopped -p 8000:8000 \
 
 If you reach it through a non-loopback hostname or LAN IP (for example
 `http://192.168.1.50:8000`), or a reverse proxy, add
-`-e NARRE_ALLOWED_ORIGINS=http://192.168.1.50:8000`: state-changing browser
-requests are refused unless their `Origin` is allowed, and the loopback origins
+`-e NARRE_ALLOWED_ORIGINS=http://192.168.1.50:8000`: requests are refused
+unless their Host hostname belongs to the configured origins (reads
+included), and state-changing browser requests additionally need an
+allowed `Origin`; the loopback origins
 on ports 3100 and 8000 are the only defaults. A reverse proxy uses its own
 `https://…` origin — see [Reverse proxy and TLS](reverse-proxy.md) for putting
 a TLS-terminating, authenticating proxy in front of Narrare. Any published
