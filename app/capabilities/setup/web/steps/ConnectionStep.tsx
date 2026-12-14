@@ -84,19 +84,19 @@ export function ConnectionStep() {
       {/* 2. The editorial intro + the two faces, the board's narrower
           measure (max-w-5xl): a form step, not a two-column workspace. */}
       <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-6 pb-12 pt-8">
-        <header>
+        <div>
           <p className="mb-1.5 text-eyebrow uppercase tracking-widest text-primary">
             {t("setup.connection.eyebrow")}
           </p>
-          <h1
+          <h2
             className={`${SERIF} text-3xl font-normal leading-snug tracking-tight text-primary sm:text-4xl`}
           >
             {t("setup.connection.heroTitle")}
-          </h1>
+          </h2>
           <p className="mt-2 max-w-2xl text-body leading-relaxed text-muted">
             {t("setup.connection.heroBody")}
           </p>
-        </header>
+        </div>
 
         {/* The language-model half: preset or own entry, URL, key, model,
             the by-value probe (LlmFace). */}
@@ -107,7 +107,7 @@ export function ConnectionStep() {
             with its progress, the by-value probe). */}
         <section
           aria-labelledby="connection-embed-title"
-          className="rounded-xl border border-border bg-card p-6 shadow-sm"
+          className="min-w-0 rounded-xl border border-border bg-card p-6 shadow-sm"
         >
           <div className="mb-4 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
             <div>
@@ -140,7 +140,7 @@ export function ConnectionStep() {
               type="button"
               disabled={!complete}
               onClick={proceed}
-              className={`group flex w-full items-center justify-center gap-2 rounded-lg px-5 py-2.5 text-label font-semibold tracking-wide shadow-sm transition-all sm:w-auto ${FOCUS} ${
+              className={`group flex w-full items-center justify-center gap-2 rounded-[var(--radius-control)] px-5 py-2.5 text-label font-semibold tracking-wide shadow-sm transition-[opacity,background-color,box-shadow] sm:w-auto ${FOCUS} ${
                 complete
                   ? "cursor-pointer bg-primary text-primary-foreground hover:opacity-95 hover:shadow"
                   : "cursor-not-allowed bg-surface-container-high text-muted shadow-none"

@@ -28,6 +28,7 @@ from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.db_rows import rows as _shared_rows
 from app.kernel.testing.stack import WEB_URL
 from app.kernel.testing.texts import t
+from app.kernel.testing.viewport import assert_page_fits
 
 if TYPE_CHECKING:
     from app.kernel.testing.stack import Stack
@@ -120,6 +121,10 @@ def _continue_into_connection(page: Page) -> None:
     page.get_by_role("button", name=CONTINUE_TO_CONNECTION, exact=True).click()
     expect(page).to_have_url(re.compile(r"/setup/connection"))
     expect(page.get_by_role("heading", name=CONNECTION_HERO)).to_be_visible()
+    # Task 10 (D2): the WizardHeader is the one banner; its brand
+    # wordmark is the one level-1 heading on every step face.
+    expect(page.get_by_role("banner")).to_have_count(1)
+    expect(page.get_by_role("heading", level=1, name=t("setup.welcome.wordmark"))).to_have_count(1)
     expect(
         page.locator("section[aria-labelledby='connection-embed-title']")
         .locator("[role='radio']")
@@ -157,6 +162,19 @@ def test_welcome_offers_the_three_real_demos_and_an_honest_import(page: Page, st
     )
     expect(page.get_by_role("button", name=t("setup.welcome.card3.cta"))).to_be_disabled()
     expect(page.get_by_text(t("setup.welcome.comingSoon"))).to_be_visible()
+
+    # Task 10 (D2): the welcome header is the route's one banner and the
+    # hero its one level-1 heading.
+    expect(page.get_by_role("banner")).to_have_count(1)
+    expect(page.get_by_role("heading", level=1)).to_have_count(1)
+    # Task 10 (A9 overflow cells): the welcome fits its tablet-800 and
+    # floor-320 widths — standalone pages scroll at document level by
+    # design, so the height face is waived; both width faces run.
+    page.set_viewport_size({"width": 800, "height": 900})
+    assert_page_fits(page, document_scrolls=True)
+    page.set_viewport_size({"width": 320, "height": 900})
+    assert_page_fits(page, document_scrolls=True)
+    page.set_viewport_size({"width": 1280, "height": 720})
 
     assert_accessible(page)
 
@@ -361,8 +379,14 @@ def test_a_missing_title_blocks_continue_with_the_drafted_message(page: Page, st
     page.goto(BASE + "/setup/basis")
     expect(page).to_have_url(re.compile(r"/setup/basis$"))
 
+    # Task 10 (D2/D8): one banner, the WizardHeader's wordmark as the
+    # one h1, and the title error wired beside its field by describedby.
+    expect(page.get_by_role("banner")).to_have_count(1)
+    expect(page.get_by_role("heading", level=1, name=t("setup.welcome.wordmark"))).to_be_visible()
     title = page.get_by_label(t("setup.basis.titleLabel"))
     expect(title).to_have_attribute("aria-invalid", "true")
+    expect(title).to_have_attribute("aria-describedby", "basis-title-error")
+    expect(page.locator("#basis-title-error")).to_have_text(TITLE_MISSING)
     expect(page.get_by_text(TITLE_MISSING)).to_be_visible()
     continue_button = page.get_by_role("button", name=CONTINUE_TO_STRUCTURE, exact=True)
     expect(continue_button).to_be_disabled()

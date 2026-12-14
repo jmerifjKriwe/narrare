@@ -89,7 +89,7 @@
   "setup.basis.status.incomplete": "Schritt {step} von {total} unvollständig",
   "setup.basis.titleError": "Ein Arbeitstitel fehlt noch — er trägt dein Werk bis zur ersten Seite.",
   "setup.basis.titleLabel": "Arbeitstitel des Manuskripts",
-  "setup.basis.titlePlaceholder": "z. B. Der Klang des Eises...",
+  "setup.basis.titlePlaceholder": "z. B. Der Klang des Eises…",
   "setup.basis.titleSync": "Der Titel synchronisiert sich in Echtzeit auf das Cover",
   "setup.basis.wordsLabel": "Ziel-Umfang des Manuskripts",
   "setup.basis.wordsUnit": "Wörter",

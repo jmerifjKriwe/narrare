@@ -178,16 +178,16 @@ export function AiRulesStep() {
       {/* 2. The editorial intro + guarantee seal, the two-column workspace */}
       <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-8 px-6 pb-12 pt-8">
         {/* Editorial intro with the causality guarantee seal */}
-        <header className="flex flex-col justify-between gap-6 border-b border-border pb-6 md:flex-row md:items-end">
+        <div className="flex flex-col justify-between gap-6 border-b border-border pb-6 md:flex-row md:items-end">
           <div className="max-w-2xl">
             <p className="mb-1.5 text-eyebrow uppercase tracking-widest text-primary">
               {t("setup.aiRules.eyebrow")}
             </p>
-            <h1
+            <h2
               className={`${SERIF} text-3xl font-normal leading-snug tracking-tight text-primary sm:text-4xl`}
             >
               {t("setup.aiRules.heroTitle")}
-            </h1>
+            </h2>
             <p className={`${SERIF} mt-2 max-w-xl text-lg italic leading-relaxed text-muted`}>
               {t("setup.aiRules.heroBody")}
             </p>
@@ -205,7 +205,7 @@ export function AiRulesStep() {
               <p className="text-meta text-muted">{t("setup.aiRules.seal.body")}</p>
             </div>
           </div>
-        </header>
+        </div>
 
         <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
           {/* LEFT: the partner role & degree of interaction (7 cols) */}
@@ -249,8 +249,8 @@ export function AiRulesStep() {
                     }
                     className={
                       selected
-                        ? `relative flex cursor-pointer flex-col justify-between rounded-xl border-2 border-primary bg-surface-container-lowest p-4 shadow-sm ring-1 ring-primary/20 transition-all ${FOCUS}`
-                        : `relative flex cursor-pointer flex-col justify-between rounded-xl border border-border bg-panel p-4 transition-all hover:border-outline-variant ${FOCUS}`
+                        ? `relative flex cursor-pointer flex-col justify-between rounded-[var(--radius-surface)] border-2 border-primary bg-surface-container-lowest p-4 shadow-sm ring-1 ring-primary/20 transition-[border-color,box-shadow] ${FOCUS}`
+                        : `relative flex cursor-pointer flex-col justify-between rounded-[var(--radius-surface)] border border-border bg-panel p-4 transition-[border-color,box-shadow] hover:border-outline-variant ${FOCUS}`
                     }
                   >
                     {def.recommended && (
@@ -415,7 +415,7 @@ export function AiRulesStep() {
               type="button"
               disabled={!complete}
               onClick={() => void navigate({ to: "/setup/connection", search: true })}
-              className={`group flex w-full items-center justify-center gap-2 rounded-lg px-5 py-2.5 text-label font-semibold tracking-wide shadow-sm transition-all sm:w-auto ${FOCUS} ${
+              className={`group flex w-full items-center justify-center gap-2 rounded-[var(--radius-control)] px-5 py-2.5 text-label font-semibold tracking-wide shadow-sm transition-[opacity,background-color,box-shadow] sm:w-auto ${FOCUS} ${
                 complete
                   ? "cursor-pointer bg-primary text-primary-foreground hover:opacity-95 hover:shadow"
                   : "cursor-not-allowed bg-surface-container-high text-muted shadow-none"

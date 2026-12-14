@@ -9,6 +9,7 @@ import { useTranslation, type MessageKey } from "@shell/lib/i18n";
 import { activeLocale } from "@shell/lib/locale";
 import { usePageTitle } from "@shell/lib/pageTitle";
 import { Icon } from "@shell/ui/icons";
+import { FieldShell, inputFace } from "@shell/ui/input";
 
 import { WizardHeader } from "../WizardHeader";
 import {
@@ -47,6 +48,13 @@ import { FOCUS, SERIF } from "@shell/ui/card";
  * the cover system's own literal ground/ink tokens (R2) with the hairline
  * GenreMotif where the draft drew Material glyphs; the invented series
  * subtitles and stat chips stay out — the archive's facts only.
+ *
+ * Task 10 (D2/D8): the WizardHeader owns the h1 and this hero is the
+ * step title below it; the title field rides the shared FieldShell (its
+ * hand-wired error-only wiring was the pattern source — now the
+ * primitive owns it, error beside the field, describedby naming it);
+ * the footer's arbitrary rgba shadow is a hairline rule (the last
+ * rgba literal in the wizard, tokenised under D11's seam).
  *
  * One contrast correction the E2E axe gate measures: the two chips on
  * surface-container-high (the option-A badge, the demo genre chips) ride
@@ -130,7 +138,6 @@ export function BasisStep() {
   const locale = activeLocale();
   const complete = basisComplete(state);
   const titleMissing = !bound && state.title.trim() === "";
-  const titleErrorId = useId();
   const genreLabelId = useId();
   const titleRef = useRef<HTMLInputElement | null>(null);
   const focusTitlePending = useRef(false);
@@ -219,17 +226,17 @@ export function BasisStep() {
               {t("setup.basis.eyebrow")}
             </span>
           </div>
-          <h1
+          <h2
             className={`${SERIF} mb-2 text-3xl font-normal leading-tight tracking-tight text-foreground md:text-4xl`}
           >
             {t("setup.basis.heroTitle")}
-          </h1>
+          </h2>
           <p className={`${SERIF} text-lg leading-relaxed text-muted`}>{t("setup.basis.heroBody")}</p>
         </div>
 
         <div className="space-y-10">
           {/* 3a. Option A — the blank canvas */}
-          <section className="rounded-xl border border-border bg-surface-container-lowest p-6 shadow-sm transition-all">
+          <section className="rounded-[var(--radius-surface)] border border-border bg-surface-container-lowest p-6 shadow-sm">
             <div className="flex flex-col justify-between gap-3 border-b border-rule pb-5 md:flex-row md:items-center">
               <div>
                 <div className="mb-1 inline-flex items-center gap-1.5 rounded bg-surface-container-high px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-foreground">
@@ -274,37 +281,36 @@ export function BasisStep() {
                       </span>
                     )}
                   </div>
-                  <div className="relative">
-                    <input
-                      id="basis-title"
-                      ref={titleRef}
-                      type="text"
-                      disabled={bound}
-                      required={!bound}
-                      aria-invalid={titleMissing}
-                      aria-describedby={titleMissing ? titleErrorId : undefined}
-                      value={bound ? demoDisplayTitle(demo, locale) : (titleDraft ?? state.title)}
-                      onChange={(event) => changeTitle(event.target.value)}
-                      onBlur={() => setTitleDraft(null)}
-                      placeholder={t("setup.basis.titlePlaceholder")}
-                      className={`${SERIF} h-10 w-full rounded border bg-surface px-3.5 text-lg text-foreground outline-none transition-shadow focus:border-focus focus:ring-1 focus:ring-focus ${
-                        titleMissing ? "border-danger pr-9" : "border-border"
-                      } ${bound ? "cursor-not-allowed bg-surface-container-low text-muted" : ""}`}
-                    />
-                    {titleMissing && (
-                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-danger">
-                        <Icon name="cross" size={14} />
-                      </span>
+                  <FieldShell
+                    id="basis-title"
+                    {...(titleMissing ? { error: t("setup.basis.titleError") } : {})}
+                  >
+                    {(wire) => (
+                      <div className="relative">
+                        <input
+                          id={wire.id}
+                          ref={titleRef}
+                          type="text"
+                          disabled={bound}
+                          required={!bound}
+                          aria-invalid={wire.invalid}
+                          aria-describedby={wire.describedBy}
+                          value={bound ? demoDisplayTitle(demo, locale) : (titleDraft ?? state.title)}
+                          onChange={(event) => changeTitle(event.target.value)}
+                          onBlur={() => setTitleDraft(null)}
+                          placeholder={t("setup.basis.titlePlaceholder")}
+                          className={`${inputFace} ${SERIF} h-10 w-full px-3.5 text-lg ${FOCUS} ${
+                            titleMissing ? "border-danger pr-9" : "border-border"
+                          } ${bound ? "cursor-not-allowed bg-surface-container-low text-muted" : ""}`}
+                        />
+                        {titleMissing && (
+                          <span className="absolute right-3 top-1/2 -translate-y-1/2 text-danger">
+                            <Icon name="cross" size={14} />
+                          </span>
+                        )}
+                      </div>
                     )}
-                  </div>
-                  {titleMissing && (
-                    <p
-                      id={titleErrorId}
-                      className={`${SERIF} flex items-start gap-1 pt-1 text-meta italic leading-tight text-danger`}
-                    >
-                      {t("setup.basis.titleError")}
-                    </p>
-                  )}
+                  </FieldShell>
                 </div>
 
                 {bound ? (
@@ -391,11 +397,12 @@ export function BasisStep() {
                             value={wordsDraft ?? String(state.targetWords)}
                             onChange={(event) => changeWords(event.target.value)}
                             onBlur={() => setWordsDraft(null)}
+                            aria-describedby="basis-words-caption"
                             className={`h-8 w-28 rounded border border-border bg-surface px-2.5 text-right text-emph text-foreground outline-none focus:border-focus ${FOCUS}`}
                           />
                           <span className="text-body text-muted">{t("setup.basis.wordsUnit")}</span>
                         </div>
-                        <p className="text-meta text-muted">
+                        <p id="basis-words-caption" className="text-meta text-muted">
                           {t("setup.basis.normseiten", {
                             count: Math.floor(state.targetWords / WORDS_PER_NORMSEITE),
                           })}
@@ -475,8 +482,8 @@ export function BasisStep() {
                     id={`demo-${entry.slug}`}
                     className={
                       selected
-                        ? "relative flex scroll-mt-24 flex-col justify-between rounded-lg border-2 border-primary bg-surface-container-lowest p-5 shadow-md transition-all"
-                        : "group flex scroll-mt-24 flex-col justify-between rounded-lg border border-border bg-surface-container-lowest p-5 transition-all hover:border-outline-variant hover:shadow-md"
+                        ? "relative flex scroll-mt-24 flex-col justify-between rounded-[var(--radius-surface)] border-2 border-primary bg-surface-container-lowest p-5 shadow-md transition-[border-color,box-shadow]"
+                        : "group flex scroll-mt-24 flex-col justify-between rounded-[var(--radius-surface)] border border-border bg-surface-container-lowest p-5 transition-[border-color,box-shadow] hover:border-outline-variant hover:shadow-md"
                     }
                   >
                     {selected && (
@@ -567,7 +574,7 @@ export function BasisStep() {
               </div>
               <a
                 href={`#demo-${demo.slug}`}
-                className={`flex items-center gap-1 whitespace-nowrap text-label font-semibold text-primary hover:underline ${FOCUS}`}
+                className={`inline-flex min-h-6 items-center gap-1 whitespace-nowrap text-label font-semibold text-primary hover:underline ${FOCUS}`}
               >
                 {t("setup.basis.banner.details")}
                 <Icon name="arrowRight" size={14} />
@@ -578,7 +585,7 @@ export function BasisStep() {
       </div>
 
       {/* 5. Footer — cancel, the honest status, the primary continue */}
-      <footer className="sticky bottom-0 z-30 w-full bg-surface shadow-[0_-4px_16px_rgba(0,0,0,0.03)]">
+      <footer className="sticky bottom-0 z-30 w-full border-t border-rule bg-surface">
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 px-6 py-3.5 sm:flex-row">
           <Link
             to="/"
@@ -604,7 +611,7 @@ export function BasisStep() {
             type="button"
             disabled={!complete}
             onClick={() => void navigate({ to: "/setup/structure", search: true })}
-            className={`group flex w-full items-center justify-center gap-2 rounded px-5 py-2 text-label font-semibold shadow-sm transition-colors duration-150 sm:w-auto ${FOCUS} ${
+            className={`group flex w-full items-center justify-center gap-2 rounded-[var(--radius-control)] px-5 py-2 text-label font-semibold shadow-sm transition-[opacity,background-color] sm:w-auto ${FOCUS} ${
               complete
                 ? "cursor-pointer bg-primary text-primary-foreground hover:opacity-95"
                 : "cursor-not-allowed bg-surface-container-high text-muted shadow-none"

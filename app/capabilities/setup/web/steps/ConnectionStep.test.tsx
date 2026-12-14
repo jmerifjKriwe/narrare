@@ -280,7 +280,7 @@ describe("the connection step — the frame", () => {
     renderConnection();
 
     expect(
-      await screen.findByRole("heading", { level: 1, name: catalogText(de, "setup.connection.heroTitle") }),
+      await screen.findByRole("heading", { level: 2, name: catalogText(de, "setup.connection.heroTitle") }),
     ).toBeTruthy();
     expect(screen.getByRole("heading", { name: catalogText(de, "setup.connection.llm.title") })).toBeTruthy();
     expect(screen.getByRole("heading", { name: catalogText(de, "setup.connection.embed.title") })).toBeTruthy();
@@ -1177,5 +1177,43 @@ describe("the connection step — the without-AI way", () => {
     expect(document.activeElement).toBe(withoutAiButton());
     // Nothing was decided: the store stays as the mount reset left it.
     expect(peekSecrets().ready).toBe(false);
+  });
+});
+
+describe("Task 10 — heading ownership, shared faces and radio target (D2/D8/D3)", () => {
+  it("the WizardHeader owns the one h1; the step hero stands below it as the step title", async () => {
+    renderConnection();
+    await screen.findByRole("heading", { level: 1, name: catalogText(de, "setup.welcome.wordmark") });
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    expect(
+      screen.getByRole("heading", { level: 2, name: catalogText(de, "setup.connection.heroTitle") }),
+    ).toBeTruthy();
+    expect(screen.getAllByRole("banner")).toHaveLength(1);
+  });
+
+  it("the LLM fields wear the shared control face (D8)", async () => {
+    const router = renderConnection();
+    await waitFor(() => expect(address(router)).toMatchObject({ preset: "openai" }), {
+      timeout: 10000,
+    });
+    for (const field of [urlField(), keyField(), modelField()]) {
+      expect(field.className).toContain("rounded-[var(--radius-control)]");
+      expect(field.className).toContain("h-9");
+    }
+    expect(providerSelect().className).toContain("rounded-[var(--radius-control)]");
+    expect(probeButton().className).toContain("h-9");
+  });
+
+  it("the embedding choice carries a 24px hit area on its radio (D3)", async () => {
+    renderConnection();
+    const choice = await screen.findByTestId(`embed-choice-${GEMMA}`);
+    expect(choice.className).toContain("h-6");
+    expect(choice.className).toContain("w-6");
+    // Review I2: the card's licence link is a target too — 24px row.
+    const card = screen.getByTestId(`embed-card-${GEMMA}`);
+    const licenceLink = within(card).getByRole("link", {
+      name: catalogText(de, "settings.ai.embedding.license.gemma"),
+    });
+    expect(licenceLink.className).toContain("min-h-6");
   });
 });

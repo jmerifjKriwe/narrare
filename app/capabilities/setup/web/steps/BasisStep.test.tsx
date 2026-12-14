@@ -104,7 +104,7 @@ describe("the basis step — the blank path", () => {
   it("renders the draft's two ways, the stepper and the tab title", async () => {
     renderBasis();
 
-    expect(await screen.findByRole("heading", { level: 1, name: catalogText(de, "setup.basis.heroTitle") }))
+    expect(await screen.findByRole("heading", { level: 2, name: catalogText(de, "setup.basis.heroTitle") }))
       .toBeTruthy();
     expect(screen.getByText(catalogText(de, "setup.basis.optionA.title"))).toBeTruthy();
     expect(screen.getByText(catalogText(de, "setup.basis.optionB.title"))).toBeTruthy();
@@ -312,7 +312,7 @@ describe("the basis step — the demo path", () => {
     storePreSetupLocale("en");
     renderBasis("/setup/basis?demo=im-stillen-wald");
     await screen.findByRole("heading", {
-      level: 1,
+      level: 2,
       name: en["setup.basis.heroTitle"],
     });
 
@@ -330,7 +330,7 @@ describe("the basis step — the demo path", () => {
     expect(screen.queryByDisplayValue("Im Stillen Wald")).toBeNull();
 
     fireEvent.click(screen.getByRole("radio", { name: "Deutsch" }));
-    await screen.findByRole("heading", { level: 1, name: catalogText(de, "setup.basis.heroTitle") });
+    await screen.findByRole("heading", { level: 2, name: catalogText(de, "setup.basis.heroTitle") });
     const germanTitle = screen.getByRole("textbox", {
       name: catalogText(de, "setup.basis.boundTitle"),
     }) as HTMLInputElement;
@@ -443,7 +443,7 @@ describe("the step's header", () => {
 
     fireEvent.click(screen.getByRole("radio", { name: "English" }));
     await screen.findByRole("heading", {
-      level: 1,
+      level: 2,
       name: en["setup.basis.heroTitle"],
     });
     expect(screen.getByText("Writing year 2026 • Edition Prima")).toBeTruthy();
@@ -460,7 +460,7 @@ describe("the step's header", () => {
     expect(radios[0]!.getAttribute("aria-checked")).toBe("true");
 
     fireEvent.click(screen.getByRole("radio", { name: "English" }));
-    await screen.findByRole("heading", { level: 1, name: en["setup.basis.heroTitle"] });
+    await screen.findByRole("heading", { level: 2, name: en["setup.basis.heroTitle"] });
     expect(api.PATCH).toHaveBeenCalledWith("/api/settings", { body: { locale: "en" } });
     // The structural 409 settled: the mirror holds the choice.
     await waitFor(() => expect(readPreSetupLocale()).toBe("en"));
@@ -472,5 +472,39 @@ describe("the step's header", () => {
 
     const help = screen.getByRole("button", { name: catalogText(de, "setup.basis.help") });
     expect(help.hasAttribute("disabled")).toBe(true);
+  });
+});
+
+describe("Task 10 — heading ownership, title-field standard and placeholder (D2/D8/W3)", () => {
+  const titleField = () =>
+    screen.getByRole("textbox", { name: catalogText(de, "setup.basis.titleLabel") }) as HTMLInputElement;
+  it("the WizardHeader owns the one h1; the step hero stands below it as the step title", async () => {
+    renderBasis();
+    await screen.findByRole("heading", { level: 1, name: catalogText(de, "setup.welcome.wordmark") });
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    expect(
+      screen.getByRole("heading", { level: 2, name: catalogText(de, "setup.basis.heroTitle") }),
+    ).toBeTruthy();
+    expect(screen.getAllByRole("banner")).toHaveLength(1);
+  });
+
+  it("the title field wires its error through the shared standard (D8)", async () => {
+    renderBasis();
+    await screen.findByRole("heading", { level: 1 });
+    const input = titleField();
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(input.getAttribute("aria-describedby") ?? "").toContain("basis-title-error");
+    expect(document.getElementById("basis-title-error")?.textContent).toBe(
+      catalogText(de, "setup.basis.titleError"),
+    );
+    expect(input.className).toContain("rounded-[var(--radius-control)]");
+  });
+
+  it("the title placeholder ends with an ellipsis, not three dots (W3/W10)", async () => {
+    renderBasis();
+    await screen.findByRole("heading", { level: 1 });
+    const placeholder = titleField().getAttribute("placeholder") ?? "";
+    expect(placeholder.endsWith("…")).toBe(true);
+    expect(placeholder.endsWith("...")).toBe(false);
   });
 });

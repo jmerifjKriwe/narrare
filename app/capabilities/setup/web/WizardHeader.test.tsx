@@ -115,3 +115,22 @@ describe("the wizard's stepper", () => {
     ).toBe(true);
   });
 });
+
+describe("Task 10 — the WizardHeader owns the setup h1 (D2)", () => {
+  it("the brand wordmark is the one level-1 heading inside the one banner", async () => {
+    renderHeader(2);
+    await stepper();
+    const headings = screen.getAllByRole("heading", { level: 1 });
+    expect(headings).toHaveLength(1);
+    expect(headings[0]!.textContent).toBe(t("setup.welcome.wordmark"));
+    expect(screen.getAllByRole("banner")).toHaveLength(1);
+  });
+
+  it("the wordmark owns the h1 under the lock as well (step five active)", async () => {
+    renderHeader(5, true);
+    await stepper();
+    const headings = screen.getAllByRole("heading", { level: 1 });
+    expect(headings).toHaveLength(1);
+    expect(headings[0]!.textContent).toBe(t("setup.welcome.wordmark"));
+  });
+});

@@ -30,6 +30,16 @@ import { FOCUS, SERIF } from "@shell/ui/card";
  * the pulsing primary dot) — and the rest wait with their number. The last
  * step never links forward: nothing follows the binding.
  *
+ * Task 10 (D2): the header owns the setup h1 — the brand wordmark in the
+ * always-visible brand block is the one level-1 heading, and the step
+ * heroes below demote to step titles. (Fix round, review I1: the
+ * stepper nav is `hidden` below `md`, so a heading inside it would
+ * leave phone-width views with no accessible h1 at all.) The landmark
+ * carries an explicit `banner` role: the shell's one `<main>` wraps
+ * every standalone route, which would scope a bare `<header>` to
+ * generic content (the audit's banner-0 setup routes); the explicit role
+ * names the wizard chrome for what it is, exactly one per setup view.
+ *
  * While the binding POST is in flight the step locks the header (`locked`):
  * the done steps keep their check and label but stop being Links — disabled
  * items in the wizard's own disabled language (`cursor-not-allowed
@@ -61,7 +71,7 @@ export function WizardHeader({
   return (
     // Sticky, the drafts' surface-bright bar; the inner line wraps so the
     // right controls stay reachable in every catalog at every width.
-    <header className="sticky top-0 z-30 w-full bg-surface shadow-sm">
+    <header role="banner" className="sticky top-0 z-30 w-full bg-surface shadow-sm">
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 gap-y-2 px-6 py-3">
         {/* Brand & context */}
         <div className="flex items-center gap-2.5">
@@ -72,9 +82,9 @@ export function WizardHeader({
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <span className="text-emph font-semibold tracking-tight text-foreground">
+              <h1 className="text-emph font-semibold tracking-tight text-foreground">
                 {t("setup.welcome.wordmark")}
-              </span>
+              </h1>
               <span aria-hidden="true" className="text-meta text-outline-variant">
                 /
               </span>
