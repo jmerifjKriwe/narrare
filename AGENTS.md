@@ -30,6 +30,7 @@ paths and line numbers plus a direct answer, never a plan or a code change.
 A gate counts only when its output was read.
 
 `just --list` is the whole command surface, no hidden gates.
+- Heavy gates (`just check`, `just test-frontend`, full typecheck tallies, E2E runs, builds) run only via `heavy-slot run "<label>" -- <command>`; `heavy-slot status` shows the holder. If the slot wait times out (exit 75), report blocked — never run the heavy gate directly. `heavy-slot` is machine-local (`~/.local/bin/heavy-slot`); upstream `openchamber-heavy` was removed in OpenChamber 2.10.1.
 
 ## Issues
 

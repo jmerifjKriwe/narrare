@@ -306,10 +306,16 @@ def _reopen_settings_dark(page: Page, settings: Locator, profile: Locator) -> No
     _scroll_to_show_bottom(settings, profile, margin=20)
 
 
-def _reopen_prompts_dark(page: Page, prompts: Locator, cards: Locator) -> None:
-    page.goto(f"{WEB}/settings/prompts")
+def _require_prompts_ready(page: Page, prompts: Locator) -> None:
+    """Wait until the prompts page shows its catalog and selected editor."""
     expect(prompts).to_be_visible()
-    _scroll_to_show_bottom(prompts, cards.nth(5), margin=2)
+    expect(page.get_by_test_id("prompt-card")).to_have_count(6)
+    expect(page.get_by_test_id("prompts-editor")).to_be_visible()
+
+
+def _reopen_prompts_dark(page: Page, prompts: Locator) -> None:
+    page.goto(f"{WEB}/settings/prompts")
+    _require_prompts_ready(page, prompts)
 
 
 def _open_workspace(page: Page, novel_id: str) -> None:
@@ -1057,17 +1063,14 @@ def _capture(
     )
 
     # 30. Prompts: the catalog and the selected prompt's editor. The page
-    #     scrolls its own main; the sixth card's bottom lands above the fold,
-    #     so the first and sixth cards stand complete rather than as a sliver.
+    #     opens at the top: the header and the first catalog cards stand
+    #     complete below the bar beside the editor, without scrolling the
+    #     catalog to its bottom.
     page.goto(f"{WEB}/settings/prompts")
     prompts = page.get_by_test_id("prompts-page")
-    expect(prompts).to_be_visible()
     cards = page.get_by_test_id("prompt-card")
-    expect(cards).to_have_count(6)
-    expect(page.get_by_test_id("prompts-editor")).to_be_visible()
-    _scroll_to_show_bottom(prompts, cards.nth(5), margin=2)
+    _require_prompts_ready(page, prompts)
     _require_inside(cards.nth(0), name="first prompt card", top=TOP_BAR_HEIGHT)
-    _require_inside(cards.nth(5), name="sixth prompt card", top=TOP_BAR_HEIGHT)
     _append_written(written, _shot(page, out, "30-prompts", only=shots))
     _append_written(
         written,
@@ -1075,7 +1078,7 @@ def _capture(
             page,
             out,
             "49-prompts-dark",
-            partial(_reopen_prompts_dark, page, prompts, cards),
+            partial(_reopen_prompts_dark, page, prompts),
             only=shots,
         ),
     )
