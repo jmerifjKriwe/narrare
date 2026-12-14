@@ -285,6 +285,12 @@ export function TasksSection({
             state.customRaw.trim() !== "" &&
             parsedCustom === "invalid";
           const customOverLimit = typeof parsedCustom === "number" && knownMax !== null && parsedCustom > knownMax;
+          const customError =
+            customOverLimit && knownMax !== null
+              ? t("settings.ai.profile.customOverLimit", { tokens: formatNumber(knownMax) })
+              : customInvalid
+                ? t("settings.ai.profile.customInvalid")
+                : null;
 
           return (
             <article
@@ -436,7 +442,7 @@ export function TasksSection({
                           [
                             `ai-rules-task-custom-hint-${task.task_key}`,
                             knownMax !== null ? `ai-rules-task-custom-knownmax-${task.task_key}` : undefined,
-                            customOverLimit ? `ai-rules-task-custom-error-${task.task_key}` : undefined,
+                            customError !== null ? `ai-rules-task-custom-error-${task.task_key}` : undefined,
                           ]
                             .filter(Boolean)
                             .join(" ") || undefined
@@ -460,12 +466,13 @@ export function TasksSection({
                         }}
                         className="h-8 w-full min-w-0 rounded-[var(--radius-control)] bg-background px-2.5 font-mono text-label text-foreground outline-none transition-shadow focus:border-focus focus:ring-1 focus:ring-focus"
                       />
-                      {customOverLimit && knownMax !== null && (
+                      {customError !== null && (
                         <span
                           id={`ai-rules-task-custom-error-${task.task_key}`}
+                          role="alert"
                           className="block text-meta leading-relaxed text-danger"
                         >
-                          {t("settings.ai.profile.customOverLimit", { tokens: formatNumber(knownMax) })}
+                          {customError}
                         </span>
                       )}
                       {knownMax !== null && (
