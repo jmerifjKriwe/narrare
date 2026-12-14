@@ -273,6 +273,10 @@
    * the prose surface below and the procedural cover's title both read it,
    * so the two can never drift into different serifs. */
   --font-serif: "EB Garamond", Georgia, "Times New Roman", serif;
+  /* The smallest word space the UI ladder allows (D7, #1222): Plus Jakarta
+   * Sans's space glyph measures about 0.19em and reads glued at 11-15px on
+   * 1x DPI displays, so the five small steps bind this minimum below. */
+  --word-space-min: 0.06em;
   /* The keyboard's voice: keycaps, badges, code, dates and the numeric
    * metadata. IBM Plex Mono is self-hosted (the faces are declared below;
    * the OFL notice sits beside them), so a keycap's glyph has the same shape
