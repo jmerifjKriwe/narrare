@@ -27,7 +27,7 @@ import {
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import { apiMock, reply } from "@shell/lib/test/api";
-import { de } from "@shell/lib/test/catalogs";
+import { catalogText, de } from "@shell/lib/test/catalogs";
 
 import { EntityInterview } from "./EntityInterview";
 
@@ -184,7 +184,7 @@ function renderPanel(
 }
 
 function composer(): HTMLTextAreaElement {
-  return screen.getByPlaceholderText(de["knowledge.interview.placeholder"]) as HTMLTextAreaElement;
+  return screen.getByPlaceholderText(catalogText(de, "knowledge.interview.placeholder")) as HTMLTextAreaElement;
 }
 
 /** The textarea even while a turn runs and its placeholder names the wait. */
@@ -267,7 +267,7 @@ describe("the door's type chooser", () => {
     fireEvent.click(screen.getByTestId("entity-interview-start"));
 
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toBe(de["knowledge.interview.startFailed"]);
+    expect(alert.textContent).toBe(catalogText(de, "knowledge.interview.startFailed"));
     // The chosen type still stands and the start can be tried again.
     expect(screen.getByTestId("entity-interview-type-object").getAttribute("aria-pressed")).toBe("true");
     expect((screen.getByTestId("entity-interview-start") as HTMLButtonElement).disabled).toBe(false);
@@ -279,7 +279,7 @@ describe("the list closes on the row it opens", () => {
     const { onSelectSession } = renderPanel(null);
     fireEvent.click(screen.getByTestId("entity-interview-sessions"));
     const list = await screen.findByTestId("entity-interview-list");
-    fireEvent.click(within(list).getByRole("button", { name: de["knowledge.interview.newInterview"] }));
+    fireEvent.click(within(list).getByRole("button", { name: catalogText(de, "knowledge.interview.newInterview") }));
 
     expect(onSelectSession).toHaveBeenCalledWith("new");
     expect(screen.queryByTestId("entity-interview-list")).toBeNull();
@@ -290,7 +290,7 @@ describe("the list closes on the row it opens", () => {
     await readySession();
     fireEvent.click(screen.getByTestId("entity-interview-sessions"));
     const list = await screen.findByTestId("entity-interview-list");
-    fireEvent.click(within(list).getByRole("button", { name: de["knowledge.interview.resume"] }));
+    fireEvent.click(within(list).getByRole("button", { name: catalogText(de, "knowledge.interview.resume") }));
 
     expect(onSelectSession).toHaveBeenCalledWith(SESSION_ID);
     expect(screen.queryByTestId("entity-interview-list")).toBeNull();
@@ -334,16 +334,16 @@ describe("the list counts its interviews", () => {
     // The wire has said nothing yet: no count and no row may stand, and the
     // list says that it is loading instead — its own sentence, since it reads
     // a list of interviews and not one interview.
-    expect(list.textContent).toContain(de["knowledge.interview.listLoading"]);
-    expect(list.textContent).not.toContain(de["knowledge.interview.loading"]);
-    expect(list.textContent).not.toContain(de["knowledge.interview.openTitle"]);
-    expect(list.textContent).not.toContain(de["knowledge.interview.noName"]);
+    expect(list.textContent).toContain(catalogText(de, "knowledge.interview.listLoading"));
+    expect(list.textContent).not.toContain(catalogText(de, "knowledge.interview.loading"));
+    expect(list.textContent).not.toContain(catalogText(de, "knowledge.interview.openTitle"));
+    expect(list.textContent).not.toContain(catalogText(de, "knowledge.interview.noName"));
     expect(within(list).queryAllByRole("button")).toHaveLength(2);
 
     release(reply.get("/api/chat/sessions", 200, { items: sessions }));
     await waitFor(() => expect(list.textContent).toContain("1 Interview"));
-    expect(list.textContent).toContain(de["knowledge.interview.noName"]);
-    expect(list.textContent).not.toContain(de["knowledge.interview.listLoading"]);
+    expect(list.textContent).toContain(catalogText(de, "knowledge.interview.noName"));
+    expect(list.textContent).not.toContain(catalogText(de, "knowledge.interview.listLoading"));
   });
 
   it("a failed list read names its failure with a retry, never a zero", async () => {
@@ -363,18 +363,18 @@ describe("the list counts its interviews", () => {
     // The wire refused the read: its own sentence and the retry stand, and
     // neither a count nor a row may claim what the read never answered.
     const alert = await within(list).findByRole("alert");
-    expect(alert.textContent).toBe(de["knowledge.interview.listFailed"]);
-    expect(list.textContent).not.toContain(de["knowledge.interview.openTitle"]);
-    expect(list.textContent).not.toContain(de["knowledge.interview.noName"]);
+    expect(alert.textContent).toBe(catalogText(de, "knowledge.interview.listFailed"));
+    expect(list.textContent).not.toContain(catalogText(de, "knowledge.interview.openTitle"));
+    expect(list.textContent).not.toContain(catalogText(de, "knowledge.interview.noName"));
     expect(list.textContent).not.toContain("1 Interview");
-    expect(within(list).queryByRole("button", { name: de["knowledge.interview.resume"] })).toBeNull();
+    expect(within(list).queryByRole("button", { name: catalogText(de, "knowledge.interview.resume") })).toBeNull();
 
     // The retry asks the list again, and its answer restores counts and rows.
     fail = false;
-    fireEvent.click(within(list).getByRole("button", { name: de["knowledge.interview.retry"] }));
+    fireEvent.click(within(list).getByRole("button", { name: catalogText(de, "knowledge.interview.retry") }));
     await waitFor(() => expect(list.textContent).toContain("1 Interview"));
-    expect(list.textContent).toContain(de["knowledge.interview.noName"]);
-    expect(list.textContent).not.toContain(de["knowledge.interview.listFailed"]);
+    expect(list.textContent).toContain(catalogText(de, "knowledge.interview.noName"));
+    expect(list.textContent).not.toContain(catalogText(de, "knowledge.interview.listFailed"));
   });
 
   it("a failed background refresh keeps the cached rows and their counts", async () => {
@@ -390,7 +390,7 @@ describe("the list counts its interviews", () => {
     await readySession();
     fireEvent.click(screen.getByTestId("entity-interview-sessions"));
     const list = await screen.findByTestId("entity-interview-list");
-    await within(list).findByText(de["knowledge.interview.noName"]);
+    await within(list).findByText(catalogText(de, "knowledge.interview.noName"));
     expect(list.textContent).toContain("1 Interview");
 
     // A turn or a close invalidates the list; when that background refresh
@@ -398,7 +398,9 @@ describe("the list counts its interviews", () => {
     // an empty one — and the failure face may not claim there is nothing.
     fail = true;
     await act(async () => {
-      await queryClient.refetchQueries({ queryKey: ["chat", "sessions", NOVEL_ID] });
+      await queryClient.refetchQueries({
+        queryKey: ["chat", "sessions", NOVEL_ID, "knowledge.entity"],
+      });
     });
     // The observer's notification is scheduled, not rendered inside the
     // refetch's own promise: give that turn its flush before reading the list.
@@ -406,11 +408,11 @@ describe("the list counts its interviews", () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
     expect(list.textContent).toContain("1 Interview");
-    expect(list.textContent).toContain(de["knowledge.interview.noName"]);
+    expect(list.textContent).toContain(catalogText(de, "knowledge.interview.noName"));
     expect(within(list).queryByTestId("entity-interview-list-failed")).toBeNull();
     expect(within(list).queryByRole("alert")).toBeNull();
     expect(
-      within(list).getByRole("button", { name: de["knowledge.interview.resume"] }),
+      within(list).getByRole("button", { name: catalogText(de, "knowledge.interview.resume") }),
     ).toBeTruthy();
   });
 });
@@ -425,7 +427,7 @@ describe("each chip sends its act", () => {
     await waitFor(() =>
       expect(api.POST).toHaveBeenCalledWith("/api/chat/sessions/{session_id}/turns", {
         params: { path: { session_id: SESSION_ID } },
-        body: { text: de["knowledge.interview.noIdea"], act: "no-idea" },
+        body: { text: catalogText(de, "knowledge.interview.noIdea"), act: "no-idea" },
       }),
     );
     await waitFor(() => expect(noIdea.disabled).toBe(false));
@@ -434,7 +436,7 @@ describe("each chip sends its act", () => {
     await waitFor(() =>
       expect(api.POST).toHaveBeenCalledWith("/api/chat/sessions/{session_id}/turns", {
         params: { path: { session_id: SESSION_ID } },
-        body: { text: de["knowledge.interview.fillAll"], act: "fill-all" },
+        body: { text: catalogText(de, "knowledge.interview.fillAll"), act: "fill-all" },
       }),
     );
   });
@@ -442,7 +444,7 @@ describe("each chip sends its act", () => {
   it("accept sends an empty text; the server stores the suggestion", async () => {
     detail = sessionDetail({
       turns: [
-        turn({ seq: 1, role: "user", text: de["knowledge.interview.noIdea"], act: "no-idea" }),
+        turn({ seq: 1, role: "user", text: catalogText(de, "knowledge.interview.noIdea"), act: "no-idea" }),
         turn({ seq: 2, suggestion: "Ein Vorschlag.", suggestion_state: "pending" }),
       ],
     });
@@ -486,7 +488,7 @@ describe("each chip sends its act", () => {
     await waitFor(() =>
       expect(api.POST).toHaveBeenCalledWith("/api/chat/sessions/{session_id}/turns", {
         params: { path: { session_id: SESSION_ID } },
-        body: { text: de["knowledge.interview.reject"], act: "reject-suggestion" },
+        body: { text: catalogText(de, "knowledge.interview.reject"), act: "reject-suggestion" },
       }),
     );
 
@@ -494,7 +496,7 @@ describe("each chip sends its act", () => {
     await waitFor(() =>
       expect(api.POST).toHaveBeenCalledWith("/api/chat/sessions/{session_id}/turns", {
         params: { path: { session_id: SESSION_ID } },
-        body: { text: de["knowledge.interview.dropSuggestions"], act: "drop-suggestions" },
+        body: { text: catalogText(de, "knowledge.interview.dropSuggestions"), act: "drop-suggestions" },
       }),
     );
   });
@@ -504,14 +506,14 @@ describe("only the newest standing suggestion is actionable", () => {
   it("draws the three actions on the newest card and leaves the older as a plain turn", async () => {
     detail = sessionDetail({
       turns: [
-        turn({ seq: 1, role: "user", text: de["knowledge.interview.noIdea"], act: "no-idea" }),
+        turn({ seq: 1, role: "user", text: catalogText(de, "knowledge.interview.noIdea"), act: "no-idea" }),
         turn({
           seq: 2,
           text: "Hier ist ein Vorschlag.",
           suggestion: "Der ältere Vorschlag.",
           suggestion_state: "pending",
         }),
-        turn({ seq: 3, role: "user", text: de["knowledge.interview.noIdea"], act: "no-idea" }),
+        turn({ seq: 3, role: "user", text: catalogText(de, "knowledge.interview.noIdea"), act: "no-idea" }),
         turn({
           seq: 4,
           text: "Hier ist noch ein Vorschlag.",
@@ -528,7 +530,7 @@ describe("only the newest standing suggestion is actionable", () => {
     await readySession();
     const cards = screen.getAllByTestId("entity-interview-suggestion");
     expect(cards).toHaveLength(1);
-    const card = cards[0];
+    const card = cards[0]!;
     expect(card.textContent).toContain("Der neuere Vorschlag.");
     for (const action of ["accept", "edit", "reject"]) {
       expect(within(card).getByTestId(`entity-interview-suggestion-${action}`)).toBeTruthy();
@@ -560,9 +562,9 @@ describe("only the newest standing suggestion is actionable", () => {
 
     const card = await screen.findByTestId("entity-interview-suggestion");
     expect(card.textContent).toContain("Der ältere Vorschlag.");
-    expect(card.textContent).toContain(de["knowledge.interview.accept"]);
+    expect(card.textContent).toContain(catalogText(de, "knowledge.interview.accept"));
     expect(screen.getByTestId("entity-interview-transcript").textContent).toContain(
-      de["knowledge.interview.accepted"],
+      catalogText(de, "knowledge.interview.accepted"),
     );
   });
 });
@@ -576,9 +578,9 @@ describe("a failed turn keeps the writer's text", () => {
     fireEvent.change(composer(), { target: { value: "Es stammt aus dem Labor von Lin." } });
     fireEvent.click(screen.getByTestId("entity-interview-send"));
 
-    await screen.findByText(de["knowledge.interview.failedExtraction"]);
+    await screen.findByText(catalogText(de, "knowledge.interview.failedExtraction"));
     expect(composer().value).toBe("Es stammt aus dem Labor von Lin.");
-    expect(screen.getByPlaceholderText(de["knowledge.interview.placeholder"])).toBeTruthy();
+    expect(screen.getByPlaceholderText(catalogText(de, "knowledge.interview.placeholder"))).toBeTruthy();
 
     api.POST.mockResolvedValueOnce(reply.post("/api/chat/sessions/{session_id}/turns", 200, readback()));
     fireEvent.click(screen.getByTestId("entity-interview-retry"));
@@ -605,7 +607,7 @@ describe("a chip's failed turn promises no text", () => {
 
     const failure = await screen.findByTestId("entity-interview-failure");
     expect(failure.textContent).not.toContain("Dein Text ist noch im Eingabefeld.");
-    expect(within(failure).getByText(de["knowledge.interview.failedProviderChip"])).toBeTruthy();
+    expect(within(failure).getByText(catalogText(de, "knowledge.interview.failedProviderChip"))).toBeTruthy();
     expect(composer().value).toBe("");
     expect(screen.getByTestId("entity-interview-retry")).toBeTruthy();
 
@@ -616,7 +618,7 @@ describe("a chip's failed turn promises no text", () => {
     await waitFor(() =>
       expect(api.POST).toHaveBeenLastCalledWith("/api/chat/sessions/{session_id}/turns", {
         params: { path: { session_id: SESSION_ID } },
-        body: { text: de["knowledge.interview.noIdea"], act: "no-idea" },
+        body: { text: catalogText(de, "knowledge.interview.noIdea"), act: "no-idea" },
       }),
     );
   });
@@ -630,7 +632,7 @@ describe("a chip's failed turn promises no text", () => {
 
     const failure = await screen.findByTestId("entity-interview-failure");
     expect(failure.textContent).not.toContain("Dein Text ist noch im Eingabefeld.");
-    expect(within(failure).getByText(de["knowledge.interview.failedExtractionChip"])).toBeTruthy();
+    expect(within(failure).getByText(catalogText(de, "knowledge.interview.failedExtractionChip"))).toBeTruthy();
   });
 });
 
@@ -656,7 +658,7 @@ describe("the conversation outlives the panel's hide", () => {
     // shows the answer and a free composer — not a turn that looks running.
     fireEvent.change(composer(), { target: { value: "Es stammt aus dem Labor von Lin." } });
     fireEvent.click(screen.getByTestId("entity-interview-send"));
-    await screen.findByText(de["knowledge.interview.thinking"]);
+    await screen.findByText(catalogText(de, "knowledge.interview.thinking"));
     show(undefined);
     expect(screen.queryByTestId("entity-interview")).toBeNull();
 
@@ -676,7 +678,7 @@ describe("the conversation outlives the panel's hide", () => {
 
     show(SESSION_ID);
     await waitFor(() => expect(composerField().disabled).toBe(false));
-    expect(screen.queryByText(de["knowledge.interview.thinking"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "knowledge.interview.thinking"))).toBeNull();
     await waitFor(() =>
       expect(screen.getByTestId("entity-interview-transcript").textContent).toContain("Notiert."),
     );
@@ -687,13 +689,13 @@ describe("the conversation outlives the panel's hide", () => {
     api.POST.mockImplementationOnce(() => second.promise);
     fireEvent.change(composer(), { target: { value: "Noch ein Detail." } });
     fireEvent.click(screen.getByTestId("entity-interview-send"));
-    await screen.findByText(de["knowledge.interview.thinking"]);
+    await screen.findByText(catalogText(de, "knowledge.interview.thinking"));
 
     show(undefined);
     expect(screen.queryByTestId("entity-interview")).toBeNull();
 
     show(SESSION_ID);
-    expect(screen.getByText(de["knowledge.interview.thinking"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "knowledge.interview.thinking"))).toBeTruthy();
     expect(composerField().disabled).toBe(true);
     expect((screen.getByTestId("entity-interview-save") as HTMLButtonElement).disabled).toBe(true);
 
@@ -710,7 +712,7 @@ describe("the conversation outlives the panel's hide", () => {
     });
     second.settle(reply.post("/api/chat/sessions/{session_id}/turns", 200, readback({ seq: 4 })));
     await waitFor(() => expect(composerField().disabled).toBe(false));
-    expect(screen.queryByText(de["knowledge.interview.thinking"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "knowledge.interview.thinking"))).toBeNull();
     await waitFor(() =>
       expect(screen.getByTestId("entity-interview-transcript").textContent).toContain(
         "Notiert, noch ein Detail.",
@@ -730,14 +732,14 @@ describe("the conversation outlives the panel's hide", () => {
 
     fireEvent.change(composer(), { target: { value: "Es stammt aus dem Labor von Lin." } });
     fireEvent.click(screen.getByTestId("entity-interview-send"));
-    await screen.findByText(de["knowledge.interview.thinking"]);
+    await screen.findByText(catalogText(de, "knowledge.interview.thinking"));
 
     show(undefined);
     fail(reply.post("/api/chat/sessions/{session_id}/turns", 502, { detail: { code: "provider-error", detail: "offline" } }));
 
     show(SESSION_ID);
     const failure = await screen.findByTestId("entity-interview-failure");
-    expect(failure.textContent).toContain(de["knowledge.interview.failedProvider"]);
+    expect(failure.textContent).toContain(catalogText(de, "knowledge.interview.failedProvider"));
     expect(composer().value).toBe("Es stammt aus dem Labor von Lin.");
 
     // «Erneut versuchen» re-sends the body the hidden turn failed with.
@@ -850,7 +852,7 @@ describe("the conversation outlives the panel's hide", () => {
 
     fireEvent.change(composer(), { target: { value: "Noch eine Antwort." } });
     fireEvent.click(screen.getByTestId("entity-interview-send"));
-    await screen.findByText(de["knowledge.interview.thinking"]);
+    await screen.findByText(catalogText(de, "knowledge.interview.thinking"));
     show(undefined);
 
     // The session vanished mid-turn: the settle refetch answers the same 404
@@ -895,13 +897,13 @@ describe("a turn belongs to the session it was sent for", () => {
     await readySession();
     fireEvent.change(composer(), { target: { value: "Es stammt aus dem Labor von Lin." } });
     fireEvent.click(screen.getByTestId("entity-interview-send"));
-    await screen.findByText(de["knowledge.interview.thinking"]);
+    await screen.findByText(catalogText(de, "knowledge.interview.thinking"));
 
     // The writer moves on while A's answer is still on its way: A's turn is
     // no reason for B to look busy or to keep B's composer closed.
     show(SECOND_ID);
     await readySession();
-    expect(screen.queryByText(de["knowledge.interview.thinking"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "knowledge.interview.thinking"))).toBeNull();
     expect(composerField().disabled).toBe(false);
 
     fireEvent.change(composer(), { target: { value: "Gehört zu B." } });
@@ -945,7 +947,7 @@ describe("a turn belongs to the session it was sent for", () => {
     await readySession();
     fireEvent.change(composer(), { target: { value: "Es stammt aus dem Labor von Lin." } });
     fireEvent.click(screen.getByTestId("entity-interview-send"));
-    await screen.findByText(de["knowledge.interview.thinking"]);
+    await screen.findByText(catalogText(de, "knowledge.interview.thinking"));
 
     show(SECOND_ID);
     await readySession();
@@ -972,7 +974,7 @@ describe("a turn belongs to the session it was sent for", () => {
     await readySession();
     fireEvent.change(composer(), { target: { value: "Noch eine Antwort." } });
     fireEvent.click(screen.getByTestId("entity-interview-send"));
-    await screen.findByText(de["knowledge.interview.thinking"]);
+    await screen.findByText(catalogText(de, "knowledge.interview.thinking"));
 
     show(SECOND_ID);
     await readySession();
@@ -1003,21 +1005,21 @@ describe("a turn belongs to the session it was sent for", () => {
     await readySession();
     fireEvent.change(composer(), { target: { value: "Es stammt aus dem Labor von Lin." } });
     fireEvent.click(screen.getByTestId("entity-interview-send"));
-    await screen.findByText(de["knowledge.interview.thinking"]);
+    await screen.findByText(catalogText(de, "knowledge.interview.thinking"));
 
     // A's answer is still out; the writer answers B meanwhile.
     show(SECOND_ID);
     await readySession();
-    expect(screen.queryByText(de["knowledge.interview.thinking"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "knowledge.interview.thinking"))).toBeNull();
     fireEvent.change(composer(), { target: { value: "Gehört zu B." } });
     fireEvent.click(screen.getByTestId("entity-interview-send"));
-    await screen.findByText(de["knowledge.interview.thinking"]);
+    await screen.findByText(catalogText(de, "knowledge.interview.thinking"));
 
     // Back in A before its answer lands: A's own turn still runs, whoever
     // was sent after it. Its composer, save door and end button wait.
     show(SESSION_ID);
     await readySession();
-    expect(screen.getByText(de["knowledge.interview.thinking"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "knowledge.interview.thinking"))).toBeTruthy();
     expect(composerField().disabled).toBe(true);
     expect((screen.getByTestId("entity-interview-save") as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByTestId("entity-interview-end") as HTMLButtonElement).disabled).toBe(true);
@@ -1031,7 +1033,7 @@ describe("a turn belongs to the session it was sent for", () => {
     });
     releaseA(reply.post("/api/chat/sessions/{session_id}/turns", 200, readback()));
     await waitFor(() => expect(composerField().disabled).toBe(false));
-    expect(screen.queryByText(de["knowledge.interview.thinking"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "knowledge.interview.thinking"))).toBeNull();
     await waitFor(() =>
       expect(screen.getByTestId("entity-interview-transcript").textContent).toContain("Notiert."),
     );
@@ -1039,7 +1041,7 @@ describe("a turn belongs to the session it was sent for", () => {
     // A's settle leaves B alone: B's own turn is still out.
     show(SECOND_ID);
     await readySession();
-    expect(screen.getByText(de["knowledge.interview.thinking"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "knowledge.interview.thinking"))).toBeTruthy();
     expect(composerField().disabled).toBe(true);
 
     second.turns = [
@@ -1048,7 +1050,7 @@ describe("a turn belongs to the session it was sent for", () => {
     ];
     releaseB(reply.post("/api/chat/sessions/{session_id}/turns", 200, readback()));
     await waitFor(() => expect(composerField().disabled).toBe(false));
-    expect(screen.queryByText(de["knowledge.interview.thinking"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "knowledge.interview.thinking"))).toBeNull();
     // B's own answer landed in B's transcript, exactly as A's did in A's:
     // the release is the refetch's truth, not just the mutation's promise.
     await waitFor(() =>
@@ -1058,7 +1060,7 @@ describe("a turn belongs to the session it was sent for", () => {
     // The count cannot leak: after both answers landed, both are idle.
     show(SESSION_ID);
     await readySession();
-    expect(screen.queryByText(de["knowledge.interview.thinking"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "knowledge.interview.thinking"))).toBeNull();
     expect(composerField().disabled).toBe(false);
   });
 
@@ -1077,7 +1079,7 @@ describe("a turn belongs to the session it was sent for", () => {
     await readySession();
     fireEvent.change(composer(), { target: { value: sent } });
     fireEvent.click(screen.getByTestId("entity-interview-send"));
-    await screen.findByText(de["knowledge.interview.thinking"]);
+    await screen.findByText(catalogText(de, "knowledge.interview.thinking"));
 
     // The writer moves on; B holds a draft of its own.
     show(SECOND_ID);
@@ -1095,7 +1097,7 @@ describe("a turn belongs to the session it was sent for", () => {
     show(SESSION_ID);
     await readySession();
     const failure = await screen.findByTestId("entity-interview-failure");
-    expect(failure.textContent).toContain(de["knowledge.interview.failedProvider"]);
+    expect(failure.textContent).toContain(catalogText(de, "knowledge.interview.failedProvider"));
     expect(composer().value).toBe(sent);
 
     // «Erneut versuchen» sends A's body to A, not to the interview shown
@@ -1124,13 +1126,13 @@ describe("a turn belongs to the session it was sent for", () => {
     await readySession();
     fireEvent.change(composer(), { target: { value: "Noch eine Antwort." } });
     fireEvent.click(screen.getByTestId("entity-interview-send"));
-    await screen.findByText(de["knowledge.interview.thinking"]);
+    await screen.findByText(catalogText(de, "knowledge.interview.thinking"));
 
     show(SECOND_ID);
     await readySession();
     fireEvent.change(composer(), { target: { value: "Gehört zu B." } });
     fireEvent.click(screen.getByTestId("entity-interview-send"));
-    await screen.findByText(de["knowledge.interview.thinking"]);
+    await screen.findByText(catalogText(de, "knowledge.interview.thinking"));
 
     // A vanished while the writer was in B; back in A, its own failure is
     // the one that hands this panel back to the chooser.
@@ -1151,16 +1153,16 @@ describe("a turn belongs to the session it was sent for", () => {
     const { show } = renderPanel();
     await readySession();
     fireEvent.click(screen.getByTestId("entity-interview-end"));
-    await screen.findByText(de["knowledge.interview.endFailed"]);
+    await screen.findByText(catalogText(de, "knowledge.interview.endFailed"));
 
     // A's failed close is A's; B's footer owes no explanation for it.
     show(SECOND_ID);
     await readySession();
-    expect(screen.queryByText(de["knowledge.interview.endFailed"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "knowledge.interview.endFailed"))).toBeNull();
 
     // B's own failed close still names itself.
     fireEvent.click(screen.getByTestId("entity-interview-end"));
-    await screen.findByText(de["knowledge.interview.endFailed"]);
+    await screen.findByText(catalogText(de, "knowledge.interview.endFailed"));
   });
 });
 
@@ -1200,8 +1202,8 @@ describe("the wire's refusals find their own face", () => {
     fireEvent.change(composer(), { target: { value: "Noch eine Antwort." } });
     fireEvent.click(screen.getByTestId("entity-interview-send"));
 
-    await screen.findByText(de["knowledge.interview.endedBanner"]);
-    expect(screen.queryByPlaceholderText(de["knowledge.interview.placeholder"])).toBeNull();
+    await screen.findByText(catalogText(de, "knowledge.interview.endedBanner"));
+    expect(screen.queryByPlaceholderText(catalogText(de, "knowledge.interview.placeholder"))).toBeNull();
   });
 
   it("a stale suggestion wears its own face, offers no retry and refetches the session", async () => {
@@ -1222,7 +1224,7 @@ describe("the wire's refusals find their own face", () => {
     });
     fireEvent.click(screen.getByTestId("entity-interview-suggestion-accept"));
 
-    await screen.findByText(de["knowledge.interview.failure.suggestion-mismatch"]);
+    await screen.findByText(catalogText(de, "knowledge.interview.failure.suggestion-mismatch"));
     expect(screen.queryByTestId("entity-interview-retry")).toBeNull();
     await waitFor(() => expect(reads()).toBeGreaterThan(before));
     await waitFor(() => expect(screen.queryByTestId("entity-interview-suggestion")).toBeNull());
@@ -1236,10 +1238,10 @@ describe("the wire's refusals find their own face", () => {
     fireEvent.click(screen.getByTestId("entity-interview-send"));
 
     const failure = await screen.findByTestId("entity-interview-failure");
-    expect(within(failure).getByText(de["knowledge.interview.failedUnavailable"])).toBeTruthy();
+    expect(within(failure).getByText(catalogText(de, "knowledge.interview.failedUnavailable"))).toBeTruthy();
     const door = screen.getByTestId("entity-interview-settings-door");
     expect(door.getAttribute("href")).toBe("/settings/ai-regeln");
-    expect(door.textContent).toBe(de["knowledge.interview.settingsDoor"]);
+    expect(door.textContent).toBe(catalogText(de, "knowledge.interview.settingsDoor"));
     // The model may be there by the time the writer returns: the retry stands.
     expect(screen.getByTestId("entity-interview-retry")).toBeTruthy();
     expect(screen.queryByTestId("entity-interview-prompt-door")).toBeNull();
@@ -1253,10 +1255,10 @@ describe("the wire's refusals find their own face", () => {
     fireEvent.click(screen.getByTestId("entity-interview-send"));
 
     const failure = await screen.findByTestId("entity-interview-failure");
-    expect(within(failure).getByText(de["errors.llmNotConfigured"])).toBeTruthy();
+    expect(within(failure).getByText(catalogText(de, "errors.llmNotConfigured"))).toBeTruthy();
     // The code stayed `llm-not-configured` — not the generic provider face.
-    expect(within(failure).queryByText(de["knowledge.interview.failedProvider"])).toBeNull();
-    const link = within(failure).getByRole("link", { name: de["errors.aiSetup"] });
+    expect(within(failure).queryByText(catalogText(de, "knowledge.interview.failedProvider"))).toBeNull();
+    const link = within(failure).getByRole("link", { name: catalogText(de, "errors.aiSetup") });
     expect(link.getAttribute("href")).toBe("/settings/ai-regeln");
     expect(screen.getByTestId("entity-interview-retry")).toBeTruthy();
   });
@@ -1272,9 +1274,9 @@ describe("the wire's refusals find their own face", () => {
     fireEvent.click(screen.getByTestId("entity-interview-send"));
 
     const failure = await screen.findByTestId("entity-interview-failure");
-    expect(within(failure).getByText(de["errors.aiDisabled"])).toBeTruthy();
-    expect(within(failure).queryByText(de["knowledge.interview.failedProvider"])).toBeNull();
-    const link = within(failure).getByRole("link", { name: de["errors.aiSetup"] });
+    expect(within(failure).getByText(catalogText(de, "errors.aiDisabled"))).toBeTruthy();
+    expect(within(failure).queryByText(catalogText(de, "knowledge.interview.failedProvider"))).toBeNull();
+    const link = within(failure).getByRole("link", { name: catalogText(de, "errors.aiSetup") });
     expect(link.getAttribute("href")).toBe("/settings/ai-regeln");
     expect(screen.getByTestId("entity-interview-retry")).toBeTruthy();
   });
@@ -1287,10 +1289,10 @@ describe("the wire's refusals find their own face", () => {
     fireEvent.click(screen.getByTestId("entity-interview-send"));
 
     const failure = await screen.findByTestId("entity-interview-failure");
-    expect(within(failure).getByText(de["knowledge.interview.failedPrompt"])).toBeTruthy();
+    expect(within(failure).getByText(catalogText(de, "knowledge.interview.failedPrompt"))).toBeTruthy();
     const door = screen.getByTestId("entity-interview-prompt-door");
     expect(door.getAttribute("href")).toBe("/settings/prompts");
-    expect(door.textContent).toBe(de["knowledge.interview.promptDoor"]);
+    expect(door.textContent).toBe(catalogText(de, "knowledge.interview.promptDoor"));
     // Sending the same body again cannot repair the prompt.
     expect(screen.queryByTestId("entity-interview-retry")).toBeNull();
     expect(screen.queryByTestId("entity-interview-settings-door")).toBeNull();
@@ -1310,7 +1312,7 @@ describe("the wire's refusals find their own face", () => {
     const failure = await screen.findByTestId("entity-interview-failure");
     // A code the panel names wears the generic sentence without a raw-code
     // chip beside it, and never the wire's English detail.
-    expect(within(failure).getByText(de["knowledge.interview.failedProvider"])).toBeTruthy();
+    expect(within(failure).getByText(catalogText(de, "knowledge.interview.failedProvider"))).toBeTruthy();
     expect(within(failure).queryByText("provider-error")).toBeNull();
     expect(failure.textContent).not.toContain("the provider asked us to wait");
     expect(screen.getByTestId("entity-interview-retry")).toBeTruthy();
@@ -1347,8 +1349,8 @@ describe("ending makes it read-only", () => {
 
     fireEvent.click(screen.getByTestId("entity-interview-end"));
 
-    await screen.findByText(de["knowledge.interview.endedBanner"]);
-    expect(screen.queryByPlaceholderText(de["knowledge.interview.placeholder"])).toBeNull();
+    await screen.findByText(catalogText(de, "knowledge.interview.endedBanner"));
+    expect(screen.queryByPlaceholderText(catalogText(de, "knowledge.interview.placeholder"))).toBeNull();
     expect(screen.getByTestId("entity-interview-proposal").textContent).toContain("Resonanz-Transponder LC-89");
     expect(api.POST).toHaveBeenCalledWith("/api/chat/sessions/{session_id}/close", {
       params: { path: { session_id: SESSION_ID } },
@@ -1363,7 +1365,7 @@ describe("ending makes it read-only", () => {
     const end = screen.getByTestId("entity-interview-end") as HTMLButtonElement;
     fireEvent.click(end);
 
-    await screen.findByText(de["knowledge.interview.endFailed"]);
+    await screen.findByText(catalogText(de, "knowledge.interview.endFailed"));
     expect(end.disabled).toBe(false);
 
     api.POST.mockImplementation(() => {
@@ -1371,8 +1373,8 @@ describe("ending makes it read-only", () => {
       return Promise.resolve(reply.post("/api/chat/sessions/{session_id}/close", 200, detail));
     });
     fireEvent.click(end);
-    await screen.findByText(de["knowledge.interview.endedBanner"]);
-    expect(screen.queryByText(de["knowledge.interview.endFailed"])).toBeNull();
+    await screen.findByText(catalogText(de, "knowledge.interview.endedBanner"));
+    expect(screen.queryByText(catalogText(de, "knowledge.interview.endFailed"))).toBeNull();
   });
 });
 
@@ -1384,7 +1386,7 @@ describe("the proposal becomes an entity", () => {
 
     const save = screen.getByTestId("entity-interview-save") as HTMLButtonElement;
     expect(save.disabled).toBe(true);
-    expect(save.textContent).toBe(de["knowledge.interview.saveAsEntity"]);
+    expect(save.textContent).toBe(catalogText(de, "knowledge.interview.saveAsEntity"));
 
     // The proposal gains its name: the door opens and maps the whole draft.
     detail = sessionDetail({
@@ -1440,7 +1442,7 @@ describe("the proposal becomes an entity", () => {
       proposal: proposal({ name: "Resonanz-Transponder LC-89" }),
     });
     renderPanel();
-    await screen.findByText(de["knowledge.interview.endedBanner"]);
+    await screen.findByText(catalogText(de, "knowledge.interview.endedBanner"));
 
     const save = screen.getByTestId("entity-interview-save") as HTMLButtonElement;
     expect(save.disabled).toBe(false);
@@ -1459,7 +1461,7 @@ describe("the proposal becomes an entity", () => {
       turns: [turn({ seq: 1, suggestion: "Ein Vorschlag.", suggestion_state: "pending" })],
     });
     renderPanel();
-    await screen.findByText(de["knowledge.interview.endedBanner"]);
+    await screen.findByText(catalogText(de, "knowledge.interview.endedBanner"));
 
     // The transcript is read-only: every action that would write or edit is
     // disabled, while the save door and «Neues Interview» stay open.
@@ -1498,7 +1500,7 @@ describe("the door is shut for the interview the handover saved", () => {
     expect(onEnded).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByTestId("entity-interview-end"));
-    await screen.findByText(de["knowledge.interview.endedBanner"]);
+    await screen.findByText(catalogText(de, "knowledge.interview.endedBanner"));
     // The design's residue: an ended interview's proposal stays savable, and
     // the ended face tells the page the handover's mark is spent.
     expect(save.disabled).toBe(false);
@@ -1549,7 +1551,7 @@ describe("the transcript stamps its turns in the app's language", () => {
       locale?: Intl.LocalesArgument,
       options?: Intl.DateTimeFormatOptions,
     ) {
-      asked.push({ locale: String(locale), options });
+      asked.push(options === undefined ? { locale: String(locale) } : { locale: String(locale), options });
       return new real(locale, options);
     } as unknown as typeof Intl.DateTimeFormat);
     try {
@@ -1597,7 +1599,7 @@ describe("the scrollable regions stay on the keyboard", () => {
   it("the transcript is one named log scroll region that takes focus", async () => {
     detail = sessionDetail({
       turns: [
-        turn({ seq: 1, role: "user", text: de["knowledge.interview.noIdea"], act: "no-idea" }),
+        turn({ seq: 1, role: "user", text: catalogText(de, "knowledge.interview.noIdea"), act: "no-idea" }),
         turn({ seq: 2, text: "Notiert." }),
       ],
     });
@@ -1607,11 +1609,97 @@ describe("the scrollable regions stay on the keyboard", () => {
     // The scroll container is the live region: one role="log", one name, and
     // no nested duplicate wrapper around it.
     const transcript = screen.getByTestId("entity-interview-transcript");
-    const log = screen.getByRole("log", { name: de["knowledge.interview.transcriptAria"] });
+    const log = screen.getByRole("log", { name: catalogText(de, "knowledge.interview.transcriptAria") });
     expect(log).toBe(transcript);
     expect(log.tabIndex).toBe(0);
     expect(screen.getAllByRole("log")).toHaveLength(1);
     log.focus();
     expect(document.activeElement).toBe(log);
+  });
+});
+
+describe("every interview target clears the 24px floor (#1398)", () => {
+  // jsdom lays nothing out: the box is the class contract, as the toast's
+  // own test reads it (WCAG 2.2 §2.5.8, #1398). The assertion is sizing-only:
+  // max(24px, 1.5rem) keeps 24 CSS px even at a root font size below 16px,
+  // where a bare rem minimum would shrink under the floor, and equivalent
+  // centering layouts stay welcome — the rendered E2E measurement proves
+  // the size where it visits. Glyph and text sizes stay; only the hit
+  // area grew.
+  const BLOCKIFYING = ["inline-flex", "flex", "inline-grid", "grid", "inline-block", "block"];
+  function expectFloor(element: HTMLElement, inline = false) {
+    const classes = element.className.split(/\s+/);
+    expect(classes).toEqual(expect.arrayContaining(["min-h-[max(24px,1.5rem)]"]));
+    // An anchor is an inline box: min-height is inert until a display
+    // utility blockifies it, so the doors pin a blockifying display too.
+    // Any equivalent qualifies; the sizing token stays the contract.
+    if (inline) expect(classes.some((c) => BLOCKIFYING.includes(c))).toBe(true);
+  }
+
+  it("the composer chips carry the floor", async () => {
+    renderPanel();
+    await readySession();
+    expectFloor(screen.getByTestId("entity-interview-no-idea") as HTMLElement);
+    expectFloor(screen.getByTestId("entity-interview-fill-all") as HTMLElement);
+  });
+
+  it("the suggestion row's three actions carry the floor", async () => {
+    detail = sessionDetail({
+      turns: [turn({ seq: 1, suggestion: "Ein Vorschlag.", suggestion_state: "pending" })],
+    });
+    renderPanel();
+    await screen.findByTestId("entity-interview-suggestion");
+    for (const action of ["accept", "edit", "reject"]) {
+      expectFloor(screen.getByTestId(`entity-interview-suggestion-${action}`) as HTMLElement);
+    }
+  });
+
+  it("the failure face's retry and settings door carry the floor", async () => {
+    api.POST.mockResolvedValueOnce(reply.post("/api/chat/sessions/{session_id}/turns", 502, { detail: { code: "provider-unavailable", detail: "no serving tier" } }));
+    renderPanel();
+    await readySession();
+    fireEvent.change(composer(), { target: { value: "Noch eine Antwort." } });
+    fireEvent.click(screen.getByTestId("entity-interview-send"));
+    await screen.findByTestId("entity-interview-failure");
+    expectFloor(screen.getByTestId("entity-interview-retry") as HTMLElement);
+    expectFloor(screen.getByTestId("entity-interview-settings-door") as HTMLElement, true);
+  });
+
+  it("the ai-setup door carries the floor", async () => {
+    api.POST.mockResolvedValueOnce(reply.post("/api/chat/sessions/{session_id}/turns", 409, { detail: { code: "llm-not-configured" } }));
+    renderPanel();
+    await readySession();
+    fireEvent.change(composer(), { target: { value: "Noch eine Antwort." } });
+    fireEvent.click(screen.getByTestId("entity-interview-send"));
+    await screen.findByTestId("entity-interview-failure");
+    expectFloor(screen.getByTestId("entity-interview-ai-setup") as HTMLElement, true);
+  });
+
+  it("the prompt door carries the floor", async () => {
+    api.POST.mockResolvedValueOnce(reply.post("/api/chat/sessions/{session_id}/turns", 502, { detail: { code: "prompt-refused", detail: "the override renders no text" } }));
+    renderPanel();
+    await readySession();
+    fireEvent.change(composer(), { target: { value: "Noch eine Antwort." } });
+    fireEvent.click(screen.getByTestId("entity-interview-send"));
+    await screen.findByTestId("entity-interview-failure");
+    expectFloor(screen.getByTestId("entity-interview-prompt-door") as HTMLElement, true);
+  });
+
+  it("«Vorschläge verwerfen» and a session row's open button carry the floor", async () => {
+    detail = sessionDetail({ proposal: proposal({ name: "Resonanz-Transponder LC-89", name_suggested: true }) });
+    renderPanel();
+    await readySession();
+    expectFloor(screen.getByTestId("entity-interview-drop-suggestions") as HTMLElement);
+
+    fireEvent.click(screen.getByTestId("entity-interview-sessions"));
+    const list = await screen.findByTestId("entity-interview-list");
+    expectFloor(within(list).getByRole("button", { name: catalogText(de, "knowledge.interview.resume") }) as HTMLElement);
+  });
+
+  it("the manual path carries the floor guarantee", async () => {
+    // Already ~25px by construction (text-meta line plus py-1); the floor
+    // class pins the guarantee without changing the quiet text-button layout.
+    renderPanel(null);
+    expectFloor(screen.getByTestId("entity-interview-manual") as HTMLElement);
   });
 });

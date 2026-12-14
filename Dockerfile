@@ -58,6 +58,9 @@ RUN uv sync --no-dev --frozen
 # ── the service ─────────────────────────────────────────────────────────────
 FROM python:3.14-slim@sha256:af8a5aa14780025dbfbcfbc81bd8a91ebd87711dd5b0f48ed71090949dd7cb1d AS runtime
 
+# A Dependabot digest bump must not regress the TLS floor below OpenSSL 3.5.
+RUN openssl version && python3 -B -c "import ssl,re,sys; v=ssl.OPENSSL_VERSION; m=re.search(r'^OpenSSL (\d+)\.(\d+)', v); print(v); sys.exit(0 if m and (int(m.group(1)),int(m.group(2)))>=(3,5) else 'OpenSSL >=3.5 required, got: '+v)"
+
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1
 

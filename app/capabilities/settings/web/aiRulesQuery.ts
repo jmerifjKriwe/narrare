@@ -35,23 +35,9 @@ import {
   type ProviderCreated,
 } from "@shell/lib/api/client";
 import { queryClient } from "@shell/lib/query";
+import { enrichWireError, type WireError } from "./wireError";
 
-/** The wire's failure, enriched for the faces: the status picks the copy
- *  family, the detail carries the backend's own sentence (the guard's
- *  named models, the refused field's message). This is the enricher's shape,
- *  not the shell's retired shared type, and it is never re-exported to the
- *  shell. */
-export type WireError = Error & { status?: number; detail?: unknown };
-
-function enrich(cause: unknown, what: string): WireError {
-  const failure = cause as { response?: Response; error?: { detail?: unknown } };
-  const response = failure?.response;
-  const detail = failure?.error?.detail;
-  return Object.assign(new Error(`${what} refused: ${response?.status ?? "unknown"}`), {
-    status: response?.status,
-    detail,
-  });
-}
+export type { WireError } from "./wireError";
 
 function invalidate(keys: string[][]): void {
   for (const key of keys) void queryClient.invalidateQueries({ queryKey: key });
@@ -117,9 +103,9 @@ export function useAssignments(): UseQueryResult<Assignment[]> {
   });
 }
 
-/** The provider create: the ONE response that carries the full key. The
- *  returned row is handed to the caller untouched — the key-once moment is
- *  the caller's face — and the list invalidation re-asks the mask. */
+/** The provider create. The returned row never carries the key — the
+ *  key-once face sources it from the form — and the list invalidation
+ *  re-asks the mask. */
 export function useCreateProvider(): UseMutationResult<
   ProviderCreated,
   WireError,
@@ -135,7 +121,7 @@ export function useCreateProvider(): UseMutationResult<
   return useMutation({
     mutationFn: async (body) => {
       const { data, error, response } = await client.POST("/api/settings/providers", { body });
-      if (!response.ok || !data) throw enrich({ response, error }, "provider create");
+      if (!response.ok || !data) throw enrichWireError({ response, error }, "provider create");
       return data;
     },
     onSuccess: () => {
@@ -157,7 +143,7 @@ export function useUpdateProvider(): UseMutationResult<
         params: { path: { provider_id: id } },
         body: changes,
       });
-      if (!response.ok || !data) throw enrich({ response, error }, "provider update");
+      if (!response.ok || !data) throw enrichWireError({ response, error }, "provider update");
       return data;
     },
     onSuccess: () => {
@@ -172,7 +158,7 @@ export function useDeleteProvider(): UseMutationResult<void, WireError, { id: st
       const { error, response } = await client.DELETE("/api/settings/providers/{provider_id}", {
         params: { path: { provider_id: id } },
       });
-      if (!response.ok) throw enrich({ response, error }, "provider delete");
+      if (!response.ok) throw enrichWireError({ response, error }, "provider delete");
     },
     onSuccess: () => {
       // The guard refuses a delete a model still points at, so no cascade
@@ -190,7 +176,7 @@ export function useCreateModel(): UseMutationResult<
   return useMutation({
     mutationFn: async (body) => {
       const { data, error, response } = await client.POST("/api/settings/models", { body });
-      if (!response.ok || !data) throw enrich({ response, error }, "model create");
+      if (!response.ok || !data) throw enrichWireError({ response, error }, "model create");
       return data;
     },
     onSuccess: () => {
@@ -208,7 +194,7 @@ export function useSetDefaultModel(): UseMutationResult<Model, WireError, { id: 
         params: { path: { model_id: id } },
         body: { is_default: true },
       });
-      if (!response.ok || !data) throw enrich({ response, error }, "default handover");
+      if (!response.ok || !data) throw enrichWireError({ response, error }, "default handover");
       return data;
     },
     onSuccess: () => {
@@ -223,7 +209,7 @@ export function useDeleteModel(): UseMutationResult<void, WireError, { id: strin
       const { error, response } = await client.DELETE("/api/settings/models/{model_id}", {
         params: { path: { model_id: id } },
       });
-      if (!response.ok) throw enrich({ response, error }, "model delete");
+      if (!response.ok) throw enrichWireError({ response, error }, "model delete");
     },
     onSuccess: () => {
       // The delete cascades the model's assignments at the database — the
@@ -250,7 +236,7 @@ export function useSetAiDisabled(): UseMutationResult<void, WireError, { ai_disa
       const { error, response } = await client.PATCH("/api/settings", {
         body: { ai_disabled },
       });
-      if (!response.ok) throw enrich({ response, error }, "AI switch");
+      if (!response.ok) throw enrichWireError({ response, error }, "AI switch");
     },
     onSuccess: () => {
       invalidate([["settings"], ["settings-driver"], ["settings-tasks"]]);
@@ -273,7 +259,7 @@ export function useTestModel(): UseMutationResult<
       const { data, error, response } = await client.POST("/api/settings/models/{model_id}/test", {
         params: { path: { model_id: id } },
       });
-      if (!response.ok || !data) throw enrich({ response, error }, "model test");
+      if (!response.ok || !data) throw enrichWireError({ response, error }, "model test");
       return data;
     },
     onSuccess: () => {
@@ -292,7 +278,7 @@ export function useProviderModels(): UseMutationResult<string[], WireError, { id
       const { data, error, response } = await client.GET("/api/settings/providers/{provider_id}/models", {
         params: { path: { provider_id: id } },
       });
-      if (!response.ok || !data) throw enrich({ response, error }, "model discovery");
+      if (!response.ok || !data) throw enrichWireError({ response, error }, "model discovery");
       return data;
     },
   });
@@ -318,7 +304,7 @@ export function useAssignTask(): UseMutationResult<
         params: { path: { task_key: taskKey } },
         body,
       });
-      if (!response.ok || !data) throw enrich({ response, error }, "assignment");
+      if (!response.ok || !data) throw enrichWireError({ response, error }, "assignment");
       return data;
     },
     onSuccess: () => {

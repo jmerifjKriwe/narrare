@@ -85,3 +85,36 @@ jobs:
         uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: results.sarif
+
+  # A red grade must not be discoverable only by scrolling through Actions: one
+  # open issue labeled `ci/scorecard` carries the failed run, gains a comment
+  # for each further failure while it stays open, and is closed when a later
+  # analysis is green again. A red here is a finding to triage, never a blocked
+  # merge; a branch_protection_rule run and a manual dispatch report to no one
+  # but their own run log.
+  notify-failure:
+    needs: [analysis]
+    if: always() && !cancelled() && (github.event_name == 'push' || github.event_name == 'schedule')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Open, update or close the ci/scorecard issue
+        uses: ./.github/actions/failure-issue # zizmor: ignore[self-repository]
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          label: ci/scorecard
+          label-color: D93F0B
+          label-description: A scorecard run failed
+          title: Scorecard failed
+          body: |
+            Scorecard not green: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+            Not green jobs: analysis (${{ needs.analysis.result }})
+          close-comment: "Scorecard green: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          failed: ${{ needs.analysis.result != 'success' }}

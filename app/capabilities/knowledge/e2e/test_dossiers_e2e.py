@@ -302,3 +302,22 @@ def test_the_dossier_renders_the_content_profile(page: Page, installed: Stack) -
     expect(page.get_by_test_id("dossiers-no-results")).to_be_visible()
     search.fill("Background")
     expect(page.get_by_test_id("dossier-card").filter(has_text="Maya Chen")).to_be_visible()
+
+
+def test_the_filled_dossier_stands_under_the_page_h1(page: Page, installed: Stack) -> None:
+    """Task 7 (#1386, A5): the entity-filled dossier is a named face — the
+    page carries exactly one visible h1 (the subbar chip naming the
+    dossiers), the entity's name is its h2 beneath it, and the filled face
+    clears the axe floor on its own. Reuses the seeded canon above; no leg
+    is rebuilt."""
+    novel_id, _ = _seed_dossiers()
+    _goto_dossiers(page, novel_id)
+
+    page.get_by_test_id("dossier-card").filter(has_text="Kavic").get_by_role("button").click()
+    expect(page.get_by_test_id("entity-dossier")).to_be_visible()
+
+    h1 = page.get_by_role("heading", level=1)
+    expect(h1).to_have_count(1)
+    expect(h1).to_have_text(t("knowledge.dossiers.title"))
+    expect(page.get_by_role("heading", level=2, name="Kavic")).to_be_visible()
+    assert_accessible(page)

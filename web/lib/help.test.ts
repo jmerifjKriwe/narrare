@@ -15,7 +15,7 @@ describe("the generated help registry — real topic bodies", () => {
     const [topic] = helpFor("writing-bookshelf");
     expect(topic?.id).toBe("writing.bookshelf");
 
-    const body = await topic.load();
+    const body = await topic!.load();
 
     expect(body.startsWith("---")).toBe(false);
     expect(body.trimStart().startsWith("## The Bookshelf")).toBe(true);

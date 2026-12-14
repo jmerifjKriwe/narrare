@@ -19,7 +19,7 @@ import { type Entity } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import { apiMock, reply } from "@shell/lib/test/api";
-import { de } from "@shell/lib/test/catalogs";
+import { catalogText, de } from "@shell/lib/test/catalogs";
 
 import { EntityCreateDialog } from "./EntityCreateDialog";
 import type { EntityPrefill } from "../entityCreate";
@@ -119,7 +119,7 @@ describe("EntityCreateDialog — create by hand", () => {
     });
     fireEvent.change(screen.getByTestId("entity-create-type"), { target: { value: "character" } });
     expect(screen.getByTestId("entity-create-duplicate-note").textContent).toContain(
-      de["knowledge.create.duplicateNote"].slice(0, 20),
+      catalogText(de, "knowledge.create.duplicateNote").slice(0, 20),
     );
     expect((screen.getByTestId("entity-create-save") as HTMLButtonElement).disabled).toBe(false);
   });
@@ -136,7 +136,7 @@ describe("EntityCreateDialog — create by hand", () => {
       target: { value: "Station 7" },
     });
     fireEvent.change(screen.getByTestId("entity-create-relation-0-label"), {
-      target: { value: de["knowledge.relation.located_in"] },
+      target: { value: catalogText(de, "knowledge.relation.located_in") },
     });
     fireEvent.change(screen.getByTestId("entity-create-relation-0-note"), {
       target: { value: "  nördlich  " },
@@ -166,13 +166,13 @@ describe("EntityCreateDialog — create by hand", () => {
     expect(screen.getAllByTestId(/entity-create-relation-\d+-entity$/)).toHaveLength(12);
     expect(add.disabled).toBe(true);
     const limitNote = screen.getByTestId("entity-create-relation-limit-note");
-    expect(limitNote.textContent).toBe(de["knowledge.create.relationLimit"]);
+    expect(limitNote.textContent).toBe(catalogText(de, "knowledge.create.relationLimit"));
     // The note is readable on its own and describes the control it explains.
     expect(limitNote.id).not.toBe("");
     expect(add.getAttribute("aria-describedby")).toBe(limitNote.id);
 
     // Removing a row reopens the door.
-    fireEvent.click(screen.getAllByLabelText(de["knowledge.create.removeRelation"])[0]);
+    fireEvent.click(screen.getAllByLabelText(catalogText(de, "knowledge.create.removeRelation"))[0]!);
     expect(add.disabled).toBe(false);
     expect(screen.queryByTestId("entity-create-relation-limit-note")).toBeNull();
     expect(add.getAttribute("aria-describedby")).toBeNull();
@@ -193,7 +193,7 @@ describe("EntityCreateDialog — create by hand", () => {
     // reason it is still left out.
     expect(screen.queryByTestId("entity-create-unresolved-note")).toBeNull();
     const note = screen.getByTestId("entity-create-relation-0-missing-label");
-    expect(note.textContent).toBe(de["knowledge.create.missingLabelNote"]);
+    expect(note.textContent).toBe(catalogText(de, "knowledge.create.missingLabelNote"));
     const label = screen.getByTestId("entity-create-relation-0-label");
     expect(label.getAttribute("aria-invalid")).toBe("true");
     // The marked field points at the note that says why.
@@ -201,7 +201,7 @@ describe("EntityCreateDialog — create by hand", () => {
     expect(label.getAttribute("aria-describedby")).toBe(note.id);
 
     // Filling the label lifts both signals: the row will land.
-    fireEvent.change(label, { target: { value: de["knowledge.relation.located_in"] } });
+    fireEvent.change(label, { target: { value: catalogText(de, "knowledge.relation.located_in") } });
     expect(screen.queryByTestId("entity-create-relation-0-missing-label")).toBeNull();
     expect(label.getAttribute("aria-describedby")).toBeNull();
     expect(label.getAttribute("aria-invalid")).toBeNull();
@@ -229,7 +229,7 @@ describe("EntityCreateDialog — create by hand", () => {
     fireEvent.change(name, { target: { value: "Nevada-Trümmerfeld" } });
     fireEvent.change(type, { target: { value: "location" } });
     fireEvent.click(screen.getByTestId("entity-create-save"));
-    await waitFor(() => expect(screen.getByTestId("entity-create-save").textContent).toContain(de["knowledge.crud.busy"]));
+    await waitFor(() => expect(screen.getByTestId("entity-create-save").textContent).toContain(catalogText(de, "knowledge.crud.busy")));
     // The fieldset disables its fields; :disabled sees the ancestor's state.
     expect(name.closest("fieldset")?.disabled).toBe(true);
     expect(name.matches(":disabled")).toBe(true);
@@ -242,6 +242,7 @@ describe("EntityCreateDialog — create by hand", () => {
   it("a chip draft is committed on blur", () => {
     openCreate();
     const aliases = screen.getByTestId("entity-create-aliases") as HTMLInputElement;
+    expect(aliases.className).toContain("min-h-6");
     fireEvent.change(aliases, { target: { value: "  Nevada  " } });
     fireEvent.blur(aliases);
     expect(screen.getByText("Nevada")).toBeTruthy();
@@ -261,7 +262,9 @@ describe("EntityCreateDialog — create by hand", () => {
     fireEvent.change(tags, { target: { value: "  Ruine  " } });
     fireEvent.click(screen.getByTestId("entity-create-save"));
     await waitFor(() => expect(screen.queryByTestId("entity-create-dialog")).toBeNull());
-    expect(api.POST.mock.calls[0][1].body.tags).toEqual(["Ruine"]);
+    const call = api.POST.mock.calls[0];
+    expect(call).toBeDefined();
+    expect(call![1].body.tags).toEqual(["Ruine"]);
   });
 
   it("a blank target with a typed label is counted, not dropped silently", () => {
@@ -273,10 +276,10 @@ describe("EntityCreateDialog — create by hand", () => {
     fireEvent.click(screen.getByTestId("entity-create-add-relation"));
     const target = screen.getByTestId("entity-create-relation-0-entity");
     fireEvent.change(screen.getByTestId("entity-create-relation-0-label"), {
-      target: { value: de["knowledge.relation.located_in"] },
+      target: { value: catalogText(de, "knowledge.relation.located_in") },
     });
     expect(screen.getByTestId("entity-create-unresolved-note").textContent).toBe(
-      de["knowledge.create.unresolvedNote"],
+      catalogText(de, "knowledge.create.unresolvedNote"),
     );
     expect(target.getAttribute("aria-invalid")).toBe("true");
     // A blank target's marked field names the same note.
@@ -300,8 +303,11 @@ describe("EntityCreateDialog — create by hand", () => {
     fireEvent.change(screen.getByTestId("entity-create-type"), { target: { value: "location" } });
     fireEvent.click(screen.getByTestId("entity-create-save"));
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain(de["knowledge.create.failedUnexpected"]);
+    expect(alert.textContent).toContain(catalogText(de, "knowledge.create.failedUnexpected"));
     expect(alert.textContent).not.toContain("create refused");
+    expect(
+      within(alert).getByRole("button", { name: new RegExp(catalogText(de, "knowledge.crud.retry")) }).className,
+    ).toContain("min-h-6");
     expect(within(alert).queryByTestId("entity-create-refusal-code")).toBeNull();
   });
 
@@ -314,7 +320,7 @@ describe("EntityCreateDialog — create by hand", () => {
     fireEvent.change(screen.getByTestId("entity-create-type"), { target: { value: "location" } });
     fireEvent.click(screen.getByTestId("entity-create-save"));
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain(de["knowledge.create.failedTransport"]);
+    expect(alert.textContent).toContain(catalogText(de, "knowledge.create.failedTransport"));
     expect(alert.textContent).not.toContain("Failed to fetch");
     // «transport» is a front-end pseudo-code, not a wire code: no chip.
     expect(within(alert).queryByTestId("entity-create-refusal-code")).toBeNull();
@@ -336,11 +342,11 @@ describe("EntityCreateDialog — create by hand", () => {
       target: { value: "Station 7" },
     });
     fireEvent.change(screen.getByTestId("entity-create-relation-0-label"), {
-      target: { value: de["knowledge.relation.located_in"] },
+      target: { value: catalogText(de, "knowledge.relation.located_in") },
     });
     fireEvent.click(screen.getByTestId("entity-create-save"));
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain(de["knowledge.create.refused.relation-target-invalid"]);
+    expect(alert.textContent).toContain(catalogText(de, "knowledge.create.refused.relation-target-invalid"));
     expect(alert.textContent).not.toContain("relation row 0");
     expect(within(alert).getByTestId("entity-create-refusal-code").textContent).toBe(
       "relation-target-invalid",
@@ -376,12 +382,12 @@ describe("EntityCreateDialog — create by hand", () => {
         target: { value: "Station 7" },
       });
       fireEvent.change(screen.getByTestId(`entity-create-relation-${index}-label`), {
-        target: { value: de["knowledge.relation.located_in"] },
+        target: { value: catalogText(de, "knowledge.relation.located_in") },
       });
     }
     fireEvent.click(screen.getByTestId("entity-create-save"));
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain(de["knowledge.create.refused.relation-duplicate"]);
+    expect(alert.textContent).toContain(catalogText(de, "knowledge.create.refused.relation-duplicate"));
     expect(alert.textContent).not.toContain("relation row 1");
 
     // Sent row 1 is visible row 2; the blank row 0 is not the refusal's row.
@@ -404,7 +410,7 @@ describe("EntityCreateDialog — create by hand", () => {
       target: { value: "Station 7" },
     });
     fireEvent.change(screen.getByTestId("entity-create-relation-0-label"), {
-      target: { value: de["knowledge.relation.located_in"] },
+      target: { value: catalogText(de, "knowledge.relation.located_in") },
     });
     fireEvent.click(screen.getByTestId("entity-create-add-relation"));
     fireEvent.change(screen.getByTestId("entity-create-relation-1-entity"), {
@@ -415,7 +421,7 @@ describe("EntityCreateDialog — create by hand", () => {
     });
 
     expect(screen.getByTestId("entity-create-relation-duplicate-note").textContent).toBe(
-      de["knowledge.create.relationDuplicate"],
+      catalogText(de, "knowledge.create.relationDuplicate"),
     );
     const duplicateNoteId = screen.getByTestId("entity-create-relation-duplicate-note").id;
     expect(duplicateNoteId).not.toBe("");
@@ -438,7 +444,7 @@ describe("EntityCreateDialog — create by hand", () => {
 
     // A genuinely different label lifts both flags.
     fireEvent.change(screen.getByTestId("entity-create-relation-1-label"), {
-      target: { value: de["knowledge.relation.enemy_of"] },
+      target: { value: catalogText(de, "knowledge.relation.enemy_of") },
     });
     expect(screen.queryByTestId("entity-create-relation-duplicate-note")).toBeNull();
     for (const index of [0, 1]) {
@@ -463,7 +469,7 @@ describe("EntityCreateDialog — create by hand", () => {
         target: { value: "Station 7" },
       });
       fireEvent.change(screen.getByTestId(`entity-create-relation-${index}-label`), {
-        target: { value: de["knowledge.relation.located_in"] },
+        target: { value: catalogText(de, "knowledge.relation.located_in") },
       });
     }
     fireEvent.click(screen.getByTestId("entity-create-save"));
@@ -483,7 +489,7 @@ describe("EntityCreateDialog — create by hand", () => {
 
   it("the dialog's own close control clears the 24 px hit area floor", () => {
     openCreate();
-    const close = screen.getByRole("button", { name: de["knowledge.crud.close"] });
+    const close = screen.getByRole("button", { name: catalogText(de, "knowledge.crud.close") });
 
     // jsdom lays nothing out: the box is the class contract, as the toast's
     // own test reads it (WCAG 2.2 2.5.8).
@@ -502,7 +508,7 @@ describe("EntityCreateDialog — create by hand", () => {
     fireEvent.change(aliases, { target: { value: "Nevada" } });
     fireEvent.keyDown(aliases, { key: "Enter" });
     const remove = screen.getByRole("button", {
-      name: `${de["knowledge.create.removeChip"]}: Nevada`,
+      name: `${catalogText(de, "knowledge.create.removeChip")}: Nevada`,
     });
 
     expect(remove.className.split(/\s+/)).toEqual(
@@ -606,40 +612,40 @@ describe("EntityCreateDialog — from the interview", () => {
     expect(screen.getByText("Transponder")).toBeTruthy();
     expect(screen.queryByText("B-Alpha")).toBeNull();
     const aliasChip = screen.getByText("Transponder").closest("span") as HTMLElement;
-    expect(within(aliasChip).getByText(de["knowledge.interview.suggested"])).toBeTruthy();
-    const description = screen.getByText(de["knowledge.create.descriptionLabel"]);
-    expect(within(description).getByText(de["knowledge.interview.suggested"])).toBeTruthy();
+    expect(within(aliasChip).getByText(catalogText(de, "knowledge.interview.suggested"))).toBeTruthy();
+    const description = screen.getByText(catalogText(de, "knowledge.create.descriptionLabel"));
+    expect(within(description).getByText(catalogText(de, "knowledge.interview.suggested"))).toBeTruthy();
     expect(screen.getByTestId("entity-create-relation-0-suggested")).toBeTruthy();
   });
 
   it("suggested parts are marked", () => {
     openInterview(INTERVIEW_PREFILL);
 
-    expect(screen.getByText(de["knowledge.create.sourceInterview"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "knowledge.create.sourceInterview"))).toBeTruthy();
     // The type is a locked chip, not a select.
     expect(screen.queryByTestId("entity-create-type")).toBeNull();
     const locked = screen.getByTestId("entity-create-type-locked");
-    expect(locked.textContent).toContain(de["knowledge.type.object"]);
-    expect(locked.textContent).toContain(de["knowledge.create.locked"]);
+    expect(locked.textContent).toContain(catalogText(de, "knowledge.type.object"));
+    expect(locked.textContent).toContain(catalogText(de, "knowledge.create.locked"));
     expect(locked.querySelector("svg")).not.toBeNull();
 
     const aliasChip = screen.getByText("Transponder").closest("span") as HTMLElement;
-    expect(within(aliasChip).getByText(de["knowledge.interview.suggested"])).toBeTruthy();
+    expect(within(aliasChip).getByText(catalogText(de, "knowledge.interview.suggested"))).toBeTruthy();
     const ownAlias = screen.getByText("LC-89").closest("span") as HTMLElement;
-    expect(within(ownAlias).queryByText(de["knowledge.interview.suggested"])).toBeNull();
+    expect(within(ownAlias).queryByText(catalogText(de, "knowledge.interview.suggested"))).toBeNull();
 
     const tagChip = screen.getByText("Technologie").closest("span") as HTMLElement;
-    expect(within(tagChip).getByText(de["knowledge.interview.suggested"])).toBeTruthy();
+    expect(within(tagChip).getByText(catalogText(de, "knowledge.interview.suggested"))).toBeTruthy();
     const ownTag = screen.getByText("Relikt").closest("span") as HTMLElement;
-    expect(within(ownTag).queryByText(de["knowledge.interview.suggested"])).toBeNull();
+    expect(within(ownTag).queryByText(catalogText(de, "knowledge.interview.suggested"))).toBeNull();
 
-    const description = screen.getByText(de["knowledge.create.descriptionLabel"]);
-    expect(within(description).getByText(de["knowledge.interview.suggested"])).toBeTruthy();
+    const description = screen.getByText(catalogText(de, "knowledge.create.descriptionLabel"));
+    expect(within(description).getByText(catalogText(de, "knowledge.interview.suggested"))).toBeTruthy();
 
     // The proposed row carries the spark before its entity name, with the
     // mark's text alternative (the icon itself stays decorative).
     const spark = screen.getByTestId("entity-create-relation-0-suggested");
-    expect(within(spark).getByText(de["knowledge.interview.suggested"])).toBeTruthy();
+    expect(within(spark).getByText(catalogText(de, "knowledge.interview.suggested"))).toBeTruthy();
     expect(spark.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
     expect(
       (screen.getByTestId("entity-create-relation-0-entity") as HTMLInputElement).value,
@@ -650,11 +656,13 @@ describe("EntityCreateDialog — from the interview", () => {
     api.POST.mockResolvedValue(reply.post("/api/knowledge/entities", 201, entityRow({ id: "e9", name: "Resonanz-Transponder LC-89", type: "object" })));
     openInterview(INTERVIEW_PREFILL);
     expect(screen.getByTestId("entity-create-save").textContent).toContain(
-      de["knowledge.create.save"],
+      catalogText(de, "knowledge.create.save"),
     );
     fireEvent.click(screen.getByTestId("entity-create-save"));
     await waitFor(() => expect(screen.queryByTestId("entity-create-dialog")).toBeNull());
-    expect(api.POST.mock.calls[0][1].body).toEqual({
+    const call = api.POST.mock.calls[0];
+    expect(call).toBeDefined();
+    expect(call![1].body).toEqual({
       novel_id: NOVEL_ID,
       name: "Resonanz-Transponder LC-89",
       type: "object",
@@ -683,7 +691,7 @@ describe("EntityCreateDialog — from the interview", () => {
     );
 
     const many = screen.getByTestId("entity-create-relation-0-many");
-    expect(many.textContent).toContain(de["knowledge.create.multipleMatches"]);
+    expect(many.textContent).toContain(catalogText(de, "knowledge.create.multipleMatches"));
     expect(within(many).getByText("Kavic")).toBeTruthy();
     expect(within(many).getByText("Mira")).toBeTruthy();
     // Before the pick the row is unresolved: the save would drop it.
@@ -702,7 +710,9 @@ describe("EntityCreateDialog — from the interview", () => {
 
     fireEvent.click(screen.getByTestId("entity-create-save"));
     await waitFor(() => expect(screen.queryByTestId("entity-create-dialog")).toBeNull());
-    expect(api.POST.mock.calls[0][1].body.relations).toEqual([
+    const call = api.POST.mock.calls[0];
+    expect(call).toBeDefined();
+    expect(call![1].body.relations).toEqual([
       { to_entity_id: "e5", relation_type: "related_to", note: null },
     ]);
   });
@@ -719,10 +729,10 @@ describe("EntityCreateDialog — from the interview", () => {
     });
 
     expect(screen.getByTestId("entity-create-relation-0-no-match").textContent).toBe(
-      de["knowledge.create.noMatch"],
+      catalogText(de, "knowledge.create.noMatch"),
     );
     expect(screen.getByTestId("entity-create-unresolved-note").textContent).toBe(
-      de["knowledge.create.unresolvedNote"],
+      catalogText(de, "knowledge.create.unresolvedNote"),
     );
     // The field names the per-row «Kein Treffer» sentence, not only the
     // section note that counts it.
@@ -740,7 +750,9 @@ describe("EntityCreateDialog — from the interview", () => {
 
     fireEvent.click(screen.getByTestId("entity-create-save"));
     await waitFor(() => expect(screen.queryByTestId("entity-create-dialog")).toBeNull());
-    expect(api.POST.mock.calls[0][1].body.relations).toEqual([
+    const call = api.POST.mock.calls[0];
+    expect(call).toBeDefined();
+    expect(call![1].body.relations).toEqual([
       { to_entity_id: "e3", relation_type: "related_to", note: null },
     ]);
   });
@@ -834,5 +846,43 @@ describe("EntityCreateDialog — from the interview", () => {
     });
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.getByTestId("entity-create-dialog")).toBeTruthy();
+  });
+});
+
+describe("Task 7: the create dialog's fields ride the shared control face (D8)", () => {
+  it("name, type and description carry the shared face and height", () => {
+    const Harness = harness((close) => (
+      <EntityCreateDialog novelId={NOVEL_ID} entities={ENTITIES} openerId="opener" onClose={close} />
+    ));
+    mount(Harness);
+    openDialog();
+    for (const control of [
+      screen.getByTestId("entity-create-name"),
+      screen.getByTestId("entity-create-type"),
+      screen.getByTestId("entity-create-content"),
+    ]) {
+      expect(control.className).toContain("rounded-[var(--radius-control)]");
+      expect(control.className).toContain("bg-surface-container-lowest");
+      expect(control.className).toContain("focus-visible:ring-2");
+    }
+    expect(screen.getByTestId("entity-create-name").className).toContain("h-9");
+    expect(screen.getByTestId("entity-create-type").className).toContain("h-9");
+    expect(screen.getByTestId("entity-create-content").className).toContain("min-h-9");
+    // The save door names its transitioned properties (#1388).
+    expect(screen.getByTestId("entity-create-save").className).not.toContain("transition-all");
+  });
+
+  it("the chip fields describe their hint", () => {
+    const Harness = harness((close) => (
+      <EntityCreateDialog novelId={NOVEL_ID} entities={ENTITIES} openerId="opener" onClose={close} />
+    ));
+    mount(Harness);
+    openDialog();
+    const aliases = screen.getByTestId("entity-create-aliases") as HTMLInputElement;
+    const describedBy = aliases.getAttribute("aria-describedby") ?? "";
+    expect(describedBy).not.toBe("");
+    expect(document.getElementById(describedBy.split(" ")[0]!)?.textContent).toContain(
+      catalogText(de, "knowledge.create.addHint"),
+    );
   });
 });

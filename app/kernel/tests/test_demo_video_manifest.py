@@ -8,6 +8,9 @@ from typing import cast
 import pytest
 
 from scripts.demo_video_manifest import (
+    INTRO_EYEBROWS,
+    OUTRO_DEFAULT_TITLES,
+    OUTRO_EYEBROWS,
     CaptureError,
     Chapter,
     Clip,
@@ -258,8 +261,10 @@ def test_build_video_props_gives_the_outro_four_seconds_to_read() -> None:
 
     props = build_video_props(recipe, (clip,), fps=30)
 
+    expected_intro = max(120, reading_frames(INTRO_EYEBROWS["de"], recipe.title, 30))
+    assert props.intro_frames == expected_intro
     assert props.outro_frames == 120
-    assert props.total_frames == 120 + 30 + 120
+    assert props.total_frames == expected_intro + 30 + 120
 
 
 def test_reading_frames_follow_the_rule() -> None:
@@ -1009,14 +1014,31 @@ def test_recipe_rejects_titles_over_thirty_characters(tmp_path: Path) -> None:
         load_recipe(long_outro)
 
 
-def test_cards_last_120_frames_by_default() -> None:
+def test_cards_last_at_least_120_frames_and_longer_when_copy_needs_it() -> None:
     props = build_video_props(
         _recipe(),
         (_clip(Chapter("open", "T", "C", 0.0, 1.0, None)),),
     )
 
-    assert props.intro_frames == 120
-    assert props.outro_frames == 120
+    assert props.intro_frames == max(
+        120, reading_frames(INTRO_EYEBROWS["de"], "Build an entity with AI", 30)
+    )
+    assert props.outro_frames == max(
+        120,
+        reading_frames(OUTRO_EYEBROWS["de"], OUTRO_DEFAULT_TITLES["de"], 30),
+    )
+
+
+def test_card_copy_constants_match_the_renderer_copy() -> None:
+    copy_ts = (Path(__file__).resolve().parents[3] / "video" / "src" / "copy.ts").read_text(
+        encoding="utf-8"
+    )
+    for text in [
+        *INTRO_EYEBROWS.values(),
+        *OUTRO_EYEBROWS.values(),
+        *OUTRO_DEFAULT_TITLES.values(),
+    ]:
+        assert text in copy_ts
 
 
 def test_bundled_writing_recipe_keeps_only_the_final_say_title() -> None:

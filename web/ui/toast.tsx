@@ -27,7 +27,8 @@ import { Icon } from "./icons";
  * it later. One message at a time: a second `show` replaces the first, which
  * is the honest answer for a single-shot confirmation. A message carries a
  * tone: the default success shows the check, a warning shows the info glyph in
- * the warning colour — a failed switch must never wear a green check.
+ * the warning colour, and an error (D9, Task 4) shows the warning glyph in
+ * the danger colour — a failed switch must never wear a green check.
  * WCAG 2.2.1: the
  * timer pauses while the pointer rests on the message or a control inside
  * it has focus, resumes when both leave, and the named close button
@@ -36,7 +37,7 @@ import { Icon } from "./icons";
  * away can leave a timer behind.
  */
 
-type ToastTone = "success" | "warning";
+export type ToastTone = "success" | "warning" | "error";
 type Toast = { id: number; message: string; tone: ToastTone };
 type ToastApi = { show: (message: string, tone?: ToastTone) => void };
 
@@ -139,10 +140,17 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           >
             <span
               className={`mt-0.5 shrink-0 ${
-                toast.tone === "warning" ? "text-warning" : "text-success"
+                toast.tone === "warning"
+                  ? "text-warning"
+                  : toast.tone === "error"
+                    ? "text-danger"
+                    : "text-success"
               }`}
             >
-              <Icon name={toast.tone === "warning" ? "info" : "check"} size={14} />
+              <Icon
+                name={toast.tone === "warning" ? "info" : toast.tone === "error" ? "warning" : "check"}
+                size={14}
+              />
             </span>
             <span className="flex-1 text-meta font-medium leading-snug text-foreground">
               {toast.message}

@@ -41,4 +41,21 @@ describe("the connection secrets store", () => {
     // A second take finds nothing: the hand-off is one-shot.
     expect(takeSecrets()).toEqual({ ready: false });
   });
+
+  it("a key field patched with undefined clears it; a patch that leaves the field out keeps it", () => {
+    resetSecrets();
+    setSecrets({ llmKey: "sk-5", embedKey: "sk-6" });
+
+    // The key field emptied again: the explicit undefined clears the stored
+    // value — this store's patch may carry undefined on purpose, to clear it.
+    setSecrets({ llmKey: undefined });
+    expect(peekSecrets().llmKey).toBeUndefined();
+    expect(peekSecrets().embedKey).toBe("sk-6");
+
+    // A patch that does not name the field keeps the stored one — the walk
+    // back to a step must not wipe what its own field typed.
+    setSecrets({ ready: true });
+    expect(peekSecrets().embedKey).toBe("sk-6");
+    expect(peekSecrets().ready).toBe(true);
+  });
 });

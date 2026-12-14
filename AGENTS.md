@@ -30,6 +30,7 @@ paths and line numbers plus a direct answer, never a plan or a code change.
 A gate counts only when its output was read.
 
 `just --list` is the whole command surface, no hidden gates.
+- Heavy gates (`just check`, `just test-frontend`, full typecheck tallies, E2E runs, builds) run only via `heavy-slot run "<label>" -- <command>`; `heavy-slot status` shows the holder. If the slot wait times out (exit 75), report blocked — never run the heavy gate directly. `heavy-slot` is machine-local (`~/.local/bin/heavy-slot`); upstream `openchamber-heavy` was removed in OpenChamber 2.10.1.
 
 ## Issues
 
@@ -194,3 +195,8 @@ plain language, naming the change, not the work package: no `Phase 0`, `Wave 1`,
 commit subjects carry the grammar, and the local commit-message hook is what checks it. Work no
 user can observe states its effect — a build that can no longer go red — and never
 claims a benefit it lacks. A commit whose content is the plan may name the phase.
+
+**Demo films** regenerate only on request. A commit that changes what a film shows (the
+recipes in `docs/demos/` name the filmed surfaces) adds the footer `Demo videos: regenerate`;
+after merge the workflow renders and opens the film PR. Without that footer the films stay
+as committed.

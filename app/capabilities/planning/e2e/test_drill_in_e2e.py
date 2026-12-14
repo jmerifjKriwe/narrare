@@ -26,6 +26,7 @@ from app.capabilities.planning.e2e.helpers import (
     read_scenes,
     save_scenes,
     scene,
+    write_scene,
 )
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.texts import t
@@ -71,7 +72,7 @@ def test_the_dock_saves_the_whole_list(page: Page, installed: Stack) -> None:
     save_scenes(novel_id, chapter_id, [first, second])
 
     dock = _open_with_dock(page, novel_id, "Notfall-Code")
-    expect(dock).to_contain_text("KAPITEL 1 · 2 SZENEN")
+    expect(dock).to_contain_text("KAPITEL 1 · 0 SZENEN")
     expect(dock).to_contain_text("Szene 1.1: Kalibrierung der Messsonde")
     expect(dock).to_contain_text(t("planning.sceneStatus.in_progress"))
 
@@ -128,6 +129,42 @@ def test_add_and_remove_ride_the_same_put(page: Page, installed: Stack) -> None:
     assert added["id"] != first["id"]
     assert added["title"] == ""
     assert added["status"] == "planned"
+
+
+def test_removing_a_linked_plan_keeps_the_written_scene(page: Page, installed: Stack) -> None:
+    """A linked plan's remove names the plan, not the written scene: the
+    confirm speaks the linked copy, one save deletes only the plan row, and
+    the manuscript scene stays in the chapter as unplanned."""
+    novel = create_novel("Das Signal")
+    novel_id = str(novel["id"])
+    chapter = create_chapter(novel_id, "Ankunft")
+    chapter_id = str(chapter["id"])
+    written = write_scene(chapter_id, "Der Schnee fiel seit Tagen.", title="Ankunft im Schnee")
+    plan = scene("Plan ohne Szene")
+    plan["scene_id"] = str(written["id"])
+    save_scenes(novel_id, chapter_id, [plan])
+
+    dock = _open_with_dock(page, novel_id, "Ankunft")
+    row = dock.get_by_test_id("drill-in-scene")
+    expect(row).to_contain_text("Ankunft im Schnee")
+    row.get_by_role("button", name=t("planning.storyboard.removeLinkedPlan")).click()
+    confirm = page.get_by_role("alertdialog")
+    expect(confirm).to_contain_text(
+        "Der Plan für „Ankunft im Schnee“ wird entfernt. "
+        "Die geschriebene Szene bleibt im Kapitel und ist danach ungeplant."
+    )
+    confirm.get_by_role("button", name=t("planning.storyboard.deleteSceneConfirm")).click()
+    dock.get_by_role("button", name=t("planning.storyboard.saveAggregate")).click()
+    expect(dock.get_by_role("button", name=t("planning.storyboard.saveAggregate"))).to_have_count(0)
+
+    aggregate = read_scenes(novel_id, chapter_id)
+    assert aggregate["scenes"] == []
+    assert [manuscript["id"] for manuscript in aggregate["manuscript_scenes"]] == [
+        str(written["id"])
+    ]
+    assert aggregate["manuscript_scenes"][0]["title"] == "Ankunft im Schnee"
+    assert aggregate["counts"]["planned"] == 0
+    assert aggregate["counts"]["unplanned"] == 1
 
 
 def test_a_stale_put_meets_the_server_compare(page: Page, installed: Stack) -> None:

@@ -98,7 +98,7 @@ async def _row(job_id: UUID) -> Job:
 @pytest.fixture
 async def client() -> AsyncIterator[AsyncClient]:
     """An HTTP client that drives the real application through ASGI."""
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         yield client
 
 
@@ -111,7 +111,7 @@ def tmp_model_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 @pytest.fixture
-def test_catalog(tmp_model_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def pinned_catalog(tmp_model_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A catalog carrying the pinned tiny entry, named per test.
 
     Depends on ``tmp_model_dir`` so the state reads never look into the real
@@ -249,7 +249,7 @@ async def test_the_catalog_lists_the_shipped_entries(client: AsyncClient) -> Non
 
 
 async def test_a_pinned_entry_reads_absent_before_its_download(
-    client: AsyncClient, test_catalog: None
+    client: AsyncClient, pinned_catalog: None
 ) -> None:
     """A pinned entry with nothing under the model directory reads ``absent``,
     with no bytes on disk."""
@@ -301,7 +301,7 @@ async def test_the_licence_refusal_comes_before_the_pin(
 
 
 async def test_a_download_runs_to_done_with_progress(
-    test_catalog: None, vendor: FilesVendor, tmp_model_dir: Path, client: AsyncClient
+    pinned_catalog: None, vendor: FilesVendor, tmp_model_dir: Path, client: AsyncClient
 ) -> None:
     """The enqueued download, run by the real worker against the files vendor,
     ends done at 100 and turns the listing's entry ``ready`` — with the
@@ -321,7 +321,7 @@ async def test_a_download_runs_to_done_with_progress(
 
 
 async def test_a_partial_download_reads_its_bytes_on_the_listing(
-    test_catalog: None, vendor: FilesVendor, tmp_model_dir: Path, client: AsyncClient
+    pinned_catalog: None, vendor: FilesVendor, tmp_model_dir: Path, client: AsyncClient
 ) -> None:
     """A run cut mid-stream leaves the entry ``partial`` and the listing
     carries the sum of what is on disk — the finished tokenizer plus the
@@ -422,7 +422,7 @@ async def test_one_unpinned_file_lists_unavailable_and_refuses_the_download(
 
 
 async def test_an_unset_source_falls_back_to_the_documented_default_through_the_job(
-    test_catalog: None,
+    pinned_catalog: None,
     vendor: FilesVendor,
     tmp_model_dir: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -451,7 +451,7 @@ async def test_an_unset_source_falls_back_to_the_documented_default_through_the_
 
 
 async def test_an_entry_removed_from_the_catalog_ends_failed_named(
-    test_catalog: None,
+    pinned_catalog: None,
     tmp_model_dir: Path,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -478,7 +478,7 @@ async def test_an_entry_removed_from_the_catalog_ends_failed_named(
 
 
 async def test_a_damaged_catalog_is_retried_before_it_ends_failed(
-    test_catalog: None,
+    pinned_catalog: None,
     vendor: FilesVendor,
     tmp_model_dir: Path,
     tmp_path: Path,
@@ -508,7 +508,7 @@ async def test_a_damaged_catalog_is_retried_before_it_ends_failed(
 
 
 async def test_a_second_download_of_the_same_entry_is_busy(
-    client: AsyncClient, test_catalog: None, queued_download: None
+    client: AsyncClient, pinned_catalog: None, queued_download: None
 ) -> None:
     """One download per entry and user: the second ask is the coded 409."""
     response = await client.post(

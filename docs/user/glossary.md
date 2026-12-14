@@ -28,8 +28,10 @@ contradictions with established facts should be treated.
 **Causality** — the cause-and-effect relation between scenes: one scene's
 conflict and resolution force the next, rather than a sequence of "and then"
 events. Canon strictness states how contradictions with established facts are
-treated; the planning causality strip shows each scene's chain, names open gaps,
-and mirrors the real scene entries rather than a separate plan.
+treated; the planning causality strip lists the written scenes in manuscript
+order and joins each to its plan's conflict and resolution. A written scene
+without a plan stays visible as unplanned with no causality finding, and plans
+without a written scene follow marked as not yet written.
 
 **Chapter** — a container for scenes, with a title, a position in the novel and
 an optional word target. A chapter may be empty.
@@ -80,7 +82,7 @@ node.
 provider's model id. One model is the atelier default; tasks may point at their
 own.
 
-**Narratrix** — the writing assistant's own name: the persona behind the entity interview on the lore graph and the editor's continuation ghost. A proper noun, identical in every language; never translated, never given an article.
+**Narratrix** — the writing assistant's own name: the persona behind the entity interview on the lore graph and the editor's continuation ghost. A proper noun, identical in every language; never translated, never given an article. In the writing workspace's dock, Narratrix also holds a free conversation: it answers from the novel's sources, shows them while the answer streams in, and a stopped answer is not saved.
 
 **Output profile** — the token budget assigned to a task's answers: Quick,
 Balanced, Long texts, Comprehensive, or a custom whole number. The effective
