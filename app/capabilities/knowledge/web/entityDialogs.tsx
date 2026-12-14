@@ -9,20 +9,20 @@ import { useTranslation } from "@shell/lib/i18n";
 import { useDeleteEntity, useUpdateEntity } from "./knowledgeQuery";
 import { useEscapeRefusal } from "@shell/ui/modalKeys";
 import { TYPE_KEYS, entityTypeLabel } from "./entityTypes";
+import { Dialog } from "@shell/ui/dialog";
 import {
   CONFIRM_PANEL,
   FORM_PANEL,
+  FORM_HEADING_CLASS,
   NAME_MAX,
-  SERIF,
   ConfirmBadge,
   ConfirmFooter,
   ErrorLine,
   FormFooter,
-  FormHeader,
   LabelledInput,
   LabelledSelect,
   LabelledTextarea,
-  Modal,
+  formCrossClassName,
 } from "./dialogPrimitives";
 
 // --- The entity edit -------------------------------------------------------
@@ -67,19 +67,23 @@ export function EditEntityDialog({
   }
 
   return (
-    <Modal
-      openerId={openerId}
-      role="dialog"
+    <Dialog
+      title={t("knowledge.crud.editEntityTitle")}
       headingId={headingId}
-      onDismiss={() => {
+      headingClassName={FORM_HEADING_CLASS}
+      closeLabel={t("knowledge.crud.close")}
+      closeDisabled={busy || dirty}
+      crossClassName={formCrossClassName(busy || dirty)}
+      openerId={openerId}
+      onClose={() => {
         if (!busy && !dirty) onClose();
       }}
       {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
       scrimDismiss
-      focusRef={nameRef}
-      panelClassName={FORM_PANEL}
+      initialFocusRef={nameRef}
+      scrimTestId="modal-scrim"
+      panelClassName={`${FORM_PANEL} [overscroll-behavior:contain]`}
     >
-      <FormHeader headingId={headingId} title={t("knowledge.crud.editEntityTitle")} busy={busy} dirty={dirty} onClose={onClose} />
       <LabelledInput
         label={t("knowledge.crud.nameLabel")}
         value={name}
@@ -98,7 +102,7 @@ export function EditEntityDialog({
       <LabelledTextarea label={t("knowledge.crud.descriptionLabel")} value={content} onChange={setContent} />
       {error && <ErrorLine message={t("knowledge.crud.error")} onRetry={save} />}
       <FormFooter busy={busy} onClose={onClose} onSave={save} />
-    </Modal>
+    </Dialog>
   );
 }
 
@@ -146,30 +150,35 @@ export function DeleteEntityDialog({
   }
 
   return (
-    <Modal
-      openerId={openerId}
-      role="alertdialog"
+    <Dialog
+      heading={
+        <div>
+          <h2 id={headingId} className={FORM_HEADING_CLASS}>
+            {t("knowledge.crud.deleteEntityTitle")}
+          </h2>
+          <p id={bodyId} className="mt-0.5 text-meta leading-snug text-muted">
+            {t("knowledge.crud.deleteEntityBody", { name: entity.name, count: relationCount })}
+          </p>
+        </div>
+      }
       headingId={headingId}
-      bodyId={bodyId}
-      onDismiss={() => {
+      descriptionId={bodyId}
+      badge={<ConfirmBadge icon="trash" />}
+      showCloseButton={false}
+      closeLabel={t("knowledge.crud.close")}
+      role="alertdialog"
+      openerId={openerId}
+      onClose={() => {
         if (!busy) onClose();
       }}
       {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
       scrimDismiss={false}
-      focusRef={cancelRef}
-      panelClassName={CONFIRM_PANEL}
+      initialFocusRef={cancelRef}
+      scrimTestId="modal-scrim"
+      panelClassName={`${CONFIRM_PANEL} [overscroll-behavior:contain]`}
       survivorFocusId={fallbackFocusId}
       retiredRef={retiredRef}
     >
-      <ConfirmBadge icon="trash" />
-      <div>
-        <h2 id={headingId} className={`${SERIF} text-body font-semibold text-foreground`}>
-          {t("knowledge.crud.deleteEntityTitle")}
-        </h2>
-        <p id={bodyId} className="mt-0.5 text-meta leading-snug text-muted">
-          {t("knowledge.crud.deleteEntityBody", { name: entity.name, count: relationCount })}
-        </p>
-      </div>
       {error && <ErrorLine message={t("knowledge.crud.deleteError")} onRetry={confirm} />}
       <ConfirmFooter
         busy={busy}
@@ -180,6 +189,6 @@ export function DeleteEntityDialog({
         onConfirm={confirm}
         cancelRef={cancelRef}
       />
-    </Modal>
+    </Dialog>
   );
 }
