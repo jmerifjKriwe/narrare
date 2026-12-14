@@ -1,18 +1,22 @@
-"""Declared-vs-sent error shapes on the settings routes (#1305)."""
+"""Declared-vs-sent error shapes on the settings routes (#1305, #1309)."""
 
 import asyncio
+import json
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 import pytest
 from cryptography.fernet import Fernet
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import text
 
 from app.api.main import app
 from app.capabilities.settings.schemas import (
     DefaultProfileBody,
     EmbeddingDeleteGuardBody,
     EmbeddingProfileSnapshotBody,
+    KeyUnavailableBody,
     SettingsErrorRead,
     SettingsValidationBody,
 )
@@ -35,11 +39,14 @@ pytestmark = pytest.mark.timeout(60)
 REMOTE = "https://api.vendor.example/v1"
 LOCAL = "http://127.0.0.1:9/v1"
 SECRET = "sk-test-secret"
+TEST_CATALOG = (
+    Path(__file__).resolve().parents[3] / "kernel" / "testing" / "assets" / "test-catalog.json"
+)
 SPEC = app.openapi()
 
 
 def _client() -> AsyncClient:
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    return AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost")
 
 
 @pytest.fixture(autouse=True)
@@ -98,10 +105,10 @@ async def _create_embedding_profile() -> EmbeddingProfile:
         return profile
 
 
-async def test_tasks_lost_key_502_is_the_declared_shape(
+async def test_tasks_lost_key_503_is_the_declared_shape(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """GET /api/settings/tasks 502 on an unreadable provider key matches the declared schema."""
+    """GET /api/settings/tasks 503 on an unreadable provider key matches the declared schema."""
     async with _client() as client:
         provider = await _create_provider(client)
         created = await client.post(
@@ -116,9 +123,9 @@ async def test_tasks_lost_key_502_is_the_declared_shape(
         monkeypatch.setenv("NARRE_SECRET_KEY", Fernet.generate_key().decode())
         response = await client.get("/api/settings/tasks")
 
-    assert response.status_code == 502, response.text
-    assert isinstance(response.json()["detail"], str)
-    _assert_declared("/api/settings/tasks", "get", 502, response.json(), SettingsErrorRead)
+    assert response.status_code == 503, response.text
+    assert response.json()["detail"]["code"] == "key-unavailable"
+    _assert_declared("/api/settings/tasks", "get", 503, response.json(), KeyUnavailableBody)
 
 
 async def test_provider_create_no_keystore_503_is_the_declared_shape(
@@ -321,3 +328,127 @@ async def test_embedding_profile_patch_errors_are_the_declared_shapes(
     assert no_store.status_code == 503, no_store.text
     assert isinstance(no_store.json()["detail"], str)
     _assert_declared(path, "patch", 503, no_store.json(), SettingsErrorRead)
+
+
+async def test_provider_delete_and_models_404_are_the_declared_shapes() -> None:
+    """Missing provider id answers the declared SettingsErrorRead 404 on DELETE and models GET."""
+    missing = uuid4()
+    async with _client() as client:
+        deleted = await client.delete(f"/api/settings/providers/{missing}")
+        listed = await client.get(f"/api/settings/providers/{missing}/models")
+
+    for path, method, response in (
+        ("/api/settings/providers/{provider_id}", "delete", deleted),
+        ("/api/settings/providers/{provider_id}/models", "get", listed),
+    ):
+        assert response.status_code == 404, (method, path, response.text)
+        assert response.json()["detail"] == "provider not found"
+        _assert_declared(path, method, 404, response.json(), SettingsErrorRead)
+
+
+async def test_provider_models_discovery_502_is_the_declared_shape() -> None:
+    """GET /api/settings/providers/{provider_id}/models 502 matches SettingsErrorRead."""
+    async with _client() as client:
+        provider = await _create_provider(client)
+        response = await client.get(f"/api/settings/providers/{provider['id']}/models")
+
+    assert response.status_code == 502, response.text
+    _assert_declared(
+        "/api/settings/providers/{provider_id}/models",
+        "get",
+        502,
+        response.json(),
+        SettingsErrorRead,
+    )
+
+
+async def test_provider_models_lost_key_503_is_the_declared_shape() -> None:
+    """GET /api/settings/providers/{provider_id}/models 503 matches KeyUnavailableBody."""
+    async with _client() as client:
+        provider = await _create_provider(client, base_url=REMOTE, api_key=SECRET)
+        provider_id = provider["id"]
+    async with Session() as session:
+        await session.execute(
+            text("UPDATE llm_providers SET api_key = 'gAAAAA-not-ciphertext' WHERE id = :id"),
+            {"id": provider_id},
+        )
+        await session.commit()
+    async with _client() as client:
+        response = await client.get(f"/api/settings/providers/{provider_id}/models")
+
+    assert response.status_code == 503, response.text
+    assert response.json()["detail"]["code"] == "key-unavailable"
+    _assert_declared(
+        "/api/settings/providers/{provider_id}/models",
+        "get",
+        503,
+        response.json(),
+        KeyUnavailableBody,
+    )
+
+
+async def test_assignment_put_404_is_the_declared_shape() -> None:
+    """PUT /api/settings/assignments/{task_key} 404 on unknown profile matches SettingsErrorRead."""
+    async with _client() as client:
+        response = await client.put(
+            "/api/settings/assignments/chat.ask", json={"profile_id": str(uuid4())}
+        )
+
+    assert response.status_code == 404, response.text
+    assert response.json()["detail"] == "profile not found"
+    _assert_declared(
+        "/api/settings/assignments/{task_key}", "put", 404, response.json(), SettingsErrorRead
+    )
+
+
+async def test_embedding_catalog_download_errors_are_the_declared_shapes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """POST /api/settings/embedding-catalog/{entry_id}/download 404 and 422 union match."""
+    catalog_data = json.loads(TEST_CATALOG.read_text(encoding="utf-8"))
+    pinned = catalog_data["entries"][0]
+    unpinned = {
+        **pinned,
+        "id": "unpinned-test",
+        "files": [{**file, "sha256": "", "bytes": 0} for file in pinned["files"]],
+    }
+    unpinned_catalog = tmp_path / "unpinned.json"
+    unpinned_catalog.write_text(
+        json.dumps({"catalog_version": 2, "entries": [unpinned]}), encoding="utf-8"
+    )
+
+    path = "/api/settings/embedding-catalog/{entry_id}/download"
+    monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(TEST_CATALOG))
+    async with _client() as client:
+        missing = await client.post("/api/settings/embedding-catalog/nope/download", json={})
+        licence_refused = await client.post(
+            "/api/settings/embedding-catalog/tiny-licensed-test/download",
+            json={"accept_license": False},
+        )
+        malformed = await client.post(
+            "/api/settings/embedding-catalog/tiny-licensed-test/download",
+            json={"accept_license": "not-a-bool"},
+        )
+        monkeypatch.setenv("NARRE_EMBEDDING_CATALOG", str(unpinned_catalog))
+        unpinned_refused = await client.post(
+            "/api/settings/embedding-catalog/unpinned-test/download",
+            json={"accept_license": True},
+        )
+
+    assert missing.status_code == 404, missing.text
+    assert "nope" in missing.json()["detail"]
+    _assert_declared(path, "post", 404, missing.json(), SettingsErrorRead)
+
+    assert licence_refused.status_code == 422, licence_refused.text
+    assert "licence" in licence_refused.json()["detail"]
+    _assert_declared(path, "post", 422, licence_refused.json(), SettingsErrorRead)
+
+    assert unpinned_refused.status_code == 422, unpinned_refused.text
+    assert "NARRE_EMBEDDING_CATALOG" in unpinned_refused.json()["detail"]
+    _assert_declared(path, "post", 422, unpinned_refused.json(), SettingsErrorRead)
+
+    assert malformed.status_code == 422, malformed.text
+    _assert_declared(path, "post", 422, malformed.json(), SettingsValidationBody)
+    for item in malformed.json()["detail"]:
+        assert set(item) <= {"loc", "msg", "type", "input", "ctx"}
+        assert "input" in item

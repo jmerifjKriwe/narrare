@@ -27,7 +27,7 @@ import type { Chapter, Scene } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import { apiMock, reply } from "@shell/lib/test/api";
-import { de } from "@shell/lib/test/catalogs";
+import { catalogText, de } from "@shell/lib/test/catalogs";
 
 import { DeleteTreeDialog, TreeEditDialog } from "./TreeDialogs";
 import type { SceneEntry } from "./workspace";
@@ -124,20 +124,20 @@ describe("the chapter rename dialog", () => {
     renderDialog();
     expect(screen.getByRole("dialog").getAttribute("aria-modal")).toBe("true");
     expect(
-      screen.getByRole("heading", { name: de["writing.workspace.crud.editChapterTitle"] }),
+      screen.getByRole("heading", { name: catalogText(de, "writing.workspace.crud.editChapterTitle") }),
     ).toBeTruthy();
-    const input = screen.getByRole("textbox", { name: de["writing.workspace.crud.titleLabel"] });
+    const input = screen.getByRole("textbox", { name: catalogText(de, "writing.workspace.crud.titleLabel") });
     expect((input as HTMLInputElement).value).toBe("Ghost in the Machine");
     expect(document.activeElement).toBe(input);
     // A chapter carries the title alone — no scene labels invented.
-    expect(screen.queryByRole("textbox", { name: de["writing.workspace.crud.settingLabel"] })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: catalogText(de, "writing.workspace.crud.settingLabel") })).toBeNull();
   });
 
   it("saves the trimmed title and closes", async () => {
     const onClose = renderDialog();
-    const input = screen.getByRole("textbox", { name: de["writing.workspace.crud.titleLabel"] });
+    const input = screen.getByRole("textbox", { name: catalogText(de, "writing.workspace.crud.titleLabel") });
     fireEvent.change(input, { target: { value: "  Neuer Name  " } });
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.save"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(api.PUT).toHaveBeenCalledWith("/api/writing/chapters/{chapter_id}", {
       params: { path: { chapter_id: "c1" } },
@@ -148,21 +148,21 @@ describe("the chapter rename dialog", () => {
   it("an empty title is the honest unnamed — the placeholder a rendering", async () => {
     renderDialog();
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "   " } });
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.save"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
-    expect(api.PUT.mock.calls[0][1].body).toEqual({ title: "" });
+    expect(api.PUT.mock.calls[0]![1].body).toEqual({ title: "" });
   });
 
   it("a refusal keeps the dialog and the answer, names the loss-free error, retries", async () => {
     api.PUT.mockResolvedValue(reply.put("/api/writing/chapters/{chapter_id}", 422, { detail: "refused" }));
     const onClose = renderDialog();
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.save"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     expect(await screen.findByRole("alert")).toBeTruthy();
-    expect(screen.getByText(de["writing.workspace.crud.error"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "writing.workspace.crud.error"))).toBeTruthy();
     expect(onClose).not.toHaveBeenCalled();
     // The retry re-runs the very ask.
     api.PUT.mockResolvedValue(reply.put("/api/writing/chapters/{chapter_id}", 200, CHAPTER));
-    fireEvent.click(screen.getByRole("button", { name: de["writing.shelf.error.retry"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.shelf.error.retry") }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(api.PUT).toHaveBeenCalledTimes(2);
   });
@@ -174,11 +174,11 @@ describe("the chapter rename dialog", () => {
     expect(document.activeElement?.id).toBe("opener");
     cleanup();
     renderDialog();
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.cancel"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.cancel") }));
     expect(onClose).toHaveBeenCalledTimes(1);
     cleanup();
     renderDialog();
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.close"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.close") }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
@@ -191,14 +191,14 @@ describe("the chapter rename dialog", () => {
         }),
     );
     const onClose = renderDialog();
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.save"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: de["writing.workspace.crud.cancel"] }).hasAttribute("disabled")).toBe(true),
+      expect(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.cancel") }).hasAttribute("disabled")).toBe(true),
     );
     fireEvent.keyDown(document, { key: "Escape" });
     expect(onClose).not.toHaveBeenCalled();
     // The hold is spoken, not swallowed (#1024).
-    expect(screen.getByTestId("modal-hold").textContent).toBe(de["shell.modal.busyHold"]);
+    expect(screen.getByTestId("modal-hold").textContent).toBe(catalogText(de, "shell.modal.busyHold"));
     release?.();
     await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
@@ -224,28 +224,28 @@ describe("the scene edit dialog — title, setting, story_time", () => {
   it("carries all three fields with their stored values — unset labels read empty", () => {
     renderDialog({ ...SCENE, setting: null, story_time: null });
     expect(
-      screen.getByRole("heading", { name: de["writing.workspace.crud.editSceneTitle"] }),
+      screen.getByRole("heading", { name: catalogText(de, "writing.workspace.crud.editSceneTitle") }),
     ).toBeTruthy();
-    expect((screen.getByRole("textbox", { name: de["writing.workspace.crud.titleLabel"] }) as HTMLInputElement).value).toBe(
+    expect((screen.getByRole("textbox", { name: catalogText(de, "writing.workspace.crud.titleLabel") }) as HTMLInputElement).value).toBe(
       "Das Signal im Permafrost",
     );
-    expect((screen.getByRole("textbox", { name: de["writing.workspace.crud.settingLabel"] }) as HTMLInputElement).value).toBe("");
-    expect((screen.getByRole("textbox", { name: de["writing.workspace.crud.storyTimeLabel"] }) as HTMLInputElement).value).toBe("");
-    expect(screen.getByText(de["writing.workspace.crud.labelsHint"])).toBeTruthy();
+    expect((screen.getByRole("textbox", { name: catalogText(de, "writing.workspace.crud.settingLabel") }) as HTMLInputElement).value).toBe("");
+    expect((screen.getByRole("textbox", { name: catalogText(de, "writing.workspace.crud.storyTimeLabel") }) as HTMLInputElement).value).toBe("");
+    expect(screen.getByText(catalogText(de, "writing.workspace.crud.labelsHint"))).toBeTruthy();
   });
 
   it("saves the three fields — an empty label clears to null (present-and-nullable)", async () => {
     const onClose = renderDialog();
-    fireEvent.change(screen.getByRole("textbox", { name: de["writing.workspace.crud.titleLabel"] }), {
+    fireEvent.change(screen.getByRole("textbox", { name: catalogText(de, "writing.workspace.crud.titleLabel") }), {
       target: { value: "Neuer Titel" },
     });
-    fireEvent.change(screen.getByRole("textbox", { name: de["writing.workspace.crud.settingLabel"] }), {
+    fireEvent.change(screen.getByRole("textbox", { name: catalogText(de, "writing.workspace.crud.settingLabel") }), {
       target: { value: "  " },
     });
-    fireEvent.change(screen.getByRole("textbox", { name: de["writing.workspace.crud.storyTimeLabel"] }), {
+    fireEvent.change(screen.getByRole("textbox", { name: catalogText(de, "writing.workspace.crud.storyTimeLabel") }), {
       target: { value: " Dritte Stunde " },
     });
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.save"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(api.PUT).toHaveBeenCalledWith("/api/writing/scenes/{scene_id}", {
       params: { path: { scene_id: "s1" } },
@@ -255,9 +255,9 @@ describe("the scene edit dialog — title, setting, story_time", () => {
 
   it("never carries the body — the autosave owns the prose", async () => {
     renderDialog();
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.save"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
-    expect(api.PUT.mock.calls[0][1].body).not.toHaveProperty("body");
+    expect(api.PUT.mock.calls[0]![1].body).not.toHaveProperty("body");
   });
 });
 
@@ -281,7 +281,7 @@ describe("the dirty-state rule — typed changes hold the silent paths", () => {
   }
 
   function typeTitle(value: string) {
-    fireEvent.change(screen.getByRole("textbox", { name: de["writing.workspace.crud.titleLabel"] }), {
+    fireEvent.change(screen.getByRole("textbox", { name: catalogText(de, "writing.workspace.crud.titleLabel") }), {
       target: { value },
     });
   }
@@ -315,7 +315,7 @@ describe("the dirty-state rule — typed changes hold the silent paths", () => {
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByRole("dialog")).toBeTruthy();
     expect(
-      (screen.getByRole("textbox", { name: de["writing.workspace.crud.titleLabel"] }) as HTMLInputElement).value,
+      (screen.getByRole("textbox", { name: catalogText(de, "writing.workspace.crud.titleLabel") }) as HTMLInputElement).value,
     ).toBe("Ein neuer Name");
   });
 
@@ -326,18 +326,18 @@ describe("the dirty-state rule — typed changes hold the silent paths", () => {
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByRole("dialog")).toBeTruthy();
     // The silent no-op is gone: the dialog's own live region speaks the hold.
-    expect(screen.getByTestId("modal-hold").textContent).toBe(de["shell.modal.dirtyHold"]);
+    expect(screen.getByTestId("modal-hold").textContent).toBe(catalogText(de, "shell.modal.dirtyHold"));
   });
 
   it("dirty: the cross is honestly unavailable — Abbrechen and Speichern alone answer", () => {
     const onClose = renderChapter();
     typeTitle("Ein neuer Name");
-    const cross = screen.getByRole("button", { name: de["writing.workspace.crud.close"] });
+    const cross = screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.close") });
     expect(cross.hasAttribute("disabled")).toBe(true);
     fireEvent.click(cross);
     expect(onClose).not.toHaveBeenCalled();
     // Abbrechen is the deliberate discard — it answers with edits standing.
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.cancel"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.cancel") }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
@@ -362,7 +362,7 @@ describe("the dirty-state rule — typed changes hold the silent paths", () => {
         }}
       />
     ));
-    fireEvent.change(screen.getByRole("textbox", { name: de["writing.workspace.crud.settingLabel"] }), {
+    fireEvent.change(screen.getByRole("textbox", { name: catalogText(de, "writing.workspace.crud.settingLabel") }), {
       target: { value: "Hafen bei Nacht" },
     });
     fireEvent.keyDown(document, { key: "Escape" });
@@ -396,7 +396,7 @@ describe("the delete confirm — the loss named before it happens", () => {
     const dialog = screen.getByRole("alertdialog");
     expect(dialog.getAttribute("aria-modal")).toBe("true");
     expect(
-      screen.getByRole("heading", { name: de["writing.workspace.crud.deleteChapterTitle"] }),
+      screen.getByRole("heading", { name: catalogText(de, "writing.workspace.crud.deleteChapterTitle") }),
     ).toBeTruthy();
     expect(screen.getByText("«Ghost in the Machine» wird mit 2 Szenen endgültig gelöscht.")).toBeTruthy();
     cleanup();
@@ -409,7 +409,7 @@ describe("the delete confirm — the loss named before it happens", () => {
 
   it("focus lands on the safe answer; Escape cancels without a write", () => {
     const { onClose } = renderChapterDialog();
-    const cancel = screen.getByRole("button", { name: de["writing.workspace.crud.cancel"] });
+    const cancel = screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.cancel") });
     expect(document.activeElement).toBe(cancel);
     fireEvent.keyDown(document, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -419,13 +419,13 @@ describe("the delete confirm — the loss named before it happens", () => {
 
   it("the consequence rides the delete control — the drafted second step", () => {
     renderChapterDialog();
-    const confirm = screen.getByRole("button", { name: de["writing.workspace.crud.deleteConfirm"] });
-    expect(confirm.getAttribute("title")).toBe(de["writing.workspace.crud.deleteChapterNote"]);
+    const confirm = screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.deleteConfirm") });
+    expect(confirm.getAttribute("title")).toBe(catalogText(de, "writing.workspace.crud.deleteChapterNote"));
   });
 
   it("confirming deletes, tells the page and closes", async () => {
     const { onClose, onDeleted } = renderChapterDialog();
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.deleteConfirm"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.deleteConfirm") }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(api.DELETE).toHaveBeenCalledWith("/api/writing/chapters/{chapter_id}", {
       params: { path: { chapter_id: "c1" } },
@@ -436,12 +436,12 @@ describe("the delete confirm — the loss named before it happens", () => {
   it("a refusal keeps the confirm open with the loss-free error and a retry", async () => {
     api.DELETE.mockResolvedValue(reply.delete("/api/writing/chapters/{chapter_id}", 404, { detail: "not found" }));
     const { onClose, onDeleted } = renderChapterDialog();
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.deleteConfirm"] }));
-    expect(await screen.findByText(de["writing.workspace.crud.deleteError"])).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.deleteConfirm") }));
+    expect(await screen.findByText(catalogText(de, "writing.workspace.crud.deleteError"))).toBeTruthy();
     expect(onClose).not.toHaveBeenCalled();
     expect(onDeleted).not.toHaveBeenCalled();
     api.DELETE.mockResolvedValue(reply.delete("/api/writing/chapters/{chapter_id}", 204, undefined));
-    fireEvent.click(screen.getByRole("button", { name: de["writing.shelf.error.retry"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.shelf.error.retry") }));
     await waitFor(() => expect(onDeleted).toHaveBeenCalled());
   });
 
@@ -468,13 +468,13 @@ describe("the delete confirm — the loss named before it happens", () => {
       />
     ));
     expect(
-      screen.getByRole("heading", { name: de["writing.workspace.crud.deleteSceneTitle"] }),
+      screen.getByRole("heading", { name: catalogText(de, "writing.workspace.crud.deleteSceneTitle") }),
     ).toBeTruthy();
     expect(
       screen.getByText("«Das Signal im Permafrost» wird endgültig gelöscht. Das Kapitel bleibt bestehen."),
     ).toBeTruthy();
-    const confirm = screen.getByRole("button", { name: de["writing.workspace.crud.deleteConfirm"] });
-    expect(confirm.getAttribute("title")).toBe(de["writing.workspace.crud.deleteSceneNote"]);
+    const confirm = screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.deleteConfirm") });
+    expect(confirm.getAttribute("title")).toBe(catalogText(de, "writing.workspace.crud.deleteSceneNote"));
     fireEvent.click(confirm);
     await waitFor(() => expect(onDeleted).toHaveBeenCalled());
     expect(api.DELETE).toHaveBeenCalledWith("/api/writing/scenes/{scene_id}", {

@@ -16,7 +16,7 @@ import {
   unsavedStatus,
   useSaveStatus,
 } from "./saveStatus";
-import { de } from "./test/catalogs";
+import { catalogText, de } from "./test/catalogs";
 
 afterEach(() => {
   cleanup();
@@ -65,8 +65,8 @@ describe("the faces — the chrome draft's three sync states (tile 3)", () => {
   it("idle and saved share the green Ruhe face", () => {
     for (const status of ["idle", "saved"] as const) {
       expect(SAVE_FACES[status].tone).toBe("success");
-      expect(de[SAVE_FACES[status].label]).toBe("Gespeichert");
-      expect(de[SAVE_FACES[status].note]).toBe(
+      expect(catalogText(de, SAVE_FACES[status].label)).toBe("Gespeichert");
+      expect(catalogText(de, SAVE_FACES[status].note)).toBe(
         "Deine letzten Wörter sind automatisch in deiner Bibliothek gesichert.",
       );
     }
@@ -74,16 +74,16 @@ describe("the faces — the chrome draft's three sync states (tile 3)", () => {
 
   it("saving is the amber In-Arbeit face", () => {
     expect(SAVE_FACES.saving.tone).toBe("warning");
-    expect(de[SAVE_FACES.saving.label]).toBe("Sicherung läuft …");
-    expect(de[SAVE_FACES.saving.note]).toBe(
+    expect(catalogText(de, SAVE_FACES.saving.label)).toBe("Sicherung läuft …");
+    expect(catalogText(de, SAVE_FACES.saving.note)).toBe(
       "Die laufende Änderung wird gerade gesichert — kurz warten.",
     );
   });
 
   it("failed is the red Fehler face", () => {
     expect(SAVE_FACES.failed.tone).toBe("danger");
-    expect(de[SAVE_FACES.failed.label]).toBe("Sicherung fehlgeschlagen");
-    expect(de[SAVE_FACES.failed.note]).toBe(
+    expect(catalogText(de, SAVE_FACES.failed.label)).toBe("Sicherung fehlgeschlagen");
+    expect(catalogText(de, SAVE_FACES.failed.note)).toBe(
       "Deine Änderungen bleiben im Editor, bis die Sicherung gelingt.",
     );
   });

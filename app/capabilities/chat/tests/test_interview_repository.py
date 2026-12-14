@@ -274,7 +274,11 @@ async def test_the_list_is_one_statement_so_a_close_cannot_duplicate_a_row() -> 
     assert len(rows) == 2
     assert len(statements) == 1
     assert statements[0].count("UNION ALL") == 1
-    assert statements[0].count("LIMIT") == 2
+    # Four LIMITs: the two per-state outer bounds (SESSION_LIST_LIMIT, one per
+    # UNION block) plus one LIMIT 1 in each block's first-user-turn label
+    # subquery (the chat.free row label). The per-state bound itself is pinned
+    # behaviourally by test_each_list_state_is_bounded_on_its_own below.
+    assert statements[0].count("LIMIT") == 4
 
 
 @pytest.mark.usefixtures("two_users")

@@ -19,7 +19,10 @@ You need [Python 3.14+](https://www.python.org/downloads/) with
 [uv](https://docs.astral.sh/uv/), [Node.js](https://nodejs.org/) (the major
 [`.nvmrc`](../../.nvmrc) names) with [pnpm](https://pnpm.io/),
 [Docker](https://docs.docker.com/get-docker/) with Compose,
-[just](https://just.systems/), and the PostgreSQL 17 command-line client
+[just](https://just.systems/) 1.58.0 (pinned in
+[`.mise.toml`](../../.mise.toml): `mise install` gets it, or download the
+1.58.0 release binary if you do not use mise), and the PostgreSQL 17
+command-line client
 (`postgresql-client-17`: `pg_dump`/`pg_restore` — the migration tests and the
 release snapshots use them, and they are needed before the first upgrade of a
 populated database, whose pre-upgrade copy is `pg_dump`'s to take and
@@ -49,7 +52,9 @@ on `/setup`: there is no other setup variant — the schema comes from the
 models, brought to the migration history's head by `just db-init` (part of
 `just dev-setup`); a schema change ships as a revision (`just db-revision` —
 see [Changing the Schema](../../CONTRIBUTING.md#changing-the-schema)), and
-`just db-reset` remains for throwing a development database away.
+`just db-reset` remains for throwing a development database away. After
+`just build`, `pnpm --dir web start` serves the production build on :3100 for
+a manual smoke check.
 
 Two checkouts on one machine: copy `.env.example` to `.env` in each, then set
 `NARRE_DEV_DB_PORT` / `NARRE_TEST_DB_PORT` (and `NARRE_E2E_API_PORT` /
@@ -59,7 +64,7 @@ server do not collide. See `.env.example` (Dev database ports).
 ## Daily gates
 
 ```bash
-just check              # lint and types
+just check              # lint, types, the brand invariants and the portable design tokens
 just test-file <path>   # one test file or node
 just verify             # the suites the change touches
 ```

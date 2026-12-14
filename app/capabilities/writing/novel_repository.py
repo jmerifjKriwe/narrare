@@ -1,0 +1,195 @@
+"""Novel persistence, split out of repository.py.
+
+The facade in repository.py re-exports it, so existing import
+paths stand.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence  # noqa: TC003
+from datetime import UTC, datetime
+from typing import Any
+from uuid import UUID  # noqa: TC003
+
+from sqlalchemy import and_, func, select, update
+
+from app.capabilities.writing.repository_helpers import apply_changes, word_count_expression
+from app.kernel.contracts.models import Chapter, Novel, Scene, Series
+from app.kernel.db.base import ScopedRepository
+
+
+class NovelRepository(ScopedRepository[Novel]):
+    model = Novel
+
+    async def list(self, *, include_archived: bool = False) -> Sequence[Novel]:
+        """The shelf's novels, newest first. Archived books stay out of
+        the main grid unless ``include_archived`` asks for them — the
+        archive view's one knob, default the shelf's own answer."""
+        statement = self.query().order_by(Novel.created_at.desc())
+        if not include_archived:
+            statement = statement.where(Novel.archived_at.is_(None))
+        result = await self.session.scalars(statement)
+        return result.all()
+
+    async def series_titles(self, novels: Sequence[Novel]) -> dict[UUID, str]:
+        """The linked series' title per novel, one scoped query.
+
+        Only the ids the novels actually carry are asked for, and the
+        user predicate rides the series row too: a link can only name a
+        series the update path already proved owned, and the read keeps
+        that promise without trusting it. Novels without a link — or
+        whose series is gone — have no entry; the caller reports None.
+        """
+        series_ids = {novel.series_id for novel in novels if novel.series_id is not None}
+        if not series_ids:
+            return {}
+        rows = await self.session.execute(
+            select(Series.id, Series.title).where(
+                Series.user_id == self.user_id, Series.id.in_(series_ids)
+            )
+        )
+        # ``.all()`` before ``dict``: the Result itself carries keys(), so
+        # dict() would read it as a mapping and subscript it — the rows
+        # are the pairs, not the result.
+        titles = dict(rows.all())
+        return {
+            novel.id: titles[novel.series_id]
+            for novel in novels
+            if novel.series_id is not None and novel.series_id in titles
+        }
+
+    async def counts(self, novel_id: UUID | None = None) -> dict[UUID, tuple[int, int]]:
+        """Chapter and word counts per novel, one grouped query.
+
+        With ``novel_id``, aggregate that novel's chapters only — the
+        single-row ask needs none of the shelf's other bodies. The words
+        are the novel's SCENES now (W4 §5): a chapter is a grouping shell,
+        its prose lives on its scenes, so the sum rides a left join from
+        chapters to scenes — a chapter with no scenes still counts as a
+        chapter and contributes zero words. Tokens are separated by the one
+        whitespace class (``_WS``), counted by the one expression the
+        activity's diff uses too — an empty (or whitespace-only) body is
+        worth zero, which a bare split would count as its one empty token.
+        The distinct chapter count keeps a chapter with several scenes from
+        multiplying into several chapters. Novels with no chapters have no
+        row here; the caller reports the zeros.
+        """
+        words = func.coalesce(func.sum(word_count_expression(Scene.body)), 0)
+        statement = (
+            select(Chapter.novel_id, func.count(func.distinct(Chapter.id)), words)
+            .outerjoin(Scene, and_(Scene.chapter_id == Chapter.id, Scene.user_id == self.user_id))
+            .where(Chapter.user_id == self.user_id)
+            .group_by(Chapter.novel_id)
+        )
+        if novel_id is not None:
+            statement = statement.where(Chapter.novel_id == novel_id)
+        rows = await self.session.execute(statement)
+        return {row_novel: (chapters, word_count) for row_novel, chapters, word_count in rows}
+
+    async def get(self, novel_id: UUID) -> Novel | None:
+        return await self.session.scalar(self.query().where(Novel.id == novel_id))
+
+    async def save(self, novel: Novel, changes: dict[str, Any]) -> Novel:
+        """Apply a metadata edit and flush; the commit is the caller's.
+
+        The novel is its own root — no parent to mark written-in — so
+        ``updated_at`` rides the row's UPDATE through the column's
+        ``onupdate``, and an empty change set writes nothing at all.
+        """
+        apply_changes(novel, changes)
+        await self.session.flush()
+        return novel
+
+    async def create(
+        self,
+        title: str,
+        genre: str | None = None,
+        blurb: str | None = None,
+        *,
+        author: str | None = None,
+        language: str | None = None,
+        target_words: int | None = None,
+        author_typology: str | None = None,
+        dramatic_form: str | None = None,
+        ai_role: str | None = None,
+        canon_strictness: int | None = None,
+    ) -> Novel:
+        """Flush a new novel for this user, leaving the commit to the caller.
+
+        The wizard's four settings ride as given — the service copies them
+        from the atelier's answers on the user row; absent, they stay NULL,
+        the honest no-answer.
+        """
+        novel = Novel(
+            user_id=self.user_id,
+            title=title,
+            genre=genre,
+            blurb=blurb,
+            author=author,
+            language=language,
+            target_words=target_words,
+            author_typology=author_typology,
+            dramatic_form=dramatic_form,
+            ai_role=ai_role,
+            canon_strictness=canon_strictness,
+        )
+        self.session.add(novel)
+        await self.session.flush()
+        return novel
+
+    async def duplicate(self, source: Novel, title: str) -> Novel:
+        """Flush a copy of the novel for this user, leaving the commit to the caller.
+
+        The book's own facts ride along: genre, blurb, the export's front
+        matter, the wizard's settings, status and the series link. The
+        shelf's tracking starts fresh — no volume (the number belongs to
+        the original's place in the series), no archive stamp (the copy
+        is on the shelf) and no export trace (it has never been exported).
+        The timestamps are the copy's own, from the columns' defaults.
+        """
+        novel = Novel(
+            user_id=self.user_id,
+            title=title,
+            genre=source.genre,
+            blurb=source.blurb,
+            author=source.author,
+            language=source.language,
+            target_words=source.target_words,
+            author_typology=source.author_typology,
+            dramatic_form=source.dramatic_form,
+            ai_role=source.ai_role,
+            canon_strictness=source.canon_strictness,
+            status=source.status,
+            series_id=source.series_id,
+        )
+        self.session.add(novel)
+        await self.session.flush()
+        return novel
+
+    async def delete(self, novel: Novel) -> None:
+        """Mark the supplied novel for deletion; the caller commits the change.
+
+        One DELETE of the one root row: the novel-scoped foreign keys cascade
+        in the database (`ondelete="CASCADE"`), so the chapters, entities and
+        their relations, suggestions and findings go with it — no manual
+        child deletes, each of which would be a second statement the
+        constraint already makes unnecessary.
+        """
+        await self.session.delete(novel)
+
+    async def touch_exported(self, novel_id: UUID) -> None:
+        """Stamp the novel's export trace; the caller commits the write.
+
+        The export path's own timestamp writer, `touch_novel`'s shape for a
+        different rule: only a successful export ever sets the column. One
+        Core UPDATE naming both timestamps — the self-assignment is what
+        keeps ``updated_at`` where it was (``renumber``'s idiom): an ORM
+        flush that left the column unset would fire its ``onupdate`` and
+        record the backup as the book's last write, and a later edit would
+        no longer read as change against the backup the stamp names.
+        """
+        await self.session.execute(
+            update(Novel)
+            .where(Novel.id == novel_id, Novel.user_id == self.user_id)
+            .values(last_exported_at=datetime.now(UTC), updated_at=Novel.updated_at)
+        )

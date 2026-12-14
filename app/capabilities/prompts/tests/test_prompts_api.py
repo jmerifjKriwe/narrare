@@ -18,7 +18,13 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 
 from app.api.main import app
-from app.capabilities.prompts.service import SUMMARY_MARKER_PREFIXES, PromptService
+from app.capabilities.prompts.service import (
+    SUMMARY_MARKER_PREFIXES,
+    LiveTestRateLimitedError,
+    PromptNotFoundError,
+    PromptRefusedError,
+    PromptService,
+)
 from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.contracts.models import Novel
 from app.kernel.db.session import Session
@@ -35,11 +41,12 @@ CHAT = "chat.ask"
 EXTRACT = "knowledge.extract-entities"
 CONSISTENCY = "knowledge.check-consistency"
 INTERVIEW = "knowledge.entity-interview"
+FREE_CHAT = "chat.free-chat"
 
 
 def _client() -> AsyncClient:
     """An HTTP client that drives the real application through ASGI."""
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    return AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost")
 
 
 async def _novel(user_id: UUID = LOCAL_USER_ID, title: str = "Der Nebel") -> UUID:
@@ -63,6 +70,14 @@ async def _rows() -> list[tuple[str, UUID | None, str]]:
 
 
 # --- the happy paths -------------------------------------------------------
+
+
+def test_the_refusal_classes_keep_their_stdlib_superclasses() -> None:
+    """Cooperative inheritance (Spec §3.6): the migrated refusals stay
+    catchable as the stdlib errors they were before the migration."""
+    assert isinstance(PromptRefusedError("contract", "refused"), ValueError)
+    assert isinstance(LiveTestRateLimitedError(5), RuntimeError)
+    assert isinstance(PromptNotFoundError("unknown prompt key: 'x'"), LookupError)
 
 
 async def test_a_valid_override_saves_and_shows_in_the_detail() -> None:
@@ -157,17 +172,18 @@ async def test_the_diff_shows_the_bundled_against_the_override() -> None:
         assert changed.json()["override_content"] == content
 
 
-async def test_the_list_shows_all_five_keys_with_their_facts() -> None:
-    """Five bundled keys; ``chat.ask`` alone carries no novel scope."""
+async def test_the_list_shows_all_six_keys_with_their_facts() -> None:
+    """Six bundled keys; ``chat.ask`` alone carries no novel scope."""
     async with _client() as client:
         listed = (await client.get("/api/prompts")).json()
 
     by_key = {row["key"]: row for row in listed}
-    assert set(by_key) == {CONTINUATION, CHAT, EXTRACT, CONSISTENCY, INTERVIEW}
+    assert set(by_key) == {CONTINUATION, CHAT, EXTRACT, CONSISTENCY, INTERVIEW, FREE_CHAT}
     assert by_key[CONTINUATION]["novel_scopable"] is True
     assert by_key[EXTRACT]["novel_scopable"] is True
     assert by_key[CONSISTENCY]["novel_scopable"] is True
     assert by_key[INTERVIEW]["novel_scopable"] is True
+    assert by_key[FREE_CHAT]["novel_scopable"] is True
     assert by_key[CHAT]["novel_scopable"] is False
     for row in listed:
         assert row["override_global"] is False

@@ -25,8 +25,8 @@
  * - An all-zero window with no streak is the no-retroactivity neutral
  *   („Der erste Schreibtag beginnt mit dem ersten Kapitel"); the daily
  *   goal still stands, it is the user's truth, not the window's.
- * - The statistics door stays disabled with the drafted note: no
- *   statistics surface exists to open yet.
+ * - The statistics door is a link to the statistics page (#1037),
+ *   standing in every banner state.
  *
  * Loading stands in the shelf's skeleton family (the shared Bone), error
  * in the honest retry family — the real failure message, a retry that
@@ -36,19 +36,18 @@
 
 import { useRef, useState } from "react";
 
+import { Link } from "@tanstack/react-router";
+
 import type { Activity, ActivityPoint } from "@shell/lib/api/client";
 import { useLocalizedError } from "@shell/lib/api/errors";
 import { formatNumber } from "@shell/lib/format";
 import { useTranslation } from "@shell/lib/i18n";
-import { useActivityQuery } from "@shell/lib/query";
+import { useActivityQuery } from "./writingQuery";
 import { Icon } from "@shell/ui/icons";
 
 import { activityIsEmpty, goalState, sparkline, todayState } from "./activity";
 import { Bone } from "./ShelfStates";
-
-/** The shell's focus ring on the one control the error state offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
+import { FOCUS } from "@shell/ui/card";
 
 /** The drafted line over the window's points — the pure helper's geometry,
  *  the tokens' ink: the area-writing stroke, the primary dot on today. */
@@ -144,7 +143,7 @@ function BannerError({
           type="button"
           onClick={onRetry}
           disabled={retrying}
-          className={`mt-1 inline-flex items-center justify-center gap-2 rounded-lg border border-border bg-surface-container-lowest px-3.5 py-2 text-label font-semibold text-foreground shadow-sm transition-all hover:border-primary active:scale-[0.98] ${FOCUS} ${retrying ? "cursor-not-allowed opacity-50" : ""}`}
+          className={`mt-1 inline-flex items-center justify-center gap-2 rounded-lg border border-border bg-surface-container-lowest px-3.5 py-2 text-label font-semibold text-foreground shadow-sm transition-[border-color,scale,opacity] hover:border-primary active:scale-[0.98] ${FOCUS} ${retrying ? "cursor-not-allowed opacity-50" : ""}`}
         >
           <span className="text-primary">
             <Icon name="refresh" size={14} />
@@ -156,7 +155,7 @@ function BannerError({
   );
 }
 
-export function ShelfBanner({ noteId }: { noteId: string }) {
+export function ShelfBanner() {
   const t = useTranslation();
   // The banner reads the aggregate on mount; the shelf's write family
   // invalidates the key, so a chapter write moves it without a remount.
@@ -233,21 +232,14 @@ export function ShelfBanner({ noteId }: { noteId: string }) {
           ) : !showError && activity.data !== undefined ? (
             <Sparkline points={activity.data.points} />
           ) : null}
-          {/* No statistics surface exists yet — the door stays honestly
-              disabled with the status-only note. */}
-          <button
-            type="button"
-            disabled
-            aria-describedby={noteId}
-            className="h-8 shrink-0 cursor-not-allowed rounded-lg bg-surface-container px-3 text-label text-foreground opacity-50"
+          <Link
+            to="/statistics"
+            className={`inline-flex h-8 shrink-0 items-center rounded-lg bg-surface-container px-3 text-label text-foreground transition-colors hover:bg-surface-container-high ${FOCUS}`}
           >
             {t("writing.shelf.banner.stats")}
-          </button>
+          </Link>
         </div>
       </div>
-      <p id={noteId} className="mt-2 text-meta text-muted">
-        {t("writing.shelf.banner.statsNote")}
-      </p>
     </section>
   );
 }

@@ -42,7 +42,7 @@ ANSWERS: tuple[tuple[str, str, str], ...] = (
     (
         "It belongs to Dr. Maya Chen.",
         RELATION_TARGET,
-        "Noted. Where did it begin?",
+        "Noted. That completes the proposal.",
     ),
 )
 # The one-hop cluster around Dr. Maya Chen in the bundled Dead Signal graph.
@@ -52,11 +52,11 @@ CLUSTER = (
     "Dr. Lila Chen",
     "Nevada Tiefraumarray",
 )
-THINKING = "The assistant is thinking ..."
+THINKING = "Narratrix is thinking ..."
 THINKING_BY_LOCALE = {
-    "de": "Der Assistent überlegt ...",
+    "de": "Narratrix überlegt ...",
     "en": THINKING,
-    "fr": "L'assistant réfléchit ...",
+    "fr": "Narratrix réfléchit ...",
 }
 
 

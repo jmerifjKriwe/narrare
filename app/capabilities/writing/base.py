@@ -1,0 +1,52 @@
+"""The WritingService base: session-bound state every mixin shares.
+
+The repository attributes and the setup guard live here so each mixin module
+reads as its own seam. `get_chapter` and `get_scene` are declared here and
+implemented by the chapters and scenes mixins; the facade's MRO puts the
+mixins first, so the stubs never answer.
+"""
+
+from uuid import UUID  # noqa: TC003
+
+from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
+
+from app.capabilities.writing.repository import (
+    ChapterRepository,
+    DailyWordsRepository,
+    EntityRepository,
+    NovelRepository,
+    ScenePassageRepository,
+    SceneRepository,
+    SeriesRepository,
+)
+from app.kernel.auth import SetupRequiredError
+from app.kernel.contracts.models import Chapter, Scene, User
+
+
+class WritingServiceBase:
+    def __init__(self, session: AsyncSession, user_id: UUID) -> None:
+        self.session = session
+        self.user_id = user_id
+        self.novels = NovelRepository(session, user_id)
+        self.chapters = ChapterRepository(session, user_id)
+        self.scenes = SceneRepository(session, user_id)
+        self.entities = EntityRepository(session, user_id)
+        self.series = SeriesRepository(session, user_id)
+        self.daily_words = DailyWordsRepository(session, user_id)
+        self.passages = ScenePassageRepository(session, user_id)
+
+    async def _require_user(self) -> User:
+        """Writes belong to a user that setup created; without one there is
+        nothing to own the row, and the foreign key would say so at the worst
+        possible time. The guard says it in the response instead. The row
+        comes back for the callers that read the atelier's answers off it."""
+        user = await self.session.get(User, self.user_id)
+        if user is None:
+            raise SetupRequiredError
+        return user
+
+    async def get_chapter(self, chapter_id: UUID, message: str = "chapter not found") -> Chapter:
+        raise NotImplementedError
+
+    async def get_scene(self, scene_id: UUID) -> Scene:
+        raise NotImplementedError

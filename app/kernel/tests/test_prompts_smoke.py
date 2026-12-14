@@ -41,6 +41,22 @@ GOLDENS: dict[str, str] = {
         "Sources:\n"
         "SOURCE: The lighthouse on the horizon had been dark for years.\n"
     ),
+    "chat.free-chat": (
+        "PURPOSE: free-chat\n"
+        "\n"
+        'You are in a free conversation with the writer about the novel "The Fog"'
+        " in the genre Mystery.\n"
+        "Answer from the sources below when they carry the answer: quote the passage that "
+        "carries it verbatim and do not add knowledge from outside them. When the sources "
+        "carry no answer, answer conversationally from the conversation so far.\n"
+        "\n"
+        "TURNS:\n"
+        "USER: Where was the lighthouse?\n"
+        "ASSISTANT: On the horizon, past the point.\n"
+        "Sources:\n"
+        "SOURCE: The lighthouse on the horizon had been dark for years.\n"
+        "Question: Where was the lighthouse?\n"
+    ),
     "knowledge.extract-entities": (
         "PURPOSE: extract-entities\n"
         "\n"
@@ -155,6 +171,13 @@ GOLDENS: dict[str, str] = {
         "Previous chapters:\n"
         "### Origin\n"
         "Mira arrived.\n"
+        "\n"
+        "## Research passages for this scene\n"
+        "\n"
+        "These passages are research material the author attached to this scene. "
+        "Use them as reference; they are not canon and do not override the manuscript.\n"
+        "\n"
+        "The lighthouse keeper logged the fog horns in 1897.\n"
         "\n"
         "Style notes:\n"
         "Genre: Mystery\n"
