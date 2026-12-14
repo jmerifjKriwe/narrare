@@ -74,12 +74,13 @@ export function FieldShell({
 const CONTROL =
   "w-full rounded-[var(--radius-control)] border bg-surface-container-lowest px-3 text-body text-foreground transition-[border-color,box-shadow] placeholder:text-muted focus:border-focus disabled:cursor-not-allowed disabled:opacity-60";
 
-/** The shared control face, exported for the one bespoke control that
- *  cannot ride the Input element itself (BookSettings' unit-suffixed
- *  target field, Task 6): it rides FieldShell for the wiring and this
- *  face for the look — one face, primitive-owned both ways. Height and
- *  border colour stay the caller's (the shell adds h-9 and the
- *  danger/border ternary). */
+/** The shared control face, exported for bespoke controls that cannot
+ *  ride the Input element itself — eight consumers at Task 11
+ *  (BookSettings' unit-suffixed target field, Task 6, is the origin
+ *  case): they ride FieldShell for the wiring and this face for the
+ *  look — one face, primitive-owned both ways. Height and border
+ *  colour stay the caller's (the shell adds h-9 and the danger/border
+ *  ternary). */
 export const inputFace = CONTROL;
 
 type InputBaseProps = {

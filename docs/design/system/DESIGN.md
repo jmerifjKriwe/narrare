@@ -257,7 +257,7 @@ The design system employs a disciplined, slightly rounded shape geometry (Level 
 - **Small controls:** 4px (`--radius-sm`, aliased `--radius`) — the ladder's bottom rung.
 - **Controls (Buttons, Inputs, Selects):** 8px (`--radius-control`, aliased `--radius-lg`). Delivers clean, purposeful corners that harmonize with dense UI layouts.
 - **Surfaces & Cards:** 12px (`--radius-surface`) for book cards, dialog frames, and dock panels — the `xl` rung; `--radius-xl` is the same 12px tier under its Tailwind scale name, so the scale utility and the surface token agree.
-- **Radius rule (D7):** call sites spell the role token (`rounded-[var(--radius-...)]`) or `rounded-full` for pills; bare `rounded`, the Tailwind radius scale (`rounded-lg` and kin) and arbitrary px radii are banned by the corpus ratchet in `web/lib/tokens.test.ts` (upper-bound baseline during Tasks 3-10, zero at Task 11). Cover edge radii ride `--cover-radius-*`.
+- **Radius rule (D7):** call sites spell the role token (`rounded-[var(--radius-...)]`) or `rounded-full` for pills; bare `rounded`, the Tailwind radius scale (`rounded-lg` and kin) and arbitrary px radii are banned by the corpus ratchet in `web/lib/tokens.test.ts` (upper-bound baseline retained at Task 11; transition-all alone asserted at zero, see Motion). Cover edge radii ride `--cover-radius-*`.
 - **Chips, Badges & Avatars:** Fully rounded pill shapes (`9999px`) to create clear differentiation between interactive containers and contextual metadata pills.
 - **Book Cover Geometry:** Hard-edged physical proportion adhering to an authentic `3:4` vertical aspect ratio with an embossed 5px left spine treatment and 1px inset margin.
 
@@ -281,7 +281,11 @@ task is only the order of work.
 - **Exactly one banner `<header>` per view, exactly one `<main id="main">`.**
   Raw header elements may nest per component, but the ARIA banner count is
   one; the boot branch and the settled chrome keep the single `id=main`
-  contract as mutually exclusive source sites.
+  contract as mutually exclusive source sites. The setup wizard's
+  standalone headers instead carry an explicit `role="banner"` because
+  the shell's single `<main>` wraps them and scopes a bare `<header>`
+  to generic (Task 10; axe-clean, the hierarchy oddity accepted and
+  recorded at branch close).
 - **TopBar titles consolidate on the hook (D1a).** The TopBar's four faces
   (book, settings, statistics, shelf) read through `usePageTitleValue()`;
   the hook is consumed, never a dead claim beside computed faces (Task 5).
@@ -335,7 +339,13 @@ and each seam burns its own sites down in Tasks 5-10 — 16 sites in
 23 files after the Task 8 planning seam, 51 sites in
 31 files after the Task 7 knowledge seam, 62
 sites in 38 files after the Task 6 writing seam, 71 sites in 43 files
-after the Task 5 shell seam); Task 11 asserts zero. There is no standing exception. The two IconRail
+after the Task 5 shell seam); Task 11 (2026-12-14) burned the remaining 16 sites in 13 writing
+files to zero, deleted the transition-all baseline entries and
+asserts zero corpus-wide — any new transition-all fails the
+ratchet. The other ratchet patterns (micro-type, shadows, radii)
+keep their upper-bound baselines: the seams migrated the files they
+touched and corpus-wide zero was not reached for them (recorded at
+branch close). There is no standing exception. The two IconRail
 layout-morph sites (the brand tile and the initials chip, whose width,
 height and colour morph together on rail state) were baselined until
 the Task 5 shell seam replaced `transition-all` with the enumerated
@@ -358,7 +368,13 @@ The shared Input primitive enforces the form standard: the invalid state
 and the error element, with the error placed beside the field. The norm
 is stated here; the primitive lands in Task 4 and the standard is applied
 in Tasks 6-10. Hand-wired forms that drop the description on error (the
-hint-only wiring) are defects against this norm.
+hint-only wiring) are defects against this norm. **Retained
+deviation (W8, recorded at branch close, Task 11):** the setup
+wizard's step-continue buttons stay disabled until their step validates
+rather than submitting into a first-error focus moment. They are
+navigation gates, not form submits; enabling them would need
+per-step error surfaces. Recorded as retained — not closed as done —
+and it returns only with its own scope and strings.
 
 ### Toast vs inline feedback (D9)
 
