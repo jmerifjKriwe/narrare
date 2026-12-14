@@ -1617,3 +1617,89 @@ describe("the scrollable regions stay on the keyboard", () => {
     expect(document.activeElement).toBe(log);
   });
 });
+
+describe("every interview target clears the 24px floor (#1398)", () => {
+  // jsdom lays nothing out: the box is the class contract, as the toast's
+  // own test reads it (WCAG 2.2 §2.5.8, #1398). The assertion is sizing-only:
+  // max(24px, 1.5rem) keeps 24 CSS px even at a root font size below 16px,
+  // where a bare rem minimum would shrink under the floor, and equivalent
+  // centering layouts stay welcome — the rendered E2E measurement proves
+  // the size where it visits. Glyph and text sizes stay; only the hit
+  // area grew.
+  const BLOCKIFYING = ["inline-flex", "flex", "inline-grid", "grid", "inline-block", "block"];
+  function expectFloor(element: HTMLElement, inline = false) {
+    const classes = element.className.split(/\s+/);
+    expect(classes).toEqual(expect.arrayContaining(["min-h-[max(24px,1.5rem)]"]));
+    // An anchor is an inline box: min-height is inert until a display
+    // utility blockifies it, so the doors pin a blockifying display too.
+    // Any equivalent qualifies; the sizing token stays the contract.
+    if (inline) expect(classes.some((c) => BLOCKIFYING.includes(c))).toBe(true);
+  }
+
+  it("the composer chips carry the floor", async () => {
+    renderPanel();
+    await readySession();
+    expectFloor(screen.getByTestId("entity-interview-no-idea") as HTMLElement);
+    expectFloor(screen.getByTestId("entity-interview-fill-all") as HTMLElement);
+  });
+
+  it("the suggestion row's three actions carry the floor", async () => {
+    detail = sessionDetail({
+      turns: [turn({ seq: 1, suggestion: "Ein Vorschlag.", suggestion_state: "pending" })],
+    });
+    renderPanel();
+    await screen.findByTestId("entity-interview-suggestion");
+    for (const action of ["accept", "edit", "reject"]) {
+      expectFloor(screen.getByTestId(`entity-interview-suggestion-${action}`) as HTMLElement);
+    }
+  });
+
+  it("the failure face's retry and settings door carry the floor", async () => {
+    api.POST.mockResolvedValueOnce(reply.post("/api/chat/sessions/{session_id}/turns", 502, { detail: { code: "provider-unavailable", detail: "no serving tier" } }));
+    renderPanel();
+    await readySession();
+    fireEvent.change(composer(), { target: { value: "Noch eine Antwort." } });
+    fireEvent.click(screen.getByTestId("entity-interview-send"));
+    await screen.findByTestId("entity-interview-failure");
+    expectFloor(screen.getByTestId("entity-interview-retry") as HTMLElement);
+    expectFloor(screen.getByTestId("entity-interview-settings-door") as HTMLElement, true);
+  });
+
+  it("the ai-setup door carries the floor", async () => {
+    api.POST.mockResolvedValueOnce(reply.post("/api/chat/sessions/{session_id}/turns", 409, { detail: { code: "llm-not-configured" } }));
+    renderPanel();
+    await readySession();
+    fireEvent.change(composer(), { target: { value: "Noch eine Antwort." } });
+    fireEvent.click(screen.getByTestId("entity-interview-send"));
+    await screen.findByTestId("entity-interview-failure");
+    expectFloor(screen.getByTestId("entity-interview-ai-setup") as HTMLElement, true);
+  });
+
+  it("the prompt door carries the floor", async () => {
+    api.POST.mockResolvedValueOnce(reply.post("/api/chat/sessions/{session_id}/turns", 502, { detail: { code: "prompt-refused", detail: "the override renders no text" } }));
+    renderPanel();
+    await readySession();
+    fireEvent.change(composer(), { target: { value: "Noch eine Antwort." } });
+    fireEvent.click(screen.getByTestId("entity-interview-send"));
+    await screen.findByTestId("entity-interview-failure");
+    expectFloor(screen.getByTestId("entity-interview-prompt-door") as HTMLElement, true);
+  });
+
+  it("«Vorschläge verwerfen» and a session row's open button carry the floor", async () => {
+    detail = sessionDetail({ proposal: proposal({ name: "Resonanz-Transponder LC-89", name_suggested: true }) });
+    renderPanel();
+    await readySession();
+    expectFloor(screen.getByTestId("entity-interview-drop-suggestions") as HTMLElement);
+
+    fireEvent.click(screen.getByTestId("entity-interview-sessions"));
+    const list = await screen.findByTestId("entity-interview-list");
+    expectFloor(within(list).getByRole("button", { name: catalogText(de, "knowledge.interview.resume") }) as HTMLElement);
+  });
+
+  it("the manual path carries the floor guarantee", async () => {
+    // Already ~25px by construction (text-meta line plus py-1); the floor
+    // class pins the guarantee without changing the quiet text-button layout.
+    renderPanel(null);
+    expectFloor(screen.getByTestId("entity-interview-manual") as HTMLElement);
+  });
+});
