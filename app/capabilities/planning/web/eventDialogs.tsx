@@ -100,13 +100,13 @@ export function CreateEventDialog({
       onDismiss={() => {
         if (!busy && !dirty) onClose();
       }}
-      refusal={escapeRefusal}
+      {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
       scrimDismiss
       focusRef={titleRef}
       panelClassName={FORM_PANEL}
       backdropTestId="modal-scrim-create-event"
-      survivorFocusId={survivorFocusId}
-      retiredRef={retiredRef}
+      {...(survivorFocusId !== undefined ? { survivorFocusId } : {})}
+      {...(retiredRef !== undefined ? { retiredRef } : {})}
     >
       <FormHeader headingId={headingId} title={t("planning.crud.createTitle")} busy={busy} dirty={dirty} onClose={onClose} />
       <EventFields form={form} onChange={(patch) => setForm((previous) => ({ ...previous, ...patch }))} chapters={chapters} titleRef={titleRef} />
@@ -183,14 +183,14 @@ export function EditEventDialog({
       onDismiss={() => {
         if (!busy && !dirty && !suspended) onClose();
       }}
-      refusal={escapeRefusal}
+      {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
       scrimDismiss
       focusRef={titleRef}
       panelClassName={FORM_PANEL}
       backdropTestId="modal-scrim-edit-event"
       suspended={suspended}
-      survivorFocusId={survivorFocusId}
-      retiredRef={retiredRef}
+      {...(survivorFocusId !== undefined ? { survivorFocusId } : {})}
+      {...(retiredRef !== undefined ? { retiredRef } : {})}
     >
       <FormHeader headingId={headingId} title={t("planning.crud.editTitle")} busy={busy} dirty={dirty} onClose={onClose} />
       <EventFields form={form} onChange={(patch) => setForm((previous) => ({ ...previous, ...patch }))} chapters={chapters} titleRef={titleRef} />
@@ -367,13 +367,13 @@ export function DeleteEventDialog({
       onDismiss={() => {
         if (!busy) onCancel();
       }}
-      refusal={escapeRefusal}
+      {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
       scrimDismiss={false}
       focusRef={cancelRef}
       panelClassName={CONFIRM_PANEL}
       backdropTestId="modal-scrim-delete-event"
       survivorFocusId={fallbackFocusId}
-      retiredRef={retiredRef}
+      {...(retiredRef !== undefined ? { retiredRef } : {})}
     >
       <ConfirmBadge icon="trash" />
       <div>

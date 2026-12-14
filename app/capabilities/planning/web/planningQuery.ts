@@ -378,7 +378,7 @@ export function useSaveChapterScenes(
             scenes: [...input.scenes],
             // The overwrite names last-writer-wins by sending no stamp; the
             // guarded save carries the snapshot the pre-read just proved.
-            expected_version: input.overwrite ? undefined : input.expectedVersion,
+            ...(input.overwrite ? {} : { expected_version: input.expectedVersion }),
           },
         },
       );
