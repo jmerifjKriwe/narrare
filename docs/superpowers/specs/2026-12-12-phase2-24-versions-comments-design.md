@@ -1,22 +1,26 @@
 # Phase 2 contract 2.4 — Versions and Comments (design)
 
-> **Status:** Draft for owner decision — planning only, no implementation
-> approved. Date: 2026-12-12. Verified 2026-12-12 at the branch base
-> `f7fb302ec` (`feat/phase2-24-versions-comments`); `path:line` citations
-> re-pinned in the 2026-12-12 review pass at that tree.
+> **Status:** Owner decisions OD-1…OD-11 approved as recommended
+> (option A throughout, owner release relayed by the lead 2026-12-12;
+> re-confirmed in the 2026-12-14 refresh round — decisions unchanged).
+> Implementation has not started; it needs the owner's separate explicit
+> release. Date: 2026-12-12. Verified 2026-12-12 at planning base
+> `f7fb302ec`; refreshed 2026-12-14 at `f46f38525` (merge of
+> `narrare/main` `37b1c0eb2` into `feat/phase2-24-versions-comments`)
+> with `path:line` citations re-pinned (writing/knowledge seam splits).
 > **Type:** Design for a **Lane A** capability change (`AGENTS.md`, Lane A:
 > new endpoint, schema change, new user-visible surface, new E2E leg) in the
 > `writing` capability. Not an implementation plan (the plan is
 > `docs/superpowers/plans/2026-12-12-phase2-24-versions-comments-plan.md`).
-> **Contract:** `ROADMAP.md:124` — "Append-only scene versions with diffs;
+> **Contract:** `ROADMAP.md:125` — "Append-only scene versions with diffs;
 > comments anchored to a passage" — unlocks "Revision history, editorial
-> comments". Phase 2 exit (`ROADMAP.md:132-133`): "every family below can be
+> comments". Phase 2 exit (`ROADMAP.md:133-134`): "every family below can be
 > built as a variant of a contract, not as a new subsystem."
 > **Origin:** the evidence-and-run foundation's deferral
 > (`docs/superpowers/specs/2026-12-01-evidence-run-foundation-design.md:309-312`:
 > "When ROADMAP contract 2.4 (append-only scene versions) creates versions by
 > another rule, that contract decides retention over the unreferenced ones")
-> and the Phase 3 Editing wave that rides this model (`ROADMAP.md:159`).
+> and the Phase 3 Editing wave that rides this model (`ROADMAP.md:160`).
 > **Authority:** the v2 architecture spec
 > (`docs/superpowers/specs/2026-10-21-narrare-v2-architecture-design.md`,
 > cited as "spec"), `docs/_shared/CONSTRAINTS.md` (the nine rules), and
@@ -33,20 +37,21 @@ A Narrare scene today is exactly one text: `Scene.body`, overwritten in
 place by every autosave (`app/kernel/contracts/novel.py:135-139`,
 `app/capabilities/writing/web/useAutosave.ts:51,148-154`). The only stamp of
 what the text was is `body_version`, a hash computed on read
-(`app/capabilities/writing/service.py:149-156`,
+(`app/capabilities/writing/scenes.py:33-40`,
 `app/capabilities/writing/schemas.py:332-335`) — it proves the text changed,
 it does not keep the changed text. There is no `scene_versions` table
 (search for `SceneVersion` in `app/` and `web/` finds only the unrelated
-planning conflict class `SceneVersionConflict`, `web/lib/query.ts:1673`,
-`app/capabilities/planning/web/sceneDrillIn.tsx:32,166`), no comment or annotation model in
+planning conflict class `SceneVersionConflict`,
+`app/capabilities/planning/web/planningQuery.ts:304`, used in
+`sceneDrillIn.tsx:32,284`), no comment or annotation model in
 `writing` or `knowledge`, and no text-diff library anywhere
 (`pyproject.toml:7-27`, `web/package.json:15-29` carry none; the prompts
 diff is two texts side by side, `app/capabilities/prompts/schemas.py:60-64`,
-`app/capabilities/prompts/web/PromptEditor.tsx:461-484`).
+`app/capabilities/prompts/web/PromptEditor.tsx:444-479`).
 
 Two consequences follow. First, **revision history has nothing to show**:
 the Phase 3 Editing wave ("revision history and editorial comments. Rides
-the version model", `ROADMAP.md:159`; inventory rows
+the version model", `ROADMAP.md:160`; inventory rows
 `docs/features/INDEX.md:152-153`, state `designed`) cannot be built as a
 variant of anything, because no append-only scene text exists to list,
 diff, or restore. Second, **passage-level remarks have nowhere to live**:
@@ -134,7 +139,7 @@ This design therefore establishes, inside the `writing` capability:
   lore diff) — that is the Phase 3 Editing wave after its own harmonization
   round. This contract ships the minimal faces its E2E legs prove, drawn
   from the existing drafts (`docs/design/stitch/screens/editing/`,
-  indexed `docs/design/stitch/README.md:146-147`) after a checked round.
+  indexed `docs/design/stitch/README.md:154-155`) after a checked round.
 
 **Anti-goals**
 
@@ -162,11 +167,11 @@ This design therefore establishes, inside the `writing` capability:
 
 | # | Rule (`docs/_shared/CONSTRAINTS.md`) | What it forces here |
 |---|---|---|
-| 1 | One capability, one folder; no cross-capability imports; shared domain in `app/kernel/` | Both new tables live in `writing` (`app/capabilities/writing/models.py`, today only `DailyWords`, `:19-38`). The resolver and normal form are kernel imports (`app/kernel/evidence/quotes.py:102`, `app/kernel/content/__init__.py:37`) — already shared, no new kernel surface needed except possibly none at all. |
+| 1 | One capability, one folder; no cross-capability imports; shared domain in `app/kernel/` | Both new tables live in `writing` (`app/capabilities/writing/models.py`, `DailyWords :26-45` beside `ScenePassage :48-70`). The resolver and normal form are kernel imports (`app/kernel/evidence/quotes.py:102`, `app/kernel/content/__init__.py:37`) — already shared, no new kernel surface needed except possibly none at all. |
 | 2 | Done only with a green E2E through real UI/backend/database; only fakes are LLM/embedding providers at their boundary | Each seam ships its E2E leg in the same task (§10). No fake is needed: versions and comments are deterministic. A backend-only contract would not count as done (OD-9). |
 | 3 | No side effect beyond the request's own transaction | Snapshot, restore, comment creation and re-resolution all write inside the caller's transaction (the `materialise_scenes` shape, `evidence.py:134-183`: "never commits"). Diff is computed on read, writes nothing. No job is enqueued. |
-| 4 | Every user-owned row carries `user_id`; access through the scoped repository | `UserOwned` base (`app/kernel/db/base.py:31-41`), `ScopedRepository` (`:44-69`); `WritingService` is already user-scoped (`service.py:159-167`). |
-| 5 | English in code/tests/dev docs; user-visible text in every catalog (`en`/`de`/`fr`), sorted, same keys | All new labels land in `app/capabilities/writing/web/i18n/{en,de,fr}.json` (namespace `writing.*`, e.g. `en.json:350`) in the same task as the face that shows them. This doc and the plan are English. |
+| 4 | Every user-owned row carries `user_id`; access through the scoped repository | `UserOwned` base (`app/kernel/db/base.py:31-41`), `ScopedRepository` (`:44-69`); `WritingService` facade is already user-scoped (`service.py:48-56`; repositories instantiated in `base.py:26-36`). |
+| 5 | English in code/tests/dev docs; user-visible text in every catalog (`en`/`de`/`fr`), sorted, same keys | All new labels land in `app/capabilities/writing/web/i18n/{en,de,fr}.json` (namespace `writing.*`) in the same task as the face that shows them. This doc and the plan are English. |
 | 6 | Newly accepted statements need evidence or an explicit user origin | A comment is an explicit user origin by construction (the author wrote it in the editor). A snapshot makes no statement. Nothing here auto-accepts AI text. |
 | 7 | Prompt/schema version mandatory for new analyses | No analysis is added. If a future analysis reads scene versions, it materialises `SourceVersion` as today — untouched. |
 | 8 | Model/method change needs a versioned gold set | No model or method changes. The anchor resolver is the existing kernel resolver, unchanged. |
@@ -174,11 +179,12 @@ This design therefore establishes, inside the `writing` capability:
 
 Plus the standing shape: schema change + reviewed Alembic revision in one
 commit, downgrade ships without a body (`CONTRIBUTING.md:135-148`,
-`justfile:283-285`); model registration by convention
-(`app/kernel/db/migrate.py:183-218`); statuses are closed string tuples in
-code (the one `CheckConstraint` precedent in the tree is kernel jobs'
-`ownerless_is_download`, `app/kernel/jobs/models.py:69` — capability
-vocabularies stay closed tuples); a task is a seam — surface,
+`justfile:264-266`); model registration by convention
+(`app/kernel/db/revisions.py:144-179`, re-exported by the `migrate.py` facade); statuses are closed string tuples in
+code (the tree's `CheckConstraint` precedents are kernel-side —
+`ownerless_is_download`, `jobs/models.py:70-73`, and `last_check_pair`,
+`embeddings/models.py:73-76` — capability vocabularies stay closed
+tuples); a task is a seam — surface,
 code, and E2E leg in one commit (`AGENTS.md`, "A task is a seam, not a
 file"); Stitch is the sole UI design authority, archived HTML is never
 hand-edited; one E2E stack at a time, `de-DE` browser contexts.
@@ -187,27 +193,27 @@ hand-edited; one E2E stack at a time, `de-DE` browser contexts.
 
 | Fact | Where |
 |---|---|
-| Contract line and Phase 2 exit | `ROADMAP.md:124`, exit `:132-133`; Editing wave rides the version model, `ROADMAP.md:159` |
+| Contract line and Phase 2 exit | `ROADMAP.md:125`, exit `:133-134`; Editing wave rides the version model, `ROADMAP.md:160` |
 | Inventory: revision history + editorial comments are `designed`, phase 3, no backend | `docs/features/INDEX.md:152-153` |
 | `SourceVersion`: immutable, deduped by `(user_id, scene_id, content_hash)`, `scene_id` a value with **no FK** (Q2), `novel_id` FK CASCADE is the deletion unit, text stored byte-for-byte, `char_count` | `app/capabilities/knowledge/models.py:49-90` (unique `:63`, rationale `:15-27,57-58`) |
 | `EvidenceSpan`: cited half never moves (`source_version_id`, `start_n`, `end_n`), checked half + `resolution ∈ current\|shifted\|ambiguous\|stale`, `quote`/`prefix`/`suffix` server-cut at 32 chars | `models.py:158-193`; `quotes.py:22-25` (`RESOLUTIONS`, `CONTEXT_CHARACTERS = 32`) |
-| Sole writer of `SourceVersion` is knowledge's `materialise_scenes` — by reference only, `ON CONFLICT DO NOTHING`, re-checks the scene's spans in the same transaction, never commits | `app/capabilities/knowledge/evidence.py:3-10,134-183`; only production caller is the consistency job (`jobs.py:723` (materialise), `:856` (attach)) |
+| Sole writer of `SourceVersion` is knowledge's `materialise_scenes` — by reference only, `ON CONFLICT DO NOTHING`, re-checks the scene's spans in the same transaction, never commits | `app/capabilities/knowledge/evidence.py:3-10,134-183`; only production caller is the consistency job (`consistency.py:236` (materialise), `:369` (attach); `jobs.py` is now a handlers facade) |
 | Retention of `SourceVersion` deferred to this contract | `2026-12-01-evidence-run-foundation-design.md:305-312` |
-| One hash over scene text: `content_hash = sha256(text.encode()).hexdigest()`; writing's `body_version(body)` is that function | `app/kernel/evidence/hashing.py:25-27`; `writing/service.py:149-156` |
+| One hash over scene text: `content_hash = sha256(text.encode()).hexdigest()`; writing's `body_version(body)` is that function | `app/kernel/evidence/hashing.py:25-27`; `writing/scenes.py:33-40` (re-exported by the `service.py` facade) |
 | Kernel resolver `resolve_quote(normal_text, quote, prefix, suffix) -> Resolved\|Ambiguous\|NotFound`, whitespace-fold only, offsets in normal-form coordinates; blank quote refused | `app/kernel/evidence/quotes.py:102-126` |
 | Normal form is a projection, never stored: `project_text(text, SCENE_PROFILE_ID)`; `Scene.body` is canonical `scene-prose/2` stored text with `*`/`**` markers | `app/kernel/content/__init__.py:37-38`, `project.py:1-17`; `novel.py:135-139`; `web/lib/content/serialize.ts:83-84` |
 | `Scene` is a kernel contract row: `id`, `chapter_id` FK CASCADE, `position`, `title`, `body`, timestamps; deferrable unique `(chapter_id, position)` | `app/kernel/contracts/novel.py:113-152` |
-| Writing versioning today = optimistic concurrency only: `expected_version` CAS on body writes, absent stamp = overwrite, 409 carries the stored scene; autosave debounce 800 ms | `writing/schemas.py:240-246`; `writing/service.py:859-918` (CAS `:901-906`); `useAutosave.ts:51,148-176` |
-| No `scene_versions` table, no comment/annotation model, no `ReviewDecision` in `app/` | search 2026-12-12 (only `SceneVersionConflict`, `web/lib/query.ts:1673`) |
-| Split: old scene keeps its id and takes the first part, new scene (new id) the rest, undo deletes the created scene | `writing/service.py:934-1082` |
-| Import revision: matched chapter's scenes are deleted and recreated with new ids; guard is prose equality + timestamps, no textual diff | `app/kernel/interchange/engine.py:288-314,711-744` |
-| Existing "diff" precedents: prompts two-pane compare (no hunks), word-count delta on save; no diff library in Python or web deps | `prompts/schemas.py:60-64`, `service.py:280-289`, `PromptEditor.tsx:461-484`; `writing/service.py:868-871`; `pyproject.toml:7-27`, `web/package.json:15-29` |
-| 2.2 Proposal/Diff contract does not exist yet: no spec/plan for text hunks; the assistant-sessions `Proposal` is typed entity slots, not prose hunks | `ROADMAP.md:122`; `2026-11-20-assistant-sessions-design.md:5-8,24-25`; `chat/schemas.py:199-208` |
-| Stitch drafts exist for both faces (side-by-side diff reader, comment column, cursor-position new-comment) but are Phase 3 geometry with threads/AI extras | `docs/design/stitch/screens/editing/revision-history.html`, `editorial-comments.html`; index `docs/design/stitch/README.md:146-147` |
-| Editor: pared TipTap (`PROSE_EXTENSIONS`), decorations only for zen dimming, selection `(from,to)` used for the floating bar and split, parent receives only whole-body strings; no exported passage type, no comment decoration | `writing/web/SceneEditor.tsx:206-210,343-390,650-652`; `EditorColumn.tsx:372-385`; `SceneSplit.tsx:127-147` |
+| Writing versioning today = optimistic concurrency only: `expected_version` CAS on body writes, absent stamp = overwrite, 409 carries the stored scene; autosave debounce 800 ms | `writing/schemas.py:240-246` (unchanged lines); `writing/scenes.py:126-188` (CAS `:166-173`, commit `:186`); `useAutosave.ts` unchanged (`:51,148-176`) |
+| No `scene_versions` table, no comment/annotation model, no `ReviewDecision` in `app/` | search 2026-12-14 (only `SceneVersionConflict`, `planningQuery.ts:304`) |
+| Split: old scene keeps its id and takes the first part, new scene (new id) the rest; undo deletes the created scene **unless the successor carries `ScenePassage` links — then it refuses 409, nothing written** | `writing/scenes.py:201-278` (split), `:280-388` (undo), guard `:359-362`; `ScenePassage` `writing/models.py:48-70` |
+| Import revision: matched chapter's scenes are deleted and recreated with new ids; guard is prose equality + timestamps, no textual diff | `app/kernel/interchange/repositories.py:146-156` (replace), `merging.py:108-144` (guard); writing entry `writing/interchange.py:116-178` |
+| Existing "diff" precedents: prompts two-pane compare (no hunks), word-count delta on save; no diff library in Python or web deps | `prompts/schemas.py:60-64`, `prompts/service.py:299-308`, `PromptEditor.tsx:444-479`; `writing/scenes.py:180-185` (word-count delta); `pyproject.toml:7-27`, `web/package.json:15-29` |
+| 2.2 Proposal/Diff contract does not exist yet: no spec/plan for text hunks; the assistant-sessions `Proposal` is typed entity slots, not prose hunks. The landed free-chat sink is an ephemeral editor ghost proposal (Tab/Esc), explicitly no backend/per-hunk contract — adjacent seam, not 2.2 | `ROADMAP.md:123`; `2026-11-20-assistant-sessions-design.md:5-8,24-25`; `chat/schemas.py:233-242` |
+| Stitch drafts exist for both faces (side-by-side diff reader, comment column, cursor-position new-comment) but are Phase 3 geometry with threads/AI extras | `docs/design/stitch/screens/editing/revision-history.html`, `editorial-comments.html`; index `docs/design/stitch/README.md:154-155` |
+| Editor: pared TipTap (`PROSE_EXTENSIONS` `SceneEditor.tsx:231-246`); decorations exist for zen dimming (`zenFocus.ts:143` extension, `:80/:108` decorations) and the free-chat sink (`sinkPlugin.ts:275`); selection `(from,to)` used for the floating bar (`:202-220`, `coordsAtPos :209-210`) and split (`SceneSplit.tsx:106-179`); parent receives only whole-body strings (`EditorColumn.tsx:376-392`); no exported passage type, no comment decoration; the selection bar is suppressed while a sink proposal is active (`SceneEditor.tsx:566`) |
 | N→editor / N→stored offset maps exist in spec only (formatting wave §5.8 M6, `:400-441`), not as code in `app/kernel/content/` or `web/lib/content/` | `2026-11-30-formatting-wave-design.md:379-441` |
-| Writing capability shape: `router.py` (`/api/writing`, `:72`; scene sub-resources `:654-822`), `service.py`, `repository.py`, `schemas.py`, `models.py`, `web/` + `e2e/` (8 legs, `conftest.py:32-83` stack fixture) | `app/capabilities/writing/` (`capability.yaml:1-8` carries facts only) |
-| Migration conventions: model + revision in one commit, `just db-revision` autogenerate then read/fix, downgrade without body raises | `CONTRIBUTING.md:135-148`; `justfile:283-285`; precedents `9d3b71c4ae52_*.py:43-78,147-157`, `a2a1bab7a298_*.py:41-118` |
+| Writing capability shape (post seam-split): facade `service.py` over mixins (`scenes.py`, `base.py:26-36` scope), `scenes_routes.py` (`/api/writing` `:24`, scene routes `:27-190`; typed `DomainError` handling, handlers return the service call), `scene_repository.py:22`, `DailyWords` + `ScenePassage` in `models.py:26-70`, `web/` + `e2e/` (**10 legs**, `conftest.py:32-83` stack fixture) | `app/capabilities/writing/` (`capability.yaml:1-8` unchanged, facts only) |
+| Migration conventions: model + revision in one commit, `just db-revision` autogenerate then read/fix, downgrade without body raises | `CONTRIBUTING.md:135-148`; `justfile:264-266` (`db-revision`), `:270-280` (`generate`/`check-generated`); precedents `9d3b71c4ae52_*.py:43-78,147-157`, `a2a1bab7a298_*.py:41-118` |
 | Concept decisions already taken: anchor = quote + prefix/suffix, not offset; TipTap decorations not marks; re-resolve or mark stale, never silent carry-over | concept §9.2 (`:397-424`), §13 (`:746-770`); adopted by the evidence foundation §6.2/§6.5 (`:314-470`) |
 
 ## 5. Approaches considered
@@ -322,7 +328,7 @@ in §7 are the same axes, numbered for the approval conversation.
 - `scene_id` is a value, not a foreign key — deliberately the
   `SourceVersion` choice (Q2, `knowledge/models.py:57-58,81-82`): a scene
   split keeps the old id on the first half, an import revision replaces
-  ids wholesale (`engine.py:304-314`); a cascading FK would silently
+  ids wholesale (`interchange/repositories.py:146-156`); a cascading FK would silently
   delete history on operations that today do not ask. The novel is the
   deletion unit, exactly as for `SourceVersion`. The read model derives
   reachability from live scenes; a version whose scene is gone is simply
@@ -337,10 +343,11 @@ in §7 are the same axes, numbered for the approval conversation.
   history index above is the only one. `restored_from_version_id` is a
   self-reference to `scene_versions` (a value, no FK constraint named after
   knowledge's `SourceVersion` — the name collision is avoided deliberately).
-- **One writer**, in `WritingService`:
+- **One writer**, in the writing service's scene mixin (`scenes.py`;
+  `WritingService` is a composing facade, `service.py:48-56`):
   `append_scene_version(scene, *, kind, label=None, restored_from_version_id=None)`.
   It reads the scene under its own scope (the scene row the calling
-  transaction already holds — split's CAS `:952-955` included), hashes the
+  transaction already holds — split's CAS `scenes.py:236-239` included), hashes the
   stored body with the kernel `content_hash`, dedups consecutively, and
   flushes without committing. It does **not** re-resolve comments itself:
   re-resolution is hooked at the body-write sites (§6.3) after the new text
@@ -350,12 +357,15 @@ in §7 are the same axes, numbered for the approval conversation.
   the same function with `kind` extended by that contract's own decision —
   not pre-decided here.
 - Kinds are a closed tuple in code (`SCENE_VERSION_KINDS`), the tree's
-  vocabulary pattern (the tree's one `CheckConstraint` precedent is kernel jobs', `jobs/models.py:69`).
+  vocabulary pattern (the tree's `CheckConstraint` precedents are kernel-side: `jobs/models.py:70-73`, `embeddings/models.py:73-76`).
 
 ### 6.2 Endpoints and restore semantics
 
-Under the existing `/api/writing` prefix (`router.py:72`), beside the
-scene sub-resources (`:654-822`):
+Under the existing `/api/writing` prefix (`scenes_routes.py:24`, mounted
+by the `router.py` facade), beside the scene sub-resources
+(`scenes_routes.py:27-190`), following the current handler shape (typed
+errors handled centrally — `writing/errors.py:13,77`,
+`app/kernel/errors.py:60,80` — no per-handler try/except):
 
 - **Flush first (snapshot, restore, comment creation).** All three actions
   race the editor's dirty state: autosave debounces 800 ms
@@ -365,7 +375,7 @@ scene sub-resources (`:654-822`):
   freshly typed words would resolve against saved text that lacks them.
   The tree already owns the required pattern — split flushes, checks the
   outcome is `clean`/`saved`, and only then sends `documentVersion()`
-  (`WorkspacePage.tsx:722-737`, `useAutosave.ts:58-82`). Snapshot, restore
+  (`WorkspacePage.tsx:830-886` — flush `:833`, outcome gate `:840`, stamp `:845`; `useAutosave.ts:58-82`, unchanged). Snapshot, restore
   and comment creation follow it verbatim: flush → outcome gate →
   `expected_version` = the flushed document version. A restore attempted
   while the editor held unsaved text additionally confirms first, with
@@ -389,12 +399,12 @@ scene sub-resources (`:654-822`):
 - `POST   /scenes/{scene_id}/versions/{version_id}/restore` — with
   `expected_version`: a single **non-committing-until-complete**
   `restore_scene_version` service method (it must not call `update_scene`,
-  which commits itself at `service.py:919` and would strand the appended
+  which commits itself at `scenes.py:186` and would strand the appended
   row): lock/read the scene under scope, CAS-check against
-  `expected_version` (the `:901-906` check shape, 409 carrying the stored
+  `expected_version` (the `scenes.py:166-173` check shape, 409 carrying the stored
   scene), write the body, apply the same word-count delta and
   `novel.updated_at` touch a normal body write applies
-  (`service.py:868-871,908-918`) — a restore is an edit for activity
+  (`scenes.py:180-185`; novel touch via `scene_repository.py:177,203,217`) — a restore is an edit for activity
   purposes — then append `kind="restore"`,
   `restored_from_version_id=<restored id>` (**unless** live text already
   equals it: answer the live row, write nothing), re-resolve the scene's
@@ -403,7 +413,7 @@ scene sub-resources (`:654-822`):
 
 All reads/writes go through scoped repositories
 (`SceneVersionRepository`/`SceneCommentRepository` as `ScopedRepository`
-subclasses, `repository.py` pattern `:78-607`); every version/comment
+subclasses, `scene_repository.py:22` pattern); every version/comment
 endpoint verifies `version.scene_id == path scene_id` (and user scope);
 violations answer 404, the tree's shape.
 
@@ -497,10 +507,13 @@ violations answer 404, the tree's shape.
 ### 6.4 Editor embedding and the N→editor map
 
 - A **comment action** joins the existing floating selection bar
-  (`SceneEditor.tsx:206-210` precedent, `coordsAtPos`): "Comment on
-  passage" opens the panel with the selection's text; an empty selection
-  offers the scene-level form. The production parent today receives only
-  whole-body strings (`EditorColumn.tsx:381-384`) — the selection text is
+  (`SceneEditor.tsx:202-220` precedent, `coordsAtPos :209-210`): "Comment
+  on passage" opens the panel with the selection's text; an empty selection
+  offers the scene-level form. The action joins the bar's existing
+  eligibility, which now also requires no active free-chat sink proposal
+  (`sinkProposal === null`, `SceneEditor.tsx:566`) — no commenting on a
+  passage that is itself an unaccepted sink ghost. The production parent
+  today receives only whole-body strings (`EditorColumn.tsx:376-392`) — the selection text is
   lifted through a new, narrow callback prop on `SceneEditor`
   (`onSelectionText` shape settled by the builder, Task 4).
 - **Flush before commenting, too:** the selection may contain words the
@@ -508,7 +521,8 @@ violations answer 404, the tree's shape.
   flush → outcome gate as snapshot/restore (§6.2) before it sends quote
   and context — otherwise creation 422s on the author's own freshest words.
 - **Decorations, not marks** (concept §13): a TipTap plugin beside the zen
-  plugin (`SceneEditor.tsx:343-366` shape) draws `Decoration.inline` spans
+  plugin (the extracted zen plugin's shape, `zenFocus.ts:143`, is the
+  template) draws `Decoration.inline` spans
   at the checked offsets for `current`/`shifted` anchors. `stale` and
   `ambiguous` draw the panel badge only — no checked position exists, and
   drawing one would be the guess §6.3 forbids.
@@ -525,7 +539,7 @@ violations answer 404, the tree's shape.
   label, per-version diff view (side-by-side per the draft's centre pane,
   `revision-history.html:239`), restore behind the §6.2 confirmation (save
   conflicts surface through the existing footer indicator,
-  `EditorColumn.tsx:248-257`, not a dialog); (b) a comments face — panel beside the prose
+  `EditorColumn.tsx` `SaveFoot :243-261`, not a dialog); (b) a comments face — panel beside the prose
   (the draft's third column reduced to thread-less list, resolve/reopen,
   anchor badge, jump-to-passage that places the cursor via the map).
   Mount contract (fixed here, geometry from Task 1): both faces are
@@ -566,7 +580,7 @@ Body writes that change scene identity are the places anchors and history
 are most easily lost; each states its rule here so the plan's tests pin
 behaviour instead of discovering it.
 
-- **Split** (`service.py:934-1012`): first snapshot the whole pre-split
+- **Split** (`scenes.py:201-278`): first snapshot the whole pre-split
   body on the old scene (`kind="split"`) inside the split transaction,
   before the body is cut. After the cut, re-resolution (§6.3) runs against
   the **new** texts, in this order per comment on the old scene: resolve
@@ -578,15 +592,22 @@ behaviour instead of discovering it.
   scene, verdict from the first-half resolution (`ambiguous`/`stale`).
   Re-resolution never runs against the pre-split body (it would be a
   no-op that then strands second-half comments invisibly).
-- **Undo-split** (`service.py:1013-1088`, deletes the created scene):
-  snapshot the merged body on the surviving scene (`kind="split"`) after
-  the merge write; comments stranded on the deleted scene's id re-resolve
-  against the merged text — unique hit re-homes to the surviving scene,
-  otherwise the comment moves to the surviving scene as `stale` (visible
-  in its panel). Undo never cascades a comment away with the scene row:
-  `scene_id` is a value (§6.1), so nothing is deleted by the row's death.
-- **Import revision** (`WritingService.import_novel`, `service.py:1223ff`,
-  driving `engine.py:304-314`'s delete-and-recreate): before the engine
+- **Undo-split** (`scenes.py:280-388`, deletes the created scene):
+  **since the planning base, undo is refused (409, nothing written) when
+  the successor scene carries `ScenePassage` links** (`scenes.py:359-362`,
+  under chapter lock) — a refused undo changes no body, so no
+  re-resolution and no re-homing arise; the author detaches passages
+  first, then undoes. When undo proceeds: snapshot the merged body on
+  the surviving scene (`kind="split"`) after the merge write; comments
+  stranded on the deleted scene's id re-resolve against the merged text —
+  unique hit re-homes to the surviving scene, otherwise the comment moves
+  to the surviving scene as `stale` (visible in its panel). Undo never
+  cascades a comment away with the scene row: `scene_id` is a value
+  (§6.1), so nothing is deleted by the row's death.
+- **Import revision** (`WritingService.import_novel` now in
+  `writing/interchange.py:116-178`, driving
+  `interchange/repositories.py:146-156`'s delete-and-recreate under the
+  `merging.py:108-144` guard): before the engine
   replaces a chapter's scenes, snapshot each replaced scene on its old id
   (`kind="import-replace"`). After the replace, resolve every comment of
   the replaced scenes against the chapter's new scenes in position order:
@@ -683,10 +704,10 @@ approves §6 as written.
 
 | Surface | Change |
 |---|---|
-| Schema | New `scene_versions`, `scene_comments` in `writing/models.py`; **two** Alembic revisions — one per task, so each task's commit carries its own model change + revision (`CONTRIBUTING.md:135-148`) — generated by `just db-revision`, downgrade without body; registration is by convention (`migrate.py:183-218`), no registry edit expected. Revision files live under `app/kernel/db/migrations/versions/`, which makes them SHARED scope (§9) |
-| Backend | `WritingService.append_scene_version`, non-committing `restore_scene_version`, version/comment methods (`service.py`); required `SceneVersionRepository`/`SceneCommentRepository` scoped subclasses in `repository.py` (no optional direct selects — rule 4); schemas in `schemas.py`; endpoints in `router.py` (§6.2/§6.3); hooks in `update_scene`, `split_scene`, undo-split, `import_novel` (§6.3/§6.6); kernel imports only from `app/kernel/evidence/` + `app/kernel/content/` |
+| Schema | New `scene_versions`, `scene_comments` in `writing/models.py`; **two** Alembic revisions — one per task, so each task's commit carries its own model change + revision (`CONTRIBUTING.md:135-148`) — generated by `just db-revision`, downgrade without body; registration is by convention (`revisions.py:144-179`), no registry edit expected. Revision files live under `app/kernel/db/migrations/versions/`, which makes them SHARED scope (§9) |
+| Backend | `append_scene_version`, non-committing `restore_scene_version`, version/comment methods in the writing scene mixin (`scenes.py`); required `SceneVersionRepository`/`SceneCommentRepository` scoped subclasses in `scene_repository.py` (no optional direct selects — rule 4); schemas in `schemas.py`; endpoints in `scenes_routes.py` following the typed-error handler shape (§6.2/§6.3); hooks in `update_scene`, `split_scene`, undo-split, `import_novel` (`writing/interchange.py`) (§6.3/§6.6); kernel imports only from `app/kernel/evidence/` + `app/kernel/content/`. Web data hooks land in `writing/web/writingQuery.ts` / `structure.ts` (the shell `web/lib/query.ts` hub is now a re-export facade) |
 | Diff | New derived read model in writing service (stdlib `difflib`, `autojunk=False`); comparison in normal form, rendering of stored blocks via `parse_document`/`serialize_document` (§5.3A); paragraph + token caps with honest fallbacks |
-| Web editor | Selection callback + comment action with flush gate (`SceneEditor.tsx`, `EditorColumn.tsx`); decorations plugin; `anchorMap.ts` (N→editor positions, pure + unit-tested); panel + history faces at the §6.4 mount contract; **generated files regenerated via `just generate` in every endpoint-adding task** (OpenAPI + typed client included, `justfile:291-311`) and committed with the task — `just check` alone does not cover them |
+| Web editor | Selection callback + comment action with flush gate (`SceneEditor.tsx`, `EditorColumn.tsx`); decorations plugin; `anchorMap.ts` (N→editor positions, pure + unit-tested); panel + history faces at the §6.4 mount contract; **generated files regenerated via `just generate` in every endpoint-adding task** (OpenAPI + typed client included — `justfile:270-280`, toolchain now `openapi-typesafe`) and committed with the task — `just check` alone does not cover them |
 | i18n | New `writing.*` keys in `en`/`de`/`fr` catalogs, sorted, plural-complete; honest copy for snapshot-on-comment and anchor states |
 | E2E | New legs in `writing/e2e/` (versions+restore+diff; comment lifecycle + anchor drift) on the existing stack fixture (`conftest.py:32-83`); no new capability folder |
 | Docs | `docs/features/INDEX.md:152-153` rows updated in the implementing change (state follows the tree); ROADMAP stays as is — the contract row text already matches |
@@ -703,7 +724,7 @@ approves §6 as written.
   §6.5. No change to `knowledge` and no kernel *code* change is planned
   (imports only). Verification scope is nevertheless all-suite: the two
   Alembic revisions are files under `app/kernel/db/migrations/versions/`,
-  and `scripts/affected.py:43-50` puts all of `app/kernel/` in SHARED —
+  and `scripts/affected.py:73-86` puts all of `app/kernel/` in SHARED —
   "a change here can break any suite, so it owes all of them." The plan
   budgets the all-suite run at branch level (§11); there is no
   zero-kernel-change shortcut for a schema change.
@@ -717,8 +738,7 @@ approves §6 as written.
   (drafts before code; archived HTML never hand-edited). The drafts'
   thread/AI geometry is explicitly out of the contract scope (§2).
 - **TipTap/ProseMirror (landed).** Decorations API already in use for zen
-  dimming; ghost continuation (`SceneEditor.tsx:38-63`) is a regression
-  witness, not a dependency.
+  dimming (`zenFocus.ts`); ghost continuation is a regression witness, not a dependency. The landed free-chat sink (`sinkPlugin.ts`) suppresses the selection bar while active (`SceneEditor.tsx:566`) — the comment action inherits that eligibility (§6.4); the sink is not contract 2.2.
 
 ## 10. Tasks (summary; the plan carries the detail)
 
@@ -796,7 +816,7 @@ vitest for the web units, `just test-e2e-file` per leg, migration gates in
 + `just check-generated` in every endpoint-adding task, and at branch
 level `just verify all` — all suites, because the Alembic revisions under
 `app/kernel/db/migrations/versions/` are SHARED scope
-(`scripts/affected.py:43-50`) even though no kernel code changes; one
+(`scripts/affected.py:73-86`) even though no kernel code changes; one
 E2E stack at a time on this machine, so the all-suite run is scheduled,
 not improvised. A gate counts only when its output was read. No flake is
 skipped or re-rolled (CONSTRAINTS).
