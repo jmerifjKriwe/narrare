@@ -81,6 +81,7 @@ PROFILE_LABEL = t("settings.ai.task.profile")
 PROFILE_DISABLED_NOTE = re.compile(r"Ein Ausgabe-Profil speichert mit der Modell-Zuweisung")
 AUDIT_BADGE = t("settings.ai.task.audit.badge")
 REFUSED = t("settings.refused")
+CUSTOM_INVALID = t("settings.ai.profile.customInvalid")
 KEY = "sk-test-keyonce-7a3f"
 
 
@@ -364,6 +365,26 @@ def test_the_assignment_rides_with_its_profile_and_the_resolved_number(
     # that family is pinned in the unit suite.
     profile_select.select_option(label="Benutzerdefiniert (eigener Wert)")
     custom = row.get_by_label(t("settings.ai.profile.customInput"))
+
+    # An unparseable value names the expected whole-number range beside the
+    # field and wires that error into the input's accessible description.
+    custom.fill("abc")
+    expect(custom).to_have_attribute("aria-invalid", "true")
+    error_id = "ai-rules-task-custom-error-writing.continuation"
+    assert error_id in (custom.get_attribute("aria-describedby") or "")
+    error = row.locator(f'[id="{error_id}"]')
+    expect(error).to_be_visible()
+    expect(error).to_have_role("alert")
+    expect(error).to_have_text(CUSTOM_INVALID)
+
+    # A valid value clears the invalid face and retires the error from both
+    # the description and the row.
+    custom.fill("7000")
+    expect(custom).to_have_attribute("aria-invalid", "false")
+    assert error_id not in (custom.get_attribute("aria-describedby") or "")
+    expect(row.locator(f'[id="{error_id}"]')).to_have_count(0)
+    expect(row.get_by_text(CUSTOM_INVALID)).to_have_count(0)
+
     custom.fill("999999")
     custom.blur()
     expect(

@@ -2020,4 +2020,33 @@ describe("Task 9 — D2 heading, shared fields, D3 doors, D8 custom wiring", () 
     expect((input as HTMLInputElement).getAttribute("aria-invalid")).toBe("true");
     expect((input as HTMLInputElement).className).toContain("rounded-[var(--radius-control)]");
   });
+
+  it("the unparseable custom value names its expected input and restores on a valid value", async () => {
+    models = [model({ max_output_tokens: null, catalog_max_output_tokens: 64_000 })];
+    assignments = [{ task_key: "writing.continuation", profile_id: "m-1", output_profile: "custom", output_profile_custom: 6_000 }];
+    tasks = [
+      task({ profile_id: "m-1", profile_name: "Cloud-Schreiber", kind: "openai-chat", output_profile: "custom", resolved_output_tokens: 6_000 }),
+      ...freshTasks().slice(1),
+    ];
+    renderPage();
+    await screen.findAllByTestId("task-row");
+    const input = await screen.findByLabelText(catalogText(de, "settings.ai.profile.customInput"));
+    fireEvent.change(input, { target: { value: "abc" } });
+
+    expect((input as HTMLInputElement).getAttribute("aria-invalid")).toBe("true");
+    const describedBy = (input as HTMLInputElement).getAttribute("aria-describedby") ?? "";
+    expect(describedBy).toContain("ai-rules-task-custom-hint-writing.continuation");
+    expect(describedBy).toContain("ai-rules-task-custom-knownmax-writing.continuation");
+    expect(describedBy).toContain("ai-rules-task-custom-error-writing.continuation");
+    const error = document.getElementById("ai-rules-task-custom-error-writing.continuation");
+    expect(error).not.toBeNull();
+    expect(error?.getAttribute("role")).toBe("alert");
+    expect(error?.textContent).toBe(catalogText(de, "settings.ai.profile.customInvalid"));
+
+    fireEvent.change(input, { target: { value: "7000" } });
+    expect((input as HTMLInputElement).getAttribute("aria-invalid")).toBe("false");
+    const describedByAfter = (input as HTMLInputElement).getAttribute("aria-describedby") ?? "";
+    expect(describedByAfter).not.toContain("ai-rules-task-custom-error-writing.continuation");
+    expect(document.getElementById("ai-rules-task-custom-error-writing.continuation")).toBeNull();
+  });
 });
