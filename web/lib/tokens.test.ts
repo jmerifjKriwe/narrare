@@ -914,8 +914,9 @@ function corpusFiles(): string[] {
  * not a call site — so the ratchet judges only what could reach the
  * browser as a class. Template `${...}` expressions are code: strings
  * nested inside them are collected, the expression code itself is not.
- * Single/double-quoted strings end at newline (JS law), which also bounds
- * a JSX-text apostrophe to its own line. Regex literals are consumed
+ * Single/double-quoted strings end at newline (JS law) unless opened
+ * right after `=` — a JSX attribute literal, which may span lines —
+ * which also bounds a JSX-text apostrophe to its own line. Regex literals are consumed
  * whole in code (prev-token heuristic): a `/` after an operator, opener
  * or keyword opens one, after an operand it divides — so a regex body
  * holding `/*`, a backtick or a quote never desyncs the frame stack.
@@ -965,7 +966,7 @@ function stringContents(source: string): string {
   type Frame =
     | { kind: "code"; braces: number }
     | { kind: "template" }
-    | { kind: "string"; quote: string };
+    | { kind: "string"; quote: string; attr: boolean };
   const stack: Frame[] = [{ kind: "code", braces: 0 }];
   const top = (): Frame => stack[stack.length - 1]!;
   let i = 0;
@@ -981,7 +982,7 @@ function stringContents(source: string): string {
         flush();
         operand();
         i += 1;
-      } else if (ch === "\n") {
+      } else if (ch === "\n" && !frame.attr) {
         stack.pop();
         flush();
         operand();
@@ -1058,7 +1059,13 @@ function stringContents(source: string): string {
       const end = source.indexOf("*/", i + 2);
       i = end < 0 ? source.length : end + 2;
     } else if (ch === '"' || ch === "'") {
-      stack.push({ kind: "string", quote: ch });
+      // A quote right after `=` opens an attribute/assignment value. A
+      // JS string cannot span a newline (syntax error), so the only
+      // strings that legitimately continue past one are JSX attribute
+      // literals — those stay whole (attr); every other string still
+      // ends at the newline, which is also the resync after an
+      // apostrophe in JSX text.
+      stack.push({ kind: "string", quote: ch, attr: prevChar === "=" });
       operand();
       i += 1;
     } else if (ch === "`") {
@@ -1129,6 +1136,24 @@ describe("the ratchet lexer", () => {
     // attribute, not regex body.
     const source = 'const x = <><span>x</span><button className="transition-all">Go</button></>;';
     expect(stringContents(source).match(/transition-all/g)).toHaveLength(1);
+  });
+
+  it("keeps a multiline JSX attribute value whole", () => {
+    // JSX attribute literals may span lines (unlike JS strings): the
+    // class after the line break is still attribute content.
+    const source = [
+      'const x = <div className="flex',
+      '  transition-all" />;',
+    ].join("\n");
+    expect(stringContents(source).match(/transition-all/g)).toHaveLength(1);
+  });
+
+  it("still ends an ordinary string at the newline (JSX text apostrophe resync)", () => {
+    const source = [
+      "const x = <p>don't stop</p>;",
+      "const c = 'rounded';",
+    ].join("\n");
+    expect(stringContents(source).match(/rounded/g)).toHaveLength(1);
   });
 });
 describe("the corpus call-site ratchet (D12 upper bound; transition-all zero)", () => {
