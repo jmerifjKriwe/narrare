@@ -20,6 +20,20 @@ Commits follow [Conventional Commits](https://www.conventionalcommits.org/).
 
 ---
 
+## [0.10.1](https://github.com/jmerifjKriwe/narrare/compare/v0.10.0...v0.10.1) (2026-12-14)
+
+
+### 🐛 Bug Fixes
+
+* **api:** refuse requests with a non-configured Host ([261b2d8](https://github.com/jmerifjKriwe/narrare/commit/261b2d8be78dc0b24bbef33f5a5314409419ac42))
+* bring screenshots, demo films and setup copy up to date ([c41f311](https://github.com/jmerifjKriwe/narrare/commit/c41f311cdaeedcb695d7ba55d3eeab598597ac4e))
+* **kernel:** re-vet stored cleartext endpoints at use and fix IDN host matching ([783586f](https://github.com/jmerifjKriwe/narrare/commit/783586f2da26b4999d828b7220669706efc64f7f))
+* **knowledge:** entity PATCH validation returns coded 422 body ([b0b799c](https://github.com/jmerifjKriwe/narrare/commit/b0b799cb38ad9b3ea2b316977d103e906a333610))
+* **network:** refuse cleartext keys to suffix-named hosts ([fc6943a](https://github.com/jmerifjKriwe/narrare/commit/fc6943a1e6e31bfb3f85f76bcf08b9af320c0f28))
+* **settings:** list gate-refused providers as none and mask short keys ([71aaa00](https://github.com/jmerifjKriwe/narrare/commit/71aaa009f5b87158843643fbf1a2675710cb70f9))
+* **settings:** stop returning provider keys on create ([f733168](https://github.com/jmerifjKriwe/narrare/commit/f733168cfc68a2cf9e6695c64c8d69e0a44d4a6d))
+* **writing:** keep the book settings dialog clean when a post-save refetch lands late ([e6e8870](https://github.com/jmerifjKriwe/narrare/commit/e6e887002661759f2ca52aa7d48827477db5eff1)), closes [#1360](https://github.com/jmerifjKriwe/narrare/issues/1360)
+
 ## [0.10.0](https://github.com/jmerifjKriwe/narrare/compare/v0.9.0...v0.10.0) (2026-12-12)
 
 
