@@ -4,9 +4,11 @@
 > this change; implementation starts only after a dedicated release per
 > contract.
 > **Date:** 2026-12-12
-> **Contract:** `ROADMAP.md:123` — "Voice profile | One profile shape for an
+> **Refreshed:** 2026-12-14 against main `7ead032a2` (merge `54ee11056` on
+> this branch); citations updated to the moved lines, decisions D1–D9 unchanged.
+> **Contract:** `ROADMAP.md:124` — "Voice profile | One profile shape for an
 > author and for a character | Author voice, character voice, drift, voice
-> check". Phase 2 exit (`ROADMAP.md:132-133`): every later family is built
+> check". Phase 2 exit (`ROADMAP.md:133-134`): every later family is built
 > as a variant of a contract, not as a new subsystem.
 > **Lane:** A — new schema, new endpoints, new user-visible surfaces
 > (`AGENTS.md`, Lane A). One implementer and one reviewer per task, one
@@ -22,7 +24,7 @@
 ## 1. Intent and why
 
 Phase 2 exists because "eleven analysis reports must not become eleven
-schemas" (`ROADMAP.md:116-117`). Voice is the clearest case: four later
+schemas" (`ROADMAP.md:117-118`). Voice is the clearest case: four later
 features each want "how does X write/speak", and each would otherwise invent
 its own profile:
 
@@ -120,7 +122,7 @@ for this contract:
 Governance budget (spec §8, `CONSTRAINTS.md` closing section): no new rule,
 registry, check script or mandatory document is proposed by this contract.
 
-## 4. IST state (verified 2026-12-12 at branch base `f7fb302ec`)
+## 4. IST state (verified 2026-12-12 at branch base `f7fb302ec`; citations refreshed 2026-12-14 against main `7ead032a2`, see banner)
 
 ### 4.1 Character side — designed, drawn, deliberately absent in code
 
@@ -130,11 +132,11 @@ registry, check script or mandatory document is proposed by this contract.
   is only the `type="character"` value of `ENTITY_TYPES`
   (`knowledge.py:21-34`). There is no Character table or class.
 - API schemas mirror the absence: `EntityRead/EntityUpdate`
-  (`app/capabilities/knowledge/schemas.py:301-330`), `EntityCreate` (`:363-377`).
-- UI: `DossiersPage.tsx:357-372` renders `dossier-psych-gap` and
+  (`app/capabilities/knowledge/schemas.py:315-344`), `EntityCreate` (`:377-391`).
+- UI: `DossiersPage.tsx:358-373` renders `dossier-psych-gap` and
   `dossier-linguistic-gap` as `aria-disabled` dashed areas with the
   `laterWaveNote` text; only the headings are real.
-- E2E pins the gap: `test_dossiers_e2e.py:163-175` asserts both areas are
+- E2E pins the gap: `test_dossiers_e2e.py:163-173` asserts both areas are
   disabled, carry the later-wave note and contain no button.
 - Inventory: Psychological profile and Linguistic profile (`INDEX.md:96-97`),
   state `designed`, Phase 2. Gap ledger rows 2–3
@@ -151,7 +153,7 @@ registry, check script or mandatory document is proposed by this contract.
   `daily_goal_words`, the four atelier wizard defaults
   (`author_typology, dramatic_form, ai_role, canon_strictness`,
   `user.py:36-39`) and identity prefs (`locale, theme, ai_disabled`).
-- The settings "Autoren-Profil" (`app/capabilities/settings/web/profileForm.tsx:2-7,52-57`)
+- The settings "Autoren-Profil" (`app/capabilities/settings/web/profileForm.tsx:48-53`)
   edits only `author_name + daily_goal_words`.
 - `Novel.author` (`app/kernel/contracts/novel.py:47`) is the export running
   head — a byline string, not a profile.
@@ -170,26 +172,26 @@ registry, check script or mandatory document is proposed by this contract.
   written-once `outcome`; `knowledge/evidence.py:186-235` starts a run,
   `:250-259` closes it. Migrations `9d3b71c4ae52_…evidence_run_foundation`
   (2026-12-03) and `a2a1bab7a298_add_evidence_spans` (2026-12-04) are in
-  `app/kernel/db/migrations/versions/` (single head `eaf568b9ffc7…`, 2026-12-07).
+  `app/kernel/db/migrations/versions/` (single head `bed4cdecd2b1…`, 2026-12-12; 35 revisions at refresh).
   But `AnalysisRun` serves only the consistency check today
-  (`knowledge/jobs.py:750,872`); extraction explicitly has no run
+  (`knowledge/consistency.py:263,385 (jobs.py is now a facade)`); extraction explicitly has no run
   (`2026-12-01-evidence-run-foundation-design.md:1110-1112`).
 - **Phase 2.1 (uniform run) and 2.2 (proposal/diff) are roadmap lines only**
-  (`ROADMAP.md:121-122`): no generic run abstraction and no hunk/diff model
+  (`ROADMAP.md:122-123`): no generic run abstraction and no hunk/diff model
   exist in `app/`, `docs/superpowers/specs/` or `plans/` (verified by
   search). Narrower proposals exist (`chat` entity-interview `Proposal`,
-  `app/capabilities/chat/schemas.py:199,241,280`; `EntitySuggestion`,
+  `app/capabilities/chat/schemas.py:224-242,275,314`; `EntitySuggestion`,
   `contracts/knowledge.py:132-156`) but are not the generic contract.
-- **Prompt registry** exists (`app/kernel/prompts/registry.py:99,152-199`;
+- **Prompt registry** exists (`app/kernel/prompts/registry.py:109,162`;
   overrides `models.py:34-76,107-140`, replaced in place, no history) with
   fingerprinting (`fingerprint.py:154-183`).
 - **Capability shape**: knowledge and writing each carry
   `capability.yaml, router.py, service.py, repository.py, schemas.py,
-  models.py, prompts.py, tests/, e2e/, web/`; knowledge `models.py:1-28`
-  holds only the evidence/run tables while `Entity` sits in kernel
+  models.py, prompts.py, tests/, e2e/, web/`; knowledge `models.py`
+  holds only the evidence/run foundation tables (`SourceVersion:49`, `AnalysisRun:93`, `EvidenceSpan:158`) while `Entity` sits in kernel
   contracts — the precedent §6 relies on. Dossier ownership: knowledge
-  router (`app/capabilities/knowledge/router.py`, entity routes), UI route
-  `web/routes.tsx:96-108,137`.
+  router facade (`app/capabilities/knowledge/router.py:11-22` mounts per-resource routers; entity CRUD in `entities_routes.py:26-89`), UI route
+  `app/capabilities/knowledge/web/routes.tsx:96-107,137`.
 - **Migrations**: Alembic, human-reviewed revisions applied on startup
   (ADR-103, `docs/architecture/decisions/ADR-103-schema-migrations.md:57-62,105-106`;
   pointer `CONSTRAINTS.md:86`); naming `<12-hex-revision>_<snake_slug>.py`,
@@ -453,7 +455,7 @@ the author's; the owner decides at release of this contract.
   the API contract of §5.4; author —
   `GET`/`PATCH /api/settings/voice-profile?novel_id={optional}` with the
   resolution rule of A1 in the service.
-- **UI:** dossier psych/linguistic gap areas (`DossiersPage.tsx:357-372`)
+- **UI:** dossier psych/linguistic gap areas (`DossiersPage.tsx:358-373`)
   become editable profile cards (geometry per corrected Stitch draft —
   the W5 draft already draws both cards; a settings voice section has no
   draft yet, see §9); settings Autoren-Profil section gains the author
@@ -464,7 +466,7 @@ the author's; the owner decides at release of this contract.
 - **i18n:** knowledge + settings catalogs × `de/en/fr`; reuse existing
   profile headings where the draft wording fits.
 - **E2E legs:** `knowledge/e2e/test_dossiers_e2e.py` gap assertions
-  (`:163-175`) replaced by edit-and-persist assertions in the same test;
+  (`:163-173`) replaced by edit-and-persist assertions in the same test;
   new `settings/e2e/test_author_voice_profile_e2e.py` (default save,
   per-novel override, resolution precedence, byline untouched).
 - **Docs at landing:** gap ledger rows 2–3 resolved
@@ -476,10 +478,10 @@ the author's; the owner decides at release of this contract.
 
 | Contract / artefact | Relation |
 |---|---|
-| 2.1 Uniform run (`ROADMAP.md:121`) | **Soft.** Storage needs no run (`analysis_run_id` FK-free, §5.4). Any Phase 3 derivation that *writes* profile statements must record its run — by then 2.1 must exist or the built `AnalysisRun` precursor must be generalised. |
-| 2.2 Proposal and diff (`:122`) | **Soft.** Manual edits bypass it. AI-*proposed* profile changes (Phase 3) must arrive as proposals with per-hunk accept; 2.3 must not pre-empt its shape with a private accept flow. |
-| 2.4 Versions and comments (`:124`) | **Soft.** `example_lines` are plain user quotes now; evidence spans against immutable scene versions (evidence foundation) become linkable once 2.4 exists. No 2.3 field depends on it. |
-| 2.6 Series (`:126`) | **Later additive.** "A series owns canon and voice": a future series-scope row is an additive `subject_kind`/scope extension, explicitly not built now. |
+| 2.1 Uniform run (`ROADMAP.md:122`) | **Soft.** Storage needs no run (`analysis_run_id` FK-free, §5.4). Any Phase 3 derivation that *writes* profile statements must record its run — by then 2.1 must exist or the built `AnalysisRun` precursor must be generalised. |
+| 2.2 Proposal and diff (`:123`) | **Soft.** Manual edits bypass it. AI-*proposed* profile changes (Phase 3) must arrive as proposals with per-hunk accept; 2.3 must not pre-empt its shape with a private accept flow. |
+| 2.4 Versions and comments (`:125`) | **Soft.** `example_lines` are plain user quotes now; evidence spans against immutable scene versions (evidence foundation) become linkable once 2.4 exists. No 2.3 field depends on it. |
+| 2.6 Series (`:127`) | **Later additive.** "A series owns canon and voice": a future series-scope row is an additive `subject_kind`/scope extension, explicitly not built now. |
 | Evidence/run foundation (built, §4.3) | **Reused later, not consumed now.** Its `AnalysisRun`/`EvidenceSpan` are the Phase 3 write path for profile statements. |
 | Stitch drafts | **Hard for the settings surface.** The dossier cards are already drafted (W5 authority, gap ledger header). A settings voice section is undrafted; per "no undrafted code" (`ROADMAP.md` feature-complete §3) its UI task waits for a Stitch round + owner checkpoint (plan Task 1). |
 | Phase 3 unlocks | ANAL-007 author voice, ANAL-008 character voice, ANAL-009 drift, WRITE-010 voice check (`INDEX.md:76,141-143`) — consumers, not blockers. |
