@@ -20,7 +20,7 @@
 - Everywhere else use conditional spreads or key omission at the call site, including JSX props (`{...(v !== undefined ? { refusal: v } : {})}` instead of `refusal={v}`) and object literals forwarded to hooks/helpers. Preserve `null`: spread when the value is `null`, omit only when `undefined`, unless the site's current falsy-means-absent behavior is noted in the task.
 - Never hand-edit generated files: `web/lib/api/schema.d.ts` (generated from `web/lib/api/openapi.json`) and `web/lib/generated/**`. Generated-schema targets are fixed at call sites.
 - No silencing: no new `as` casts to bypass the flag, no `any`, no `@ts-expect-error`/`@ts-ignore`. Pre-existing casts stay untouched.
-- Counts always derive from ONE captured compiler output per verification: `pnpm --dir web exec tsc --noEmit --exactOptionalPropertyTypes --incremental false > /tmp/opencode/eopt.txt 2>&1`; derive folder count, repo total, and path-less count from that single capture.
+- Counts always derive from ONE captured compiler output per verification: `mkdir -p /tmp/opencode && pnpm --dir web exec tsc --noEmit --exactOptionalPropertyTypes --incremental false > /tmp/opencode/eopt.txt 2>&1`; derive folder count, repo total, and path-less count from that single capture.
 - Until Task 8, `web/tsconfig.json` is unchanged (the flag stays off repo-wide while errors remain).
 - Heavy gates (`just check`, `just test-frontend`, E2E, build): run via `openchamber-heavy wait "<label>"` then `openchamber-heavy claim <ticket> -- <command>` in the foreground of the shell, per repo convention; if the helper is unavailable, note it and run directly.
 - Implementer subagents edit and verify but do NOT commit and do NOT touch files outside their task's folder. The coordinator commits each task after independent review: conventional commit, hidden type (`refactor(web)` / `refactor(<capability>)`), trailer `Assisted-by: OpenCode (opencode-go/muse-ember-1.1-free)`, no `--no-verify`, no issue number in the subject. Task 8 commit body carries `Closes #1385`.
@@ -173,7 +173,7 @@
 
 - [ ] **Step 1: Capture pre-flip proof once.** CLI-flag capture: total 0, path-less 0.
 - [ ] **Step 2: Flip.** Add the one line to `web/tsconfig.json` `compilerOptions`. No other config change.
-- [ ] **Step 3: Verify under the flag.** `pnpm --dir web typecheck` — exit 0. `just check` — PASS. `just check-generated` — PASS. `just test-frontend` — PASS (full web suite). `just build` (`pnpm --dir web build`) — PASS. E2E: `just verify all` or the seven capability legs (prompts, settings, setup, shell, planning, knowledge, writing) — PASS; record which was run.
+- [ ] **Step 3: Verify under the flag.** `pnpm --dir web typecheck` — exit 0. `just check` — PASS. `just check-generated` — PASS. `just test-frontend` — PASS (full web suite). `just build` (`pnpm --dir web build`) — PASS. E2E: `just verify all` or the eight capability legs (prompts, settings, setup, shell, planning, knowledge, writing, chat) — PASS; record which was run.
 - [ ] **Step 4: Report.** Flag-on plain typecheck result, every gate outcome, and the 78 -> 0 ledger. Do not commit — the coordinator commits Task 8 with `Closes #1385` in the body after whole-branch review.
 
 ## Self-Review Notes

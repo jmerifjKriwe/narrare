@@ -33,10 +33,10 @@ let store: ConnectionSecrets = { ready: false };
 
 /**
  * A patch over the store that may clear a key field: a field patched with
- * `undefined` clears the stored value. This is the one type in the app that
- * admits an explicit `undefined` — the keys' clear-via-undefined contract —
- * so callers pass `{ embedKey: undefined }` directly; a conditional spread
- * would leave the stale key in the store instead of clearing it.
+ * `undefined` clears the stored value — this store's clear-via-undefined
+ * contract — so callers pass `{ embedKey: undefined }` directly; a
+ * conditional spread would leave the stale key in the store instead of
+ * clearing it.
  */
 type SecretsPatch = {
   [K in keyof Omit<ConnectionSecrets, "ready">]?: ConnectionSecrets[K] | undefined;

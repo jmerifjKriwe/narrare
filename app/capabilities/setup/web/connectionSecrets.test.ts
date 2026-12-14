@@ -47,7 +47,7 @@ describe("the connection secrets store", () => {
     setSecrets({ llmKey: "sk-5", embedKey: "sk-6" });
 
     // The key field emptied again: the explicit undefined clears the stored
-    // value — the one place in the app that may carry undefined on purpose.
+    // value — this store's patch may carry undefined on purpose, to clear it.
     setSecrets({ llmKey: undefined });
     expect(peekSecrets().llmKey).toBeUndefined();
     expect(peekSecrets().embedKey).toBe("sk-6");
