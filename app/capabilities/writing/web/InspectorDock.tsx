@@ -209,7 +209,7 @@ export function InspectorDock({
                   }
                   void navigate({ to: dock.path, params: { novelId: novel.id } });
                 }}
-                className={`flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-meta font-medium transition-all ${FOCUS} ${
+                className={`flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-meta font-medium transition-[background-color,color,box-shadow] ${FOCUS} ${
                   active
                     ? "bg-surface text-primary shadow-sm"
                     : "text-muted hover:bg-surface hover:text-foreground"

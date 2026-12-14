@@ -135,7 +135,7 @@ export function PromptBar({ continuation }: { continuation: Continuation }) {
               />
               <button
                 type="submit"
-                className={`flex shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3.5 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-all hover:opacity-95 ${FOCUS}`}
+                className={`flex shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3.5 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity] hover:opacity-95 ${FOCUS}`}
               >
                 <Icon name="spark" size={14} />
                 <span>{t("writing.workspace.promptBar.continue")}</span>

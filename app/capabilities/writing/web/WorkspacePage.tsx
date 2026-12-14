@@ -1380,7 +1380,7 @@ export function WorkspacePage() {
             type="button"
             onClick={() => void handleUndoSplit()}
             disabled={undoSplit.isPending}
-            className={`rounded bg-primary px-2.5 py-1 text-[11px] font-semibold text-primary-foreground transition-all hover:opacity-95 ${FOCUS} ${undoSplit.isPending ? "cursor-not-allowed opacity-60" : ""}`}
+            className={`rounded bg-primary px-2.5 py-1 text-[11px] font-semibold text-primary-foreground transition-[opacity] hover:opacity-95 ${FOCUS} ${undoSplit.isPending ? "cursor-not-allowed opacity-60" : ""}`}
           >
             {t("writing.workspace.split.undoAction")}
           </button>

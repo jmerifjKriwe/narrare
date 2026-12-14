@@ -88,7 +88,7 @@ export function GhostPending({
               onClick={onAccept}
               disabled={locked}
               aria-keyshortcuts={tabAccepts ? `Tab ${keys}+Enter` : `${keys}+Enter`}
-              className={`ml-2 inline-flex items-center gap-1.5 rounded-full bg-primary px-2 py-0.5 align-middle font-sans text-[11px] font-medium not-italic text-primary-foreground shadow-sm transition-all hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
+              className={`ml-2 inline-flex items-center gap-1.5 rounded-full bg-primary px-2 py-0.5 align-middle font-sans text-[11px] font-medium not-italic text-primary-foreground shadow-sm transition-[opacity] hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
             >
               <kbd className="rounded border border-primary-foreground/40 px-1 font-mono text-[10px]">
                 {tabAccepts ? "Tab" : `${modifier}+Enter`}
@@ -247,7 +247,7 @@ export function GhostError({
         <button
           type="button"
           onClick={onRetry}
-          className={`flex items-center gap-1 rounded bg-primary px-3 py-1 text-xs font-medium text-primary-foreground shadow-sm transition-all hover:opacity-95 ${FOCUS}`}
+          className={`flex items-center gap-1 rounded bg-primary px-3 py-1 text-xs font-medium text-primary-foreground shadow-sm transition-[opacity] hover:opacity-95 ${FOCUS}`}
         >
           <Icon name="refresh" size={13} />
           <span>{t("writing.workspace.ghost.retry")}</span>

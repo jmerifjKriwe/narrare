@@ -339,7 +339,7 @@ export function SceneSplitPanel({
           <button
             type="submit"
             disabled={busy}
-            className={`flex items-center gap-1 rounded bg-primary px-3 py-1 text-xs font-medium text-primary-foreground shadow-sm transition-all hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
+            className={`flex items-center gap-1 rounded bg-primary px-3 py-1 text-xs font-medium text-primary-foreground shadow-sm transition-[opacity] hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
           >
             {t(busy ? "writing.workspace.split.busy" : "writing.workspace.split.confirm")}
           </button>
