@@ -348,7 +348,7 @@ export function helpFor(surface: string, locale?: string): HelpTopic[] {
       || (a.topic < b.topic ? -1 : a.topic > b.topic ? 1 : 0))
     .map((group) => {
       const localized = group.locales[wanted];
-      const picked = localized ?? group.locales["en"];
+      const picked = localized ?? group.locales["en"]!;
       return {
         id: group.id,
         capability: group.capability,

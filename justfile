@@ -112,24 +112,31 @@ embed-eval *args:
 # thresholds (4 workers at 4 GB or more, 2 at 2 GB or more, else 1), capped
 # at 4 workers and at the core count; an explicit count wins (`just test 2`,
 # `0` is serial). An attached run (NARRE_E2E_ATTACH) is always serial: one
-# instance, one database. test-cov stays serial: its coverage report feeds
-# SonarCloud. Measured on the 9-GB dev VM: 243s serial, 141s on 2 workers,
-# 91s on 4 (4149 passed at 2 and 4).
+# instance, one database. test-cov runs under xdist only in CI (CI=true):
+# its coverage report is consumed only by SonarCloud in CI, and a 48-test
+# subset produced an identical coverage.xml under xdist (291 files, 0 diffs);
+# a local test-cov stays serial. Measured on the 9-GB dev VM: 243s serial,
+# 141s on 2 workers, 91s on 4 (4149 passed at 2 and 4).
 # Every integration test, including the script tests under scripts/tests — xdist by default.
 [group("Tests")]
 test workers="":
     uv run pytest app scripts/tests -v -n "$(uv run python -m scripts.worker_count --mode test --workers "{{workers}}")"
 
+# E2E files go through `just test-e2e-file` so the machine guard applies.
 # One file or one node: just test-file app/capabilities/chat/tests/test_chat.py
 [group("Tests")]
 test-file file:
     uv run pytest "{{file}}" -v
 
+# CI-only xdist for test-cov (the leading space belongs to the flag, so a
+# local serial run stays the plain command): the same worker count as `test`.
+test_cov_xdist := if env_var_or_default("CI", "") == "true" { ' -n "$(uv run python -m scripts.worker_count --mode test)"' } else { '' }
+
 # Both roots, like `test`.
 # Every integration test with coverage; its report feeds the SonarCloud scan.
 [group("Tests")]
 test-cov:
-    uv run pytest app scripts/tests --cov --cov-branch --cov-report=xml
+    uv run pytest app scripts/tests --cov --cov-branch --cov-report=xml{{test_cov_xdist}}
 
 # No database: --noconftest keeps the DB-bearing app/kernel/tests/conftest.py
 # out — these file-only tests need no fixtures.
@@ -144,6 +151,9 @@ test-docs:
 # that made the default conservative on a shared host.
 # The per-test timeout is each module's own marker (35 modules at 240 s, 3 at 120 s, 1 at 180 s); the CLI value is the floor for a module without one.
 # Tracing and screenshots keep every failure in test-results/ — CI-only: _e2e.yml sets NARRE_E2E_TRACE=1; a local run opts in by exporting it.
+# Local runs are one at a time per machine: a second start exits 3 naming the
+# holder, ports are allocated per run, orphans from a killed run are reaped by
+# the next run, and attach mode is exempt.
 # Run the capability E2E suites in a real browser, real API and real Postgres, for the affected capabilities by default.
 [group("E2E/fuzz")]
 test-e2e scope="affected" workers="":

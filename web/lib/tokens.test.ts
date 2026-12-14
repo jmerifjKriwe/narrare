@@ -71,7 +71,9 @@ function declarations(source: string): Record<string, string> {
   const found: Record<string, string> = {};
   const live = source.replace(/\/\*[\s\S]*?\*\//g, "");
   for (const match of live.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) {
-    found[match[1].slice(2)] = match[2].replace(/\s+/g, " ").trim();
+    const name = match[1]!;
+    const value = match[2]!;
+    found[name.slice(2)] = value.replace(/\s+/g, " ").trim();
   }
   return found;
 }
@@ -126,7 +128,8 @@ function resolve(
   }
   const reference = /var\((--[\w-]+)\)/.exec(value);
   if (reference) {
-    const named = tokens[reference[1].slice(2)];
+    const referenceName = reference[1]!;
+    const named = tokens[referenceName.slice(2)];
     if (named === undefined) return value;
     return resolve(
       value.replace(reference[0], resolve(named, theme, tokens, depth + 1)),
@@ -153,13 +156,16 @@ function luminance(hex: string): number {
     const part = parseInt(value.slice(at, at + 2), 16) / 255;
     return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
   });
-  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+  const red = channels[0]!;
+  const green = channels[1]!;
+  const blue = channels[2]!;
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
 }
 
 /** The WCAG contrast ratio of two hex colours. */
 function contrast(ink: string, ground: string): number {
   const [high, low] = [luminance(ink), luminance(ground)].sort((a, b) => b - a);
-  return (high + 0.05) / (low + 0.05);
+  return (high! + 0.05) / (low! + 0.05);
 }
 
 /**
@@ -172,7 +178,7 @@ function dimmed(ink: string, ground: string, dim: number): string {
   const channels = (hex: string) => [0, 2, 4].map((at) => parseInt(hex.slice(at + 1, at + 3), 16));
   const from = channels(ink);
   const over = channels(ground);
-  const mixed = from.map((value, i) => Math.round(dim * value + (1 - dim) * over[i]));
+  const mixed = from.map((value, i) => Math.round(dim * value + (1 - dim) * over[i]!));
   return `#${mixed.map((value) => value.toString(16).padStart(2, "0")).join("")}`;
 }
 

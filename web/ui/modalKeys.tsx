@@ -144,11 +144,11 @@ export function useModalKeys(
       if (event.shiftKey) {
         if (active === first || !panel.contains(active)) {
           event.preventDefault();
-          last.focus();
+          last?.focus();
         }
       } else if (active === last || !panel.contains(active)) {
         event.preventDefault();
-        first.focus();
+        first?.focus();
       }
     }
     document.addEventListener("keydown", onKey);
