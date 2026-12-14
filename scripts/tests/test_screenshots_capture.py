@@ -7,7 +7,10 @@ assertions and the shot keeps this a unit test: no stack, no Playwright, no
 PNG.
 """
 
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
+
+import pytest
 
 from scripts import screenshots
 from scripts.screenshots import (  # pyright: ignore[reportPrivateUsage]
@@ -15,9 +18,8 @@ from scripts.screenshots import (  # pyright: ignore[reportPrivateUsage]
 )
 
 if TYPE_CHECKING:
-    from pathlib import Path
+    from collections.abc import Callable
 
-    import pytest
     from playwright.sync_api import Page
 
 
@@ -81,7 +83,7 @@ def test_capture_setup_basis_walks_the_first_wizard_step(
     def fake_expect(locator: FakeLocator) -> FakeExpectation:
         return FakeExpectation(page, locator)
 
-    def fake_shot(target: Page, out: Path, name: str) -> Path:
+    def fake_shot(target: Page, out: Path, name: str, *, only: Any = None) -> Path | None:
         shots.append((target, out, name))
         return shot_path
 
@@ -141,3 +143,427 @@ def test_capture_setup_basis_walks_the_first_wizard_step(
     ]
     assert shots == [(page, tmp_path, "45-setup-basis")]
     assert written == [shot_path]
+
+
+class FakeShotPage:
+    """The page surface the shot helper touches, writing the fake PNG."""
+
+    def __init__(self) -> None:
+        self.screenshots: list[str] = []
+        self.mouse = self
+
+    def move(self, x: int, y: int) -> None:
+        pass
+
+    def evaluate(self, script: str) -> None:
+        pass
+
+    def wait_for_timeout(self, timeout: float) -> None:
+        pass
+
+    def screenshot(self, *, path: str, animations: str, caret: str) -> None:
+        self.screenshots.append(path)
+        Path(path).write_bytes(b"png")
+
+
+def test_shot_writes_only_a_selected_frame(tmp_path: Path) -> None:
+    page = FakeShotPage()
+    out = tmp_path / "masters"
+    out.mkdir()
+
+    written = screenshots._shot(cast("Page", page), out, "27-causality", only={"27-causality"})  # pyright: ignore[reportPrivateUsage]
+    skipped = screenshots._shot(cast("Page", page), out, "41-timeline", only={"27-causality"})  # pyright: ignore[reportPrivateUsage]
+
+    assert written == out / "27-causality.png"
+    assert skipped is None
+    assert (out / "27-causality.png").read_bytes() == b"png"
+    assert not (out / "41-timeline.png").exists()
+    assert page.screenshots == [str(out / "27-causality.png")]
+
+
+def test_capture_setup_basis_with_a_filtered_shot_appends_nothing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # The real _shot answers None for a frame outside the selection, and
+    # the walk still visits the wizard step: only the append is skipped,
+    # so the written list never names a file that was not written.
+    page = FakePage()
+    written: list[Path] = []
+
+    def fake_expect(locator: FakeLocator) -> FakeExpectation:
+        return FakeExpectation(page, locator)
+
+    monkeypatch.setattr(screenshots, "expect", fake_expect)
+
+    _capture_setup_basis(cast("Page", page), tmp_path, written, only={"27-causality"})
+
+    assert page.gotos == [f"{screenshots.WEB}/setup/basis"]
+    assert written == []
+
+
+def _fake_capture(names: list[str], calls: list[Any]) -> Any:
+    def capture(out: Path, shots: Any = None) -> list[Path]:
+        calls.append(shots)
+        selected = list(shots) if shots is not None else names
+        out.mkdir(parents=True, exist_ok=True)
+        written: list[Path] = []
+        for name in selected:
+            path = out / f"{name}.png"
+            path.write_bytes(b"new-" + name.encode())
+            written.append(path)
+        return written
+
+    return capture
+
+
+def test_main_subset_capture_keeps_unselected_masters_and_renders_the_full_index(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from scripts.screenshot_manifest import SHOTS, render_index
+
+    out = tmp_path / "assets" / "screenshots"
+    out.mkdir(parents=True)
+    for shot in SHOTS:
+        (out / shot.filename).write_bytes(b"old-" + shot.name.encode())
+    index = tmp_path / "docs" / "README.md"
+    calls: list[Any] = []
+    monkeypatch.setattr(screenshots, "capture", _fake_capture([s.name for s in SHOTS], calls))
+
+    assert (
+        screenshots.main(["--out", str(out), "--index", str(index), "--shots", "27-causality"]) == 0
+    )
+
+    assert calls == [("27-causality",)]
+    assert (out / "27-causality.png").read_bytes() == b"new-27-causality"
+    for shot in SHOTS:
+        if shot.name != "27-causality":
+            assert (out / shot.filename).read_bytes() == b"old-" + shot.name.encode(), shot.name
+    rendered = index.read_text(encoding="utf-8")
+    assert rendered == render_index(SHOTS)
+    for shot in SHOTS:
+        assert shot.filename in rendered
+
+
+def test_main_full_capture_without_shots_replaces_the_whole_set(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from scripts.screenshot_manifest import SHOTS
+
+    out = tmp_path / "assets" / "screenshots"
+    out.mkdir(parents=True)
+    (out / "stale-extra.png").write_bytes(b"stale")
+    for shot in SHOTS:
+        (out / shot.filename).write_bytes(b"old-" + shot.name.encode())
+    index = tmp_path / "docs" / "README.md"
+    calls: list[Any] = []
+    monkeypatch.setattr(screenshots, "capture", _fake_capture([s.name for s in SHOTS], calls))
+
+    assert screenshots.main(["--out", str(out), "--index", str(index)]) == 0
+
+    assert calls == [None]
+    assert not (out / "stale-extra.png").exists()
+    for shot in SHOTS:
+        assert (out / shot.filename).read_bytes() == b"new-" + shot.name.encode(), shot.name
+
+
+def test_main_rejects_an_unknown_shot_before_capturing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls: list[Any] = []
+    monkeypatch.setattr(screenshots, "capture", _fake_capture([], calls))
+
+    with pytest.raises(SystemExit) as exit_info:
+        screenshots.main(
+            [
+                "--out",
+                str(tmp_path / "assets" / "screenshots"),
+                "--index",
+                str(tmp_path / "docs" / "README.md"),
+                "--shots",
+                "99-nope",
+            ]
+        )
+
+    assert exit_info.value.code == 2
+    assert calls == []
+
+
+# --- publish_subset guards and --shots CLI routing ---
+
+
+def _subset_fixture(tmp_path: Path, staged_names: list[str]) -> tuple[Path, Path, Path, Path]:
+    from scripts.screenshot_manifest import SHOTS
+
+    masters = tmp_path / "assets" / "screenshots"
+    masters.mkdir(parents=True)
+    for shot in SHOTS:
+        (masters / shot.filename).write_bytes(b"old-" + shot.name.encode())
+    index = tmp_path / "docs" / "README.md"
+    index.parent.mkdir(parents=True, exist_ok=True)
+    index.write_text("previous index\n", encoding="utf-8")
+    staged = tmp_path / "stage" / "masters"
+    staged.mkdir(parents=True)
+    for name in staged_names:
+        (staged / f"{name}.png").write_bytes(b"new-" + name.encode())
+    staged_index = tmp_path / "stage" / "README.md"
+    staged_index.write_text("new index\n", encoding="utf-8")
+    return masters, index, staged, staged_index
+
+
+def test_publish_subset_deduplicates_duplicate_names(tmp_path: Path) -> None:
+    from scripts.screenshots_publish import publish_subset
+
+    masters, index, staged, staged_index = _subset_fixture(tmp_path, ["27-causality"])
+
+    publish_subset(masters, index, staged, staged_index, ["27-causality", "27-causality"])
+
+    assert (masters / "27-causality.png").read_bytes() == b"new-27-causality"
+    assert (masters / "41-timeline.png").read_bytes() == b"old-41-timeline"
+    assert index.read_text(encoding="utf-8") == "new index\n"
+
+
+def test_publish_subset_rejects_empty_names(tmp_path: Path) -> None:
+    from scripts.screenshots_publish import publish_subset
+
+    masters, index, staged, staged_index = _subset_fixture(tmp_path, ["27-causality"])
+
+    with pytest.raises(SystemExit, match="at least one shot name"):
+        publish_subset(masters, index, staged, staged_index, [])
+
+
+def test_publish_subset_rejects_a_missing_staged_png(tmp_path: Path) -> None:
+    from scripts.screenshots_publish import publish_subset
+
+    masters, index, staged, staged_index = _subset_fixture(tmp_path, ["27-causality"])
+
+    with pytest.raises(SystemExit, match=r"missing=\['41-timeline\.png'\]"):
+        publish_subset(masters, index, staged, staged_index, ["27-causality", "41-timeline"])
+
+
+def test_publish_subset_rejects_a_missing_retained_master(tmp_path: Path) -> None:
+    from scripts.screenshots_publish import publish_subset
+
+    masters, index, staged, staged_index = _subset_fixture(tmp_path, ["27-causality"])
+    (masters / "37-shelf.png").unlink()
+
+    with pytest.raises(SystemExit, match=r"missing=\['37-shelf\.png'\]"):
+        publish_subset(masters, index, staged, staged_index, ["27-causality"])
+
+    # The refusal lands before any swap or index write: the destination
+    # and the previous index are exactly as they stood.
+    assert (masters / "27-causality.png").read_bytes() == b"old-27-causality"
+    assert (staged / "27-causality.png").read_bytes() == b"new-27-causality"
+    assert index.read_text(encoding="utf-8") == "previous index\n"
+
+
+def test_publish_subset_rejects_an_extra_staged_png(tmp_path: Path) -> None:
+    from scripts.screenshots_publish import publish_subset
+
+    masters, index, staged, staged_index = _subset_fixture(tmp_path, ["27-causality", "extra"])
+
+    with pytest.raises(SystemExit, match=r"extra=\['extra\.png'\]"):
+        publish_subset(masters, index, staged, staged_index, ["27-causality"])
+
+
+def test_main_rejects_an_empty_shots_value(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls: list[Any] = []
+    monkeypatch.setattr(screenshots, "capture", _fake_capture([], calls))
+
+    with pytest.raises(SystemExit) as exit_info:
+        screenshots.main(
+            [
+                "--out",
+                str(tmp_path / "assets" / "screenshots"),
+                "--index",
+                str(tmp_path / "docs" / "README.md"),
+                "--shots",
+                "",
+            ]
+        )
+
+    assert exit_info.value.code == 2
+    assert "--shots needs at least one shot name" in capsys.readouterr().err
+    assert calls == []
+
+
+def test_main_with_every_shot_name_routes_through_full_publish(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from scripts.screenshot_manifest import SHOTS
+
+    out = tmp_path / "assets" / "screenshots"
+    out.mkdir(parents=True)
+    (out / "stale-extra.png").write_bytes(b"stale")
+    for shot in SHOTS:
+        (out / shot.filename).write_bytes(b"old-" + shot.name.encode())
+    index = tmp_path / "docs" / "README.md"
+    calls: list[Any] = []
+    monkeypatch.setattr(screenshots, "capture", _fake_capture([s.name for s in SHOTS], calls))
+    all_names = ",".join(shot.name for shot in reversed(SHOTS))
+
+    assert screenshots.main(["--out", str(out), "--index", str(index), "--shots", all_names]) == 0
+
+    assert calls == [tuple(shot.name for shot in SHOTS)]
+    assert not (out / "stale-extra.png").exists()
+    for shot in SHOTS:
+        assert (out / shot.filename).read_bytes() == b"new-" + shot.name.encode(), shot.name
+
+
+class _WalkLocator:
+    """A locator that chains to itself and reports one in-frame box."""
+
+    def __call__(self, *_args: Any, **_kwargs: Any) -> _WalkLocator:
+        return self
+
+    def __getattr__(self, name: str) -> Any:
+        if name == "bounding_box":
+            return lambda: {"x": 10.0, "y": 900.0, "width": 100.0, "height": 50.0}
+        return _WalkLocator()
+
+
+class _WalkExpectation:
+    """Every playwright expectation passes without touching the page."""
+
+    def __getattr__(self, _name: str) -> Callable[..., None]:
+        def _noop(*_args: Any, **_kwargs: Any) -> None:
+            return None
+
+        return _noop
+
+
+class _WalkClock:
+    def pause_at(self, _when: Any) -> None:
+        pass
+
+    def resume(self) -> None:
+        pass
+
+
+class _WalkKeyboard:
+    def press(self, _key: str) -> None:
+        pass
+
+
+class _WalkMouse:
+    def move(self, _x: int, _y: int) -> None:
+        pass
+
+
+class _WalkPage:
+    """The page surface the whole capture walk touches, writing fake PNGs."""
+
+    def __init__(self) -> None:
+        self.screenshots: list[str] = []
+        self.gotos: list[str] = []
+        self.mouse = _WalkMouse()
+        self.clock = _WalkClock()
+        self.keyboard = _WalkKeyboard()
+
+    def goto(self, url: str) -> None:
+        self.gotos.append(url)
+
+    def evaluate(self, script: str) -> Any:
+        if "new Date" in script:
+            return "2026-01-01T12:00:00+00:00"
+        return None
+
+    def wait_for_timeout(self, _timeout: float) -> None:
+        pass
+
+    def reload(self) -> None:
+        pass
+
+    def screenshot(self, *, path: str, animations: str, caret: str) -> None:
+        self.screenshots.append(path)
+        Path(path).write_bytes(b"png")
+
+    def get_by_test_id(self, _test_id: str) -> _WalkLocator:
+        return _WalkLocator()
+
+    def get_by_role(self, *_args: Any, **_kwargs: Any) -> _WalkLocator:
+        return _WalkLocator()
+
+    def get_by_text(self, *_args: Any, **_kwargs: Any) -> _WalkLocator:
+        return _WalkLocator()
+
+    def get_by_label(self, *_args: Any, **_kwargs: Any) -> _WalkLocator:
+        return _WalkLocator()
+
+    def locator(self, _selector: str) -> _WalkLocator:
+        return _WalkLocator()
+
+
+class _FakeVendor:
+    """The chat stand-in seam: the walk only ever queues answers on it."""
+
+    def set_answer(self, _answer: str) -> None:
+        return None
+
+
+@pytest.mark.parametrize(
+    "shot",
+    ["46-dossiers-dark", "47-causality-dark", "48-settings-hub-dark", "49-prompts-dark"],
+)
+def test_capture_walk_limited_to_a_dark_twin_returns_its_written_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, shot: str
+) -> None:
+    # The full walk runs against fakes (seeds and theme switches stubbed
+    # at their module seams, page/locators generic, _shot and
+    # _capture_dark_twin real): limiting the selection to one dark twin
+    # returns exactly that twin's written PNG, for every twin call site
+    # in the walk, and no other frame is shot.
+    page = _WalkPage()
+    vendor = _FakeVendor()
+    out = tmp_path / "masters"
+    out.mkdir()
+
+    def fake_set_theme(_page: Any, _theme: str) -> None:
+        return None
+
+    def fake_expect(_locator: Any) -> _WalkExpectation:
+        return _WalkExpectation()
+
+    def fake_seed_writing(_api: Any) -> tuple[str, str, str]:
+        return ("writing-novel", "arrival", "signal")
+
+    def fake_noop(*_args: Any, **_kwargs: Any) -> None:
+        return None
+
+    def fake_seed_canon(*_args: Any) -> str:
+        return "canon-novel"
+
+    def fake_seed_causality(_api: Any) -> str:
+        return "causality-novel"
+
+    def fake_seed_timeline(_api: Any) -> str:
+        return "timeline-novel"
+
+    def fake_seed_storyboard(_api: Any) -> str:
+        return "storyboard-novel"
+
+    monkeypatch.setattr(screenshots, "expect", fake_expect)
+    monkeypatch.setattr(screenshots, "_set_theme", fake_set_theme)
+    monkeypatch.setattr(screenshots, "_seed_writing", fake_seed_writing)
+    monkeypatch.setattr(screenshots, "_plant_contradiction", fake_noop)
+    monkeypatch.setattr(screenshots, "_run_check", fake_noop)
+    monkeypatch.setattr(screenshots, "_seed_canon", fake_seed_canon)
+    monkeypatch.setattr(screenshots, "_seed_causality", fake_seed_causality)
+    monkeypatch.setattr(screenshots, "_seed_timeline", fake_seed_timeline)
+    monkeypatch.setattr(screenshots, "_seed_storyboard", fake_seed_storyboard)
+    monkeypatch.setattr(screenshots, "_drop_local_endpoint", fake_noop)
+
+    written = screenshots._capture(  # pyright: ignore[reportPrivateUsage]
+        cast("Page", page),
+        out,
+        cast("Any", vendor),
+        cast("Any", object()),
+        ("provider-id", "model-id"),
+        shots={shot},
+    )
+
+    expected = out / f"{shot}.png"
+    assert written == [expected]
+    assert expected.read_bytes() == b"png"
+    assert page.screenshots == [str(expected)]

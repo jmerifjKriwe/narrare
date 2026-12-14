@@ -27,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.kernel.db.base import Base
+from app.kernel.errors import CodedError, ErrorCode, coded
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -164,7 +165,7 @@ async def active_job(
     )
 
 
-class JobLaneBusyError(Exception):
+class JobLaneBusyError(CodedError):
     """This lane is busy with work this request cannot reuse.
 
     ``job`` is the active row that holds the lane, so the surface can answer
@@ -174,9 +175,15 @@ class JobLaneBusyError(Exception):
     second capability's lane can speak the same 409.
     """
 
+    status = 409
+    code = ErrorCode.JOB_LANE_BUSY
+
     def __init__(self, job: Job) -> None:
         super().__init__("this lane is busy with work this request cannot reuse")
         self.job = job
+
+    def payload(self) -> dict[str, object]:
+        return coded(self.code, job_id=str(self.job.id))
 
 
 async def enqueue_once(

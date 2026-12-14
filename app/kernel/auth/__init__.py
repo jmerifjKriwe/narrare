@@ -6,11 +6,18 @@ One interface, one fixed local implementation. When a real auth mechanism arrive
 
 from uuid import UUID
 
+from app.kernel.errors import DomainError
+
 LOCAL_USER_ID = UUID("00000000-0000-0000-0000-000000000001")
 
 
-class SetupRequiredError(Exception):
+class SetupRequiredError(DomainError):
     """The local user does not exist yet. Setup creates it; writes refuse."""
+
+    status = 409
+
+    def __init__(self, message: str = "setup required") -> None:
+        super().__init__(message)
 
 
 async def current_user_id() -> UUID:

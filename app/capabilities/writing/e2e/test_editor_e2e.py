@@ -14,16 +14,16 @@ unload prompt. Every face clears the axe WCAG A/AA floor, light and dark.
 
 import re
 import tempfile
-import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
-from playwright.sync_api import Dialog, Locator, Page, expect
+from playwright.sync_api import Dialog, FloatRect, Locator, Page, expect
 
 from app.capabilities.writing.e2e.helpers import (
     await_stored_body,
+    await_stored_body_containing,
     create_chapter,
     create_novel,
     set_theme,
@@ -480,6 +480,49 @@ def test_the_dark_editor_face_clears_the_axe_floor(page: Page, installed: Stack)
         installed.start_api()
 
 
+def test_the_filled_editor_face_clears_axe_at_each_breakpoint(page: Page, installed: Stack) -> None:
+    """#1386 + D2/D3: the editor WITH its scene's words (not the
+    empty-chapter face) at the DESIGN breakpoints — axe per face, exactly
+    one visible h1 and one banner per view — and the tree and ribbon
+    doors the D3 pass resized measure their 24px floor rendered."""
+    novel_id, _scene_id = _seed_scene(
+        body="Der gefüllte Satz steht im Editor und wartet auf Lektüre."
+    )
+    _open(page, novel_id)
+    expect(page.locator(".ProseMirror")).to_contain_text("gefüllte Satz")
+    expect(page.get_by_role("heading", level=1)).to_have_count(1)
+    expect(page.get_by_role("banner")).to_have_count(1)
+
+    def measures_at_least_24(label: str, box: FloatRect | None) -> None:
+        assert box is not None, label
+        assert box["width"] >= 24 and box["height"] >= 24, (label, box)
+
+    fold = page.get_by_role("button", name=re.compile("einklappen"))
+    measures_at_least_24("tree fold", fold.bounding_box())
+    trigger = page.get_by_role("button", name=t("writing.workspace.tree.chapterOptions")).first
+    measures_at_least_24("tree menu trigger", trigger.bounding_box())
+    pill_door = page.locator("#ribbon-target-door")
+    measures_at_least_24("ribbon target door", pill_door.bounding_box())
+
+    wide = page.viewport_size
+    try:
+        for width in (1100, 800, 320):
+            page.set_viewport_size({"width": width, "height": 900})
+            expect(page.locator(".ProseMirror")).to_be_visible()
+            expect(page.get_by_role("heading", level=1)).to_have_count(1)
+            expect(page.get_by_role("banner")).to_have_count(1)
+            assert_accessible(page)
+        # The filled face's dark half at the floor width (#1386).
+        set_theme("dark")
+        page.reload()
+        expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+        expect(page.locator(".ProseMirror")).to_contain_text("gefüllte Satz")
+        assert_accessible(page)
+    finally:
+        if wide is not None:
+            page.set_viewport_size(wide)
+
+
 def _archive_zip(files: dict[str, bytes]) -> bytes:
     import io
     import zipfile
@@ -759,10 +802,7 @@ def test_paste_and_drop_normalize_with_a_visible_report(page: Page, installed: S
     expect(drop_report).to_contain_text(t("writing.workspace.editor.pasteConstruct.heading"))
     expect(box).not_to_contain_text("##")
     expect(box).to_contain_text("Szene")
-    for _ in range(50):
-        if "Szene" in _stored_body(scene_id):
-            break
-        time.sleep(0.2)
+    await_stored_body_containing(scene_id, "Szene")
     assert "##" not in _stored_body(scene_id)
 
 
@@ -775,11 +815,7 @@ def test_a_drop_lands_where_it_is_released(page: Page, installed: Stack) -> None
     box.click(position={"x": 4, "y": 6})
     _drop(page, "## Szene\n\nText.", at_end=True)
     expect(page.get_by_test_id("paste-report")).to_be_visible()
-    for _ in range(50):
-        stored = _stored_body(scene_id)
-        if "Szene" in stored:
-            break
-        time.sleep(0.2)
+    await_stored_body_containing(scene_id, "Szene")
     stored = _stored_body(scene_id)
     assert stored.index("Anfang") < stored.index("Szene"), stored
     assert "##" not in stored

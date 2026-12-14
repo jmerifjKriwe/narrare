@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING
 
 import httpx
 import pytest
-from playwright.sync_api import Locator, Page, expect
+from playwright.sync_api import FloatRect, Locator, Page, expect
 
 from app.capabilities.setup.e2e.helpers import DATABASE
 from app.kernel.llm.presets import PRESETS
@@ -255,14 +255,32 @@ def test_the_wizard_connects_a_provider_and_a_downloaded_model_end_to_end(
     # the loaded face, never a half-rendered one.
     expect(page.get_by_test_id(f"embed-card-{FIRST_ENTRY}")).to_be_visible()
     assert_accessible(page)
-    # The floor the gap doc's F4 row promises for these boards, at a narrow
-    # phone viewport. The wizard is a chrome-less standalone route that
+    # The floor the gap doc's F4 row promises for these boards, at the
+    # audit's floor-320 cell (Task 10 tightened it from 360: the
+    # connection page-scroll cell measured 326px at a 320 viewport). The
+    # wizard is a chrome-less standalone route that
     # scrolls at document level by design (no shell #main scroll container),
     # so the height face is the caller's to waive — both width faces run
     # unchanged. Restored afterwards, so the walk's later faces keep the
     # desktop view.
-    page.set_viewport_size({"width": 360, "height": 800})
+    page.set_viewport_size({"width": 320, "height": 800})
     assert_page_fits(page, document_scrolls=True)
+    # Review I1 proof at the floor: exactly one level-1 heading and it is
+    # VISIBLE below `md` (the stepper nav is hidden there — the h1 lives
+    # in the always-visible brand block, never inside that nav).
+    expect(page.get_by_role("heading", level=1)).to_have_count(1)
+    expect(page.get_by_role("heading", level=1)).to_be_visible()
+
+    # Task 10 (D3 rendered proof, Tasks 6-7 precedent): the focusable
+    # embedding radio carries a 24px hit area at the audit floor — its
+    # 16px ring is the dense glyph inside the 24px target.
+    def measures_at_least_24(label: str, box: FloatRect | None) -> None:
+        assert box is not None, label
+        assert box["width"] >= 24 and box["height"] >= 24, (label, box)
+
+    choice = page.get_by_test_id(f"embed-choice-{FIRST_ENTRY}")
+    expect(choice).to_be_visible()
+    measures_at_least_24("embedding radio at floor 320", choice.bounding_box())
     page.set_viewport_size({"width": 1280, "height": 720})
 
     _connect_llm(page, chat_vendor, key=LLM_KEY)

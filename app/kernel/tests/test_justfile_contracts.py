@@ -1,8 +1,10 @@
 """`just --list` for the recipes #472 names (`db-init`, `test-e2e`, `verify`)
 and for `test`. Each shows only its last comment line, so that line has to read as a
 complete description — not the tail of a wrapped paragraph, and not a claim
-narrower than the recipe. The other fragment lines (`db-reset`,
-`test-e2e-file`) are out of #472's scope and stay untouched."""
+narrower than the recipe. The lines for `db-reset` and `test-e2e-file`
+were fragments at #472; the 2026-12-13 `--list` polish reordered them to
+complete descriptions too, though only the four recipes above are asserted
+here."""
 
 import re
 from pathlib import Path
@@ -15,7 +17,7 @@ JUSTFILE = ROOT / "justfile"
 
 def _last_comment_line(recipe: str) -> str:
     lines = JUSTFILE.read_text(encoding="utf-8").splitlines()
-    header = re.compile(rf"^{re.escape(recipe)}(?:\s[^:]*)?:$")
+    header = re.compile(rf"^{re.escape(recipe)}(?:\s[^:]*)?:(?:\s|$)")
     index = next(
         (position for position, line in enumerate(lines) if header.match(line)),
         None,
@@ -23,6 +25,8 @@ def _last_comment_line(recipe: str) -> str:
     assert index is not None, f"no recipe {recipe!r} in {JUSTFILE}"
     comments: list[str] = []
     for line in reversed(lines[:index]):
+        if not comments and line.startswith("["):
+            continue
         if not line.startswith("#"):
             break
         comments.append(line.removeprefix("#").strip())

@@ -8,7 +8,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { applyLocale } from "@shell/lib/locale";
-import { de } from "@shell/lib/test/catalogs";
+import { catalogText, de } from "@shell/lib/test/catalogs";
 
 import { ToastProvider, useToast } from "./toast";
 
@@ -29,6 +29,15 @@ function WarningOpener({ message }: { message: string }) {
   const toast = useToast();
   return (
     <button type="button" onClick={() => toast.show(message, "warning")}>
+      {message}
+    </button>
+  );
+}
+
+function ErrorOpener({ message }: { message: string }) {
+  const toast = useToast();
+  return (
+    <button type="button" onClick={() => toast.show(message, "error")}>
       {message}
     </button>
   );
@@ -94,6 +103,24 @@ describe("ToastProvider", () => {
     expect(toast.querySelector("svg")).not.toBeNull();
   });
 
+  it("renders the error tone in the danger colour, never a success check (D9)", () => {
+    render(
+      <ToastProvider>
+        <ErrorOpener message="Speichern fehlgeschlagen" />
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Speichern fehlgeschlagen" }));
+    const toast = screen.getByTestId("toast");
+    expect(toast.textContent).toContain("Speichern fehlgeschlagen");
+    expect(toast.querySelector(".text-danger")).not.toBeNull();
+    expect(toast.querySelector(".text-success")).toBeNull();
+    expect(toast.querySelector(".text-warning")).toBeNull();
+    expect(toast.querySelector("svg")).not.toBeNull();
+    // The glyph is the warning triangle itself (icons.tsx `warning`), not
+    // merely some svg in the danger colour.
+    expect(toast.querySelector("path")?.getAttribute("d")).toBe("M8 2.9L13.4 12.5H2.6Z");
+  });
+
   it("replaces a standing message instead of stacking a queue", () => {
     render(
       <ToastProvider>
@@ -153,7 +180,7 @@ describe("ToastProvider", () => {
       </ToastProvider>,
     );
     fireEvent.click(screen.getByRole("button", { name: "erste" }));
-    const close = screen.getByRole("button", { name: de["shell.toast.dismiss"] });
+    const close = screen.getByRole("button", { name: catalogText(de, "shell.toast.dismiss") });
     // Tab to the control and press Enter: focus sits inside the toast.
     // A real focus() (not a synthetic event) moves document.activeElement,
     // which is what the live pause reads.
@@ -179,7 +206,7 @@ describe("ToastProvider", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "erste" }));
     fireEvent.mouseEnter(screen.getByTestId("toast"));
-    fireEvent.click(screen.getByRole("button", { name: de["shell.toast.dismiss"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "shell.toast.dismiss") }));
     expect(screen.queryByTestId("toast")).toBeNull();
 
     // The pointer left while no toast existed: the new message is not paused
@@ -200,7 +227,7 @@ describe("ToastProvider", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "erste" }));
     fireEvent.mouseEnter(screen.getByTestId("toast"));
-    fireEvent.click(screen.getByRole("button", { name: de["shell.toast.dismiss"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "shell.toast.dismiss") }));
     expect(screen.queryByTestId("toast")).toBeNull();
 
     // jsdom does not track :hover, so the pointer that never left is modelled
@@ -240,7 +267,7 @@ describe("ToastProvider", () => {
       </ToastProvider>,
     );
     fireEvent.click(screen.getByRole("button", { name: "erste" }));
-    const close = screen.getByRole("button", { name: de["shell.toast.dismiss"] });
+    const close = screen.getByRole("button", { name: catalogText(de, "shell.toast.dismiss") });
     // A real focus() moves document.activeElement, as the browser does when
     // the writer tabbed here; the replacement keeps that element focused.
     close.focus();
@@ -305,7 +332,7 @@ describe("ToastProvider", () => {
       </ToastProvider>,
     );
     fireEvent.click(screen.getByRole("button", { name: "Meldung" }));
-    const close = screen.getByRole("button", { name: de["shell.toast.dismiss"] });
+    const close = screen.getByRole("button", { name: catalogText(de, "shell.toast.dismiss") });
 
     act(() => {
       vi.advanceTimersByTime(2000);
@@ -335,7 +362,7 @@ describe("ToastProvider", () => {
       </ToastProvider>,
     );
     fireEvent.click(screen.getByRole("button", { name: "Meldung" }));
-    const close = screen.getByRole("button", { name: de["shell.toast.dismiss"] });
+    const close = screen.getByRole("button", { name: catalogText(de, "shell.toast.dismiss") });
 
     // jsdom lays nothing out, so the box is asserted as the class contract:
     // h-6/w-6 are 24 CSS px on the shell's 16 px root (WCAG 2.2 2.5.8).
@@ -356,7 +383,7 @@ describe("ToastProvider", () => {
       </ToastProvider>,
     );
     fireEvent.click(screen.getByRole("button", { name: "Meldung" }));
-    fireEvent.click(screen.getByRole("button", { name: de["shell.toast.dismiss"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "shell.toast.dismiss") }));
     expect(screen.queryByTestId("toast")).toBeNull();
     expect(vi.getTimerCount()).toBe(0);
 

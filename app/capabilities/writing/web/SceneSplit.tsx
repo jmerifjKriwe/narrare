@@ -30,6 +30,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { type MessageKey, useTranslation } from "@shell/lib/i18n";
 
 import { sceneTextFromDoc } from "./sceneDoc";
+import { FOCUS } from "@shell/ui/card";
 
 /** The payload the editor hands the page: the two canonical slices, the
  *  new scene's title, and the body the editor held when confirm was pressed
@@ -92,10 +93,6 @@ export function modShortcutKey(): "Meta" | "Control" {
 export function splitShortcutLabel(): string {
   return isApplePlatform() ? "Cmd" : "Ctrl";
 }
-
-/** The shell's focus ring on every control the panel offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
 
 function serializeBlocks(nodes: JSONContent[]): string {
   return sceneTextFromDoc({ type: "doc", content: nodes });
@@ -342,7 +339,7 @@ export function SceneSplitPanel({
           <button
             type="submit"
             disabled={busy}
-            className={`flex items-center gap-1 rounded bg-primary px-3 py-1 text-xs font-medium text-primary-foreground shadow-sm transition-all hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
+            className={`flex items-center gap-1 rounded bg-primary px-3 py-1 text-xs font-medium text-primary-foreground shadow-sm transition-[opacity] hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
           >
             {t(busy ? "writing.workspace.split.busy" : "writing.workspace.split.confirm")}
           </button>

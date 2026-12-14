@@ -32,9 +32,13 @@ RELEASE_GATES = WORKFLOWS / "release-gates.yml"
 RELEASE_PR_ACTION = ROOT / ".github" / "actions" / "release-pr" / "action.yml"
 CONTAINER_SMOKE = ROOT / ".github" / "actions" / "container-smoke" / "action.yml"
 CONTAINER_UPGRADE = ROOT / ".github" / "actions" / "container-upgrade" / "action.yml"
+CONTAINER_GATES = WORKFLOWS / "_container-gates.yml"
 CONFIG = ROOT / "release-please-config.json"
 
-GATE_JOBS = ("container", "container-e2e", "container-upgrade", "container-external")
+# The caller-side gate jobs: the build/smoke job and the one reusable
+# call that runs the three artefact gates defined in _container-gates.yml.
+GATE_JOBS = ("container", "container-gates")
+INNER_GATE_JOBS = ("container-e2e", "container-upgrade", "container-external")
 DRAFT_PUBLISH = 'gh release edit "$TAG" --draft=false --latest="$LATEST"'
 
 
@@ -171,9 +175,7 @@ def test_ci_and_release_gates_split_the_stage2_approval_gates() -> None:
     for variable in (
         "VERSION_BUMP",
         "CONTAINER",
-        "CONTAINER_E2E",
-        "CONTAINER_UPGRADE",
-        "CONTAINER_EXTERNAL",
+        "CONTAINER_GATES",
     ):
         assert variable not in required_env
     assert required_env["VIDEO_CHECK"] == "${{ needs.video-check.result }}"
@@ -211,7 +213,7 @@ def test_ci_and_release_gates_split_the_stage2_approval_gates() -> None:
     release_verdict = str(_steps(release_required)[0].get("run", ""))
     for job, variable in zip(
         GATE_JOBS,
-        ("CONTAINER", "CONTAINER_E2E", "CONTAINER_UPGRADE", "CONTAINER_EXTERNAL"),
+        ("CONTAINER", "CONTAINER_GATES"),
         strict=True,
     ):
         assert release_env[variable] == "${{ needs." + job + ".result }}"
@@ -333,7 +335,7 @@ def test_the_release_pr_action_classifies_the_release_branch(tmp_path: Path) -> 
     assert "non-release diff" in completed.stdout + completed.stderr
 
 
-def test_publish_owns_the_four_gates_and_publishes_the_draft_last() -> None:
+def test_publish_owns_the_container_gates_and_publishes_the_draft_last() -> None:
     workflow = _load_yaml(PUBLISH)
     jobs = workflow["jobs"]
 
@@ -387,14 +389,37 @@ def test_every_gate_pulls_the_one_candidate_and_the_tag() -> None:
     assert push["env"]["SOURCE"] == "${{ needs.resolve.outputs.source }}"
     assert container["outputs"]["source"] == "${{ needs.resolve.outputs.source }}"
 
-    for job in GATE_JOBS[1:]:
-        steps = _steps(jobs[job])
+    # The three artefact gates live in the one reusable definition; both
+    # callers feed them the candidate their own `container` job pushed.
+    gates = _load_yaml(CONTAINER_GATES)["jobs"]
+    for job in INNER_GATE_JOBS:
+        steps = _steps(gates[job])
         checkout = next(
             step for step in steps if str(step.get("uses", "")).startswith("actions/checkout@")
         )
-        assert checkout["with"]["ref"] == "${{ needs.resolve.outputs.tag }}"
-        pull = _step(jobs[job], "Pull the image the smoke passed")
-        assert pull["env"]["SOURCE"] == "${{ needs.resolve.outputs.source }}"
+        assert checkout["with"]["ref"] == "${{ steps.ref.outputs.ref }}"
+        resolve_ref = _step(gates[job], "Resolve the checkout ref")
+        assert resolve_ref.get("id") == "ref"
+        assert r"^([0-9a-f]{40}|v[0-9]+\.[0-9]+\.[0-9]+)$" in str(resolve_ref["run"])
+        assert resolve_ref["env"]["REF_INPUT"] == "${{ inputs.checkout-ref }}"
+        assert 'echo "ref=$REF_INPUT" >> "$GITHUB_OUTPUT"' in str(resolve_ref["run"])
+        pull = _step(gates[job], "Pull the image the smoke passed")
+        assert pull["env"]["SOURCE"] == "${{ inputs.image }}"
+    publish_gates = jobs["container-gates"]
+    assert str(publish_gates["uses"]).startswith("./.github/workflows/_container-gates.yml")
+    assert publish_gates["with"]["image"] == "${{ needs.resolve.outputs.source }}"
+    assert publish_gates["with"]["checkout-ref"] == "${{ needs.resolve.outputs.commit }}"
+    assert publish_gates["with"]["previous-mode"] == "walk"
+    assert publish_gates["with"]["image-base"] == "${{ needs.resolve.outputs.image }}"
+    release_gates = _load_yaml(RELEASE_GATES)["jobs"]["container-gates"]
+    assert str(release_gates["uses"]).startswith("./.github/workflows/_container-gates.yml")
+    assert release_gates["with"]["image"] == "${{ needs.container.outputs.image }}"
+    assert release_gates["with"]["previous-mode"] == "latest"
+    release_container = _load_yaml(RELEASE_GATES)["jobs"]["container"]
+    assert release_container["outputs"]["image"] == "${{ steps.push.outputs.image }}"
+    push_step = _step(release_container, "Push the tested image under its commit")
+    assert push_step.get("id") == "push"
+    assert 'echo "image=$image:sha-$SHA" >> "$GITHUB_OUTPUT"' in str(push_step["run"])
 
     promote = _step(jobs["publish"], "Promote the tested digest to the version tags")
     assert promote["env"]["SOURCE"] == "${{ needs.container.outputs.source }}"
@@ -442,8 +467,8 @@ def _detached_app_runs(path: Path) -> list[tuple[str, str]]:
 
 @pytest.mark.parametrize(
     "workflow",
-    [PUBLISH, RELEASE_GATES, CONTAINER_SMOKE, CONTAINER_UPGRADE],
-    ids=["publish", "release-gates", "container-smoke", "container-upgrade"],
+    [CONTAINER_GATES, CONTAINER_SMOKE, CONTAINER_UPGRADE],
+    ids=["container-gates", "container-smoke", "container-upgrade"],
 )
 def test_every_fake_app_container_carries_the_development_switch(workflow: Path) -> None:
     app_runs = _detached_app_runs(workflow)
@@ -453,8 +478,7 @@ def test_every_fake_app_container_carries_the_development_switch(workflow: Path)
         command.split("--name ", 1)[1].split()[0] for _, command in app_runs if "--name " in command
     }
     expected = {
-        PUBLISH: {"e2e-app", "ext-app", "ext-user", "ext-incomplete"},
-        RELEASE_GATES: {"e2e-app", "ext-app", "ext-user", "ext-incomplete"},
+        CONTAINER_GATES: {"e2e-app", "ext-app", "ext-user", "ext-incomplete"},
         CONTAINER_SMOKE: {"smoke-app", BARE_RUN},
         CONTAINER_UPGRADE: {"upgrade-app"},
     }[workflow]
@@ -472,6 +496,20 @@ def test_every_fake_app_container_carries_the_development_switch(workflow: Path)
         if not ALLOW_FAKE.search(command)
     ]
     assert not missing, "these fake app containers would refuse to start:\n" + "\n".join(missing)
+
+
+def test_the_plain_gate_passes_the_database_credentials_to_the_app() -> None:
+    # The plain-PostgreSQL step must fail on the missing extension, not on
+    # authentication: the app run carries the server's password and a
+    # generated secret key, exactly as the pre-dedup copies did.
+    plain = _step(
+        _load_yaml(CONTAINER_GATES)["jobs"]["container-external"],
+        "A plain PostgreSQL is refused by name",
+    )
+    run = str(plain.get("run", ""))
+    assert "key=$(docker run" in run
+    assert "-e NARRE_DB_PASSWORD=narrare" in run
+    assert '-e NARRE_SECRET_KEY="$key"' in run
 
 
 def test_the_smoke_starts_a_bare_container_without_a_provider_or_switch() -> None:
@@ -651,9 +689,11 @@ def _run_previous_lookup(
     releases: list[str],
     existing: set[str],
     inspect_error: str = "",
+    mode: str = "walk",
 ) -> tuple[subprocess.CompletedProcess[str], Path, Path, Path]:
     step = _step(
-        _load_yaml(PUBLISH)["jobs"]["container-upgrade"], "Find the previous release's image"
+        _load_yaml(CONTAINER_GATES)["jobs"]["container-upgrade"],
+        "Find the previous release's image",
     )
     run = step.get("run")
     assert isinstance(run, str), "the previous-release step has no shell script"
@@ -666,7 +706,9 @@ def _run_previous_lookup(
 
     env = {
         **_base_env(bin_dir, tmp_path, output),
-        "IMAGE": "ghcr.io/owner/repo",
+        "MODE": mode,
+        "IMAGE_BASE": "ghcr.io/owner/repo",
+        "GITHUB_REPOSITORY": "Owner/Repo",
         "FAKE_INSPECT_ERROR": inspect_error,
         "FAKE_VIEW_STATUS": "0",
         "FAKE_DRAFT": "true",
@@ -716,6 +758,7 @@ def _run_resolve(
     attempts: int = 2,
     tag_input: str = "",
     ref_name: str = "v1.2.3",
+    event_sha: str | None = None,
 ) -> tuple[subprocess.CompletedProcess[str], Path, str]:
     step = _step(_load_yaml(PUBLISH)["jobs"]["resolve"], "Resolve the tag and wait for its draft")
     run = step.get("run")
@@ -739,6 +782,7 @@ def _run_resolve(
         "DRAFT_WAIT_INTERVAL_SECONDS": "0",
         "FAKE_VIEW_STATUS": str(view_status),
         "FAKE_DRAFT": draft,
+        "GITHUB_SHA": sha if event_sha is None else event_sha,
     }
     completed = subprocess.run(  # noqa: S603  # nosec  # fixed argv, trusted workflow script
         [bash, "-c", run],
@@ -803,6 +847,67 @@ def test_an_inspect_error_other_than_not_found_fails(tmp_path: Path) -> None:
     assert "unauthorized" in completed.stdout + completed.stderr
 
 
+def test_latest_previous_release_resolves_its_image(tmp_path: Path) -> None:
+    completed, output, docker_log, gh_log = _run_previous_lookup(
+        tmp_path,
+        releases=["v1.2.3"],
+        existing={"ghcr.io/owner/repo:1.2.3"},
+        mode="latest",
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    assert _outputs(output) == {"image": "ghcr.io/owner/repo:1.2.3"}
+    assert "pull ghcr.io/owner/repo:1.2.3" in docker_log.read_text(encoding="utf-8")
+    gh_calls = gh_log.read_text(encoding="utf-8")
+    assert "--limit 1" in gh_calls
+    assert "--limit 100" not in gh_calls
+
+
+def test_latest_previous_release_skips_when_there_is_none(tmp_path: Path) -> None:
+    completed, output, docker_log, _gh_log = _run_previous_lookup(
+        tmp_path, releases=[], existing=set(), mode="latest"
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    assert _outputs(output) == {}
+    assert "pull" not in docker_log.read_text(encoding="utf-8")
+    assert "first container release" in completed.stdout
+
+
+def test_latest_previous_release_skips_when_its_image_is_absent(tmp_path: Path) -> None:
+    completed, output, docker_log, _gh_log = _run_previous_lookup(
+        tmp_path, releases=["v1.2.3"], existing=set(), mode="latest"
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    assert _outputs(output) == {}
+    assert "pull" not in docker_log.read_text(encoding="utf-8")
+    assert "no image for v1.2.3" in completed.stdout
+
+
+def test_latest_previous_release_fails_on_a_registry_error(tmp_path: Path) -> None:
+    completed, output, _docker_log, _gh_log = _run_previous_lookup(
+        tmp_path,
+        releases=["v1.2.3"],
+        existing=set(),
+        inspect_error="unauthorized: authentication required",
+        mode="latest",
+    )
+
+    assert completed.returncode != 0
+    assert _outputs(output) == {}
+
+
+def test_an_unknown_previous_mode_fails_closed(tmp_path: Path) -> None:
+    completed, output, _docker_log, _gh_log = _run_previous_lookup(
+        tmp_path, releases=["v1.2.3"], existing=set(), mode="bogus"
+    )
+
+    assert completed.returncode != 0
+    assert _outputs(output) == {}
+    assert "unknown previous-mode" in completed.stdout + completed.stderr
+
+
 def test_resolve_waits_for_the_draft_and_exports_the_tag_identity(tmp_path: Path) -> None:
     completed, output, sha = _run_resolve(tmp_path)
 
@@ -840,9 +945,72 @@ def test_publish_keeps_the_release_security_envelope() -> None:
     assert workflow["concurrency"]["cancel-in-progress"] == "false"
     assert publish["environment"] == "release"
     assert publish["permissions"]["id-token"] == "write"
-    assert "attestations" not in publish["permissions"], (
-        "publish grants attestations: write without an attestation step"
+    # Deliberate since the SBOM/provenance attestation landed: the grant is
+    # pinned to this job, whose attestation steps the test below names.
+    assert publish["permissions"]["attestations"] == "write"
+
+
+def test_publish_attests_the_promoted_digest() -> None:
+    publish = _load_yaml(PUBLISH)["jobs"]["publish"]
+    steps = _steps(publish)
+    names = [str(step.get("name", "")) for step in steps]
+
+    sign = _step(publish, "Sign the promoted image (keyless, Sigstore)")
+    assert sign.get("id") == "sign"
+    assert 'echo "digest=$digest" >> "$GITHUB_OUTPUT"' in str(sign.get("run", ""))
+
+    syft = _step(publish, "Generate the SBOM for the promoted digest (Syft)")
+    assert str(syft.get("uses", "")).startswith("anchore/sbom-action@")
+    syft_pinned = str(syft["uses"]).split("@", 1)[1]
+    assert re.fullmatch(r"[0-9a-f]{40}", syft_pinned), "syft action is not SHA-pinned"
+    syft_with = syft["with"]
+    assert syft_with["image"] == (
+        "${{ needs.resolve.outputs.image }}@${{ steps.sign.outputs.digest }}"
     )
+    assert str(syft_with["syft-version"]).startswith("v"), "Syft must be version-pinned"
+    assert syft_with["upload-artifact"] == "false"
+    assert syft_with["upload-release-assets"] == "false"
+    assert syft_with["output-file"] == "sbom.spdx.json"
+
+    for name, prefix in (
+        ("Attest the SBOM for the promoted digest", "actions/attest@"),
+        ("Attest the build provenance of the promoted digest", "actions/attest-build-provenance@"),
+    ):
+        step = _step(publish, name)
+        assert str(step.get("uses", "")).startswith(prefix), name
+        pinned = str(step["uses"]).split("@", 1)[1]
+        assert re.fullmatch(r"[0-9a-f]{40}", pinned), f"{name}: action is not SHA-pinned"
+        assert step["with"]["subject-name"] == "${{ needs.resolve.outputs.image }}"
+        assert step["with"]["subject-digest"] == "${{ steps.sign.outputs.digest }}"
+        assert step["with"]["push-to-registry"] == "true"
+
+    sbom_attest = _step(publish, "Attest the SBOM for the promoted digest")
+    assert sbom_attest["with"]["sbom-path"] == "sbom.spdx.json"
+
+    order = [
+        names.index("Sign the promoted image (keyless, Sigstore)"),
+        names.index("Generate the SBOM for the promoted digest (Syft)"),
+        names.index("Attest the SBOM for the promoted digest"),
+        names.index("Attest the build provenance of the promoted digest"),
+        names.index("Remove stale workflow blocks from the draft notes"),
+    ]
+    assert order == sorted(order), "attestations must sit between signing and the notes"
+
+
+def test_resolve_refuses_an_event_commit_that_is_not_the_tag_commit() -> None:
+    # attest-build-provenance records github.sha as the source commit; an
+    # event whose sha is not the tag's commit would attest a source that
+    # did not produce the image. Resolve refuses before anything builds.
+    resolve = _load_yaml(PUBLISH)["jobs"]["resolve"]
+    run = str(_step(resolve, "Resolve the tag and wait for its draft").get("run", ""))
+    assert '"$GITHUB_SHA" != "$commit"' in run
+    assert "refusing to publish a provenance that would name the wrong source" in run
+
+
+def test_a_moved_tag_fails_resolve_before_any_build(tmp_path: Path) -> None:
+    completed, _output, _sha = _run_resolve(tmp_path, event_sha="0" * 40)
+    assert completed.returncode != 0
+    assert "event commit" in completed.stdout + completed.stderr
 
 
 def test_a_successful_retry_drops_stale_workflow_blocks_first() -> None:
@@ -1833,19 +2001,18 @@ def test_the_upgrade_fails_when_no_scene_carries_the_prose(tmp_path: Path) -> No
     assert "no scene carries" in completed.stdout + completed.stderr, _upgrade_failure(completed)
 
 
-def test_both_upgrade_jobs_use_the_shared_upgrade_action() -> None:
-    # One definition: neither workflow carries its own seed script anymore,
-    # so the two gates cannot drift apart again.
-    for path in (PUBLISH, RELEASE_GATES):
-        job = _load_yaml(path)["jobs"]["container-upgrade"]
-        calls = [
-            step
-            for step in _steps(job)
-            if str(step.get("uses", "")).startswith("./.github/actions/container-upgrade")
-        ]
-        assert len(calls) == 1, path.name
-        expected_previous = "${{ steps.previous.outputs.image }}"
-        assert calls[0]["with"]["previous-image"] == expected_previous, path.name
+def test_the_upgrade_gate_uses_the_shared_upgrade_action() -> None:
+    # One definition: the reusable gate is the only carrier of the seed
+    # script now, so the two callers cannot drift apart again.
+    job = _load_yaml(CONTAINER_GATES)["jobs"]["container-upgrade"]
+    calls = [
+        step
+        for step in _steps(job)
+        if str(step.get("uses", "")).startswith("./.github/actions/container-upgrade")
+    ]
+    assert len(calls) == 1
+    assert calls[0]["with"]["previous-image"] == "${{ steps.previous.outputs.image }}"
+    for path in (PUBLISH, RELEASE_GATES, CONTAINER_GATES):
         assert "upgrade-setup.json" not in path.read_text(encoding="utf-8"), path.name
 
     action = _load_yaml(CONTAINER_UPGRADE)

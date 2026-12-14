@@ -34,7 +34,7 @@ CHAPTER_BODY = (
 
 def _client() -> AsyncClient:
     """Create an HTTP client that drives the real application through ASGI."""
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    return AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost")
 
 
 def _resolving(
@@ -180,10 +180,11 @@ async def test_a_long_body_is_cut_at_the_limit_and_reported_truncated(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A body over the bound reaches the provider cut, and the row says so."""
-    import app.capabilities.knowledge.jobs as jobs
 
     provider = _RecordingProvider()
-    monkeypatch.setattr(jobs, "require_provider", _resolving(provider))
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.extraction.require_provider", _resolving(provider)
+    )
     async with _client() as client:
         novel_id, chapter_id = await _chapter(client)
         await _write_body(client, chapter_id, "x" * 20_001)
@@ -199,10 +200,11 @@ async def test_a_long_body_is_cut_at_the_limit_and_reported_truncated(
 
 async def test_a_body_at_the_limit_is_sent_whole(monkeypatch: pytest.MonkeyPatch) -> None:
     """The bound is inclusive: exactly 20 000 characters are not a truncation."""
-    import app.capabilities.knowledge.jobs as jobs
 
     provider = _RecordingProvider()
-    monkeypatch.setattr(jobs, "require_provider", _resolving(provider))
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.extraction.require_provider", _resolving(provider)
+    )
     async with _client() as client:
         novel_id, chapter_id = await _chapter(client)
         await _write_body(client, chapter_id, "x" * 20_000)
@@ -216,10 +218,11 @@ async def test_a_body_at_the_limit_is_sent_whole(monkeypatch: pytest.MonkeyPatch
 
 async def test_the_limit_counts_characters_not_bytes(monkeypatch: pytest.MonkeyPatch) -> None:
     """20 000 two-byte characters are 20 000 characters, not a truncation."""
-    import app.capabilities.knowledge.jobs as jobs
 
     provider = _RecordingProvider()
-    monkeypatch.setattr(jobs, "require_provider", _resolving(provider))
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.extraction.require_provider", _resolving(provider)
+    )
     async with _client() as client:
         novel_id, chapter_id = await _chapter(client)
         await _write_body(client, chapter_id, "é" * 20_000)
@@ -240,11 +243,12 @@ async def test_extraction_reads_a_chapters_scenes_joined_in_position_order(
     Zweite, byte-for-byte behind the source marker: the join's seam and ordering
     pinned on the knowledge side, as the interchange suite pins the export's.
     """
-    import app.capabilities.knowledge.jobs as jobs
     from app.kernel.llm import SOURCE_PREFIX
 
     provider = _RecordingProvider()
-    monkeypatch.setattr(jobs, "require_provider", _resolving(provider))
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.extraction.require_provider", _resolving(provider)
+    )
     async with _client() as client:
         novel_id, chapter_id = await _chapter(client)
         # Replace the wrap's one scene with two, inserted out of position order:
@@ -289,10 +293,11 @@ async def test_extraction_receives_the_plain_projection_not_storage_markers(
     in the prose it returns; the projection strips the block and inline
     markers and keeps the words.
     """
-    import app.capabilities.knowledge.jobs as jobs
 
     provider = _RecordingProvider()
-    monkeypatch.setattr(jobs, "require_provider", _resolving(provider))
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.extraction.require_provider", _resolving(provider)
+    )
     async with _client() as client:
         novel_id, chapter_id = await _chapter(client)
         await _write_body(client, chapter_id, "- **eins**\n- zwei")
@@ -396,9 +401,10 @@ async def test_a_malformed_answer_fails_the_job_and_writes_nothing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Verify invalid output exhausts retries without suggestions, entities, or audit rows."""
-    import app.capabilities.knowledge.jobs as jobs
 
-    monkeypatch.setattr(jobs, "require_provider", _resolving(_GarbageProvider()))
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.extraction.require_provider", _resolving(_GarbageProvider())
+    )
 
     async with _client() as client:
         novel_id, chapter_id = await _chapter(client)
@@ -430,9 +436,10 @@ async def test_an_empty_entity_array_is_a_valid_answer(
     """Verify an empty provider array completes with zero suggestions."""
     # The prompt promises "an empty array is a valid answer": no entities is
     # a done job with an honest zero, not a failure and not a silent skip.
-    import app.capabilities.knowledge.jobs as jobs
 
-    monkeypatch.setattr(jobs, "require_provider", _resolving(_NoEntitiesProvider()))
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.extraction.require_provider", _resolving(_NoEntitiesProvider())
+    )
 
     async with _client() as client:
         novel_id, chapter_id = await _chapter(client)
@@ -923,7 +930,6 @@ async def test_an_extraction_runner_without_a_provider_fails_the_job_by_name(
 ) -> None:
     """A provider removed between enqueue and run is the race guard: the job
     ends failed, and its recorded failure carries the code the lane renders."""
-    import app.capabilities.knowledge.jobs as jobs
     from app.kernel.errors import ErrorCode, NotConfiguredError
 
     async def missing(session: AsyncSession, user_id: UUID, task_key: str) -> ResolvedProvider:
@@ -932,7 +938,7 @@ async def test_an_extraction_runner_without_a_provider_fails_the_job_by_name(
     async with _client() as client:
         novel_id, chapter_id = await _chapter(client)
         job_id = await _enqueue_extraction(client, novel_id, chapter_id)
-        monkeypatch.setattr(jobs, "require_provider", missing)
+        monkeypatch.setattr("app.capabilities.knowledge.extraction.require_provider", missing)
         # The failure earns one re-run (MAX_ATTEMPTS = 2), then fails.
         assert await _run_lane_once() is True
         assert await _run_lane_once() is True

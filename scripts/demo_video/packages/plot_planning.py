@@ -142,18 +142,24 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
     chain = page.get_by_test_id("causality-chain")
     expect(chain).to_contain_text("1 open gap")
     first_chapter = page.get_by_test_id("causality-chapter").first
-    expect(first_chapter.get_by_test_id("causality-scene")).to_have_count(2)
+    # The chain also carries the chapter's written scenes; the proof is the
+    # two planned-only cards the drill-in just created, planned and blank.
+    planned_only = first_chapter.get_by_test_id("causality-planned-only")
+    expect(planned_only).to_have_count(2)
+    planned_cards = [
+        planned_only.nth(0).locator("xpath=ancestor::article[1]"),
+        planned_only.nth(1).locator("xpath=ancestor::article[1]"),
+    ]
     # The link between the two scenes is positional; its word is the strip's own.
     expect(page.get_by_test_id("causality-link").first).to_contain_text("Forces")
     # The proof: the gap-count chip and the first chapter's two scenes, including
     # the positional "Forces" link between them.
-    strip = _union(
-        [
-            chain,
-            first_chapter.get_by_test_id("causality-scene").nth(0),
-            first_chapter.get_by_test_id("causality-scene").nth(1),
-        ]
-    )
+    strip = _union([chain, *planned_cards])
+    # The caption must also clear the card below the strip whose heading it
+    # paraphrases; clearing only the strip still parks the caption on it.
+    idling_card = page.get_by_text("Checking for idling")
+    expect(idling_card).to_be_visible()
+    keep_clear = _union([chain, *planned_cards, idling_card])
     with recorder.chapter("causality", ready=page.get_by_test_id("causality-page")) as handle:
         handle.hold(3.0)
 
@@ -165,7 +171,7 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
             replace(
                 chapter,
                 focus=strip,
-                keep_clear=strip,
+                keep_clear=keep_clear,
                 zoom=CAUSALITY_ZOOM,
             )
             if chapter.id == "causality"

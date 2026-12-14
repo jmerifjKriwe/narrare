@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, cast
 
 from playwright.sync_api import expect
 
+from scripts.demo_video.focus import union_focus
 from scripts.demo_video.recorder import Recorder
 from scripts.demo_video_manifest import (
     CAPTURE_HEIGHT,
@@ -129,7 +130,23 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
     recorder.start()
 
     dead_signal_link = page.get_by_role("link", name="»Dead Signal«")
-    with recorder.chapter("welcome", dead_signal_link) as handle:
+    # The welcome caption names both doors, so the chapter frames both:
+    # the heading, the new-work card and the demo card in one union. A
+    # focus on the demo card alone zooms the blank card out of frame.
+    new_work = page.get_by_text("Open a new work")
+    welcome_boxes = [
+        box
+        for box in (
+            welcome.bounding_box(),
+            new_work.bounding_box(),
+            dead_signal_link.bounding_box(),
+        )
+        if box is not None
+    ]
+    welcome_focus = union_focus(welcome_boxes)
+    with recorder.chapter(
+        "welcome", dead_signal_link, keep_clear=[new_work, dead_signal_link]
+    ) as handle:
         expect(welcome).to_be_visible()
         handle.hold(3.4)
         # The card is content-rich: a viewport crop matched the blank page a leaving
@@ -161,7 +178,6 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
     structure = page.get_by_role("heading", name="Dramaturgic framework & narrative architecture")
     typology = page.get_by_role("radio", name="The Architect (Plotter)")
     form = page.get_by_role("radio", name="Classic three-act arc")
-    form_group = page.get_by_role("radiogroup", name="Dramaturgic form")
     continue_step_3 = page.get_by_role(
         "button", name="Continue to step 3 — AI partner & causality rules"
     )
@@ -175,8 +191,8 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
         min_live=LIVE_MINIMUMS["structure"],
     )
     # The screen has two sections with a pick each: the working style first, then
-    # the dramatic form. Each beat frames its own section and holds on the pick.
-    with recorder.chapter("structure", typology.locator("../.."), ready=structure) as handle:
+    # the dramatic form. Each beat frames its own pick card and holds on it.
+    with recorder.chapter("structure", typology, ready=structure) as handle:
         handle.click(typology)
         expect(typology).to_be_checked()
         handle.hold(2.4)
@@ -191,11 +207,11 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
     # caption has left.
     form.scroll_into_view_if_needed()
 
-    # scroll=False: the close measurement must not scroll the tall section into
+    # scroll=False: the close measurement must not scroll the tall form group into
     # view — that re-scroll would move the page away from the position the
     # chapter filmed (the pick scrolled in above), and the measured focus would
     # frame the typology region of the chapter's own frames.
-    with recorder.chapter("form", form_group.locator(".."), scroll=False) as handle:
+    with recorder.chapter("form", form, scroll=False) as handle:
         handle.click(form)
         expect(form).to_be_checked()
         # Answering resets the wizard's scroll to the top: its state update is a
@@ -329,6 +345,12 @@ def capture(page: Page, api: httpx.Client, novel_id: str, locale: str) -> Clip:
     clip = recorder.clip("first_start")
     return replace(
         clip,
+        chapters=tuple(
+            replace(chapter, focus=welcome_focus)
+            if chapter.id == "welcome" and welcome_focus is not None
+            else chapter
+            for chapter in clip.chapters
+        ),
         paint_markers=(
             welcome_out,
             structure_marker,

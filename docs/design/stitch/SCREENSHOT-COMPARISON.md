@@ -45,6 +45,19 @@ a tool, not as a browser test.
 
 ## How to compare
 
+No capture spec produces the PNGs below today. The live tool is
+`scripts/side_by_side.py`: it composes one real capture (for example a
+master from `assets/screenshots/`) beside its archived draft into a single
+PNG under `.superpowers/` for a PR description — never into
+`assets/screenshots/`, and not a gate:
+
+```bash
+uv run python -m scripts.side_by_side \
+    --real assets/screenshots/37-shelf.png \
+    --draft docs/design/stitch/screens/library/shelf.webp \
+    --out .superpowers/sdd/<wave>/side-by-side-light.png
+```
+
 When a populated capture exists, open it next to the corresponding `.webp`:
 
 - `shelf.png` ↔ `screens/library/shelf.webp`

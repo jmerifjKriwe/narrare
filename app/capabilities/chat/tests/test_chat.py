@@ -78,7 +78,9 @@ async def test_audit_failure_does_not_truncate_the_response(
         media_type="text/event-stream",
         headers={},
     )
-    async with AsyncClient(transport=ASGITransport(app=response), base_url="http://test") as client:
+    async with AsyncClient(
+        transport=ASGITransport(app=response), base_url="http://localhost"
+    ) as client:
         result = await client.get("/")
     # ASGITransport asserts that more_body=False was received before returning.
     assert result.status_code == 200
@@ -240,7 +242,7 @@ async def _upload(client: AsyncClient, text: str, title: str) -> None:
 
 async def test_answer_comes_back_with_the_passage_as_source() -> None:
     """Verify a retrieved passage grounds the streamed answer and its successful audit row."""
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         await _upload(client, PASSAGE, "Notizen")
 
         response = await client.post("/api/chat/ask", json={"question": "Wo war der Leuchtturm?"})
@@ -312,7 +314,7 @@ async def test_another_users_passage_is_not_a_source() -> None:
     """Verify retrieval excludes passages belonging to another user."""
     await _seed(OTHER_USER, "Fremd", PASSAGE)
 
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         response = await client.post("/api/chat/ask", json={"question": "Wo war der Leuchtturm?"})
         assert response.status_code == 200
         assert _frames(response.text)[0]["sources"] == []
@@ -320,7 +322,7 @@ async def test_another_users_passage_is_not_a_source() -> None:
 
 async def test_answer_without_sources_does_not_invent_a_citation() -> None:
     """Verify an answer can stream with an explicitly empty source list."""
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         response = await client.post("/api/chat/ask", json={"question": "Wo war der Leuchtturm?"})
         assert response.status_code == 200
         frames = _frames(response.text)
@@ -330,7 +332,7 @@ async def test_answer_without_sources_does_not_invent_a_citation() -> None:
 
 async def test_an_empty_question_is_rejected() -> None:
     """Verify request validation rejects an empty question with HTTP 422."""
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         response = await client.post("/api/chat/ask", json={"question": ""})
         assert response.status_code == 422
 
@@ -364,7 +366,7 @@ async def test_a_profile_whose_key_is_lost_ends_the_stream_with_the_one_error_fr
         )
         await session.commit()
 
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         response = await client.post("/api/chat/ask", json={"question": "Wo war der Leuchtturm?"})
 
     assert response.status_code == 200
@@ -435,7 +437,7 @@ async def test_a_dead_provider_ends_the_answer_with_its_coded_frame(
         return _resolved(_DyingProvider(failure))
 
     monkeypatch.setattr(chat_router, "resolve_provider", _dying)
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         response = await client.post("/api/chat/ask", json={"question": "Wo war der Leuchtturm?"})
 
     assert response.status_code == 200
@@ -466,7 +468,9 @@ async def test_a_model_switch_after_ingest_answers_with_the_refusal() -> None:
     await _seed(LOCAL_USER_ID, "Notizen", PASSAGE)
     app.dependency_overrides[get_embedding_provider] = lambda: _OtherModel()
     try:
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://localhost"
+        ) as client:
             response = await client.post("/api/chat/ask", json={"question": "Leuchtturm?"})
     finally:
         app.dependency_overrides.clear()
@@ -483,7 +487,7 @@ async def test_a_chat_without_a_provider_ends_the_stream_with_the_code(
         return None
 
     monkeypatch.setattr(chat_router, "resolve_provider", _missing)
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         response = await client.post("/api/chat/ask", json={"question": "Wo war er?"})
 
     assert response.status_code == 200
@@ -503,7 +507,7 @@ async def test_a_chat_for_a_disabled_user_ends_the_stream_with_the_code(
         return AI_DISABLED
 
     monkeypatch.setattr(chat_router, "resolve_provider", _off)
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         response = await client.post("/api/chat/ask", json={"question": "Wo war er?"})
 
     assert response.status_code == 200
@@ -514,7 +518,9 @@ async def test_a_chat_without_an_embedding_provider_ends_the_stream_with_the_cod
     """The retrieval boundary is missing: the stream names the embedding, not the LLM."""
     app.dependency_overrides[get_embedding_provider] = lambda: None
     try:
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://localhost"
+        ) as client:
             response = await client.post("/api/chat/ask", json={"question": "Wo war er?"})
     finally:
         app.dependency_overrides.clear()

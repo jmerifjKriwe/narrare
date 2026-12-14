@@ -116,6 +116,13 @@ class OpenAICompatibleEmbeddingProvider:
             api_key = load_key(profile.id, profile.api_key)
         else:
             api_key = ""
+        # A legacy row saved before the strict cleartext rule is re-vetted
+        # here, at construction: refuse by name instead of posting the key
+        # over http to a suffix-named host. Imported locally because the
+        # provision module imports this one.
+        from app.kernel.embeddings.provision import gate_endpoint
+
+        gate_endpoint(base_url=base_url, has_key=bool(api_key))
         return cls(
             OpenAIEmbeddingSettings(
                 base_url=base_url,

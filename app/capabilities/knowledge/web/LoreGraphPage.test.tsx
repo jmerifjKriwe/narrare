@@ -29,11 +29,12 @@ vi.mock("@shell/lib/api/client", () => ({
 }));
 
 import { type AssistantSession, type Entity, type Relation } from "@shell/lib/api/client";
+import type { Catalog } from "@shell/lib/generated/catalogs";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import { apiMock, reply } from "@shell/lib/test/api";
 import { ToastProvider } from "@shell/ui/toast";
-import { de, en, fr, merged } from "@shell/lib/test/catalogs";
+import { catalogText, de, en, fr, merged } from "@shell/lib/test/catalogs";
 
 import { fitTransform, graphBounds, layoutGraph } from "./graphLayout";
 import { LoreGraphPage } from "./LoreGraphPage";
@@ -293,7 +294,7 @@ describe("the graph draws the novel's real web", () => {
     const nodes = await screen.findAllByTestId("graph-node");
     expect(nodes).toHaveLength(4);
     expect(screen.getAllByTestId("graph-edge")).toHaveLength(3);
-    expect(within(nodes[0]).getByText("Dr. Maya Chen")).toBeTruthy();
+    expect(within(nodes[0]!).getByText("Dr. Maya Chen")).toBeTruthy();
     // The legend counts the whole web in the locale's own plural.
     expect(screen.getByText("4 Entitäten • 3 Relationen")).toBeTruthy();
     // The reads carry the novel.
@@ -309,10 +310,10 @@ describe("the graph draws the novel's real web", () => {
     const chips = screen.getAllByTestId("type-chip");
     // All + character + location + object.
     expect(chips).toHaveLength(4);
-    expect(within(chips[0]).getByText(de["knowledge.graph.allTypes"])).toBeTruthy();
-    expect(screen.getByText(`${de["knowledge.type.character"]} (2)`)).toBeTruthy();
-    expect(screen.getByText(`${de["knowledge.type.location"]} (1)`)).toBeTruthy();
-    expect(screen.getByText(`${de["knowledge.type.object"]} (1)`)).toBeTruthy();
+    expect(within(chips[0]!).getByText(catalogText(de, "knowledge.graph.allTypes"))).toBeTruthy();
+    expect(screen.getByText(`${catalogText(de, "knowledge.type.character")} (2)`)).toBeTruthy();
+    expect(screen.getByText(`${catalogText(de, "knowledge.type.location")} (1)`)).toBeTruthy();
+    expect(screen.getByText(`${catalogText(de, "knowledge.type.object")} (1)`)).toBeTruthy();
   });
 });
 
@@ -320,32 +321,32 @@ describe("a node click opens the dossier with the real fields", () => {
   it("shows name, type, the body as description and the entity's relations", async () => {
     await renderGraph();
     const nodes = await screen.findAllByTestId("graph-node");
-    fireEvent.click(within(nodes[0]).getByRole("button"));
+    fireEvent.click(within(nodes[0]!).getByRole("button"));
     const dossier = await screen.findByTestId("entity-dossier");
     expect(within(dossier).getByText("Dr. Maya Chen")).toBeTruthy();
-    expect(within(dossier).getByText(de["knowledge.type.character"])).toBeTruthy();
+    expect(within(dossier).getByText(catalogText(de, "knowledge.type.character"))).toBeTruthy();
     expect(within(dossier).getByText("Leitende Bio-Physikerin.")).toBeTruthy();
     // Maya's two edges (r1 outgoing to ARIA, r2 outgoing to Station 7).
     expect(within(dossier).getByText("ARIA")).toBeTruthy();
     expect(within(dossier).getByText("Station 7")).toBeTruthy();
     expect(within(dossier).getByText("Symbiotische Co-Pilotin.")).toBeTruthy();
     // The selection rides the URL — the clicked node wears the pressed face.
-    expect(within(nodes[0]).getByRole("button").getAttribute("aria-pressed")).toBe("true");
+    expect(within(nodes[0]!).getByRole("button").getAttribute("aria-pressed")).toBe("true");
   });
 
   it("the invented fields stand as honest disabled gaps, never fake content", async () => {
     await renderGraph();
     const nodes = await screen.findAllByTestId("graph-node");
-    fireEvent.click(within(nodes[0]).getByRole("button"));
+    fireEvent.click(within(nodes[0]!).getByRole("button"));
     const dossier = await screen.findByTestId("entity-dossier");
     // Manuscript excerpts: the gap note, no invented quotation.
-    expect(within(dossier).getByText(de["knowledge.dossier.excerptsGap"])).toBeTruthy();
+    expect(within(dossier).getByText(catalogText(de, "knowledge.dossier.excerptsGap"))).toBeTruthy();
     // The status gap row (no model carries a status).
-    expect(within(dossier).getByText(de["knowledge.dossier.status"])).toBeTruthy();
+    expect(within(dossier).getByText(catalogText(de, "knowledge.dossier.status"))).toBeTruthy();
     // Edit is live now (Task 4's dialog); jump stays a disabled gap.
-    const edit = within(dossier).getByRole("button", { name: new RegExp(de["knowledge.dossier.edit"]) });
+    const edit = within(dossier).getByRole("button", { name: new RegExp(catalogText(de, "knowledge.dossier.edit")) });
     expect((edit as HTMLButtonElement).disabled).toBe(false);
-    const jump = within(dossier).getByRole("button", { name: new RegExp(de["knowledge.dossier.jump"]) });
+    const jump = within(dossier).getByRole("button", { name: new RegExp(catalogText(de, "knowledge.dossier.jump")) });
     expect((jump as HTMLButtonElement).disabled).toBe(true);
   });
 
@@ -353,15 +354,15 @@ describe("a node click opens the dossier with the real fields", () => {
     await renderGraph();
     const nodes = await screen.findAllByTestId("graph-node");
     // Relikt (e4) has an empty body.
-    fireEvent.click(within(nodes[3]).getByRole("button"));
+    fireEvent.click(within(nodes[3]!).getByRole("button"));
     const dossier = await screen.findByTestId("entity-dossier");
-    expect(within(dossier).getByText(de["knowledge.dossier.noDescription"])).toBeTruthy();
+    expect(within(dossier).getByText(catalogText(de, "knowledge.dossier.noDescription"))).toBeTruthy();
   });
 
   it("a relation card selects the other end", async () => {
     await renderGraph();
     const nodes = await screen.findAllByTestId("graph-node");
-    fireEvent.click(within(nodes[0]).getByRole("button"));
+    fireEvent.click(within(nodes[0]!).getByRole("button"));
     const dossier = await screen.findByTestId("entity-dossier");
     fireEvent.click(within(dossier).getByText("ARIA"));
     await waitFor(() => expect(within(screen.getByTestId("entity-dossier")).getByText("Autonome Schiffs-KI.")).toBeTruthy());
@@ -370,9 +371,9 @@ describe("a node click opens the dossier with the real fields", () => {
   it("the close door folds the dossier and clears the selection", async () => {
     await renderGraph();
     const nodes = await screen.findAllByTestId("graph-node");
-    fireEvent.click(within(nodes[0]).getByRole("button"));
+    fireEvent.click(within(nodes[0]!).getByRole("button"));
     const dossier = await screen.findByTestId("entity-dossier");
-    fireEvent.click(within(dossier).getByRole("button", { name: de["knowledge.dossier.close"] }));
+    fireEvent.click(within(dossier).getByRole("button", { name: catalogText(de, "knowledge.dossier.close") }));
     await waitFor(() => expect(screen.queryByTestId("entity-dossier")).toBeNull());
   });
 
@@ -388,10 +389,10 @@ describe("an edge click opens the note popover", () => {
   it("shows the ends, the type and the note", async () => {
     await renderGraph();
     const edges = await screen.findAllByTestId("graph-edge");
-    fireEvent.click(edges[0]);
+    fireEvent.click(edges[0]!);
     const popover = await screen.findByTestId("edge-popover");
     expect(within(popover).getByText(/Dr\. Maya Chen → ARIA/)).toBeTruthy();
-    expect(within(popover).getByText(de["knowledge.relation.ally_of"])).toBeTruthy();
+    expect(within(popover).getByText(catalogText(de, "knowledge.relation.ally_of"))).toBeTruthy();
     expect(within(popover).getByText("Symbiotische Co-Pilotin.")).toBeTruthy();
   });
 
@@ -399,17 +400,17 @@ describe("an edge click opens the note popover", () => {
     await renderGraph();
     const edges = await screen.findAllByTestId("graph-edge");
     // r3 (ARIA → Station 7) carries no note.
-    fireEvent.click(edges[2]);
+    fireEvent.click(edges[2]!);
     const popover = await screen.findByTestId("edge-popover");
-    expect(within(popover).getByText(de["knowledge.graph.edgeNoNote"])).toBeTruthy();
+    expect(within(popover).getByText(catalogText(de, "knowledge.graph.edgeNoNote"))).toBeTruthy();
   });
 
   it("the close door dismisses the popover", async () => {
     await renderGraph();
     const edges = await screen.findAllByTestId("graph-edge");
-    fireEvent.click(edges[0]);
+    fireEvent.click(edges[0]!);
     const popover = await screen.findByTestId("edge-popover");
-    fireEvent.click(within(popover).getByRole("button", { name: de["knowledge.graph.closeNote"] }));
+    fireEvent.click(within(popover).getByRole("button", { name: catalogText(de, "knowledge.graph.closeNote") }));
     await waitFor(() => expect(screen.queryByTestId("edge-popover")).toBeNull());
   });
 });
@@ -418,7 +419,7 @@ describe("the type filter and the name search compose client-side", () => {
   it("a type chip narrows the canvas to that type", async () => {
     await renderGraph();
     await screen.findAllByTestId("graph-node");
-    fireEvent.click(screen.getByText(`${de["knowledge.type.location"]} (1)`));
+    fireEvent.click(screen.getByText(`${catalogText(de, "knowledge.type.location")} (1)`));
     await waitFor(() => expect(screen.getAllByTestId("graph-node")).toHaveLength(1));
     expect(screen.getByText("Station 7")).toBeTruthy();
     // Only edges between visible nodes survive — none here.
@@ -437,7 +438,7 @@ describe("the type filter and the name search compose client-side", () => {
   it("type and search compose — both must match", async () => {
     await renderGraph();
     await screen.findAllByTestId("graph-node");
-    fireEvent.click(screen.getByText(`${de["knowledge.type.character"]} (2)`));
+    fireEvent.click(screen.getByText(`${catalogText(de, "knowledge.type.character")} (2)`));
     fireEvent.change(screen.getByTestId("graph-search"), { target: { value: "aria" } });
     await waitFor(() => expect(screen.getAllByTestId("graph-node")).toHaveLength(1));
     expect(screen.getByText("ARIA")).toBeTruthy();
@@ -451,7 +452,7 @@ describe("the type filter and the name search compose client-side", () => {
     await screen.findAllByTestId("graph-node");
     fireEvent.change(screen.getByTestId("graph-search"), { target: { value: "zzz" } });
     const empty = await screen.findByTestId("graph-no-results");
-    fireEvent.click(within(empty).getByRole("button", { name: de["knowledge.graph.clearFilters"] }));
+    fireEvent.click(within(empty).getByRole("button", { name: catalogText(de, "knowledge.graph.clearFilters") }));
     await waitFor(() => expect(screen.getAllByTestId("graph-node")).toHaveLength(4));
   });
 });
@@ -477,8 +478,8 @@ describe("the honest states", () => {
     relations = [];
     await renderGraph();
     const empty = await screen.findByTestId("graph-empty");
-    expect(within(empty).getByText(de["knowledge.graph.empty"])).toBeTruthy();
-    expect(within(empty).getByText(de["knowledge.graph.emptyNote"])).toBeTruthy();
+    expect(within(empty).getByText(catalogText(de, "knowledge.graph.empty"))).toBeTruthy();
+    expect(within(empty).getByText(catalogText(de, "knowledge.graph.emptyNote"))).toBeTruthy();
     expect(screen.queryByTestId("graph-node")).toBeNull();
   });
 
@@ -508,9 +509,9 @@ describe("the honest states", () => {
     });
     await renderGraph();
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(de["knowledge.graph.loadFailed"])).toBeTruthy();
+    expect(within(alert).getByText(catalogText(de, "knowledge.graph.loadFailed"))).toBeTruthy();
     api.GET.mockImplementation(baseGet);
-    fireEvent.click(within(alert).getByRole("button", { name: de["knowledge.graph.retry"] }));
+    fireEvent.click(within(alert).getByRole("button", { name: catalogText(de, "knowledge.graph.retry") }));
     expect(await screen.findAllByTestId("graph-node")).toHaveLength(4);
   });
 
@@ -526,7 +527,7 @@ describe("the honest states", () => {
     });
     await renderGraph();
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(de["knowledge.graph.loadFailed"])).toBeTruthy();
+    expect(within(alert).getByText(catalogText(de, "knowledge.graph.loadFailed"))).toBeTruthy();
     const entitiesBefore = asksFor("entities");
     const relationsBefore = asksFor("relations");
     // The swapped-in answer still records: the retry's re-asks must land in
@@ -535,7 +536,7 @@ describe("the honest states", () => {
       asked.push(path);
       return baseGet(path);
     });
-    fireEvent.click(within(alert).getByRole("button", { name: de["knowledge.graph.retry"] }));
+    fireEvent.click(within(alert).getByRole("button", { name: catalogText(de, "knowledge.graph.retry") }));
     expect(await screen.findAllByTestId("graph-node")).toHaveLength(4);
     expect(asksFor("entities")).toBe(entitiesBefore + 1);
     expect(asksFor("relations")).toBe(relationsBefore + 1);
@@ -554,7 +555,7 @@ describe("the subbar stands in every state — the sibling doors never vanish (P
     expect(await screen.findByTestId("graph-loading")).toBeTruthy();
     expect(screen.getByTestId("graph-dossiers-door")).toBeTruthy();
     expect(screen.getByTestId("graph-sources-door")).toBeTruthy();
-    expect(screen.getByText(de["knowledge.graph.title"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "knowledge.graph.title"))).toBeTruthy();
   });
 
   it("the failed face keeps the doors — the outage answer still navigates", async () => {
@@ -566,10 +567,10 @@ describe("the subbar stands in every state — the sibling doors never vanish (P
     });
     await renderGraph();
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(de["knowledge.graph.loadFailed"])).toBeTruthy();
+    expect(within(alert).getByText(catalogText(de, "knowledge.graph.loadFailed"))).toBeTruthy();
     expect(screen.getByTestId("graph-dossiers-door")).toBeTruthy();
     expect(screen.getByTestId("graph-sources-door")).toBeTruthy();
-    expect(screen.getByText(de["knowledge.graph.title"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "knowledge.graph.title"))).toBeTruthy();
   });
 
   it("the empty canon keeps the doors beside the empty face", async () => {
@@ -579,7 +580,7 @@ describe("the subbar stands in every state — the sibling doors never vanish (P
     expect(await screen.findByTestId("graph-empty")).toBeTruthy();
     expect(screen.getByTestId("graph-dossiers-door")).toBeTruthy();
     expect(screen.getByTestId("graph-sources-door")).toBeTruthy();
-    expect(screen.getByText(de["knowledge.graph.title"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "knowledge.graph.title"))).toBeTruthy();
   });
 });
 
@@ -591,7 +592,7 @@ describe("the face speaks du-tone in every catalog — no German fallback", () =
     expect(screen.getByText(en["knowledge.graph.allTypes"])).toBeTruthy();
     expect(screen.getByText("4 entities • 3 relations")).toBeTruthy();
     expect(screen.getByTestId("graph-search").getAttribute("placeholder")).toBe(en["knowledge.graph.search"]);
-    expect(screen.queryByText(de["knowledge.graph.allTypes"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "knowledge.graph.allTypes"))).toBeNull();
   });
 
   it("the French face counts zero as one — the locale's own plural rule", async () => {
@@ -600,32 +601,36 @@ describe("the face speaks du-tone in every catalog — no German fallback", () =
     relations = [];
     await renderGraph();
     const empty = await screen.findByTestId("graph-empty");
-    expect(within(empty).getByText(fr["knowledge.graph.empty"])).toBeTruthy();
-    expect(screen.queryByText(de["knowledge.graph.empty"])).toBeNull();
+    expect(within(empty).getByText(catalogText(fr, "knowledge.graph.empty"))).toBeTruthy();
+    expect(screen.queryByText(catalogText(de, "knowledge.graph.empty"))).toBeNull();
   });
 
   it("the three catalogs carry the graph's keys in parity, each translated", () => {
-    const keys = Object.keys(de).filter((key) => key.startsWith("knowledge.graph.") || key.startsWith("knowledge.dossier."));
+    const deCatalog = de;
+    if (deCatalog === undefined) throw new Error("missing catalog");
+    const keys = Object.keys(deCatalog).filter((key) => key.startsWith("knowledge.graph.") || key.startsWith("knowledge.dossier."));
     expect(keys.length).toBeGreaterThan(0);
     for (const key of keys) {
       for (const locale of ["en", "fr"] as const) {
-        expect(merged[locale][key as keyof typeof en], `${locale}/${key}`).toBeTruthy();
+        expect(catalogText(merged[locale], key as keyof Catalog), `${locale}/${key}`).toBeTruthy();
       }
     }
     const translated = ["knowledge.graph.title", "knowledge.graph.allTypes", "knowledge.graph.empty", "knowledge.dossier.title", "knowledge.dossier.description"] as const;
     for (const key of translated) {
-      expect(en[key], key).not.toBe(de[key]);
-      expect(fr[key], key).not.toBe(de[key]);
+      expect(en[key], key).not.toBe(catalogText(de, key));
+      expect(catalogText(fr, key), key).not.toBe(catalogText(de, key));
     }
   });
 
   it("the German copy keeps the du register — no Sie form sneaks in", () => {
-    for (const [key, value] of Object.entries(de)) {
+    const deCatalog = de;
+    if (deCatalog === undefined) throw new Error("missing catalog");
+    for (const [key, value] of Object.entries(deCatalog)) {
       if (!key.startsWith("knowledge.graph.") && !key.startsWith("knowledge.dossier.")) continue;
       expect(value, key).not.toMatch(/\b(Sie|Ihnen|Ihr|Ihre)\b/);
     }
-    expect(de["knowledge.graph.emptyNote"]).toContain("deinem");
-    expect(de["knowledge.graph.noResults"]).toContain("deinem");
+    expect(catalogText(de, "knowledge.graph.emptyNote")).toContain("deinem");
+    expect(catalogText(de, "knowledge.graph.noResults")).toContain("deinem");
   });
 });
 
@@ -633,19 +638,19 @@ describe("the edges speak to the keyboard (review fix — the a11y finding)", ()
   it("an edge is a focusable button named by its ends and type, in an un-hidden layer", async () => {
     await renderGraph();
     const edges = await screen.findAllByTestId("graph-edge");
-    expect(edges[0].getAttribute("role")).toBe("button");
-    expect(edges[0].getAttribute("tabindex")).toBe("0");
-    const label = edges[0].getAttribute("aria-label") ?? "";
+    expect(edges[0]!.getAttribute("role")).toBe("button");
+    expect(edges[0]!.getAttribute("tabindex")).toBe("0");
+    const label = edges[0]!.getAttribute("aria-label") ?? "";
     expect(label).toContain("Dr. Maya Chen → ARIA");
-    expect(label).toContain(de["knowledge.relation.ally_of"]);
+    expect(label).toContain(catalogText(de, "knowledge.relation.ally_of"));
     // The interactive layer is no longer hidden from assistive tech.
-    expect(edges[0].closest("svg")?.getAttribute("aria-hidden")).toBeNull();
+    expect(edges[0]!.closest("svg")?.getAttribute("aria-hidden")).toBeNull();
   });
 
   it("Enter opens the popover; Escape closes it and returns focus to the edge", async () => {
     await renderGraph();
     const edges = await screen.findAllByTestId("graph-edge");
-    const edge = edges[0];
+    const edge = edges[0]!;
     edge.focus();
     expect(document.activeElement).toBe(edge);
     fireEvent.keyDown(edge, { key: "Enter" });
@@ -659,12 +664,12 @@ describe("the edges speak to the keyboard (review fix — the a11y finding)", ()
   it("opening the note moves focus into the dialog and contains Tab", async () => {
     await renderGraph();
     const edges = await screen.findAllByTestId("graph-edge");
-    const edge = edges[0];
+    const edge = edges[0]!;
     edge.focus();
     fireEvent.keyDown(edge, { key: "Enter" });
     const popover = await screen.findByTestId("edge-popover");
     const close = within(popover).getByRole("button", {
-      name: de["knowledge.graph.closeNote"],
+      name: catalogText(de, "knowledge.graph.closeNote"),
     });
     // The dialog's own control owns the focus when it opens — not the edge.
     expect(document.activeElement).toBe(close);
@@ -682,6 +687,31 @@ describe("the edges speak to the keyboard (review fix — the a11y finding)", ()
     expect(document.activeElement).toBe(edge);
   });
 
+  it("Shift+Tab at the first control wraps to the last, and Tab at the last wraps back", async () => {
+    await renderGraph();
+    const edges = await screen.findAllByTestId("graph-edge");
+    const edge = edges[0]!;
+    edge.focus();
+    fireEvent.keyDown(edge, { key: "Enter" });
+    const popover = await screen.findByTestId("edge-popover");
+    const close = within(popover).getByRole("button", {
+      name: catalogText(de, "knowledge.graph.closeNote"),
+    });
+    // The shipped popover carries a single control, so its first and last
+    // control are one and the same; a second control in the test DOM makes
+    // the wrap between them observable (jsdom runs no native Tab traversal).
+    const last = document.createElement("button");
+    last.type = "button";
+    popover.appendChild(last);
+    // Shift+Tab at the first control wraps backwards to the last.
+    close.focus();
+    fireEvent.keyDown(close, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(last);
+    // Tab at the last control wraps forwards back to the first.
+    fireEvent.keyDown(last, { key: "Tab" });
+    expect(document.activeElement).toBe(close);
+  });
+
   it("Tab in the interview composer is not stolen by an open edge popover", async () => {
     api.GET.mockImplementation((path: string) => {
       if (path === "/api/chat/sessions/{session_id}") {
@@ -691,7 +721,7 @@ describe("the edges speak to the keyboard (review fix — the a11y finding)", ()
     });
     await renderGraph(`/novels/${NOVEL_ID}/knowledge/graph?interview=s1`);
     const edges = await screen.findAllByTestId("graph-edge");
-    fireEvent.click(edges[0]);
+    fireEvent.click(edges[0]!);
     await screen.findByTestId("edge-popover");
     const composer = within(await screen.findByTestId("entity-interview-composer")).getByRole("textbox");
     composer.focus();
@@ -709,7 +739,7 @@ describe("the edges speak to the keyboard (review fix — the a11y finding)", ()
   it("Space opens the popover too", async () => {
     await renderGraph();
     const edges = await screen.findAllByTestId("graph-edge");
-    fireEvent.keyDown(edges[1], { key: " " });
+    fireEvent.keyDown(edges[1]!, { key: " " });
     expect(await screen.findByTestId("edge-popover")).toBeTruthy();
   });
 });
@@ -750,7 +780,7 @@ describe("the HUD and legend never seize a pan (review fix)", () => {
     fireEvent.pointerDown(empty, { clientX: 100, clientY: 100 });
     fireEvent.pointerMove(canvas, { clientX: 400, clientY: 400 });
     fireEvent.pointerUp(canvas);
-    fireEvent.click(within(empty).getByRole("button", { name: de["knowledge.graph.clearFilters"] }));
+    fireEvent.click(within(empty).getByRole("button", { name: catalogText(de, "knowledge.graph.clearFilters") }));
     await screen.findAllByTestId("graph-node");
     expect(screen.getByTestId("graph-world").style.transform).toBe(fit);
   });
@@ -794,11 +824,11 @@ describe("the subbar's CRUD doors (Task 4)", () => {
   it("addEdge, merge and the new-entity door are live", async () => {
     await renderGraph();
     await screen.findAllByTestId("graph-node");
-    const add = screen.getByRole("button", { name: de["knowledge.graph.addEdge"] });
+    const add = screen.getByRole("button", { name: catalogText(de, "knowledge.graph.addEdge") });
     expect((add as HTMLButtonElement).disabled).toBe(false);
-    const merge = screen.getByRole("button", { name: de["knowledge.graph.merge"] });
+    const merge = screen.getByRole("button", { name: catalogText(de, "knowledge.graph.merge") });
     expect((merge as HTMLButtonElement).disabled).toBe(false);
-    const newEntity = screen.getByRole("button", { name: de["knowledge.graph.newEntity"] });
+    const newEntity = screen.getByRole("button", { name: catalogText(de, "knowledge.graph.newEntity") });
     expect((newEntity as HTMLButtonElement).disabled).toBe(false);
     // The door opens the interview on its chooser; «Von Hand anlegen» is the
     // quiet second path onto the same hand-made create — one dialog for both.
@@ -806,7 +836,7 @@ describe("the subbar's CRUD doors (Task 4)", () => {
     const panel = await screen.findByTestId("entity-interview");
     fireEvent.click(within(panel).getByTestId("entity-interview-manual"));
     const dialog = await screen.findByTestId("entity-create-dialog");
-    expect(within(dialog).getByText(de["knowledge.create.title"])).toBeTruthy();
+    expect(within(dialog).getByText(catalogText(de, "knowledge.create.title"))).toBeTruthy();
   });
 
   it("the door's spoken name carries the open interviews it stands for", async () => {
@@ -823,7 +853,7 @@ describe("the subbar's CRUD doors (Task 4)", () => {
     const door = await screen.findByRole("button", { name: "Neue Entität, 2 offene Interviews" });
     expect(door).toBe(screen.getByTestId("graph-new-entity"));
     // The title repeats none of it: assistive technology hears the count once.
-    expect(door.getAttribute("title")).toBe(de["knowledge.graph.newEntity"]);
+    expect(door.getAttribute("title")).toBe(catalogText(de, "knowledge.graph.newEntity"));
     expect(screen.getByTestId("graph-new-entity-count").textContent).toBe("2");
     expect(screen.getByTestId("graph-new-entity-count").getAttribute("aria-hidden")).toBe("true");
   });
@@ -846,7 +876,7 @@ describe("the subbar's CRUD doors (Task 4)", () => {
     api.POST.mockResolvedValue(reply.post("/api/knowledge/entities", 201, entityRow({ id: "e9", name: "Nebelhaus", type: "location" })));
     await renderGraph();
     await screen.findAllByTestId("graph-node");
-    fireEvent.click(screen.getByRole("button", { name: de["knowledge.graph.newEntity"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.graph.newEntity") }));
     const panel = await screen.findByTestId("entity-interview");
     fireEvent.click(within(panel).getByTestId("entity-interview-manual"));
     const dialog = await screen.findByTestId("entity-create-dialog");
@@ -872,10 +902,10 @@ describe("the subbar's CRUD doors (Task 4)", () => {
     fireEvent.click(document.getElementById("graph-add-edge") as HTMLElement);
     const dialog = await screen.findByRole("dialog");
     // No selection stands, so the from end is selectable too.
-    fireEvent.change(within(dialog).getByLabelText(de["knowledge.crud.fromLabel"]), { target: { value: "e1" } });
-    fireEvent.change(within(dialog).getByLabelText(de["knowledge.crud.toLabel"]), { target: { value: "e2" } });
-    fireEvent.change(within(dialog).getByLabelText(de["knowledge.crud.relationTypeLabel"]), { target: { value: "ally_of" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: de["knowledge.crud.save"] }));
+    fireEvent.change(within(dialog).getByLabelText(catalogText(de, "knowledge.crud.fromLabel")), { target: { value: "e1" } });
+    fireEvent.change(within(dialog).getByLabelText(catalogText(de, "knowledge.crud.toLabel")), { target: { value: "e2" } });
+    fireEvent.change(within(dialog).getByLabelText(catalogText(de, "knowledge.crud.relationTypeLabel")), { target: { value: "ally_of" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, "knowledge.crud.save") }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(api.POST).toHaveBeenCalledWith("/api/knowledge/entities/{entity_id}/relations", {
       params: { path: { entity_id: "e1" } },
@@ -892,9 +922,9 @@ describe("the subbar's CRUD doors (Task 4)", () => {
     const before = countGets("/api/knowledge/novels/{novel_id}/entities");
     fireEvent.click(document.getElementById("graph-merge") as HTMLElement);
     const dialog = await screen.findByRole("alertdialog");
-    fireEvent.change(within(dialog).getByLabelText(de["knowledge.crud.mergeSourceLabel"]), { target: { value: "e1" } });
-    fireEvent.change(within(dialog).getByLabelText(de["knowledge.crud.mergeTargetLabel"]), { target: { value: "e2" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: de["knowledge.crud.mergeConfirm"] }));
+    fireEvent.change(within(dialog).getByLabelText(catalogText(de, "knowledge.crud.mergeSourceLabel")), { target: { value: "e1" } });
+    fireEvent.change(within(dialog).getByLabelText(catalogText(de, "knowledge.crud.mergeTargetLabel")), { target: { value: "e2" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, "knowledge.crud.mergeConfirm") }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(api.POST).toHaveBeenCalledWith("/api/knowledge/entities/{entity_id}/merge", {
       params: { path: { entity_id: "e1" } },
@@ -911,9 +941,9 @@ describe("the subbar's CRUD doors (Task 4)", () => {
     relations = [];
     await renderGraph();
     await screen.findAllByTestId("graph-node");
-    const merge = screen.getByRole("button", { name: new RegExp(de["knowledge.graph.merge"]) });
+    const merge = screen.getByRole("button", { name: new RegExp(catalogText(de, "knowledge.graph.merge")) });
     expect((merge as HTMLButtonElement).disabled).toBe(true);
-    expect(merge.getAttribute("title")).toContain(de["knowledge.crud.mergeNeedsTwo"]);
+    expect(merge.getAttribute("title")).toContain(catalogText(de, "knowledge.crud.mergeNeedsTwo"));
   });
 
   it("the addEdge door is disabled with its note on the empty canon — no dead-end dialog (PR #923 follow-up)", async () => {
@@ -923,7 +953,7 @@ describe("the subbar's CRUD doors (Task 4)", () => {
     expect(await screen.findByTestId("graph-empty")).toBeTruthy();
     const door = document.getElementById("graph-add-edge") as HTMLButtonElement;
     expect(door.disabled).toBe(true);
-    expect(door.getAttribute("title")).toContain(de["knowledge.crud.relationNeedsTwo"]);
+    expect(door.getAttribute("title")).toContain(catalogText(de, "knowledge.crud.relationNeedsTwo"));
   });
 
   it("the addEdge door stays disabled with its note at one entity", async () => {
@@ -933,7 +963,7 @@ describe("the subbar's CRUD doors (Task 4)", () => {
     await screen.findAllByTestId("graph-node");
     const door = document.getElementById("graph-add-edge") as HTMLButtonElement;
     expect(door.disabled).toBe(true);
-    expect(door.getAttribute("title")).toContain(de["knowledge.crud.relationNeedsTwo"]);
+    expect(door.getAttribute("title")).toContain(catalogText(de, "knowledge.crud.relationNeedsTwo"));
   });
 
   it("the addEdge door opens the create dialog once two entities stand", async () => {
@@ -963,11 +993,11 @@ describe("the subbar's CRUD doors (Task 4)", () => {
     api.DELETE.mockResolvedValue(reply.delete("/api/knowledge/entities/{entity_id}", 204, undefined));
     await renderGraph();
     const nodes = await screen.findAllByTestId("graph-node");
-    fireEvent.click(within(nodes[0]).getByRole("button"));
+    fireEvent.click(within(nodes[0]!).getByRole("button"));
     await screen.findByTestId("entity-dossier");
     fireEvent.click(document.getElementById("dossier-delete") as HTMLElement);
     const confirm = await screen.findByRole("alertdialog");
-    fireEvent.click(within(confirm).getByRole("button", { name: de["knowledge.crud.deleteConfirm"] }));
+    fireEvent.click(within(confirm).getByRole("button", { name: catalogText(de, "knowledge.crud.deleteConfirm") }));
     // The dossier folds (the selection clears); focus lands on the surviving
     // page container, never the body. The focus return rides the unmount's
     // passive cleanup, so it is awaited alongside the fold.
@@ -1016,7 +1046,7 @@ describe("the subbar's CRUD doors (Task 4)", () => {
     await waitFor(() => expect(screen.queryByTestId("entity-create-dialog")).toBeNull());
     expect((await screen.findByTestId("toast")).textContent).toContain("Entität angelegt");
     const stayed = screen.getByTestId("entity-interview");
-    expect(await within(stayed).findByText(de["knowledge.interview.endFailed"])).toBeTruthy();
+    expect(await within(stayed).findByText(catalogText(de, "knowledge.interview.endFailed"))).toBeTruthy();
     expect(router.state.location.search).toMatchObject({ entity: "e9", interview: "s1" });
 
     // The proposal is already an entity: while the failed end stands, the save
@@ -1029,9 +1059,9 @@ describe("the subbar's CRUD doors (Task 4)", () => {
     // the design lets an ended interview's proposal stay savable.
     const end = within(stayed).getByTestId("entity-interview-end");
     fireEvent.click(end);
-    await screen.findByText(de["knowledge.interview.endedBanner"]);
+    await screen.findByText(catalogText(de, "knowledge.interview.endedBanner"));
     await waitFor(() =>
-      expect(screen.queryByText(de["knowledge.interview.endFailed"])).toBeNull(),
+      expect(screen.queryByText(catalogText(de, "knowledge.interview.endFailed"))).toBeNull(),
     );
     expect((within(stayed).getByTestId("entity-interview-save") as HTMLButtonElement).disabled).toBe(
       false,
@@ -1122,7 +1152,7 @@ describe("the subbar's CRUD doors (Task 4)", () => {
     fireEvent.click(within(dialog).getByTestId("entity-create-save"));
     await waitFor(() => expect(screen.queryByTestId("entity-create-dialog")).toBeNull());
     const stayed = await screen.findByTestId("entity-interview");
-    await within(stayed).findByText(de["knowledge.interview.endFailed"]);
+    await within(stayed).findByText(catalogText(de, "knowledge.interview.endFailed"));
 
     // Hiding never closes the session: the graph's door reopens the same open
     // interview, and the mark the handover left still shuts its save door.
@@ -1140,7 +1170,7 @@ describe("the subbar's CRUD doors (Task 4)", () => {
     fireEvent.click(within(reopened).getByTestId("entity-interview-sessions"));
     const list = await within(reopened).findByTestId("entity-interview-list");
     fireEvent.click(
-      await within(list).findByRole("button", { name: de["knowledge.interview.resume"] }),
+      await within(list).findByRole("button", { name: catalogText(de, "knowledge.interview.resume") }),
     );
     await waitFor(() =>
       expect(
@@ -1205,7 +1235,7 @@ describe("the subbar's CRUD doors (Task 4)", () => {
       fireEvent.click(within(dialog).getByTestId("entity-create-save"));
       await waitFor(() => expect(screen.queryByTestId("entity-create-dialog")).toBeNull());
       const stayed = await screen.findByTestId("entity-interview");
-      await within(stayed).findByText(de["knowledge.interview.endFailed"]);
+      await within(stayed).findByText(catalogText(de, "knowledge.interview.endFailed"));
       // The row landed; only the end failed, so this interview's door is shut.
       expect((within(stayed).getByTestId("entity-interview-save") as HTMLButtonElement).disabled).toBe(
         true,
@@ -1217,9 +1247,9 @@ describe("the subbar's CRUD doors (Task 4)", () => {
       fireEvent.click(within(panel).getByTestId("entity-interview-sessions"));
       const list = await within(panel).findByTestId("entity-interview-list");
       const open = within(list).getAllByRole("button", {
-        name: de["knowledge.interview.resume"],
+        name: catalogText(de, "knowledge.interview.resume"),
       });
-      fireEvent.click(open[index]);
+      fireEvent.click(open[index]!);
       return screen.getByTestId("entity-interview");
     };
 
@@ -1264,7 +1294,7 @@ describe("the subbar's CRUD doors (Task 4)", () => {
     // Ending s1 succeeds: its ended face re-livens its own door and spends its
     // own mark, while s2's door stays shut.
     fireEvent.click(within(panel).getByTestId("entity-interview-end"));
-    await within(panel).findByText(de["knowledge.interview.endedBanner"]);
+    await within(panel).findByText(catalogText(de, "knowledge.interview.endedBanner"));
     await waitFor(() =>
       expect(
         (within(panel).getByTestId("entity-interview-save") as HTMLButtonElement).disabled,
@@ -1274,14 +1304,19 @@ describe("the subbar's CRUD doors (Task 4)", () => {
     await waitFor(() =>
       expect(
         queryClient
-          .getQueryData<{ id: string; closed_at: string | null }[]>(["chat", "sessions", NOVEL_ID])
+          .getQueryData<{ id: string; closed_at: string | null }[]>([
+            "chat",
+            "sessions",
+            NOVEL_ID,
+            "knowledge.entity",
+          ])
           ?.find((row) => row.id === "s1")?.closed_at,
       ).not.toBeNull(),
     );
     fireEvent.click(within(panel).getByTestId("entity-interview-sessions"));
     const list = await within(panel).findByTestId("entity-interview-list");
     fireEvent.click(
-      within(list).getByRole("button", { name: de["knowledge.interview.resume"] }),
+      within(list).getByRole("button", { name: catalogText(de, "knowledge.interview.resume") }),
     );
     const reopenedSecond = screen.getByTestId("entity-interview");
     await within(reopenedSecond).findByText("Leuchtturm");
@@ -1336,7 +1371,7 @@ describe("the subbar's CRUD doors (Task 4)", () => {
 
     await waitFor(() => expect(screen.queryByTestId("entity-create-dialog")).toBeNull());
     const stayed = screen.getByTestId("entity-interview");
-    await within(stayed).findByText(de["knowledge.interview.endFailed"]);
+    await within(stayed).findByText(catalogText(de, "knowledge.interview.endFailed"));
     // The proposal became a row: the dialog puts focus on the live end action
     // before it closes, and the modal's return to the now-shut save door
     // no-ops, so the keyboard stands beside the failed end.
@@ -1410,7 +1445,7 @@ describe("the subbar's CRUD doors (Task 4)", () => {
 
     // The interview ends first; the ended face keeps the proposal savable.
     fireEvent.click(within(panel).getByTestId("entity-interview-end"));
-    await within(panel).findByText(de["knowledge.interview.endedBanner"]);
+    await within(panel).findByText(catalogText(de, "knowledge.interview.endedBanner"));
     await waitFor(() => expect(saveDoor.disabled).toBe(false));
 
     // The ended interview hands its proposal over: the row lands, the close
@@ -1448,7 +1483,7 @@ describe("the subbar's CRUD doors (Task 4)", () => {
 
     fireEvent.click(saveDoor);
     const prefilled = await screen.findByTestId("entity-create-dialog");
-    expect(within(prefilled).getByText(de["knowledge.create.sourceInterview"])).toBeTruthy();
+    expect(within(prefilled).getByText(catalogText(de, "knowledge.create.sourceInterview"))).toBeTruthy();
     fireEvent.click(within(prefilled).getByTestId("entity-create-cancel"));
     await waitFor(() => expect(screen.queryByTestId("entity-create-dialog")).toBeNull());
 
@@ -1466,11 +1501,11 @@ describe("the subbar's CRUD doors (Task 4)", () => {
     );
     fireEvent.click(within(reopened).getByTestId("entity-interview-sessions"));
     const list = await within(reopened).findByTestId("entity-interview-list");
-    fireEvent.click(within(list).getByRole("button", { name: de["knowledge.interview.newInterview"] }));
+    fireEvent.click(within(list).getByRole("button", { name: catalogText(de, "knowledge.interview.newInterview") }));
     const chooser = await screen.findByTestId("entity-interview");
     fireEvent.click(within(chooser).getByTestId("entity-interview-manual"));
     const manual = await screen.findByTestId("entity-create-dialog");
-    expect(within(manual).getByText(de["knowledge.create.manualBadge"])).toBeTruthy();
+    expect(within(manual).getByText(catalogText(de, "knowledge.create.manualBadge"))).toBeTruthy();
     expect((within(manual).getByTestId("entity-create-name") as HTMLInputElement).value).toBe("");
   });
 });
@@ -1479,7 +1514,7 @@ describe("the subbar's sibling door (W5 Task 5 — the two surfaces connect)", (
   it("the dossiers door opens the dossiers page, carrying the selection across", async () => {
     const router = await renderGraph();
     const nodes = await screen.findAllByTestId("graph-node");
-    fireEvent.click(within(nodes[0]).getByRole("button"));
+    fireEvent.click(within(nodes[0]!).getByRole("button"));
     await screen.findByTestId("entity-dossier");
     fireEvent.click(screen.getByTestId("graph-dossiers-door"));
     await waitFor(() => expect(router.state.location.pathname).toBe(`/novels/${NOVEL_ID}/knowledge/dossiers`));
@@ -1508,7 +1543,7 @@ describe("the subbar's sibling door (W5 Task 5 — the two surfaces connect)", (
   it("the sources door opens the archive unscoped — documents are the library's, not an entity's (Task 6)", async () => {
     const router = await renderGraph();
     const nodes = await screen.findAllByTestId("graph-node");
-    fireEvent.click(within(nodes[0]).getByRole("button"));
+    fireEvent.click(within(nodes[0]!).getByRole("button"));
     await screen.findByTestId("entity-dossier");
     fireEvent.click(screen.getByTestId("graph-sources-door"));
     await waitFor(() => expect(router.state.location.pathname).toBe(`/novels/${NOVEL_ID}/knowledge/sources`));
@@ -1565,7 +1600,7 @@ describe("a resize keeps your zoom (review fix — round 2)", () => {
     // keeps the user's zoom — only the first-ever measure reframes.
     stubCanvasRect(900, 700);
     act(() => {
-      resizeObservers[0].callback([], resizeObservers[0] as unknown as ResizeObserver);
+      resizeObservers[0]!.callback([], resizeObservers[0]! as unknown as ResizeObserver);
     });
     expect(screen.getByTestId("graph-world").style.transform).toBe(zoomed);
     // The honest reset frames with the MEASURED new size, not the stale one.
@@ -1589,15 +1624,15 @@ describe("parallel edges between the same pair separate (Codacy fix — PR #912)
     await renderGraph();
     const edges = await screen.findAllByTestId("graph-edge");
     expect(edges).toHaveLength(2);
-    expect(edgePath(edges[0])).not.toBe(edgePath(edges[1]));
-    expect(edgeLabel(edges[0])).not.toBe(edgeLabel(edges[1]));
+    expect(edgePath(edges[0]!)).not.toBe(edgePath(edges[1]!));
+    expect(edgeLabel(edges[0]!)).not.toBe(edgeLabel(edges[1]!));
     // Each curve still opens its own popover — the anchor follows each
     // curve's own midpoint, so the earlier note is reachable again.
-    fireEvent.click(edges[0]);
+    fireEvent.click(edges[0]!);
     expect(await screen.findByTestId("edge-popover")).toBeTruthy();
-    fireEvent.click(within(screen.getByTestId("edge-popover")).getByRole("button", { name: de["knowledge.graph.closeNote"] }));
+    fireEvent.click(within(screen.getByTestId("edge-popover")).getByRole("button", { name: catalogText(de, "knowledge.graph.closeNote") }));
     await waitFor(() => expect(screen.queryByTestId("edge-popover")).toBeNull());
-    fireEvent.click(edges[1]);
+    fireEvent.click(edges[1]!);
     const popover = await screen.findByTestId("edge-popover");
     expect(within(popover).getByText("Zweite Sicht.")).toBeTruthy();
   });
@@ -1618,8 +1653,8 @@ describe("parallel edges between the same pair separate (Codacy fix — PR #912)
     await renderGraph();
     const edges = await screen.findAllByTestId("graph-edge");
     expect(edges).toHaveLength(2);
-    expect(edgePath(edges[0])).not.toBe(edgePath(edges[1]));
-    expect(edgeLabel(edges[0])).not.toBe(edgeLabel(edges[1]));
+    expect(edgePath(edges[0]!)).not.toBe(edgePath(edges[1]!));
+    expect(edgeLabel(edges[0]!)).not.toBe(edgeLabel(edges[1]!));
   });
 
   it("two same-direction parallels end in distinct arrowheads (review fix — round 2)", async () => {
@@ -1881,5 +1916,42 @@ describe("multiple self-loops on one node fan apart (review fix — round 2)", (
     for (const x of [...xValues(edgePath(first)), ...xValues(edgePath(second))]) {
       expect(x).toBeGreaterThan(home.x + CARD_HALF);
     }
+  });
+});
+
+describe("Task 7: the graph page carries one visible h1 in every state", () => {
+  it("the empty canon still stands under the h1, on the shared subbar strip", async () => {
+    entities = [];
+    relations = [];
+    await renderGraph();
+    await screen.findByTestId("graph-empty");
+    const headings = screen.getAllByRole("heading", { level: 1 });
+    expect(headings).toHaveLength(1);
+    expect(headings[0]!.textContent).toContain(catalogText(de, "knowledge.graph.title"));
+    const strip = headings[0]!.closest("div");
+    expect(strip?.className).toContain("bg-surface-container-low");
+    // The search hit area meets the 24px floor (D3): the input itself,
+    // not only its wrapping label, carries the minimum height.
+    expect(screen.getByTestId("graph-search").className).toContain("min-h-6");
+  });
+
+  it("the filled graph keeps exactly one h1 above the dossier h2", async () => {
+    await renderGraph();
+    await screen.findAllByTestId("graph-node");
+    const headings = screen.getAllByRole("heading", { level: 1 });
+    expect(headings).toHaveLength(1);
+    // The node cards name their transitioned properties (#1388).
+    const nodeButton = within(screen.getAllByTestId("graph-node")[0]!).getByRole("button");
+    expect(nodeButton.className).not.toContain("transition-all");
+    expect(nodeButton.className).toContain("transition-[border-color,box-shadow]");
+  });
+});
+
+describe("Task 7 fix round 1: the edge's click stroke meets the floor (D3)", () => {
+  it("the transparent click stroke is 24px wide", async () => {
+    await renderGraph();
+    const edge = (await screen.findAllByTestId("graph-edge"))[0]!;
+    const widths = [...edge.querySelectorAll("path")].map((path) => path.getAttribute("stroke-width"));
+    expect(widths).toContain("24");
   });
 });

@@ -6,7 +6,7 @@ import { applyFormality } from "./formality";
 import { locales } from "./generated/catalogs";
 import { t, type MessageKey } from "./i18n";
 import { activeLocale, adoptServerLocale, applyLocale } from "./locale";
-import { de, en, merged, preloadCatalogs } from "./test/catalogs";
+import { catalogText, de, en, merged, preloadCatalogs } from "./test/catalogs";
 
 /**
  * Every assertion walks the generated map, never a hand-written list of
@@ -17,13 +17,17 @@ describe("i18n catalogs", () => {
   it("carry the same keys in every locale", () => {
     const expected = Object.keys(en).sort();
     for (const candidate of locales) {
-      expect(Object.keys(merged[candidate]).sort(), candidate).toEqual(expected);
+      const catalog = merged[candidate];
+      if (catalog === undefined) throw new Error(`missing catalog: ${candidate}`);
+      expect(Object.keys(catalog).sort(), candidate).toEqual(expected);
     }
   });
 
   it("have no empty strings", () => {
     for (const candidate of locales) {
-      for (const [key, value] of Object.entries(merged[candidate])) {
+      const catalog = merged[candidate];
+      if (catalog === undefined) throw new Error(`missing catalog: ${candidate}`);
+      for (const [key, value] of Object.entries(catalog)) {
         expect(value.trim(), `${candidate}/${key}`).not.toBe("");
       }
     }
@@ -35,7 +39,9 @@ describe("i18n catalogs", () => {
     // visible, spoken defect. French is where it bites — l''atelier reads as
     // l''atelier — and only parameterized messages may carry the escape.
     for (const candidate of locales) {
-      for (const [key, value] of Object.entries(merged[candidate])) {
+      const catalog = merged[candidate];
+      if (catalog === undefined) throw new Error(`missing catalog: ${candidate}`);
+      for (const [key, value] of Object.entries(catalog)) {
         if (value.includes("{")) continue;
         expect(value, `${candidate}/${key}`).not.toContain("''");
       }
@@ -48,7 +54,9 @@ describe("ICU message format", () => {
     // A malformed plural or select is a runtime crash in the middle of a page.
     // Parsing the whole catalog turns it into a failing build.
     for (const candidate of locales) {
-      for (const [key, message] of Object.entries(merged[candidate])) {
+      const catalog = merged[candidate];
+      if (catalog === undefined) throw new Error(`missing catalog: ${candidate}`);
+      for (const [key, message] of Object.entries(catalog)) {
         expect(
           () => new IntlMessageFormat(message, candidate),
           `${candidate}/${key}`,
@@ -64,13 +72,13 @@ describe("ICU message format", () => {
     // badge. The expected value comes from the active catalog, so the test
     // survives a locale change; a formatter that never ran would return the
     // raw "{step}".
-    const counter = merged[activeLocale()]["setup.structure.stepOf"];
+    const counter = catalogText(merged[activeLocale()], "setup.structure.stepOf");
     expect(t("setup.structure.stepOf", { step: 2, total: 4 })).toBe(
       counter.replace("{step}", "2").replace("{total}", "4"),
     );
     expect(t("setup.structure.stepOf", { step: 2, total: 4 })).not.toContain("{");
 
-    const badge = merged[activeLocale()]["setup.aiRules.canon.badge"];
+    const badge = catalogText(merged[activeLocale()], "setup.aiRules.canon.badge");
     expect(t("setup.aiRules.canon.badge", { n: 4 })).toBe(badge.replace("{n}", "4"));
     expect(t("setup.aiRules.canon.badge", { n: 4 })).not.toContain("{");
   });
@@ -89,7 +97,7 @@ describe("ICU message format", () => {
     for (const candidate of locales) {
       for (const { key, params, value } of cases) {
         const rendered = String(
-          new IntlMessageFormat(merged[candidate][key], candidate).format(params),
+          new IntlMessageFormat(catalogText(merged[candidate], key), candidate).format(params),
         );
         expect(rendered, `${candidate}/${key}`).not.toMatch(/[{}]/);
         expect(rendered, `${candidate}/${key}`).toContain(value);
@@ -99,7 +107,7 @@ describe("ICU message format", () => {
     // prints a literal apostrophe in any ICU, where a lone ' starts quoted
     // text — directly before a placeholder it quotes the placeholder itself.
     const fr = String(
-      new IntlMessageFormat(merged.fr["setup.basis.demoEyebrow"], "fr").format({ n: 1 }),
+      new IntlMessageFormat(catalogText(merged.fr, "setup.basis.demoEyebrow"), "fr").format({ n: 1 }),
     );
     expect(fr).toBe("Modèle d'atelier 1");
     // The failure shape itself, pinned so the escape's reason stays visible:
@@ -131,7 +139,7 @@ describe("ICU message format", () => {
     for (const candidate of locales) {
       for (const { key, params, count } of carriers) {
         const formatted = String(
-          new IntlMessageFormat(merged[candidate][key], candidate).format(params),
+          new IntlMessageFormat(catalogText(merged[candidate], key), candidate).format(params),
         );
         const occurrences = formatted.split(String(count)).length - 1;
         expect(occurrences, `${candidate}/${key} count=${count}`).toBe(1);
@@ -142,7 +150,7 @@ describe("ICU message format", () => {
       // slip past the occurrence pins above.
       const meta = (count: number) =>
         String(
-          new IntlMessageFormat(merged[candidate]["setup.welcome.demoMeta"], candidate).format({
+          new IntlMessageFormat(catalogText(merged[candidate], "setup.welcome.demoMeta"), candidate).format({
             genre: "Science Fiction",
             count,
           }),
@@ -181,7 +189,7 @@ describe("the formal register", () => {
     applyLocale("de");
     applyFormality("formal");
 
-    expect(t("nav.back")).toBe(de["nav.back"]);
+    expect(t("nav.back")).toBe(catalogText(de, "nav.back"));
   });
 
   it("leaves English unchanged", () => {
@@ -208,7 +216,7 @@ describe("the active language", () => {
     adoptServerLocale("de");
 
     expect(activeLocale()).toBe("de");
-    expect(t("nav.back")).toBe(de["nav.back"]);
+    expect(t("nav.back")).toBe(catalogText(de, "nav.back"));
   });
 
   it("ignores a code the catalog does not carry", () => {
@@ -264,6 +272,6 @@ describe("the catalog store", () => {
     // Once the German catalog is here, announcing it reads its own words.
     await loadCatalog("de");
     applyLocale("de");
-    expect(t("nav.back")).toBe(de["nav.back"]);
+    expect(t("nav.back")).toBe(catalogText(de, "nav.back"));
   });
 });
