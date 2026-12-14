@@ -47,7 +47,9 @@ function enrich(cause: unknown, what: string): WireError {
   const failure = cause as { response?: Response; error?: unknown };
   const response = failure?.response;
   return Object.assign(new Error(`${what} refused: ${response?.status ?? "unknown"}`), {
-    status: response?.status,
+    // Under exactOptionalPropertyTypes an unknown status omits the key
+    // instead of carrying undefined into the enriched failure.
+    ...(response?.status !== undefined ? { status: response.status } : {}),
     body: failure?.error,
   });
 }
