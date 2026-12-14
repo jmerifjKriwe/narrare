@@ -10,9 +10,10 @@ import { useId } from "react";
 import type { Entity } from "@shell/lib/api/client";
 import { useTranslation } from "@shell/lib/i18n";
 import { FOCUS } from "@shell/ui/card";
+import { inputFace } from "@shell/ui/input";
 import { Icon } from "@shell/ui/icons";
 
-import { RELATION_TYPE_MAX, INPUT } from "../crudDialogs";
+import { RELATION_TYPE_MAX } from "../crudDialogs";
 import type { EntityCreateRelationRow, EntityRelationRow } from "../entityCreate";
 import { relationRowOutcome, resolveRowTarget } from "../entityCreate";
 import { entityTypeLabel } from "../entityTypes";
@@ -129,7 +130,7 @@ export function RelationRows({
                     aria-describedby={targetDescribedBy}
                     placeholder={t("knowledge.create.entityLabel")}
                     onChange={(event) => onUpdate(index, { target: event.target.value })}
-                    className={`${INPUT} ${FOCUS} ${targetInvalid ? "ring-1 ring-danger" : ""}`}
+                    className={`${inputFace} h-9 border-border ${FOCUS} ${targetInvalid ? "ring-1 ring-danger" : ""}`}
                   />
                 </div>
                 <input
@@ -143,7 +144,7 @@ export function RelationRows({
                   placeholder={t("knowledge.create.relationLabelPlaceholder")}
                   maxLength={RELATION_TYPE_MAX}
                   onChange={(event) => onUpdate(index, { relationType: event.target.value })}
-                  className={`${INPUT} ${FOCUS} ${labelInvalid ? "ring-1 ring-danger" : ""}`}
+                  className={`${inputFace} h-9 border-border ${FOCUS} ${labelInvalid ? "ring-1 ring-danger" : ""}`}
                 />
                 <input
                   data-testid={`entity-create-relation-${index}-note`}
@@ -152,7 +153,7 @@ export function RelationRows({
                   aria-label={t("knowledge.crud.noteLabel")}
                   placeholder={t("knowledge.crud.noteLabel")}
                   onChange={(event) => onUpdate(index, { note: event.target.value })}
-                  className={`${INPUT} ${FOCUS}`}
+                  className={`${inputFace} h-9 border-border ${FOCUS}`}
                 />
               </div>
               <button

@@ -48,7 +48,7 @@ import { parseDailyGoal } from "../profileForm";
 import { FamilyFace } from "./providersSection";
 
 const COMPACT_SELECT =
-  "h-8 w-full rounded bg-background px-2.5 text-label text-foreground outline-none transition-shadow focus:border-focus focus:ring-1 focus:ring-focus";
+  "h-8 w-full min-w-0 rounded-[var(--radius-control)] bg-background px-2.5 text-label text-foreground outline-none transition-shadow focus:border-focus focus:ring-1 focus:ring-focus";
 
 /** The named output profiles in the kernel's own order, with the targets
  *  the kernel constants hold (W8 ruling 5) — the catalog copy carries the
@@ -121,7 +121,10 @@ export function TasksSection({
   });
 
   function setRow(taskKey: string, patch: Partial<RowState>) {
-    setRows((current) => ({ ...current, [taskKey]: { ...current[taskKey], ...patch } }));
+    setRows((current) => {
+      const row = current[taskKey];
+      return row === undefined ? current : { ...current, [taskKey]: { ...row, ...patch } };
+    });
   }
 
   // The rows reconcile against the reads that land behind them: an
@@ -219,12 +222,12 @@ export function TasksSection({
                 data-task-key={task.task_key}
                 className="flex flex-col gap-4 rounded-lg border border-border bg-card p-4 lg:flex-row lg:items-center lg:justify-between"
               >
-                <div className="flex items-start gap-3.5 lg:max-w-md">
+                <div className="flex min-w-0 items-start gap-3.5 lg:max-w-md">
                   <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded bg-primary/10 text-primary">
                     <Icon name={meta.icon} size={18} />
                   </span>
-                  <div className="space-y-0.5">
-                    <div className="flex items-center gap-2">
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-2">
                       <h3 className="text-emph font-semibold text-foreground">{t(meta.titleKey)}</h3>
                       <span className="rounded bg-surface px-1.5 py-0.5 text-eyebrow uppercase tracking-wider text-muted">
                         {t("settings.ai.task.audit.badge")}
@@ -290,8 +293,8 @@ export function TasksSection({
               data-task-key={task.task_key}
               className="space-y-3 rounded-lg border border-border bg-card p-4"
             >
-              <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-              <div className="flex items-start gap-3.5 lg:max-w-md">
+              <div className="flex flex-col gap-4 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between">
+                <div className="flex min-w-0 items-start gap-3.5 lg:max-w-md">
                 <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded bg-primary/10 text-primary">
                   <Icon name={meta.icon} size={18} />
                 </span>
@@ -301,14 +304,17 @@ export function TasksSection({
                 </div>
               </div>
 
-              <div className="flex shrink-0 flex-col gap-3 sm:flex-row sm:items-center">
-                <div className="flex min-w-[210px] flex-col gap-1">
+              <div className="flex min-w-0 flex-1 flex-wrap gap-3">
+                <div className="flex min-w-[180px] flex-1 basis-[210px] flex-col gap-1">
                   <span id={`ai-rules-task-model-${task.task_key}`} className="text-eyebrow uppercase tracking-wider text-muted">
                     {t("settings.ai.task.model")}
                   </span>
                   <div className="relative">
                     <select
                       aria-labelledby={`ai-rules-task-model-${task.task_key}`}
+                      aria-describedby={
+                        state.held === true ? `ai-rules-task-held-${task.task_key}` : undefined
+                      }
                       value={state.profileId ?? ""}
                       onChange={(event) => {
                         const next = { ...state, profileId: event.target.value === "" ? null : event.target.value, error: null };
@@ -364,13 +370,17 @@ export function TasksSection({
                     </span>
                   </div>
                   {state.held === true && (
-                    <span data-testid="task-held-note" className="block text-[11px] leading-relaxed text-muted">
+                    <span
+                      id={`ai-rules-task-held-${task.task_key}`}
+                      data-testid="task-held-note"
+                      className="block text-meta leading-relaxed text-muted"
+                    >
                       {t("settings.ai.task.switchHeld")}
                     </span>
                   )}
                 </div>
 
-                <div className="flex min-w-[220px] flex-col gap-1">
+                <div className="flex min-w-[180px] flex-1 basis-[220px] flex-col gap-1">
                   <span id={`ai-rules-task-profile-${task.task_key}`} className="text-eyebrow uppercase tracking-wider text-muted">
                     {t("settings.ai.task.profile")}
                   </span>
@@ -411,16 +421,26 @@ export function TasksSection({
                   {state.profileId === null ? (
                     <span
                       id={`ai-rules-task-profile-note-${task.task_key}`}
-                      className="block text-[11px] leading-relaxed text-muted"
+                      className="block text-meta leading-relaxed text-muted"
                     >
                       {t("settings.ai.task.profileNeedsModel")}
                     </span>
                   ) : state.profileId !== null && state.profile === "custom" ? (
                     <div className="space-y-1">
                       <input
+                        id={`ai-rules-task-custom-${task.task_key}`}
                         type="text"
                         inputMode="numeric"
                         aria-label={t("settings.ai.profile.customInput")}
+                        aria-describedby={
+                          [
+                            `ai-rules-task-custom-hint-${task.task_key}`,
+                            knownMax !== null ? `ai-rules-task-custom-knownmax-${task.task_key}` : undefined,
+                            customOverLimit ? `ai-rules-task-custom-error-${task.task_key}` : undefined,
+                          ]
+                            .filter(Boolean)
+                            .join(" ") || undefined
+                        }
                         value={state.customRaw}
                         aria-invalid={customInvalid || customOverLimit}
                         placeholder={t("settings.ai.profile.customPlaceholder")}
@@ -438,26 +458,35 @@ export function TasksSection({
                               saveRow(task.task_key, { ...state, error: null });
                           }
                         }}
-                        className="h-8 rounded bg-background px-2.5 font-mono text-label text-foreground outline-none transition-shadow focus:border-focus focus:ring-1 focus:ring-focus"
+                        className="h-8 w-full min-w-0 rounded-[var(--radius-control)] bg-background px-2.5 font-mono text-label text-foreground outline-none transition-shadow focus:border-focus focus:ring-1 focus:ring-focus"
                       />
                       {customOverLimit && knownMax !== null && (
-                        <span className="block text-[11px] leading-relaxed text-danger">
+                        <span
+                          id={`ai-rules-task-custom-error-${task.task_key}`}
+                          className="block text-meta leading-relaxed text-danger"
+                        >
                           {t("settings.ai.profile.customOverLimit", { tokens: formatNumber(knownMax) })}
                         </span>
                       )}
                       {knownMax !== null && (
-                        <span className="block text-[11px] leading-relaxed text-muted">
+                        <span
+                          id={`ai-rules-task-custom-knownmax-${task.task_key}`}
+                          className="block text-meta leading-relaxed text-muted"
+                        >
                           {t("settings.ai.profile.knownMax", { tokens: formatNumber(knownMax) })}
                         </span>
                       )}
-                      <span className="block text-[11px] leading-relaxed text-muted">
+                      <span
+                        id={`ai-rules-task-custom-hint-${task.task_key}`}
+                        className="block text-meta leading-relaxed text-muted"
+                      >
                         {t("settings.ai.profile.customHint")}
                       </span>
                     </div>
                   ) : null}
                 </div>
 
-                <div className="flex min-w-[130px] flex-col items-end justify-end pt-1 sm:pt-4">
+                <div className="flex min-w-[120px] flex-1 basis-[130px] flex-col items-end justify-end pt-1 sm:pt-4">
                   <div className="flex flex-col items-center">
                     {none && (
                       <span

@@ -210,7 +210,7 @@ describe("coverModel", () => {
 
   it("treats a missing or whitespace author as anonymous", () => {
     for (const author of [null, undefined, "", "   "]) {
-      const model = coverModel({ title: "Dead Signal", author, size: "wizard" });
+      const model = coverModel({ title: "Dead Signal", ...(author !== undefined ? { author } : {}), size: "wizard" });
       expect(model.anonymous).toBe(true);
       expect(model.authorName).toBe("");
       // The author line stays; the component localizes the placeholder.

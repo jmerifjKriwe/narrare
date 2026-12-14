@@ -69,11 +69,12 @@ vi.mock("./SceneEditor", async (importOriginal) => {
 import type { Activity, Chapter, Novel, Scene, Storyboard } from "@shell/lib/api/client";
 import { capabilityRoutes } from "@shell/lib/generated/routes";
 import { applyLocale } from "@shell/lib/locale";
-import { queryClient, takeNovelDeletedElsewhere } from "@shell/lib/query";
+import { queryClient } from "@shell/lib/query";
+import { takeNovelDeletedElsewhere } from "./writingQuery";
 import { rootRoute } from "@shell/routes/__root";
 import { apiMock, reply } from "@shell/lib/test/api";
 import { settings } from "@shell/lib/test/fixtures";
-import { de, en } from "@shell/lib/test/catalogs";
+import { catalogText, de, en } from "@shell/lib/test/catalogs";
 
 import { AUTOSAVE_DELAY_MS } from "./useAutosave";
 import { requestDeskFocus, splitScenesInCache, undoSplitScenesInCache } from "./workspace";
@@ -190,6 +191,7 @@ const ACTIVITY: Activity = {
   daily_goal_words: 500,
   goal_met: false,
   goal_remaining: 88,
+  novels: [],
 };
 
 const STORYBOARD: Storyboard = {
@@ -487,9 +489,9 @@ describe("the populated workspace", () => {
 });
 
 describe("the phone drawers (#1011)", () => {
-  const STRUCTURE = de["writing.workspace.mobile.structure"];
-  const INSPECTION = de["writing.workspace.mobile.inspector"];
-  const CLOSE = de["writing.workspace.mobile.close"];
+  const STRUCTURE = catalogText(de, "writing.workspace.mobile.structure");
+  const INSPECTION = catalogText(de, "writing.workspace.mobile.inspector");
+  const CLOSE = catalogText(de, "writing.workspace.mobile.close");
 
   it("one drawer at a time, Escape closes and returns focus", async () => {
     await renderWorkspace();
@@ -501,7 +503,7 @@ describe("the phone drawers (#1011)", () => {
     // drawer is a dialog for its trap, not a second aria-modal surface.
     expect(
       document
-        .querySelector('section[aria-label="' + de["writing.workspace.editor.label"] + '"]')
+        .querySelector('section[aria-label="' + catalogText(de, "writing.workspace.editor.label") + '"]')
         ?.getAttribute("inert"),
     ).not.toBeNull();
     expect(explorer.getAttribute("aria-modal")).toBeNull();
@@ -552,10 +554,10 @@ describe("the phone drawers (#1011)", () => {
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
     fireEvent.click(screen.getByRole("button", { name: STRUCTURE }));
     fireEvent.click(
-      screen.getByRole("button", { name: de["writing.workspace.identity.settings"] }),
+      screen.getByRole("button", { name: catalogText(de, "writing.workspace.identity.settings") }),
     );
-    const title = await screen.findByLabelText(de["writing.settings.titleLabel"]);
-    const settings = screen.getByRole("dialog", { name: de["writing.settings.title"] });
+    const title = await screen.findByLabelText(catalogText(de, "writing.settings.titleLabel"));
+    const settings = screen.getByRole("dialog", { name: catalogText(de, "writing.settings.title") });
     title.focus();
     // The drawer's trap must stand down. This assertion bites: with the old
     // double trap, Tab first pulls focus to the drawer's close, the settings
@@ -568,7 +570,7 @@ describe("the phone drawers (#1011)", () => {
     fireEvent.keyDown(document.activeElement ?? document, { key: "Escape" });
     await waitFor(() =>
       expect(
-        screen.queryByRole("heading", { name: de["writing.settings.title"] }),
+        screen.queryByRole("heading", { name: catalogText(de, "writing.settings.title") }),
       ).toBeNull(),
     );
     expect(screen.getByRole("dialog", { name: STRUCTURE })).toBeTruthy();
@@ -609,10 +611,10 @@ describe("the empty faces", () => {
     chaptersAnswer = async () => reply.get("/api/writing/novels/{novel_id}/chapters", 200, []);
     await renderWorkspace();
     expect(
-      await screen.findByRole("heading", { level: 1, name: de["writing.workspace.emptyBook.editorTitle"] }),
+      await screen.findByRole("heading", { level: 1, name: catalogText(de, "writing.workspace.emptyBook.editorTitle") }),
     ).toBeTruthy();
-    expect(screen.getByText(de["writing.workspace.emptyBook.title"])).toBeTruthy();
-    const first = screen.getByRole("button", { name: de["writing.workspace.emptyBook.action"] });
+    expect(screen.getByText(catalogText(de, "writing.workspace.emptyBook.title"))).toBeTruthy();
+    const first = screen.getByRole("button", { name: catalogText(de, "writing.workspace.emptyBook.action") });
     expect(first.hasAttribute("disabled")).toBe(false);
     // The identity card and the dock stand — the book is real, only empty.
     expect(screen.getByTestId("explorer-identity")).toBeTruthy();
@@ -624,10 +626,10 @@ describe("the empty faces", () => {
     scenesAnswer = async () => reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, []);
     await renderWorkspace();
     expect(
-      await screen.findByRole("heading", { level: 1, name: de["writing.workspace.emptyChapter.title"] }),
+      await screen.findByRole("heading", { level: 1, name: catalogText(de, "writing.workspace.emptyChapter.title") }),
     ).toBeTruthy();
-    expect(screen.getByText(de["writing.workspace.tree.emptyChapter"])).toBeTruthy();
-    const create = screen.getByRole("button", { name: de["writing.workspace.emptyChapter.action"] });
+    expect(screen.getByText(catalogText(de, "writing.workspace.tree.emptyChapter"))).toBeTruthy();
+    const create = screen.getByRole("button", { name: catalogText(de, "writing.workspace.emptyChapter.action") });
     expect(create.hasAttribute("disabled")).toBe(false);
   });
 
@@ -640,7 +642,7 @@ describe("the empty faces", () => {
     ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Kapitel 2 — Nevada Echoes" }));
     expect(
-      await screen.findByRole("heading", { level: 1, name: de["writing.workspace.emptyChapter.title"] }),
+      await screen.findByRole("heading", { level: 1, name: catalogText(de, "writing.workspace.emptyChapter.title") }),
     ).toBeTruthy();
   });
 });
@@ -687,10 +689,10 @@ describe("loading, error and the 404 degrade", () => {
     expect(
       screen.getByText("Deine Änderungen bleiben im Editor, bis sie gesichert sind."),
     ).toBeTruthy();
-    expect(screen.getByText(de["writing.workspace.error.body"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "writing.workspace.error.body"))).toBeTruthy();
     // The catalog's sentence rides the card — never the seam's own English.
     const alert = screen.getByRole("alert");
-    expect(alert.textContent).toContain(de["errors.server"]);
+    expect(alert.textContent).toContain(catalogText(de, "errors.server"));
     expect(alert.textContent).not.toContain("novel unavailable");
     // The offline door is gone — the retry stands alone.
     expect(screen.queryByText(/Offline/)).toBeNull();
@@ -706,7 +708,7 @@ describe("loading, error and the 404 degrade", () => {
     await renderWorkspace();
 
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain(de["errors.server"]);
+    expect(alert.textContent).toContain(catalogText(de, "errors.server"));
     act(() => applyLocale("en"));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain(en["errors.server"]));
   });
@@ -715,8 +717,8 @@ describe("loading, error and the 404 degrade", () => {
     scenesAnswer = async () => reply.get("/api/writing/chapters/{chapter_id}/scenes", 500, undefined);
     await renderWorkspace();
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain(de["errors.server"]);
-    expect(alert.textContent).not.toContain(de["errors.unexpected"]);
+    expect(alert.textContent).toContain(catalogText(de, "errors.server"));
+    expect(alert.textContent).not.toContain(catalogText(de, "errors.unexpected"));
     expect(alert.textContent).not.toContain("scenes unavailable");
   });
 
@@ -728,9 +730,9 @@ describe("loading, error and the 404 degrade", () => {
     // carries the note the workspace's degrade recorded — taken once, in
     // the shelf's mount effect (the text waits for that effect's render).
     expect(
-      await screen.findByRole("heading", { level: 1, name: de["writing.shelf.title"] }),
+      await screen.findByRole("heading", { level: 1, name: catalogText(de, "writing.shelf.title") }),
     ).toBeTruthy();
-    expect(await screen.findByText(de["writing.shelf.deletedElsewhere"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "writing.shelf.deletedElsewhere"))).toBeTruthy();
     expect(takeNovelDeletedElsewhere()).toBe(false);
   });
 });
@@ -749,12 +751,12 @@ describe("the leave guard (Kachel 10) — flush first, ask only on a failed writ
    *  the unsaved pill stands the instant a keystroke lands. */
   async function typeIntoScene(text: string) {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
-    const prose = de["writing.workspace.editor.proseLabel"];
+    const prose = catalogText(de, "writing.workspace.editor.proseLabel");
     await screen.findByRole("textbox", { name: prose });
     await waitFor(() => expect(screen.getByRole("textbox", { name: prose }).textContent).not.toBe(""));
     screen.getByRole("textbox", { name: prose }).focus();
     await user.keyboard(text);
-    expect(await screen.findByText(de["writing.workspace.ribbon.unsaved"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "writing.workspace.ribbon.unsaved"))).toBeTruthy();
   }
 
   it("a healthy pending body flushes on a scene switch — no dialog", async () => {
@@ -763,7 +765,7 @@ describe("the leave guard (Kachel 10) — flush first, ask only on a failed writ
     await typeIntoScene(" Ein neuer Satz.");
     fireEvent.click(screen.getByRole("button", { name: /Szene 1 · Sub-Basement/ }));
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
-    expect(api.PUT.mock.calls[0][1].body.body).toContain("Ein neuer Satz.");
+    expect(api.PUT.mock.calls[0]![1].body.body).toContain("Ein neuer Satz.");
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(await screen.findByRole("heading", { level: 1, name: "Sub-Basement" })).toBeTruthy();
   });
@@ -776,19 +778,19 @@ describe("the leave guard (Kachel 10) — flush first, ask only on a failed writ
 
     fireEvent.click(screen.getByRole("button", { name: /Szene 1 · Sub-Basement/ }));
     expect(await screen.findByRole("alertdialog")).toBeTruthy();
-    expect(screen.getByText(de["writing.workspace.guard.title"])).toBeTruthy();
-    expect(screen.getByText(de["writing.workspace.foot.failed"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "writing.workspace.guard.title"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "writing.workspace.foot.failed"))).toBeTruthy();
 
     // Bleiben stays on the same scene, the failed body intact.
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.guard.stay"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.guard.stay") }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(screen.getByRole("heading", { level: 1, name: "Das Signal im Permafrost" })).toBeTruthy();
-    expect(screen.getByText(de["writing.workspace.foot.failed"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "writing.workspace.foot.failed"))).toBeTruthy();
 
     // Verwerfen und verlassen drops the draft and switches.
     fireEvent.click(screen.getByRole("button", { name: /Szene 1 · Sub-Basement/ }));
     expect(await screen.findByRole("alertdialog")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.guard.discard"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.guard.discard") }));
     expect(await screen.findByRole("heading", { level: 1, name: "Sub-Basement" })).toBeTruthy();
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
@@ -807,14 +809,14 @@ describe("the leave guard (Kachel 10) — flush first, ask only on a failed writ
     expect(router.state.location.pathname).toBe(`/novels/${NOVEL_ID}`);
 
     // Bleiben resets the leave — still on the workspace.
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.guard.stay"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.guard.stay") }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(router.state.location.pathname).toBe(`/novels/${NOVEL_ID}`);
 
     // Verwerfen discards and proceeds to the shelf.
     void router.navigate({ to: "/" });
     expect(await screen.findByRole("alertdialog")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.guard.discard"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.guard.discard") }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/"));
   });
 
@@ -839,31 +841,31 @@ describe("the create flow — D16's canonical new chapter", () => {
     chaptersAnswer = async () => reply.get("/api/writing/novels/{novel_id}/chapters", 200, chapterCreated ? [NEW_CHAPTER] : []);
     scenesAnswer = async () => reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, sceneCreated ? [NEW_SCENE] : []);
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: de["writing.workspace.emptyBook.editorTitle"] });
+    await screen.findByRole("heading", { level: 1, name: catalogText(de, "writing.workspace.emptyBook.editorTitle") });
 
     // The invitation door creates the chapter — zero scenes, the honest
     // empty title — and the page selects it: the empty-chapter face.
     chapterCreated = true;
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.emptyBook.action"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.emptyBook.action") }));
     await waitFor(() => expect(api.POST).toHaveBeenCalled());
-    expect(api.POST.mock.calls[0][0]).toBe("/api/writing/novels/{novel_id}/chapters");
-    expect(api.POST.mock.calls[0][1].body).toEqual({ title: "" });
+    expect(api.POST.mock.calls[0]![0]).toBe("/api/writing/novels/{novel_id}/chapters");
+    expect(api.POST.mock.calls[0]![1].body).toEqual({ title: "" });
     expect(
-      await screen.findByRole("heading", { level: 1, name: de["writing.workspace.emptyChapter.title"] }),
+      await screen.findByRole("heading", { level: 1, name: catalogText(de, "writing.workspace.emptyChapter.title") }),
     ).toBeTruthy();
-    expect(screen.getByText(de["writing.workspace.tree.emptyChapter"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "writing.workspace.tree.emptyChapter"))).toBeTruthy();
 
     // Kachel 4's door creates the scene under the empty chapter and opens
     // the editor on it — born empty, ready for the first word.
     sceneCreated = true;
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.emptyChapter.action"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.emptyChapter.action") }));
     await waitFor(() => expect(api.POST).toHaveBeenCalledTimes(2));
-    expect(api.POST.mock.calls[1][0]).toBe("/api/writing/chapters/{chapter_id}/scenes");
-    expect(api.POST.mock.calls[1][1].params.path.chapter_id).toBe("c-new");
-    expect(api.POST.mock.calls[1][1].body).toEqual({ title: "", body: "" });
-    expect(await screen.findByRole("textbox", { name: de["writing.workspace.editor.proseLabel"] })).toBeTruthy();
+    expect(api.POST.mock.calls[1]![0]).toBe("/api/writing/chapters/{chapter_id}/scenes");
+    expect(api.POST.mock.calls[1]![1].params.path.chapter_id).toBe("c-new");
+    expect(api.POST.mock.calls[1]![1].body).toEqual({ title: "", body: "" });
+    expect(await screen.findByRole("textbox", { name: catalogText(de, "writing.workspace.editor.proseLabel") })).toBeTruthy();
     expect(
-      screen.getByRole("heading", { level: 1, name: de["writing.workspace.untitledScene"] }),
+      screen.getByRole("heading", { level: 1, name: catalogText(de, "writing.workspace.untitledScene") }),
     ).toBeTruthy();
   });
 
@@ -875,11 +877,11 @@ describe("the create flow — D16's canonical new chapter", () => {
     fireEvent.click(screen.getByRole("button", { name: "Kapitel 1 einklappen" }));
     expect(screen.queryByText("Szene 1 · An Bord der Vanguard")).toBeNull();
     scenesAnswer = async (chapterId) => reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, chapterId === "c1" ? [S11, S12, { ...NEW_SCENE, id: "s-new", chapter_id: "c1" }] : [S21]);
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.tree.newScene"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.newScene") }));
     await waitFor(() => expect(api.POST).toHaveBeenCalled());
-    expect(api.POST.mock.calls[0][1].params.path.chapter_id).toBe("c1");
+    expect(api.POST.mock.calls[0]![1].params.path.chapter_id).toBe("c1");
     expect(
-      await screen.findByRole("heading", { level: 1, name: de["writing.workspace.untitledScene"] }),
+      await screen.findByRole("heading", { level: 1, name: catalogText(de, "writing.workspace.untitledScene") }),
     ).toBeTruthy();
     expect(screen.getByText("Szene 1 · An Bord der Vanguard")).toBeTruthy();
   });
@@ -888,19 +890,19 @@ describe("the create flow — D16's canonical new chapter", () => {
     postChapterAnswer = async () => reply.post("/api/writing/novels/{novel_id}/chapters", 409, { detail: "setup required" });
     chaptersAnswer = async () => reply.get("/api/writing/novels/{novel_id}/chapters", 200, []);
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: de["writing.workspace.emptyBook.editorTitle"] });
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.emptyBook.action"] }));
+    await screen.findByRole("heading", { level: 1, name: catalogText(de, "writing.workspace.emptyBook.editorTitle") });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.emptyBook.action") }));
     const notice = await screen.findByTestId("explorer-notice");
-    expect(within(notice).getByText(de["writing.workspace.crud.createChapterError"])).toBeTruthy();
+    expect(within(notice).getByText(catalogText(de, "writing.workspace.crud.createChapterError"))).toBeTruthy();
     // The retry re-runs the very create; the landed chapter opens its face.
     postChapterAnswer = async () => reply.post("/api/writing/novels/{novel_id}/chapters", 201, NEW_CHAPTER);
     chaptersAnswer = async () => reply.get("/api/writing/novels/{novel_id}/chapters", 200, [NEW_CHAPTER]);
     scenesAnswer = async () => reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, []);
-    fireEvent.click(within(notice).getByRole("button", { name: de["writing.shelf.error.retry"] }));
+    fireEvent.click(within(notice).getByRole("button", { name: catalogText(de, "writing.shelf.error.retry") }));
     // (the answers above were switched before the retry click — the
     // invalidation's refetch reads the post-create world)
     expect(
-      await screen.findByRole("heading", { level: 1, name: de["writing.workspace.emptyChapter.title"] }),
+      await screen.findByRole("heading", { level: 1, name: catalogText(de, "writing.workspace.emptyChapter.title") }),
     ).toBeTruthy();
     expect(screen.queryByTestId("explorer-notice")).toBeNull();
   });
@@ -910,7 +912,7 @@ describe("the delete flows — always allowed, the cascade honest", () => {
   async function openSceneMenu(sceneLabel: RegExp) {
     const row = screen.getByRole("button", { name: sceneLabel }).closest("[data-testid^='tree-scene-']");
     const trigger = within(row as HTMLElement).getByRole("button", {
-      name: de["writing.workspace.tree.sceneOptions"],
+      name: catalogText(de, "writing.workspace.tree.sceneOptions"),
     });
     fireEvent.click(trigger);
   }
@@ -922,20 +924,20 @@ describe("the delete flows — always allowed, the cascade honest", () => {
     await screen.findByRole("heading", { level: 1, name: "An Bord der Vanguard" });
 
     await openSceneMenu(/Szene 1 · An Bord der Vanguard/);
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.tree.delete"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.delete") }));
     const dialog = await screen.findByRole("alertdialog");
     expect(
       within(dialog).getByText("«An Bord der Vanguard» wird endgültig gelöscht. Das Kapitel bleibt bestehen."),
     ).toBeTruthy();
     chaptersAnswer = async () => reply.get("/api/writing/novels/{novel_id}/chapters", 200, [{ ...CH1, scene_count: 0, word_count: 0 }]);
     scenesAnswer = async () => reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, []);
-    fireEvent.click(within(dialog).getByRole("button", { name: de["writing.workspace.crud.deleteConfirm"] }));
+    fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, "writing.workspace.crud.deleteConfirm") }));
     await waitFor(() => expect(api.DELETE).toHaveBeenCalled());
-    expect(api.DELETE.mock.calls[0][0]).toBe("/api/writing/scenes/{scene_id}");
+    expect(api.DELETE.mock.calls[0]![0]).toBe("/api/writing/scenes/{scene_id}");
     expect(
-      await screen.findByRole("heading", { level: 1, name: de["writing.workspace.emptyChapter.title"] }),
+      await screen.findByRole("heading", { level: 1, name: catalogText(de, "writing.workspace.emptyChapter.title") }),
     ).toBeTruthy();
-    expect(screen.getByText(de["writing.workspace.tree.emptyChapter"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "writing.workspace.tree.emptyChapter"))).toBeTruthy();
     expect(screen.getByText("Kapitel 1 — Ghost in the Machine")).toBeTruthy();
   });
 
@@ -961,16 +963,16 @@ describe("the delete flows — always allowed, the cascade honest", () => {
         pointerEventsCheck: 0,
         advanceTimers: vi.advanceTimersByTime.bind(vi),
       });
-      screen.getByRole("textbox", { name: de["writing.workspace.editor.proseLabel"] }).focus();
+      screen.getByRole("textbox", { name: catalogText(de, "writing.workspace.editor.proseLabel") }).focus();
       await user.keyboard(DRAFT_WORDS);
-      expect(await screen.findByText(de["writing.workspace.ribbon.unsaved"])).toBeTruthy();
+      expect(await screen.findByText(catalogText(de, "writing.workspace.ribbon.unsaved"))).toBeTruthy();
 
       await openSceneMenu(/Szene 2 · Das Signal im Permafrost/);
-      fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.tree.delete"] }));
+      fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.delete") }));
       chaptersAnswer = async () => reply.get("/api/writing/novels/{novel_id}/chapters", 200, [{ ...CH1, scene_count: 1, word_count: 342 }, CH2]);
       scenesAnswer = async (chapterId) => reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, chapterId === "c1" ? [S11] : [S21]);
       fireEvent.click(
-        await screen.findByRole("button", { name: de["writing.workspace.crud.deleteConfirm"] }),
+        await screen.findByRole("button", { name: catalogText(de, "writing.workspace.crud.deleteConfirm") }),
       );
       await waitFor(() => expect(api.DELETE).toHaveBeenCalled());
       // The neighbour (the previous scene — the deleted one was the last).
@@ -990,8 +992,9 @@ describe("the delete flows — always allowed, the cascade honest", () => {
       );
       expect(deleteCall, "the s12 DELETE").toBeGreaterThanOrEqual(0);
       const deleteOrder = api.DELETE.mock.invocationCallOrder[deleteCall];
+      expect(deleteOrder).toBeDefined();
       const putsAfterDelete = api.PUT.mock.calls.filter(
-        (_call, index) => api.PUT.mock.invocationCallOrder[index] > deleteOrder,
+        (_call, index) => api.PUT.mock.invocationCallOrder[index]! > deleteOrder!,
       );
       // The named contract: no PUT for the dead scene after the DELETE.
       const deadPutsAfterDelete = putsAfterDelete.filter(
@@ -1012,18 +1015,18 @@ describe("the delete flows — always allowed, the cascade honest", () => {
   it("deleting a chapter cascades its scenes and opens the neighbour — the last chapter leaves the empty book", async () => {
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
-    const trigger = screen.getAllByRole("button", { name: de["writing.workspace.tree.chapterOptions"] })[0];
+    const trigger = screen.getAllByRole("button", { name: catalogText(de, "writing.workspace.tree.chapterOptions") })[0]!;
     fireEvent.click(trigger);
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.tree.delete"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.delete") }));
     const dialog = await screen.findByRole("alertdialog");
     expect(
       within(dialog).getByText("«Ghost in the Machine» wird mit 2 Szenen endgültig gelöscht."),
     ).toBeTruthy();
     chaptersAnswer = async () => reply.get("/api/writing/novels/{novel_id}/chapters", 200, [{ ...CH2, position: 0 }]);
     scenesAnswer = async () => reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, [S21]);
-    fireEvent.click(within(dialog).getByRole("button", { name: de["writing.workspace.crud.deleteConfirm"] }));
+    fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, "writing.workspace.crud.deleteConfirm") }));
     await waitFor(() => expect(api.DELETE).toHaveBeenCalled());
-    expect(api.DELETE.mock.calls[0][0]).toBe("/api/writing/chapters/{chapter_id}");
+    expect(api.DELETE.mock.calls[0]![0]).toBe("/api/writing/chapters/{chapter_id}");
     // The neighbour chapter's first scene opens; the dead chapter's scene
     // list is retired from the cache.
     expect(await screen.findByRole("heading", { level: 1, name: "Sub-Basement" })).toBeTruthy();
@@ -1031,24 +1034,24 @@ describe("the delete flows — always allowed, the cascade honest", () => {
     expect(queryClient.getQueryData(["scenes", "c1"])).toBeUndefined();
 
     // The last chapter goes — the empty book's invitation stands.
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.tree.chapterOptions"] }));
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.tree.delete"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.chapterOptions") }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.delete") }));
     chaptersAnswer = async () => reply.get("/api/writing/novels/{novel_id}/chapters", 200, []);
     scenesAnswer = async () => reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, []);
     fireEvent.click(
-      await screen.findByRole("button", { name: de["writing.workspace.crud.deleteConfirm"] }),
+      await screen.findByRole("button", { name: catalogText(de, "writing.workspace.crud.deleteConfirm") }),
     );
     expect(
-      await screen.findByRole("heading", { level: 1, name: de["writing.workspace.emptyBook.editorTitle"] }),
+      await screen.findByRole("heading", { level: 1, name: catalogText(de, "writing.workspace.emptyBook.editorTitle") }),
     ).toBeTruthy();
   });
 
   it("Abbrechen keeps the chapter — no write, the tree stands", async () => {
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
-    fireEvent.click(screen.getAllByRole("button", { name: de["writing.workspace.tree.chapterOptions"] })[0]);
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.tree.delete"] }));
-    fireEvent.click(await screen.findByRole("button", { name: de["writing.workspace.crud.cancel"] }));
+    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "writing.workspace.tree.chapterOptions") })[0]!);
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.delete") }));
+    fireEvent.click(await screen.findByRole("button", { name: catalogText(de, "writing.workspace.crud.cancel") }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(api.DELETE).not.toHaveBeenCalled();
     expect(screen.getByText("Kapitel 1 — Ghost in the Machine")).toBeTruthy();
@@ -1059,15 +1062,15 @@ describe("rename and metadata — the dialog round-trips", () => {
   it("a chapter rename lands the title and the tree speaks it", async () => {
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
-    fireEvent.click(screen.getAllByRole("button", { name: de["writing.workspace.tree.chapterOptions"] })[0]);
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.tree.rename"] }));
-    const input = await screen.findByRole("textbox", { name: de["writing.workspace.crud.titleLabel"] });
+    fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "writing.workspace.tree.chapterOptions") })[0]!);
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.rename") }));
+    const input = await screen.findByRole("textbox", { name: catalogText(de, "writing.workspace.crud.titleLabel") });
     fireEvent.change(input, { target: { value: "Der neue Name" } });
     chaptersAnswer = async () => reply.get("/api/writing/novels/{novel_id}/chapters", 200, [{ ...CH1, title: "Der neue Name" }, CH2]);
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.save"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
-    expect(api.PUT.mock.calls[0][0]).toBe("/api/writing/chapters/{chapter_id}");
-    expect(api.PUT.mock.calls[0][1].body).toEqual({ title: "Der neue Name" });
+    expect(api.PUT.mock.calls[0]![0]).toBe("/api/writing/chapters/{chapter_id}");
+    expect(api.PUT.mock.calls[0]![1].body).toEqual({ title: "Der neue Name" });
     expect(await screen.findByText("Kapitel 1 — Der neue Name")).toBeTruthy();
   });
 
@@ -1078,16 +1081,16 @@ describe("rename and metadata — the dialog round-trips", () => {
     const row = screen
       .getByRole("button", { name: /Szene 2 · Das Signal im Permafrost/ })
       .closest("[data-testid^='tree-scene-']") as HTMLElement;
-    fireEvent.click(within(row).getByRole("button", { name: de["writing.workspace.tree.sceneOptions"] }));
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.tree.editScene"] }));
-    const setting = await screen.findByRole("textbox", { name: de["writing.workspace.crud.settingLabel"] });
-    const storyTime = screen.getByRole("textbox", { name: de["writing.workspace.crud.storyTimeLabel"] });
+    fireEvent.click(within(row).getByRole("button", { name: catalogText(de, "writing.workspace.tree.sceneOptions") }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.editScene") }));
+    const setting = await screen.findByRole("textbox", { name: catalogText(de, "writing.workspace.crud.settingLabel") });
+    const storyTime = screen.getByRole("textbox", { name: catalogText(de, "writing.workspace.crud.storyTimeLabel") });
     fireEvent.change(setting, { target: { value: "" } });
     fireEvent.change(storyTime, { target: { value: "" } });
     scenesAnswer = async (chapterId) => reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, chapterId === "c1" ? [S11, { ...S12, setting: null, story_time: null }] : [S21]);
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.save"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
-    expect(api.PUT.mock.calls[0][1].body).toEqual({
+    expect(api.PUT.mock.calls[0]![1].body).toEqual({
       title: "Das Signal im Permafrost",
       setting: null,
       story_time: null,
@@ -1095,16 +1098,16 @@ describe("rename and metadata — the dialog round-trips", () => {
     await waitFor(() => expect(screen.queryByTestId("workspace-overline")).toBeNull());
 
     // And back: a carried label rides trimmed, the overline returns.
-    fireEvent.click(within(row).getByRole("button", { name: de["writing.workspace.tree.sceneOptions"] }));
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.tree.editScene"] }));
+    fireEvent.click(within(row).getByRole("button", { name: catalogText(de, "writing.workspace.tree.sceneOptions") }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.editScene") }));
     fireEvent.change(
-      await screen.findByRole("textbox", { name: de["writing.workspace.crud.settingLabel"] }),
+      await screen.findByRole("textbox", { name: catalogText(de, "writing.workspace.crud.settingLabel") }),
       { target: { value: "  Hafen bei Nacht  " } },
     );
     scenesAnswer = async (chapterId) => reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, chapterId === "c1" ? [S11, { ...S12, setting: "Hafen bei Nacht", story_time: null }] : [S21]);
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.save"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     await waitFor(() => expect(api.PUT).toHaveBeenCalledTimes(2));
-    expect(api.PUT.mock.calls[1][1].body.setting).toBe("Hafen bei Nacht");
+    expect(api.PUT.mock.calls[1]![1].body.setting).toBe("Hafen bei Nacht");
     expect(await screen.findByTestId("workspace-overline")).toBeTruthy();
     expect(screen.getByText("Hafen bei Nacht")).toBeTruthy();
   });
@@ -1135,8 +1138,8 @@ describe("the reorder contract — optimistic, the 409 honest, the retry real", 
       expect(chapterOrderOnScreen()).toEqual(["Nevada Echoes", "Ghost in the Machine"]),
     );
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
-    expect(api.PUT.mock.calls[0][0]).toBe("/api/writing/novels/{novel_id}/chapter-order");
-    expect(api.PUT.mock.calls[0][1].body).toEqual({ chapter_ids: ["c2", "c1"] });
+    expect(api.PUT.mock.calls[0]![0]).toBe("/api/writing/novels/{novel_id}/chapter-order");
+    expect(api.PUT.mock.calls[0]![1].body).toEqual({ chapter_ids: ["c2", "c1"] });
     release?.();
     await waitFor(() => expect(screen.queryByTestId("explorer-notice")).toBeNull());
   });
@@ -1148,9 +1151,9 @@ describe("the reorder contract — optimistic, the 409 honest, the retry real", 
       key: "ArrowDown",
     });
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
-    expect(api.PUT.mock.calls[0][0]).toBe("/api/writing/chapters/{chapter_id}/scene-order");
-    expect(api.PUT.mock.calls[0][1].params.path.chapter_id).toBe("c1");
-    expect(api.PUT.mock.calls[0][1].body).toEqual({ ids: ["s12", "s11"] });
+    expect(api.PUT.mock.calls[0]![0]).toBe("/api/writing/chapters/{chapter_id}/scene-order");
+    expect(api.PUT.mock.calls[0]![1].params.path.chapter_id).toBe("c1");
+    expect(api.PUT.mock.calls[0]![1].body).toEqual({ ids: ["s12", "s11"] });
   });
 
   it("a 409 whose stored ids the cache holds reverts to them — no refetch, the notice stands", async () => {
@@ -1165,7 +1168,7 @@ describe("the reorder contract — optimistic, the 409 honest, the retry real", 
     ).length;
     fireEvent.keyDown(screen.getByRole("button", { name: "Kapitel 1 verschieben" }), { key: "ArrowDown" });
     const notice = await screen.findByTestId("explorer-notice");
-    expect(within(notice).getByText(de["writing.workspace.crud.reorderConflict"])).toBeTruthy();
+    expect(within(notice).getByText(catalogText(de, "writing.workspace.crud.reorderConflict"))).toBeTruthy();
     // The stored order is back — the arrangement the server named.
     expect(chapterOrderOnScreen()).toEqual(["Ghost in the Machine", "Nevada Echoes"]);
     const getsAfter = api.GET.mock.calls.filter(
@@ -1191,7 +1194,7 @@ describe("the reorder contract — optimistic, the 409 honest, the retry real", 
     const putsBefore = api.PUT.mock.calls.length;
     fireEvent.click(
       within(screen.getByTestId("explorer-notice")).getByRole("button", {
-        name: de["writing.shelf.error.retry"],
+        name: catalogText(de, "writing.shelf.error.retry"),
       }),
     );
     await waitFor(() =>
@@ -1216,12 +1219,12 @@ describe("the reorder contract — optimistic, the 409 honest, the retry real", 
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
     fireEvent.keyDown(screen.getByRole("button", { name: "Kapitel 1 verschieben" }), { key: "ArrowDown" });
     const notice = await screen.findByTestId("explorer-notice");
-    expect(within(notice).getByText(de["writing.workspace.crud.reorderError"])).toBeTruthy();
+    expect(within(notice).getByText(catalogText(de, "writing.workspace.crud.reorderError"))).toBeTruthy();
     // The pre-drag order stands again — nothing lost.
     expect(chapterOrderOnScreen()).toEqual(["Ghost in the Machine", "Nevada Echoes"]);
-    fireEvent.click(within(notice).getByRole("button", { name: de["writing.shelf.error.retry"] }));
+    fireEvent.click(within(notice).getByRole("button", { name: catalogText(de, "writing.shelf.error.retry") }));
     await waitFor(() => expect(api.PUT).toHaveBeenCalledTimes(2));
-    expect(api.PUT.mock.calls[1][1].body).toEqual({ chapter_ids: ["c2", "c1"] });
+    expect(api.PUT.mock.calls[1]![1].body).toEqual({ chapter_ids: ["c2", "c1"] });
     await waitFor(() => expect(screen.queryByTestId("explorer-notice")).toBeNull());
     expect(chapterOrderOnScreen()).toEqual(["Nevada Echoes", "Ghost in the Machine"]);
   });
@@ -1233,7 +1236,7 @@ describe("the reorder contract — optimistic, the 409 honest, the retry real", 
     fireEvent.keyDown(screen.getByRole("button", { name: "Kapitel 1 verschieben" }), { key: "ArrowDown" });
     const notice = await screen.findByTestId("explorer-notice");
     fireEvent.click(
-      within(notice).getByRole("button", { name: de["writing.workspace.crud.noticeClose"] }),
+      within(notice).getByRole("button", { name: catalogText(de, "writing.workspace.crud.noticeClose") }),
     );
     expect(screen.queryByTestId("explorer-notice")).toBeNull();
   });
@@ -1257,7 +1260,7 @@ describe("the continuation wiring (Task 16) — the page's own doors", () => {
     return fetchMock;
   }
 
-  const PROSE = de["writing.workspace.editor.proseLabel"];
+  const PROSE = catalogText(de, "writing.workspace.editor.proseLabel");
   const PILL = /Vorschlag übernehmen/;
 
   /** Type into the live prose — the real TipTap path, the unsaved pill the
@@ -1270,14 +1273,14 @@ describe("the continuation wiring (Task 16) — the page's own doors", () => {
     await waitFor(() => expect(screen.getByRole("textbox", { name: PROSE }).textContent).not.toBe(""));
     screen.getByRole("textbox", { name: PROSE }).focus();
     await user.keyboard(text);
-    expect(await screen.findByText(de["writing.workspace.ribbon.unsaved"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "writing.workspace.ribbon.unsaved"))).toBeTruthy();
   }
 
   async function openWithPendingGhost() {
     stubStream(['data: {"delta": "Der Nebel hob sich."}\n\n', "event: done\ndata: {}\n\n"]);
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.promptBar.continue"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.promptBar.continue") }));
     expect(await screen.findByRole("button", { name: PILL })).toBeTruthy();
   }
 
@@ -1302,12 +1305,12 @@ describe("the continuation wiring (Task 16) — the page's own doors", () => {
 
   it("an open dialog owns Esc — it closes first, the ghost waits (#1012)", async () => {
     await openWithPendingGhost();
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.identity.settings"] }));
-    const title = await screen.findByLabelText(de["writing.settings.titleLabel"]);
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.identity.settings") }));
+    const title = await screen.findByLabelText(catalogText(de, "writing.settings.titleLabel"));
     title.focus();
     fireEvent.keyDown(title, { key: "Escape" });
     await waitFor(() =>
-      expect(screen.queryByRole("heading", { name: de["writing.settings.title"] })).toBeNull(),
+      expect(screen.queryByRole("heading", { name: catalogText(de, "writing.settings.title") })).toBeNull(),
     );
     // The foreground dialog answered; the proposal still stands.
     expect(screen.getByRole("button", { name: PILL })).toBeTruthy();
@@ -1319,7 +1322,7 @@ describe("the continuation wiring (Task 16) — the page's own doors", () => {
   it("an open row menu owns Esc — it closes first, the ghost waits (#1012)", async () => {
     await openWithPendingGhost();
     fireEvent.click(
-      screen.getAllByRole("button", { name: de["writing.workspace.tree.chapterOptions"] })[0],
+      screen.getAllByRole("button", { name: catalogText(de, "writing.workspace.tree.chapterOptions") })[0]!,
     );
     expect(await screen.findByRole("dialog")).toBeTruthy();
     fireEvent.keyDown(document.activeElement ?? document, { key: "Escape" });
@@ -1334,10 +1337,10 @@ describe("the continuation wiring (Task 16) — the page's own doors", () => {
   it("an open drawer owns Esc — the ghost waits, the drawer closes (#1012/#1011)", async () => {
     await openWithPendingGhost();
     fireEvent.click(
-      screen.getByRole("button", { name: de["writing.workspace.mobile.structure"] }),
+      screen.getByRole("button", { name: catalogText(de, "writing.workspace.mobile.structure") }),
     );
     expect(
-      screen.getByRole("dialog", { name: de["writing.workspace.mobile.structure"] }),
+      screen.getByRole("dialog", { name: catalogText(de, "writing.workspace.mobile.structure") }),
     ).toBeTruthy();
     // The editor's overlay contract sees the drawer: the ghost's capture
     // listener and F9 stand down while it stands.
@@ -1345,7 +1348,7 @@ describe("the continuation wiring (Task 16) — the page's own doors", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() =>
       expect(
-        screen.queryByRole("dialog", { name: de["writing.workspace.mobile.structure"] }),
+        screen.queryByRole("dialog", { name: catalogText(de, "writing.workspace.mobile.structure") }),
       ).toBeNull(),
     );
     // The drawer answered; the proposal still stands.
@@ -1358,34 +1361,34 @@ describe("the continuation wiring (Task 16) — the page's own doors", () => {
   it("a shell menu over an open drawer owns Esc — the drawer waits (#1135)", async () => {
     await openWithPendingGhost();
     fireEvent.click(
-      screen.getByRole("button", { name: de["writing.workspace.mobile.structure"] }),
+      screen.getByRole("button", { name: catalogText(de, "writing.workspace.mobile.structure") }),
     );
     expect(
-      screen.getByRole("dialog", { name: de["writing.workspace.mobile.structure"] }),
+      screen.getByRole("dialog", { name: catalogText(de, "writing.workspace.mobile.structure") }),
     ).toBeTruthy();
 
     fireEvent.click(
       within(screen.getByRole("banner")).getByRole("button", {
-        name: de["shell.rail.user.named"].replace("{name}", de["shell.rail.user"]),
+        name: catalogText(de, "shell.rail.user.named").replace("{name}", catalogText(de, "shell.rail.user")),
       }),
     );
-    expect(await screen.findByRole("menu", { name: de["shell.rail.user"] })).toBeTruthy();
+    expect(await screen.findByRole("menu", { name: catalogText(de, "shell.rail.user") })).toBeTruthy();
 
     // The shell menu is the foreground surface: one Escape closes it, and the
     // drawer beneath it keeps standing.
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() =>
-      expect(screen.queryByRole("menu", { name: de["shell.rail.user"] })).toBeNull(),
+      expect(screen.queryByRole("menu", { name: catalogText(de, "shell.rail.user") })).toBeNull(),
     );
     expect(
-      screen.getByRole("dialog", { name: de["writing.workspace.mobile.structure"] }),
+      screen.getByRole("dialog", { name: catalogText(de, "writing.workspace.mobile.structure") }),
     ).toBeTruthy();
 
     // The next Escape is the drawer's own; the proposal still waits.
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() =>
       expect(
-        screen.queryByRole("dialog", { name: de["writing.workspace.mobile.structure"] }),
+        screen.queryByRole("dialog", { name: catalogText(de, "writing.workspace.mobile.structure") }),
       ).toBeNull(),
     );
     expect(screen.getByRole("button", { name: PILL })).toBeTruthy();
@@ -1398,16 +1401,16 @@ describe("the continuation wiring (Task 16) — the page's own doors", () => {
     // there. Before the registry, the ghost's capture listener ate the first
     // Escape and the menu stayed open with the proposal already gone.
     const trigger = within(screen.getByRole("banner")).getByRole("button", {
-      name: de["shell.rail.user.named"].replace("{name}", de["shell.rail.user"]),
+      name: catalogText(de, "shell.rail.user.named").replace("{name}", catalogText(de, "shell.rail.user")),
     });
     fireEvent.click(trigger);
-    expect(await screen.findByRole("menu", { name: de["shell.rail.user"] })).toBeTruthy();
+    expect(await screen.findByRole("menu", { name: catalogText(de, "shell.rail.user") })).toBeTruthy();
     // The editor's overlay contract sees the shell overlay: the ghost stands
     // down for this press.
     await waitFor(() => expect(editorProps.current?.overlayOpen).toBe(true));
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() =>
-      expect(screen.queryByRole("menu", { name: de["shell.rail.user"] })).toBeNull(),
+      expect(screen.queryByRole("menu", { name: catalogText(de, "shell.rail.user") })).toBeNull(),
     );
     // The menu answered; the proposal still stands.
     expect(screen.getByRole("button", { name: PILL })).toBeTruthy();
@@ -1429,7 +1432,7 @@ describe("the continuation wiring (Task 16) — the page's own doors", () => {
     // ghost's capture listener reads exactly this flag.
     await waitFor(() => expect(editorProps.current?.overlayOpen).toBe(true));
 
-    const stay = screen.getByRole("button", { name: de["writing.workspace.guard.stay"] });
+    const stay = screen.getByRole("button", { name: catalogText(de, "writing.workspace.guard.stay") });
     await waitFor(() => expect(document.activeElement).toBe(stay));
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
@@ -1445,7 +1448,7 @@ describe("the continuation wiring (Task 16) — the page's own doors", () => {
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
     fireEvent.click(
-      screen.getByRole("button", { name: de["writing.workspace.promptBar.pillTension"] }),
+      screen.getByRole("button", { name: catalogText(de, "writing.workspace.promptBar.pillTension") }),
     );
     expect(await screen.findByRole("button", { name: PILL })).toBeTruthy();
     expect(fetchMock).toHaveBeenCalledWith(
@@ -1476,7 +1479,7 @@ describe("the continuation wiring (Task 16) — the page's own doors", () => {
     );
     const router = await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.promptBar.continue"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.promptBar.continue") }));
     // The streaming face stands — the Narratrix chip over the growing preview,
     // not the pending pill (the wire never reaches done).
     expect(await screen.findByTestId("ghost-preview")).toBeTruthy();
@@ -1484,7 +1487,7 @@ describe("the continuation wiring (Task 16) — the page's own doors", () => {
     // carries the same words at the stream's start (#900) — scope to the chip.
     expect(
       within(screen.getByTestId("ghost-preview")).getByText(
-        de["writing.workspace.ghost.writing"],
+        catalogText(de, "writing.workspace.ghost.writing"),
       ),
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: PILL })).toBeNull();
@@ -1522,11 +1525,11 @@ describe("the continuation wiring (Task 16) — the page's own doors", () => {
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
     await typeIntoScene(" Neue Worte.");
 
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.promptBar.continue"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.promptBar.continue") }));
     expect(await screen.findByRole("button", { name: PILL })).toBeTruthy();
     expect(order).toEqual(["put", "continue"]);
     expect(api.PUT).toHaveBeenCalledTimes(1);
-    expect(api.PUT.mock.calls[0][1].body.body).toContain("Neue Worte.");
+    expect(api.PUT.mock.calls[0]![1].body.body).toContain("Neue Worte.");
     expect(fetchMock).toHaveBeenCalledWith(
       `/api/writing/scenes/${S12.id}/continue`,
       expect.objectContaining({ method: "POST" }),
@@ -1543,10 +1546,10 @@ describe("the continuation wiring (Task 16) — the page's own doors", () => {
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
     await typeIntoScene(" Ungesichert.");
 
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.promptBar.continue"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.promptBar.continue") }));
     // The flush tried and failed — the writer saves first: the save's own
     // failure face answers, and no continue request ever leaves.
-    expect(await screen.findByText(de["writing.workspace.foot.failed"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "writing.workspace.foot.failed"))).toBeTruthy();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(screen.queryByTestId("ghost-preview")).toBeNull();
     expect(screen.queryByTestId("ghost-error")).toBeNull();
@@ -1560,7 +1563,7 @@ describe("the continuation wiring (Task 16) — the page's own doors", () => {
     ]);
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.promptBar.continue"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.promptBar.continue") }));
     expect(await screen.findByRole("button", { name: PILL })).toBeTruthy();
     // Today's behavior, byte for byte: the bare ask, no PUT owed.
     expect(api.PUT).not.toHaveBeenCalled();
@@ -1586,15 +1589,15 @@ function liveBodyWorld() {
 
 async function typeIntoProse(text: string) {
   const user = userEvent.setup({ pointerEventsCheck: 0 });
-  const box = await screen.findByRole("textbox", { name: de["writing.workspace.editor.proseLabel"] });
+  const box = await screen.findByRole("textbox", { name: catalogText(de, "writing.workspace.editor.proseLabel") });
   await waitFor(() => expect(box.textContent).not.toBe(""));
   box.focus();
   await user.keyboard(text);
 }
 
 describe("zen mode (Task 18) — F9 clears the desk, Esc returns (D19)", () => {
-  const EXIT = de["writing.workspace.zen.exit"];
-  const PROSE = de["writing.workspace.editor.proseLabel"];
+  const EXIT = catalogText(de, "writing.workspace.zen.exit");
+  const PROSE = catalogText(de, "writing.workspace.editor.proseLabel");
 
   function stubStream(chunks: readonly string[]) {
     const encoder = new TextEncoder();
@@ -1651,10 +1654,10 @@ describe("zen mode (Task 18) — F9 clears the desk, Esc returns (D19)", () => {
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
     const trigger = within(screen.getByRole("banner")).getByRole("button", {
-      name: de["shell.rail.user.named"].replace("{name}", de["shell.rail.user"]),
+      name: catalogText(de, "shell.rail.user.named").replace("{name}", catalogText(de, "shell.rail.user")),
     });
     fireEvent.click(trigger);
-    expect(await screen.findByRole("menu", { name: de["shell.rail.user"] })).toBeTruthy();
+    expect(await screen.findByRole("menu", { name: catalogText(de, "shell.rail.user") })).toBeTruthy();
     await waitFor(() => expect(editorProps.current?.overlayOpen).toBe(true));
 
     await pressZenKey("F9");
@@ -1663,7 +1666,7 @@ describe("zen mode (Task 18) — F9 clears the desk, Esc returns (D19)", () => {
     // and the menu itself stands untouched.
     expect(screen.queryByRole("button", { name: EXIT })).toBeNull();
     expect(screen.getByTestId("workspace-ribbon")).toBeTruthy();
-    expect(screen.getByRole("menu", { name: de["shell.rail.user"] })).toBeTruthy();
+    expect(screen.getByRole("menu", { name: catalogText(de, "shell.rail.user") })).toBeTruthy();
   });
 
   it("Esc exits zen — D19's second door, the desk's focus returned", async () => {
@@ -1674,7 +1677,7 @@ describe("zen mode (Task 18) — F9 clears the desk, Esc returns (D19)", () => {
     expect(await screen.findByTestId("workspace-ribbon")).toBeTruthy();
     await waitFor(() =>
       expect(document.activeElement).toBe(
-        screen.getByRole("button", { name: de["writing.workspace.ribbon.focus"] }),
+        screen.getByRole("button", { name: catalogText(de, "writing.workspace.ribbon.focus") }),
       ),
     );
   });
@@ -1690,7 +1693,7 @@ describe("zen mode (Task 18) — F9 clears the desk, Esc returns (D19)", () => {
     requestDeskFocus();
     cleanup();
     await renderWorkspace();
-    const door = await screen.findByRole("button", { name: de["writing.workspace.ribbon.focus"] });
+    const door = await screen.findByRole("button", { name: catalogText(de, "writing.workspace.ribbon.focus") });
     // The fresh mount's door ref fired in-commit: had the flag survived the
     // unmount, the ref would have taken it and focused the door — unasked.
     expect(document.activeElement).not.toBe(door);
@@ -1701,7 +1704,7 @@ describe("zen mode (Task 18) — F9 clears the desk, Esc returns (D19)", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() =>
       expect(document.activeElement).toBe(
-        screen.getByRole("button", { name: de["writing.workspace.ribbon.focus"] }),
+        screen.getByRole("button", { name: catalogText(de, "writing.workspace.ribbon.focus") }),
       ),
     );
     // The focus wait already proves the door is back; the ribbon is the room's
@@ -1712,7 +1715,7 @@ describe("zen mode (Task 18) — F9 clears the desk, Esc returns (D19)", () => {
   it("the ribbon's Fokus door opens zen — the interim ends (Task 18)", async () => {
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
-    const door = screen.getByRole("button", { name: de["writing.workspace.ribbon.focus"] });
+    const door = screen.getByRole("button", { name: catalogText(de, "writing.workspace.ribbon.focus") });
     expect(door.hasAttribute("disabled")).toBe(false);
     fireEvent.click(door);
     expect(await screen.findByRole("button", { name: EXIT })).toBeTruthy();
@@ -1721,11 +1724,11 @@ describe("zen mode (Task 18) — F9 clears the desk, Esc returns (D19)", () => {
   it("F9 without a scene does nothing — the empty book keeps its face", async () => {
     chaptersAnswer = async () => reply.get("/api/writing/novels/{novel_id}/chapters", 200, []);
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: de["writing.workspace.emptyBook.editorTitle"] });
+    await screen.findByRole("heading", { level: 1, name: catalogText(de, "writing.workspace.emptyBook.editorTitle") });
     await pressZenKey("F9");
     expect(screen.queryByRole("button", { name: EXIT })).toBeNull();
     expect(
-      screen.getByRole("heading", { level: 1, name: de["writing.workspace.emptyBook.editorTitle"] }),
+      screen.getByRole("heading", { level: 1, name: catalogText(de, "writing.workspace.emptyBook.editorTitle") }),
     ).toBeTruthy();
   });
 
@@ -1733,7 +1736,7 @@ describe("zen mode (Task 18) — F9 clears the desk, Esc returns (D19)", () => {
     stubStream(['data: {"delta": "Der Nebel hob sich."}\n\n', "event: done\ndata: {}\n\n"]);
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.promptBar.continue"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.promptBar.continue") }));
     expect(await screen.findByTestId("ghost-preview")).toBeTruthy();
     await enterZen();
     // The proposal rode into the room — PR 4's seam is not stranded.
@@ -1751,7 +1754,7 @@ describe("zen mode (Task 18) — F9 clears the desk, Esc returns (D19)", () => {
     stubStream(['data: {"delta": "Der Nebel hob sich."}\n\n', "event: done\ndata: {}\n\n"]);
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.promptBar.continue"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.promptBar.continue") }));
     expect(await screen.findByTestId("ghost-preview")).toBeTruthy();
     await enterZen();
     // The prose editor mounts asynchronously under the zen surface: wait for
@@ -1832,7 +1835,7 @@ describe("zen mode (Task 18) — F9 clears the desk, Esc returns (D19)", () => {
     // Esc belongs to the guard first (the page defers): stay, zen stands.
     // The guard's keyboard listener lands with its mount effect; wait for the
     // safe answer to take focus before sending the Escape that asks it.
-    const stay = screen.getByRole("button", { name: de["writing.workspace.guard.stay"] });
+    const stay = screen.getByRole("button", { name: catalogText(de, "writing.workspace.guard.stay") });
     await waitFor(() => expect(document.activeElement).toBe(stay));
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
@@ -1848,7 +1851,7 @@ describe("zen mode (Task 18) — F9 clears the desk, Esc returns (D19)", () => {
     // The next exit ask fails again — the draft is still unsaved.
     fireEvent.keyDown(document, { key: "Escape" });
     expect(await screen.findByRole("alertdialog")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.guard.discard"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.guard.discard") }));
     expect(await screen.findByTestId("workspace-ribbon")).toBeTruthy();
     // The discarded words never reached the wire — the cache's truth stands.
     // The desk's editor mounts asynchronously after the exit, so await it.
@@ -1865,7 +1868,7 @@ describe("zen mode (Task 18) — F9 clears the desk, Esc returns (D19)", () => {
     await waitFor(
       () =>
         expect(document.activeElement).toBe(
-          screen.getByRole("button", { name: de["writing.workspace.ribbon.focus"] }),
+          screen.getByRole("button", { name: catalogText(de, "writing.workspace.ribbon.focus") }),
         ),
       { timeout: 10000 },
     );
@@ -1895,11 +1898,11 @@ describe("zen mode (Task 18) — F9 clears the desk, Esc returns (D19)", () => {
 });
 
 describe("the zen swap window (the Codacy fix) — the transition locks the live editor", () => {
-  const PROSE = de["writing.workspace.editor.proseLabel"];
-  const FOCUS = de["writing.workspace.ribbon.focus"];
-  const FOCUS_BUSY = de["writing.workspace.ribbon.focusBusy"];
-  const EXIT = de["writing.workspace.zen.exit"];
-  const EXIT_BUSY = de["writing.workspace.zen.exitBusy"];
+  const PROSE = catalogText(de, "writing.workspace.editor.proseLabel");
+  const FOCUS = catalogText(de, "writing.workspace.ribbon.focus");
+  const FOCUS_BUSY = catalogText(de, "writing.workspace.ribbon.focusBusy");
+  const EXIT = catalogText(de, "writing.workspace.zen.exit");
+  const EXIT_BUSY = catalogText(de, "writing.workspace.zen.exitBusy");
 
   /** Hold the scene refetch the swap awaits — the window stands open until
    *  release. Armed AFTER the initial reads, so only the swap's own refetch
@@ -2019,15 +2022,15 @@ describe("book settings and the goal setters (Task 19) — the page's doors", ()
   it("the identity card's door opens the book settings; Fertig returns the focus", async () => {
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
-    const door = screen.getByRole("button", { name: de["writing.workspace.identity.settings"] });
+    const door = screen.getByRole("button", { name: catalogText(de, "writing.workspace.identity.settings") });
     fireEvent.click(door);
     // The form mounts once the reads settle — the title field is its face.
-    const titleField = (await screen.findByLabelText(de["writing.settings.titleLabel"])) as HTMLInputElement;
-    expect(screen.getByRole("heading", { name: de["writing.settings.title"] })).toBeTruthy();
+    const titleField = (await screen.findByLabelText(catalogText(de, "writing.settings.titleLabel"))) as HTMLInputElement;
+    expect(screen.getByRole("heading", { name: catalogText(de, "writing.settings.title") })).toBeTruthy();
     // The dialog reads the real novel — the title field opens on it.
     expect(titleField.value).toBe("Dead Signal");
-    fireEvent.click(screen.getByRole("button", { name: `${de["writing.settings.close"]} (${de["writing.workspace.crud.close"]})` }));
-    await waitFor(() => expect(screen.queryByRole("heading", { name: de["writing.settings.title"] })).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: `${catalogText(de, "writing.settings.close")} (${catalogText(de, "writing.workspace.crud.close")})` }));
+    await waitFor(() => expect(screen.queryByRole("heading", { name: catalogText(de, "writing.settings.title") })).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(door));
   }, 15000);
 
@@ -2041,14 +2044,14 @@ describe("book settings and the goal setters (Task 19) — the page's doors", ()
     });
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.identity.settings"] }));
-    const title = await screen.findByLabelText(de["writing.settings.titleLabel"]);
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.identity.settings") }));
+    const title = await screen.findByLabelText(catalogText(de, "writing.settings.titleLabel"));
     fireEvent.change(title, { target: { value: "Dead Signal II" } });
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.save"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
-    expect(api.PATCH.mock.calls[0][1].body).toEqual({ title: "Dead Signal II" });
+    expect(api.PATCH.mock.calls[0]![1].body).toEqual({ title: "Dead Signal II" });
     // The dialog closes; the refetched row speaks the new title.
-    await waitFor(() => expect(screen.queryByRole("heading", { name: de["writing.settings.title"] })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("heading", { name: catalogText(de, "writing.settings.title") })).toBeNull());
     expect((await screen.findAllByText("Dead Signal II")).length).toBeGreaterThan(0);
   }, 15000);
 
@@ -2057,15 +2060,15 @@ describe("book settings and the goal setters (Task 19) — the page's doors", ()
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
     const ring = screen.getByTestId("explorer-ring");
-    fireEvent.click(within(ring).getByRole("button", { name: de["writing.workspace.ring.edit"] }));
-    const field = await screen.findByLabelText(de["writing.workspace.goal.dailyLabel"]);
+    fireEvent.click(within(ring).getByRole("button", { name: catalogText(de, "writing.workspace.ring.edit") }));
+    const field = await screen.findByLabelText(catalogText(de, "writing.workspace.goal.dailyLabel"));
     expect((field as HTMLInputElement).value).toBe("500");
-    await waitFor(() => expect((screen.getByRole("button", { name: de["writing.workspace.crud.save"] }) as HTMLButtonElement).disabled).toBe(false));
+    await waitFor(() => expect((screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.change(field, { target: { value: "750" } });
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.save"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
-    expect(api.PATCH.mock.calls[0][0]).toBe("/api/settings");
-    expect(api.PATCH.mock.calls[0][1].body).toEqual({ locale: "de", daily_goal_words: 750 });
+    expect(api.PATCH.mock.calls[0]![0]).toBe("/api/settings");
+    expect(api.PATCH.mock.calls[0]![1].body).toEqual({ locale: "de", daily_goal_words: 750 });
   }, 15000);
 
   it("the daily setter opens on the stored goal while the aggregate is pending", async () => {
@@ -2075,8 +2078,8 @@ describe("book settings and the goal setters (Task 19) — the page's doors", ()
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
     const ring = screen.getByTestId("explorer-ring");
-    fireEvent.click(within(ring).getByRole("button", { name: de["writing.workspace.ring.edit"] }));
-    const field = await screen.findByLabelText(de["writing.workspace.goal.dailyLabel"]);
+    fireEvent.click(within(ring).getByRole("button", { name: catalogText(de, "writing.workspace.ring.edit") }));
+    const field = await screen.findByLabelText(catalogText(de, "writing.workspace.goal.dailyLabel"));
     expect((field as HTMLInputElement).value).toBe("500");
   }, 15000);
 
@@ -2084,35 +2087,35 @@ describe("book settings and the goal setters (Task 19) — the page's doors", ()
     await renderWorkspace();
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
     const ribbon = screen.getByTestId("workspace-ribbon");
-    fireEvent.click(within(ribbon).getByRole("button", { name: de["writing.workspace.ribbon.targetEdit"] }));
-    const field = await screen.findByLabelText(de["writing.workspace.goal.chapterLabel"]);
+    fireEvent.click(within(ribbon).getByRole("button", { name: catalogText(de, "writing.workspace.ribbon.targetEdit") }));
+    const field = await screen.findByLabelText(catalogText(de, "writing.workspace.goal.chapterLabel"));
     fireEvent.change(field, { target: { value: "1000" } });
     putChapterAnswer = async (chapterId, body) => reply.put("/api/writing/chapters/{chapter_id}", 200, { ...(chapterId === "c1" ? CH1 : CH2), ...(body as { target_words?: number | null }) });
     // The structure refetch reads the changed row — the goal stands.
     chaptersAnswer = async () => reply.get("/api/writing/novels/{novel_id}/chapters", 200, [{ ...CH1, target_words: 1000 }, CH2]);
-    fireEvent.click(screen.getByRole("button", { name: de["writing.workspace.crud.save"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
     const call = api.PUT.mock.calls.find((entry) => entry[0] === "/api/writing/chapters/{chapter_id}");
     expect(call?.[1].body).toEqual({ target_words: 1000 });
     // The pill reads the refetched row — the real pair stands.
     expect(
       await within(ribbon).findByText(
-        de["writing.workspace.ribbon.targetValue"].replace("{count, number}", "765").replace("{target, number}", "1.000"),
+        catalogText(de, "writing.workspace.ribbon.targetValue").replace("{count, number}", "765").replace("{target, number}", "1.000"),
       ),
     ).toBeTruthy();
   }, 15000);
 });
 
 describe("the confirmed scene split — menu, atomic request, focus and one undo", () => {
-  const SPLIT = de["writing.workspace.tree.splitScene"];
-  const CONFIRM = de["writing.workspace.split.confirm"];
-  const UNDO = de["writing.workspace.split.undoAction"];
+  const SPLIT = catalogText(de, "writing.workspace.tree.splitScene");
+  const CONFIRM = catalogText(de, "writing.workspace.split.confirm");
+  const UNDO = catalogText(de, "writing.workspace.split.undoAction");
   const ORIGINAL = "Erster Absatz.\n\nZweiter Absatz.\n\nDritter Absatz.";
 
   async function openSceneMenu(sceneLabel: RegExp) {
     const row = screen.getByRole("button", { name: sceneLabel }).closest("[data-testid^='tree-scene-']");
     const trigger = within(row as HTMLElement).getByRole("button", {
-      name: de["writing.workspace.tree.sceneOptions"],
+      name: catalogText(de, "writing.workspace.tree.sceneOptions"),
     });
     fireEvent.click(trigger);
   }
@@ -2163,7 +2166,7 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
     await openSceneMenu(/Szene 2 · Das Signal im Permafrost/);
     fireEvent.click(screen.getByRole("button", { name: SPLIT }));
     const panel = await screen.findByTestId("scene-split-panel");
-    expect((within(panel).getByLabelText(de["writing.workspace.split.titleLabel"]) as HTMLInputElement).value).toBe("");
+    expect((within(panel).getByLabelText(catalogText(de, "writing.workspace.split.titleLabel")) as HTMLInputElement).value).toBe("");
     fireEvent.click(within(panel).getByRole("button", { name: CONFIRM }));
 
     await waitFor(() =>
@@ -2184,14 +2187,14 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
     expect(
       await screen.findByRole("heading", {
         level: 1,
-        name: de["writing.workspace.untitledScene"],
+        name: catalogText(de, "writing.workspace.untitledScene"),
       }),
     ).toBeTruthy();
     await waitFor(() =>
       expect(document.activeElement?.closest(".workspace-prose-live")).not.toBeNull(),
     );
     const offer = screen.getByTestId("split-undo");
-    expect(offer.textContent).toContain(de["writing.workspace.split.undoBody"]);
+    expect(offer.textContent).toContain(catalogText(de, "writing.workspace.split.undoBody"));
 
     fireEvent.click(within(offer).getByRole("button", { name: UNDO }));
     await waitFor(() =>
@@ -2254,7 +2257,7 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
       ),
     );
     const error = await screen.findByTestId("scene-split-error");
-    expect(error.textContent).toBe(de["writing.workspace.split.conflict"]);
+    expect(error.textContent).toBe(catalogText(de, "writing.workspace.split.conflict"));
   }, 20000);
 
   it("a refused split keeps the editor's body and names the failure in the open panel", async () => {
@@ -2270,9 +2273,9 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
       await screen.findByRole("button", { name: CONFIRM }),
     );
     const error = await screen.findByTestId("scene-split-error");
-    expect(error.textContent).toBe(de["writing.workspace.split.failed"]);
+    expect(error.textContent).toBe(catalogText(de, "writing.workspace.split.failed"));
     // The prose is untouched — the panel is the only thing that failed.
-    expect(screen.getByRole("textbox", { name: de["writing.workspace.editor.proseLabel"] }).textContent).toContain(
+    expect(screen.getByRole("textbox", { name: catalogText(de, "writing.workspace.editor.proseLabel") }).textContent).toContain(
       "Dritter Absatz.",
     );
     // The source was flushed BEFORE the request, so there is no draft to
@@ -2304,7 +2307,7 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
     );
     expect(api.PUT).toHaveBeenCalledTimes(1);
     expect(
-      api.PUT.mock.invocationCallOrder[0] < api.POST.mock.invocationCallOrder[0],
+      api.PUT.mock.invocationCallOrder[0]! < api.POST.mock.invocationCallOrder[0]!,
     ).toBe(true);
   }, 20000);
 
@@ -2322,12 +2325,12 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
     fireEvent.click(await screen.findByRole("button", { name: CONFIRM }));
 
     const error = await screen.findByTestId("scene-split-error");
-    expect(error.textContent).toBe(de["writing.workspace.split.failed"]);
+    expect(error.textContent).toBe(catalogText(de, "writing.workspace.split.failed"));
     // Nothing was cut: no split request went out and the editor keeps the
     // words whose save failed.
     expect(api.POST).not.toHaveBeenCalled();
     expect(
-      screen.getByRole("textbox", { name: de["writing.workspace.editor.proseLabel"] }).textContent,
+      screen.getByRole("textbox", { name: catalogText(de, "writing.workspace.editor.proseLabel") }).textContent,
     ).toContain("Mehr.");
     expect(screen.getByTestId("scene-split-panel")).toBeTruthy();
   }, 20000);
@@ -2348,7 +2351,7 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
     fireEvent.click(await screen.findByRole("button", { name: CONFIRM }));
 
     const error = await screen.findByTestId("scene-split-error");
-    expect(error.textContent).toBe(de["writing.workspace.split.conflict"]);
+    expect(error.textContent).toBe(catalogText(de, "writing.workspace.split.conflict"));
     expect(api.POST).not.toHaveBeenCalled();
   }, 20000);
 
@@ -2552,11 +2555,11 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
     await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
     await waitFor(() =>
       expect(
-        screen.getByRole("textbox", { name: de["writing.workspace.editor.proseLabel"] }).textContent,
+        screen.getByRole("textbox", { name: catalogText(de, "writing.workspace.editor.proseLabel") }).textContent,
       ).toContain("Erster Absatz."),
     );
     expect(
-      screen.getByRole("textbox", { name: de["writing.workspace.editor.proseLabel"] }).textContent,
+      screen.getByRole("textbox", { name: catalogText(de, "writing.workspace.editor.proseLabel") }).textContent,
     ).not.toContain("Dritter Absatz.");
 
     undoSplitAnswer = async () => {
@@ -2566,7 +2569,7 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
     fireEvent.click(screen.getByRole("button", { name: UNDO }));
     await waitFor(() =>
       expect(
-        screen.getByRole("textbox", { name: de["writing.workspace.editor.proseLabel"] }).textContent,
+        screen.getByRole("textbox", { name: catalogText(de, "writing.workspace.editor.proseLabel") }).textContent,
       ).toContain("Dritter Absatz."),
     );
 
@@ -2602,7 +2605,7 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
     await openSceneMenu(/Szene 2 · Das Signal im Permafrost/);
     fireEvent.click(screen.getByRole("button", { name: SPLIT }));
     fireEvent.click(await screen.findByRole("button", { name: CONFIRM }));
-    await screen.findByRole("heading", { level: 1, name: de["writing.workspace.untitledScene"] });
+    await screen.findByRole("heading", { level: 1, name: catalogText(de, "writing.workspace.untitledScene") });
     await waitFor(() => expect(document.activeElement?.closest(".workspace-prose-live")).not.toBeNull());
     expect(screen.getByTestId("split-undo")).toBeTruthy();
 
@@ -2627,7 +2630,7 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
       });
     fireEvent.click(screen.getByRole("button", { name: UNDO }));
     const alert = await screen.findByTestId("split-undo-error");
-    expect(alert.textContent).toContain(de["writing.workspace.split.undoFailed"]);
+    expect(alert.textContent).toContain(catalogText(de, "writing.workspace.split.undoFailed"));
     expect(screen.queryByTestId("split-undo")).toBeNull();
   }, 20000);
 
@@ -2643,7 +2646,7 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
 
     await pressZenKey("F9");
     expect(
-      await screen.findByRole("button", { name: de["writing.workspace.zen.exit"] }),
+      await screen.findByRole("button", { name: catalogText(de, "writing.workspace.zen.exit") }),
     ).toBeTruthy();
     expect(screen.getByTestId("split-undo")).toBeTruthy();
   }, 20000);
@@ -2687,7 +2690,7 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
     await waitFor(() => expect(editorProps.instance).not.toBeNull());
 
     const user = userEvent.setup({ pointerEventsCheck: 0 });
-    const box = screen.getByRole("textbox", { name: de["writing.workspace.editor.proseLabel"] });
+    const box = screen.getByRole("textbox", { name: catalogText(de, "writing.workspace.editor.proseLabel") });
     box.focus();
     await user.keyboard(" Wort.");
 
@@ -2695,10 +2698,60 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
     fireEvent.click(screen.getByRole("button", { name: SPLIT }));
     const guard = await screen.findByRole("alertdialog");
     fireEvent.click(
-      within(guard).getByRole("button", { name: de["writing.workspace.guard.discard"] }),
+      within(guard).getByRole("button", { name: catalogText(de, "writing.workspace.guard.discard") }),
     );
 
     expect(await screen.findByRole("heading", { level: 1, name: "An Bord der Vanguard" })).toBeTruthy();
     expect(await screen.findByTestId("scene-split-panel")).toBeTruthy();
+  }, 25000);
+});
+
+describe("the chat door (Ctrl+J)", () => {
+  /** The door's chord at the page (jsdom's userAgent is no Mac, so Ctrl). */
+  async function pressChatKey(target: Document | Element = document) {
+    await act(async () => {});
+    fireEvent.keyDown(target, { key: "j", ctrlKey: true });
+  }
+
+  it("toggles to the narratrix dock and back, and stands down while typing or in zen", async () => {
+    const router = await renderWorkspace();
+    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    const basePath = `/novels/${NOVEL_ID}`;
+
+    // On the desk it opens the dock.
+    await pressChatKey();
+    expect(await screen.findByTestId("chat-dock")).toBeTruthy();
+    await waitFor(() => expect(router.state.location.pathname).toBe(`${basePath}/narratrix`));
+
+    // While the writer types in a field (the chat composer itself), the
+    // chord stands down — it must not toggle the dock shut under her text.
+    // The negative waits a real beat (the positive toggle above needed
+    // waitFor to land), so a wrong navigation has its chance to show.
+    const composer = screen.getByLabelText(catalogText(de, "writing.chat.placeholder"));
+    await act(async () => {});
+    fireEvent.keyDown(composer, { key: "j", ctrlKey: true });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    });
+    expect(router.state.location.pathname).toBe(`${basePath}/narratrix`);
+    expect(screen.getByTestId("chat-dock")).toBeTruthy();
+
+    // Pressed on the desk again it returns to the workspace base.
+    await pressChatKey();
+    await waitFor(() => expect(router.state.location.pathname).toBe(basePath));
+    await waitFor(() => expect(screen.queryByTestId("chat-dock")).toBeNull());
+
+    // In zen the room owns the desk: the chord stands down there too.
+    await pressZenKey("F9");
+    expect(await screen.findByRole("button", { name: catalogText(de, "writing.workspace.zen.exit") })).toBeTruthy();
+    await pressChatKey();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    });
+    expect(router.state.location.pathname).toBe(basePath);
+    expect(screen.queryByRole("button", { name: catalogText(de, "writing.workspace.zen.exit") })).toBeTruthy();
+    expect(screen.queryByTestId("chat-dock")).toBeNull();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(await screen.findByTestId("workspace-ribbon")).toBeTruthy();
   }, 25000);
 });

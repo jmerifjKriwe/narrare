@@ -34,7 +34,7 @@ entity through a guided interview.
 
 <img src="assets/screenshots/21-workspace-rebuilt-dark.png" alt="The same workspace in the reader's stored dark theme" width="400">
 
-<img src="assets/screenshots/22-zen.png" alt="The prose alone, with the explorer and docks out of the way" width="400">
+<img src="assets/screenshots/22-zen.png" alt="The prose alone, with the explorer and docks out of the way" width="800">
 
 <img src="assets/screenshots/25-dossiers.png" alt="The novel's knowledge organized as dossiers with a character's dossier open" width="400">
 
@@ -42,9 +42,9 @@ entity through a guided interview.
 
 <img src="assets/screenshots/28-settings-hub.png" alt="Language, appearance and the author profile" width="400">
 
-<img src="assets/screenshots/30-prompts.png" alt="The prompt catalog beside the selected prompt's editor and template" width="400">
+<img src="assets/screenshots/30-prompts.png" alt="The prompt catalog beside the selected prompt's editor and template" width="800">
 
-<img src="assets/screenshots/33-entity-interview.png" alt="An answered interview and the proposal it built" width="400">
+<img src="assets/screenshots/33-entity-interview.png" alt="An answered interview and the proposal it built" width="800">
 
 These are captures of the running application, not mock-ups. Some frames use
 deterministic stand-ins at the model boundary (the development

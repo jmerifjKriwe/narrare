@@ -35,7 +35,7 @@ export function Composer({
           data-testid="entity-interview-no-idea"
           disabled={disabled}
           onClick={onNoIdea}
-          className={`rounded border border-rule bg-surface-container-low px-2 py-0.5 text-[10px] text-muted transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
+          className={`inline-flex min-h-[max(24px,1.5rem)] items-center rounded border border-rule bg-surface-container-low px-2 py-0.5 text-[10px] text-muted transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
         >
           {t("knowledge.interview.noIdea")}
         </button>
@@ -44,7 +44,7 @@ export function Composer({
           data-testid="entity-interview-fill-all"
           disabled={disabled}
           onClick={onFillAll}
-          className={`rounded border border-rule bg-surface-container-low px-2 py-0.5 text-[10px] text-muted transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
+          className={`inline-flex min-h-[max(24px,1.5rem)] items-center rounded border border-rule bg-surface-container-low px-2 py-0.5 text-[10px] text-muted transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
         >
           {t("knowledge.interview.fillAll")}
         </button>

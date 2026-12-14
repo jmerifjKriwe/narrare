@@ -26,6 +26,7 @@ from app.kernel.contracts.models import User
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
 from app.kernel.errors import CLEARTEXT_REFUSAL_TYPE
+from app.kernel.llm.contract import UnknownProviderKindError
 from app.kernel.llm.models import LlmCall, LLMProvider, ProviderProfile
 from app.kernel.llm.openai_chat import OpenAIChatProvider
 from app.kernel.llm.provision import (
@@ -128,8 +129,37 @@ def test_the_gate_marks_public_cleartext_as_the_scheme_refusal() -> None:
 def test_the_gate_spares_a_private_target_and_a_fake() -> None:
     """A homelab http endpoint with a key passes; a fake has no endpoint and needs nothing."""
     gate_endpoint(kind="openai-chat", base_url=LOCAL, has_key=True)
-    gate_endpoint(kind="openai-chat", base_url="http://ollama.lan:11434/v1", has_key=True)
     gate_endpoint(kind="fake", base_url=None, has_key=False)
+
+
+def test_the_gate_refuses_a_keyed_suffix_named_cleartext_endpoint() -> None:
+    """A ``.lan`` name is no private proof once a key would ride cleartext."""
+    with pytest.raises(ProviderProvisionRefusedError) as refused:
+        gate_endpoint(kind="openai-chat", base_url="http://ollama.lan:11434/v1", has_key=True)
+    assert refused.value.fields == ("base_url",)
+    assert refused.value.cleartext_fields == ("base_url",)
+    assert "cleartext" in refused.value.message_for("base_url")
+
+
+def test_the_gate_refuses_a_keyed_suffix_named_cleartext_models_url() -> None:
+    """``models_url`` answers to the same scheme rule, on its own field."""
+    with pytest.raises(ProviderProvisionRefusedError) as refused:
+        gate_endpoint(
+            kind="openai-chat",
+            base_url=REMOTE,
+            has_key=True,
+            models_url="http://lists.vendor.lan/v1/models",
+        )
+    assert refused.value.cleartext_fields == ("models_url",)
+
+
+def test_the_gate_keeps_refusing_a_keyless_suffix_named_endpoint_for_the_missing_key() -> None:
+    """Unchanged today-behaviour: a suffix-remote endpoint without a key is the
+    missing-key refusal, never the cleartext one (``vendor.py`` untouched)."""
+    with pytest.raises(ProviderProvisionRefusedError) as refused:
+        gate_endpoint(kind="anthropic", base_url="http://ollama.lan:11434/v1", has_key=False)
+    assert refused.value.fields == ("api_key",)
+    assert refused.value.cleartext_fields == ()
 
 
 # The creation pair: flushed rows for the caller's commit, the key stored
@@ -494,7 +524,7 @@ async def test_value_built_and_profile_built_adapters_are_one_construction(
 
 async def test_adapter_for_refuses_an_unknown_kind() -> None:
     """An unknown kind has no adapter: the construction refuses by name."""
-    with pytest.raises(ValueError, match="unknown kind"):
+    with pytest.raises(UnknownProviderKindError, match="unknown kind"):
         adapter_for(kind="mistral", base_url=REMOTE, api_key=SECRET, model="m")
 
 

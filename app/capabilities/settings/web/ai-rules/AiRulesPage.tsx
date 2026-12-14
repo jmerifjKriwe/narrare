@@ -35,7 +35,7 @@ import { SettingsHub } from "@shell/components/SettingsHub";
 import { useTranslation } from "@shell/lib/i18n";
 import { usePageTitle } from "@shell/lib/pageTitle";
 import { queryClient, activeNovelFallback, useNovelsQuery } from "@shell/lib/query";
-import { FOCUS } from "@shell/ui/card";
+import { FOCUS, SERIF } from "@shell/ui/card";
 import { Icon } from "@shell/ui/icons";
 
 import { useAssignments, useModels, usePresets, useProviders } from "../aiRulesQuery";
@@ -45,8 +45,6 @@ import { EmbeddingSection } from "./embeddingSection";
 import { ModelsSection } from "./modelsSection";
 import { ProvidersSection } from "./providersSection";
 import { TasksSection } from "./tasksSection";
-
-const SERIF = "[font-family:var(--font-serif)]";
 
 export function AiRulesPage() {
   const t = useTranslation();
@@ -108,7 +106,7 @@ export function AiRulesPage() {
               <span aria-hidden="true" className="h-1 w-1 rounded-full bg-muted opacity-50" />
               <span>{t("settings.ai.eyebrowBrand")}</span>
             </div>
-            <h1 className={`${SERIF} text-hero font-normal tracking-tight text-foreground`}>
+            <h1 className={`${SERIF} text-3xl font-semibold tracking-tight text-foreground`}>
               {t("settings.ai.heading")}
             </h1>
             <p className="max-w-xl text-body leading-relaxed text-muted">{t("settings.ai.subtitle")}</p>

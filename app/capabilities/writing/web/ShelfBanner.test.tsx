@@ -13,6 +13,7 @@
  * no book title and no book pair stand in it.
  */
 import { QueryClientProvider } from "@tanstack/react-query";
+import { createMemoryHistory, createRoute, createRouter, RouterProvider } from "@tanstack/react-router";
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 // Full-suite load: see WorkspacePage.test.tsx.
@@ -34,34 +35,15 @@ import { t } from "@shell/lib/i18n";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import { apiMock, reply } from "@shell/lib/test/api";
-import { de, en, merged } from "@shell/lib/test/catalogs";
+import { catalogText, de, en } from "@shell/lib/test/catalogs";
+
+import { rootRoute } from "@shell/routes/__root";
 
 import { sparkline } from "./activity";
 import { ShelfBanner } from "./ShelfBanner";
 
 const api = apiMock();
 
-// The disabled statistics door names its state, not a shared-CTA promise
-// (#979). The banner key is separate from writing.shelf.comingSoon, which
-// stays on the shelf's live-CTA-adjacent notes.
-const STATUS_NOTE = {
-  en: "Not available yet.",
-  de: "Noch nicht verfügbar.",
-  fr: "Pas encore disponible.",
-} as const;
-
-const FUTURE_PROMISE =
-  /build-out|aufbau|wave|welle|vague|appear|erschein|appara|coming soon|kommt mit|arrive avec|future|becomes available|later|options/i;
-
-describe("the banner status note speaks to the reader", () => {
-  it("is status-only in every catalog, never a future promise", () => {
-    for (const locale of ["en", "de", "fr"] as const) {
-      const note = merged[locale]["writing.shelf.banner.statsNote"];
-      expect(note).toBe(STATUS_NOTE[locale]);
-      expect(note).not.toMatch(FUTURE_PROMISE);
-    }
-  });
-});
 
 /** Thirty days, zero-days dense, the last three written — today 412. */
 const WORDS30 = [
@@ -84,6 +66,7 @@ function activityRow(overrides: Partial<Activity> = {}): Activity {
     daily_goal_words: 750,
     goal_met: false,
     goal_remaining: 338,
+    novels: [],
     ...overrides,
   };
 }
@@ -95,13 +78,27 @@ type ActivityAnswer =
 let activityAnswer: () => Promise<ActivityAnswer> = async () =>
   reply.get("/api/writing/activity", 200, activityRow());
 
+/** The banner's door is a link into the router, so the harness mounts it
+ *  under the real root route as the shelf's own harness does. */
+const bannerRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/banner-test",
+  component: ShelfBanner,
+});
+
 function renderBanner() {
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([bannerRoute]),
+    history: createMemoryHistory({ initialEntries: ["/banner-test"] }),
+  });
   return render(
     <QueryClientProvider client={queryClient}>
-      <ShelfBanner noteId="banner-note" />
+      <RouterProvider router={router} />
     </QueryClientProvider>,
   );
 }
+
+const door = () => screen.getByRole("link", { name: catalogText(de, "writing.shelf.banner.stats") });
 
 /** The banner's own section — the one this harness renders. */
 const banner = () => document.querySelector("section") as HTMLElement;
@@ -160,7 +157,7 @@ describe("the banner — a populated window speaks the aggregate's own figures",
   it("the weekly average is the API's number at one decimal, de-DE grouped", async () => {
     renderBanner();
     await screen.findByText(goalHeading());
-    expect(screen.getByText(de["writing.shelf.banner.weekly"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "writing.shelf.banner.weekly"))).toBeTruthy();
     expect(screen.getByText("840,0 W/Tag")).toBeTruthy();
   });
 
@@ -185,15 +182,22 @@ describe("the banner — a populated window speaks the aggregate's own figures",
     expect(dot?.getAttribute("cy")).toBe(String(today?.y));
   });
 
-  it("the statistics door stays honestly disabled with the status-only note", async () => {
+  it("the statistics door is a link to the statistics page", async () => {
     renderBanner();
     await screen.findByText(goalHeading());
-    const door = screen.getByRole("button", { name: de["writing.shelf.banner.stats"] });
-    expect(door.hasAttribute("disabled")).toBe(true);
-    const noteId = door.getAttribute("aria-describedby");
-    expect(document.getElementById(noteId as string)?.textContent).toBe(
-      de["writing.shelf.banner.statsNote"],
-    );
+    expect(door().getAttribute("href")).toBe("/statistics");
+    expect(document.getElementById("banner-note")).toBeNull();
+  });
+
+  it("the door stays a link on the loading face and on the error face", async () => {
+    activityAnswer = async () =>
+      reply.get("/api/writing/activity", 422, {
+        detail: [{ loc: ["query", "days"], msg: "unavailable", type: "value_error" }],
+      });
+    renderBanner();
+    expect((await screen.findByRole("link", { name: catalogText(de, "writing.shelf.banner.stats") })).getAttribute("href")).toBe("/statistics");
+    await screen.findByRole("alert");
+    expect(door().getAttribute("href")).toBe("/statistics");
   });
 
   it("the hero-book pin is gone — no book title, no book pair in the banner", async () => {
@@ -263,10 +267,10 @@ describe("the banner — an empty window answers the drafted neutral", () => {
   it("no rows ever: the neutral copy, no invented values, the flat honest line", async () => {
     activityAnswer = async () => reply.get("/api/writing/activity", 200, EMPTY);
     renderBanner();
-    expect(await screen.findByText(de["writing.shelf.banner.body"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "writing.shelf.banner.body"))).toBeTruthy();
     // The neutral stands alone — no today sentence, no remainder beside it.
     const body = banner().querySelector("p.text-meta");
-    expect(body?.textContent).toBe(de["writing.shelf.banner.body"]);
+    expect(body?.textContent).toBe(catalogText(de, "writing.shelf.banner.body"));
     // The daily goal is the user's truth, independent of the empty window.
     expect(screen.getByRole("heading", { level: 3 }).textContent).toBe(
       "Heutiges Schreibziel: 750 Wörter",
@@ -281,11 +285,11 @@ describe("the banner — an empty window answers the drafted neutral", () => {
   it("an empty window without a goal keeps the honest unset heading", async () => {
     activityAnswer = async () => reply.get("/api/writing/activity", 200, { ...EMPTY, daily_goal_words: null, goal_remaining: 0 });
     renderBanner();
-    expect(await screen.findByText(de["writing.shelf.banner.body"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "writing.shelf.banner.body"))).toBeTruthy();
     expect(screen.getByRole("heading", { level: 3 }).textContent).toBe(
-      de["writing.shelf.banner.noGoal"],
+      catalogText(de, "writing.shelf.banner.noGoal"),
     );
-    expect(banner().querySelector("p.text-meta")?.textContent).toBe(de["writing.shelf.banner.body"]);
+    expect(banner().querySelector("p.text-meta")?.textContent).toBe(catalogText(de, "writing.shelf.banner.body"));
   });
 });
 
@@ -293,11 +297,11 @@ describe("the banner — the daily goal's three faces (gap row 25)", () => {
   it("unset: the honest neutral heading, the today line alone — no goal copy", async () => {
     activityAnswer = async () => reply.get("/api/writing/activity", 200, activityRow({ daily_goal_words: null, goal_met: false, goal_remaining: 0 }));
     renderBanner();
-    expect(await screen.findByText(de["writing.shelf.banner.noGoal"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "writing.shelf.banner.noGoal"))).toBeTruthy();
     const body = banner().querySelector("p.text-meta");
     expect(body?.textContent).toBe("Du hast heute bereits 412 Wörter verfasst.");
     expect(screen.queryByText(/Tagesziel/)).toBeNull();
-    expect(screen.queryByText(de["writing.shelf.banner.dailyMet"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "writing.shelf.banner.dailyMet"))).toBeNull();
   });
 
   it("open: the remainder reads the aggregate's own field, de-DE grouped", async () => {
@@ -318,7 +322,7 @@ describe("the banner — the daily goal's three faces (gap row 25)", () => {
     expect(heading.textContent).toBe("Heutiges Schreibziel: 400 Wörter");
     const body = banner().querySelector("p.text-meta");
     expect(body?.textContent).toBe(
-      `Du hast heute bereits 412 Wörter verfasst. ${de["writing.shelf.banner.dailyMet"]}`,
+      `Du hast heute bereits 412 Wörter verfasst. ${catalogText(de, "writing.shelf.banner.dailyMet")}`,
     );
     expect(screen.queryByText(/Noch .* Wörter bis zum Tagesziel/)).toBeNull();
   });
@@ -328,7 +332,7 @@ describe("the banner — the daily goal's three faces (gap row 25)", () => {
     renderBanner();
     await screen.findByText(goalHeading());
     const body = banner().querySelector("p.text-meta");
-    expect(body?.textContent).toContain(de["writing.shelf.banner.dailyMet"]);
+    expect(body?.textContent).toContain(catalogText(de, "writing.shelf.banner.dailyMet"));
     expect(body?.textContent).not.toContain("bis zum Tagesziel");
   });
 
@@ -337,7 +341,7 @@ describe("the banner — the daily goal's three faces (gap row 25)", () => {
     // the stored answer's presence first, never the progress alone.
     activityAnswer = async () => reply.get("/api/writing/activity", 200, activityRow({ daily_goal_words: null, goal_met: false, goal_remaining: 338 }));
     renderBanner();
-    expect(await screen.findByText(de["writing.shelf.banner.noGoal"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "writing.shelf.banner.noGoal"))).toBeTruthy();
     const body = banner().querySelector("p.text-meta");
     expect(body?.textContent).toBe("Du hast heute bereits 412 Wörter verfasst.");
   });
@@ -361,11 +365,9 @@ describe("the banner — loading stands in the shelf's skeleton family", () => {
     }
     expect(screen.queryByRole("img")).toBeNull();
     expect(screen.queryByText(/Wörter/)).toBeNull();
-    // The chrome stands: the weekly eyebrow and the disabled statistics door.
-    expect(screen.getByText(de["writing.shelf.banner.weekly"])).toBeTruthy();
-    expect(
-      screen.getByRole("button", { name: de["writing.shelf.banner.stats"] }).hasAttribute("disabled"),
-    ).toBe(true);
+    // The chrome stands: the weekly eyebrow and the statistics door.
+    expect(screen.getByText(catalogText(de, "writing.shelf.banner.weekly"))).toBeTruthy();
+    expect(screen.getByRole("link", { name: catalogText(de, "writing.shelf.banner.stats") }).getAttribute("href")).toBe("/statistics");
 
     resolveActivity(reply.get("/api/writing/activity", 200, activityRow()));
     expect(await screen.findByText(goalHeading())).toBeTruthy();
@@ -384,15 +386,15 @@ describe("the banner — error answers the honest retry family", () => {
     renderBanner();
 
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain(de["writing.shelf.banner.error.title"]);
+    expect(alert.textContent).toContain(catalogText(de, "writing.shelf.banner.error.title"));
     // The catalog's sentence rides the line — never the seam's own English.
-    expect(alert.textContent).toContain(de["errors.refused"]);
+    expect(alert.textContent).toContain(catalogText(de, "errors.refused"));
     expect(alert.textContent).not.toContain("activity unavailable");
-    expect(alert.textContent).toContain(de["writing.shelf.banner.error.body"]);
+    expect(alert.textContent).toContain(catalogText(de, "writing.shelf.banner.error.body"));
     expect(screen.queryByRole("img")).toBeNull();
-    expect(screen.getByText("—")).toBeTruthy();
+    expect(within(banner()).getByText("—")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: de["writing.shelf.error.retry"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.shelf.error.retry") }));
     expect(await screen.findByText(goalHeading())).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(attempts).toBe(2);
@@ -402,7 +404,7 @@ describe("the banner — error answers the honest retry family", () => {
     activityAnswer = async () => reply.get("/api/writing/activity", 422, { detail: [{ loc: ["query", "days"], msg: "unavailable", type: "value_error" }] });
     renderBanner();
 
-    expect((await screen.findByRole("alert")).textContent).toContain(de["errors.refused"]);
+    expect((await screen.findByRole("alert")).textContent).toContain(catalogText(de, "errors.refused"));
     act(() => applyLocale("en"));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain(en["errors.refused"]));
   });
@@ -420,8 +422,8 @@ describe("the banner — error answers the honest retry family", () => {
     const { container } = renderBanner();
     await screen.findByRole("alert");
 
-    fireEvent.click(screen.getByRole("button", { name: de["writing.shelf.error.retry"] }));
-    const busy = await screen.findByRole("button", { name: de["writing.shelf.error.retrying"] });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.shelf.error.retry") }));
+    const busy = await screen.findByRole("button", { name: catalogText(de, "writing.shelf.error.retrying") });
     expect(busy.hasAttribute("disabled")).toBe(true);
     // The notice stands — the query's pending never flashes the bones.
     expect(screen.getByRole("alert")).toBeTruthy();

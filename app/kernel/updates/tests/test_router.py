@@ -20,7 +20,7 @@ pytestmark = pytest.mark.timeout(30)
 
 
 def _client() -> AsyncClient:
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    return AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost")
 
 
 async def _forget_the_user() -> None:

@@ -52,7 +52,7 @@ function HoldingPanel({
   enabled?: boolean;
 }) {
   const panelRef = useRef<HTMLDivElement | null>(null);
-  const notice = useModalKeys(panelRef, onEscape, { refusal, enabled });
+  const notice = useModalKeys(panelRef, onEscape, { enabled, ...(refusal !== undefined ? { refusal } : {}) });
   return (
     <div ref={panelRef} role="dialog" aria-label="holding">
       <button type="button">only</button>

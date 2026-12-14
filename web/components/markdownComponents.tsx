@@ -50,7 +50,7 @@ function renderHeading(tag: HeadingTag, className: string, children: ReactNode) 
 /** A body image, never fetched on open: inside a link it is the link's
  *  text; outside one it is a link of its own, unless its source sanitized
  *  to empty — `href=""` would point at this page, so that image is text. */
-function MarkdownImage({ alt, src }: { alt?: string; src?: string }) {
+function MarkdownImage({ alt, src }: { alt?: string | undefined; src?: string | undefined }) {
   const insideLink = useContext(INSIDE_LINK);
   const label = alt !== undefined && alt.trim() !== "" ? alt : (src ?? "");
   if (insideLink || src === undefined || src === "") {

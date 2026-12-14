@@ -29,11 +29,12 @@ vi.mock("@shell/lib/api/client", () => ({
 }));
 
 import { type Entity, type Relation } from "@shell/lib/api/client";
+import type { Catalog } from "@shell/lib/generated/catalogs";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import { apiMock, reply } from "@shell/lib/test/api";
 import { ToastProvider } from "@shell/ui/toast";
-import { de, en, fr, merged } from "@shell/lib/test/catalogs";
+import { catalogText, de, en, fr, merged } from "@shell/lib/test/catalogs";
 
 import { DossiersPage } from "./DossiersPage";
 
@@ -55,7 +56,7 @@ const FUTURE_PROMISE =
 describe("the dossier gap note speaks to the reader", () => {
   it("is status-only in every catalog, never a wave or build-out", () => {
     for (const locale of ["en", "de", "fr"] as const) {
-      const note = merged[locale]["knowledge.dossiers.laterWaveNote"];
+      const note = catalogText(merged[locale], "knowledge.dossiers.laterWaveNote");
       expect(note).toBe(STATUS_NOTE[locale]);
       expect(note).not.toMatch(FUTURE_PROMISE);
     }
@@ -73,7 +74,7 @@ describe("the manuscript-reference notes speak to the reader", () => {
         "knowledge.dossier.excerptsGap",
         "knowledge.dossier.jumpNote",
       ] as const) {
-        const note = merged[locale][key];
+        const note = catalogText(merged[locale], key);
         expect(note).toBe(STATUS_NOTE[locale]);
         expect(note).not.toMatch(FUTURE_PROMISE);
         expect(note).not.toMatch(/not tracked|noch nicht erfasst|pas encore suivies/i);
@@ -204,14 +205,14 @@ describe("the grid browses the novel's real cast", () => {
     await renderDossiers();
     const cards = await screen.findAllByTestId("dossier-card");
     expect(cards).toHaveLength(4);
-    expect(within(cards[0]).getByText("Dr. Maya Chen")).toBeTruthy();
-    expect(within(cards[0]).getByText(de["knowledge.type.character"])).toBeTruthy();
-    expect(within(cards[0]).getByText("Leitende Bio-Physikerin.")).toBeTruthy();
+    expect(within(cards[0]!).getByText("Dr. Maya Chen")).toBeTruthy();
+    expect(within(cards[0]!).getByText(catalogText(de, "knowledge.type.character"))).toBeTruthy();
+    expect(within(cards[0]!).getByText("Leitende Bio-Physikerin.")).toBeTruthy();
     // Maya stands in two edges (r1, r2) — the count is the real number,
     // in the locale's own plural.
-    expect(within(cards[0]).getByText("2 verknüpfte Relationen")).toBeTruthy();
+    expect(within(cards[0]!).getByText("2 verknüpfte Relationen")).toBeTruthy();
     // Relikt stands in none — zero reads as zero, never hidden.
-    expect(within(cards[3]).getByText("0 verknüpfte Relationen")).toBeTruthy();
+    expect(within(cards[3]!).getByText("0 verknüpfte Relationen")).toBeTruthy();
     // The reads carry the novel.
     expect(api.GET.mock.calls.some(([p]) => p === "/api/knowledge/novels/{novel_id}/entities")).toBe(true);
     expect(api.GET.mock.calls.some(([p]) => p === "/api/knowledge/novels/{novel_id}/relations")).toBe(true);
@@ -221,19 +222,19 @@ describe("the grid browses the novel's real cast", () => {
     await renderDossiers();
     const cards = await screen.findAllByTestId("dossier-card");
     const expected = [
-      { name: "Dr. Maya Chen", type: de["knowledge.type.character"], excerpt: "Leitende Bio-Physikerin." },
-      { name: "ARIA", type: de["knowledge.type.character"], excerpt: "Autonome Schiffs-KI." },
-      { name: "Station 7", type: de["knowledge.type.location"], excerpt: "Nevada Deep-Array station above the array." },
-      { name: "Relikt", type: de["knowledge.type.object"], excerpt: "" },
+      { name: "Dr. Maya Chen", type: catalogText(de, "knowledge.type.character"), excerpt: "Leitende Bio-Physikerin." },
+      { name: "ARIA", type: catalogText(de, "knowledge.type.character"), excerpt: "Autonome Schiffs-KI." },
+      { name: "Station 7", type: catalogText(de, "knowledge.type.location"), excerpt: "Nevada Deep-Array station above the array." },
+      { name: "Relikt", type: catalogText(de, "knowledge.type.object"), excerpt: "" },
     ];
     cards.forEach((card, index) => {
       const name = within(card).getByRole("button").getAttribute("aria-label");
       expect(name, `card ${index}`).toBeTruthy();
-      expect(name).toContain(expected[index].name);
-      expect(name).toContain(expected[index].type);
+      expect(name).toContain(expected[index]!.name);
+      expect(name).toContain(expected[index]!.type);
       // The longer body excerpt stays out of the name; the card still shows it.
-      if (expected[index].excerpt !== "") {
-        expect(name).not.toContain(expected[index].excerpt);
+      if (expected[index]!.excerpt !== "") {
+        expect(name).not.toContain(expected[index]!.excerpt);
       }
     });
   });
@@ -246,8 +247,8 @@ describe("the grid browses the novel's real cast", () => {
       expect(within(card).queryByText(/Aktiv/)).toBeNull();
     }
     // An empty body invents no excerpt (Relikt, e4).
-    expect(within(cards[3]).queryByText(de["knowledge.dossier.noDescription"])).toBeNull();
-    expect(within(cards[3]).getByText("Relikt")).toBeTruthy();
+    expect(within(cards[3]!).queryByText(catalogText(de, "knowledge.dossier.noDescription"))).toBeNull();
+    expect(within(cards[3]!).getByText("Relikt")).toBeTruthy();
   });
 
   it("the type tabs name the contract's eight types with their real counts", async () => {
@@ -259,24 +260,24 @@ describe("the grid browses the novel's real cast", () => {
     // All + the contract's eight (character, location, faction, object,
     // system, timeline, event, generic) — the real set, not the draft's four.
     expect(tabs).toHaveLength(9);
-    expect(within(tabs[0]).getByText(de["knowledge.graph.allTypes"])).toBeTruthy();
-    expect(within(tabs[1]).getByText(de["knowledge.type.character"])).toBeTruthy();
-    expect(within(tabs[1]).getByText("2")).toBeTruthy();
-    expect(within(tabs[2]).getByText(de["knowledge.type.location"])).toBeTruthy();
-    expect(within(tabs[2]).getByText("1")).toBeTruthy();
+    expect(within(tabs[0]!).getByText(catalogText(de, "knowledge.graph.allTypes"))).toBeTruthy();
+    expect(within(tabs[1]!).getByText(catalogText(de, "knowledge.type.character"))).toBeTruthy();
+    expect(within(tabs[1]!).getByText("2")).toBeTruthy();
+    expect(within(tabs[2]!).getByText(catalogText(de, "knowledge.type.location"))).toBeTruthy();
+    expect(within(tabs[2]!).getByText("1")).toBeTruthy();
     // A type the canon does not carry stands at zero — honest, not hidden.
-    expect(within(tabs[3]).getByText(de["knowledge.type.faction"])).toBeTruthy();
-    expect(within(tabs[3]).getByText("0")).toBeTruthy();
+    expect(within(tabs[3]!).getByText(catalogText(de, "knowledge.type.faction"))).toBeTruthy();
+    expect(within(tabs[3]!).getByText("0")).toBeTruthy();
   });
 
   it("a type tab narrows the grid; a second press restores the whole cast", async () => {
     await renderDossiers();
     const tabs = await screen.findAllByTestId("dossier-type-tab");
-    fireEvent.click(within(tabs[2]).getByText(de["knowledge.type.location"]));
+    fireEvent.click(within(tabs[2]!).getByText(catalogText(de, "knowledge.type.location")));
     await waitFor(() => expect(screen.getAllByTestId("dossier-card")).toHaveLength(1));
     expect(screen.getByText("Station 7")).toBeTruthy();
-    expect(tabs[2].getAttribute("aria-pressed")).toBe("true");
-    fireEvent.click(within(tabs[2]).getByText(de["knowledge.type.location"]));
+    expect(tabs[2]!.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(within(tabs[2]!).getByText(catalogText(de, "knowledge.type.location")));
     await waitFor(() => expect(screen.getAllByTestId("dossier-card")).toHaveLength(4));
   });
 
@@ -324,26 +325,26 @@ describe("the grid browses the novel's real cast", () => {
   it("the search box is named once — the label, not a doubled mechanism", async () => {
     await renderDossiers();
     await screen.findAllByTestId("dossier-card");
-    const box = screen.getByRole("searchbox", { name: de["knowledge.dossiers.searchLabel"] });
+    const box = screen.getByRole("searchbox", { name: catalogText(de, "knowledge.dossiers.searchLabel") });
     // One naming mechanism: the wrapping label's text, no redundant aria-label.
     expect(box.getAttribute("aria-label")).toBeNull();
-    expect(screen.getByLabelText(de["knowledge.dossiers.searchLabel"])).toBe(box);
+    expect(screen.getByLabelText(catalogText(de, "knowledge.dossiers.searchLabel"))).toBe(box);
   });
 
   it("a self-loop counts once on the card — the same single edge the dossier lists", async () => {
     relations = [relationRow({ id: "r4", from_entity_id: "e1", to_entity_id: "e1", relation_type: "related_to", note: null })];
     await renderDossiers();
     const cards = await screen.findAllByTestId("dossier-card");
-    expect(within(cards[0]).getByText("1 verknüpfte Relation")).toBeTruthy();
-    fireEvent.click(within(cards[0]).getByRole("button"));
+    expect(within(cards[0]!).getByText("1 verknüpfte Relation")).toBeTruthy();
+    fireEvent.click(within(cards[0]!).getByRole("button"));
     const dossier = await screen.findByTestId("entity-dossier");
-    expect(within(dossier).getByText(`${de["knowledge.dossier.relations"]} (1)`)).toBeTruthy();
+    expect(within(dossier).getByText(`${catalogText(de, "knowledge.dossier.relations")} (1)`)).toBeTruthy();
   });
 
   it("the excerpt clamps to two lines — no display utility overrides the clamp", async () => {
     await renderDossiers();
     const cards = await screen.findAllByTestId("dossier-card");
-    const excerpt = within(cards[0]).getByText("Leitende Bio-Physikerin.");
+    const excerpt = within(cards[0]!).getByText("Leitende Bio-Physikerin.");
     expect(excerpt.className).toContain("line-clamp-2");
     // `block` sets display:block and defeats the clamp's -webkit-box — the
     // live look caught exactly that override (a whole body in one card).
@@ -353,15 +354,15 @@ describe("the grid browses the novel's real cast", () => {
   it("type and search compose — both must match; the no-results face clears both", async () => {
     await renderDossiers();
     const tabs = await screen.findAllByTestId("dossier-type-tab");
-    fireEvent.click(within(tabs[1]).getByText(de["knowledge.type.character"]));
+    fireEvent.click(within(tabs[1]!).getByText(catalogText(de, "knowledge.type.character")));
     fireEvent.change(screen.getByTestId("dossier-search"), { target: { value: "aria" } });
     await waitFor(() => expect(screen.getAllByTestId("dossier-card")).toHaveLength(1));
     expect(screen.getByText("ARIA")).toBeTruthy();
     // A character filter plus a location's body matches nothing.
     fireEvent.change(screen.getByTestId("dossier-search"), { target: { value: "nevada" } });
     const empty = await screen.findByTestId("dossiers-no-results");
-    expect(within(empty).getByText(de["knowledge.graph.noResults"])).toBeTruthy();
-    fireEvent.click(within(empty).getByRole("button", { name: de["knowledge.graph.clearFilters"] }));
+    expect(within(empty).getByText(catalogText(de, "knowledge.graph.noResults"))).toBeTruthy();
+    fireEvent.click(within(empty).getByRole("button", { name: catalogText(de, "knowledge.graph.clearFilters") }));
     await waitFor(() => expect(screen.getAllByTestId("dossier-card")).toHaveLength(4));
     expect((screen.getByTestId("dossier-search") as HTMLInputElement).value).toBe("");
   });
@@ -371,13 +372,13 @@ describe("a card opens the shared dossier — one component, two homes", () => {
   it("shows the real fields, wears the pressed face and rides the URL", async () => {
     const router = await renderDossiers();
     const cards = await screen.findAllByTestId("dossier-card");
-    fireEvent.click(within(cards[0]).getByRole("button"));
+    fireEvent.click(within(cards[0]!).getByRole("button"));
     const dossier = await screen.findByTestId("entity-dossier");
     expect(within(dossier).getByText("Dr. Maya Chen")).toBeTruthy();
     expect(within(dossier).getByText("Leitende Bio-Physikerin.")).toBeTruthy();
     expect(within(dossier).getByText("ARIA")).toBeTruthy();
     expect(within(dossier).getByText("Station 7")).toBeTruthy();
-    expect(within(cards[0]).getByRole("button").getAttribute("aria-pressed")).toBe("true");
+    expect(within(cards[0]!).getByRole("button").getAttribute("aria-pressed")).toBe("true");
     expect(router.state.location.search).toEqual({ entity: "e1" });
   });
 
@@ -391,7 +392,7 @@ describe("a card opens the shared dossier — one component, two homes", () => {
   it("a relation card selects the other end", async () => {
     await renderDossiers();
     const cards = await screen.findAllByTestId("dossier-card");
-    fireEvent.click(within(cards[0]).getByRole("button"));
+    fireEvent.click(within(cards[0]!).getByRole("button"));
     const dossier = await screen.findByTestId("entity-dossier");
     fireEvent.click(within(dossier).getByText("ARIA"));
     await waitFor(() => expect(within(screen.getByTestId("entity-dossier")).getByText("Autonome Schiffs-KI.")).toBeTruthy());
@@ -400,9 +401,9 @@ describe("a card opens the shared dossier — one component, two homes", () => {
   it("the close door folds the dossier and clears the selection", async () => {
     const router = await renderDossiers();
     const cards = await screen.findAllByTestId("dossier-card");
-    fireEvent.click(within(cards[0]).getByRole("button"));
+    fireEvent.click(within(cards[0]!).getByRole("button"));
     const dossier = await screen.findByTestId("entity-dossier");
-    fireEvent.click(within(dossier).getByRole("button", { name: de["knowledge.dossier.close"] }));
+    fireEvent.click(within(dossier).getByRole("button", { name: catalogText(de, "knowledge.dossier.close") }));
     await waitFor(() => expect(screen.queryByTestId("entity-dossier")).toBeNull());
     expect(router.state.location.search).toEqual({});
   });
@@ -411,7 +412,7 @@ describe("a card opens the shared dossier — one component, two homes", () => {
     await renderDossiers();
     await screen.findAllByTestId("dossier-card");
     expect(screen.getByTestId("dossiers-no-selection")).toBeTruthy();
-    expect(screen.getByText(de["knowledge.dossiers.noSelection"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "knowledge.dossiers.noSelection"))).toBeTruthy();
     expect(screen.queryByTestId("entity-dossier")).toBeNull();
     expect(screen.queryByTestId("dossier-overview")).toBeNull();
   });
@@ -420,11 +421,11 @@ describe("a card opens the shared dossier — one component, two homes", () => {
     api.DELETE.mockResolvedValue(reply.delete("/api/knowledge/entities/{entity_id}", 204, undefined));
     await renderDossiers();
     const cards = await screen.findAllByTestId("dossier-card");
-    fireEvent.click(within(cards[0]).getByRole("button"));
+    fireEvent.click(within(cards[0]!).getByRole("button"));
     await screen.findByTestId("entity-dossier");
     fireEvent.click(document.getElementById("dossier-delete") as HTMLElement);
     const confirm = await screen.findByRole("alertdialog");
-    fireEvent.click(within(confirm).getByRole("button", { name: de["knowledge.crud.deleteConfirm"] }));
+    fireEvent.click(within(confirm).getByRole("button", { name: catalogText(de, "knowledge.crud.deleteConfirm") }));
     // The focus return rides the unmount's passive cleanup — awaited with the fold.
     await waitFor(() => {
       expect(screen.queryByTestId("entity-dossier")).toBeNull();
@@ -437,18 +438,18 @@ describe("the new-dossier door and the honest gaps", () => {
   it("the new-dossier door opens the hand-made create", async () => {
     await renderDossiers();
     await screen.findAllByTestId("dossier-card");
-    const door = screen.getByRole("button", { name: de["knowledge.dossiers.newDossier"] });
+    const door = screen.getByRole("button", { name: catalogText(de, "knowledge.dossiers.newDossier") });
     expect((door as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(door);
     const dialog = await screen.findByTestId("entity-create-dialog");
-    expect(within(dialog).getByText(de["knowledge.create.title"])).toBeTruthy();
+    expect(within(dialog).getByText(catalogText(de, "knowledge.create.title"))).toBeTruthy();
   });
 
   it("a saved row confirms in the shell's toast with its landed relation count", async () => {
     api.POST.mockResolvedValue(reply.post("/api/knowledge/entities", 201, entityRow({ id: "e9", name: "Nebelhaus", type: "location" })));
     await renderDossiers();
     await screen.findAllByTestId("dossier-card");
-    fireEvent.click(screen.getByRole("button", { name: de["knowledge.dossiers.newDossier"] }));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.dossiers.newDossier") }));
     const dialog = await screen.findByTestId("entity-create-dialog");
     fireEvent.change(within(dialog).getByTestId("entity-create-name"), {
       target: { value: "Nebelhaus" },
@@ -466,41 +467,41 @@ describe("the new-dossier door and the honest gaps", () => {
   it("the draft's profile areas stand disabled inside the dossier, with their gap note", async () => {
     await renderDossiers();
     const cards = await screen.findAllByTestId("dossier-card");
-    fireEvent.click(within(cards[0]).getByRole("button"));
+    fireEvent.click(within(cards[0]!).getByRole("button"));
     const dossier = await screen.findByTestId("entity-dossier");
     // Want/Need/Lie geometry and the dialogue patterns: no model fields exist.
     const psych = within(dossier).getByTestId("dossier-psych-gap");
     expect(psych.getAttribute("aria-disabled")).toBe("true");
-    expect(within(psych).getByText(de["knowledge.dossiers.psychProfile"])).toBeTruthy();
-    expect(within(psych).getByText(de["knowledge.dossiers.laterWaveNote"])).toBeTruthy();
+    expect(within(psych).getByText(catalogText(de, "knowledge.dossiers.psychProfile"))).toBeTruthy();
+    expect(within(psych).getByText(catalogText(de, "knowledge.dossiers.laterWaveNote"))).toBeTruthy();
     const linguistic = within(dossier).getByTestId("dossier-linguistic-gap");
     expect(linguistic.getAttribute("aria-disabled")).toBe("true");
-    expect(within(linguistic).getByText(de["knowledge.dossiers.linguisticProfile"])).toBeTruthy();
+    expect(within(linguistic).getByText(catalogText(de, "knowledge.dossiers.linguisticProfile"))).toBeTruthy();
   });
 
   it("the shared dossier keeps its own honesty on the second home — status row, excerpts, export", async () => {
     await renderDossiers();
     const cards = await screen.findAllByTestId("dossier-card");
-    fireEvent.click(within(cards[0]).getByRole("button"));
+    fireEvent.click(within(cards[0]!).getByRole("button"));
     const dossier = await screen.findByTestId("entity-dossier");
-    expect(within(dossier).getByText(de["knowledge.dossier.status"])).toBeTruthy();
+    expect(within(dossier).getByText(catalogText(de, "knowledge.dossier.status"))).toBeTruthy();
     // Three gap areas now share the same status note, so scope the excerpts
     // assertion to the excerpts block rather than the whole dossier.
-    const excerptsHeading = within(dossier).getByText(de["knowledge.dossier.excerpts"]);
+    const excerptsHeading = within(dossier).getByText(catalogText(de, "knowledge.dossier.excerpts"));
     const excerptsArea = excerptsHeading.parentElement as HTMLElement;
-    expect(within(excerptsArea).getByText(de["knowledge.dossier.excerptsGap"])).toBeTruthy();
-    const exportDoor = within(dossier).getByRole("button", { name: new RegExp(de["knowledge.dossier.export"]) });
+    expect(within(excerptsArea).getByText(catalogText(de, "knowledge.dossier.excerptsGap"))).toBeTruthy();
+    const exportDoor = within(dossier).getByRole("button", { name: new RegExp(catalogText(de, "knowledge.dossier.export")) });
     expect((exportDoor as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("the AI-sparring area stands disabled with its note — never a fake simulation", async () => {
     await renderDossiers();
     const cards = await screen.findAllByTestId("dossier-card");
-    fireEvent.click(within(cards[0]).getByRole("button"));
+    fireEvent.click(within(cards[0]!).getByRole("button"));
     const area = await screen.findByTestId("dossier-ai-gap");
     expect(area.getAttribute("aria-disabled")).toBe("true");
-    expect(within(area).getByText(de["knowledge.dossiers.aiSparring"])).toBeTruthy();
-    expect(within(area).getByText(de["knowledge.dossiers.laterWaveNote"])).toBeTruthy();
+    expect(within(area).getByText(catalogText(de, "knowledge.dossiers.aiSparring"))).toBeTruthy();
+    expect(within(area).getByText(catalogText(de, "knowledge.dossiers.laterWaveNote"))).toBeTruthy();
   });
 });
 
@@ -508,20 +509,20 @@ describe("the overview rail names the real model", () => {
   it("shows the selection's real name, type and relation count — nothing invented", async () => {
     await renderDossiers();
     const cards = await screen.findAllByTestId("dossier-card");
-    fireEvent.click(within(cards[0]).getByRole("button"));
+    fireEvent.click(within(cards[0]!).getByRole("button"));
     const overview = await screen.findByTestId("dossier-overview");
-    expect(within(overview).getByText(de["knowledge.dossiers.overview"])).toBeTruthy();
+    expect(within(overview).getByText(catalogText(de, "knowledge.dossiers.overview"))).toBeTruthy();
     expect(within(overview).getByText("Dr. Maya Chen")).toBeTruthy();
-    expect(within(overview).getByText(de["knowledge.type.character"])).toBeTruthy();
+    expect(within(overview).getByText(catalogText(de, "knowledge.type.character"))).toBeTruthy();
     expect(within(overview).getByText("2 verknüpft")).toBeTruthy();
     // No status row — the taxonomy is invented.
-    expect(within(overview).queryByText(de["knowledge.dossier.status"])).toBeNull();
+    expect(within(overview).queryByText(catalogText(de, "knowledge.dossier.status"))).toBeNull();
   });
 
   it("the graph area is a live door — the graph went live this wave, so it opens with the selection", async () => {
     const router = await renderDossiers();
     const cards = await screen.findAllByTestId("dossier-card");
-    fireEvent.click(within(cards[0]).getByRole("button"));
+    fireEvent.click(within(cards[0]!).getByRole("button"));
     const door = await screen.findByTestId("dossier-open-graph");
     fireEvent.click(door);
     await waitFor(() => expect(router.state.location.pathname).toBe(`/novels/${NOVEL_ID}/knowledge/graph`));
@@ -533,7 +534,7 @@ describe("the subbar's sibling door connects the two surfaces", () => {
   it("the graph door carries the selection across", async () => {
     const router = await renderDossiers();
     const cards = await screen.findAllByTestId("dossier-card");
-    fireEvent.click(within(cards[0]).getByRole("button"));
+    fireEvent.click(within(cards[0]!).getByRole("button"));
     // The selection's navigate commits before the door reads it — the
     // dossier's presence is the settled state (the graph test's discipline).
     await screen.findByTestId("entity-dossier");
@@ -564,7 +565,7 @@ describe("the subbar's sibling door connects the two surfaces", () => {
   it("the sources door opens the archive unscoped — documents are the library's, not an entity's (Task 6)", async () => {
     const router = await renderDossiers();
     const cards = await screen.findAllByTestId("dossier-card");
-    fireEvent.click(within(cards[0]).getByRole("button"));
+    fireEvent.click(within(cards[0]!).getByRole("button"));
     await screen.findByTestId("entity-dossier");
     fireEvent.click(screen.getByTestId("dossiers-sources-door"));
     await waitFor(() => expect(router.state.location.pathname).toBe(`/novels/${NOVEL_ID}/knowledge/sources`));
@@ -578,8 +579,8 @@ describe("the honest states", () => {
     relations = [];
     await renderDossiers();
     const empty = await screen.findByTestId("dossiers-empty");
-    expect(within(empty).getByText(de["knowledge.graph.empty"])).toBeTruthy();
-    expect(within(empty).getByText(de["knowledge.graph.emptyNote"])).toBeTruthy();
+    expect(within(empty).getByText(catalogText(de, "knowledge.graph.empty"))).toBeTruthy();
+    expect(within(empty).getByText(catalogText(de, "knowledge.graph.emptyNote"))).toBeTruthy();
     expect(screen.queryByTestId("dossier-card")).toBeNull();
   });
 
@@ -609,9 +610,9 @@ describe("the honest states", () => {
     });
     await renderDossiers();
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(de["knowledge.dossiers.loadFailed"])).toBeTruthy();
+    expect(within(alert).getByText(catalogText(de, "knowledge.dossiers.loadFailed"))).toBeTruthy();
     api.GET.mockImplementation(baseGet);
-    fireEvent.click(within(alert).getByRole("button", { name: de["knowledge.graph.retry"] }));
+    fireEvent.click(within(alert).getByRole("button", { name: catalogText(de, "knowledge.graph.retry") }));
     expect(await screen.findAllByTestId("dossier-card")).toHaveLength(4);
   });
 
@@ -627,7 +628,7 @@ describe("the honest states", () => {
     });
     await renderDossiers();
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(de["knowledge.dossiers.loadFailed"])).toBeTruthy();
+    expect(within(alert).getByText(catalogText(de, "knowledge.dossiers.loadFailed"))).toBeTruthy();
     const entitiesBefore = asksFor("entities");
     const relationsBefore = asksFor("relations");
     // The swapped-in answer still records: the retry's re-asks must land in
@@ -636,7 +637,7 @@ describe("the honest states", () => {
       asked.push(path);
       return baseGet(path);
     });
-    fireEvent.click(within(alert).getByRole("button", { name: de["knowledge.graph.retry"] }));
+    fireEvent.click(within(alert).getByRole("button", { name: catalogText(de, "knowledge.graph.retry") }));
     expect(await screen.findAllByTestId("dossier-card")).toHaveLength(4);
     expect(asksFor("entities")).toBe(entitiesBefore + 1);
     expect(asksFor("relations")).toBe(relationsBefore + 1);
@@ -652,7 +653,7 @@ describe("the subbar stands in every state — the sibling doors never vanish (P
     expect(screen.getByTestId("dossiers-graph-door")).toBeTruthy();
     expect(screen.getByTestId("dossiers-sources-door")).toBeTruthy();
     // The view label stands too — the bar names the surface it is on.
-    expect(screen.getByText(de["knowledge.dossiers.title"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "knowledge.dossiers.title"))).toBeTruthy();
   });
 
   it("the pending face keeps the doors — the loading answer still navigates", async () => {
@@ -666,7 +667,7 @@ describe("the subbar stands in every state — the sibling doors never vanish (P
     expect(await screen.findByTestId("dossiers-loading")).toBeTruthy();
     expect(screen.getByTestId("dossiers-graph-door")).toBeTruthy();
     expect(screen.getByTestId("dossiers-sources-door")).toBeTruthy();
-    expect(screen.getByText(de["knowledge.dossiers.title"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "knowledge.dossiers.title"))).toBeTruthy();
   });
 
   it("the failed face keeps the doors — the outage answer still navigates", async () => {
@@ -678,10 +679,10 @@ describe("the subbar stands in every state — the sibling doors never vanish (P
     });
     await renderDossiers();
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(de["knowledge.dossiers.loadFailed"])).toBeTruthy();
+    expect(within(alert).getByText(catalogText(de, "knowledge.dossiers.loadFailed"))).toBeTruthy();
     expect(screen.getByTestId("dossiers-graph-door")).toBeTruthy();
     expect(screen.getByTestId("dossiers-sources-door")).toBeTruthy();
-    expect(screen.getByText(de["knowledge.dossiers.title"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "knowledge.dossiers.title"))).toBeTruthy();
   });
 });
 
@@ -691,8 +692,8 @@ describe("the face speaks du-tone in every catalog — no German fallback", () =
     await renderDossiers();
     const cards = await screen.findAllByTestId("dossier-card");
     expect(screen.getByTestId("dossier-search").getAttribute("placeholder")).toBe(en["knowledge.dossiers.search"]);
-    expect(within(cards[0]).getByText("2 linked relations")).toBeTruthy();
-    expect(screen.queryByText(de["knowledge.dossiers.search"])).toBeNull();
+    expect(within(cards[0]!).getByText("2 linked relations")).toBeTruthy();
+    expect(screen.queryByText(catalogText(de, "knowledge.dossiers.search"))).toBeNull();
   });
 
   it("the French face counts zero as one — the locale's own plural rule", async () => {
@@ -701,17 +702,19 @@ describe("the face speaks du-tone in every catalog — no German fallback", () =
     const cards = await screen.findAllByTestId("dossier-card");
     // CLDR fr puts 0 in the „one" category — the catalog's plural carries
     // the rule, never a hard-coded German zero.
-    expect(within(cards[3]).getByText("0 relation liée")).toBeTruthy();
-    expect(screen.getByTestId("dossier-search").getAttribute("placeholder")).toBe(fr["knowledge.dossiers.search"]);
-    expect(screen.queryByText(de["knowledge.dossiers.search"])).toBeNull();
+    expect(within(cards[3]!).getByText("0 relation liée")).toBeTruthy();
+    expect(screen.getByTestId("dossier-search").getAttribute("placeholder")).toBe(catalogText(fr, "knowledge.dossiers.search"));
+    expect(screen.queryByText(catalogText(de, "knowledge.dossiers.search"))).toBeNull();
   });
 
   it("the three catalogs carry the dossiers' keys in parity, each translated", () => {
-    const keys = Object.keys(de).filter((key) => key.startsWith("knowledge.dossiers."));
+    const deCatalog = de;
+    if (deCatalog === undefined) throw new Error("missing catalog");
+    const keys = Object.keys(deCatalog).filter((key) => key.startsWith("knowledge.dossiers."));
     expect(keys.length).toBeGreaterThan(0);
     for (const key of keys) {
       for (const locale of ["en", "fr"] as const) {
-        expect(merged[locale][key as keyof typeof en], `${locale}/${key}`).toBeTruthy();
+        expect(catalogText(merged[locale], key as keyof Catalog), `${locale}/${key}`).toBeTruthy();
       }
     }
     const translated = [
@@ -721,17 +724,44 @@ describe("the face speaks du-tone in every catalog — no German fallback", () =
       "knowledge.dossiers.psychProfile",
     ] as const;
     for (const key of translated) {
-      expect(en[key], key).not.toBe(de[key]);
-      expect(fr[key], key).not.toBe(de[key]);
+      expect(en[key], key).not.toBe(catalogText(de, key));
+      expect(catalogText(fr, key), key).not.toBe(catalogText(de, key));
     }
   });
 
   it("the German copy keeps the du register — no Sie form sneaks in", () => {
-    for (const [key, value] of Object.entries(de)) {
+    const deCatalog = de;
+    if (deCatalog === undefined) throw new Error("missing catalog");
+    for (const [key, value] of Object.entries(deCatalog)) {
       if (!key.startsWith("knowledge.dossiers.")) continue;
       expect(value, key).not.toMatch(/\b(Sie|Ihnen|Ihr|Ihre)\b/);
     }
-    expect(de["knowledge.dossiers.listHint"]).toContain("deinem");
-    expect(de["knowledge.dossiers.noSelection"]).toContain("Wähle");
+    expect(catalogText(de, "knowledge.dossiers.listHint")).toContain("deinem");
+    expect(catalogText(de, "knowledge.dossiers.noSelection")).toContain("Wähle");
+  });
+});
+
+describe("Task 7: the dossiers page carries one visible h1", () => {
+  it("the empty canon stands under one h1 on the shared subbar strip", async () => {
+    entities = [];
+    relations = [];
+    await renderDossiers();
+    await screen.findByTestId("dossiers-empty");
+    const headings = screen.getAllByRole("heading", { level: 1 });
+    expect(headings).toHaveLength(1);
+    expect(headings[0]!.textContent).toContain(catalogText(de, "knowledge.dossiers.title"));
+    const strip = headings[0]!.closest("div");
+    expect(strip?.className).toContain("bg-surface-container-low");
+  });
+
+  it("a filled dossier hangs under the page h1 as the h2", async () => {
+    await renderDossiers();
+    const cards = await screen.findAllByTestId("dossier-card");
+    fireEvent.click(within(cards[0]!).getByRole("button"));
+    await screen.findByTestId("entity-dossier");
+    const h1 = screen.getAllByRole("heading", { level: 1 });
+    expect(h1).toHaveLength(1);
+    expect(h1[0]!.textContent).toContain(catalogText(de, "knowledge.dossiers.title"));
+    expect(screen.getByRole("heading", { level: 2, name: MAYA.name })).toBeTruthy();
   });
 });

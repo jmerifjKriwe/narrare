@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+
+<html lang="de"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Narrare — Atelier / Statistiken</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,600;1,400&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "on-tertiary-fixed": "#2f1500",
+            "tertiary": "#522900",
+            "amber-focus": "#8F4622",
+            "primary-fixed": "#ffdbcc",
+            "on-primary": "#ffffff",
+            "on-surface": "#1e1b16",
+            "on-primary-fixed-variant": "#6f371c",
+            "on-tertiary": "#ffffff",
+            "text-muted-light": "#6E6B65",
+            "area-knowledge": "#606127",
+            "on-tertiary-container": "#eead78",
+            "text-muted-dark": "#89867F",
+            "area-chat": "#3A637B",
+            "bg-card-dark": "#211F1A",
+            "primary-fixed-dim": "#ffb695",
+            "surface-tint": "#8c4e30",
+            "rule-light": "#EEEBE5",
+            "border-dark": "#35332D",
+            "area-planning": "#834D7E",
+            "outline": "#86736c",
+            "surface-dim": "#e0d9d1",
+            "cover-ink": "#24211C",
+            "surface-variant": "#e9e1d9",
+            "bg-panel-light": "#FDFCF9",
+            "outline-variant": "#d8c2b9",
+            "inverse-primary": "#ffb695",
+            "border-light": "#E0DEDA",
+            "bg-soft-light": "#EFEBE2",
+            "on-error": "#ffffff",
+            "on-surface-variant": "#53433d",
+            "tertiary-fixed-dim": "#fcb882",
+            "inverse-on-surface": "#f7f0e7",
+            "rule-dark": "#302D28",
+            "cover-sepia": "#743B1F",
+            "surface-container-lowest": "#ffffff",
+            "secondary": "#74584e",
+            "surface-container-low": "#faf2ea",
+            "surface-bright": "#fff8f2",
+            "on-background": "#1e1b16",
+            "secondary-fixed": "#ffdbce",
+            "bg-canvas-dark": "#16140F",
+            "surface-container-highest": "#e9e1d9",
+            "on-secondary-container": "#795c52",
+            "area-settings": "#5A5549",
+            "tertiary-fixed": "#ffdcc3",
+            "on-secondary-fixed-variant": "#5a4137",
+            "bg-card-light": "#FFFFFF",
+            "surface": "#fff8f2",
+            "amber-focus-dark": "#F2AD73",
+            "inverse-surface": "#33302b",
+            "on-primary-fixed": "#351000",
+            "background": "#fff8f2",
+            "state-success": "#21763C",
+            "primary": "#58250b",
+            "bg-canvas-light": "#F6F3ED",
+            "bg-soft-dark": "#2C2922",
+            "error-container": "#ffdad6",
+            "secondary-fixed-dim": "#e3bfb2",
+            "state-warning": "#9A6100",
+            "surface-container": "#f4ede4",
+            "on-secondary": "#ffffff",
+            "primary-container": "#743b1f",
+            "on-secondary-fixed": "#2a170f",
+            "surface-container-high": "#eee7df",
+            "on-error-container": "#93000a",
+            "error": "#ba1a1a",
+            "cover-pale": "#EEEBE5",
+            "secondary-container": "#fed8ca",
+            "on-tertiary-fixed-variant": "#693c10",
+            "on-primary-container": "#f8a884",
+            "tertiary-container": "#6e3f14",
+            "state-danger": "#AC3031",
+            "text-foreground-dark": "#DFDEDA",
+            "area-writing": "#914F2F",
+            "bg-panel-dark": "#1C1914"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "rail-collapsed": "3rem",
+            "space-xs": "0.25rem",
+            "space-sm": "0.5rem",
+            "margin": "1.5rem",
+            "space-lg": "1.5rem",
+            "space-xl": "2rem",
+            "space-md": "1rem",
+            "prose-max-width": "34rem",
+            "dock-width": "21rem",
+            "gutter": "1rem",
+            "rail-expanded": "10.5rem",
+            "container-max": "75rem"
+          },
+          "fontFamily": {
+            "body-default": ["Plus Jakarta Sans"],
+            "meta-default": ["Plus Jakarta Sans"],
+            "prose-heading-2": ["EB Garamond"],
+            "prose-heading-1": ["EB Garamond"],
+            "eyebrow-tracked": ["Plus Jakarta Sans"],
+            "prose-editorial": ["EB Garamond"],
+            "label-default": ["Plus Jakarta Sans"],
+            "headline-emph": ["Plus Jakarta Sans"],
+            "headline-hero": ["Plus Jakarta Sans"],
+            "headline-title": ["Plus Jakarta Sans"]
+          },
+          "fontSize": {
+            "body-default": ["14px", { "lineHeight": "22px", "fontWeight": "400" }],
+            "meta-default": ["12px", { "lineHeight": "17px", "fontWeight": "400" }],
+            "prose-heading-2": ["21px", { "lineHeight": "28px", "fontWeight": "600" }],
+            "prose-heading-1": ["26px", { "lineHeight": "34px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+            "eyebrow-tracked": ["11px", { "lineHeight": "16px", "letterSpacing": "0.08em", "fontWeight": "600" }],
+            "prose-editorial": ["18px", { "lineHeight": "31.5px", "letterSpacing": "0.01em", "fontWeight": "400" }],
+            "label-default": ["13px", { "lineHeight": "18px", "fontWeight": "500" }],
+            "headline-emph": ["15px", { "lineHeight": "22px", "fontWeight": "600" }],
+            "headline-hero": ["28px", { "lineHeight": "32px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "headline-title": ["20px", { "lineHeight": "26px", "letterSpacing": "-0.015em", "fontWeight": "600" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+      font-size: 20px;
+      line-height: 1;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    .chart-scroll::-webkit-scrollbar {
+      height: 4px;
+    }
+    .chart-scroll::-webkit-scrollbar-track {
+      background: #EFEBE2;
+      border-radius: 2px;
+    }
+    .chart-scroll::-webkit-scrollbar-thumb {
+      background: #d8c2b9;
+      border-radius: 2px;
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-bg-canvas-light text-on-surface font-body-default text-body-default antialiased overflow-x-hidden min-h-screen pb-20">
+<!-- TopAppBar -->
+<header class="sticky top-0 z-40 bg-bg-panel-light flex justify-between items-center w-full px-space-md h-12 shadow-sm">
+<div class="flex items-center gap-space-sm min-w-0">
+<span class="material-symbols-outlined text-primary shrink-0" data-icon="menu_book">menu_book</span>
+<span class="font-headline-title text-headline-title font-bold tracking-tight text-on-surface truncate">Atelier / Statistiken</span>
+</div>
+<div class="flex items-center gap-space-xs shrink-0">
+<button aria-label="Suchen" class="p-1.5 rounded-lg text-text-muted-light hover:bg-bg-soft-light hover:text-on-surface transition-colors duration-150" type="button">
+<span class="material-symbols-outlined" data-icon="search">search</span>
+</button>
+<button aria-label="Dunkelmodus" class="p-1.5 rounded-lg text-text-muted-light hover:bg-bg-soft-light hover:text-on-surface transition-colors duration-150" id="theme-toggle" type="button">
+<span class="material-symbols-outlined" data-icon="dark_mode">dark_mode</span>
+</button>
+</div>
+</header>
+<!-- Main Content -->
+<main class="w-full max-w-[390px] mx-auto px-space-md pt-space-lg pb-space-xl space-y-space-lg overflow-x-hidden">
+<!-- Page Heading -->
+<section>
+<h1 class="font-prose-heading-1 text-prose-heading-1 text-on-surface">Statistiken</h1>
+</section>
+<!-- Window Switch (2x2 Grid) -->
+<section aria-label="Zeitraum wählen">
+<div class="grid grid-cols-2 gap-space-xs bg-bg-panel-light p-space-xs rounded-xl border border-border-light">
+<button class="window-btn h-8 px-space-sm rounded-lg font-label-default text-label-default text-text-muted-light hover:bg-bg-soft-light hover:text-on-surface transition-colors duration-150" type="button">
+          7 Tage
+        </button>
+<button class="window-btn h-8 px-space-sm rounded-lg font-label-default text-label-default text-text-muted-light hover:bg-bg-soft-light hover:text-on-surface transition-colors duration-150" type="button">
+          30 Tage
+        </button>
+<button class="window-btn h-8 px-space-sm rounded-lg font-label-default text-label-default text-text-muted-light hover:bg-bg-soft-light hover:text-on-surface transition-colors duration-150" type="button">
+          90 Tage
+        </button>
+<button class="window-btn h-8 px-space-sm rounded-lg font-label-default text-label-default bg-primary-container text-on-primary transition-colors duration-150" type="button">
+          365 Tage
+        </button>
+</div>
+</section>
+<!-- Atelier Summary Strip (Single-Column Stacked) -->
+<section aria-label="Zusammenfassung">
+<div class="bg-bg-card-light border border-border-light rounded-xl overflow-hidden shadow-sm divide-y divide-rule-light">
+<div class="flex items-center justify-between px-space-md py-3">
+<span class="font-label-default text-label-default text-text-muted-light">Gesamt im Zeitraum</span>
+<span class="font-headline-emph text-headline-emph text-on-surface tabular-nums">42.180 Wörter</span>
+</div>
+<div class="flex items-center justify-between px-space-md py-3">
+<span class="font-label-default text-label-default text-text-muted-light">Durchschnitt pro Tag</span>
+<span class="font-headline-emph text-headline-emph text-on-surface tabular-nums">115,5 W/Tag</span>
+</div>
+<div class="flex items-center justify-between px-space-md py-3">
+<span class="font-label-default text-label-default text-text-muted-light">Bester Tag</span>
+<span class="font-headline-emph text-headline-emph text-on-surface tabular-nums">28. September</span>
+</div>
+<div class="flex items-center justify-between px-space-md py-3">
+<span class="font-label-default text-label-default text-text-muted-light">Aktive Tage</span>
+<span class="font-headline-emph text-headline-emph text-on-surface tabular-nums">141</span>
+</div>
+<div class="flex items-center justify-between px-space-md py-3">
+<span class="font-label-default text-label-default text-text-muted-light">Ziel erreicht an Tagen</span>
+<span class="font-headline-emph text-headline-emph text-on-surface tabular-nums">61</span>
+</div>
+<div class="flex items-center justify-between px-space-md py-3 bg-surface-container-low">
+<span class="font-label-default text-label-default text-primary">Heute</span>
+<span class="font-headline-emph text-headline-emph text-primary tabular-nums">640 Wörter</span>
+</div>
+<div class="flex items-center justify-between px-space-md py-3">
+<span class="font-label-default text-label-default text-text-muted-light">Aktuelle Serie</span>
+<span class="font-headline-emph text-headline-emph text-on-surface tabular-nums">3 Tage</span>
+</div>
+</div>
+</section>
+<!-- Daily Bar Chart for 365 Days -->
+<section aria-label="Tagesverlauf">
+<div class="bg-bg-card-light border border-border-light rounded-xl p-space-md shadow-sm">
+<div class="flex items-center justify-between mb-space-md">
+<h2 class="font-headline-emph text-headline-emph text-on-surface">Tagesverlauf (365 Tage)</h2>
+<span class="font-meta-default text-meta-default text-text-muted-light">365 Tage · Heute</span>
+</div>
+<div class="chart-scroll overflow-x-auto pb-space-xs" id="chart-viewport">
+<div class="flex items-end gap-[2px] h-28 w-max pr-space-xs" id="chart-bars">
+<!-- 365 bars rendered via script -->
+</div>
+<div class="flex justify-end pr-space-xs mt-1">
+<span class="font-meta-default text-meta-default text-primary font-semibold">Heute</span>
+</div>
+</div>
+</div>
+</section>
+<!-- Book Table -->
+<section aria-label="Bücher">
+<div class="bg-bg-card-light border border-border-light rounded-xl overflow-hidden shadow-sm divide-y divide-rule-light">
+<!-- Book 1 -->
+<div class="px-space-md py-3">
+<div class="flex items-center justify-between mb-1">
+<span class="font-headline-emph text-headline-emph text-on-surface">Dead Signal</span>
+<span class="font-label-default text-label-default text-primary tabular-nums">44 %</span>
+</div>
+<div class="flex items-center justify-between font-meta-default text-meta-default text-text-muted-light tabular-nums">
+<span>18.400 Wörter</span>
+<span>96 aktive Tage</span>
+</div>
+</div>
+<!-- Book 2 -->
+<div class="px-space-md py-3">
+<div class="flex items-center justify-between mb-1">
+<span class="font-headline-emph text-headline-emph text-on-surface">Klang der Gezeiten</span>
+<span class="font-label-default text-label-default text-primary tabular-nums">31 %</span>
+</div>
+<div class="flex items-center justify-between font-meta-default text-meta-default text-text-muted-light tabular-nums">
+<span>12.900 Wörter</span>
+<span>61 aktive Tage</span>
+</div>
+</div>
+<!-- Book 3 -->
+<div class="px-space-md py-3">
+<div class="flex items-center justify-between mb-1">
+<span class="font-headline-emph text-headline-emph text-on-surface">Notizenbuch</span>
+<span class="font-label-default text-label-default text-primary tabular-nums">8 %</span>
+</div>
+<div class="flex items-center justify-between font-meta-default text-meta-default text-text-muted-light tabular-nums">
+<span>3.200 Wörter</span>
+<span>18 aktive Tage</span>
+</div>
+</div>
+</div>
+</section>
+</main>
+<!-- BottomNavBar -->
+<nav aria-label="Hauptnavigation" class="fixed bottom-0 left-0 w-full z-50 flex justify-around items-center px-space-sm py-space-xs bg-bg-panel-light shadow-[0_-1px_3px_0_rgba(44,24,16,0.06)]">
+<a class="flex flex-col items-center justify-center bg-bg-soft-light text-primary rounded-lg px-space-sm py-space-xs transition-colors duration-150" href="#">
+<span class="material-symbols-outlined" data-icon="edit_note">edit_note</span>
+<span class="font-meta-default text-meta-default">Atelier</span>
+</a>
+<a class="flex flex-col items-center justify-center text-text-muted-light px-space-sm py-space-xs hover:bg-bg-soft-light hover:text-on-surface rounded-lg transition-colors duration-150" href="#">
+<span class="material-symbols-outlined" data-icon="auto_stories">auto_stories</span>
+<span class="font-meta-default text-meta-default">Wissen</span>
+</a>
+<a class="flex flex-col items-center justify-center text-text-muted-light px-space-sm py-space-xs hover:bg-bg-soft-light hover:text-on-surface rounded-lg transition-colors duration-150" href="#">
+<span class="material-symbols-outlined" data-icon="calendar_month">calendar_month</span>
+<span class="font-meta-default text-meta-default">Planung</span>
+</a>
+<a class="flex flex-col items-center justify-center text-text-muted-light px-space-sm py-space-xs hover:bg-bg-soft-light hover:text-on-surface rounded-lg transition-colors duration-150" href="#">
+<span class="material-symbols-outlined" data-icon="settings">settings</span>
+<span class="font-meta-default text-meta-default">Einstellungen</span>
+</a>
+</nav>
+<script>
+    (function () {
+      // Render 365 individual vertical day columns
+      const barsContainer = document.getElementById('chart-bars');
+      const viewport = document.getElementById('chart-viewport');
+      const totalDays = 365;
+
+      for (let i = 0; i < totalDays; i++) {
+        const bar = document.createElement('button');
+        bar.type = 'button';
+        const isToday = i === totalDays - 1;
+
+        // Deterministic literary rhythm pattern
+        const seed = Math.sin(i * 0.47) * 0.5 + Math.cos(i * 0.19) * 0.5;
+        const isActive = isToday || ((i * 7 + 3) % 11 > 3);
+        const heightPct = isToday
+          ? 78
+          : isActive
+            ? Math.max(14, Math.min(96, Math.round(42 + seed * 48)))
+            : 4;
+
+        bar.style.height = heightPct + '%';
+        bar.setAttribute('aria-label', isToday ? 'Heute: 640 Wörter' : 'Tag ' + (i + 1));
+
+        if (isToday) {
+          bar.className = 'w-[4px] shrink-0 rounded-t bg-primary transition-opacity hover:opacity-80 focus:outline-none focus:ring-1 focus:ring-amber-focus';
+        } else if (isActive) {
+          bar.className = 'w-[3px] shrink-0 rounded-t bg-primary-fixed-dim hover:bg-primary-container transition-colors focus:outline-none';
+        } else {
+          bar.className = 'w-[3px] shrink-0 rounded-t bg-bg-soft-light';
+        }
+
+        barsContainer.appendChild(bar);
+      }
+
+      // Scroll chart to the right so "Heute" is immediately visible
+      if (viewport) {
+        viewport.scrollLeft = viewport.scrollWidth;
+      }
+
+      // Window switch interactivity
+      const windowButtons = document.querySelectorAll('.window-btn');
+      windowButtons.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          windowButtons.forEach(function (b) {
+            b.className = 'window-btn h-8 px-space-sm rounded-lg font-label-default text-label-default text-text-muted-light hover:bg-bg-soft-light hover:text-on-surface transition-colors duration-150';
+          });
+          btn.className = 'window-btn h-8 px-space-sm rounded-lg font-label-default text-label-default bg-primary-container text-on-primary transition-colors duration-150';
+        });
+      });
+    })();
+  </script>
+</body></html>

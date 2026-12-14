@@ -40,6 +40,7 @@ from app.capabilities.prompts.e2e.helpers import (
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.stack import WEB_URL
 from app.kernel.testing.texts import t
+from app.kernel.testing.viewport import assert_page_fits
 
 if TYPE_CHECKING:
     from app.kernel.testing.stack import Stack
@@ -163,7 +164,7 @@ def test_the_catalog_marks_the_states_and_the_novel_filter_composes(
     novel_override = save_override("writing.continuation", HONEST_DRAFT, novel_id=global_id)
     assert novel_override.status_code == 200, novel_override.text
     page.reload()
-    expect(page.get_by_test_id("prompt-card")).to_have_count(5)
+    expect(page.get_by_test_id("prompt-card")).to_have_count(6)
     _select_novel(page, global_id)
     expect(page.get_by_test_id("override-badge")).to_have_text(
         re.compile("1 roman-spezifischer Override aktiv")
@@ -462,5 +463,12 @@ def test_the_prompts_page_holds_one_main_landmark(page: Page, installed: Stack) 
     settings suite proves its own two pages."""
     goto_prompts(page)
     expect(page.get_by_role("main")).to_have_count(1)
+    # Task 9 (D2/#1386): exactly one visible h1 on the prompts page.
+    expect(page.get_by_role("heading", level=1)).to_have_count(1)
     # The page's content stands inside the shell's main, not beside it.
     expect(page.get_by_test_id("prompts-page").locator("xpath=ancestor::main")).to_have_count(1)
+    assert_accessible(page)
+    # Task 9 (catalog A9): at the 320px floor the hub chrome and the scope
+    # row wrap instead of widening the page (the audit's clipped cells).
+    page.set_viewport_size({"width": 320, "height": 900})
+    assert_page_fits(page)

@@ -17,7 +17,7 @@ OTHER_USER = UUID("00000000-0000-0000-0000-000000000002")
 
 
 async def test_create_then_list_novel() -> None:
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         created = await client.post("/api/writing/novels", json={"title": "Der Nebel"})
         assert created.status_code == 201
         assert created.json()["title"] == "Der Nebel"
@@ -28,7 +28,7 @@ async def test_create_then_list_novel() -> None:
 
 
 async def test_create_persists_genre_and_blurb() -> None:
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         created = await client.post(
             "/api/writing/novels",
             json={
@@ -52,7 +52,7 @@ async def test_create_persists_genre_and_blurb() -> None:
 
 
 async def test_create_without_metadata_leaves_it_null() -> None:
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         created = await client.post("/api/writing/novels", json={"title": "Der Nebel"})
         assert created.status_code == 201
         assert created.json()["genre"] is None
@@ -73,13 +73,13 @@ async def test_another_users_novel_is_not_listed() -> None:
         )
         await session.commit()
 
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         listed = await client.get("/api/writing/novels")
         assert listed.json() == []
 
 
 async def test_get_novel_returns_the_novel() -> None:
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         created = await client.post("/api/writing/novels", json={"title": "Der Nebel"})
         novel_id = created.json()["id"]
 
@@ -101,6 +101,6 @@ async def test_another_users_novel_is_not_found() -> None:
         )
         await session.commit()
 
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         fetched = await client.get(f"/api/writing/novels/{novel_id}")
         assert fetched.status_code == 404

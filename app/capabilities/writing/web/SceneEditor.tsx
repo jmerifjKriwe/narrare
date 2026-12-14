@@ -76,6 +76,15 @@
  * seam's pure splitter, the position mapping the document's own (a hard
  * break is whitespace to the splitter, never a decoratable span).
  *
+ * The prose sink's standing proposal (stage 2, spec 8.3/8.4): page-owned
+ * state rendered as a doc-untouched widget decoration (auto-cleared on any
+ * edit) plus a React accept/reject bar sibling outside the textbox, seated
+ * beneath the ghost. Esc rejects exactly (dismiss + selection restore);
+ * Tab, Mod+Enter and the bar accept through one raw open-slice transaction
+ * (buildSinkAccept below) riding the same onChange path as typing. The
+ * ghost's voice pattern carries the sink's transitions too: a hidden live
+ * region, empty at mount, speaks standing/accepted/rejected.
+ *
  * The editable seam (the Codacy swap-window fix): the page's zen transition
  * (flush → invalidate → refetch → swap) locks the live prose through the
  * `editable` prop — TipTap's setEditable, no update emission, no remount —
@@ -103,25 +112,22 @@
  * (D6) — a scene lock's face, never the zen swap's transient one. The
  * ghost's pending preview wears the drafted faces (D4) scoped by
  * `scene-ghost-prose`, so the accepted prose keeps its own.
+ *
+ * The sink plugin, the zen-focus plugin and the ghost faces live in
+ * sinkPlugin.ts, zenFocus.ts and ghostFaces.tsx (split out along those
+ * seams); this module keeps the extension assembly and the component.
  */
+
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
-import { Extension, type Editor } from "@tiptap/core";
-import { Plugin, PluginKey } from "@tiptap/pm/state";
-import type { Node } from "@tiptap/pm/model";
-import type { EditorState, Selection } from "@tiptap/pm/state";
-import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { type Editor } from "@tiptap/core";
+import { TextSelection, type Transaction } from "@tiptap/pm/state";
+import { EditorState } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
 import { Toolbar } from "react-aria-components";
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
-
-import { aiSetupPath } from "@shell/lib/api/errors";
-import { canonicalize, SCENE_PROFILE_ID } from "@shell/lib/content";
-import { isErrorCode } from "@shell/lib/generated/errorCodes";
 import { type MessageKey, useTranslation } from "@shell/lib/i18n";
 import { Icon } from "@shell/ui/icons";
-
-import { SceneProse } from "./SceneProse";
-import { sceneDocFromText, scenePlainText, sceneTextFromDoc } from "./sceneDoc";
+import { sceneDocFromText, sceneTextFromDoc } from "./sceneDoc";
 import { inspectClipboard, type ClipboardPayload } from "./sceneClipboard";
 import {
   isSplitAcceleratorInput,
@@ -134,7 +140,28 @@ import {
   type SceneSplitRequest,
   type SceneSplitSource,
 } from "./SceneSplit";
-import { activeSentence, takeEditorFocus, type Continuation, type ZenFocusMode } from "./workspace";
+import {
+  takeEditorFocus,
+  type Continuation,
+  type SinkController,
+  type ZenFocusMode,
+} from "./workspace";
+import { SinkProposal } from "./chat/chatSinkState";
+import {
+  BAR_GAP,
+  SINK_PROPOSAL,
+  buildSinkAccept,
+  proseScrollRegion,
+  sinkCreationFocusBlocked,
+  sinkExtension,
+  sinkGhostAnchor,
+  sinkProposalKey,
+} from "./sinkPlugin";
+import { ZEN_FOCUS, zenFocusExtension } from "./zenFocus";
+import { FOCUS, GhostError, GhostPending, GhostStreaming, SERIF } from "./ghostFaces";
+
+export { buildSinkAccept, sinkCreationFocusBlocked } from "./sinkPlugin";
+
 
 /** The report's construct labels — every profile degradation the clipboard
  *  can produce, in the reader's language. */
@@ -150,17 +177,6 @@ const CONSTRUCT_LABELS: Readonly<Record<string, MessageKey>> = {
   table: "writing.workspace.editor.pasteConstruct.table",
 };
 
-/** The brand serif, the BookCover pattern: one stack, read from the token. */
-const SERIF = "[font-family:var(--font-serif)]";
-
-/** The shell's focus ring on the ghost's one control. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
-
-/** The proposal's editorial face — the prose's own scale and leading, the
- *  italic voice the draft draws, the writing area's ink at full strength
- *  (the AA floor; the docblock above carries the measured reason). */
-const GHOST_PROSE = `${SERIF} text-[1.18rem] italic leading-[1.85] text-area-writing md:text-[1.22rem]`;
 
 /** The Tab seat: an empty selection at the end of the last top-level
  *  paragraph. Anywhere else Tab keeps its own meaning — inside a list item it
@@ -173,22 +189,6 @@ export function ghostTabAccepts(state: EditorState): boolean {
   return $from.index(0) === state.doc.childCount - 1 && $from.pos === $from.end();
 }
 
-/** The bar's gap under the seat — the one number the seat's style and the
- *  seat's guard share, so neither can drift. */
-const BAR_GAP = 10;
-
-/** The prose's scroll region: the nearest ancestor that scrolls — the
- *  workspace stage's overflow-y-auto column — falling back to the prose
- *  element itself when nothing up the tree scrolls. */
-function proseScrollRegion(dom: HTMLElement): HTMLElement {
-  let node: HTMLElement | null = dom;
-  while (node !== null) {
-    const overflowY = getComputedStyle(node).overflowY;
-    if (overflowY === "auto" || overflowY === "scroll") return node;
-    node = node.parentElement;
-  }
-  return dom;
-}
 
 /** The floating control's seat (D1 — placement A): the selection's viewport
  *  rectangle read from the live view, the bar's anchor above it. Null when
@@ -219,151 +219,6 @@ function selectionAnchor(
   }
 }
 
-// --- The zen focus dimming (W4 Task 18) -------------------------------------
-//
-// The draft's Absatz-/Satz-/Normal presets, frontend-real (D6): a decoration
-// plugin that dims everything outside the caret's paragraph (Absatz) or
-// sentence (Satz) and dims nothing at all (Normal). The mode arrives as a
-// meta transaction (the zen surface's segment control), the decorations
-// recompute on every doc change and selection move — the dimming follows
-// the caret honestly. The classes ride globals.css (.zen-dim-block,
-// .zen-dim-inline, .zen-active-block); the sentence geometry is the zen
-// seam's pure splitter (workspace.ts), the position mapping here is the
-// document's own — a hard break is whitespace to the splitter but carries
-// no text position, so the inline spans never swallow it.
-
-/** The plugin's meta key — the mode transaction's own door. */
-const ZEN_FOCUS = new PluginKey("zenFocus");
-
-interface ZenFocusPluginState {
-  mode: ZenFocusMode;
-  decorations: DecorationSet;
-}
-
-/** One textblock's characters with their DOCUMENT positions: text nodes
- *  map one-to-one, a hard break reads as whitespace to the sentence
- *  splitter but is not decoratable text (it has no text position). */
-function textblockCharMap(node: Node, blockFrom: number) {
-  const chars: string[] = [];
-  const positions: number[] = [];
-  const decoratable: boolean[] = [];
-  node.forEach((child, offset) => {
-    const text = child.text;
-    if (child.isText && text != null) {
-      for (let at = 0; at < text.length; at += 1) {
-        chars.push(text[at]);
-        positions.push(blockFrom + offset + at);
-        decoratable.push(true);
-      }
-    } else if (child.type.name === "hardBreak") {
-      chars.push("\n");
-      positions.push(blockFrom + offset);
-      decoratable.push(false);
-    }
-  });
-  return { text: chars.join(""), positions, decoratable };
-}
-
-/** The inline spans one dim range asks for — consecutive decoratable
- *  characters grouped, a hard break (or any gap) splitting the span. */
-function dimRange(
-  from: number,
-  to: number,
-  map: ReturnType<typeof textblockCharMap>,
-  decos: Decoration[],
-): void {
-  let start = -1;
-  for (let at = from; at <= to; at += 1) {
-    const solid = at < to && map.decoratable[at];
-    if (solid && start === -1) start = at;
-    if (!solid && start !== -1) {
-      decos.push(
-        Decoration.inline(map.positions[start], map.positions[at - 1] + 1, { class: "zen-dim-inline" }),
-      );
-      start = -1;
-    }
-  }
-}
-
-/** The decorations one mode asks for on the current document and caret. */
-function focusDecorations(mode: ZenFocusMode, doc: Node, selection: Selection): DecorationSet {
-  if (mode === "normal") return DecorationSet.empty;
-  const head = selection.head;
-  const decos: Decoration[] = [];
-  if (mode === "paragraph") {
-    // The top-level block the caret sits in stands; every other dims. The
-    // prose is flat paragraphs (the StarterKit's prose-only set), so the
-    // document's own children are the blocks.
-    let activeIndex = -1;
-    let at = 0;
-    let index = 0;
-    doc.forEach((node) => {
-      if (head >= at && head <= at + node.nodeSize) activeIndex = index;
-      at += node.nodeSize;
-      index += 1;
-    });
-    at = 0;
-    index = 0;
-    doc.forEach((node) => {
-      const cls = index === activeIndex ? "zen-active-block" : "zen-dim-block";
-      decos.push(Decoration.node(at, at + node.nodeSize, { class: cls }));
-      at += node.nodeSize;
-      index += 1;
-    });
-    return DecorationSet.create(doc, decos);
-  }
-  // Sentence mode: every textblock's text outside the caret's sentence
-  // dims inline — the caret's block keeps its active span, every other
-  // block dims wholly.
-  doc.descendants((node, pos) => {
-    if (!node.isTextblock) return;
-    const map = textblockCharMap(node, pos + 1);
-    if (map.text === "") return;
-    const caretInside = head >= pos && head <= pos + node.nodeSize;
-    let caretOffset = 0;
-    if (caretInside) {
-      for (const position of map.positions) {
-        if (position < head) caretOffset += 1;
-      }
-    }
-    const active = caretInside ? activeSentence(map.text, caretOffset) : null;
-    if (active === null) {
-      dimRange(0, map.text.length, map, decos);
-      return;
-    }
-    if (active[0] > 0) dimRange(0, active[0], map, decos);
-    if (active[1] < map.text.length) dimRange(active[1], map.text.length, map, decos);
-  });
-  return DecorationSet.create(doc, decos);
-}
-
-/** The focus plugin — one instance shared by every editor (the plugin
- *  STATE is per-editor, ProseMirror's own); the mode rides meta, the
- *  decorations follow the document and the caret. */
-const zenFocusExtension = Extension.create({
-  name: "zenFocus",
-  addProseMirrorPlugins() {
-    return [
-      new Plugin<ZenFocusPluginState>({
-        key: ZEN_FOCUS,
-        state: {
-          init: () => ({ mode: "normal", decorations: DecorationSet.empty }),
-          apply(tr, old) {
-            const meta = tr.getMeta(ZEN_FOCUS) as ZenFocusMode | undefined;
-            if (meta === undefined && !tr.docChanged && !tr.selectionSet) return old;
-            const mode = meta ?? old.mode;
-            return { mode, decorations: focusDecorations(mode, tr.doc, tr.selection) };
-          },
-        },
-        props: {
-          decorations(state) {
-            return ZEN_FOCUS.getState(state)?.decorations ?? DecorationSet.empty;
-          },
-        },
-      }),
-    ];
-  },
-});
 
 /** The scene profile: the StarterKit pared to its nodes and marks.
  *  Document, paragraph, text, hardBreak, bold, italic, horizontalRule, the
@@ -387,244 +242,9 @@ const PROSE_EXTENSIONS = [
     underline: false,
   }),
   zenFocusExtension,
+  sinkExtension,
 ];
 
-/** KACHEL 7 — the streaming face: the pulsing Narratrix chip over the growing
- *  preview, the block cursor at the wire's edge. The chip is visual chrome,
- *  not a live region: it mounts populated, and a live region speaks changes
- *  only, so a mounted role="status" would stay silent (#900). The editor's
- *  hidden region carries the stream's start instead. The preview itself is
- *  not a live region either — a delta-by-delta readout would spam the
- *  reader. */
-function GhostStreaming({ text }: { text: string }) {
-  const t = useTranslation();
-  return (
-    <div
-      data-testid="ghost-preview"
-      className="mt-6 rounded-lg border border-area-writing/30 bg-area-writing/5 p-3.5"
-    >
-      <div className="mb-1.5 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-area-writing">
-        <span aria-hidden="true" className="h-1.5 w-1.5 animate-pulse rounded-full bg-area-writing" />
-        {t("writing.workspace.ghost.writing")}
-      </div>
-      <p className={GHOST_PROSE}>
-        {scenePlainText(text)}
-        <span aria-hidden="true" className="ml-0.5 inline-block h-3.5 w-1.5 animate-pulse bg-area-writing align-middle" />
-      </p>
-    </div>
-  );
-}
-
-/** The light draft's pending face — the parsed `scene-prose/2` document at
- *  the tail with the [Tab] keycap pill after the last block. The preview
- *  draws the very structure acceptance inserts: paragraphs, hard breaks,
- *  emphasis, strong, thematic breaks and lists, never the raw markers. The
- *  pill is a real button (the dark face draws it as one): pointer users accept
- *  by click, the keyboard by Tab at the seat, Mod+Enter from anywhere, or
- *  Enter on the pill itself. Inside a list, Tab is the list's indent key, so
- *  the pill names the platform's Mod+Enter instead. The preview is NOT a live region — a
- *  span mounted populated never speaks; the arrival is announced by the
- *  editor's hidden region at the transition instead. */
-function GhostPending({
-  text,
-  onAccept,
-  tabAccepts,
-  locked,
-}: {
-  text: string;
-  onAccept: () => void;
-  tabAccepts: boolean;
-  /** The prose is locked (the split panel or the zen swap): the acceptance
-   *  would die with the lock, so the pill is a disabled affordance. */
-  locked: boolean;
-}) {
-  const t = useTranslation();
-  const modifier = splitShortcutLabel();
-  const keys = modShortcutKey();
-  const { document } = canonicalize(text, SCENE_PROFILE_ID);
-  return (
-    <div data-testid="ghost-preview" className="mt-6">
-      <div className={`${GHOST_PROSE} scene-ghost-prose text-justify [&_p+p]:mt-6`}>
-        <div className="rounded bg-area-writing/5 px-1 py-0.5">
-          <SceneProse document={document} trailing={
-            <button
-              type="button"
-              onClick={onAccept}
-              disabled={locked}
-              aria-keyshortcuts={tabAccepts ? `Tab ${keys}+Enter` : `${keys}+Enter`}
-              className={`ml-2 inline-flex items-center gap-1.5 rounded-full bg-primary px-2 py-0.5 align-middle font-sans text-[11px] font-medium not-italic text-primary-foreground shadow-sm transition-all hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
-            >
-              <kbd className="rounded border border-primary-foreground/40 px-1 font-mono text-[10px]">
-                {tabAccepts ? "Tab" : `${modifier}+Enter`}
-              </kbd>
-              <span>{t("writing.workspace.ghost.accept")}</span>
-            </button>
-          } />
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/** The face an error code wears: the Grund chip, the calm title, the body.
- *  One resolver for every family, one neutral fallback — a code outside the
- *  named families (any other `http-*` above all) must never claim a
- *  connection that never broke. A `client-error` — the reader's own callback
- *  threw — names the app; a `budget-refused` names the too-small context
- *  window and its fix (the output profile or a shorter override); the key
- *  family names every configuration failure (no key, refused key, unknown
- *  model) with its remedy in the AI rules; only `network` / `interrupted` and
- *  the gateway's `http-502` speak of the wire — a 502 is the gateway's own word
- *  for "cannot reach the upstream", so a dead or unreachable partner keeps its
- *  honest face (the E2E's stopped API answers it through the dev proxy). */
-function ghostErrorFace(errorCode: string | null): {
-  chip: MessageKey;
-  title: MessageKey;
-  body: MessageKey;
-} {
-  switch (errorCode) {
-    case "client-error":
-      return {
-        chip: "writing.workspace.ghost.errorClientChip",
-        title: "writing.workspace.ghost.errorClientTitle",
-        body: "writing.workspace.ghost.errorClientBody",
-      };
-    case "budget-refused":
-      return {
-        chip: "writing.workspace.ghost.errorBudgetChip",
-        title: "writing.workspace.ghost.errorTitle",
-        body: "writing.workspace.ghost.errorBudgetBody",
-      };
-    // The call answered and brought no text: the connection stood.
-    case "empty":
-      return {
-        chip: "writing.workspace.ghost.errorEmptyChip",
-        title: "writing.workspace.ghost.errorEmptyTitle",
-        body: "writing.workspace.ghost.errorEmptyBody",
-      };
-    // The provider or the request itself refused the instruction.
-    case "prompt-refused":
-    case "http-422":
-      return {
-        chip: "writing.workspace.ghost.errorRefusedChip",
-        title: "writing.workspace.ghost.errorRefusedTitle",
-        body: "writing.workspace.ghost.errorRefusedBody",
-      };
-    // No model access at all: the fix lives in the AI rules, not a retry. The
-    // provider contract's own configuration failures — the key was refused, the
-    // named model is gone — carry the same remedy, so they share the face.
-    // `unknown` stays neutral: it also covers malformed answers, so it cannot
-    // imply a broken configuration.
-    // The user's own switch wears its own chip: the partner may be perfectly
-    // configured, so „nicht eingerichtet" would lie; the cause is the switch.
-    case "ai-disabled":
-      return {
-        chip: "writing.workspace.ghost.errorOffChip",
-        title: "writing.workspace.ghost.errorKeyTitle",
-        body: "errors.aiDisabled",
-      };
-    case "llm-not-configured":
-      return {
-        chip: "writing.workspace.ghost.errorKeyChip",
-        title: "writing.workspace.ghost.errorKeyTitle",
-        body: "errors.llmNotConfigured",
-      };
-    case "key-unavailable":
-    case "provider-auth":
-    case "model-not-found":
-      return {
-        chip: "writing.workspace.ghost.errorKeyChip",
-        title: "writing.workspace.ghost.errorKeyTitle",
-        body: "writing.workspace.ghost.errorKeyBody",
-      };
-    // The reachability family: the wire is the failure. `http-502` is the
-    // gateway saying it could not reach the upstream — a dead partner, not an
-    // unknown code; a stopped API in the dev proxy lands here, never on the
-    // neutral fallback.
-    case "network":
-    case "interrupted":
-    case "http-502":
-      return {
-        chip: "writing.workspace.ghost.errorChip",
-        title: "writing.workspace.ghost.errorTitle",
-        body: "writing.workspace.ghost.errorBody",
-      };
-    default:
-      return {
-        chip: "writing.workspace.ghost.errorFallbackChip",
-        title: "writing.workspace.ghost.errorFallbackTitle",
-        body: "writing.workspace.ghost.errorFallbackBody",
-      };
-  }
-}
-
-/** KACHEL 8 — the corrected error face (the round-2 authority, verbatim
- *  tri-catalog): the Grund chip, the calm title, the reassurance that the
- *  scene's own words stand untouched, and the two doors — Erneut versuchen
- *  re-runs the very ask, Verwerfen clears the face. No blocking dialog.
- *  The body's muted ink rides the panel, not the draft's red wash: the
- *  wash fails the AA floor for small text in the dark half (the amber
- *  pill's discipline again — the identity rides the ink and the border).
- *  The copy comes from `ghostErrorFace`, keyed by the error code: each
- *  family tells its own truth, and only the reachability family blames
- *  the connection. */
-function GhostError({
-  errorCode,
-  onRetry,
-  onDismiss,
-}: {
-  errorCode: string | null;
-  onRetry: () => void;
-  onDismiss: () => void;
-}) {
-  const t = useTranslation();
-  const { chip, title, body } = ghostErrorFace(errorCode);
-  const setupPath = isErrorCode(errorCode) ? aiSetupPath(errorCode) : null;
-  return (
-    <div
-      role="alert"
-      data-testid="ghost-error"
-      className="mt-6 space-y-2 rounded-md border border-danger/40 bg-panel p-3 text-left"
-    >
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-danger/40 bg-surface-container-low px-2 py-0.5 text-[10px] font-semibold text-danger">
-        <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-danger" />
-        {t(chip)}
-      </span>
-      <div className="flex items-center gap-1.5 text-xs font-semibold text-danger">
-        <Icon name="warning" size={15} />
-        <span>{t(title)}</span>
-      </div>
-      <p className="text-[11px] leading-relaxed text-muted">
-        {t(body)}
-      </p>
-      {setupPath !== null && (
-        <a
-          href={setupPath}
-          className={`inline-block text-[11px] font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
-        >
-          {t("errors.aiSetup")}
-        </a>
-      )}
-      <div className="flex items-center gap-2 pt-1 font-sans">
-        <button
-          type="button"
-          onClick={onRetry}
-          className={`flex items-center gap-1 rounded bg-primary px-3 py-1 text-xs font-medium text-primary-foreground shadow-sm transition-all hover:opacity-95 ${FOCUS}`}
-        >
-          <Icon name="refresh" size={13} />
-          <span>{t("writing.workspace.ghost.retry")}</span>
-        </button>
-        <button
-          type="button"
-          onClick={onDismiss}
-          className={`rounded border border-border bg-panel px-2.5 py-1 text-xs font-medium text-muted transition-colors hover:text-foreground ${FOCUS}`}
-        >
-          {t("writing.workspace.ghost.discard")}
-        </button>
-      </div>
-    </div>
-  );
-}
 
 export function SceneEditor({
   body,
@@ -632,6 +252,7 @@ export function SceneEditor({
   label,
   onReady,
   continuation,
+  sink,
   overlayOpen = false,
   focus,
   autoFocus,
@@ -640,6 +261,7 @@ export function SceneEditor({
   language = null,
   onSplit,
   splitRequest,
+  onSplitPanel,
 }: {
   /** The scene's plain body — initializes the document once (mount-only). */
   body: string;
@@ -654,6 +276,11 @@ export function SceneEditor({
    *  its faces and owns the keyboard contract; absent, the prose stands
    *  alone (the read-only faces, the tests of the editor itself). */
   continuation?: Continuation;
+  /** The prose sink's page-owned controller (stage 2, spec 8.3) — the
+   *  standing proposal renders as a doc-untouched ghost plus its bar;
+   *  absent (zen), the prose stands alone. Active-only is the page's
+   *  derivation, never re-checked here. */
+  sink?: SinkController;
   /** A foreground modal, drawer or other overlay owns the keyboard (the
    *  page's overlay state, the leave guard included): the ghost's
    *  capture-phase Esc stands down so the overlay answers first; the next
@@ -693,6 +320,10 @@ export function SceneEditor({
    *  row menu's inactive scene asks for. The `sceneId` lets the page hand
    *  the request only to the editor that now owns it. */
   splitRequest?: { token: number; sceneId: string };
+  /** The split panel's open report (stage 2, spec 8.7): the lock is
+   *  editor-internal, so the page reads it here — fired beside the
+   *  splitOpenRef maintenance in openSplit/closeSplit, nothing else. */
+  onSplitPanel?: (open: boolean) => void;
 }) {
   const emit = useRef(onChange);
   emit.current = onChange;
@@ -700,6 +331,18 @@ export function SceneEditor({
   ready.current = onReady;
   const ghost = useRef(continuation ?? null);
   ghost.current = continuation ?? null;
+  const sinkRef = useRef(sink ?? null);
+  sinkRef.current = sink ?? null;
+  const sinkProposal = sink?.proposal ?? null;
+  // The sink's voice (spec 8.6, the ghost pattern): a hidden live region
+  // empty from mount speaks standing/accepted/rejected at each transition.
+  // The outcome ref carries WHICH ending a null transition was, set by the
+  // accept/reject handlers before they dismiss; any other dismissal
+  // (typing, scene/zen/continuation retirement) clears the words silently
+  // so the next standing speaks again.
+  const [sinkAnnouncement, setSinkAnnouncement] = useState("");
+  const sinkOutcome = useRef<"accepted" | "rejected" | null>(null);
+  const sinkAnnouncePrev = useRef<SinkProposal | null>(null);
   // The overlay flag is read at event time, not from the listener's closure:
   // a foreground menu can open between two commits, and the capture listener
   // must yield in that same turn, before a passive re-subscription exists
@@ -723,6 +366,8 @@ export function SceneEditor({
   const consumedSplitToken = useRef(0);
   const onSplitRef = useRef(onSplit);
   onSplitRef.current = onSplit;
+  const splitPanel = useRef(onSplitPanel);
+  splitPanel.current = onSplitPanel;
   // The panel's Escape and the ghost's capture listener must see the panel
   // as foreground: an open command owns the press, and the ghost waits.
   overlayOpenRef.current = overlayOpen || splitDraft !== null;
@@ -744,6 +389,7 @@ export function SceneEditor({
     if (draft === null) return false;
     originalBodyRef.current = sceneTextFromDoc(instance.getJSON());
     splitOpenRef.current = true;
+    splitPanel.current?.(true);
     setSplitError(null);
     setSplitBusy(false);
     setSplitDraft(draft);
@@ -758,6 +404,7 @@ export function SceneEditor({
    *  lock on the live instance first, then focus. */
   function closeSplit(returnFocus: boolean) {
     splitOpenRef.current = false;
+    splitPanel.current?.(false);
     setSplitDraft(null);
     setSplitError(null);
     setSplitBusy(false);
@@ -824,6 +471,8 @@ export function SceneEditor({
   // seat once a real face has been measured. Null until then (jsdom's
   // zero-height mounts never write it).
   const barHeightRef = useRef<number | null>(null);
+  // The sink bar's measured height — the twin ref for the twin seat guard.
+  const sinkBarHeightRef = useRef<number | null>(null);
   const editor = useEditor({
     extensions: PROSE_EXTENSIONS,
     content: sceneDocFromText(body),
@@ -913,13 +562,18 @@ export function SceneEditor({
       // chrome may show — independent of the seat below, so a selection
       // that scrolled out of the region nulls the anchor without retiring
       // the seat listener that must restore the bar on scrolling back.
-      selectionStands: showControl && instance != null && !instance.state.selection.empty,
+      selectionStands:
+        showControl && instance != null && !instance.state.selection.empty && sinkProposal === null,
       // The floating control's seat: the selection's viewport rectangle,
       // re-read on every selection move (the result's shape drives the
       // re-render, exactly as the pressed state already does).
       anchor:
-        showControl && instance != null && instance.view !== undefined
+        showControl && instance != null && instance.view !== undefined && sinkProposal === null
           ? selectionAnchor(instance, barHeightRef.current)
+          : null,
+      sinkAnchor:
+        sinkProposal !== null && instance != null && instance.view !== undefined
+          ? sinkGhostAnchor(instance, sinkProposal, sinkBarHeightRef.current)
           : null,
     }),
   }) ?? {
@@ -930,6 +584,7 @@ export function SceneEditor({
     tabAccepts: false,
     selectionStands: false,
     anchor: null,
+    sinkAnchor: null,
   };
 
   useEffect(() => {
@@ -949,6 +604,40 @@ export function SceneEditor({
       editor.view.dispatch(editor.state.tr.setMeta(ZEN_FOCUS, focusMode));
     }
   }, [editor, focusMode]);
+  // The sink sync (stage 2, spec 8.3): the standing proposal rides a meta
+  // transaction into the preview plugin — dispatched only on a real key
+  // change, so a re-render cannot spam the document. A null proposal
+  // clears; the plugin's own docChanged auto-clear already emptied the
+  // decorations on the typing path, and the dedupe keeps this a no-op there.
+  useEffect(() => {
+    if (editor === null) return;
+    const current = SINK_PROPOSAL.getState(editor.state)?.proposal ?? null;
+    if (sinkProposalKey(current) === sinkProposalKey(sinkProposal)) return;
+    editor.view.dispatch(editor.state.tr.setMeta(SINK_PROPOSAL, sinkProposal));
+  }, [editor, sinkProposal]);
+
+  // Creation focus (spec 8.6/R3): a null→standing transition seats the
+  // caret at the captured anchor and focuses the prose WITHOUT a position
+  // argument — focus() keeps the selection just set, focus("end") would
+  // teleport to the tail. Desktop only: the guard stands focus down while
+  // the mobile drawer covers the inert editor (spec 8.7/R9) — the ghost
+  // still previews there.
+  const prevSinkProposal = useRef<SinkProposal | null>(null);
+  useEffect(() => {
+    const was = prevSinkProposal.current;
+    prevSinkProposal.current = sinkProposal;
+    if (was !== null || sinkProposal === null || editor === null) return;
+    if (sinkCreationFocusBlocked(editor)) return;
+    // Direction preserved (anchor/head, never from/to): a backward
+    // selection comes back backward, so the next Shift+Arrow adjusts
+    // the end the writer originally moved.
+    editor.view.dispatch(
+      editor.state.tr.setSelection(
+        TextSelection.create(editor.state.doc, sinkProposal.anchor, sinkProposal.head),
+      ),
+    );
+    editor.commands.focus();
+  }, [editor, sinkProposal]);
 
   // The swap window's lock (the Codacy fix): editability rides TipTap's own
   // setEditable — the view's contenteditable flips and ProseMirror gates the
@@ -984,6 +673,20 @@ export function SceneEditor({
     };
   }, [barEligible]);
 
+  // The sink bar's seat is viewport geometry too (spec 8.3): while a
+  // proposal stands, scrolling or resizing re-seats the bar beneath the
+  // ghost — the subscription rides the standing proposal, not the anchor.
+  const sinkStanding = sinkProposal !== null;
+  useEffect(() => {
+    if (!sinkStanding) return;
+    window.addEventListener("scroll", bumpViewport, { capture: true, passive: true });
+    window.addEventListener("resize", bumpViewport);
+    return () => {
+      window.removeEventListener("scroll", bumpViewport, { capture: true });
+      window.removeEventListener("resize", bumpViewport);
+    };
+  }, [sinkStanding]);
+
   // The bar's rendered bounds join the seat: the guard above can only use a
   // MEASURED height, so the mounted bar measures itself on every seat
   // re-render (layout effect — the correction lands before the paint). A
@@ -1000,6 +703,16 @@ export function SceneEditor({
     barHeightRef.current = rect.height;
     const bounds = proseScrollRegion(editor.view.dom).getBoundingClientRect();
     if (rect.top < bounds.top) bumpViewport();
+  });
+  const sinkBarRef = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    const node = sinkBarRef.current;
+    if (node === null || editor === null) return;
+    const rect = node.getBoundingClientRect();
+    if (rect.height <= 0) return;
+    sinkBarHeightRef.current = rect.height;
+    const bounds = proseScrollRegion(editor.view.dom).getBoundingClientRect();
+    if (rect.bottom > bounds.bottom) bumpViewport();
   });
 
   // The manuscript's language rides the ProseMirror element itself, so the
@@ -1067,6 +780,55 @@ export function SceneEditor({
   }, [editor]);
   const acceptRef = useRef(accept);
   acceptRef.current = accept;
+  /** Exact rejection (spec 8.4/8.6, finding 7): dismiss first, then seat
+   *  the selection back on the captured anchor and refocus WITHOUT a
+   *  position argument — focus() keeps the selection just set. Shared by
+   *  Esc and the bar's Verwerfen button; the button path is the one that
+   *  needs the refocus (the click moved DOM focus to chrome). */
+  const rejectSink = useCallback(() => {
+    const standing = sinkRef.current?.proposal ?? null;
+    if (standing === null) return;
+    sinkOutcome.current = "rejected";
+    sinkRef.current?.dismiss();
+    const instance = editorRef.current;
+    if (instance === null) return;
+    instance.view.dispatch(
+      instance.state.tr.setSelection(
+        TextSelection.create(instance.state.doc, standing.anchor, standing.head),
+      ),
+    );
+    instance.commands.focus();
+  }, []);
+  const rejectSinkRef = useRef(rejectSink);
+  rejectSinkRef.current = rejectSink;
+
+  /** Acceptance (spec 8.4): the transaction is BUILT first — a build
+   *  failure leaves the proposal standing, nothing dispatched — then
+   *  the proposal dismisses, so the emission's typing-dismissal finds
+   *  nothing to drop and never eats the acceptance, and only then does
+   *  the one open-slice transaction dispatch; the editor refocuses
+   *  WITHOUT a position argument (focus("end") would teleport from a
+   *  mid-document anchor). Refused while locked: the proposal stands
+   *  for the next face (the bar's disabled face and this live check are
+   *  the same lock read twice). */
+  const acceptSink = useCallback(() => {
+    const instance = editorRef.current;
+    const standing = sinkRef.current?.proposal ?? null;
+    if (instance === null || standing === null || !instance.isEditable) return;
+    let transaction: Transaction;
+    try {
+      transaction = buildSinkAccept(instance, standing);
+    } catch {
+      // Unbuildable anchor: the proposal stands, nothing dispatches.
+      return;
+    }
+    sinkOutcome.current = "accepted";
+    sinkRef.current?.dismiss();
+    instance.view.dispatch(transaction);
+    instance.commands.focus();
+  }, []);
+  const acceptSinkRef = useRef(acceptSink);
+  acceptSinkRef.current = acceptSink;
 
   // The ghost's keyboard contract, in the CAPTURE phase: while the prose
   // has the floor, Esc dismisses and the leave guard's bubble-phase handler
@@ -1081,6 +843,38 @@ export function SceneEditor({
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (overlayOpenRef.current) return;
+      // The sink proposal owns Esc first while it stands (spec 8.6): only
+      // inside the prose, where Tab/Esc mean accept/reject — outside, the
+      // press is the chrome's own and the proposal waits. Tab/Mod+Enter
+      // accept beside it below.
+      const standingSink = sinkRef.current?.proposal ?? null;
+      if (standingSink !== null && event.key === "Escape") {
+        const target = event.target;
+        if (target instanceof HTMLElement && target.closest(".workspace-prose-live") !== null) {
+          event.preventDefault();
+          event.stopPropagation();
+          rejectSinkRef.current();
+        }
+        return;
+      }
+      // Tab and Mod+Enter accept while a sink stands (spec 8.6, ruling
+      // R4: Tab anywhere in the prose — the drawn bar names it
+      // unconditionally). Beside the ghost branch below, whose seat rule
+      // is untouched when no sink stands; while one stands, the sink owns
+      // both keys and the ghost waits (spec 8.8).
+      if (
+        standingSink !== null &&
+        ((event.key === "Tab" && !event.shiftKey) ||
+          (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.shiftKey))
+      ) {
+        const target = event.target;
+        if (target instanceof HTMLElement && target.closest(".workspace-prose-live") !== null) {
+          event.preventDefault();
+          event.stopPropagation();
+          acceptSinkRef.current();
+        }
+        return;
+      }
       const proposal = ghost.current;
       if (proposal == null || proposal.phase === "idle") return;
       if (event.key === "Escape") {
@@ -1174,6 +968,28 @@ export function SceneEditor({
     }
     prevPhase.current = phase;
   }, [phase, t]);
+
+  // The sink's voice (spec 8.6): standing speaks readiness, an outcome
+  // dismissal speaks its ending, any other dismissal clears the words —
+  // the region itself stands mounted empty (below), so every flip is a
+  // change a live region can speak.
+  useEffect(() => {
+    const was = sinkAnnouncePrev.current;
+    sinkAnnouncePrev.current = sinkProposal;
+    if (was === null && sinkProposal !== null) {
+      sinkOutcome.current = null;
+      setSinkAnnouncement(t("writing.chat.sinkReady"));
+    } else if (was !== null && sinkProposal === null) {
+      if (sinkOutcome.current === "accepted") {
+        setSinkAnnouncement(t("writing.chat.sinkAccepted"));
+      } else if (sinkOutcome.current === "rejected") {
+        setSinkAnnouncement(t("writing.chat.sinkRejected"));
+      } else {
+        setSinkAnnouncement("");
+      }
+      sinkOutcome.current = null;
+    }
+  }, [sinkProposal, t]);
 
   return (
     <>
@@ -1363,7 +1179,54 @@ export function SceneEditor({
           </Toolbar>
         </div>
       )}
-      {/* The confirmed split — non-modal, under the prose it would cut.
+      {/* The sink proposal bar (stage 2, spec 8.3): a React sibling of the
+          textbox — never inside the widget — seated directly beneath the
+          ghost span's end (the seat above). Two real buttons with their
+          keycaps; accept disabled while the prose is locked (its handler
+          re-reads the same lock live before dispatching). */}
+      {editor !== null && sinkProposal !== null && format.sinkAnchor !== null && (
+        <div
+          ref={sinkBarRef}
+          data-testid="sink-bar"
+          // Above the floating prompt pill (z-30): a ghost seated low puts
+          // this bar over the pill's corner, and the proposal's own doors
+          // must stay clickable while it stands.
+          className="pointer-events-none fixed z-40"
+          style={{
+            left: format.sinkAnchor.midX,
+            top: format.sinkAnchor.bottom + BAR_GAP,
+            transform: "translate(-50%, 0)",
+          }}
+        >
+          <div className="pointer-events-auto flex items-center gap-2 font-sans">
+            <button
+              type="button"
+              data-testid="sink-accept"
+              onClick={acceptSink}
+              disabled={!canEdit}
+              aria-keyshortcuts={`Tab ${modShortcutKey()}+Enter`}
+              className={`inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1 text-[11px] font-medium text-primary-foreground shadow-sm transition-[opacity] hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
+            >
+              <kbd className="rounded border border-primary-foreground/40 px-1 font-mono text-[10px]">
+                Tab
+              </kbd>
+              <span>{t("writing.chat.acceptProposal")}</span>
+            </button>
+            <button
+              type="button"
+              data-testid="sink-reject"
+              onClick={rejectSink}
+              aria-keyshortcuts="Escape"
+              className={`inline-flex items-center gap-1.5 rounded-full border border-border bg-panel px-3 py-1 text-[11px] font-medium text-foreground shadow-sm transition-[opacity] hover:opacity-95 ${FOCUS}`}
+            >
+              <kbd className="rounded border border-border px-1 font-mono text-[10px]">
+                Esc
+              </kbd>
+              <span>{t("writing.workspace.ghost.discard")}</span>
+            </button>
+          </div>
+        </div>
+      )}      {/* The confirmed split — non-modal, under the prose it would cut.
           Nothing is written until its confirm; Cancel leaves the typed
           marker exactly where it stands. */}
       {splitDraft !== null && (
@@ -1379,6 +1242,16 @@ export function SceneEditor({
           phase transition (the effect above: the stream's start and the
           arrival). It stands whenever the ghost layer does, so the words
           are always a CHANGE. */}
+      {/* The sink's voice — the ghost region's twin: present wherever a
+          sink controller stands (the desk; zen mounts none), mounted
+          empty from that first render and filled at each
+          standing/accepted/rejected transition by the effect above. The
+          preview widget and the bar are NOT live regions (spec 8.6). */}
+      {sink != null && (
+        <p role="status" data-testid="sink-announcement" className="sr-only">
+          {sinkAnnouncement}
+        </p>
+      )}
       {continuation != null && (
         <p role="status" data-testid="ghost-announcement" className="sr-only">
           {arrival}

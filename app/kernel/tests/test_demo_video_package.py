@@ -48,9 +48,9 @@ if TYPE_CHECKING:
 
 CHAPTER_IDS = ("graph", "start", "name", "complete", "review", "saved")
 UI_THINKING = {
-    "de": "Der Assistent überlegt ...",
+    "de": "Narratrix überlegt ...",
     "en": THINKING,
-    "fr": "L'assistant réfléchit ...",
+    "fr": "Narratrix réfléchit ...",
 }
 # The composer's textarea, keyed the way the fake page addresses a descendant.
 COMPOSER = "entity-interview-composer:textarea"

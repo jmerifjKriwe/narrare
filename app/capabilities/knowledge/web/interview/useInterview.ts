@@ -64,7 +64,7 @@ export function useInterview({
   onOpened: (id: string) => void;
   onNotFound: () => void;
 }) {
-  const sessions = useAssistantSessionsQuery(novelId);
+  const sessions = useAssistantSessionsQuery(novelId, "knowledge.entity");
   const session = useAssistantSessionQuery(sessionId);
   const open = useOpenAssistantSession();
   const turn = useAssistantTurn();
@@ -182,11 +182,12 @@ export function useInterview({
           // own face sends the writer to the suggestion that stands now —
           // the settle refetch already brings it back into the transcript.
           if (wire.code === "suggestion-mismatch") {
+            const detail = typeof wire.detail === "string" ? wire.detail : undefined;
             updateSlot(sentFor, (slot) => ({
               ...slot,
               failure: {
                 code: "suggestion-mismatch",
-                detail: typeof wire.detail === "string" ? wire.detail : undefined,
+                ...(detail !== undefined ? { detail } : {}),
               },
               failed: null,
             }));
@@ -194,17 +195,16 @@ export function useInterview({
           }
           // A provider failure is this interview's too, whether or not it is
           // shown: the writer finds it, and its retry, on return.
+          const knownFailure = isTurnFailure(wire.code ?? undefined);
+          const detail = typeof wire.detail === "string" ? wire.detail : undefined;
+          // An unknown code keeps its name beside the generic copy.
+          const cause = knownFailure ? undefined : (wire.code ?? undefined);
           updateSlot(sentFor, (slot) => ({
             ...slot,
             failure: {
-              code: isTurnFailure(wire.code ?? undefined)
-                ? (wire.code as string)
-                : "provider-error",
-              detail: typeof wire.detail === "string" ? wire.detail : undefined,
-              // An unknown code keeps its name beside the generic copy.
-              cause: isTurnFailure(wire.code ?? undefined)
-                ? undefined
-                : (wire.code ?? undefined),
+              code: knownFailure ? (wire.code as string) : "provider-error",
+              ...(detail !== undefined ? { detail } : {}),
+              ...(cause !== undefined ? { cause } : {}),
               chip,
             },
             failed: { sessionId: sentFor, body },

@@ -127,6 +127,10 @@ writing is reported as such, and a day that removed more words than it added is
 reported honestly. The daily goal itself is set in **Settings**, not on the
 shelf.
 
+## Writing statistics
+
+**Open Statistics** in the activity banner opens the statistics page. It shows one bar per day for a window of 7, 30, 90 or 365 days, the window's total, mean per day, best day and active days, and, per book, the window total, share, active days and best day. Choosing a book narrows the chart and that book's figures; the atelier-wide figures do not change. The daily goal is atelier-wide, so its line appears only with all books shown. Days end at UTC midnight, as on the banner.
+
 ## The writing workspace
 
 ![The scene-centric workspace with the explorer, editor and docks together](../../assets/screenshots/20-workspace-rebuilt.png)
@@ -335,21 +339,28 @@ interview itself writes nothing to the knowledge base.
 ### Planning
 
 **Planning** opens the chronology and shares a subbar with the storyboard and
-the causality strip. All three read the same scenes:
+the causality strip. The views read two sources: the written scenes come from
+your manuscript, while conflict, resolution and beats come from the plan behind
+a scene.
 
 - **Chronology and events** — events with a free-text date label, an optional
   position, an optional chapter link, a description and the characters
   involved. Events sort by their position; undated fragments stand at the end
   as unordered drafts. Filters narrow by character, chapter or date presence.
+  The complete, in-progress and planned counters name plan states; the
+  without-plan counter counts written scenes that no plan links.
 - **Storyboard and story structure** — chapters as cards in the stages of one
   of the five structures. Cards show scene counts, word progress and status. A
   chapter can be moved between stages, and switching the structure offers a
   remap that keeps each chapter's relative position and proposes its new stage.
   The scene drill-in is where scene planning happens: title, purpose, conflict,
-  resolution and beats, saved back to the chapter.
-- **Causality strip** — the chain of each scene's conflict and resolution, with
-  open gaps named. It is a reading of the real scene entries, not a separate
-  plan.
+  resolution and beats, saved back to the chapter. Written scenes without a plan
+  appear there as unplanned and can be turned into a plan or linked to one.
+- **Causality strip** — the chain of your written scenes, each with the conflict
+  and resolution of its plan. A written scene without a plan stays visible and
+  reads as unplanned; it is never counted as a causality gap. Plans without a
+  scene stand after the written scenes, marked as planned-only. Open gaps — a
+  plan whose conflict or resolution is still empty — are named.
 
 ### Settings
 
