@@ -16,7 +16,7 @@ import re
 from typing import TYPE_CHECKING
 
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import FloatRect, Page, expect
 
 from app.capabilities.knowledge.e2e.helpers import (
     BOOT_TIMEOUT,
@@ -201,6 +201,17 @@ def test_the_type_filter_and_name_search_narrow_the_web(page: Page, installed: S
     ).click()
     expect(nodes).to_have_count(3)
     expect(page.get_by_test_id("graph-search")).to_have_value("")
+
+    # Task 7 fix round 1 (D3 rendered proof, Task 6 precedent): at the
+    # audit floor-320 cell the search box measures at least 24px high.
+    def measures_at_least_24(label: str, box: FloatRect | None) -> None:
+        assert box is not None, label
+        assert box["width"] >= 24 and box["height"] >= 24, (label, box)
+
+    page.set_viewport_size({"width": 320, "height": 900})
+    search = page.get_by_test_id("graph-search")
+    expect(search).to_be_visible()
+    measures_at_least_24("graph search at floor 320", search.bounding_box())
 
 
 def test_the_edge_speaks_to_the_keyboard(page: Page, installed: Stack) -> None:

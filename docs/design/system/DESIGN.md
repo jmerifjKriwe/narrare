@@ -271,7 +271,9 @@ task is only the order of work.
 ### Page header, titles and landmarks (D1, D2)
 
 - **One visible h1 per view.** Hub and subbar pages carry their h1 visibly
-  in the page header; a screen-reader-only h1 is reserved for states with
+  in the page header — the knowledge graph and dossiers pages carry it in
+  the SubBar chip via the SubBar `heading` variant (Task 7; Task 8 reuses
+  the mechanism); a screen-reader-only h1 is reserved for states with
   no visible header of their own (loading and error faces). The setup
   wizard's `WizardHeader` owns the setup h1 and step h1s are demoted to
   step titles (Task 10). **ZenMode is the documented exception:** it keeps
@@ -327,9 +329,10 @@ which would also animate whatever a later edit adds to the same class
 list, silently and usually at layout cost. The corpus ratchet in
 `web/lib/tokens.test.ts` holds the existing sites at their Task 4
 baseline (upper-bound: cleaning a site never fails, adding one does),
-and each seam burns its own sites down in Tasks 5-10 — 62 sites in
-38 files remained after the Task 6 writing seam on 2026-12-14 (71 sites
-in 43 files after the Task 5 shell seam); Task 11 asserts zero. There is no standing exception. The two IconRail
+and each seam burns its own sites down in Tasks 5-10 — 51 sites in
+31 files remained after the Task 7 knowledge seam on 2026-12-14 (62
+sites in 38 files after the Task 6 writing seam, 71 sites in 43 files
+after the Task 5 shell seam); Task 11 asserts zero. There is no standing exception. The two IconRail
 layout-morph sites (the brand tile and the initials chip, whose width,
 height and colour morph together on rail state) were baselined until
 the Task 5 shell seam replaced `transition-all` with the enumerated

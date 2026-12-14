@@ -9,6 +9,7 @@ import type { ReactNode } from "react";
  */
 export function SubBar({
   label,
+  heading = false,
   actions,
   className,
   children,
@@ -16,6 +17,10 @@ export function SubBar({
   /** The page chip at the strip's head — the drafts' view label, icon
    *  included where the chip carries one. */
   label?: ReactNode;
+  /** The chip IS the page's one visible h1 (D2, Task 7): the knowledge
+   *  graph and dossiers pages carry no other header, so their view label
+   *  stands as the heading instead of a span beside a missing h1. */
+  heading?: boolean;
   actions?: ReactNode;
   className?: string;
   children?: ReactNode;
@@ -26,11 +31,16 @@ export function SubBar({
         actions !== undefined ? "justify-between" : ""
       } ${className ?? ""}`}
     >
-      {label !== undefined && (
-        <span className="flex items-center gap-1.5 rounded-full border border-rule bg-card px-3 py-1 text-meta font-semibold text-foreground shadow-card">
-          {label}
-        </span>
-      )}
+      {label !== undefined &&
+        (heading ? (
+          <h1 className="flex items-center gap-1.5 rounded-full border border-rule bg-card px-3 py-1 text-meta font-semibold text-foreground shadow-card">
+            {label}
+          </h1>
+        ) : (
+          <span className="flex items-center gap-1.5 rounded-full border border-rule bg-card px-3 py-1 text-meta font-semibold text-foreground shadow-card">
+            {label}
+          </span>
+        ))}
       <div className="flex flex-wrap items-center gap-2">{children}</div>
       {actions !== undefined && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>

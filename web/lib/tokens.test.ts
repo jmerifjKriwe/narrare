@@ -766,15 +766,15 @@ const RATCHET_PATTERNS: Record<string, RegExp> = {
  * Paths are relative to the repo root, POSIX separators. Entries a seam
  * cleans are tolerated until Task 11 deletes this record. */
 const RATCHET_BASELINE: Record<string, Partial<Record<string, number>>> = {
-  "app/capabilities/knowledge/web/DossiersPage.tsx": { "micro-type": 4, "bare-rounded": 4, "transition-all": 1 },
-  "app/capabilities/knowledge/web/EntityDossier.tsx": { "micro-type": 2, "banned-shadow": 1, "bare-rounded": 8, "transition-all": 1 },
-  "app/capabilities/knowledge/web/KnowledgeDock.tsx": { "micro-type": 19, "banned-shadow": 2, "bare-rounded": 9, "scale-rounded": 5, "transition-all": 2 },
-  "app/capabilities/knowledge/web/LoreGraphPage.tsx": { "micro-type": 5, "bare-rounded": 4, "transition-all": 1 },
-  "app/capabilities/knowledge/web/SourcesPage.tsx": { "micro-type": 1, "banned-shadow": 3, "bare-rounded": 7, "transition-all": 3 },
+  "app/capabilities/knowledge/web/DossiersPage.tsx": { "micro-type": 4, "bare-rounded": 4 },
+  "app/capabilities/knowledge/web/EntityDossier.tsx": { "micro-type": 2, "banned-shadow": 1, "bare-rounded": 8 },
+  "app/capabilities/knowledge/web/KnowledgeDock.tsx": { "micro-type": 19, "banned-shadow": 2, "bare-rounded": 9, "scale-rounded": 5 },
+  "app/capabilities/knowledge/web/LoreGraphPage.tsx": { "micro-type": 5, "bare-rounded": 4 },
+  "app/capabilities/knowledge/web/SourcesPage.tsx": { "micro-type": 1, "banned-shadow": 3, "bare-rounded": 7 },
   "app/capabilities/knowledge/web/SuggestedMark.tsx": { "micro-type": 1, "bare-rounded": 1 },
-  "app/capabilities/knowledge/web/dialogPrimitives.tsx": { "banned-shadow": 2, "bare-rounded": 7, "scale-rounded": 3, "transition-all": 2 },
+  "app/capabilities/knowledge/web/dialogPrimitives.tsx": { "banned-shadow": 2, "bare-rounded": 7, "scale-rounded": 3 },
   "app/capabilities/knowledge/web/entityCreate/ChipInput.tsx": { "micro-type": 2, "bare-rounded": 2 },
-  "app/capabilities/knowledge/web/entityCreate/EntityCreateDialog.tsx": { "micro-type": 3, "banned-shadow": 1, "bare-rounded": 6, "scale-rounded": 1, "transition-all": 1 },
+  "app/capabilities/knowledge/web/entityCreate/EntityCreateDialog.tsx": { "micro-type": 3, "banned-shadow": 1, "bare-rounded": 6, "scale-rounded": 1 },
   "app/capabilities/knowledge/web/entityCreate/RelationRows.tsx": { "micro-type": 7, "bare-rounded": 4 },
   "app/capabilities/knowledge/web/interview/Composer.tsx": { "micro-type": 3, "bare-rounded": 2 },
   "app/capabilities/knowledge/web/interview/EntityInterview.tsx": { "micro-type": 2, "banned-shadow": 1, "bare-rounded": 6 },

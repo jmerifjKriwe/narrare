@@ -309,3 +309,23 @@ describe("the invented fields stay honest disabled gaps", () => {
     expect(jump.getAttribute("title")).toContain(catalogText(de, "knowledge.dossier.jumpNote"));
   });
 });
+
+describe("Task 7: the dossier footer's doors meet the standard (D3, #1388)", () => {
+  it("the edit door names its transition and the add-relation door keeps its hit area", () => {
+    mountDossier();
+    const edit = screen.getByRole("button", { name: catalogText(de, "knowledge.dossier.edit") });
+    expect(edit.className).not.toContain("transition-all");
+    const addRelation = screen.getByRole("button", { name: catalogText(de, "knowledge.dossier.addRelation") });
+    expect(addRelation.className).toContain("min-h-6");
+  });
+});
+
+describe("Task 7 fix round 1: the relation-row door keeps its hit area without a note (D3)", () => {
+  it("the select door carries min-h-6 even when the edge has no note", () => {
+    mountDossier(vi.fn(), vi.fn());
+    const dossier = screen.getByTestId("entity-dossier");
+    const door = [...dossier.querySelectorAll("button")].find((button) => button.className.includes("flex-1"));
+    expect(door).toBeTruthy();
+    expect(door!.className).toContain("min-h-6");
+  });
+});

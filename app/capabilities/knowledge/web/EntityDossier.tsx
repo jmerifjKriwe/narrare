@@ -236,7 +236,7 @@ export function EntityDossier({
               type="button"
               id="dossier-add-relation"
               onClick={() => setDialog({ kind: "addRelation" })}
-              className={`flex items-center gap-0.5 rounded text-meta text-primary transition-colors hover:text-foreground ${FOCUS}`}
+              className={`flex min-h-6 items-center gap-0.5 rounded text-meta text-primary transition-colors hover:text-foreground ${FOCUS}`}
             >
               <Icon name="plus" size={13} /> {t("knowledge.dossier.addRelation")}
             </button>
@@ -264,7 +264,7 @@ export function EntityDossier({
                       <button
                         type="button"
                         onClick={() => onSelectEntity(otherId)}
-                        className={`min-w-0 flex-1 rounded text-left ${FOCUS}`}
+                        className={`min-h-6 min-w-0 flex-1 rounded text-left ${FOCUS}`}
                       >
                         <span className="flex items-center justify-between gap-2">
                           <span className="flex min-w-0 items-center gap-1.5">
@@ -339,7 +339,7 @@ export function EntityDossier({
           type="button"
           id="dossier-edit"
           onClick={() => setDialog({ kind: "edit" })}
-          className={`flex w-full items-center justify-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-all hover:opacity-95 ${FOCUS}`}
+          className={`flex w-full items-center justify-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 ${FOCUS}`}
         >
           <Icon name="editNote" size={14} />
           <span>{t("knowledge.dossier.edit")}</span>

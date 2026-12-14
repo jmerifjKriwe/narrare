@@ -46,3 +46,25 @@ describe("SubBar", () => {
     expect(screen.getByText("Gruppe")).toBeTruthy();
   });
 });
+
+describe("SubBar heading label (Task 7, D2)", () => {
+  it("renders the page chip as the one visible h1 when heading is set", () => {
+    render(
+      <SubBar heading label="Wissen">
+        <span>Gruppe</span>
+      </SubBar>,
+    );
+    const heading = screen.getByRole("heading", { level: 1, name: "Wissen" });
+    expect(heading.tagName).toBe("H1");
+    expect(heading.className).toContain("rounded-full");
+  });
+
+  it("keeps the chip a plain span by default", () => {
+    render(
+      <SubBar label="Wissen">
+        <span>Gruppe</span>
+      </SubBar>,
+    );
+    expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
+  });
+});
