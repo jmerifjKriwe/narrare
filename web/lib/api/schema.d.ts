@@ -535,6 +535,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/knowledge/novels/{novel_id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Runs
+         * @description The novel's runs, newest first. Raise HTTP 404 for an absent or
+         *     unowned novel; a limit above the cap is a 422, never a clamp.
+         */
+        get: operations["list_runs_api_knowledge_novels__novel_id__runs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/knowledge/novels/{novel_id}/suggestions": {
         parameters: {
             query?: never;
@@ -616,6 +637,27 @@ export interface paths {
          *     edge's sibling.
          */
         patch: operations["update_relation_api_knowledge_relations__relation_id__patch"];
+        trace?: never;
+    };
+    "/api/knowledge/runs/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Run
+         * @description One run with its usage record, source metadata, calls and findings
+         *     references. Raise HTTP 404 for an absent or unowned run.
+         */
+        get: operations["get_run_api_knowledge_runs__run_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/knowledge/search": {
@@ -3451,6 +3493,21 @@ export interface components {
             summary: string;
         };
         /**
+         * FindingRefRead
+         * @description One finding a run filed, by reference.
+         */
+        FindingRefRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Status */
+            status: string;
+            /** Summary */
+            summary: string;
+        };
+        /**
          * FreeTurnCreate
          * @description One free-chat turn: what the writer sent, or a regenerate of the last answer.
          *
@@ -4710,6 +4767,153 @@ export interface components {
             structure_id: string;
         };
         /**
+         * RunCallRead
+         * @description One audited provider call's identification: never its prompt or
+         *     response text (decision D6).
+         */
+        RunCallRead: {
+            /** Cost Usd */
+            cost_usd: number | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Error Code */
+            error_code: string | null;
+            /** Input Tokens */
+            input_tokens: number | null;
+            /** Latency Ms */
+            latency_ms: number;
+            /** Model */
+            model: string;
+            /** Output Tokens */
+            output_tokens: number | null;
+            /** Prompt Key */
+            prompt_key: string | null;
+            /** Provider Kind */
+            provider_kind: string;
+            /** Status */
+            status: string;
+            /** Task Key */
+            task_key: string;
+        };
+        /**
+         * RunDetailRead
+         * @description One run in full: source metadata, per-call identification and the
+         *     findings it filed (empty for extraction runs — suggestions carry no
+         *     run link in 2.1).
+         */
+        RunDetailRead: {
+            /** Analysis */
+            analysis: string;
+            /** Calls */
+            calls: components["schemas"]["RunCallRead"][];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Findings */
+            findings: components["schemas"]["FindingRefRead"][];
+            /** Findings Count */
+            findings_count: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Job Id */
+            job_id: string | null;
+            /** Model */
+            model: string | null;
+            /** Model Revision */
+            model_revision: string | null;
+            /** Novel Id */
+            novel_id: string | null;
+            /** Outcome */
+            outcome: {
+                [key: string]: unknown;
+            } | null;
+            /** Prompt Key */
+            prompt_key: string | null;
+            /** Prompt Version */
+            prompt_version: string | null;
+            /** Provider Kind */
+            provider_kind: string | null;
+            /** Schema Version */
+            schema_version: string | null;
+            /** Sources */
+            sources: components["schemas"]["RunSourceRead"][];
+            /** Sources Count */
+            sources_count: number;
+            /** Status */
+            status: string | null;
+            usage: components["schemas"]["UsageRead"];
+        };
+        /**
+         * RunRead
+         * @description One analysis run: what it read, asked under, ran on, answered — and
+         *     its one usage record. `findings_count` counts this run's findings (0 for
+         *     extraction runs; their count is `outcome.suggestions`).
+         */
+        RunRead: {
+            /** Analysis */
+            analysis: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Findings Count */
+            findings_count: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Job Id */
+            job_id: string | null;
+            /** Model */
+            model: string | null;
+            /** Model Revision */
+            model_revision: string | null;
+            /** Novel Id */
+            novel_id: string | null;
+            /** Outcome */
+            outcome: {
+                [key: string]: unknown;
+            } | null;
+            /** Prompt Key */
+            prompt_key: string | null;
+            /** Prompt Version */
+            prompt_version: string | null;
+            /** Provider Kind */
+            provider_kind: string | null;
+            /** Schema Version */
+            schema_version: string | null;
+            /** Sources Count */
+            sources_count: number;
+            /** Status */
+            status: string | null;
+            usage: components["schemas"]["UsageRead"];
+        };
+        /**
+         * RunSourceRead
+         * @description One input source's metadata: never the stored text.
+         */
+        RunSourceRead: {
+            /** Char Count */
+            char_count: number;
+            /** Content Hash */
+            content_hash: string;
+            /**
+             * Scene Id
+             * Format: uuid
+             */
+            scene_id: string;
+        };
+        /**
          * SceneAggregateConflictRead
          * @description The 409 body: the refusal sentence, and — when a conditional save
          *     met a moved stamp — the server's current aggregate, so the writer shows
@@ -5936,6 +6140,28 @@ export interface components {
             release_url: string | null;
             /** Update Available */
             update_available: boolean;
+        };
+        /**
+         * UsageRead
+         * @description One run's usage record, derived from the `llm_calls` audit at read
+         *     time (contract 2.1, design section 6.3). A figure is NULL when any
+         *     counted call did not report it — unknown is never read as zero. A
+         *     deterministic run (no provider call) reads calls/errors 0 with every
+         *     figure NULL.
+         */
+        UsageRead: {
+            /** Calls */
+            calls: number;
+            /** Cost Usd */
+            cost_usd: number | null;
+            /** Errors */
+            errors: number;
+            /** Input Tokens */
+            input_tokens: number | null;
+            /** Latency Ms */
+            latency_ms: number | null;
+            /** Output Tokens */
+            output_tokens: number | null;
         };
         /**
          * ValidationBody
@@ -7380,6 +7606,56 @@ export interface operations {
             };
         };
     };
+    list_runs_api_knowledge_novels__novel_id__runs_get: {
+        parameters: {
+            query?: {
+                analysis?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                novel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunRead"][];
+                };
+            };
+            /** @description Novel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description A server fault answers 500, with no body the client reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     list_suggestions_api_knowledge_novels__novel_id__suggestions_get: {
         parameters: {
             query?: {
@@ -7555,6 +7831,53 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["KnowledgeValidationBody"] | components["schemas"]["EntityInvalidRefusalBody"];
                 };
+            };
+        };
+    };
+    get_run_api_knowledge_runs__run_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunDetailRead"];
+                };
+            };
+            /** @description Run not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description A server fault answers 500, with no body the client reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
