@@ -29,13 +29,7 @@ import { Icon } from "@shell/ui/icons";
 import { useModalKeys } from "@shell/ui/modalKeys";
 
 import { Bone } from "./ShelfStates";
-
-/** The shell's focus ring on the one control the error state offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
-
-/** The brand serif, the BookCover pattern: one stack, read from the token. */
-const SERIF = "[font-family:var(--font-serif)]";
+import { FOCUS, SERIF } from "@shell/ui/card";
 
 /** Kachel 1 — the skeleton at the page's own geometry: the ribbon, the
  *  explorer strips, the editor card. Layout-stable, no flicker. */
@@ -111,7 +105,10 @@ export function WorkspaceError({
         </div>
         <div>
           <h1 className="text-body font-semibold text-danger">{t("writing.workspace.error.title")}</h1>
-          <p className="mt-1 text-meta leading-relaxed text-muted">{t("writing.workspace.error.body")}</p>
+          {/* D10: this sentence carries meaning, so it rides the passing
+              foreground ink — muted on the danger tint was the audit's one
+              axe violation (muted stays for the genuinely secondary). */}
+          <p className="mt-1 text-meta leading-relaxed text-foreground">{t("writing.workspace.error.body")}</p>
           {/* The failure, named in the reader's language. */}
           <p className="mt-1 font-mono text-[11px] text-danger">{localized(error)}</p>
         </div>
@@ -120,7 +117,7 @@ export function WorkspaceError({
             type="button"
             onClick={onRetry}
             disabled={retrying}
-            className={`flex items-center gap-1.5 rounded bg-primary px-3.5 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-all hover:opacity-95 active:scale-[0.98] ${FOCUS} ${retrying ? "cursor-not-allowed opacity-50" : ""}`}
+            className={`flex items-center gap-1.5 rounded bg-primary px-3.5 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity,scale] hover:opacity-95 active:scale-[0.98] ${FOCUS} ${retrying ? "cursor-not-allowed opacity-50" : ""}`}
           >
             <Icon name="refresh" size={14} />
             {retrying ? t("writing.shelf.error.retrying") : t("writing.shelf.error.retry")}
@@ -211,7 +208,7 @@ export function LeaveGuardDialog({
             type="button"
             ref={stayRef}
             onClick={onStay}
-            className={`rounded bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-all hover:opacity-95 ${FOCUS}`}
+            className={`rounded bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-opacity hover:opacity-95 ${FOCUS}`}
           >
             {t("writing.workspace.guard.stay")}
           </button>

@@ -198,7 +198,7 @@ describe("HelpCentreDialog — the topic list", () => {
     expect(headings).toHaveLength(1);
     // The one title heading is the body's, inside the markdown container —
     // not the pane's own h3 above it.
-    expect(headings[0].closest("div[lang]")).toBe(prose.closest("div[lang]"));
+    expect(headings[0]!.closest("div[lang]")).toBe(prose.closest("div[lang]"));
   });
 
   it("deep body headings clamp at h6", async () => {

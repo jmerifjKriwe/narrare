@@ -45,7 +45,7 @@ function SessionRow({
       <button
         type="button"
         onClick={() => onOpen(session.id)}
-        className={`shrink-0 text-[11px] font-semibold text-primary hover:underline ${FOCUS}`}
+        className={`inline-flex min-h-[max(24px,1.5rem)] shrink-0 items-center text-[11px] font-semibold text-primary hover:underline ${FOCUS}`}
       >
         {open ? t("knowledge.interview.resume") : t("knowledge.interview.view")}
       </button>

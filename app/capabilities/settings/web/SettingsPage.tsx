@@ -44,13 +44,11 @@ import { useTranslation } from "@shell/lib/i18n";
 import { usePageTitle } from "@shell/lib/pageTitle";
 import { useLanguageChoice } from "@shell/lib/language";
 import { useSettings, useTheme } from "@shell/lib/query";
-import { FOCUS } from "@shell/ui/card";
+import { FOCUS, SERIF } from "@shell/ui/card";
 
 import { AtelierDefaultsForm } from "./AtelierDefaultsForm";
 import { OfflineNote, ProfileForm } from "./profileForm";
 import { UpdatesSection } from "./UpdatesSection";
-
-const SERIF = "[font-family:var(--font-serif)]";
 
 /** The hash address table (the user block's doors and deep links): a
  *  section address names the field that answers it. A hash outside the
@@ -96,7 +94,7 @@ export function SettingsPage() {
 
         {/* Kopfzeile der Ansicht */}
         <div>
-          <h1 className={`${SERIF} text-hero font-normal tracking-tight text-foreground`}>
+          <h1 className={`${SERIF} text-3xl font-semibold tracking-tight text-foreground`}>
             {t("settings.heading")}
           </h1>
           <p className="mt-1.5 max-w-xl text-meta leading-relaxed text-muted">{t("settings.subtitle")}</p>
@@ -201,7 +199,7 @@ export function SettingsPage() {
                   {/* „Dem Browser folgen“ — the stored null, the seam's own
                       choice; the radio above marks the RESOLVED language. */}
                   <div className="flex flex-col justify-between gap-2 pt-1 text-meta text-muted sm:flex-row sm:items-center">
-                    <label className="inline-flex cursor-pointer select-none items-center gap-2">
+                    <label className="inline-flex min-h-6 cursor-pointer select-none items-center gap-2">
                       <input
                         type="checkbox"
                         className="h-4 w-4 accent-primary"

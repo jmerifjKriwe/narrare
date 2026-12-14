@@ -17,6 +17,7 @@ source that is not an ``http(s)://`` URL and a catalog path that does not
 exist would otherwise surface only when the listing or a download reads them.
 """
 
+import ipaddress
 from logging import getLogger
 from os import environ
 from pathlib import Path
@@ -28,7 +29,7 @@ from app.kernel.embeddings import get_embedding_provider_from_environment
 from app.kernel.llm.resolution import environment_provider
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Iterable, Mapping
 
 DEFAULT_ALLOWED_ORIGINS: frozenset[str] = frozenset(
     {
@@ -113,6 +114,97 @@ def allowed_origins(env: Mapping[str, str] | None = None) -> frozenset[str]:
         except ValueError as error:
             raise RuntimeError(f"NARRE_ALLOWED_ORIGINS is invalid: {error}") from error
     return DEFAULT_ALLOWED_ORIGINS | configured
+
+
+def _canonical_hostname(hostname: str) -> str:
+    """One spelling for a hostname, whichever side it arrived on.
+
+    Lowercased, trailing dots folded, IPv6 compressed. DNS names arrive
+    already in ASCII A-label (Punycode) form from both sides — origins via
+    ``URL.raw_host``, browsers via the ``Host`` header — so no IDNA codec
+    runs here: Python's builtin ``idna`` codec is IDNA 2003 and would map
+    ``ß`` to ``ss`` where browsers (and httpx) send ``xn--fa-hia``.
+    """
+    name = hostname.lower().rstrip(".")
+    if ":" in name:
+        return ipaddress.IPv6Address(name).compressed
+    try:
+        return str(ipaddress.IPv4Address(name))
+    except ValueError:
+        return name
+
+
+def _valid_port(port: str) -> bool:
+    return port.isascii() and port.isdigit() and 1 <= int(port) <= _MAX_PORT
+
+
+def hostnames_of(origins: Iterable[str]) -> frozenset[str]:
+    """The hostnames the given (already normalized) origins name, canonicalized.
+
+    Every origin's host goes through :func:`_canonical_hostname` — the same
+    spelling :func:`normalize_host_header` returns for a ``Host`` header.
+    """
+    return frozenset(
+        _canonical_hostname(URL(origin).raw_host.decode("ascii")) for origin in origins
+    )
+
+
+def allowed_hosts(env: Mapping[str, str] | None = None) -> frozenset[str]:
+    """The hostnames of :func:`allowed_origins`: what ``Host`` may name."""
+    return hostnames_of(allowed_origins(env))
+
+
+def normalize_host_header(value: str) -> str:
+    """The hostname a ``Host`` header names, or ``ValueError``.
+
+    The port is dropped (a configured name is allowed on any port, behind a
+    proxy or direct), case is folded, one trailing dot is folded and the
+    result is canonicalized exactly like an origin's host (A-labels,
+    compressed IPv6) — the hostname only, compared against
+    :func:`hostnames_of`. The header must be ASCII (a browser sends IDN
+    names as Punycode) with no whitespace or control characters anywhere.
+    Anything that is not a bare host with an optional numeric port in
+    1-65535 — empty, userinfo or path spellings, empty labels, brackets
+    around a non-IPv6 name, an unbracketed IPv6 literal — is refused
+    rather than repaired: a lenient reading could alias a foreign host
+    onto an allowed name.
+    """
+    if not value.isascii() or any(
+        character.isspace() or ord(character) < 0x20 or ord(character) == 0x7F
+        for character in value
+    ):
+        raise ValueError(f"not a host header: {value!r}")
+    candidate = value.lower()
+    if candidate.startswith("["):
+        end = candidate.find("]")
+        if end == -1:
+            raise ValueError(f"not a host header: {value!r}")
+        try:
+            hostname = ipaddress.IPv6Address(candidate[1:end]).compressed
+        except ValueError:
+            raise ValueError(f"not a host header: {value!r}") from None
+        rest = candidate[end + 1 :]
+        if rest and not (rest.startswith(":") and _valid_port(rest[1:])):
+            raise ValueError(f"not a host header: {value!r}")
+        return hostname
+    if "[" in candidate or "]" in candidate:
+        raise ValueError(f"not a host header: {value!r}")
+    hostname, colon, port = candidate.partition(":")
+    if colon and not _valid_port(port):
+        raise ValueError(f"not a host header: {value!r}")
+    if hostname.endswith("."):
+        hostname = hostname[:-1]
+    labels = hostname.split(".")
+    if (
+        not hostname
+        or any(not label or len(label) > 63 for label in labels)
+        or any(
+            not all(character.isalnum() or character in "-_" for character in label)
+            for label in labels
+        )
+    ):
+        raise ValueError(f"not a host header: {value!r}")
+    return _canonical_hostname(hostname)
 
 
 def fakes_allowed() -> bool:

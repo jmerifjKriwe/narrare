@@ -11,10 +11,10 @@ the client as an error.
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.kernel.auth import SetupRequiredError, current_user_id
+from app.kernel.auth import current_user_id
 from app.kernel.db.session import get_session
 from app.kernel.updates.schemas import UpdateDismiss, UpdateRead
 from app.kernel.updates.service import UpdateService
@@ -43,16 +43,10 @@ async def get_updates(service: ServiceDep, force: bool = False) -> UpdateRead:
     ``force`` bypasses the interval; the source is still only asked when the
     in-memory cache has no fresh answer, so a reload cannot spend the quota.
     """
-    try:
-        return await service.read(force=force)
-    except SetupRequiredError:
-        raise HTTPException(status_code=409, detail="setup required") from None
+    return await service.read(force=force)
 
 
 @router.post("/dismiss", response_model=UpdateRead)
 async def dismiss_update(payload: UpdateDismiss, service: ServiceDep) -> UpdateRead:
     """Stop announcing the carried version; a newer one announces again."""
-    try:
-        return await service.dismiss(payload.version)
-    except SetupRequiredError:
-        raise HTTPException(status_code=409, detail="setup required") from None
+    return await service.dismiss(payload.version)

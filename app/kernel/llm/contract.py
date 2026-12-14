@@ -12,7 +12,7 @@ from collections.abc import AsyncIterator  # noqa: TC003
 from dataclasses import dataclass
 from typing import Protocol
 
-from app.kernel.errors import ErrorCode
+from app.kernel.errors import DomainError, ErrorCode
 
 SOURCE_PREFIX = "SOURCE: "
 """A prompt that wants its answer to quote a supplied passage marks it with this
@@ -33,6 +33,14 @@ PURPOSE_INTERVIEW = "entity-interview"
 
 The template declares it, the interview's contract requires it, and the fake
 dispatches on it — the one line that tells an interview from any other prompt.
+"""
+
+PURPOSE_FREE_CHAT = "free-chat"
+"""The free chat's purpose: a conversational answer from the sources and the transcript.
+
+Like the interview's, the template declares it on its first line, the free
+chat's contract requires it, and the fake dispatches on it — onto the prose
+path, never a structured shape.
 """
 
 TYPE_PREFIX = "TYPE: "
@@ -174,12 +182,27 @@ class ProviderAuthError(RuntimeError):
     """
 
 
-class ModelDiscoveryError(RuntimeError):
+class ModelDiscoveryError(DomainError, RuntimeError):
     """The endpoint did not answer with a usable model list."""
 
+    status = 502
 
-class NoEndpointError(RuntimeError):
+
+class NoEndpointError(DomainError, RuntimeError):
     """This provider has no endpoint to list models from."""
+
+    status = 409
+
+
+class UnknownProviderKindError(ValueError):
+    """A provider row carries a kind no adapter serves.
+
+    Deliberately not a DomainError: request schemas reject unknown kinds at
+    the HTTP boundary, so reaching a kernel construction site with one is an
+    internal persistence or invariant corruption, not a client refusal.
+    Inheriting from ValueError keeps existing callers that wrap ValueError
+    working and lets an unhandled instance surface as a server fault.
+    """
 
 
 def error_code(failure: BaseException) -> ErrorCode:

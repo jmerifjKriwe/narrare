@@ -29,6 +29,7 @@ from app.capabilities.planning.e2e.helpers import (
     save_scenes,
     scene,
     set_theme,
+    write_scene,
 )
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.texts import t
@@ -102,6 +103,18 @@ def test_the_chronology_round_trip(page: Page, installed: Stack) -> None:
     expect(card).to_contain_text("Lin Chen")
     expect(card).to_contain_text("Kapitel 1")
     expect(page.get_by_test_id("timeline-ordered")).to_contain_text("1 eingeordnetes Ereignis")
+
+    # Task 8 (#1386/D2): the filled face stands under the page h1, its two
+    # sections as h2s.
+    h1 = page.get_by_role("heading", level=1)
+    expect(h1).to_have_count(1)
+    expect(h1).to_contain_text(t("planning.timeline.title"))
+    expect(
+        page.get_by_role("heading", name=t("planning.timeline.orderedSection"), level=2)
+    ).to_be_visible()
+    expect(
+        page.get_by_role("heading", name=t("planning.timeline.unorderedSection"), level=2)
+    ).to_be_visible()
 
     # The server's own row — the browser wrote what the API keeps.
     events = list_events(novel_id)
@@ -255,6 +268,22 @@ def test_the_filters_narrow_and_clear_honestly(page: Page, installed: Stack) -> 
     assert_accessible(page)
 
 
+def test_the_counters_name_a_scene_without_a_plan(page: Page, installed: Stack) -> None:
+    """A written scene no plan links is counted in its own unplanned bucket:
+    the chronology never dresses it as a planned scene."""
+    novel = create_novel("Das Signal")
+    novel_id = str(novel["id"])
+    chapter = create_chapter(novel_id, "Ankunft")
+    write_scene(str(chapter["id"]), "Der Schnee fiel seit Tagen.", title="Ankunft im Schnee")
+    create_event(novel_id, title="Der Große Bruch", date_label="2278", position=1)
+    _open(page, novel_id)
+
+    counters = page.get_by_test_id("timeline-counters")
+    expect(counters).to_contain_text("1 Szene ohne Plan")
+    # The unplanned scene is not folded into the plans' lifecycle count.
+    expect(counters).to_contain_text("0 geplante Szenen")
+
+
 def test_the_empty_chronology_keeps_the_sibling_doors(page: Page, installed: Stack) -> None:
     """The empty face never stands alone: the subbar's sibling doors walk
     to the storyboard and the causality strip and back, each answering with
@@ -264,6 +293,9 @@ def test_the_empty_chronology_keeps_the_sibling_doors(page: Page, installed: Sta
     novel_id = str(novel["id"])
     _open(page, novel_id)
     expect(page.get_by_test_id("timeline-empty")).to_be_visible()
+    # Task 8 (D2): the empty face still carries the one visible h1, no h2.
+    expect(page.get_by_role("heading", level=1)).to_have_count(1)
+    expect(page.get_by_role("heading", level=2)).to_have_count(0)
 
     page.get_by_test_id("timeline-storyboard-door").click()
     expect(page.get_by_test_id("storyboard-page")).to_be_visible()

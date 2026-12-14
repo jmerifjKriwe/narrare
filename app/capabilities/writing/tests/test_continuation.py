@@ -23,8 +23,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
 from app.api.main import app
-from app.capabilities.writing import router as writing_router
+from app.capabilities.writing import continuation_routes
 from app.capabilities.writing import service as writing_service
+from app.capabilities.writing.passages import PASSAGES_HEADING, PASSAGES_INTRO
 from app.capabilities.writing.prompts import (
     PredecessorScene,
     continuation_prompt,
@@ -93,7 +94,9 @@ async def test_audit_failure_does_not_truncate_the_response(
         media_type="text/event-stream",
         headers={},
     )
-    async with AsyncClient(transport=ASGITransport(app=response), base_url="http://test") as client:
+    async with AsyncClient(
+        transport=ASGITransport(app=response), base_url="http://localhost"
+    ) as client:
         result = await client.get("/")
     # ASGITransport asserts that more_body=False was received before returning.
     assert result.status_code == 200
@@ -198,7 +201,7 @@ async def test_disconnected_stream_is_audited_once(spec_version: str, frame: str
 
 def _client() -> AsyncClient:
     """Create an HTTP client that drives the real application through ASGI."""
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    return AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost")
 
 
 def _deltas(body: str) -> list[str]:
@@ -337,7 +340,7 @@ async def test_a_provider_that_dies_mid_stream_ends_with_its_coded_frame(
     async def _dying(session: AsyncSession, user_id: UUID, task_key: str) -> ResolvedProvider:
         return _resolved(_DyingProvider(failure))
 
-    monkeypatch.setattr(writing_router, "resolve_provider", _dying)
+    monkeypatch.setattr(continuation_routes, "resolve_provider", _dying)
     async with _client() as client:
         scene_id = await _create_scene(client)
         response = await client.post(f"/api/writing/scenes/{scene_id}/continue")
@@ -360,7 +363,7 @@ async def test_a_provider_that_dies_mid_stream_errors_and_audits_the_failure(
     async def _dying(session: AsyncSession, user_id: UUID, task_key: str) -> ResolvedProvider:
         return _resolved(_DyingProvider(RuntimeError("the provider died")))
 
-    monkeypatch.setattr(writing_router, "resolve_provider", _dying)
+    monkeypatch.setattr(continuation_routes, "resolve_provider", _dying)
     async with _client() as client:
         scene_id = await _create_scene(client)
         response = await client.post(f"/api/writing/scenes/{scene_id}/continue")
@@ -433,7 +436,7 @@ async def test_an_impossible_budget_pair_ends_the_stream_with_the_one_error_fram
             "no input room: max_output_tokens 5000 fills or exceeds context_window 4096"
         )
 
-    monkeypatch.setattr(writing_service, "allocate", _impossible)
+    monkeypatch.setattr("app.capabilities.writing.continuation.allocate", _impossible)
     async with _client() as client:
         scene_id = await _create_scene(client)
         response = await client.post(f"/api/writing/scenes/{scene_id}/continue")
@@ -554,7 +557,7 @@ async def test_the_continuation_request_carries_the_reservation_and_set_facts_on
     ) -> ResolvedProvider:
         return resolved
 
-    monkeypatch.setattr(writing_router, "resolve_provider", _resolved_probe)
+    monkeypatch.setattr(continuation_routes, "resolve_provider", _resolved_probe)
     async with _client() as client:
         scene_id = await _create_scene(client, body="Der Nebel kam von See.")
         response = await client.post(f"/api/writing/scenes/{scene_id}/continue")
@@ -1019,6 +1022,279 @@ def test_style_notes_are_omitted_when_the_novel_carries_neither_genre_nor_blurb(
     assert "Style notes:" not in prompt
 
 
+def test_a_passage_renders_under_the_research_heading_with_the_other_sections() -> None:
+    """One attached passage rides verbatim under its frame, after the
+    predecessors and before the style notes, with the blank separator."""
+    budgets = ContextBudgets(
+        immediate_text=2000, referenced_entities=500, recent_chapters=400, style_hints=200
+    )
+    passage = "The lighthouse keeper logged the fog horns in 1897."
+    prompt = continuation_prompt(
+        budgets=budgets,
+        novel_title="Der Nebel",
+        chapter_title="Ankunft",
+        body="Der Nebel kam von See.",
+        entities=[Entity(name="Mira", type="character", content="Die Wanderin.", aliases=[])],
+        predecessors=[_pred("Ursprung", "Mira kam.")],
+        genre="Mystery",
+        blurb="Ein Nebeljahr.",
+        passages=[passage],
+    )
+    assert PASSAGES_HEADING + "\n\n" + PASSAGES_INTRO + "\n\n" + passage in prompt
+    assert prompt.index("Referenced entities:") < prompt.index(PASSAGES_HEADING)
+    assert prompt.index("Previous chapters:") < prompt.index(PASSAGES_HEADING)
+    assert prompt.index(PASSAGES_HEADING) < prompt.index("Style notes:")
+    assert passage + "\n\nStyle notes:" in prompt
+
+
+def test_without_passages_the_prompt_is_the_pre_change_arrangement() -> None:
+    """No passages: the section is empty and the golden is byte for byte."""
+    budgets = ContextBudgets(
+        immediate_text=2000, referenced_entities=500, recent_chapters=400, style_hints=200
+    )
+    prompt = continuation_prompt(
+        budgets=budgets,
+        novel_title="Der Nebel",
+        chapter_title="Ankunft",
+        body="Der Nebel kam von See.",
+        entities=[Entity(name="Mira", type="character", content="Die Wanderin.", aliases=[])],
+        predecessors=[_pred("Ursprung", "Mira kam.")],
+        genre="Mystery",
+        blurb="Ein Nebeljahr.",
+        passages=(),
+    )
+    assert PASSAGES_HEADING not in prompt
+    assert prompt == (
+        "Novel: Der Nebel\n"
+        "Chapter: Ankunft\n"
+        "\n"
+        "Text so far:\n"
+        "Der Nebel kam von See.\n"
+        "\n"
+        "Referenced entities:\n"
+        "### Mira (character)\n"
+        "Die Wanderin.\n"
+        "\n"
+        "Previous chapters:\n"
+        "### Ursprung\n"
+        "Mira kam.\n"
+        "\n"
+        "Style notes:\n"
+        "Genre: Mystery\n"
+        "Blurb: Ein Nebeljahr.\n"
+        "\n"
+        "Continue the chapter in the same voice. Keep the language of the existing "
+        "text. Return only the new text, without a heading or commentary."
+    )
+
+
+def test_only_the_included_prefix_of_the_passages_renders() -> None:
+    """Whole-prefix packing: the second passage stays out whole."""
+    budgets = ContextBudgets(
+        immediate_text=2000, referenced_entities=500, recent_chapters=400, style_hints=0
+    )
+    first = "a" * 2000
+    second = "b" * 1000
+    prompt = continuation_prompt(
+        budgets=budgets,
+        novel_title="Der Nebel",
+        chapter_title="Ankunft",
+        body="Der Nebel kam von See.",
+        passages=[first, second],
+    )
+    assert PASSAGES_HEADING in prompt
+    assert first in prompt
+    assert second not in prompt
+
+
+def test_a_passage_is_financed_from_recent_chapters_before_entities() -> None:
+    """The donor: a passage fitting the recent-chapters slice shrinks the
+    predecessors and leaves the entities byte-identical."""
+    budgets = ContextBudgets(
+        immediate_text=2000, referenced_entities=500, recent_chapters=400, style_hints=0
+    )
+    entity = Entity(name="Mira", type="character", content="Die Wanderin.", aliases=[])
+    predecessors = [_pred("Ursprung", "P" * 1000)]
+    without = continuation_prompt(
+        budgets=budgets,
+        novel_title="Der Nebel",
+        chapter_title="Ankunft",
+        body="Der Nebel kam von See.",
+        entities=[entity],
+        predecessors=predecessors,
+    )
+    with_passage = continuation_prompt(
+        budgets=budgets,
+        novel_title="Der Nebel",
+        chapter_title="Ankunft",
+        body="Der Nebel kam von See.",
+        entities=[entity],
+        predecessors=predecessors,
+        passages=["Research note."],
+    )
+
+    def _section(text: str, start: str, end: str) -> str:
+        return text[text.index(start) : text.index(end)]
+
+    entities_without = _section(without, "Referenced entities:", "Previous chapters:")
+    entities_with = _section(with_passage, "Referenced entities:", "Previous chapters:")
+    assert entities_with == entities_without
+    predecessors_without = _section(without, "Previous chapters:", "Continue the chapter")
+    predecessors_with = _section(with_passage, "Previous chapters:", PASSAGES_HEADING)
+    assert len(predecessors_with) < len(predecessors_without)
+    assert "P" * 100 in predecessors_with
+
+
+def test_a_passage_larger_than_recent_chapters_is_financed_from_entities_next() -> None:
+    """The excess donor: past the recent-chapters slice, the entities slice
+    pays — the long entity body degrades to its name line."""
+    budgets = ContextBudgets(
+        immediate_text=2000, referenced_entities=600, recent_chapters=200, style_hints=0
+    )
+    entity = Entity(name="Mira", type="character", content="E" * 400, aliases=[])
+    without = continuation_prompt(
+        budgets=budgets,
+        novel_title="Der Nebel",
+        chapter_title="Ankunft",
+        body="Der Nebel kam von See.",
+        entities=[entity],
+    )
+    with_passage = continuation_prompt(
+        budgets=budgets,
+        novel_title="Der Nebel",
+        chapter_title="Ankunft",
+        body="Der Nebel kam von See.",
+        entities=[entity],
+        passages=["R" * 300],
+    )
+    assert "E" * 400 in without
+    assert "R" * 300 in with_passage
+    assert "E" * 400 not in with_passage
+    assert "Mira (character)" in with_passage
+
+
+def test_a_passage_past_both_donor_slices_is_financed_from_the_tail() -> None:
+    """Donor exhaustion, numerically: allocate(2048, 1024) allows 3584 chars
+    in all, recent+entities hold 1254 of them, and a 2000-char passage fits
+    the fixed 2400 ceiling while exceeding both donors. The excess over the
+    two donor slices is charged to immediate text, so the tail shrinks by
+    exactly that excess and the rendered prompt stays within the allowance
+    the profile allocated — the passage still rides whole (prefix intact)."""
+    budgets = allocate(context_window=2048, max_output_tokens=1024)
+    total = (
+        budgets.immediate_text
+        + budgets.referenced_entities
+        + budgets.recent_chapters
+        + budgets.style_hints
+    )
+    assert total == 3584
+    passage = "R" * 2000
+    section_len = len(PASSAGES_HEADING) + 2 + len(PASSAGES_INTRO) + 2 + len(passage) + 2
+    excess = section_len - budgets.recent_chapters - budgets.referenced_entities
+    assert excess > 0
+    body = "T" * 5000
+    without = continuation_prompt(
+        budgets=budgets, novel_title="Der Nebel", chapter_title="Ankunft", body=body
+    )
+    with_passage = continuation_prompt(
+        budgets=budgets,
+        novel_title="Der Nebel",
+        chapter_title="Ankunft",
+        body=body,
+        passages=[passage],
+    )
+    assert passage in with_passage
+    assert len(with_passage) <= total
+
+    # The tail pays the excess, character for character: the tail segment
+    # (between "Text so far:" and the blank line after it) is all T's.
+    def _tail(text: str) -> str:
+        return text.split("Text so far:\n", 1)[1].split("\n\n", 1)[0]
+
+    assert set(_tail(without)) == {"T"} == set(_tail(with_passage))
+    assert len(_tail(without)) - len(_tail(with_passage)) == excess
+
+
+def test_a_passage_past_both_nonempty_donors_displaces_them_and_rides_whole() -> None:
+    """#1325: donor exhaustion with both donors actually carrying content.
+
+    The charge exceeds the recent-chapters and referenced-entities slices
+    together, so neither donor gate can seat its section: the entity body,
+    its name line, the predecessor title separator and its body marker are
+    all absent, while the passage itself rides whole and the rendered prompt
+    stays within the whole allowance the profile allocated.
+    """
+    budgets = allocate(context_window=2048, max_output_tokens=1024)
+    total = (
+        budgets.immediate_text
+        + budgets.referenced_entities
+        + budgets.recent_chapters
+        + budgets.style_hints
+    )
+    entity = Entity(
+        name="Mira",
+        type="character",
+        content="ENTITY-CONTENT-MARKER " + "E" * 400,
+        aliases=[],
+    )
+    predecessor = _pred(
+        "PREDECESSOR-TITLE-MARKER",
+        "P" * 800 + " PREDECESSOR-BODY-MARKER",
+    )
+    passage = "R" * 2000
+    section_len = len(PASSAGES_HEADING) + 2 + len(PASSAGES_INTRO) + 2 + len(passage) + 2
+    assert section_len > budgets.recent_chapters + budgets.referenced_entities
+
+    body = "T" * 5000
+    without = continuation_prompt(
+        budgets=budgets,
+        novel_title="Der Nebel",
+        chapter_title="Ankunft",
+        body=body,
+        entities=[entity],
+        predecessors=[predecessor],
+    )
+    with_passage = continuation_prompt(
+        budgets=budgets,
+        novel_title="Der Nebel",
+        chapter_title="Ankunft",
+        body=body,
+        entities=[entity],
+        predecessors=[predecessor],
+        passages=[passage],
+    )
+
+    # The control proves the donors were carrying the markers before the
+    # passage pushed them wholly out.
+    assert "ENTITY-CONTENT-MARKER" in without
+    assert "PREDECESSOR-TITLE-MARKER" in without
+    assert "PREDECESSOR-BODY-MARKER" in without
+    assert passage in with_passage
+    assert "ENTITY-CONTENT-MARKER" not in with_passage
+    assert "Mira (character)" not in with_passage
+    assert "PREDECESSOR-TITLE-MARKER" not in with_passage
+    assert "PREDECESSOR-BODY-MARKER" not in with_passage
+    assert len(with_passage) <= total
+
+
+def test_a_passage_block_larger_than_the_whole_allowance_is_refused() -> None:
+    """The passage section alone exceeds every slice together: refuse by
+    name (``budget``) before any provider call instead of rendering over
+    the allocated input allowance."""
+    budgets = ContextBudgets(
+        immediate_text=300, referenced_entities=100, recent_chapters=50, style_hints=0
+    )
+    with pytest.raises(PromptRenderError) as raised:
+        continuation_prompt(
+            budgets=budgets,
+            novel_title="Der Nebel",
+            chapter_title="Ankunft",
+            body="Der Nebel kam von See.",
+            passages=["R" * 2000],
+        )
+    assert raised.value.reason == "budget"
+
+
 async def _fixture_novel(session: AsyncSession) -> Novel:
     """A novel with style facts, two predecessor chapters (one scene each) and three entities."""
     service = WritingService(session, LOCAL_USER_ID)
@@ -1197,6 +1473,133 @@ async def test_the_tail_is_the_active_scene_not_the_whole_chapter() -> None:
     assert "Dritte Szene aktiv." not in section
 
 
+async def _ingest_one_chunk(text: str, title: str = "Recherche") -> UUID:
+    """One library chunk through the knowledge capability's HTTP door
+    (multipart upload plus its public chunk list) — the attach source.
+    Writing tests never import knowledge's service; the door is the
+    contract."""
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
+        uploaded = await client.post(
+            "/api/knowledge/documents",
+            files={"file": (f"{title}.txt", text.encode("utf-8"), "text/plain")},
+            data={"title": title},
+        )
+        assert uploaded.status_code == 201, uploaded.text
+        chunks = await client.get(f"/api/knowledge/documents/{uploaded.json()['id']}/chunks")
+        assert chunks.status_code == 200, chunks.text
+    assert chunks.json()
+    return UUID(chunks.json()[0]["id"])
+
+
+async def test_the_service_continuation_carries_the_attached_passages() -> None:
+    """The service loads the scene's attached texts and the bundled template
+    places them under the research frame."""
+    passage = "The lighthouse keeper logged the fog horns in 1897."
+    chunk_id = await _ingest_one_chunk(passage)
+    async with Session() as session:
+        service = WritingService(session, LOCAL_USER_ID)
+        novel = await service.create_novel("Der Nebel")
+        chapter = await service.create_chapter(novel.id, "Ankunft")
+        scene = await service.create_scene(chapter.id, _scene_payload("Der Nebel kam von See."))
+        await service.attach_scene_passage(scene.id, chunk_id)
+        prompt = await service.continuation_prompt(scene.id)
+    assert PASSAGES_HEADING + "\n\n" + PASSAGES_INTRO + "\n\n" + passage in prompt
+    assert prompt.index("Text so far:") < prompt.index(PASSAGES_HEADING)
+    assert prompt.index(PASSAGES_HEADING) < prompt.index("Continue the chapter")
+
+
+async def test_an_override_omitting_passages_section_is_refused_only_when_passages_exist() -> None:
+    """An override that does not place the section must not drop attached
+    passages silently: with passages it refuses by name, without it renders."""
+    from app.kernel.prompts.models import PromptTemplateRepository
+
+    override = (
+        "Novel: {{ novel_title }}\nChapter: {{ chapter_title }}\n\n"
+        "Text so far:\n{{ tail }}\n\n"
+        "{{ entities_section }}{{ predecessors_section }}{{ style_section }}"
+        "Continue the chapter in the same voice."
+    )
+    chunk_id = await _ingest_one_chunk("The lighthouse keeper logged the fog horns in 1897.")
+    async with Session() as session:
+        await PromptTemplateRepository(session, LOCAL_USER_ID).save(
+            "writing.continuation", override, None
+        )
+        await session.commit()
+        service = WritingService(session, LOCAL_USER_ID)
+        novel = await service.create_novel("Der Nebel")
+        chapter = await service.create_chapter(novel.id, "Ankunft")
+        scene = await service.create_scene(chapter.id, _scene_payload("Der Nebel kam von See."))
+        prompt = await service.continuation_prompt(scene.id)
+        assert "Der Nebel kam von See." in prompt
+        assert PASSAGES_HEADING not in prompt
+
+        await service.attach_scene_passage(scene.id, chunk_id)
+        with pytest.raises(PromptRenderError) as raised:
+            await service.continuation_prompt(scene.id)
+    assert raised.value.detail == "attached passages are not placed by the active prompt template"
+
+
+async def test_an_override_trimming_the_passages_section_still_places_them() -> None:
+    """A whitespace-trimmed placement is a placement: the passages render in
+    full and the verbatim refusal does not fire."""
+    from app.kernel.prompts.models import PromptTemplateRepository
+
+    passage = "The lighthouse keeper logged the fog horns in 1897."
+    override = (
+        "Novel: {{ novel_title }}\nChapter: {{ chapter_title }}\n\n"
+        "Text so far:\n{{ tail }}\n\n"
+        "{{ entities_section }}{{ predecessors_section }}"
+        "{{ passages_section|trim }}"
+        "{{ style_section }}"
+        "Continue the chapter in the same voice."
+    )
+    chunk_id = await _ingest_one_chunk(passage)
+    async with Session() as session:
+        await PromptTemplateRepository(session, LOCAL_USER_ID).save(
+            "writing.continuation", override, None
+        )
+        await session.commit()
+        service = WritingService(session, LOCAL_USER_ID)
+        novel = await service.create_novel("Der Nebel")
+        chapter = await service.create_chapter(novel.id, "Ankunft")
+        scene = await service.create_scene(chapter.id, _scene_payload("Der Nebel kam von See."))
+        await service.attach_scene_passage(scene.id, chunk_id)
+        prompt = await service.continuation_prompt(scene.id)
+    assert PASSAGES_HEADING in prompt
+    assert PASSAGES_INTRO in prompt
+    assert passage in prompt
+
+
+async def test_an_override_uppercasing_the_passages_section_is_still_refused() -> None:
+    """A transform that does not preserve the stripped passage text still
+    refuses: the approved boundary is whitespace trimming alone."""
+    from app.kernel.prompts.models import PromptTemplateRepository
+
+    passage = "The lighthouse keeper logged the fog horns in 1897."
+    override = (
+        "Novel: {{ novel_title }}\nChapter: {{ chapter_title }}\n\n"
+        "Text so far:\n{{ tail }}\n\n"
+        "{{ entities_section }}{{ predecessors_section }}"
+        "{{ passages_section|upper }}"
+        "{{ style_section }}"
+        "Continue the chapter in the same voice."
+    )
+    chunk_id = await _ingest_one_chunk(passage)
+    async with Session() as session:
+        await PromptTemplateRepository(session, LOCAL_USER_ID).save(
+            "writing.continuation", override, None
+        )
+        await session.commit()
+        service = WritingService(session, LOCAL_USER_ID)
+        novel = await service.create_novel("Der Nebel")
+        chapter = await service.create_chapter(novel.id, "Ankunft")
+        scene = await service.create_scene(chapter.id, _scene_payload("Der Nebel kam von See."))
+        await service.attach_scene_passage(scene.id, chunk_id)
+        with pytest.raises(PromptRenderError) as raised:
+            await service.continuation_prompt(scene.id)
+    assert raised.value.detail == "attached passages are not placed by the active prompt template"
+
+
 async def test_earlier_chapters_scenes_arrive_nearest_first_with_separators() -> None:
     """Earlier chapters' scenes ride nearest first — chapter reverse, scenes
     reverse within each — with the chapter title as the boundary separator."""
@@ -1371,7 +1774,7 @@ async def test_the_prompt_flows_into_the_provider_call(monkeypatch: pytest.Monke
     ) -> ResolvedProvider:
         return _resolved(probe)
 
-    monkeypatch.setattr(writing_router, "resolve_provider", _probe_resolved)
+    monkeypatch.setattr(continuation_routes, "resolve_provider", _probe_resolved)
     async with _client() as client:
         scene_id = await _create_scene(client, body="Der Nebel kam von See.")
         response = await client.post(
@@ -1396,7 +1799,7 @@ async def test_the_prompt_is_not_trimmed(monkeypatch: pytest.MonkeyPatch) -> Non
     ) -> ResolvedProvider:
         return _resolved(probe)
 
-    monkeypatch.setattr(writing_router, "resolve_provider", _probe_resolved)
+    monkeypatch.setattr(continuation_routes, "resolve_provider", _probe_resolved)
     async with _client() as client:
         scene_id = await _create_scene(client, body="Der Nebel kam von See.")
         response = await client.post(
@@ -1422,7 +1825,7 @@ async def test_absent_null_and_empty_bodies_are_todays_prompt(
     ) -> ResolvedProvider:
         return _resolved(probe)
 
-    monkeypatch.setattr(writing_router, "resolve_provider", _probe_resolved)
+    monkeypatch.setattr(continuation_routes, "resolve_provider", _probe_resolved)
     async with _client() as client:
         scene_id = await _create_scene(client, body="Der Nebel kam von See.")
         if body is None:
@@ -1515,7 +1918,7 @@ async def test_a_prompt_the_window_cannot_hold_is_the_budget_frame(
     ) -> ResolvedProvider:
         return resolved
 
-    monkeypatch.setattr(writing_router, "resolve_provider", _small_window)
+    monkeypatch.setattr(continuation_routes, "resolve_provider", _small_window)
     async with _client() as client:
         scene_id = await _create_scene(client, body="Der Nebel kam von See.")
         bare = await client.post(f"/api/writing/scenes/{scene_id}/continue")
@@ -1575,7 +1978,7 @@ async def test_a_dying_provider_with_a_prompt_keeps_the_coded_frame(
     async def _dying(session: AsyncSession, user_id: UUID, task_key: str) -> ResolvedProvider:
         return _resolved(_DyingProvider(RuntimeError("the provider died")))
 
-    monkeypatch.setattr(writing_router, "resolve_provider", _dying)
+    monkeypatch.setattr(continuation_routes, "resolve_provider", _dying)
     async with _client() as client:
         scene_id = await _create_scene(client)
         response = await client.post(
@@ -1601,7 +2004,7 @@ async def test_a_continuation_without_a_provider_ends_the_stream_with_the_code(
     async def _missing(session: AsyncSession, user_id: UUID, task_key: str) -> None:
         return None
 
-    monkeypatch.setattr(writing_router, "resolve_provider", _missing)
+    monkeypatch.setattr(continuation_routes, "resolve_provider", _missing)
     async with _client() as client:
         scene_id = await _create_scene(client)
         response = await client.post(

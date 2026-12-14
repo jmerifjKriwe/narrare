@@ -44,6 +44,8 @@ import { useTranslation } from "@shell/lib/i18n";
 import { usePageTitle } from "@shell/lib/pageTitle";
 import { CARD_EYEBROW, FOCUS } from "@shell/ui/card";
 import { Icon } from "@shell/ui/icons";
+import { EmptyState, ErrorState, LoadingState } from "@shell/ui/feedback";
+import { SubBar } from "@shell/ui/subBar";
 import { useToast } from "@shell/ui/toast";
 
 import { EntityDossier } from "./EntityDossier";
@@ -141,113 +143,112 @@ export function DossiersPage() {
           the graph and the sources archive: the bar stands in EVERY state —
           pending, failed, empty, populated — so the sibling doors never
           vanish behind an honest face; only the body below it varies. */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-surface-container-low px-4 py-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="flex items-center gap-1.5 rounded-full border border-rule bg-card px-3 py-1 text-meta font-semibold text-foreground shadow-card">
+      <SubBar
+        heading
+        label={
+          <>
             <span className="text-primary">
               <Icon name="viewList" size={15} />
             </span>
             {t("knowledge.dossiers.title")}
-          </span>
-          <button
-            type="button"
-            data-testid="dossiers-graph-door"
-            onClick={goGraph}
-            className={`flex items-center gap-1.5 rounded-full border border-rule bg-card px-3 py-1 text-meta text-foreground shadow-card transition-colors hover:bg-surface-container ${FOCUS}`}
-          >
-            <Icon name="hub" size={14} /> {t("knowledge.graph.title")}
-          </button>
-          {/* The third sibling door (W5 Task 6): the sources archive keeps
-              the library's documents — no entity selection travels there. */}
-          <button
-            type="button"
-            data-testid="dossiers-sources-door"
-            onClick={() => {
-              void navigate({ to: SOURCES_PATH, params: { novelId }, search: {} });
-            }}
-            className={`flex items-center gap-1.5 rounded-full border border-rule bg-card px-3 py-1 text-meta text-foreground shadow-card transition-colors hover:bg-surface-container ${FOCUS}`}
-          >
-            <Icon name="autoStories" size={14} /> {t("knowledge.sources.title")}
-          </button>
-          <span aria-hidden="true" className="mx-1 h-4 w-px bg-rule" />
-          <div role="group" aria-label={t("knowledge.graph.allTypes")} className="flex flex-wrap items-center gap-1.5">
+          </>
+        }
+        actions={
+          <>
             <button
               type="button"
-              data-testid="dossier-type-tab"
-              aria-pressed={activeType === null}
-              onClick={() => setActiveType(null)}
-              className={tabClass(activeType === null)}
+              id="dossiers-new-dossier"
+              data-testid="dossiers-new-dossier"
+              onClick={() => setCreating(true)}
+              className={`flex items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-3 py-1 text-meta text-primary-foreground transition-colors hover:opacity-95 ${FOCUS}`}
             >
-              <Icon name="gridView" size={14} />
-              {t("knowledge.graph.allTypes")}
-              <span className={`rounded-full px-1.5 text-[11px] ${activeType === null ? "bg-primary/10" : "bg-surface-container-high"}`}>
-                {entityList.length}
-              </span>
+              <Icon name="plus" size={14} /> {t("knowledge.dossiers.newDossier")}
             </button>
-            {Object.keys(TYPE_KEYS).map((type) => {
-              const theme = typeTheme(type);
-              const active = activeType === type;
-              const count = typeCounts.get(type) ?? 0;
-              return (
-                <button
-                  key={type}
-                  type="button"
-                  data-testid="dossier-type-tab"
-                  aria-pressed={active}
-                  onClick={() => setActiveType(active ? null : type)}
-                  className={tabClass(active)}
-                >
-                  <span style={{ color: theme.var }}>
-                    <Icon name={entityTypeIcon(type)} size={14} />
-                  </span>
-                  {entityTypeLabel(t, type)}
-                  <span className={`rounded-full px-1.5 text-[11px] ${active ? "bg-primary/10" : "bg-surface-container-high"}`}>
-                    {count}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
+          </>
+        }
+      >
         <button
           type="button"
-          id="dossiers-new-dossier"
-          data-testid="dossiers-new-dossier"
-          onClick={() => setCreating(true)}
-          className={`flex items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-3 py-1 text-meta text-primary-foreground transition-colors hover:opacity-95 ${FOCUS}`}
+          data-testid="dossiers-graph-door"
+          onClick={goGraph}
+          className={`flex items-center gap-1.5 rounded-full border border-rule bg-card px-3 py-1 text-meta text-foreground shadow-card transition-colors hover:bg-surface-container ${FOCUS}`}
         >
-          <Icon name="plus" size={14} /> {t("knowledge.dossiers.newDossier")}
+          <Icon name="hub" size={14} /> {t("knowledge.graph.title")}
         </button>
-      </div>
+        {/* The third sibling door (W5 Task 6): the sources archive keeps
+            the library's documents — no entity selection travels there. */}
+        <button
+          type="button"
+          data-testid="dossiers-sources-door"
+          onClick={() => {
+            void navigate({ to: SOURCES_PATH, params: { novelId }, search: {} });
+          }}
+          className={`flex items-center gap-1.5 rounded-full border border-rule bg-card px-3 py-1 text-meta text-foreground shadow-card transition-colors hover:bg-surface-container ${FOCUS}`}
+        >
+          <Icon name="autoStories" size={14} /> {t("knowledge.sources.title")}
+        </button>
+        <span aria-hidden="true" className="mx-1 h-4 w-px bg-rule" />
+        <div role="group" aria-label={t("knowledge.graph.allTypes")} className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            data-testid="dossier-type-tab"
+            aria-pressed={activeType === null}
+            onClick={() => setActiveType(null)}
+            className={tabClass(activeType === null)}
+          >
+            <Icon name="gridView" size={14} />
+            {t("knowledge.graph.allTypes")}
+            <span className={`rounded-full px-1.5 text-[11px] ${activeType === null ? "bg-primary/10" : "bg-surface-container-high"}`}>
+              {entityList.length}
+            </span>
+          </button>
+          {Object.keys(TYPE_KEYS).map((type) => {
+            const theme = typeTheme(type);
+            const active = activeType === type;
+            const count = typeCounts.get(type) ?? 0;
+            return (
+              <button
+                key={type}
+                type="button"
+                data-testid="dossier-type-tab"
+                aria-pressed={active}
+                onClick={() => setActiveType(active ? null : type)}
+                className={tabClass(active)}
+              >
+                <span style={{ color: theme.var }}>
+                  <Icon name={entityTypeIcon(type)} size={14} />
+                </span>
+                {entityTypeLabel(t, type)}
+                <span className={`rounded-full px-1.5 text-[11px] ${active ? "bg-primary/10" : "bg-surface-container-high"}`}>
+                  {count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </SubBar>
 
       {/* The body — the honest state's own face; the bar above stays. */}
       {pending ? (
-        <div data-testid="dossiers-loading" className="flex min-h-0 flex-1 items-center justify-center">
-          <p role="status" className="text-body text-muted">
-            {t("knowledge.graph.loading")}
-          </p>
+        <div className="flex min-h-0 flex-1 items-center justify-center">
+          <LoadingState label={t("knowledge.graph.loading")} testId="dossiers-loading" />
         </div>
       ) : failed ? (
-        <div className="flex min-h-0 flex-1 items-center justify-center p-6">
-          <div role="alert" className="space-y-2 rounded-[var(--radius-surface)] border border-danger/40 bg-panel p-5 text-center">
-            <p className="text-body text-danger">{t("knowledge.dossiers.loadFailed")}</p>
-            <button
-              type="button"
-              onClick={retry}
-              className={`rounded border border-border bg-surface-container-low px-3 py-1.5 text-meta font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS}`}
-            >
-              {t("knowledge.graph.retry")}
-            </button>
-          </div>
+        <div className="flex min-h-0 flex-1 items-center justify-center">
+          <ErrorState
+            title={t("knowledge.dossiers.loadFailed")}
+            retryLabel={t("knowledge.graph.retry")}
+            onRetry={retry}
+          />
         </div>
       ) : entityList.length === 0 ? (
         <div className="flex min-h-0 flex-1 items-center justify-center p-6">
-          <div data-testid="dossiers-empty" className="max-w-sm space-y-2 rounded-[var(--radius-surface)] border border-border bg-panel p-8 text-center">
-            <span className="inline-block text-muted">
-              <Icon name="viewList" size={28} />
-            </span>
-            <p className="text-body font-semibold text-foreground">{t("knowledge.graph.empty")}</p>
-            <p className="text-meta text-muted">{t("knowledge.graph.emptyNote")}</p>
+          <div data-testid="dossiers-empty" className="w-full max-w-sm">
+            <EmptyState
+              icon={<Icon name="viewList" size={28} />}
+              title={t("knowledge.graph.empty")}
+              description={t("knowledge.graph.emptyNote")}
+            />
           </div>
         </div>
       ) : (
@@ -298,7 +299,7 @@ export function DossiersPage() {
                     <div
                       key={entity.id}
                       data-testid="dossier-card"
-                      className={`relative overflow-hidden rounded-[var(--radius-surface)] p-3 text-left transition-all has-[:focus-visible]:outline-hidden has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus ${
+                      className={`relative overflow-hidden rounded-[var(--radius-surface)] p-3 text-left transition-[background-color,box-shadow] has-[:focus-visible]:outline-hidden has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus ${
                         isSelected ? "bg-card shadow-overlay" : "bg-card/70 shadow-card hover:bg-card"
                       }`}
                     >
@@ -373,11 +374,11 @@ export function DossiersPage() {
               </EntityDossier>
             ) : (
               <div data-testid="dossiers-no-selection" className="flex h-full items-center justify-center p-6 lg:border-l lg:border-border">
-                <div className="max-w-sm space-y-2 rounded-[var(--radius-surface)] border border-border bg-panel p-8 text-center">
-                  <span className="inline-block text-muted">
-                    <Icon name="viewList" size={28} />
-                  </span>
-                  <p className="text-body text-muted">{t("knowledge.dossiers.noSelection")}</p>
+                <div className="w-full max-w-sm">
+                  <EmptyState
+                    icon={<Icon name="viewList" size={28} />}
+                    title={t("knowledge.dossiers.noSelection")}
+                  />
                 </div>
               </div>
             )}

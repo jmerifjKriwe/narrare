@@ -69,14 +69,22 @@ Pure rendering and wiring do not require unit tests.
 
 ## Gates and CI
 
-- `just check` — lint and types (ruff, Biome, pyright, tsc).
+- `just check` — lint, types, the brand invariants and the portable design tokens
+  (ruff and Biome for lint, pyright and tsc for types; the brand and
+  design-token legs are the private `check-brand` and `check-design-tokens`).
 - `just check-generated` — regenerates the capability views, the OpenAPI document,
   the typed client and the docs index; fails if the committed files change (CI
-  only: `pnpm dlx` needs the network).
+  only: the full generation run is not sub-second).
 - `just test` — backend integration suite, including the script tests under
   `scripts/tests/`. It runs on xdist workers by default — four at 4 GB or
   more available, two at 2 GB or more, else one, capped at the core count;
   `just test N` overrides (`0` is serial) and an attached run is always serial.
+- `just test-docs` — the documentation gates over its three files with
+  `--noconftest`, so no database is needed. It is not part of `verify`: the
+  `test` leg already collects those files under `app/` and `scripts/tests/`
+  (also the `testpaths` roots), so a separate leg would only duplicate them;
+  the recipe exists for the docs-only CI path and for running just those
+  files without the DB-bearing conftest.
 - `just test-frontend` — vitest unit suite. One isolated worker per file, but a
   local run runs at most half the machine's available parallelism at once (CI:
   two), so the runner's main process and foreign work keep the other half;
@@ -89,7 +97,9 @@ Pure rendering and wiring do not require unit tests.
   (rule 2), because it can break the harness, not a capability's code.
 - `just test-e2e-file <path|node>` — one E2E file or node, with the suite's marker and
   timeout and no resolver: the inner loop for a browser test (`--lf` passes through;
-  just joins the arguments unquoted, so a `-k` selection must be a single word).
+  `[positional-arguments]` and `"$@"` pass each argument separately to
+  `scripts.e2e_run --passthrough`, so a multi-word `-k` expression quoted as one
+  shell argument arrives intact).
 - `just fuzz [seconds]` — a bounded Atheris run over the interchange parser
   (advisory; weekly in CI via `fuzz.yml`, not part of `verify`).
 - `just verify` — check, test, test-frontend and the E2E, plus the production
@@ -98,16 +108,22 @@ Pure rendering and wiring do not require unit tests.
 - `just test-frontend-changed` — only the web tests the working tree touches;
   the inner loop for frontend work. Full suite via `test-frontend`.
 
-CI runs `just check`, `just check-generated`, `just test` and `just test-frontend`
-on every PR, plus the production build; the E2E narrows to the capabilities a
-change touches and runs in parallel per capability behind one `e2e` check. A push
-to `main` owes no E2E — the merge tree is the tree the PR tested — and the nightly
+On a code PR, CI runs one `just check` step in `_lint.yml` (all four legs),
+plus `just check-generated` on every lint run; the backend and frontend (web)
+suites run in their coverage variants, and the production build runs. Suite
+jobs are skipped on docs-only PRs: there the lint job substitutes the
+standalone portable-design-token check and `just test-docs` for `just check`,
+while `check-generated` still runs. The E2E narrows to the capabilities a
+change touches and runs in parallel, one runner per capability. A push to
+`main` owes no E2E — the merge tree is the tree the PR tested — and the nightly
 runs every suite, covering direct pushes too, when `main` moved.
 
 **Suite discovery.** All seven capability suites are back: `chat`, `knowledge`,
 `planning`, `prompts`, `settings`, `setup` and `writing`. Chat's suite is not a
 chat screen; it proves the built shell, API, database, retrieval and SSE
-contract. The shell suite `shell` joins this set when its `e2e/shell/`
+contract. The writing suite carries the chat dock UI leg
+(`app/capabilities/writing/e2e/test_chat_dock_e2e.py`). The shell suite
+`shell` joins this set when its `e2e/shell/`
 directory exists — `scripts/affected.py` discovers it the same way a
 capability's `e2e/` directory is discovered. The zero-suite interim answer
 remains only for a checkout that holds no capability E2E suite at all. The
@@ -115,6 +131,14 @@ suites choose both fake providers under the
 development switch `NARRE_ALLOW_FAKE=1` (`app/conftest.py`); a stack without the
 switch is the honest-state leg, where every AI surface reports that no model is
 configured.
+
+Local E2E runs are one at a time per machine: a second start exits 3 naming
+the holder (wait for it or stop it first), ports are allocated per run, and
+orphans from a killed run are reaped by the next run; attach mode is exempt.
+The guard lives in the fixed per-account `/tmp/narrare-e2e-<uid>`
+(independent of `TMPDIR` and `XDG_RUNTIME_DIR`; every session of the same
+account on the machine shares one lock and record set there, different
+accounts are separate), or in `$NARRE_E2E_GUARD_DIR` when that is set.
 
 All of them must pass. No new gate or tool is introduced here: it states
 expectations, not mechanisms. Adding a gate is governed by

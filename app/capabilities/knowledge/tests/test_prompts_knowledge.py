@@ -88,7 +88,7 @@ def _render(source: str, variables: dict[str, object]) -> str:
 
 def _client() -> AsyncClient:
     """Create an HTTP client that drives the real application through ASGI."""
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    return AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost")
 
 
 async def _run_lane_once() -> bool:

@@ -45,7 +45,7 @@ SPEC = app.openapi()
 
 
 def _client() -> AsyncClient:
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    return AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost")
 
 
 def _assert_declared(
@@ -140,7 +140,7 @@ async def test_entity_patch_and_delete_errors_are_the_declared_shapes() -> None:
 
     async with _client() as client:
         patch_404 = await client.patch(f"/api/knowledge/entities/{uuid4()}", json={"name": "Gone"})
-        patch_422_sentence = await client.patch(
+        patch_422_coded = await client.patch(
             f"/api/knowledge/entities/{mira.id}", json={"name": "   "}
         )
         patch_422_framework = await client.patch(
@@ -152,9 +152,10 @@ async def test_entity_patch_and_delete_errors_are_the_declared_shapes() -> None:
     assert patch_404.json()["detail"] == "entity not found"
     _assert_declared(path, "patch", 404, patch_404.json(), KnowledgeErrorRead)
 
-    assert patch_422_sentence.status_code == 422, patch_422_sentence.text
-    assert isinstance(patch_422_sentence.json()["detail"], str)
-    _assert_declared(path, "patch", 422, patch_422_sentence.json(), KnowledgeErrorRead)
+    assert patch_422_coded.status_code == 422, patch_422_coded.text
+    assert patch_422_coded.json()["detail"]["code"] == "entity-invalid"
+    assert patch_422_coded.json()["detail"]["field"] == "name"
+    _assert_declared(path, "patch", 422, patch_422_coded.json(), EntityInvalidRefusalBody)
 
     assert patch_422_framework.status_code == 422, patch_422_framework.text
     _assert_declared(path, "patch", 422, patch_422_framework.json(), KnowledgeValidationBody)

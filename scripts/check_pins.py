@@ -102,6 +102,12 @@ PINS: tuple[Pin, ...] = (
         upstream=("github", "pypa/pip-audit"),
     ),
     Pin(
+        name="syft",
+        files=((".github/workflows/publish.yml", 1),),
+        pattern=r"^[ \t]+syft-version:[ \t]+(v\d+\.\d+\.\d+)[ \t]*$",
+        upstream=("github", "anchore/syft"),
+    ),
+    Pin(
         name="pgvector",
         files=(
             (".github/workflows/_test.yml", 1),
@@ -110,11 +116,10 @@ PINS: tuple[Pin, ...] = (
             (".github/workflows/mutation.yml", 2),
             (".github/workflows/_e2e.yml", 1),
             (".github/workflows/screenshots.yml", 1),
-            # One ref in each workflow: the other carries the `# pg18`
-            # marker and belongs to the pin below. The upgrade gate's
-            # ref moved into the shared container-upgrade action.
-            (".github/workflows/publish.yml", 1),
-            (".github/workflows/release-gates.yml", 1),
+            (".github/workflows/demo-videos.yml", 1),
+            # One ref in the shared gates file: the other carries the
+            # `# pg18` marker and belongs to the pin below.
+            (".github/workflows/_container-gates.yml", 1),
             (".github/actions/container-smoke/action.yml", 1),
             (".github/actions/container-upgrade/action.yml", 1),
             ("docker-compose.dev.yml", 2),
@@ -131,10 +136,7 @@ PINS: tuple[Pin, ...] = (
     ),
     Pin(
         name="pgvector-pg18",
-        files=(
-            (".github/workflows/publish.yml", 1),
-            (".github/workflows/release-gates.yml", 1),
-        ),
+        files=((".github/workflows/_container-gates.yml", 1),),
         # The prepared-server topology: PostgreSQL 18, superuser provisioning.
         pattern=(
             r"^[ \t]+(?:image:[ \t]*)?['\"]?pgvector/pgvector@(sha256:[0-9a-f]{64})"
@@ -144,13 +146,22 @@ PINS: tuple[Pin, ...] = (
     ),
     Pin(
         name="postgres",
-        files=(
-            (".github/workflows/publish.yml", 1),
-            (".github/workflows/release-gates.yml", 1),
-        ),
+        files=((".github/workflows/_container-gates.yml", 1),),
         # A plain PostgreSQL, refused by name where pgvector is missing.
         pattern=r"^[ \t]+(?:image:[ \t]*)?['\"]?postgres:17@(sha256:[0-9a-f]{64})",
         upstream=("docker", "library/postgres", "17"),
+    ),
+    Pin(
+        name="just",
+        files=(
+            (".github/actions/setup/action.yml", 1),
+            (".mise.toml", 1),
+        ),
+        pattern=(
+            r'^[ \t]*(?:just[ \t]*=|default:)[ \t]+"(\d+\.\d+\.\d+)"'
+            r"[ \t]+# just-version-pin$"
+        ),
+        upstream=("github", "casey/just"),
     ),
 )
 

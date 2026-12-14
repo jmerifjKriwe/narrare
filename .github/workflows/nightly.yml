@@ -107,7 +107,7 @@ jobs:
         with:
           # Nothing below pushes; the token has no work to persist.
           persist-credentials: false
-      - uses: ./.github/actions/setup # zizmor: ignore[self-repository] — actionlint 1.7.12 rejects `$/`
+      - uses: ./.github/actions/setup # zizmor: ignore[self-repository] — actionlint 1.17.1 rejects `$/`
       - name: Export locked requirements
         # --locked: judge the committed lockfile, not a fresh resolution.
         run: uv export --locked --format requirements-txt --output-file /tmp/requirements.txt
@@ -133,7 +133,7 @@ jobs:
   # inputs.
   #
   # `./`, not `$/`: same trade as ci.yml's comment — the pinned actionlint
-  # image (1.7.12) does not know the self-repository syntax zizmor prefers.
+  # image (1.17.1) does not know the self-repository syntax zizmor prefers.
   # Flip to `$/` when the actionlint pin is bumped past the version that
   # understands `$/`, or when `sha_pinning_required` rejects the `./`
   # reference.
@@ -146,7 +146,6 @@ jobs:
     with:
       python-version: "3.14"
       pnpm-version: "11.5.2"
-      just-version: "1.58.0"
 
   # The Python suite — one definition for every workflow: `_test.yml`.
   # Same job name as ci.yml's caller, so `nightly-result` still names
@@ -156,7 +155,7 @@ jobs:
   # issue instead and never instruments here.
   #
   # `./`, not `$/`: same trade as `_lint.yml`'s comment — the pinned
-  # actionlint image (1.7.12) does not know the self-repository syntax
+  # actionlint image (1.17.1) does not know the self-repository syntax
   # zizmor prefers. Flip to `$/` when the actionlint pin is bumped past
   # the version that understands `$/`, or when `sha_pinning_required`
   # rejects the `./` reference.
@@ -184,7 +183,7 @@ jobs:
         with:
           # Nothing below pushes; the token has no work to persist.
           persist-credentials: false
-      - uses: ./.github/actions/setup # zizmor: ignore[self-repository] — actionlint 1.7.12 rejects `$/`
+      - uses: ./.github/actions/setup # zizmor: ignore[self-repository] — actionlint 1.17.1 rejects `$/`
         with:
           python: "false"
       - run: just test-frontend
@@ -201,7 +200,7 @@ jobs:
         with:
           # Nothing below pushes; the token has no work to persist.
           persist-credentials: false
-      - uses: ./.github/actions/setup # zizmor: ignore[self-repository] — actionlint 1.7.12 rejects `$/`
+      - uses: ./.github/actions/setup # zizmor: ignore[self-repository] — actionlint 1.17.1 rejects `$/`
         with:
           python: "false"
       - run: just build
@@ -215,7 +214,7 @@ jobs:
   # name, so `nightly-result` still names `e2e-suites`.
   #
   # `./`, not `$/`: same trade as `_lint.yml`'s comment — the pinned
-  # actionlint image (1.7.12) does not know the self-repository syntax
+  # actionlint image (1.17.1) does not know the self-repository syntax
   # zizmor prefers. Flip to `$/` when the actionlint pin is bumped past
   # the version that understands `$/`, or when `sha_pinning_required`
   # rejects the `./` reference.
@@ -281,7 +280,7 @@ jobs:
             echo "::error::image is $size bytes, over the 450 MB ceiling"
             exit 1
           fi
-      - uses: ./.github/actions/container-smoke # zizmor: ignore[self-repository] — actionlint 1.7.12 rejects `$/`
+      - uses: ./.github/actions/container-smoke # zizmor: ignore[self-repository] — actionlint 1.17.1 rejects `$/`
         with:
           image: narrare:nightly
 

@@ -10,11 +10,14 @@ from app.kernel.contracts.models import (
     WORD_GOAL_MAX,
     WORD_GOAL_MIN,
 )
+from app.kernel.errors import DomainError
 from app.kernel.language_tag import fold_language_tag, is_language_tag
 
 
-class InvalidNovelUpdateError(ValueError):
+class InvalidNovelUpdateError(DomainError, ValueError):
     """A metadata edit breaks the novel contract; ``field`` names the offender."""
+
+    status = 422
 
     def __init__(self, field: str) -> None:
         super().__init__(f"invalid {field}")

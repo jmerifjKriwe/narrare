@@ -48,7 +48,9 @@ def test_transcript_time_uses_each_ui_locales_clock_style() -> None:
 def test_init_script_installs_clock_pointer_and_key_cap() -> None:
     script = init_script("en")
 
-    assert "toLocaleTimeString" in script
+    assert "Intl.DateTimeFormat" in script
+    assert "12:00 PM" in script
+    assert "toLocaleTimeString" not in script
     assert script.endswith(OVERLAY_SCRIPT)
 
 
@@ -666,6 +668,76 @@ def test_produce_uses_a_private_sheets_root_instead_of_the_predictable_parent(
     assert stat.S_IMODE(destination.parent.stat().st_mode) == 0o700
     assert destination.parent.stat().st_uid == demo_video_cli.os.geteuid()
     assert f"review sheets: {destination}" in capsys.readouterr().out
+
+
+def test_produce_removes_stale_sheets_roots_but_never_symlinks(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    output, recipe_path, _events = _render_fixture(tmp_path, monkeypatch, _probe_payload())
+    temp_root = tmp_path / "temp"
+    temp_root.mkdir()
+    stale = temp_root / "narrare-demo-video-old123"
+    (stale / "demo").mkdir(parents=True)
+    (stale / "demo" / "keep.txt").write_text("stale", encoding="utf-8")
+    other = temp_root / "narrare-demo-video-other1"
+    (other / "entity-interview").mkdir(parents=True)
+    (other / "entity-interview" / "keep.txt").write_text("other", encoding="utf-8")
+    sentinel = tmp_path / "sentinel"
+    sentinel.mkdir()
+    marker = sentinel / "keep.txt"
+    marker.write_text("keep", encoding="utf-8")
+    link = temp_root / "narrare-demo-video-link"
+    link.symlink_to(sentinel, target_is_directory=True)
+
+    def record_sheets(
+        ffmpeg: Path,
+        rendered: Path,
+        props: object,
+        destination: Path,
+    ) -> list[Path]:
+        return []
+
+    monkeypatch.setattr(demo_video_cli.tempfile, "gettempdir", lambda: str(temp_root))
+    monkeypatch.setattr(demo_video_cli, "write_sheets", record_sheets)
+
+    demo_video_cli.produce(recipe_path, output)
+
+    assert not stale.exists()
+    assert (other / "entity-interview" / "keep.txt").read_text(encoding="utf-8") == "other"
+    assert marker.read_text(encoding="utf-8") == "keep"
+    assert link.is_symlink()
+
+
+def test_produce_keeps_sheets_roots_owned_by_another_user(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    output, recipe_path, _events = _render_fixture(tmp_path, monkeypatch, _probe_payload())
+    temp_root = tmp_path / "temp"
+    temp_root.mkdir()
+    stale = temp_root / "narrare-demo-video-foreign1"
+    (stale / "demo").mkdir(parents=True)
+    (stale / "demo" / "keep.txt").write_text("foreign", encoding="utf-8")
+
+    def record_sheets(
+        ffmpeg: Path,
+        rendered: Path,
+        props: object,
+        destination: Path,
+    ) -> list[Path]:
+        return []
+
+    def wrong_uid() -> int:
+        return 999999
+
+    monkeypatch.setattr(demo_video_cli.tempfile, "gettempdir", lambda: str(temp_root))
+    monkeypatch.setattr(demo_video_cli.os, "geteuid", wrong_uid)
+    monkeypatch.setattr(demo_video_cli, "write_sheets", record_sheets)
+
+    demo_video_cli.produce(recipe_path, output)
+
+    assert (stale / "demo" / "keep.txt").read_text(encoding="utf-8") == "foreign"
 
 
 def test_failed_sheets_do_not_stop_publication(

@@ -125,7 +125,7 @@ describe("layoutGraph — same data, same positions, no randomness", () => {
 
   it("a larger web stays deterministic and finite", () => {
     const many = entities(...Array.from({ length: 24 }, (_, i) => `n${i}`));
-    const ring = many.map((e, i) => edge(e.id, many[(i + 1) % many.length].id));
+    const ring = many.map((e, i) => edge(e.id, many[(i + 1) % many.length]!.id));
     const first = layoutGraph(many, ring);
     const second = layoutGraph(many, ring);
     expect(positionsOf(first)).toEqual(positionsOf(second));
@@ -162,7 +162,7 @@ describe("layoutGraph — the canon's names are the key, never the server's UUID
       { id: "z-id", name: "Apple" },
     ];
     const seats = (rows: readonly { id: string; name: string }[]): Record<string, Point> => {
-      const layout = layoutGraph(rows, [edge(rows[0].id, rows[1].id)]);
+      const layout = layoutGraph(rows, [edge(rows[0]!.id, rows[1]!.id)]);
       const byLowerName: Record<string, Point> = {};
       for (const row of rows) {
         const point = layout.get(row.id);
@@ -182,7 +182,7 @@ describe("layoutGraph — the canon's names are the key, never the server's UUID
       { id: "bbbbbbbb-2222-4222-8222-222222222222", name: "Mira" },
       { id: "cccccccc-3333-4333-8333-333333333333", name: "Kavic" },
     ];
-    const relations = [edge(rows[0].id, rows[2].id), edge(rows[1].id, rows[2].id)];
+    const relations = [edge(rows[0]!.id, rows[2]!.id), edge(rows[1]!.id, rows[2]!.id)];
     const layout = layoutGraph(rows, relations);
     const reversed = [...rows].reverse();
     const reversedLayout = layoutGraph(reversed, [...relations].reverse());
@@ -194,7 +194,7 @@ describe("layoutGraph — the canon's names are the key, never the server's UUID
       expect(reversedSeat).toEqual(forwardSeat);
     }
     // The two namesakes are two seats, not one collapsed row.
-    expect(layout.get(rows[0].id)).not.toEqual(layout.get(rows[1].id));
+    expect(layout.get(rows[0]!.id)).not.toEqual(layout.get(rows[1]!.id));
   });
 });
 
