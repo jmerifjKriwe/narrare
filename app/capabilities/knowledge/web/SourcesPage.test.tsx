@@ -406,6 +406,7 @@ describe("the upload fires the real multipart", () => {
     expect(within(alert).queryByRole("button", { name: catalogText(de, "knowledge.graph.retry") })).toBeNull();
     const link = within(alert).getByRole("link", { name: catalogText(de, "errors.aiSetup") });
     expect(link.getAttribute("href")).toBe("/settings/ai-regeln");
+    expect(link.className).toContain("min-h-6");
   });
 
   it("an upload refused by the AI switch reads its own notice with the door, no retry", async () => {
@@ -450,6 +451,9 @@ describe("the upload fires the real multipart", () => {
     await waitFor(() =>
       expect(api.GET.mock.calls.filter(([p]) => p === "/api/knowledge/documents").length).toBeGreaterThanOrEqual(2),
     );
+    expect(
+      within(alert).getByRole("button", { name: catalogText(de, "knowledge.graph.retry") }).className,
+    ).toContain("min-h-6");
     fireEvent.click(within(alert).getByRole("button", { name: catalogText(de, "knowledge.graph.retry") }));
     expect(await screen.findByText("Neue Quelle.txt")).toBeTruthy();
     expect(uploads).toBe(2);
@@ -624,6 +628,7 @@ describe("the semantic search round-trips the real query", () => {
     expect(within(alert).getByText(catalogText(de, "errors.embeddingNotConfigured"))).toBeTruthy();
     const link = within(alert).getByRole("link", { name: catalogText(de, "errors.aiSetup") });
     expect(link.getAttribute("href")).toBe("/settings/ai-regeln");
+    expect(link.className).toContain("min-h-6");
   });
 
   it("a search while the AI is switched off shows its own notice and the same way", async () => {
@@ -997,6 +1002,7 @@ describe("the not-configured alert links the catalogue", () => {
     expect(within(alert).getByText(catalogText(de, "knowledge.sources.embedding.notConfiguredBody"))).toBeTruthy();
     const link = within(alert).getByRole("link", { name: catalogText(de, "knowledge.sources.embedding.chooseModel") });
     expect(link.getAttribute("href")).toBe("/settings/ai-regeln#sektion-einbettung");
+    expect(link.className).toContain("min-h-6");
     expect(screen.queryByTestId("sources-reembed-alert")).toBeNull();
   });
 });
@@ -1178,5 +1184,25 @@ describe("the face speaks du-tone in every catalog — no German fallback", () =
     }
     expect(catalogText(de, "knowledge.sources.description")).toContain("deine");
     expect(catalogText(de, "knowledge.sources.emptyNote")).toContain("dein");
+  });
+});
+
+describe("Task 7: the sources h1 stands conformed, once", () => {
+  it("carries the one visible h1 at the shared text-3xl size", async () => {
+    await renderSources();
+    await screen.findAllByTestId("sources-document");
+    const headings = screen.getAllByRole("heading", { level: 1 });
+    expect(headings).toHaveLength(1);
+    expect(headings[0]!.textContent).toBe(catalogText(de, "knowledge.sources.title"));
+    expect(headings[0]!.className).toContain("text-3xl");
+    expect(headings[0]!.className).not.toContain("text-2xl");
+  });
+
+  it("the primary upload doors name their transitioned properties (#1388)", async () => {
+    await renderSources();
+    await screen.findAllByTestId("sources-document");
+    const upload = screen.getByTestId("sources-upload");
+    expect(upload.className).not.toContain("transition-all");
+    expect(upload.className).toContain("transition-[opacity,background-color]");
   });
 });

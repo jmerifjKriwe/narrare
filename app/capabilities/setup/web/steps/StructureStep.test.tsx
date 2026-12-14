@@ -104,7 +104,7 @@ describe("the structure step — the draft's catalog", () => {
     renderStructure();
 
     expect(
-      await screen.findByRole("heading", { level: 1, name: catalogText(de, "setup.structure.heroTitle") }),
+      await screen.findByRole("heading", { level: 2, name: catalogText(de, "setup.structure.heroTitle") }),
     ).toBeTruthy();
     // The tab's name is pushed by `usePageTitle`'s effect, one commit after the
     // heading exists — and the shell's `applyBaseTitle` effect re-composes it
@@ -298,7 +298,7 @@ describe("the structure step — the basis banner and the honest status", () => 
     storePreSetupLocale("en");
     renderStructure("/setup/structure?demo=im-stillen-wald");
     await screen.findByRole("heading", {
-      level: 1,
+      level: 2,
       name: en["setup.structure.heroTitle"],
     });
 
@@ -316,7 +316,7 @@ describe("the structure step — the basis banner and the honest status", () => 
 
     // The German face keeps the archive's own title.
     fireEvent.click(screen.getByRole("radio", { name: "Deutsch" }));
-    await screen.findByRole("heading", { level: 1, name: catalogText(de, "setup.structure.heroTitle") });
+    await screen.findByRole("heading", { level: 2, name: catalogText(de, "setup.structure.heroTitle") });
     expect(
       screen.getAllByText(t("setup.structure.banner.demoTitle", { title: "Im Stillen Wald" })),
     ).toHaveLength(2);
@@ -357,7 +357,7 @@ describe("the structure step's header", () => {
     expect(radios[0]!.getAttribute("aria-checked")).toBe("true");
 
     fireEvent.click(screen.getByRole("radio", { name: "English" }));
-    await screen.findByRole("heading", { level: 1, name: en["setup.structure.heroTitle"] });
+    await screen.findByRole("heading", { level: 2, name: en["setup.structure.heroTitle"] });
     expect(api.PATCH).toHaveBeenCalledWith("/api/settings", { body: { locale: "en" } });
   });
 });
@@ -398,6 +398,24 @@ describe("the structure step — the live preview and the keyboard", () => {
     fireEvent.keyDown(first, { key: "ArrowDown" });
     await waitFor(() => expect(address(router).typology).toBe("pantser"));
     expect(typologyRadio("pantser").getAttribute("aria-checked")).toBe("true");
+  });
+});
+
+describe("Task 10 — heading ownership and the word-target slider (D2/D3)", () => {
+  it("the WizardHeader owns the one h1; the step hero stands below it as the step title", async () => {
+    renderStructure();
+    await screen.findByRole("heading", { level: 1, name: catalogText(de, "setup.welcome.wordmark") });
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    expect(
+      screen.getByRole("heading", { level: 2, name: catalogText(de, "setup.structure.heroTitle") }),
+    ).toBeTruthy();
+    expect(screen.getAllByRole("banner")).toHaveLength(1);
+  });
+
+  it("the word-target slider carries a 24px hit area (D3)", async () => {
+    renderStructure();
+    await screen.findByRole("heading", { level: 1 });
+    expect(screen.getByRole("slider").className).toContain("min-h-6");
   });
 });
 

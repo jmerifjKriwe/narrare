@@ -4,6 +4,7 @@ import { Fragment } from "react";
 import { useTranslation, type MessageKey } from "@shell/lib/i18n";
 import { LanguageSwitcher } from "@shell/lib/language";
 import { Icon } from "@shell/ui/icons";
+import { FOCUS, SERIF } from "@shell/ui/card";
 
 /**
  * The wizard's shared header chrome — one home for the bar the five ported
@@ -29,19 +30,22 @@ import { Icon } from "@shell/ui/icons";
  * the pulsing primary dot) — and the rest wait with their number. The last
  * step never links forward: nothing follows the binding.
  *
+ * Task 10 (D2): the header owns the setup h1 — the brand wordmark in the
+ * always-visible brand block is the one level-1 heading, and the step
+ * heroes below demote to step titles. (Fix round, review I1: the
+ * stepper nav is `hidden` below `md`, so a heading inside it would
+ * leave phone-width views with no accessible h1 at all.) The landmark
+ * carries an explicit `banner` role: the shell's one `<main>` wraps
+ * every standalone route, which would scope a bare `<header>` to
+ * generic content (the audit's banner-0 setup routes); the explicit role
+ * names the wizard chrome for what it is, exactly one per setup view.
+ *
  * While the binding POST is in flight the step locks the header (`locked`):
  * the done steps keep their check and label but stop being Links — disabled
  * items in the wizard's own disabled language (`cursor-not-allowed
  * opacity-50`), so no one walks back to edit answers the POST is already
  * committing. The switcher and help stay as they are.
  */
-
-/** The brand serif, the BookCover pattern: one stack, read from the token. */
-const SERIF = "[font-family:var(--font-serif)]";
-
-/** The shell's focus ring on every control the header offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
 
 /** The five steps in the drafts' order; the done ones link back, keeping
  *  the search. The const keeps each `to` a literal the router checks. */
@@ -67,7 +71,7 @@ export function WizardHeader({
   return (
     // Sticky, the drafts' surface-bright bar; the inner line wraps so the
     // right controls stay reachable in every catalog at every width.
-    <header className="sticky top-0 z-30 w-full bg-surface shadow-sm">
+    <header role="banner" className="sticky top-0 z-30 w-full bg-surface shadow-sm">
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 gap-y-2 px-6 py-3">
         {/* Brand & context */}
         <div className="flex items-center gap-2.5">
@@ -78,9 +82,9 @@ export function WizardHeader({
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <span className="text-emph font-semibold tracking-tight text-foreground">
+              <h1 className="text-emph font-semibold tracking-tight text-foreground">
                 {t("setup.welcome.wordmark")}
-              </span>
+              </h1>
               <span aria-hidden="true" className="text-meta text-outline-variant">
                 /
               </span>
@@ -192,6 +196,10 @@ export function WizardHeader({
           </button>
         </div>
       </div>
+      {/* Skip-link destination: the shell skip link lands here on
+          standalone routes — after every banner control — so the next
+          Tab reaches step content, not the completed-step links. */}
+      <span id="skip-destination" tabIndex={-1} className="sr-only" />
     </header>
   );
 }

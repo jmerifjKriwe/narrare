@@ -31,7 +31,7 @@
  *
  * New-entity creation (W9) moved to `entityCreate/` in Task 11; this module
  * keeps the shared modal frame it rides (`Modal`, `FormHeader`, `Spinner`,
- * `INPUT`, the schema's bounds) beside the edit, delete and merge family.
+ * the schema's bounds) beside the edit, delete and merge family.
  *
  * The module imports no other capability (rule 1): the busy spinner and the
  * error line are re-owned here on the shell's tokens, the writing family's
@@ -44,5 +44,5 @@
 
 export { DeleteDocumentDialog } from "./documentDialogs";
 export { DeleteEntityDialog, EditEntityDialog } from "./entityDialogs";
-export { FormHeader, INPUT, Modal, NAME_MAX, RELATION_TYPE_MAX, Spinner } from "./dialogPrimitives";
+export { FormHeader, Modal, NAME_MAX, RELATION_TYPE_MAX, Spinner } from "./dialogPrimitives";
 export { CreateRelationDialog, DeleteRelationDialog, EditRelationDialog, MergeDialog } from "./relationDialogs";

@@ -737,3 +737,80 @@ describe("the panels' viewport law (#926)", () => {
     expect(confirm.className).toContain("overflow-y-auto");
   });
 });
+
+describe("Task 7 form wiring: the shared standard reaches the knowledge dialogs (D8)", () => {
+  it("a refused blank name wires aria-invalid and describedby to its error", () => {
+    const Harness = harness((close) => <EditEntityDialog entity={MAYA} openerId="opener" onClose={close} />);
+    mount(Harness);
+    openDialog();
+    const name = screen.getByLabelText(catalogText(de, "knowledge.crud.nameLabel")) as HTMLInputElement;
+    fireEvent.change(name, { target: { value: "   " } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.save") }));
+    expect(name.getAttribute("aria-invalid")).toBe("true");
+    const describedBy = name.getAttribute("aria-describedby") ?? "";
+    expect(describedBy).not.toBe("");
+    const errorEl = document.getElementById(describedBy.split(" ")[0]!);
+    expect(errorEl?.textContent).toContain(catalogText(de, "knowledge.crud.nameRequired"));
+  });
+
+  it("the relation create wires the from select's error to the field", () => {
+    const Harness = harness((close) => (
+      <CreateRelationDialog novelId={NOVEL_ID} entities={ENTITIES} from={null} openerId="opener" onClose={close} />
+    ));
+    mount(Harness);
+    openDialog();
+    const from = screen.getByLabelText(catalogText(de, "knowledge.crud.fromLabel")) as HTMLSelectElement;
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.toLabel")), { target: { value: "e2" } });
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.relationTypeLabel")), { target: { value: "ally_of" } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.save") }));
+    expect(from.getAttribute("aria-invalid")).toBe("true");
+    const describedBy = from.getAttribute("aria-describedby") ?? "";
+    expect(describedBy).not.toBe("");
+    expect(document.getElementById(describedBy.split(" ")[0]!)?.textContent).toContain(
+      catalogText(de, "knowledge.crud.fromRequired"),
+    );
+  });
+
+  it("the relation type field keeps its hint describedby beside the error", () => {
+    const Harness = harness((close) => (
+      <CreateRelationDialog novelId={NOVEL_ID} entities={ENTITIES} from={null} openerId="opener" onClose={close} />
+    ));
+    mount(Harness);
+    openDialog();
+    const type = screen.getByLabelText(catalogText(de, "knowledge.crud.relationTypeLabel")) as HTMLInputElement;
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.fromLabel")), { target: { value: "e1" } });
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.toLabel")), { target: { value: "e2" } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.save") }));
+    expect(type.getAttribute("aria-invalid")).toBe("true");
+    const ids = (type.getAttribute("aria-describedby") ?? "").split(" ").filter(Boolean);
+    const texts = ids.map((id) => document.getElementById(id)?.textContent ?? "");
+    expect(texts.some((text) => text.includes(catalogText(de, "knowledge.crud.relationTypeHint")))).toBe(true);
+    expect(texts.some((text) => text.includes(catalogText(de, "knowledge.crud.relationTypeRequired")))).toBe(true);
+  });
+
+  it("the relation edit's hint stands describedby the type field", () => {
+    const Harness = harness((close) => (
+      <EditRelationDialog relation={R1} entities={ENTITIES} openerId="opener" onClose={close} />
+    ));
+    mount(Harness);
+    openDialog();
+    const type = screen.getByLabelText(catalogText(de, "knowledge.crud.relationTypeLabel")) as HTMLInputElement;
+    const ids = (type.getAttribute("aria-describedby") ?? "").split(" ").filter(Boolean);
+    const texts = ids.map((id) => document.getElementById(id)?.textContent ?? "");
+    expect(texts.some((text) => text.includes(catalogText(de, "knowledge.crud.editRelationHint")))).toBe(true);
+  });
+});
+
+describe("Task 7 fix round 1: the dialogs' retry doors meet the dense floor (D3)", () => {
+  it("the error line's retry carries the 24px hit area", async () => {
+    api.PATCH.mockResolvedValue(reply.patch("/api/knowledge/entities/{entity_id}", 500, undefined));
+    const Harness = harness((close) => <EditEntityDialog entity={MAYA} openerId="opener" onClose={close} />);
+    mount(Harness);
+    openDialog();
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.nameLabel")), { target: { value: "Maya" } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.save") }));
+    const alert = await screen.findByRole("alert");
+    const retry = within(alert).getByRole("button", { name: new RegExp(catalogText(de, "knowledge.crud.retry")) });
+    expect(retry.className).toContain("min-h-6");
+  });
+});

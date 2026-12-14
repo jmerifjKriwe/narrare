@@ -1918,3 +1918,40 @@ describe("multiple self-loops on one node fan apart (review fix — round 2)", (
     }
   });
 });
+
+describe("Task 7: the graph page carries one visible h1 in every state", () => {
+  it("the empty canon still stands under the h1, on the shared subbar strip", async () => {
+    entities = [];
+    relations = [];
+    await renderGraph();
+    await screen.findByTestId("graph-empty");
+    const headings = screen.getAllByRole("heading", { level: 1 });
+    expect(headings).toHaveLength(1);
+    expect(headings[0]!.textContent).toContain(catalogText(de, "knowledge.graph.title"));
+    const strip = headings[0]!.closest("div");
+    expect(strip?.className).toContain("bg-surface-container-low");
+    // The search hit area meets the 24px floor (D3): the input itself,
+    // not only its wrapping label, carries the minimum height.
+    expect(screen.getByTestId("graph-search").className).toContain("min-h-6");
+  });
+
+  it("the filled graph keeps exactly one h1 above the dossier h2", async () => {
+    await renderGraph();
+    await screen.findAllByTestId("graph-node");
+    const headings = screen.getAllByRole("heading", { level: 1 });
+    expect(headings).toHaveLength(1);
+    // The node cards name their transitioned properties (#1388).
+    const nodeButton = within(screen.getAllByTestId("graph-node")[0]!).getByRole("button");
+    expect(nodeButton.className).not.toContain("transition-all");
+    expect(nodeButton.className).toContain("transition-[border-color,box-shadow]");
+  });
+});
+
+describe("Task 7 fix round 1: the edge's click stroke meets the floor (D3)", () => {
+  it("the transparent click stroke is 24px wide", async () => {
+    await renderGraph();
+    const edge = (await screen.findAllByTestId("graph-edge"))[0]!;
+    const widths = [...edge.querySelectorAll("path")].map((path) => path.getAttribute("stroke-width"));
+    expect(widths).toContain("24");
+  });
+});

@@ -740,3 +740,28 @@ describe("the face speaks du-tone in every catalog — no German fallback", () =
     expect(catalogText(de, "knowledge.dossiers.noSelection")).toContain("Wähle");
   });
 });
+
+describe("Task 7: the dossiers page carries one visible h1", () => {
+  it("the empty canon stands under one h1 on the shared subbar strip", async () => {
+    entities = [];
+    relations = [];
+    await renderDossiers();
+    await screen.findByTestId("dossiers-empty");
+    const headings = screen.getAllByRole("heading", { level: 1 });
+    expect(headings).toHaveLength(1);
+    expect(headings[0]!.textContent).toContain(catalogText(de, "knowledge.dossiers.title"));
+    const strip = headings[0]!.closest("div");
+    expect(strip?.className).toContain("bg-surface-container-low");
+  });
+
+  it("a filled dossier hangs under the page h1 as the h2", async () => {
+    await renderDossiers();
+    const cards = await screen.findAllByTestId("dossier-card");
+    fireEvent.click(within(cards[0]!).getByRole("button"));
+    await screen.findByTestId("entity-dossier");
+    const h1 = screen.getAllByRole("heading", { level: 1 });
+    expect(h1).toHaveLength(1);
+    expect(h1[0]!.textContent).toContain(catalogText(de, "knowledge.dossiers.title"));
+    expect(screen.getByRole("heading", { level: 2, name: MAYA.name })).toBeTruthy();
+  });
+});

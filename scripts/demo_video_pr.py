@@ -1,10 +1,15 @@
-"""Find an open demo-video update PR so a repeated run defers to it.
+"""Find an open demo-video update PR so a run can build on it.
 
 A repeated run can reproduce a film diff that is already awaiting review, so
-opening a second PR adds review work and render minutes. That PR may be stale
-after newer UI changes. This module only detects that one exists; it never
-updates, closes or force-pushes it. The workflow defers to it, and a human
-closes or replaces the old PR when the newer films matter.
+opening a second PR adds review work and render minutes. This module stays a
+read-only lookup: it only detects that one exists, never updates, closes or
+force-pushes anything. What happens with the number is the publish step's
+call, in `.github/workflows/demo-videos.yml`: with none open it opens a fresh
+PR; with one open it adopts that PR's branch — fetching it, pushing the
+freshly rendered films onto it under an explicit lease, and commenting with
+the new run's link. (Until 2026-12-14 the workflow deferred to an open PR and
+left it untouched, so a human closed or replaced it when the newer films
+mattered.)
 
 The lookup itself is the shared one in `scripts/screenshots_pr.py` (fixed
 ``gh`` argv, token through the environment, ``owner/name`` validation); this
@@ -30,7 +35,10 @@ NONE = "pending=none"
 def pending_demo_video_pr(repository: str, token: str) -> int | None:
     """The oldest open same-repository ``chore/demo-videos-*`` PR against main.
 
-    Existence only: the PR may be stale and is never updated or closed here.
+    Existence only: this lookup never updates, closes or force-pushes the PR.
+    It may be stale; the publishing workflow step that consumes the number
+    decides what happens — today it adopts the branch and pushes newer films
+    onto it.
     """
     return pending_pr_for_prefix(repository, token, DEMO_VIDEO_BRANCH_PREFIX)
 

@@ -624,6 +624,7 @@ describe("the consistency trigger rides the job lane honestly", () => {
     expect(within(alert).queryByText(catalogText(de, "knowledge.dock.checkFailed"))).toBeNull();
     const link = within(alert).getByRole("link", { name: catalogText(de, "errors.aiSetup") });
     expect(link.getAttribute("href")).toBe("/settings/ai-regeln");
+    expect(link.className).toContain("min-h-6");
     expect((trigger as HTMLButtonElement).disabled).toBe(false);
   });
 
@@ -921,6 +922,7 @@ describe("the entity chips read the novel's real rows", () => {
     expect(within(chips[1]!).getByText(catalogText(de, "knowledge.type.location"))).toBeTruthy();
     // The type's glyph rides the chip (the draft's entity-pill icon).
     expect(chips[0]!.querySelector("svg")).not.toBeNull();
+    expect(chips[0]!.className).toContain("min-h-6");
     // The header counts the list in the locale's own plural.
     expect(screen.getByText("2 Entitäten")).toBeTruthy();
     // The ask carries the novel and no filter — the whole canon.
@@ -1719,5 +1721,21 @@ describe("the face speaks du-tone in every catalog — no German fallback", () =
     expect(catalogText(de, "knowledge.dock.actionFailed")).toContain("Versuche");
     expect(catalogText(de, "knowledge.dock.entitiesEmptyNote")).toContain("deinem");
     expect(catalogText(de, "knowledge.dock.extractFailed")).toContain("Versuche");
+  });
+});
+
+describe("Task 7: the dock's decision doors meet the dense floor (D3, #1388)", () => {
+  it("the finding decision buttons carry min-h-6 and name their transitions", async () => {
+    queue = [findingRow()];
+    entities = [entityRow()];
+    suggestions = [];
+    chapters = [CH2];
+    jobStatus = "succeeded";
+    await renderDock();
+    const acknowledge = await screen.findByRole("button", { name: new RegExp(catalogText(de, "knowledge.dock.acknowledge")) });
+    expect(acknowledge.className).toContain("min-h-6");
+    expect(acknowledge.className).not.toContain("transition-all");
+    const dismiss = screen.getByRole("button", { name: new RegExp(catalogText(de, "knowledge.dock.dismiss")) });
+    expect(dismiss.className).toContain("min-h-6");
   });
 });

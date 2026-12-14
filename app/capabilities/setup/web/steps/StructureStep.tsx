@@ -16,6 +16,7 @@ import {
   type Typology,
 } from "../wizardState";
 import { chooseStepByIndex } from "./stepNavigation";
+import { FOCUS, SERIF } from "@shell/ui/card";
 
 /**
  * The wizard's second step — the `setup-step2-dramaturgie-struktur` draft
@@ -48,13 +49,6 @@ import { chooseStepByIndex } from "./stepNavigation";
  * One contrast correction the E2E axe gate measures: the footer motto keeps
  * full muted ink — the draft's muted/80 falls below AA on the low rung.
  */
-
-/** The brand serif, the BookCover pattern: one stack, read from the token. */
-const SERIF = "[font-family:var(--font-serif)]";
-
-/** The shell's focus ring on every control this step offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
 
 /** The three typologies in the draft's order; ids are the registry's keys. */
 const TYPOLOGY_DEFS: readonly {
@@ -241,7 +235,7 @@ export function StructureStep() {
         </div>
 
         {/* Editorial intro */}
-        <header className="max-w-3xl">
+        <div className="max-w-3xl">
           <div className="mb-1.5 flex items-center gap-2 text-eyebrow uppercase tracking-widest">
             <span aria-hidden="true" className="h-px w-5 bg-primary" />
             <span className="text-primary">{t("setup.structure.eyebrow")}</span>
@@ -250,15 +244,15 @@ export function StructureStep() {
             </span>
             <span className="text-muted">{t("setup.structure.stepOf", { step: 2, total: 5 })}</span>
           </div>
-          <h1
+          <h2
             className={`${SERIF} text-3xl font-normal leading-snug tracking-tight text-foreground sm:text-4xl`}
           >
             {t("setup.structure.heroTitle")}
-          </h1>
+          </h2>
           <p className={`${SERIF} mt-2 text-lg italic leading-relaxed text-muted`}>
             {t("setup.structure.heroBody")}
           </p>
-        </header>
+        </div>
 
         <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
           {/* LEFT: the mental model and the paradigm catalog (7 cols) */}
@@ -305,8 +299,8 @@ export function StructureStep() {
                       }
                       className={
                         selected
-                          ? `flex cursor-pointer items-start gap-4 rounded-lg border-2 border-primary bg-surface p-4 shadow-sm transition-all ${FOCUS}`
-                          : `flex cursor-pointer items-start gap-4 rounded-lg border border-border bg-surface-container-low p-4 transition-all hover:border-outline-variant ${FOCUS}`
+                          ? `flex cursor-pointer items-start gap-4 rounded-[var(--radius-surface)] border-2 border-primary bg-surface p-4 shadow-sm transition-[border-color,box-shadow] ${FOCUS}`
+                          : `flex cursor-pointer items-start gap-4 rounded-[var(--radius-surface)] border border-border bg-surface-container-low p-4 transition-[border-color,box-shadow] hover:border-outline-variant ${FOCUS}`
                       }
                     >
                       {/* The draft's radio dot, drawn in tokens */}
@@ -387,8 +381,8 @@ export function StructureStep() {
                       }
                       className={
                         (selected
-                          ? `flex cursor-pointer flex-col justify-between gap-3 rounded-lg border-2 border-primary bg-surface p-4 shadow-sm transition-all ${FOCUS}`
-                          : `flex cursor-pointer flex-col justify-between gap-3 rounded-lg border border-border bg-surface-container-low p-4 shadow-sm transition-all hover:border-outline-variant ${FOCUS}`) +
+                          ? `flex cursor-pointer flex-col justify-between gap-3 rounded-[var(--radius-surface)] border-2 border-primary bg-surface p-4 shadow-sm transition-[border-color,box-shadow] ${FOCUS}`
+                          : `flex cursor-pointer flex-col justify-between gap-3 rounded-[var(--radius-surface)] border border-border bg-surface-container-low p-4 shadow-sm transition-[border-color,box-shadow] hover:border-outline-variant ${FOCUS}`) +
                         (def.id === "save-the-cat" ? " sm:col-span-2 md:col-span-1" : "")
                       }
                     >
@@ -560,7 +554,7 @@ export function StructureStep() {
                     value={sliderValue}
                     aria-label={t("setup.structure.preview.wordsLabel")}
                     onChange={(event) => update({ targetWords: Number(event.target.value) })}
-                    className={`h-2 w-full cursor-pointer accent-primary ${FOCUS}`}
+                    className={`min-h-6 w-full cursor-pointer accent-primary ${FOCUS}`}
                   />
                 )}
                 <div className="flex items-center justify-between gap-1 text-meta text-muted">
@@ -613,7 +607,7 @@ export function StructureStep() {
               type="button"
               disabled={!complete}
               onClick={() => void navigate({ to: "/setup/ai-rules", search: true })}
-              className={`group flex w-full items-center justify-center gap-2 rounded-lg px-5 py-2.5 text-label font-semibold tracking-wide shadow-sm transition-all sm:w-auto ${FOCUS} ${
+              className={`group flex w-full items-center justify-center gap-2 rounded-[var(--radius-control)] px-5 py-2.5 text-label font-semibold tracking-wide shadow-sm transition-[opacity,background-color,box-shadow] sm:w-auto ${FOCUS} ${
                 complete
                   ? "cursor-pointer bg-primary text-primary-foreground hover:opacity-95 hover:shadow"
                   : "cursor-not-allowed bg-surface-container-high text-muted shadow-none"

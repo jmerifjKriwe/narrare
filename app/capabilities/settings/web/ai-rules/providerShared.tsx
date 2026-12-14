@@ -11,22 +11,16 @@ import { catalogs } from "@shell/lib/generated/catalogs";
 import { useTranslation } from "@shell/lib/i18n";
 import type { MessageKey } from "@shell/lib/i18n";
 import { type WireError } from "../aiRulesQuery";
-
-
-export const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
-
-
-export const INPUT =
-  "h-9 w-full rounded border border-border bg-surface-container-lowest px-3 text-body text-foreground outline-none transition-shadow focus:border-focus focus:ring-1 focus:ring-focus";
+import { FOCUS } from "@shell/ui/card";
+export { FOCUS };
 
 
 export const BUTTON =
-  `inline-flex items-center gap-1.5 rounded bg-soft px-3 py-1 text-label text-foreground transition-colors hover:bg-surface-container-high ${FOCUS}`;
+  `inline-flex items-center gap-1.5 rounded-[var(--radius-control)] bg-soft px-3 py-1 text-label text-foreground transition-colors hover:bg-surface-container-high ${FOCUS}`;
 
 
 export const GHOST_BUTTON =
-  `rounded px-2.5 py-1 text-label text-danger transition-colors hover:bg-danger/10 ${FOCUS}`;
+  `rounded-[var(--radius-control)] px-2.5 py-1 text-label text-danger transition-colors hover:bg-danger/10 ${FOCUS}`;
 
 
 /** The 422 detail type the provider gate gives its cleartext scheme refusal.

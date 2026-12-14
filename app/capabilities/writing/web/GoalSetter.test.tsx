@@ -294,7 +294,28 @@ describe("the shared discipline", () => {
     fireEvent.change(field, { target: { value: "0" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     expect(await screen.findByText(catalogText(de, "writing.workspace.goal.invalid"))).toBeTruthy();
+    // D8: the invalid field names BOTH its hint and its error — the hint is
+    // never dropped on error (the audit's live GoalSetter defect).
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    const describedBy = (field.getAttribute("aria-describedby") ?? "").split(" ");
+    expect(describedBy).toHaveLength(2);
+    expect(describedBy.map((id) => document.getElementById(id)?.textContent)).toEqual([
+      catalogText(de, "writing.workspace.goal.hint"),
+      catalogText(de, "writing.workspace.goal.invalid"),
+    ]);
     expect(api.PATCH).not.toHaveBeenCalled();
+  });
+
+  it("the pristine field names its hint and carries no invalid state (D8)", async () => {
+    renderWithOpener((openerId, onClose) => (
+      <GoalSetterDialog kind="daily" initial={500} openerId={openerId} onClose={onClose} />
+    ));
+    const field = await screen.findByLabelText(catalogText(de, "writing.workspace.goal.dailyLabel"));
+    expect(field.getAttribute("aria-invalid")).toBeNull();
+    const describedBy = (field.getAttribute("aria-describedby") ?? "").split(" ");
+    expect(describedBy.map((id) => document.getElementById(id)?.textContent)).toEqual([
+      catalogText(de, "writing.workspace.goal.hint"),
+    ]);
   });
 
   it("dirty holds Escape and the scrim; pristine Escape closes", async () => {

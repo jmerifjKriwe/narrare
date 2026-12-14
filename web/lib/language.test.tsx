@@ -1281,15 +1281,20 @@ describe("a failed choice is named", () => {
     );
     await waitFor(() => expect(queryClient.getQueryState(["settings", "read"])?.status).toBe("success"));
 
+    // D3: every language radio carries the 24px height floor.
+    expect(screen.getByRole("radio", { name: "Français" }).className).toContain("min-h-6");
+
     await act(async () => {
       fireEvent.click(screen.getByRole("radio", { name: "Français" }));
     });
 
     const toast = await screen.findByTestId("toast");
     expect(toast.textContent).toContain(catalogText(de, "errors.languageUnavailable"));
-    // A failed switch wears the warning tone, never the success check.
+    // A failed switch wears the error tone (D9: a transient operation
+    // failure), never the success check.
     expect(toast.querySelector(".text-success")).toBeNull();
-    expect(toast.querySelector(".text-warning")).not.toBeNull();
+    expect(toast.querySelector(".text-warning")).toBeNull();
+    expect(toast.querySelector(".text-danger")).not.toBeNull();
     expect(activeLocale()).toBe("de");
   });
 

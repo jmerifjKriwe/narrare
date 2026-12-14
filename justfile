@@ -58,7 +58,7 @@ dev-setup:
 # so it stays out of this fast gate) and gitleaks, on a clean checkout.
 # Fast gate: lint, types, the brand invariants and the portable design tokens.
 [group("Gates")]
-check: lint typecheck check-brand check-design-tokens
+check: lint typecheck check-brand check-ui-tokens check-design-tokens
 
 # Regenerate the committed brand assets from assets/logo/glyphs.json.
 [group("Generate/misc")]
@@ -74,6 +74,14 @@ check-brand:
 [group("Generate/misc")]
 design-tokens:
     uv run python -m scripts.export_design_tokens
+
+# The UI token gates (design/specs D12 NEEDS-APPROVAL): token definitions
+# and the corpus call-site ratchet, targeted to the one file so the fast
+# gate stays fast. Runs before check-design-tokens, so a broken token value
+# fails here first, never masked by the byte comparison.
+[private]
+check-ui-tokens:
+    pnpm --dir web exec vitest run lib/tokens.test.ts
 
 # Portable design tokens are current: regenerate-and-compare, no writes.
 [private]

@@ -474,7 +474,9 @@ describe("the scene-status counters", () => {
         ([path]) => path === "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes",
       ).length;
     const before = asks();
-    fireEvent.click(within(note).getByRole("button", { name: catalogText(de, "planning.timeline.retry") }));
+    const outageRetry = within(note).getByRole("button", { name: catalogText(de, "planning.timeline.retry") });
+    expect(outageRetry.className).toContain("min-h-6");
+    fireEvent.click(outageRetry);
     await waitFor(() => expect(asks()).toBeGreaterThan(before));
   });
 
@@ -907,5 +909,33 @@ describe("the sub-nav doors", () => {
     const gap = screen.getByTestId("timeline-sequence-gap");
     expect(gap.getAttribute("aria-disabled")).toBe("true");
     expect(within(gap).getByText(catalogText(de, "planning.timeline.chapterSequenceNote"))).toBeTruthy();
+  });
+});
+describe("Task 8: one visible h1 in every state and the 24px floor", () => {
+  it("filled: the chip is the one h1 and the sections hang under it as h2s", async () => {
+    await renderTimeline();
+    await screen.findAllByTestId("timeline-card");
+    const h1s = screen.getAllByRole("heading", { level: 1 });
+    expect(h1s).toHaveLength(1);
+    expect(h1s[0]!.textContent).toContain(catalogText(de, "planning.timeline.title"));
+    expect(screen.getByRole("heading", { level: 2, name: catalogText(de, "planning.timeline.orderedSection") })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 2, name: catalogText(de, "planning.timeline.unorderedSection") })).toBeTruthy();
+  });
+
+  it("empty: the chip is still the one h1 and no h2 stands", async () => {
+    events = [];
+    await renderTimeline();
+    await screen.findByTestId("timeline-empty");
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    expect(screen.queryAllByRole("heading", { level: 2 })).toHaveLength(0);
+  });
+
+  it("the filter chips, quick filters and add-note door meet the 24px floor", async () => {
+    await renderTimeline();
+    await screen.findAllByTestId("timeline-card");
+    const nameChip = within(screen.getByTestId("timeline-name-filters")).getAllByRole("button")[0]!;
+    expect(nameChip.className).toContain("min-h-6");
+    expect(screen.getByRole("button", { name: catalogText(de, "planning.timeline.withoutDate") }).className).toContain("min-h-6");
+    expect(screen.getByRole("button", { name: catalogText(de, "planning.timeline.addNote") }).className).toContain("min-h-6");
   });
 });

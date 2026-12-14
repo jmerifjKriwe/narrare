@@ -4,6 +4,9 @@ import { client, type Preset } from "@shell/lib/api/client";
 import { useTranslation, type MessageKey } from "@shell/lib/i18n";
 import { catalogs } from "@shell/lib/generated/catalogs";
 import { Icon } from "@shell/ui/icons";
+import { Button } from "@shell/ui/button";
+import { Input } from "@shell/ui/input";
+import { Select } from "@shell/ui/select";
 
 import { peekSecrets, setSecrets } from "../../connectionSecrets";
 import {
@@ -34,18 +37,10 @@ import {
  * "Weiter" gate ANDs it with the embedding face's.
  */
 
-/** The shell's focus ring, every control this face offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
-
-/** The form's input face, the settings provider form's own (one idiom for
- *  the two surfaces that ask for an endpoint). */
-const INPUT =
-  "h-9 w-full rounded border border-border bg-surface-container-lowest px-3 text-body text-foreground outline-none transition-shadow focus:border-focus focus:ring-1 focus:ring-focus";
-
-/** The secondary button: the probe and its retry, the boards' bordered
- *  card-colored shape in the app's tokens. */
-const SECONDARY = `inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-1.5 text-label font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS}`;
+/** Task 10 (D8): the fields ride the shared Input/Select primitives and
+ *  the probe doors the shared Button — the local INPUT/SECONDARY faces
+ *  are retired, so the wizard's endpoint form enforces the same
+ *  hint-and-error wiring as every migrated form. */
 
 /** The presets' note key rides the wire as a string; the catalog's own key
  *  union is the gate — a note the catalogs do not carry renders as nothing
@@ -159,6 +154,13 @@ export function LlmFace({
 
   const custom = state.preset === CUSTOM_PRESET;
   const chosen = presets?.find((entry) => entry.id === state.preset) ?? null;
+  /** The chosen preset's terms note, when the catalog carries its key —
+   *  the Select's hint slot, so the field names it by describedby (D8);
+   *  before Task 10 it stood outside the label as a bare span. */
+  const presetNote =
+    chosen !== null && chosen.note_key !== null && isCatalogKey(chosen.note_key)
+      ? t(chosen.note_key)
+      : undefined;
 
   /** The kind the probe carries: a preset names its own, the own entry is an
    *  OpenAI-compatible endpoint — the settings form's rule, the kernel's
@@ -250,52 +252,35 @@ export function LlmFace({
 
       <div className="mb-6 grid grid-cols-1 gap-x-6 gap-y-4 md:grid-cols-2">
         <div className="space-y-1">
-          <label>
-            <span className="mb-1 block text-label font-medium text-foreground">
-              {t("setup.connection.llm.provider")}
-            </span>
-            <span className="relative block">
-              <select
-                id="llm-provider"
-                value={state.preset ?? ""}
-                disabled={presets === null && !presetsFailed}
-                onChange={(event) => {
-                  clearProbe();
-                  const next = event.target.value;
-                  if (next === CUSTOM_PRESET) {
-                    update({ preset: CUSTOM_PRESET, llmKind: "openai-chat", llmUrl: "", llmModel: "" });
-                    return;
-                  }
-                  const preset = presets?.find((entry) => entry.id === next);
-                  if (preset === undefined) return;
-                  update({
-                    preset: preset.id,
-                    llmKind: preset.kind,
-                    llmUrl: preset.base_url,
-                    llmModel: preset.model,
-                  });
-                }}
-                className={`${INPUT} appearance-none pr-8 disabled:cursor-not-allowed disabled:opacity-60`}
-              >
-                {(presets ?? []).map((preset) => (
-                  <option key={preset.id} value={preset.id}>
-                    {preset.label}
-                  </option>
-                ))}
-                <option value={CUSTOM_PRESET}>{t("setup.connection.llm.custom")}</option>
-              </select>
-              <span className="pointer-events-none absolute inset-y-0 right-2.5 flex items-center text-muted">
-                <Icon name="selectChevron" size={14} />
-              </span>
-            </span>
-          </label>
-          {/* The Coding Plan's terms note rides its preset (presets.py's
-              note_key), the settings form's honesty mark. Beside the notice
-              below it sits outside the label, so the field's accessible name
-              stays its own. */}
-          {chosen !== null && chosen.note_key !== null && isCatalogKey(chosen.note_key) && (
-            <span className="block text-meta leading-relaxed text-muted">{t(chosen.note_key)}</span>
-          )}
+          <Select
+            id="llm-provider"
+            label={t("setup.connection.llm.provider")}
+            {...(presetNote !== undefined ? { hint: presetNote } : {})}
+            value={state.preset ?? ""}
+            disabled={presets === null && !presetsFailed}
+            options={[
+              ...(presets ?? []).map((preset) => ({ value: preset.id, label: preset.label })),
+              { value: CUSTOM_PRESET, label: t("setup.connection.llm.custom") },
+            ]}
+            onChange={(next) => {
+              clearProbe();
+              if (next === CUSTOM_PRESET) {
+                update({ preset: CUSTOM_PRESET, llmKind: "openai-chat", llmUrl: "", llmModel: "" });
+                return;
+              }
+              const preset = presets?.find((entry) => entry.id === next);
+              if (preset === undefined) return;
+              update({
+                preset: preset.id,
+                llmKind: preset.kind,
+                llmUrl: preset.base_url,
+                llmModel: preset.model,
+              });
+            }}
+          />
+          {/* The Coding Plan's terms note rides the Select's hint slot
+              (presets.py's note_key), the settings form's honesty mark —
+              describedby names it while it stands (D8). */}
           {/* The presets read failed: the app's usual notice, not silence —
               the own entry works meanwhile. */}
           {presetsFailed && (
@@ -308,58 +293,44 @@ export function LlmFace({
           )}
         </div>
 
-        <label className="space-y-1">
-          <span className="block text-label font-medium text-foreground">
-            {t("setup.connection.llm.baseUrl")}
-          </span>
-          <input
-            id="llm-base-url"
-            type="text"
-            value={state.llmUrl}
-            onChange={(event) => {
-              clearProbe();
-              update({ llmUrl: event.target.value });
-            }}
-            className={`${INPUT} font-mono text-meta`}
-          />
-        </label>
+        <Input
+          id="llm-base-url"
+          label={t("setup.connection.llm.baseUrl")}
+          type="text"
+          value={state.llmUrl}
+          onChange={(event) => {
+            clearProbe();
+            update({ llmUrl: event.target.value });
+          }}
+          className="font-mono"
+        />
 
-        <label className="space-y-1">
-          <span className="block text-label font-medium text-foreground">
-            {t("setup.connection.llm.apiKey")}
-          </span>
-          <input
-            id="llm-api-key"
-            type="password"
-            autoComplete="off"
-            placeholder={t("setup.connection.llm.keyPlaceholder")}
-            onChange={(event) => writeKey(event.target.value)}
-            className={INPUT}
-          />
-        </label>
+        <Input
+          id="llm-api-key"
+          label={t("setup.connection.llm.apiKey")}
+          type="password"
+          autoComplete="off"
+          placeholder={t("setup.connection.llm.keyPlaceholder")}
+          onChange={(event) => writeKey(event.target.value)}
+        />
 
-        <label className="space-y-1">
-          <span className="block text-label font-medium text-foreground">
-            {t("setup.connection.llm.model")}
-          </span>
-          <input
-            id="llm-model"
-            type="text"
-            value={state.llmModel}
-            placeholder={t("setup.connection.llm.modelPlaceholder")}
-            onChange={(event) => {
-              clearProbe();
-              update({ llmModel: event.target.value });
-            }}
-            className={INPUT}
-          />
-        </label>
+        <Input
+          id="llm-model"
+          label={t("setup.connection.llm.model")}
+          type="text"
+          value={state.llmModel}
+          placeholder={t("setup.connection.llm.modelPlaceholder")}
+          onChange={(event) => {
+            clearProbe();
+            update({ llmModel: event.target.value });
+          }}
+        />
       </div>
 
       {/* The probe strip — the boards' three states. */}
       <div className="flex items-center border-t border-rule pt-4">
         {probe.status === "failed" ? (
-          <div className="flex w-full flex-col gap-3 rounded-lg border border-danger/35 bg-danger/10 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex w-full flex-col gap-3 rounded-[var(--radius-surface)] border border-danger/35 bg-danger/10 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-2.5 text-danger sm:items-center">
               <span className="mt-0.5 shrink-0 sm:mt-0">
                 <Icon name="warning" size={18} />
@@ -378,9 +349,9 @@ export function LlmFace({
                 )}
               </span>
             </div>
-            <button type="button" onClick={() => void runProbe()} className={`${SECONDARY} shrink-0`}>
+            <Button variant="secondary" size="md" className="shrink-0" onClick={() => void runProbe()}>
               {t("setup.connection.llm.retry")}
-            </button>
+            </Button>
           </div>
         ) : probe.status === "ok" ? (
           <p className="flex items-center gap-1.5 text-meta font-medium text-success tabular-nums">
@@ -388,11 +359,11 @@ export function LlmFace({
             <span>{t("setup.connection.llm.ok", { ms: probe.ms })}</span>
           </p>
         ) : (
-          <button
-            type="button"
+          <Button
+            variant="secondary"
+            size="md"
             onClick={() => void runProbe()}
             disabled={!canProbe || probe.status === "probing"}
-            className={`${SECONDARY} ${!canProbe || probe.status === "probing" ? "cursor-not-allowed opacity-60" : ""}`}
           >
             <span className="text-primary">
               <Icon name="spark" size={16} />
@@ -402,7 +373,7 @@ export function LlmFace({
                 ? t("setup.connection.llm.probing")
                 : t("setup.connection.llm.probe")}
             </span>
-          </button>
+          </Button>
         )}
       </div>
     </section>

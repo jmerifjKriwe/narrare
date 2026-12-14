@@ -1205,7 +1205,7 @@ export function SceneEditor({
               onClick={acceptSink}
               disabled={!canEdit}
               aria-keyshortcuts={`Tab ${modShortcutKey()}+Enter`}
-              className={`inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1 text-[11px] font-medium text-primary-foreground shadow-sm transition-all hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
+              className={`inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1 text-[11px] font-medium text-primary-foreground shadow-sm transition-[opacity] hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
             >
               <kbd className="rounded border border-primary-foreground/40 px-1 font-mono text-[10px]">
                 Tab
@@ -1217,7 +1217,7 @@ export function SceneEditor({
               data-testid="sink-reject"
               onClick={rejectSink}
               aria-keyshortcuts="Escape"
-              className={`inline-flex items-center gap-1.5 rounded-full border border-border bg-panel px-3 py-1 text-[11px] font-medium text-foreground shadow-sm transition-all hover:opacity-95 ${FOCUS}`}
+              className={`inline-flex items-center gap-1.5 rounded-full border border-border bg-panel px-3 py-1 text-[11px] font-medium text-foreground shadow-sm transition-[opacity] hover:opacity-95 ${FOCUS}`}
             >
               <kbd className="rounded border border-border px-1 font-mono text-[10px]">
                 Esc

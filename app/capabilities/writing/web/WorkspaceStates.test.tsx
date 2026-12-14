@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyLocale } from "@shell/lib/locale";
 import { catalogText, de } from "@shell/lib/test/catalogs";
 
-import { LeaveGuardDialog } from "./WorkspaceStates";
+import { LeaveGuardDialog, WorkspaceError } from "./WorkspaceStates";
 
 beforeEach(() => {
   applyLocale("de");
@@ -149,5 +149,17 @@ describe("the focus return — neither path strands the writer", () => {
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.guard.discard") }));
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(document.activeElement).toBe(opener);
+  });
+});
+
+describe("the error face (Kachel 2)", () => {
+  it("the reassurance body rides a passing ink, not the muted wash (D10)", () => {
+    render(<WorkspaceError error={new Error("boom")} retrying={false} onRetry={vi.fn()} />);
+    const body = screen.getByText(catalogText(de, "writing.workspace.error.body"));
+    // The audit's one axe violation: muted text on the danger tint. The
+    // sentence carries meaning, so it rides the foreground ink (D10 bound:
+    // muted only where genuinely secondary).
+    expect(body.className).toContain("text-foreground");
+    expect(body.className).not.toContain("text-muted");
   });
 });

@@ -234,7 +234,7 @@ function FindingCard({
           disabled={busy}
           aria-busy={ackBusy}
           onClick={() => onAcknowledge(finding.id)}
-          className={`flex items-center gap-1 rounded bg-primary px-2.5 py-1 text-[11px] font-medium text-primary-foreground shadow-sm transition-all hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
+          className={`flex min-h-6 items-center gap-1 rounded bg-primary px-2.5 py-1 text-[11px] font-medium text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
         >
           <Icon name="check" size={12} />
           <span>{t("knowledge.dock.acknowledge")}</span>
@@ -244,7 +244,7 @@ function FindingCard({
           disabled={busy}
           aria-busy={dismissBusy}
           onClick={() => onDismiss(finding.id)}
-          className={`rounded px-2 py-1 text-[11px] font-medium text-muted transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
+          className={`min-h-6 rounded px-2 py-1 text-[11px] font-medium text-muted transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
         >
           {t("knowledge.dock.dismiss")}
         </button>
@@ -329,7 +329,7 @@ function SuggestionCard({
           disabled={busy}
           aria-busy={acceptBusy}
           onClick={() => onAccept(suggestion.id)}
-          className={`flex items-center gap-1 rounded bg-primary px-2.5 py-1 text-[11px] font-medium text-primary-foreground shadow-sm transition-all hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
+          className={`flex min-h-6 items-center gap-1 rounded bg-primary px-2.5 py-1 text-[11px] font-medium text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
         >
           <Icon name="check" size={12} />
           <span>{t("knowledge.dock.accept")}</span>
@@ -339,7 +339,7 @@ function SuggestionCard({
           disabled={busy}
           aria-busy={discardBusy}
           onClick={() => onDiscard(suggestion.id)}
-          className={`rounded px-2 py-1 text-[11px] font-medium text-muted transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
+          className={`min-h-6 rounded px-2 py-1 text-[11px] font-medium text-muted transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
         >
           {t("knowledge.dock.discard")}
         </button>
@@ -365,7 +365,7 @@ function SetupNotice({ code }: { code: ErrorCode }) {
       <p>{t(CODE_KEY[code])}</p>
       <a
         href={path}
-        className={`inline-block font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
+        className={`inline-flex min-h-6 items-center font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
       >
         {t("errors.aiSetup")}
       </a>
@@ -397,7 +397,7 @@ function OutageFace({ message, onRetry }: { message: string; onRetry: () => void
       <button
         type="button"
         onClick={onRetry}
-        className={`rounded border border-border bg-surface-container-low px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS}`}
+        className={`min-h-6 rounded border border-border bg-surface-container-low px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS}`}
       >
         {t("knowledge.dock.retry")}
       </button>
@@ -868,7 +868,7 @@ export function KnowledgeDock() {
                       search: { entity: entity.id },
                     })
                   }
-                  className={`inline-flex items-center gap-1 rounded-full bg-surface-container-high px-2 py-0.5 text-[11px] transition-colors hover:bg-surface-container-highest ${FOCUS}`}
+                  className={`inline-flex min-h-6 items-center gap-1 rounded-full bg-surface-container-high px-2 py-0.5 text-[11px] transition-colors hover:bg-surface-container-highest ${FOCUS}`}
                 >
                   <span className="text-muted">
                     <Icon name={entityTypeIcon(entity.type)} size={12} />

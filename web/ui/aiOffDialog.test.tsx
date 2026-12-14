@@ -97,4 +97,15 @@ describe("the without-AI confirmation", () => {
 
     expect(document.activeElement).toBe(opener);
   });
+
+  it("the scrim press is no answer — the question stays (Task 9 Dialog migration)", () => {
+    const { onClose } = renderDialog();
+    fireEvent.mouseDown(screen.getByTestId("dialog-scrim"));
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("no close cross stands beside the safe answer", () => {
+    renderDialog();
+    expect(screen.getAllByRole("button", { name: catalogText(de, "app.aiOff.back") })).toHaveLength(1);
+  });
 });

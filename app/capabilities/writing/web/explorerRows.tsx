@@ -105,7 +105,7 @@ function DragGrip({
           contract.move(level, id, chapterId, ids, 1);
         }
       }}
-      className={`shrink-0 cursor-grab rounded p-0.5 transition-opacity active:cursor-grabbing ${FOCUS} ${
+      className={`flex h-6 w-6 shrink-0 cursor-grab items-center justify-center rounded transition-opacity active:cursor-grabbing ${FOCUS} ${
         active ? "text-primary/70" : "text-muted"
       } ${visible ? "" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"}`}
     >
@@ -268,7 +268,7 @@ export function ChapterCard({
             onClick={() => onToggle(chapter.id)}
             aria-label={t(collapsed ? "writing.workspace.tree.expand" : "writing.workspace.tree.collapse", { number })}
             aria-expanded={!collapsed}
-            className={`shrink-0 rounded text-muted transition-colors hover:text-foreground ${FOCUS}`}
+            className={`flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted transition-colors hover:text-foreground ${FOCUS}`}
           >
             <Icon name={collapsed ? "expandLess" : "chevronDown"} size={14} />
           </button>
@@ -376,7 +376,7 @@ export function NoticeLine({
           <button
             type="button"
             onClick={onRetry}
-            className={`mt-1 inline-flex items-center gap-1 text-meta font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
+            className={`mt-1 inline-flex min-h-6 items-center gap-1 text-meta font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
           >
             {t("writing.shelf.error.retry")}
             <Icon name="refresh" size={12} />
@@ -386,7 +386,7 @@ export function NoticeLine({
           type="button"
           aria-label={t("writing.workspace.crud.noticeClose")}
           onClick={onDismiss}
-          className={`shrink-0 rounded p-0.5 text-muted transition-colors hover:text-foreground ${FOCUS}`}
+          className={`flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted transition-colors hover:text-foreground ${FOCUS}`}
         >
           <Icon name="cross" size={12} />
         </button>

@@ -565,3 +565,53 @@ describe("DeleteEventDialog", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   });
 });
+describe("Task 8 D8: errors and hints ride the field they describe", () => {
+  it("the date hint and an attempted blank title are named by their fields", async () => {
+    mount(harness((onClose) => (
+      <CreateEventDialog novelId={NOVEL_ID} chapters={CHAPTERS} openerId="opener" onClose={onClose} />
+    )));
+    openDialog();
+    const date = field(catalogText(de, "planning.crud.dateLabel"));
+    const dateHintId = date.getAttribute("aria-describedby");
+    expect(dateHintId).toBeTruthy();
+    expect(document.getElementById(dateHintId!)!.textContent).toBe(catalogText(de, "planning.crud.dateHint"));
+    expect(date.getAttribute("aria-invalid")).not.toBe("true");
+
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.save") }));
+    const title = field(catalogText(de, "planning.crud.titleLabel"));
+    expect(title.getAttribute("aria-invalid")).toBe("true");
+    const errorId = title.getAttribute("aria-describedby");
+    expect(errorId).toBeTruthy();
+    expect(document.getElementById(errorId!)!.textContent).toBe(catalogText(de, "planning.crud.titleRequired"));
+  });
+
+  it("a fractional position names both its hint and its error", async () => {
+    mount(harness((onClose) => (
+      <CreateEventDialog novelId={NOVEL_ID} chapters={CHAPTERS} openerId="opener" onClose={onClose} />
+    )));
+    openDialog();
+    fireEvent.change(field(catalogText(de, "planning.crud.titleLabel")), { target: { value: "Verlegung Transmitter L2" } });
+    fireEvent.change(field(catalogText(de, "planning.crud.positionLabel")), { target: { value: "2.5" } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.save") }));
+    const position = field(catalogText(de, "planning.crud.positionLabel"));
+    expect(position.getAttribute("aria-invalid")).toBe("true");
+    const named = (position.getAttribute("aria-describedby") ?? "").split(" ");
+    expect(named).toHaveLength(2);
+    expect(document.getElementById(named[0]!)!.textContent).toBe(catalogText(de, "planning.crud.positionHint"));
+    expect(document.getElementById(named[1]!)!.textContent).toBe(catalogText(de, "planning.crud.positionInteger"));
+  });
+
+  it("the names draft names its hint and a chip remove meets the 24px floor", () => {
+    mount(harness((onClose) => (
+      <CreateEventDialog novelId={NOVEL_ID} chapters={CHAPTERS} openerId="opener" onClose={onClose} />
+    )));
+    openDialog();
+    const names = field(catalogText(de, "planning.crud.namesLabel")) as HTMLInputElement;
+    const hintId = names.getAttribute("aria-describedby");
+    expect(hintId).toBeTruthy();
+    expect(document.getElementById(hintId!)!.textContent).toBe(catalogText(de, "planning.crud.namesHint"));
+    fireEvent.change(names, { target: { value: "Maya Chen" } });
+    fireEvent.keyDown(names, { key: "Enter" });
+    expect(screen.getByRole("button", { name: /Maya Chen/ }).className).toContain("h-6");
+  });
+});

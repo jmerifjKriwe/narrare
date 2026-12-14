@@ -242,6 +242,7 @@ describe("EntityCreateDialog — create by hand", () => {
   it("a chip draft is committed on blur", () => {
     openCreate();
     const aliases = screen.getByTestId("entity-create-aliases") as HTMLInputElement;
+    expect(aliases.className).toContain("min-h-6");
     fireEvent.change(aliases, { target: { value: "  Nevada  " } });
     fireEvent.blur(aliases);
     expect(screen.getByText("Nevada")).toBeTruthy();
@@ -304,6 +305,9 @@ describe("EntityCreateDialog — create by hand", () => {
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain(catalogText(de, "knowledge.create.failedUnexpected"));
     expect(alert.textContent).not.toContain("create refused");
+    expect(
+      within(alert).getByRole("button", { name: new RegExp(catalogText(de, "knowledge.crud.retry")) }).className,
+    ).toContain("min-h-6");
     expect(within(alert).queryByTestId("entity-create-refusal-code")).toBeNull();
   });
 
@@ -842,5 +846,43 @@ describe("EntityCreateDialog — from the interview", () => {
     });
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.getByTestId("entity-create-dialog")).toBeTruthy();
+  });
+});
+
+describe("Task 7: the create dialog's fields ride the shared control face (D8)", () => {
+  it("name, type and description carry the shared face and height", () => {
+    const Harness = harness((close) => (
+      <EntityCreateDialog novelId={NOVEL_ID} entities={ENTITIES} openerId="opener" onClose={close} />
+    ));
+    mount(Harness);
+    openDialog();
+    for (const control of [
+      screen.getByTestId("entity-create-name"),
+      screen.getByTestId("entity-create-type"),
+      screen.getByTestId("entity-create-content"),
+    ]) {
+      expect(control.className).toContain("rounded-[var(--radius-control)]");
+      expect(control.className).toContain("bg-surface-container-lowest");
+      expect(control.className).toContain("focus-visible:ring-2");
+    }
+    expect(screen.getByTestId("entity-create-name").className).toContain("h-9");
+    expect(screen.getByTestId("entity-create-type").className).toContain("h-9");
+    expect(screen.getByTestId("entity-create-content").className).toContain("min-h-9");
+    // The save door names its transitioned properties (#1388).
+    expect(screen.getByTestId("entity-create-save").className).not.toContain("transition-all");
+  });
+
+  it("the chip fields describe their hint", () => {
+    const Harness = harness((close) => (
+      <EntityCreateDialog novelId={NOVEL_ID} entities={ENTITIES} openerId="opener" onClose={close} />
+    ));
+    mount(Harness);
+    openDialog();
+    const aliases = screen.getByTestId("entity-create-aliases") as HTMLInputElement;
+    const describedBy = aliases.getAttribute("aria-describedby") ?? "";
+    expect(describedBy).not.toBe("");
+    expect(document.getElementById(describedBy.split(" ")[0]!)?.textContent).toContain(
+      catalogText(de, "knowledge.create.addHint"),
+    );
   });
 });

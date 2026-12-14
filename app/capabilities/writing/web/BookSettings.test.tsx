@@ -596,6 +596,36 @@ describe("the refusals stay client-side before the wire", () => {
     expect(await screen.findByText(catalogText(de, "writing.settings.volumeInvalid"))).toBeTruthy();
     expect(api.PATCH).not.toHaveBeenCalled();
   });
+
+  it("a refused volume names its error beside the field (D8)", async () => {
+    await openDialog();
+    const field = screen.getByLabelText(catalogText(de, "writing.settings.volumeLabel"));
+    fireEvent.change(field, { target: { value: "I" } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
+    expect(await screen.findByText(catalogText(de, "writing.settings.volumeInvalid"))).toBeTruthy();
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    const ids = (field.getAttribute("aria-describedby") ?? "").split(" ");
+    expect(ids.some((id) => document.getElementById(id)?.textContent === catalogText(de, "writing.settings.volumeInvalid"))).toBe(true);
+  });
+
+  it("a refused target names its hint and its error together (D8)", async () => {
+    await openDialog();
+    const field = screen.getByLabelText(catalogText(de, "writing.settings.targetLabel"));
+    fireEvent.change(field, { target: { value: "0" } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
+    expect(await screen.findByText(catalogText(de, "writing.settings.targetInvalid"))).toBeTruthy();
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    const ids = (field.getAttribute("aria-describedby") ?? "").split(" ");
+    expect(ids.some((id) => document.getElementById(id)?.textContent === catalogText(de, "writing.settings.targetNote"))).toBe(true);
+    expect(ids.some((id) => document.getElementById(id)?.textContent === catalogText(de, "writing.settings.targetInvalid"))).toBe(true);
+  });
+
+  it("the author field names its hint (D8)", async () => {
+    await openDialog();
+    const field = screen.getByLabelText(catalogText(de, "writing.settings.authorLabel"));
+    const ids = (field.getAttribute("aria-describedby") ?? "").split(" ");
+    expect(ids.some((id) => document.getElementById(id)?.textContent === catalogText(de, "writing.settings.authorNote"))).toBe(true);
+  });
 });
 
 describe("a refused save keeps the answers", () => {

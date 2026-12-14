@@ -421,6 +421,8 @@ describe("the ribbon", () => {
     const ribbon = screen.getByTestId("workspace-ribbon");
     expect(within(ribbon).getByText(catalogText(de, "writing.workspace.ribbon.chapterTarget"))).toBeTruthy();
     const edit = within(ribbon).getByRole("button", { name: catalogText(de, "writing.workspace.ribbon.targetEdit") });
+    // D3: the pill's edit door keeps a 24px hit area around its glyph.
+    expect(edit.className).toContain("min-w-6");
     expect(edit.hasAttribute("disabled")).toBe(false);
     fireEvent.click(edit);
     expect(onEditTarget).toHaveBeenCalledTimes(1);

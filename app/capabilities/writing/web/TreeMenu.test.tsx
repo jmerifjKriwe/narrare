@@ -41,6 +41,9 @@ describe("the trigger", () => {
     const trigger = screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.chapterOptions") });
     expect(trigger.getAttribute("aria-haspopup")).toBe("dialog");
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    // D3: the trigger's hit area measures the 24px floor, glyph aside.
+    expect(trigger.className).toContain("h-6");
+    expect(trigger.className).toContain("min-w-6");
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
@@ -56,6 +59,41 @@ describe("the trigger", () => {
 });
 
 describe("the open menu", () => {
+  it("Arrow keys walk the rows with wrap; Home and End jump (the shared menu walk)", () => {
+    renderMenu();
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.chapterOptions") }));
+    const edit = screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.rename") });
+    const del = screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.delete") });
+    expect(document.activeElement).toBe(edit);
+    fireEvent.keyDown(document, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(del);
+    fireEvent.keyDown(document, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(edit);
+    fireEvent.keyDown(document, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(del);
+    fireEvent.keyDown(document, { key: "Home" });
+    expect(document.activeElement).toBe(edit);
+    fireEvent.keyDown(document, { key: "End" });
+    expect(document.activeElement).toBe(del);
+  });
+
+  it("ignores walk keys while focus stands outside the panel", () => {
+    renderMenu();
+    const trigger = screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.chapterOptions") });
+    fireEvent.click(trigger);
+    const edit = screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.rename") });
+    expect(document.activeElement).toBe(edit);
+    // Tabbing back out to the trigger frees the keys: the document
+    // listener keeps listening while open, but the walk stands down
+    // instead of cancelling the key and pulling focus back in.
+    trigger.focus();
+    expect(fireEvent.keyDown(document, { key: "ArrowDown" })).toBe(true);
+    expect(document.activeElement).toBe(trigger);
+    expect(fireEvent.keyDown(document, { key: "End" })).toBe(true);
+    expect(document.activeElement).toBe(trigger);
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+
   it("the edit row hands off with the opener's id and closes the menu", () => {
     const props = renderMenu();
     const trigger = screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.chapterOptions") });

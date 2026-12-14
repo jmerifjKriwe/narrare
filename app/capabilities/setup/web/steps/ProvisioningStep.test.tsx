@@ -380,7 +380,7 @@ describe("the provisioning step — the one POST", () => {
   it("an empty deep link falls back to the basis without posting", async () => {
     const { router } = renderProvisioning("/setup/provisioning");
 
-    await screen.findByRole("heading", { level: 1, name: catalogText(de, "setup.basis.heroTitle") });
+    await screen.findByRole("heading", { level: 2, name: catalogText(de, "setup.basis.heroTitle") });
     expect(router.state.location.pathname).toBe("/setup/basis");
     expect(api.POST).not.toHaveBeenCalled();
   });
@@ -837,5 +837,19 @@ describe("the provisioning step — the timeout", () => {
       errors.mock.calls.filter(([message]) => /unmounted|setState/.test(String(message))),
     ).toHaveLength(0);
     errors.mockRestore();
+  });
+});
+
+describe("Task 10 — heading ownership on the bound face (D2)", () => {
+  it("the WizardHeader owns the one h1; the bound hero is the step title below it", async () => {
+    renderProvisioning(DEMO_ENTRY);
+    await screen.findByText(catalogText(de, "setup.provisioning.bound.item1"));
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    expect(
+      screen.getByRole("heading", { level: 1, name: catalogText(de, "setup.welcome.wordmark") }),
+    ).toBeTruthy();
+    expect(screen.getAllByRole("banner")).toHaveLength(1);
+    // The bound hero title is a step title (level 2), never a second h1.
+    expect(screen.queryByRole("heading", { level: 1, name: /bound|gebunden/i })).toBeNull();
   });
 });

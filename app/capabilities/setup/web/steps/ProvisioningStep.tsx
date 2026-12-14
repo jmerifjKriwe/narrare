@@ -8,6 +8,7 @@ import { activeLocale } from "@shell/lib/locale";
 import { usePageTitle } from "@shell/lib/pageTitle";
 import { queryClient } from "@shell/lib/query";
 import { Icon } from "@shell/ui/icons";
+import { buttonClassName } from "@shell/ui/button";
 
 import { readPreSetupLocale, storePreSetupLocale } from "@shell/lib/preSetupLocale";
 import { setupStatusQueryKey } from "@shell/lib/setupStatus";
@@ -24,6 +25,7 @@ import {
   type AiRole,
   type DramaticForm,
 } from "../wizardState";
+import { FOCUS, SERIF } from "@shell/ui/card";
 
 /**
  * The wizard's fourth step — the `setup-step4-bereitstellung-start` draft
@@ -85,13 +87,6 @@ import {
  * muted, state-success → success, state-danger → danger, primary-container →
  * primary, surface-container-high → surface-container-high.
  */
-
-/** The brand serif, the BookCover pattern: one stack, read from the token. */
-const SERIF = "[font-family:var(--font-serif)]";
-
-/** The shell's focus ring on every control this step offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
 
 /** How long the one POST may stay unanswered before the step abandons it.
  *  The local service binds a novel in seconds; a minute of silence means the
@@ -458,9 +453,9 @@ export function ProvisioningStep() {
                     <span className="text-danger">
                       <Icon name="warning" size={18} />
                     </span>
-                    <h1 className={`${SERIF} text-title font-bold leading-tight text-foreground`}>
+                    <h2 className={`${SERIF} text-title font-bold leading-tight text-foreground`}>
                       {t("setup.provisioning.failedTitle")}
-                    </h1>
+                    </h2>
                   </div>
                   <p className={`${SERIF} mt-1.5 text-body leading-relaxed text-muted`}>
                     {t("setup.provisioning.failedBody")}
@@ -491,13 +486,13 @@ export function ProvisioningStep() {
                       </span>
                     </div>
                   )}
-                  <h1
+                  <h2
                     className={`${SERIF} text-2xl font-normal tracking-tight text-primary md:text-[30px] md:leading-[38px]`}
                   >
                     {phase === "bound"
                       ? t("setup.provisioning.heroTitleBound", { title: displayTitle })
                       : t("setup.provisioning.heroTitleBinding")}
-                  </h1>
+                  </h2>
                   <p className={`${SERIF} max-w-xl text-lg leading-relaxed text-muted`}>
                     {t("setup.provisioning.heroBody")}
                   </p>
@@ -614,7 +609,7 @@ export function ProvisioningStep() {
             <button
               type="button"
               onClick={() => void bind()}
-              className={`inline-flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-label font-semibold text-primary-foreground shadow-sm transition-all hover:opacity-95 sm:w-auto ${FOCUS}`}
+              className={`inline-flex w-full items-center justify-center gap-2 rounded-[var(--radius-control)] bg-primary px-5 py-2.5 text-label font-semibold text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 sm:w-auto ${FOCUS}`}
             >
               <Icon name="refresh" size={18} />
               <span>{t("setup.provisioning.retry")}</span>
@@ -641,7 +636,7 @@ export function ProvisioningStep() {
                   <Link
                     to="/novels/$novelId/knowledge/graph"
                     params={{ novelId: facts.novel_id }}
-                    className={`inline-flex w-full items-center justify-center gap-2 rounded-lg border border-border bg-surface-container-lowest px-4 py-2 text-label font-medium text-foreground transition-colors hover:bg-surface-container sm:w-auto ${FOCUS}`}
+                    className={`${buttonClassName({ variant: "secondary", size: "lg" })} w-full sm:w-auto`}
                   >
                     <span className="text-secondary">
                       <Icon name="hub" size={17} />
@@ -651,7 +646,7 @@ export function ProvisioningStep() {
                   <Link
                     to="/novels/$novelId"
                     params={{ novelId: facts.novel_id }}
-                    className={`inline-flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-label font-semibold text-primary-foreground shadow-sm transition-all hover:opacity-95 sm:w-auto ${FOCUS}`}
+                    className={`${buttonClassName({ variant: "primary", size: "lg" })} w-full shadow-sm sm:w-auto`}
                   >
                     <span>{t("setup.provisioning.cta.workspace")}</span>
                     <Icon name="arrowRight" size={18} />

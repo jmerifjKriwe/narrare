@@ -65,10 +65,7 @@ import { queryClient, settingsReadRow, settingsRow, type SettingsPayload } from 
 import { requireDefined } from "./requireDefined";
 import { Icon } from "../ui/icons";
 import { useOptionalToast } from "../ui/toast";
-
-/** The shell's focus ring on every control the contract offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
+import { FOCUS } from "../ui/card";
 
 /**
  * The choice and the write, shared by every face. `preSetup` selects the
@@ -141,7 +138,9 @@ export function useLanguageChoice({ preSetup = false }: { preSetup?: boolean } =
     const outcome = await activateLocale(next);
     if (outcome === "failed") {
       settleLocaleLayer(layer);
-      toast?.show(t("errors.languageUnavailable"), "warning");
+      // D9: a catalog that cannot load is a transient operation failure —
+      // the toast's error tone, not a warning beside a success check.
+      toast?.show(t("errors.languageUnavailable"), "error");
       return;
     }
     if (outcome === "superseded") {
@@ -487,7 +486,7 @@ export function LanguageSwitcher({
             }}
             onKeyDown={(event) => radioKey(event, at)}
             onClick={() => void choose(code)}
-            className={`${code === locale ? face.active : face.inactive} ${FOCUS}`}
+            className={`${code === locale ? face.active : face.inactive} inline-flex min-h-6 items-center ${FOCUS}`}
           >
             {code.toUpperCase()}
           </button>

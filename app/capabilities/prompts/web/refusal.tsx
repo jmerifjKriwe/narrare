@@ -100,7 +100,7 @@ export function RefusalFace({
     <div
       role="alert"
       data-testid={testId}
-      className="rounded border border-danger/40 bg-panel p-3 text-label text-danger"
+      className="rounded-[var(--radius-control)] border border-danger/40 bg-panel p-3 text-label text-danger"
     >
       {prefix !== undefined && <p className="mb-1 font-semibold">{prefix}</p>}
       {refusal !== null && known ? (

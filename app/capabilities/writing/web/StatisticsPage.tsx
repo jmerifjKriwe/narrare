@@ -12,10 +12,7 @@ import { StatisticsChart } from "./StatisticsChart";
 import { StatisticsStrip } from "./StatisticsStrip";
 import { StatisticsWindowSwitch } from "./StatisticsWindowSwitch";
 import { Bone } from "./ShelfStates";
-
-const SERIF = "[font-family:var(--font-serif)]";
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
+import { FOCUS, SERIF } from "@shell/ui/card";
 
 /** The statistics page (#1037): the shelf banner's door opens here. One
  *  reading per window feeds every section; the book choice narrows the
@@ -70,7 +67,7 @@ export function StatisticsPage() {
             type="button"
             onClick={() => void query.refetch()}
             disabled={query.isFetching}
-            className={`mt-1 inline-flex items-center justify-center gap-2 rounded-lg border border-border bg-surface-container-lowest px-3.5 py-2 text-label font-semibold text-foreground shadow-sm transition-all hover:border-primary active:scale-[0.98] ${FOCUS} ${query.isFetching ? "cursor-not-allowed opacity-50" : ""}`}
+            className={`mt-1 inline-flex items-center justify-center gap-2 rounded-lg border border-border bg-surface-container-lowest px-3.5 py-2 text-label font-semibold text-foreground shadow-sm transition-[border-color,scale,opacity] hover:border-primary active:scale-[0.98] ${FOCUS} ${query.isFetching ? "cursor-not-allowed opacity-50" : ""}`}
           >
             <span className="text-primary">
               <Icon name="refresh" size={14} />

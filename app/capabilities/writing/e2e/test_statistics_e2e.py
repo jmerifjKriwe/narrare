@@ -22,6 +22,7 @@ from app.capabilities.writing.e2e.helpers import (
     create_novel,
     get_activity,
     set_daily_goal,
+    set_theme,
     word_body,
     write_scene,
 )
@@ -108,6 +109,21 @@ def test_the_page_shows_each_books_words_as_the_ledger_keeps_them(
     table = page.get_by_role("table", name=t("writing.statistics.books.label"))
     for title, words in ((FIRST, 150), (SECOND, 210)):
         expect(table.get_by_role("row", name=re.compile(title))).to_contain_text(_number(words))
+    today = get_activity()["points"][-1]
+    expect(_column(page, today["date"])).to_have_attribute("data-words", str(today["words"]))
+    assert_accessible(page)
+
+
+def test_the_filled_page_clears_the_axe_floor_in_the_dark(page: Page, installed: Stack) -> None:
+    """#1386: statistics WITH data on the dark face — the books ledger row
+    and the chart's today column stand on the tokens' dark halves and
+    clear the same axe floor the light face rides."""
+    set_theme("dark")
+    _write_book(FIRST, 150)
+    _goto(page)
+    expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+    table = page.get_by_role("table", name=t("writing.statistics.books.label"))
+    expect(table.get_by_role("row", name=re.compile(FIRST))).to_contain_text(_number(150))
     today = get_activity()["points"][-1]
     expect(_column(page, today["date"])).to_have_attribute("data-words", str(today["words"]))
     assert_accessible(page)

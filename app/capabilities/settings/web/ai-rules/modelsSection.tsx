@@ -47,6 +47,9 @@ import {
 } from "../aiRulesQuery";
 import { FamilyFace, familyKey } from "./providersSection";
 import { DeleteConfirmDialog } from "./DeleteConfirmDialog";
+import { FOCUS } from "@shell/ui/card";
+import { Input } from "@shell/ui/input";
+import { Select } from "@shell/ui/select";
 
 /** The discovery's own family map: a 409 here is the fake's no-endpoint
  *  face, never the delete guard's — the same code means a different refusal
@@ -56,17 +59,11 @@ function discoverFamily(status: number | undefined): MessageKey {
   return familyKey(status);
 }
 
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
-
-const INPUT =
-  "h-9 w-full rounded border border-border bg-surface-container-lowest px-3 text-body text-foreground outline-none transition-shadow focus:border-focus focus:ring-1 focus:ring-focus";
-
 const BUTTON =
-  `inline-flex items-center gap-1.5 rounded bg-soft px-3 py-1 text-label text-foreground transition-colors hover:bg-surface-container-high ${FOCUS}`;
+  `inline-flex items-center gap-1.5 rounded-[var(--radius-control)] bg-soft px-3 py-1 text-label text-foreground transition-colors hover:bg-surface-container-high ${FOCUS}`;
 
 const PRIMARY_BUTTON =
-  `inline-flex items-center gap-1.5 rounded bg-primary px-4 py-1.5 text-label font-semibold text-primary-foreground shadow-sm transition-colors hover:opacity-95 ${FOCUS}`;
+  `inline-flex items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-4 py-1.5 text-label font-semibold text-primary-foreground shadow-sm transition-colors hover:opacity-95 ${FOCUS}`;
 
 /** One tile of the draft's four-cell grid: the eyebrow label over the
  *  stored value, the honest unset where the row answers none. */
@@ -279,7 +276,7 @@ export function ModelsSection({
                           setDefaultError(null);
                           setDefault.mutate({ id: model.id }, { onError: (cause) => setDefaultError(cause) });
                         }}
-                        className={`rounded bg-soft px-2 py-0.5 text-label text-foreground transition-colors hover:bg-surface-container-high ${FOCUS}`}
+                        className={`inline-flex min-h-6 items-center rounded-[var(--radius-control)] bg-soft px-2 py-0.5 text-label text-foreground transition-colors hover:bg-surface-container-high ${FOCUS}`}
                       >
                         {t("settings.ai.models.makeDefault")}
                       </button>
@@ -398,50 +395,32 @@ export function ModelsSection({
             <p className="text-meta text-muted">{t("settings.ai.models.registerNoProvider")}</p>
           ) : (
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <label className="space-y-1">
-                <span className="block text-label font-medium text-foreground">{t("settings.ai.models.registerProvider")}</span>
-                <div className="relative">
-                  <select
-                    value={selectedId}
-                    onChange={(event) => setProviderId(event.target.value)}
-                    className={`${INPUT} appearance-none pr-8`}
-                  >
-                    {providers.map((entry) => (
-                      <option key={entry.id} value={entry.id}>
-                        {entry.name}
-                      </option>
-                    ))}
-                  </select>
-                  <span className="pointer-events-none absolute right-2.5 top-2.5 text-muted">
-                    <Icon name="selectChevron" size={14} />
-                  </span>
-                </div>
-              </label>
-              <label className="space-y-1">
-                <span className="block text-label font-medium text-foreground">{t("settings.ai.models.registerName")}</span>
-                <input
-                  type="text"
-                  value={name}
-                  maxLength={120}
-                  required
-                  onChange={(event) => setName(event.target.value)}
-                  className={INPUT}
-                />
-              </label>
+              <Select
+                label={t("settings.ai.models.registerProvider")}
+                value={selectedId}
+                options={providers.map((entry) => ({ value: entry.id, label: entry.name }))}
+                onChange={setProviderId}
+              />
+              <Input
+                label={t("settings.ai.models.registerName")}
+                type="text"
+                value={name}
+                maxLength={120}
+                required
+                onChange={(event) => setName(event.target.value)}
+              />
               <div className="space-y-1 md:col-span-2">
-                <label className="space-y-1">
-                  <span className="block text-label font-medium text-foreground">{t("settings.ai.models.registerModel")}</span>
-                  <input
-                    type="text"
-                    value={modelId}
-                    maxLength={200}
-                    required
-                    list="ai-rules-model-ids"
-                    placeholder={t("settings.ai.models.registerModelPlaceholder")}
-                    onChange={(event) => setModelId(event.target.value)}
-                    className={`${INPUT} font-mono text-meta`}
-                  />
-                </label>
+                <Input
+                  label={t("settings.ai.models.registerModel")}
+                  type="text"
+                  value={modelId}
+                  maxLength={200}
+                  required
+                  list="ai-rules-model-ids"
+                  placeholder={t("settings.ai.models.registerModelPlaceholder")}
+                  onChange={(event) => setModelId(event.target.value)}
+                  className="font-mono"
+                />
                 <datalist id="ai-rules-model-ids">
                   {(discoveredIds ?? vendorPreset?.models ?? []).map((id) => (
                     <option key={id} value={id} />
@@ -454,7 +433,7 @@ export function ModelsSection({
                   </button>
                 </div>
                 {vendorPreset !== null && vendorPreset.snapshot_date !== null && (
-                  <span className="block text-[11px] text-muted">
+                  <span className="block text-meta text-muted">
                     {t("settings.ai.models.snapshot", { date: vendorPreset.snapshot_date })}
                   </span>
                 )}
@@ -472,10 +451,10 @@ export function ModelsSection({
                   />
                 )}
                 {discoveredIds !== null && discoveredIds.length === 0 && discoverErrorForForm === null && (
-                  <span className="block text-[11px] text-muted">{t("settings.ai.models.discoverEmpty")}</span>
+                  <span className="block text-meta text-muted">{t("settings.ai.models.discoverEmpty")}</span>
                 )}
                 {discoveredIds !== null && discoveredIds.length > 0 && (
-                  <span className="block text-[11px] text-muted">{t("settings.ai.models.discoverNote")}</span>
+                  <span className="block text-meta text-muted">{t("settings.ai.models.discoverNote")}</span>
                 )}
               </div>
             </div>

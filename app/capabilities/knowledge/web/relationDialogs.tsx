@@ -31,7 +31,6 @@ import {
   LabelledSelect,
   LabelledTextarea,
   Modal,
-  ValidationLine,
 } from "./dialogPrimitives";
 
 // --- The relation create ---------------------------------------------------
@@ -109,7 +108,13 @@ export function CreateRelationDialog({
     >
       <FormHeader headingId={headingId} title={t("knowledge.crud.addRelationTitle")} busy={busy} dirty={dirty} onClose={onClose} />
       {from === null ? (
-        <LabelledSelect label={t("knowledge.crud.fromLabel")} value={fromId} onChange={setFromId} selectRef={fromRef}>
+        <LabelledSelect
+          label={t("knowledge.crud.fromLabel")}
+          value={fromId}
+          onChange={setFromId}
+          selectRef={fromRef}
+          {...(attempted && fromId === "" ? { error: t("knowledge.crud.fromRequired") } : {})}
+        >
           <EntityOptions entities={entities} />
         </LabelledSelect>
       ) : (
@@ -118,25 +123,29 @@ export function CreateRelationDialog({
           <p className="rounded border border-rule bg-surface-container-low px-2.5 py-1.5 text-body text-foreground">{from.name}</p>
         </div>
       )}
-      {attempted && fromId === "" && <ValidationLine message={t("knowledge.crud.fromRequired")} />}
-      <LabelledSelect label={t("knowledge.crud.toLabel")} value={toId} onChange={setToId} selectRef={toRef}>
+      <LabelledSelect
+        label={t("knowledge.crud.toLabel")}
+        value={toId}
+        onChange={setToId}
+        selectRef={toRef}
+        {...(attempted && toId === "" ? { error: t("knowledge.crud.toRequired") } : {})}
+      >
         <EntityOptions entities={entities} />
       </LabelledSelect>
-      {attempted && toId === "" && <ValidationLine message={t("knowledge.crud.toRequired")} />}
       <LabelledInput
         label={t("knowledge.crud.relationTypeLabel")}
         value={typeInput}
         onChange={setTypeInput}
         maxLength={RELATION_TYPE_MAX}
         list={listId}
+        hint={t("knowledge.crud.relationTypeHint")}
+        {...(attempted && resolvedType === "" ? { error: t("knowledge.crud.relationTypeRequired") } : {})}
       />
       <datalist id={listId}>
         {relationTypeOptions(t).map((option) => (
           <option key={option.key} value={option.label} />
         ))}
       </datalist>
-      <p className="text-[11px] leading-snug text-muted">{t("knowledge.crud.relationTypeHint")}</p>
-      {attempted && resolvedType === "" && <ValidationLine message={t("knowledge.crud.relationTypeRequired")} />}
       <LabelledTextarea label={t("knowledge.crud.noteLabel")} value={note} onChange={setNote} />
       {error && (
         <ErrorLine message={duplicate ? t("knowledge.crud.relationExists") : t("knowledge.crud.error")} onRetry={save} />
@@ -220,7 +229,6 @@ export function EditRelationDialog({
       <p className="text-meta font-semibold text-foreground">
         {fromName} → {toName}
       </p>
-      <p className="text-[11px] leading-snug text-muted">{t("knowledge.crud.editRelationHint")}</p>
       <LabelledInput
         label={t("knowledge.crud.relationTypeLabel")}
         value={typeInput}
@@ -228,13 +236,14 @@ export function EditRelationDialog({
         inputRef={typeRef}
         maxLength={RELATION_TYPE_MAX}
         list={listId}
+        hint={t("knowledge.crud.editRelationHint")}
+        {...(attempted && resolvedType === "" ? { error: t("knowledge.crud.relationTypeRequired") } : {})}
       />
       <datalist id={listId}>
         {relationTypeOptions(t).map((option) => (
           <option key={option.key} value={option.label} />
         ))}
       </datalist>
-      {attempted && resolvedType === "" && <ValidationLine message={t("knowledge.crud.relationTypeRequired")} />}
       <LabelledTextarea label={t("knowledge.crud.noteLabel")} value={note} onChange={setNote} />
       {error && (
         <ErrorLine message={duplicate ? t("knowledge.crud.relationExists") : t("knowledge.crud.error")} onRetry={save} />

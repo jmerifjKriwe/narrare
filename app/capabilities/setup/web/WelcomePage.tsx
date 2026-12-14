@@ -7,8 +7,10 @@ import { LanguageSwitcher } from "@shell/lib/language";
 import { activeLocale } from "@shell/lib/locale";
 import { usePageTitle } from "@shell/lib/pageTitle";
 import { Icon } from "@shell/ui/icons";
+import { buttonClassName } from "@shell/ui/button";
 
 import { demoDisplayTitle } from "./wizardState";
+import { FOCUS, SERIF } from "@shell/ui/card";
 
 /**
  * The welcome screen — the `welcome-atelier` draft ported 1:1 onto the
@@ -23,8 +25,11 @@ import { demoDisplayTitle } from "./wizardState";
  * foreground ink on its high rung (the draft drew on-surface-variant there,
  * darker than muted — muted's AA contract does not cover the raised rungs),
  * and the engine line drops the draft's opacity-90, which dimmed muted below
- * AA on the ground. The drafts' Material Symbols keep their concepts and
- * wear the app's own faces (deviation #1, spec §6.9): stylus_note → editNote,
+ * AA on the ground. Task 10 (D2): this header is the welcome route's one
+ * banner (explicit role — the shell's main scopes a bare header to
+ * generic); the hero stays the route's one h1, as it is no wizard step.
+ * The drafts' Material Symbols keep their concepts and wear the app's
+ * own faces (deviation #1, spec §6.9): stylus_note → editNote,
  * local_library → books, the rest named as in the draft.
  *
  * The three entries are real doors: the wizard starts at `/setup/basis`,
@@ -41,15 +46,6 @@ import { demoDisplayTitle } from "./wizardState";
  * draft's DE|EN|FR order. The copy stays selectable, the selection wearing
  * the draft body's own colours.
  */
-
-/** The brand serif, the BookCover pattern: one stack, read from the token
- *  (R17). The draft's prose-heading and editorial faces are this voice. */
-const SERIF = "[font-family:var(--font-serif)]";
-
-/** The draft's focus affordance is the shell's ring: the keyboard's pointer
- *  in the one focus colour, on every door and switch this page offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
 
 /** The formats the import card names — file extensions, not copy. */
 const FORMATS = [".docx", ".scriv", ".epub", ".md"] as const;
@@ -70,7 +66,7 @@ export function WelcomePage() {
     // (its body's selection: pair), translated onto the shell's tokens.
     <div className="flex min-h-screen w-full flex-col justify-between p-4 selection:bg-secondary-container selection:text-secondary-container-foreground lg:p-8">
       {/* Top monograph emblem & ambient meta strip */}
-      <header className="flex w-full flex-col items-center justify-between gap-4 pb-8 text-muted sm:flex-row">
+      <header role="banner" className="flex w-full flex-col flex-wrap items-center justify-between gap-4 pb-8 text-muted sm:flex-row">
         <div className="group flex cursor-default items-center gap-3">
           <div className="flex h-9 w-9 items-center justify-center rounded border border-border bg-surface-container-high shadow-sm">
             <span className={`${SERIF} text-lg font-semibold italic tracking-tighter text-primary`}>
@@ -91,7 +87,7 @@ export function WelcomePage() {
             <span className="text-meta">{t("setup.welcome.year", { year: writingYear })}</span>
           </div>
         </div>
-        <div className="flex items-center gap-6 text-meta">
+        <div className="flex flex-wrap items-center gap-6 text-meta">
           {/* The shared language contract's welcome face (D17 / #892): the
               draft's DE|EN|FR radio group, the pre-setup mirror contract. */}
           <LanguageSwitcher variant="welcome" preSetup />
@@ -100,6 +96,7 @@ export function WelcomePage() {
             {t("setup.welcome.engine")}
           </span>
         </div>
+        <span id="skip-destination" tabIndex={-1} className="sr-only" />
       </header>
 
       {/* Monumental welcome header */}
@@ -120,7 +117,7 @@ export function WelcomePage() {
       {/* Central interactive pathways — three unhurried choices */}
       <div className="my-6 grid w-full grid-cols-1 items-stretch gap-6 lg:grid-cols-3">
         {/* Card 1: open a new work — the wizard's door */}
-        <div className="group relative flex flex-col justify-between overflow-hidden rounded-lg border border-border bg-surface-container-low p-6 shadow-sm transition-all duration-300 hover:shadow-md">
+        <div className="group relative flex flex-col justify-between overflow-hidden rounded-[var(--radius-surface)] border border-border bg-surface-container-low p-6 shadow-sm transition-[border-color,box-shadow] duration-300 hover:shadow-md">
           <div aria-hidden="true" className="pointer-events-none absolute -bottom-6 -right-6 text-primary opacity-5">
             <Icon name="autoStories" size={170} />
           </div>
@@ -152,7 +149,7 @@ export function WelcomePage() {
           <div className="relative z-10 mt-auto border-t border-border/60 pt-4">
             <Link
               to="/setup/basis"
-              className={`inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded bg-primary px-4 py-2.5 text-label font-medium text-primary-foreground shadow-sm transition-all hover:opacity-95 active:scale-[0.99] ${FOCUS}`}
+              className={`${buttonClassName({ variant: "primary", size: "lg" })} w-full shadow-sm active:scale-[0.99]`}
             >
               <span>{t("setup.welcome.card1.cta")}</span>
               <Icon name="arrowRight" size={14} />
@@ -161,7 +158,7 @@ export function WelcomePage() {
         </div>
 
         {/* Card 2: explore a curated world — the three real demos */}
-        <div className="group flex flex-col justify-between rounded-lg border border-border bg-surface p-6 shadow-sm transition-all duration-300 hover:shadow-md">
+        <div className="group flex flex-col justify-between rounded-[var(--radius-surface)] border border-border bg-surface p-6 shadow-sm transition-[border-color,box-shadow] duration-300 hover:shadow-md">
           <div className="flex flex-col">
             <div className="mb-4 flex items-center justify-between">
               <div className="flex h-10 w-10 items-center justify-center rounded border border-border bg-surface-container text-primary">
@@ -183,11 +180,11 @@ export function WelcomePage() {
                   search={{ demo: demo.slug }}
                   className={`block rounded border border-border bg-surface-container-low p-2.5 transition-colors hover:border-primary/40 ${FOCUS}`}
                 >
-                  <span className="mb-1 flex items-center justify-between gap-2">
+                  <span className="mb-1 flex flex-wrap items-center justify-between gap-2">
                     <span className={`${SERIF} text-sm font-semibold italic text-foreground`}>
                       »{demoDisplayTitle(demo, locale)}«
                     </span>
-                    <span className="shrink-0 text-[11px] text-muted">
+                    <span className="min-w-0 text-meta text-muted">
                       {t("setup.welcome.demoMeta", { genre: demo.genre, count: demo.chapters })}
                     </span>
                   </span>
@@ -200,7 +197,7 @@ export function WelcomePage() {
             <Link
               to="/setup/basis"
               search={{ demo: demos[0].slug }}
-              className={`inline-flex cursor-pointer items-center gap-1.5 text-label font-medium text-primary transition-transform hover:underline group-hover:translate-x-0.5 ${FOCUS}`}
+              className={`inline-flex min-h-6 cursor-pointer items-center gap-1.5 text-label font-medium text-primary transition-transform hover:underline group-hover:translate-x-0.5 ${FOCUS}`}
             >
               <span>{t("setup.welcome.card2.cta")}</span>
               <Icon name="arrowRight" size={14} />
@@ -214,7 +211,7 @@ export function WelcomePage() {
         </div>
 
         {/* Card 3: bring an existing manuscript — honestly not yet */}
-        <div className="group flex flex-col justify-between rounded-lg border border-border bg-surface p-6 shadow-sm transition-all duration-300 hover:shadow-md">
+        <div className="group flex flex-col justify-between rounded-[var(--radius-surface)] border border-border bg-surface p-6 shadow-sm transition-[border-color,box-shadow] duration-300 hover:shadow-md">
           <div className="flex flex-col">
             <div className="mb-4 flex items-center justify-between">
               <div className="flex h-10 w-10 items-center justify-center rounded border border-border bg-surface-container text-primary">
@@ -249,7 +246,7 @@ export function WelcomePage() {
                 type="button"
                 disabled
                 aria-describedby={importNoteId}
-                className="inline-flex cursor-not-allowed items-center gap-1.5 text-label font-medium text-primary opacity-50"
+                className="inline-flex min-h-6 cursor-not-allowed items-center gap-1.5 text-label font-medium text-primary opacity-50"
               >
                 <span>{t("setup.welcome.card3.cta")}</span>
                 <Icon name="arrowRight" size={14} />
@@ -299,7 +296,7 @@ export function WelcomePage() {
         </div>
         <a
           href="#handbuch"
-          className={`inline-flex items-center gap-1 whitespace-nowrap text-meta font-medium text-primary hover:underline ${FOCUS}`}
+          className={`inline-flex min-h-6 items-center gap-1 whitespace-nowrap text-meta font-medium text-primary hover:underline ${FOCUS}`}
         >
           <span>{t("setup.welcome.trustLink")}</span>
           <Icon name="openInNew" size={12} />

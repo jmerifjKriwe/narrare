@@ -51,6 +51,8 @@ import { useAssistantSessionsQuery, useCloseAssistantSession } from "@shell/lib/
 import { CARD_EYEBROW, FOCUS } from "@shell/ui/card";
 import { Icon } from "@shell/ui/icons";
 import { FOCUSABLE } from "@shell/ui/modalKeys";
+import { EmptyState, ErrorState, LoadingState } from "@shell/ui/feedback";
+import { SubBar } from "@shell/ui/subBar";
 import { useToast } from "@shell/ui/toast";
 
 import { EntityDossier } from "./EntityDossier";
@@ -546,160 +548,164 @@ export function LoreGraphPage() {
           dossiers and the sources archive: the bar stands in EVERY state —
           pending, failed, empty, populated — so the sibling doors never
           vanish behind an honest face; only the body below it varies. */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-surface-container-low px-4 py-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="flex items-center gap-1.5 rounded-full border border-rule bg-card px-3 py-1 text-meta font-semibold text-foreground shadow-card">
+      <SubBar
+        heading
+        label={
+          <>
             <span className="text-primary">
               <Icon name="hub" size={15} />
             </span>
             {t("knowledge.graph.title")}
-          </span>
-          {/* The sibling door (W5 Task 5): the dossiers browse the same cast;
-              only a living selection travels — a dead id on the URL resolves
-              to no entity and never crosses (the review's stale-param finding). */}
-          <button
-            type="button"
-            data-testid="graph-dossiers-door"
-            onClick={() => {
-              void navigate({
-                to: DOSSIERS_PATH,
-                params: { novelId },
-                search: selected !== null ? { entity: selected.id } : {},
-              });
-            }}
-            className={`flex items-center gap-1.5 rounded-full border border-rule bg-card px-3 py-1 text-meta text-foreground shadow-card transition-colors hover:bg-surface-container ${FOCUS}`}
-          >
-            <Icon name="viewList" size={14} /> {t("knowledge.dossiers.title")}
-          </button>
-          {/* The third sibling door (W5 Task 6): the sources archive keeps
-              the library's documents — no entity selection travels there. */}
-          <button
-            type="button"
-            data-testid="graph-sources-door"
-            onClick={() => {
-              void navigate({ to: SOURCES_PATH, params: { novelId }, search: {} });
-            }}
-            className={`flex items-center gap-1.5 rounded-full border border-rule bg-card px-3 py-1 text-meta text-foreground shadow-card transition-colors hover:bg-surface-container ${FOCUS}`}
-          >
-            <Icon name="autoStories" size={14} /> {t("knowledge.sources.title")}
-          </button>
-          <span aria-hidden="true" className="mx-1 h-4 w-px bg-rule" />
-          <div role="group" aria-label={t("knowledge.graph.allTypes")} className="flex flex-wrap items-center gap-1.5">
+          </>
+        }
+        actions={
+          <>
+            <label className="flex min-h-6 items-center gap-1.5 rounded-[var(--radius-control)] border border-rule bg-card px-2.5 text-meta">
+              <span className="text-muted">
+                <Icon name="search" size={14} />
+              </span>
+              <span className="sr-only">{t("knowledge.graph.searchLabel")}</span>
+              <input
+                data-testid="graph-search"
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder={t("knowledge.graph.search")}
+                aria-label={t("knowledge.graph.searchLabel")}
+                className="min-h-6 w-40 bg-transparent text-foreground placeholder:text-muted focus:outline-none"
+              />
+            </label>
             <button
               type="button"
-              data-testid="type-chip"
-              aria-pressed={activeType === null}
-              onClick={() => setActiveType(null)}
-              className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-meta transition-colors ${FOCUS} ${
-                activeType === null
-                  ? "bg-primary text-primary-foreground"
-                  : "bg-surface-container text-foreground hover:bg-surface-container-high"
+              id="graph-merge"
+              disabled={entityList.length < 2}
+              onClick={() => setCrud("merge")}
+              title={
+                entityList.length < 2
+                  ? `${t("knowledge.graph.merge")} (${t("knowledge.crud.mergeNeedsTwo")})`
+                  : t("knowledge.graph.merge")
+              }
+              className={`flex items-center gap-1.5 rounded-[var(--radius-control)] bg-surface-container-high px-3 py-1 text-meta text-foreground transition-colors ${FOCUS} ${
+                entityList.length < 2 ? "cursor-not-allowed opacity-60" : "hover:bg-surface-container"
               }`}
             >
-              {t("knowledge.graph.allTypes")}
-              <span className={`rounded-full px-1.5 text-[11px] ${activeType === null ? "bg-surface/20" : "bg-surface-container-high"}`}>
-                {entityList.length}
+              <Icon name="copy" size={14} /> {t("knowledge.graph.merge")}
+            </button>
+            <button
+              type="button"
+              id="graph-add-edge"
+              disabled={entityList.length < 2}
+              onClick={() => setCrud("addRelation")}
+              title={
+                entityList.length < 2
+                  ? `${t("knowledge.graph.addEdge")} (${t("knowledge.crud.relationNeedsTwo")})`
+                  : t("knowledge.graph.addEdge")
+              }
+              className={`flex items-center gap-1.5 rounded-[var(--radius-control)] bg-surface-container-high px-3 py-1 text-meta text-foreground transition-colors ${FOCUS} ${
+                entityList.length < 2 ? "cursor-not-allowed opacity-60" : "hover:bg-surface-container"
+              }`}
+            >
+              <Icon name="hub" size={14} /> {t("knowledge.graph.addEdge")}
+            </button>
+            <button
+              type="button"
+              id="graph-new-entity"
+              data-testid="graph-new-entity"
+              onClick={openInterviewDoor}
+              title={t("knowledge.graph.newEntity")}
+              className={`flex items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-3 py-1 text-meta text-primary-foreground transition-colors hover:opacity-95 ${FOCUS}`}
+            >
+              {/* The visible row (and its count badge) is the sighted label; the
+                  spoken name carries the count as a whole sentence. */}
+              <span aria-hidden="true" className="flex items-center gap-1.5">
+                <Icon name="plus" size={14} /> {t("knowledge.graph.newEntity")}
+                {openInterviewCount > 0 && (
+                  <span
+                    aria-hidden="true"
+                    data-testid="graph-new-entity-count"
+                    className="flex h-4 min-w-4 items-center justify-center rounded-full bg-secondary-container px-1 font-mono text-[10px] font-bold text-primary"
+                  >
+                    {openInterviewCount}
+                  </span>
+                )}
+              </span>
+              <span className="sr-only">
+                {openInterviewCount > 0
+                  ? t("knowledge.graph.newEntityWithOpen", { count: openInterviewCount })
+                  : t("knowledge.graph.newEntity")}
               </span>
             </button>
-            {typeCounts.map(([type, count]) => {
-              const theme = typeTheme(type);
-              const active = activeType === type;
-              return (
-                <button
-                  key={type}
-                  type="button"
-                  data-testid="type-chip"
-                  aria-pressed={active}
-                  onClick={() => setActiveType(active ? null : type)}
-                  className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-meta transition-colors ${FOCUS} ${
-                    active ? `${theme.tint} text-foreground ring-1 ring-border` : "bg-surface-container text-foreground hover:bg-surface-container-high"
-                  }`}
-                >
-                  <span aria-hidden="true" className={`h-2 w-2 rounded-full ${theme.dot}`} />
-                  {entityTypeLabel(t, type)} ({count})
-                </button>
-              );
-            })}
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="flex items-center gap-1.5 rounded-[var(--radius-control)] border border-rule bg-card px-2.5 py-1 text-meta">
-            <span className="text-muted">
-              <Icon name="search" size={14} />
-            </span>
-            <span className="sr-only">{t("knowledge.graph.searchLabel")}</span>
-            <input
-              data-testid="graph-search"
-              type="search"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder={t("knowledge.graph.search")}
-              aria-label={t("knowledge.graph.searchLabel")}
-              className="w-40 bg-transparent text-foreground placeholder:text-muted focus:outline-none"
-            />
-          </label>
+          </>
+        }
+      >
+        {/* The sibling door (W5 Task 5): the dossiers browse the same cast;
+            only a living selection travels — a dead id on the URL resolves
+            to no entity and never crosses (the review's stale-param finding). */}
+        <button
+          type="button"
+          data-testid="graph-dossiers-door"
+          onClick={() => {
+            void navigate({
+              to: DOSSIERS_PATH,
+              params: { novelId },
+              search: selected !== null ? { entity: selected.id } : {},
+            });
+          }}
+          className={`flex items-center gap-1.5 rounded-full border border-rule bg-card px-3 py-1 text-meta text-foreground shadow-card transition-colors hover:bg-surface-container ${FOCUS}`}
+        >
+          <Icon name="viewList" size={14} /> {t("knowledge.dossiers.title")}
+        </button>
+        {/* The third sibling door (W5 Task 6): the sources archive keeps
+            the library's documents — no entity selection travels there. */}
+        <button
+          type="button"
+          data-testid="graph-sources-door"
+          onClick={() => {
+            void navigate({ to: SOURCES_PATH, params: { novelId }, search: {} });
+          }}
+          className={`flex items-center gap-1.5 rounded-full border border-rule bg-card px-3 py-1 text-meta text-foreground shadow-card transition-colors hover:bg-surface-container ${FOCUS}`}
+        >
+          <Icon name="autoStories" size={14} /> {t("knowledge.sources.title")}
+        </button>
+        <span aria-hidden="true" className="mx-1 h-4 w-px bg-rule" />
+        <div role="group" aria-label={t("knowledge.graph.allTypes")} className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
-            id="graph-merge"
-            disabled={entityList.length < 2}
-            onClick={() => setCrud("merge")}
-            title={
-              entityList.length < 2
-                ? `${t("knowledge.graph.merge")} (${t("knowledge.crud.mergeNeedsTwo")})`
-                : t("knowledge.graph.merge")
-            }
-            className={`flex items-center gap-1.5 rounded-[var(--radius-control)] bg-surface-container-high px-3 py-1 text-meta text-foreground transition-colors ${FOCUS} ${
-              entityList.length < 2 ? "cursor-not-allowed opacity-60" : "hover:bg-surface-container"
+            data-testid="type-chip"
+            aria-pressed={activeType === null}
+            onClick={() => setActiveType(null)}
+            className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-meta transition-colors ${FOCUS} ${
+              activeType === null
+                ? "bg-primary text-primary-foreground"
+                : "bg-surface-container text-foreground hover:bg-surface-container-high"
             }`}
           >
-            <Icon name="copy" size={14} /> {t("knowledge.graph.merge")}
-          </button>
-          <button
-            type="button"
-            id="graph-add-edge"
-            disabled={entityList.length < 2}
-            onClick={() => setCrud("addRelation")}
-            title={
-              entityList.length < 2
-                ? `${t("knowledge.graph.addEdge")} (${t("knowledge.crud.relationNeedsTwo")})`
-                : t("knowledge.graph.addEdge")
-            }
-            className={`flex items-center gap-1.5 rounded-[var(--radius-control)] bg-surface-container-high px-3 py-1 text-meta text-foreground transition-colors ${FOCUS} ${
-              entityList.length < 2 ? "cursor-not-allowed opacity-60" : "hover:bg-surface-container"
-            }`}
-          >
-            <Icon name="hub" size={14} /> {t("knowledge.graph.addEdge")}
-          </button>
-          <button
-            type="button"
-            id="graph-new-entity"
-            data-testid="graph-new-entity"
-            onClick={openInterviewDoor}
-            title={t("knowledge.graph.newEntity")}
-            className={`flex items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-3 py-1 text-meta text-primary-foreground transition-colors hover:opacity-95 ${FOCUS}`}
-          >
-            {/* The visible row (and its count badge) is the sighted label; the
-                spoken name carries the count as a whole sentence. */}
-            <span aria-hidden="true" className="flex items-center gap-1.5">
-              <Icon name="plus" size={14} /> {t("knowledge.graph.newEntity")}
-              {openInterviewCount > 0 && (
-                <span
-                  aria-hidden="true"
-                  data-testid="graph-new-entity-count"
-                  className="flex h-4 min-w-4 items-center justify-center rounded-full bg-secondary-container px-1 font-mono text-[10px] font-bold text-primary"
-                >
-                  {openInterviewCount}
-                </span>
-              )}
-            </span>
-            <span className="sr-only">
-              {openInterviewCount > 0
-                ? t("knowledge.graph.newEntityWithOpen", { count: openInterviewCount })
-                : t("knowledge.graph.newEntity")}
+            {t("knowledge.graph.allTypes")}
+            <span className={`rounded-full px-1.5 text-[11px] ${activeType === null ? "bg-surface/20" : "bg-surface-container-high"}`}>
+              {entityList.length}
             </span>
           </button>
+          {typeCounts.map(([type, count]) => {
+            const theme = typeTheme(type);
+            const active = activeType === type;
+            return (
+              <button
+                key={type}
+                type="button"
+                data-testid="type-chip"
+                aria-pressed={active}
+                onClick={() => setActiveType(active ? null : type)}
+                className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-meta transition-colors ${FOCUS} ${
+                  active ? `${theme.tint} text-foreground ring-1 ring-border` : "bg-surface-container text-foreground hover:bg-surface-container-high"
+                }`}
+              >
+                <span aria-hidden="true" className={`h-2 w-2 rounded-full ${theme.dot}`} />
+                {entityTypeLabel(t, type)} ({count})
+              </button>
+            );
+          })}
         </div>
-      </div>
+      </SubBar>
 
       {/* The body — the honest state's own face; the bar above stays. While
           the interview parameter stands, the panel owns the right column and
@@ -707,32 +713,25 @@ export function LoreGraphPage() {
       <div className="relative flex min-h-0 flex-1">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           {pending ? (
-        <div data-testid="graph-loading" className="flex min-h-0 flex-1 items-center justify-center">
-          <p role="status" className="text-body text-muted">
-            {t("knowledge.graph.loading")}
-          </p>
+        <div className="flex min-h-0 flex-1 items-center justify-center">
+          <LoadingState label={t("knowledge.graph.loading")} testId="graph-loading" />
         </div>
       ) : failed ? (
-        <div className="flex min-h-0 flex-1 items-center justify-center p-6">
-          <div role="alert" className="space-y-2 rounded-[var(--radius-surface)] border border-danger/40 bg-panel p-5 text-center">
-            <p className="text-body text-danger">{t("knowledge.graph.loadFailed")}</p>
-            <button
-              type="button"
-              onClick={retry}
-              className={`rounded border border-border bg-surface-container-low px-3 py-1.5 text-meta font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS}`}
-            >
-              {t("knowledge.graph.retry")}
-            </button>
-          </div>
+        <div className="flex min-h-0 flex-1 items-center justify-center">
+          <ErrorState
+            title={t("knowledge.graph.loadFailed")}
+            retryLabel={t("knowledge.graph.retry")}
+            onRetry={retry}
+          />
         </div>
       ) : entityList.length === 0 ? (
         <div className="flex min-h-0 flex-1 items-center justify-center p-6">
-          <div data-testid="graph-empty" className="max-w-sm space-y-2 rounded-[var(--radius-surface)] border border-border bg-panel p-8 text-center">
-            <span className="inline-block text-muted">
-              <Icon name="hub" size={28} />
-            </span>
-            <p className="text-body font-semibold text-foreground">{t("knowledge.graph.empty")}</p>
-            <p className="text-meta text-muted">{t("knowledge.graph.emptyNote")}</p>
+          <div data-testid="graph-empty" className="w-full max-w-sm">
+            <EmptyState
+              icon={<Icon name="hub" size={28} />}
+              title={t("knowledge.graph.empty")}
+              description={t("knowledge.graph.emptyNote")}
+            />
           </div>
         </div>
       ) : (
@@ -833,7 +832,7 @@ export function LoreGraphPage() {
                             names the edge, so the drawing stays hidden from AT. */}
                         <g aria-hidden="true">
                           {/* A wide transparent stroke makes the thin line easy to click. */}
-                          <path d={geometry.d} fill="none" stroke="transparent" strokeWidth={14} />
+                          <path d={geometry.d} fill="none" stroke="transparent" strokeWidth={24} />
                           <path d={geometry.d} fill="none" style={{ stroke: ink }} strokeWidth={2} />
                           <polygon points={arrow} style={{ fill: ink }} />
                           <g transform={`translate(${geometry.midX}, ${geometry.midY})`}>
@@ -870,7 +869,7 @@ export function LoreGraphPage() {
                         }}
                         aria-pressed={isSelected}
                         style={{ width: NODE_CARD_WIDTH }}
-                        className={`flex items-center gap-2.5 rounded-[var(--radius-surface)] border bg-card px-3.5 py-2.5 text-left shadow-card transition-all hover:shadow-overlay ${FOCUS} ${
+                        className={`flex items-center gap-2.5 rounded-[var(--radius-surface)] border bg-card px-3.5 py-2.5 text-left shadow-card transition-[border-color,box-shadow] hover:shadow-overlay ${FOCUS} ${
                           isSelected ? "border-primary ring-2 ring-primary/30" : "border-rule hover:border-outline"
                         }`}
                       >

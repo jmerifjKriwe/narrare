@@ -211,3 +211,21 @@ describe("the link dialog", () => {
     expect(screen.queryByRole("button", { name: "Die Rückkehr" })).toBeNull();
   });
 });
+describe("Task 8 D8: hints ride the field they describe", () => {
+  it("the scene title and the beats draft name their hints", () => {
+    mount(
+      <SceneEditDialog scene={SCENE} titleLocked={false} openerId="opener" onClose={() => {}} onApply={() => {}} />,
+    );
+    const title = screen.getByLabelText(catalogText(de, "planning.storyboard.sceneTitleField"));
+    const titleHintId = title.getAttribute("aria-describedby");
+    expect(titleHintId).toBeTruthy();
+    expect(document.getElementById(titleHintId!)!.textContent).toBe(catalogText(de, "planning.storyboard.sceneTitleHint"));
+
+    const beats = screen.getByLabelText(catalogText(de, "planning.storyboard.beats"));
+    const beatsHintId = beats.getAttribute("aria-describedby");
+    expect(beatsHintId).toBeTruthy();
+    expect(document.getElementById(beatsHintId!)!.textContent).toBe(catalogText(de, "planning.storyboard.beatsHint"));
+    expect(screen.getByRole("button", { name: /Funk bricht ab/ }).className).toContain("h-6");
+    expect(screen.getByRole("button", { name: catalogText(de, "planning.crud.close") }).className).toContain("h-6");
+  });
+});

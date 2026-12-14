@@ -391,7 +391,7 @@ describe("the honest gates — loading, outage, retry", () => {
     await screen.findAllByTestId("task-row");
     // The writer's unsaved create answer — the local state an outage used
     // to eat along with the whole standing page.
-    fireEvent.change(screen.getByLabelText(catalogText(de, "settings.ai.create.name")), { target: { value: "Neu" } });
+    fireEvent.change(screen.getByLabelText(catalogText(de, "settings.ai.create.name") + " *"), { target: { value: "Neu" } });
 
     // A background refresh of the models read fails while its rows are
     // retained: the sections stay, the typed answer with them.
@@ -405,7 +405,7 @@ describe("the honest gates — loading, outage, retry", () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
 
-    expect((screen.getByLabelText(catalogText(de, "settings.ai.create.name")) as HTMLInputElement).value).toBe("Neu");
+    expect((screen.getByLabelText(catalogText(de, "settings.ai.create.name") + " *") as HTMLInputElement).value).toBe("Neu");
     expect(screen.getAllByTestId("task-row").length).toBeGreaterThan(0);
     expect(screen.queryByText(catalogText(de, "settings.loadFailed"))).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
@@ -505,7 +505,7 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     providers = [created];
     renderPage();
     await screen.findAllByTestId("task-row");
-    fireEvent.change(screen.getByLabelText(catalogText(de, "settings.ai.create.name")), { target: { value: "Neu" } });
+    fireEvent.change(screen.getByLabelText(catalogText(de, "settings.ai.create.name") + " *"), { target: { value: "Neu" } });
     fireEvent.change(screen.getByLabelText(catalogText(de, "settings.ai.create.apiKey")), { target: { value: "sk-test-keyonce-abc123" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.create.submit") }));
     // The landed ask, then the face it renders — the wire first, the DOM
@@ -536,7 +536,7 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     });
     renderPage();
     await screen.findAllByTestId("task-row");
-    fireEvent.change(screen.getByLabelText(catalogText(de, "settings.ai.create.name")), { target: { value: "Lokal" } });
+    fireEvent.change(screen.getByLabelText(catalogText(de, "settings.ai.create.name") + " *"), { target: { value: "Lokal" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.create.submit") }));
     await waitFor(() => expect(posts().length).toBe(1));
     // The face's line rides beside the provider's name — a substring match.
@@ -555,10 +555,10 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     });
     renderPage();
     await screen.findAllByTestId("task-row");
-    fireEvent.change(screen.getByLabelText(catalogText(de, "settings.ai.create.name")), { target: { value: "Neu" } });
+    fireEvent.change(screen.getByLabelText(catalogText(de, "settings.ai.create.name") + " *"), { target: { value: "Neu" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.create.submit") }));
     expect(await screen.findByText(catalogText(de, "settings.refused"))).toBeTruthy();
-    expect((screen.getByLabelText(catalogText(de, "settings.ai.create.name")) as HTMLInputElement).value).toBe("Neu");
+    expect((screen.getByLabelText(catalogText(de, "settings.ai.create.name") + " *") as HTMLInputElement).value).toBe("Neu");
   });
 
   it("the cleartext refusal speaks its reason instead of the generic sentence", async () => {
@@ -586,7 +586,7 @@ describe("the provider section — masks, the key-once moment, the guards", () =
     });
     renderPage();
     await screen.findAllByTestId("task-row");
-    fireEvent.change(screen.getByLabelText(catalogText(de, "settings.ai.create.name")), { target: { value: "Neu" } });
+    fireEvent.change(screen.getByLabelText(catalogText(de, "settings.ai.create.name") + " *"), { target: { value: "Neu" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.create.submit") }));
     expect(await screen.findByText(catalogText(de, "settings.ai.errors.cleartext"))).toBeTruthy();
     // The generic sentence no longer speaks for this refusal, and the wire's
@@ -1054,8 +1054,8 @@ describe("the modelle section — defaults, test faces, discovery, the delete", 
     renderPage();
     await screen.findAllByTestId("task-row");
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.models.register") }));
-    fireEvent.change(screen.getByLabelText(catalogText(de, "settings.ai.models.registerName")), { target: { value: "Neu" } });
-    fireEvent.change(within(registerForm()).getByLabelText(catalogText(de, "settings.ai.models.registerModel")), { target: { value: "gpt-5.4" } });
+    fireEvent.change(screen.getByLabelText(catalogText(de, "settings.ai.models.registerName") + " *"), { target: { value: "Neu" } });
+    fireEvent.change(within(registerForm()).getByLabelText(catalogText(de, "settings.ai.models.registerModel") + " *"), { target: { value: "gpt-5.4" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.models.registerSubmit") }));
     await waitFor(() => expect(posts().some(([path]) => path === "/api/settings/models")).toBe(true));
     const entry = posts().find(([path]) => path === "/api/settings/models") as [
@@ -1075,11 +1075,11 @@ describe("the modelle section — defaults, test faces, discovery, the delete", 
     renderPage();
     await screen.findAllByTestId("task-row");
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.models.register") }));
-    fireEvent.change(screen.getByLabelText(catalogText(de, "settings.ai.models.registerName")), { target: { value: "Neu" } });
-    fireEvent.change(within(registerForm()).getByLabelText(catalogText(de, "settings.ai.models.registerModel")), { target: { value: "gpt-5.4" } });
+    fireEvent.change(screen.getByLabelText(catalogText(de, "settings.ai.models.registerName") + " *"), { target: { value: "Neu" } });
+    fireEvent.change(within(registerForm()).getByLabelText(catalogText(de, "settings.ai.models.registerModel") + " *"), { target: { value: "gpt-5.4" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.models.registerSubmit") }));
     expect(await screen.findByText(catalogText(de, "settings.refused"))).toBeTruthy();
-    expect((screen.getByLabelText(catalogText(de, "settings.ai.models.registerName")) as HTMLInputElement).value).toBe("Neu");
+    expect((screen.getByLabelText(catalogText(de, "settings.ai.models.registerName") + " *") as HTMLInputElement).value).toBe("Neu");
   });
 
   it("the register form resolves the provider the list answers — the first create lands a working select", async () => {
@@ -1103,15 +1103,15 @@ describe("the modelle section — defaults, test faces, discovery, the delete", 
     // The first provider is created in the Provider section; the list's
     // next ask answers the new row.
     providers = [provider({ id: "prov-2", name: "Erster", api_key_mask: null })];
-    fireEvent.change(screen.getByLabelText(catalogText(de, "settings.ai.create.name")), { target: { value: "Erster" } });
-    fireEvent.change(screen.getByLabelText(catalogText(de, "settings.ai.create.baseUrl")), { target: { value: "https://llm.example.com/v1" } });
+    fireEvent.change(screen.getByLabelText(catalogText(de, "settings.ai.create.name") + " *"), { target: { value: "Erster" } });
+    fireEvent.change(screen.getByLabelText(catalogText(de, "settings.ai.create.baseUrl") + " *"), { target: { value: "https://llm.example.com/v1" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.create.submit") }));
     // The register form's select now shows the created provider — and the
     // submit rides exactly it: a shown selection that silently returns is
     // the face this surface does not wear.
     await waitFor(() => expect(screen.getByText(catalogText(de, "settings.ai.models.registerProvider"))).toBeTruthy());
-    fireEvent.change(screen.getByLabelText(catalogText(de, "settings.ai.models.registerName")), { target: { value: "Erstes Modell" } });
-    fireEvent.change(within(registerForm()).getByLabelText(catalogText(de, "settings.ai.models.registerModel")), { target: { value: "gpt-5.4" } });
+    fireEvent.change(screen.getByLabelText(catalogText(de, "settings.ai.models.registerName") + " *"), { target: { value: "Erstes Modell" } });
+    fireEvent.change(within(registerForm()).getByLabelText(catalogText(de, "settings.ai.models.registerModel") + " *"), { target: { value: "gpt-5.4" } });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.models.registerSubmit") }));
     await waitFor(() => expect(posts().some(([path]) => path === "/api/settings/models")).toBe(true));
     const entry = posts().find(([path]) => path === "/api/settings/models") as [
@@ -1976,5 +1976,48 @@ describe("du-tone — the catalogs speak to the writer", () => {
     if (deCatalog === undefined || frCatalog === undefined) throw new Error("missing catalog");
     expect(keys(deCatalog)).toEqual(keys(en));
     expect(keys(frCatalog)).toEqual(keys(en));
+  });
+});
+
+describe("Task 9 — D2 heading, shared fields, D3 doors, D8 custom wiring", () => {
+  it("the AI-rules heading is the one visible h1 on the shared size (D2)", async () => {
+    renderPage();
+    const h1 = await screen.findByRole("heading", { level: 1, name: catalogText(de, "settings.ai.heading") });
+    expect(h1.className).toContain("text-3xl");
+    expect(h1.className).toContain("font-semibold");
+    expect(h1.className).not.toContain("text-hero");
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+  });
+
+  it("the provider create fields wear the shared control face", async () => {
+    renderPage();
+    const name = await screen.findByLabelText(catalogText(de, "settings.ai.create.name") + " *");
+    expect(name.className).toContain("rounded-[var(--radius-control)]");
+    expect(name.className).toContain("h-9");
+  });
+
+  it("the make-default door carries a 24px hit area (D3)", async () => {
+    models = [model(), model({ id: "m-2", name: "Zweit", is_default: false })];
+    renderPage();
+    const door = await screen.findByRole("button", { name: catalogText(de, "settings.ai.models.makeDefault") });
+    expect(door.className).toContain("min-h-6");
+  });
+
+  it("the custom-number field names its hint and its refusal together (D8)", async () => {
+    models = [model({ max_output_tokens: null, catalog_max_output_tokens: 64_000 })];
+    assignments = [{ task_key: "writing.continuation", profile_id: "m-1", output_profile: "custom", output_profile_custom: 6_000 }];
+    tasks = [
+      task({ profile_id: "m-1", profile_name: "Cloud-Schreiber", kind: "openai-chat", output_profile: "custom", resolved_output_tokens: 6_000 }),
+      ...freshTasks().slice(1),
+    ];
+    renderPage();
+    await screen.findAllByTestId("task-row");
+    const input = await screen.findByLabelText(catalogText(de, "settings.ai.profile.customInput"));
+    fireEvent.change(input, { target: { value: "100000" } });
+    const describedBy = (input as HTMLInputElement).getAttribute("aria-describedby") ?? "";
+    expect(describedBy).toContain("ai-rules-task-custom-hint-writing.continuation");
+    expect(describedBy).toContain("ai-rules-task-custom-error-writing.continuation");
+    expect((input as HTMLInputElement).getAttribute("aria-invalid")).toBe("true");
+    expect((input as HTMLInputElement).className).toContain("rounded-[var(--radius-control)]");
   });
 });

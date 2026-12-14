@@ -844,7 +844,7 @@ describe("the honest states", () => {
   it("pending stands the bar and the doors", async () => {
     await renderStoryboard();
     expectSiblingDoors();
-    expect(screen.getByText(catalogText(de, "planning.storyboard.loading"))).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe(catalogText(de, "planning.storyboard.loading"));
   });
 
   it("the outage names itself and retries", async () => {
@@ -878,6 +878,7 @@ describe("the honest states", () => {
     });
     await renderStoryboard();
     expect(await screen.findByTestId("storyboard-empty")).toBeTruthy();
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
     expect(screen.getByText(catalogText(de, "planning.storyboard.empty"))).toBeTruthy();
     // The five structures still stand.
     const switcher = screen.getByTestId("storyboard-structure-switcher");
@@ -2269,5 +2270,35 @@ describe("the scene save's 409 guard", () => {
       expect(error).toBeInstanceOf(ApiError);
       expect((error as ApiError).status).toBe(409);
     }
+  });
+});
+describe("Task 8: one visible h1, stage h2s and the 24px floor", () => {
+  it("filled: the chip is the one h1 and the stage columns hang under it as h2s", async () => {
+    await renderStoryboard();
+    await screen.findAllByTestId("storyboard-card");
+    const h1s = screen.getAllByRole("heading", { level: 1 });
+    expect(h1s).toHaveLength(1);
+    expect(h1s[0]!.textContent).toContain(catalogText(de, "planning.storyboard.title"));
+    for (const key of ["storyboard.stage.setup", "storyboard.stage.confrontation", "storyboard.stage.resolution"] as const) {
+      expect(screen.getByRole("heading", { level: 2, name: catalogText(de, key) })).toBeTruthy();
+    }
+  });
+
+  it("the stage select, structure switcher and drill-in doors meet the 24px floor", async () => {
+    await renderStoryboard();
+    const cards = await screen.findAllByTestId("storyboard-card");
+    expect(within(cards[0]!).getByRole("combobox").className).toContain("min-h-6");
+    const switcherButton = within(screen.getByTestId("storyboard-structure-switcher")).getAllByRole("button")[0]!;
+    expect(switcherButton.className).toContain("min-h-6");
+    fireEvent.click(within(cards[1]!).getByText("Das Signal im Permafrost"));
+    const dock = await screen.findByTestId("drill-in");
+    const scenes = await within(dock).findAllByTestId("drill-in-scene");
+    expect(within(scenes[0]!).getByRole("button", { name: catalogText(de, "planning.storyboard.editScene") }).className).toContain("min-h-6");
+    const remove = within(scenes[0]!).getAllByRole("button").find((button) => {
+      const label = button.getAttribute("aria-label");
+      return label === catalogText(de, "planning.storyboard.removeScene") || label === catalogText(de, "planning.storyboard.removeLinkedPlan");
+    });
+    expect(remove).toBeTruthy();
+    expect(remove!.className).toContain("h-6");
   });
 });

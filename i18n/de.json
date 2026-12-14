@@ -127,6 +127,7 @@
   "shell.rail.user": "Benutzerprofil",
   "shell.rail.user.named": "Benutzerprofil: {name}",
   "shell.retry": "Erneut versuchen",
+  "shell.skipToContent": "Zum Hauptinhalt springen",
   "shell.theme.dark": "Dunkel",
   "shell.theme.light": "Hell",
   "shell.theme.system": "System",

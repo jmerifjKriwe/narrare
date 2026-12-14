@@ -294,6 +294,9 @@ describe("the pomodoro — session-only, frontend-real", () => {
     renderZen();
     const room = screen.getByRole("dialog");
     expect(within(room).getByText("25:00")).toBeTruthy();
+    // D3: the pomodoro's doors are full 24px targets, glyph notwithstanding.
+    expect(within(room).getByRole("button", { name: catalogText(de, "writing.workspace.zen.timer.pause") }).className).toContain("h-6");
+    expect(within(room).getByRole("button", { name: catalogText(de, "writing.workspace.zen.timer.reset") }).className).toContain("w-6");
     act(() => vi.advanceTimersByTime(61_000));
     expect(within(room).getByText("23:59")).toBeTruthy();
     fireEvent.click(within(room).getByRole("button", { name: catalogText(de, "writing.workspace.zen.timer.pause") }));

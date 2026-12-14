@@ -47,10 +47,7 @@ import { Icon } from "@shell/ui/icons";
 
 import { activityIsEmpty, goalState, sparkline, todayState } from "./activity";
 import { Bone } from "./ShelfStates";
-
-/** The shell's focus ring on the one control the error state offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
+import { FOCUS } from "@shell/ui/card";
 
 /** The drafted line over the window's points — the pure helper's geometry,
  *  the tokens' ink: the area-writing stroke, the primary dot on today. */
@@ -146,7 +143,7 @@ function BannerError({
           type="button"
           onClick={onRetry}
           disabled={retrying}
-          className={`mt-1 inline-flex items-center justify-center gap-2 rounded-lg border border-border bg-surface-container-lowest px-3.5 py-2 text-label font-semibold text-foreground shadow-sm transition-all hover:border-primary active:scale-[0.98] ${FOCUS} ${retrying ? "cursor-not-allowed opacity-50" : ""}`}
+          className={`mt-1 inline-flex items-center justify-center gap-2 rounded-lg border border-border bg-surface-container-lowest px-3.5 py-2 text-label font-semibold text-foreground shadow-sm transition-[border-color,scale,opacity] hover:border-primary active:scale-[0.98] ${FOCUS} ${retrying ? "cursor-not-allowed opacity-50" : ""}`}
         >
           <span className="text-primary">
             <Icon name="refresh" size={14} />

@@ -23,7 +23,6 @@ import {
   LabelledSelect,
   LabelledTextarea,
   Modal,
-  ValidationLine,
 } from "./dialogPrimitives";
 
 // --- The entity edit -------------------------------------------------------
@@ -81,8 +80,14 @@ export function EditEntityDialog({
       panelClassName={FORM_PANEL}
     >
       <FormHeader headingId={headingId} title={t("knowledge.crud.editEntityTitle")} busy={busy} dirty={dirty} onClose={onClose} />
-      <LabelledInput label={t("knowledge.crud.nameLabel")} value={name} onChange={setName} inputRef={nameRef} maxLength={NAME_MAX} />
-      {attempted && name.trim() === "" && <ValidationLine message={t("knowledge.crud.nameRequired")} />}
+      <LabelledInput
+        label={t("knowledge.crud.nameLabel")}
+        value={name}
+        onChange={setName}
+        inputRef={nameRef}
+        maxLength={NAME_MAX}
+        {...(attempted && name.trim() === "" ? { error: t("knowledge.crud.nameRequired") } : {})}
+      />
       <LabelledSelect label={t("knowledge.crud.typeLabel")} value={type} onChange={setType}>
         {Object.keys(TYPE_KEYS).map((key) => (
           <option key={key} value={key}>

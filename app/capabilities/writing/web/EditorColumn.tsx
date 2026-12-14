@@ -58,13 +58,7 @@ import type { SceneSplitRequest } from "./SceneSplit";
 import { Spinner } from "./TreeDialogs";
 import type { Continuation, SceneEntry, SinkController } from "./workspace";
 import { sceneCodeNumbers, sceneTitle, takeDeskFocus } from "./workspace";
-
-/** The brand serif, the BookCover pattern: one stack, read from the token. */
-const SERIF = "[font-family:var(--font-serif)]";
-
-/** The shell's focus ring on every control the column offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
+import { FOCUS, SERIF } from "@shell/ui/card";
 
 /** The draft's disabled tool door — the geometry stays, the action waits. */
 const DISABLED_DOOR =
@@ -102,7 +96,7 @@ function ChapterTargetPill({ chapter, onEditTarget }: { chapter: Chapter; onEdit
         onClick={onEditTarget}
         aria-label={t("writing.workspace.ribbon.targetEdit")}
         title={t("writing.workspace.ribbon.targetEdit")}
-        className={`rounded text-muted transition-colors hover:text-foreground ${FOCUS}`}
+        className={`flex h-6 min-w-6 items-center justify-center rounded text-muted transition-colors hover:text-foreground ${FOCUS}`}
       >
         <Icon name="write" size={12} />
       </button>
@@ -558,7 +552,7 @@ export function EditorColumn({
             <button
               type="button"
               onClick={onCreateScene}
-              className={`mt-3 flex items-center gap-1 rounded bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-all hover:opacity-95 ${FOCUS}`}
+              className={`mt-3 flex items-center gap-1 rounded bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-opacity hover:opacity-95 ${FOCUS}`}
             >
               <Icon name="plus" size={13} />
               <span>{t("writing.workspace.emptyChapter.action")}</span>
