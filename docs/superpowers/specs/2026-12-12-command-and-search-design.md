@@ -1,12 +1,17 @@
 # Phase 2.9 Command and Search — Design
 
 Date: 2026-12-12
-Contract: Phase 2.9 (ROADMAP.md:129) — fill the generated command registry,
+Contract: Phase 2.9 (ROADMAP.md:130) — fill the generated command registry,
 one read endpoint that searches scenes, canon and events
 Branch: `feat/phase2-29-command-and-search`
 Classification: Lane A (new API endpoint, new user-visible surface — AGENTS.md:111-117)
 Status: planning only. No implementation is approved by this document;
 the owner decisions in section 7 gate the build.
+Refreshed 2026-12-14 against current main (merge `01d0c5f2a`): the query
+layer split, the `SceneRepository` move and the new shared `Dialog`
+primitive are reflected below; decisions D1-D9 are unchanged, and the
+core facts behind D1 (no palette, chip still disabled, no `Command`
+type) are re-verified unchanged.
 
 ## 1. Intent and why
 
@@ -14,7 +19,7 @@ Phase 1 deliberately left the command palette out, although a draft existed:
 `ROADMAP.md:97-101` records that the palette draft is universal search —
 scenes, canon and events beside the commands — and that this needs a
 cross-capability search contract plus a command registry, so it became
-contract 2.9. The contract line itself (`ROADMAP.md:129`) is one sentence:
+contract 2.9. The contract line itself (`ROADMAP.md:130`) is one sentence:
 fill the generated command registry (it exists and is empty) from each
 capability's actions, and add one read endpoint that searches scenes, canon
 and events. It unlocks the command palette and every command-only action
@@ -32,7 +37,7 @@ own wave; the size estimate in section 12 prices the extension honestly.
 
 The palette is the shell's missing door. The top bar already carries an
 honestly-disabled search chip that keeps its geometry and its note
-(`web/components/TopBar.tsx:19-23`, gap #882); users must know which surface owns a piece (graph, sources,
+(`web/components/TopBar.tsx:26-30`, gap #882); users must know which surface owns a piece (graph, sources,
 timeline) and, inside a novel, which dock or page reaches it.
 A palette opened from anywhere (`⌘K`/`Ctrl+K`) that lists what they can do
 (commands, generated from the capabilities themselves) and what they have
@@ -40,7 +45,7 @@ already written (their scenes, canon entities and timeline events) turns
 that knowledge into the interface. It is also the contract other work
 stands on: a future command has one registry to appear in, and a future
 searchable family has one endpoint shape to join — the Phase 2 exit test
-(`ROADMAP.md:132-133`, every family below can be built as a variant of a
+(`ROADMAP.md:133-134`, every family below can be built as a variant of a
 contract, not as a new subsystem).
 
 ## 2. Goals, non-goals, anti-goals
@@ -156,14 +161,14 @@ today can only mean `user_id` scope plus reachability.
 - `web/lib/generated/commands.ts:1-8` — eight lines, the only export is
   `export const commands = [] as const;`, header says DO NOT EDIT and that
   aggregation happens in `COMMAND_ORDER`.
-- The generator is ready: `scripts/generate_capabilities.py:1592` pins
+- The generator is ready: `scripts/generate_capabilities.py:1610` pins
   `COMMAND_ORDER = ("writing", "settings", "prompts", "knowledge", "planning")`;
-  `scan_commands` (:1595-1630) picks up the mere existence of
+  `scan_commands` (:1613 ff.) picks up the mere existence of
   `app/capabilities/<id>/web/commands.ts(x)`, refuses both extensions at
   once and refuses a capability outside the order; `typescript_commands`
-  (:1633-1675) emits imports plus the spread and, when non-empty,
+  (:1651 ff.) emits imports plus the spread and, when non-empty,
   `satisfies ReadonlyArray<Command>` with `import type { Command } from
-  "../commands"` (:1671-1674).
+  "../commands"` (:1689-1692).
 - The `Command` type does not exist yet: `web/lib/commands.ts` is absent,
   so filling the registry today would not typecheck. The only fixture
   (`app/api/test_capability_views.py:583`) shows the expected minimum
@@ -184,35 +189,50 @@ today can only mean `user_id` scope plus reachability.
 
 ### 4.2 The shell has the chip, the overlay discipline, no palette
 
-- The search chip is honestly disabled: `web/components/TopBar.tsx:19-23`
-  (comment), shortcut label `⌘K`/`Ctrl+K` computed at :330, disabled
-  button at :463-475, note key `shell.topbar.search.note` = "Command
-  palette comes later" (`i18n/en.json:135-136`). A test pins the disabled
-  state (`web/components/TopBar.test.tsx:286`).
+- The search chip is honestly disabled: `web/components/TopBar.tsx:26-30`
+  (comment), shortcut label `⌘K`/`Ctrl+K` computed at :330-339, disabled
+  button at :461-508, note key `shell.topbar.search.note` = "Command
+  palette comes later" (`i18n/en.json:136-137`). A test pins the disabled
+  state (`web/components/TopBar.test.tsx:345`).
 - There is no palette component, no `⌘K`/`Ctrl+K` listener anywhere
   (`metaKey` grep over `web/` is empty; other `keydown` handlers exist
   for menus, rail and language (`web/components/TopBar.tsx:124-142`,
   `web/ui/modalKeys.tsx:154-155`, `web/lib/language.tsx:545`) and the
   editor binds `Ctrl/Meta+Enter` plus `Mod-Shift-Enter`
-  (`writing/web/SceneEditor.tsx:1105,1128`) — but nothing binds the
-  palette chord).
+  (`writing/web/SceneEditor.tsx:868,899,922`). One chord precedent now
+  exists for the toggle itself: the chat door's `⌘J`/`Ctrl+J` in
+  `writing/web/WorkspacePage.tsx:612-649` (repeat guard, stands down
+  while an overlay owns the foreground or the writer types in a field)
+  — a capability-local precedent, not a shell dispatcher; nothing binds
+  the palette chord).
 - Overlays are hand-built on one discipline: `fixed inset-0` panel,
   `role="dialog"`, `useModalKeys` (Tab wrap, Escape),
   `useShellOverlay`, focus return to the opener
   (`web/components/HelpCentreDialog.tsx:37-40,80-97`, `web/ui/modalKeys.tsx:59-155`,
   `web/lib/shellOverlays.tsx:37,76-99`). `react-aria-components` is
   installed (`web/package.json:26`) but no shell code imports its
-  Dialog/ComboBox/ListBox today.
+  Dialog/ComboBox/ListBox today. Since the first draft of this design a
+  shared hand-built `Dialog` primitive exists (`web/ui/dialog.tsx:7-22`
+  — one scrim standard on the same `useModalKeys` discipline, focus
+  lands on the first field); it has exactly one consumer so far
+  (`web/ui/aiOffDialog.tsx:17`), so the palette may adopt its scrim and
+  focus contract, but it is not yet the established standard the help
+  centre pattern is. P1 below stands either way.
 - The shell frame that would host the palette: `web/main.tsx` (Query +
   Router providers), `web/router.tsx:3-13` (mounts the generated route
   table), `web/routes/__root.tsx:109-121` (`Shell` with `ChromeFrame`),
   `web/components/ChromeFrame.tsx:131` (overlay provider).
-- Data layer precedent: `web/lib/query.ts:52-59` (`QueryClient`), hooks
-  such as `useSettingsQuery` (:162-184) call the typed client
-  (`web/lib/api/client.ts:1-6`, generated from OpenAPI); a new endpoint
-  becomes types via `just generate` (`scripts/export_openapi.py:14,40-46`,
-  `web/package.json:12`) plus a hook. Debounced search precedent:
-  `usePassageSearch` (`web/lib/query.ts:963-970`, 300 ms debounce).
+- Data layer, current shape: `web/lib/query.ts` is now a 45-line facade
+  re-exporting per-domain modules (`queryCore.ts` client + `refused()`,
+  `novelQueries.ts`, `settingsQueries.ts`, `knowledgeQueries.ts`,
+  `assistantQueries.ts`, `queryInvalidation.ts`); hooks such as
+  `useSettingsQuery` (`web/lib/settingsQueries.ts:107`) call the typed
+  client (`web/lib/api/client.ts:1-6`, generated from OpenAPI); a new
+  endpoint becomes types via `just generate` plus a hook in the
+  appropriate domain module. The former debounced `usePassageSearch`
+  was deleted in the split; `searchCorpus` survives as a plain function
+  (`web/lib/knowledgeQueries.ts:117`), so the palette hook owns its
+  debounce itself.
 
 ### 4.3 The three domains exist and are each already scoped
 
@@ -221,8 +241,9 @@ today can only mean `user_id` scope plus reachability.
   (:135-139), reached through `Chapter` (`novel_id` :97). Writing reads
   them through `SceneRepository(ScopedRepository)` with
   `list_for_novel` joining `Chapter.user_id`
-  (`app/capabilities/writing/repository.py:409,418-431`); the workspace
-  route is `/novels/$novelId` (`writing/web/routes.tsx:61`).
+  (`app/capabilities/writing/scene_repository.py:22,31` — `repository.py` is
+  now a facade re-exporting the split repositories); the workspace
+  route is `/novels/$novelId` (`writing/web/routes.tsx:69`).
 - **Canon** is the knowledge capability's accepted entities:
   `Entity(UserOwned)` (`app/kernel/contracts/knowledge.py:47-53` —
   "the table holds the story's canon"), `novel_id` (:62), `name` (:63),
@@ -234,15 +255,15 @@ today can only mean `user_id` scope plus reachability.
   the entity list endpoint already takes `type`, `tag`, `q` parameters
   (`knowledge/router.py:338-362`).
 - **Events** are planning's timeline events: `TimelineEvent(UserOwned)`
-  (`app/capabilities/planning/models.py:60`), `novel_id` (:75),
-  `title` (:79), `description` (:80), `date_label` free text (:82).
-  `TimelineEventRepository(ScopedRepository)` (`planning/repository.py:235`),
+  (`app/capabilities/planning/models.py:77`), `novel_id` (:92),
+  `title` (:96), `description` (:97), `date_label` free text (:99).
+  `TimelineEventRepository(ScopedRepository)` (`planning/repository.py:308`),
   routes under `/novels/$novelId/planning/timeline` etc.
   (`planning/web/routes.tsx:48,64,78`). There is no calendar model.
 - The one existing search is passage search over document chunks
   (`POST /api/knowledge/search`, `knowledge/router.py:246-277`;
   `SearchRequest{query 1..500, limit 1..20}` `knowledge/schemas.py:114-116`;
-  frontend `web/lib/query.ts:942-951`). It is corpus-wide per user, has
+  frontend `searchCorpus` (`web/lib/knowledgeQueries.ts:117`)). It is corpus-wide per user, has
   no novel scope, and returns chunks — it cannot answer "open scene X".
 - Router habit: "parses, delegates, returns; no logic here"
   (`writing/router.py:1`); foreign rows read as missing/empty, never as
@@ -334,7 +355,7 @@ test fails: each family becomes a new edit in a central file, the thing
 Phase 2 exists to avoid (`ROADMAP.md:116-117,132-133`).
 
 **S3 — Three existing endpoints, merged in the frontend.** Rejected by
-the contract's own words ("one read endpoint", `ROADMAP.md:129`): the
+the contract's own words ("one read endpoint", `ROADMAP.md:130`): the
 palette would own three loading/error/empty states, there is no novel
 scope across them (passage search has none), and "open scene X" is not
 answerable from any of them today.
@@ -449,9 +470,14 @@ wizard the palette must not run inside.
   no raw English leaks into a German UI), event → (`date`, `date_label`).
   An empty `context_value` (untitled scene, blank `date_label`) renders
   no context segment. OpenAPI then generates the TS types via
-  `just generate`; a `useUniversalSearch` hook joins `web/lib/query.ts`
-  on the `usePassageSearch` pattern (debounced, `enabled` only for a
-  non-blank query).
+  `just generate`; a `useUniversalSearch` hook lands in a new
+  `web/lib/shellQueries.ts` (the query layer is now a facade over
+  per-domain modules — a shell-wide cross-domain hook belongs in neither
+  `queryCore.ts`, which holds only client/primitives, nor a capability
+  module), re-exported through the facade so `@shell/lib/query` imports
+  stand. It debounces internally and is `enabled` only for a non-blank
+  query; the former `usePassageSearch` precedent it once cited was
+  deleted in the query split.
 - Matching v1 is deterministic text match, no embeddings (D4): title/name
   matches rank before body/content matches; within a tier, novel then
   title. `q` is stripped before validation (length 1..500 after strip,
@@ -483,7 +509,7 @@ unsafe anchor syntax); canon → `/novels/$novelId/knowledge/graph?entity=<id>`,
 the addressable graph page whose `entity` search param opens the
 dossier on arrival (`knowledge/web/routes.tsx`, graph route comment;
 the dock-chip pattern it documents — not the writing lore dock at
-`writing/web/routes.tsx:77-88`, which is a different face); event →
+`writing/web/routes.tsx:104-125`, which is a different face); event →
 novel timeline route. An empty scene `title` (the column defaults to
 `""`, `novel.py:134`) renders through a `shell.palette.untitledScene`
 fallback key in the palette, never a blank row.
@@ -495,9 +521,9 @@ beside the existing overlay registrations, opened by:
 
 - the top-bar chip — the disabled button becomes enabled, the
   "comes later" note key is retired from all three catalogs, and the
-  `TopBar.test.tsx:286` pin flips from "honestly disabled" to "opens
+  `TopBar.test.tsx:345` pin flips from "honestly disabled" to "opens
   the palette" (#882 closed by the wave that ships it). The chip also
-  loses its `hidden sm:` folding (`TopBar.tsx:463`): below `sm` it
+  loses its `hidden sm:` folding (`TopBar.tsx:473`): below `sm` it
   remains as an icon-only button, so the palette has a door with no
   hardware keyboard too;
 - a global `keydown` listener owned by the shell frame: `⌘K` on Apple
@@ -525,7 +551,7 @@ active row (`role="combobox"` input with `aria-expanded`/`aria-controls`,
 `listbox`/`option` rows, `aria-activedescendant`, arrow keys
 `preventDefault`ed), `↵` runs/opens, `←`/`→` switch tabs (a stated
 deviation from the draft's `Tab`: `Tab` stays inside the house focus
-trap, `web/ui/modalKeys.tsx:136-153`, and must not be stolen),
+trap, `web/ui/modalKeys.tsx:136-152`, and must not be stolen),
 `Esc`/backdrop click/close button closes and returns focus to the
 opener through the standard overlay discipline. A failed search fetch
 renders an explicit error row with retry (`shell.palette.searchFailed`),
@@ -626,13 +652,14 @@ canon → graph page with `entity` param, event → timeline route
 a named writing-surface follow-up); (b) scene → workspace with an
 invented scene anchor param now (touches writing's routing contract
 inside a shell wave); (c) canon → writing lore dock `entity` param
-(wrong face — that param selects in the lore graph, `writing/web/routes.tsx:77-88`,
+(wrong face — that param selects in the lore graph, `writing/web/routes.tsx:104-125`,
 and conflates two docks). Recommendation: (a).
 
 ## 8. Surfaces touched
 
 - **Schema:** none. No migration — all three domains and their indexes
-  exist. (If D4(b) were chosen, this line changes.)
+  exist (re-verified 2026-12-14: migration head `bed4cdecd2b1`; the two
+  since added, scene passages and scene-plan links, touch nothing here). (If D4(b) were chosen, this line changes.)
 - **Endpoint:** new `GET /api/search` (`app/api/search_router.py`, mounted
   from `app/api/main.py`), new kernel hit/provider protocol
   (`app/kernel/search.py`), three providers
@@ -642,7 +669,8 @@ and conflates two docks). Recommendation: (a).
   types), via
   `just generate`; drift guarded by `just check-generated`.
 - **UI surface:** new `web/components/CommandPalette.tsx`, new
-  `web/lib/commands.ts`, `useUniversalSearch` in `web/lib/query.ts`,
+  `web/lib/commands.ts`, `useUniversalSearch` in new `web/lib/shellQueries.ts` (re-exported via
+  the `query.ts` facade),
   chip activation + global shortcut in `web/components/TopBar.tsx` /
   `ChromeFrame.tsx`, `shell.palette.*` keys in `i18n/{en,de,fr}.json`,
   retirement of `shell.topbar.search.note`.
@@ -665,7 +693,7 @@ and conflates two docks). Recommendation: (a).
 ## 9. Dependencies on other Phase 2 contracts
 
 None of 2.1-2.8 or 2.10 is a predecessor — the roadmap table names no
-incoming dependency for 2.9 (`ROADMAP.md:119-130`), and the evidence
+incoming dependency for 2.9 (`ROADMAP.md:120-131`), and the evidence
 agrees: the generator, the typed client pipeline, TanStack Query, the
 overlay discipline and the three repositories all exist. Two forward
 dependencies matter instead:
@@ -720,7 +748,9 @@ Per task (see the implementation plan): backend tests on the real
 database through `just test-file`; frontend unit tests for the command
 helpers and palette component; `just check-generated` after any
 `just generate`; `just verify` for the touched scopes with output read
-(AGENTS.md:26-32); the new E2E leg via `just test-e2e-file
+(AGENTS.md:26-33; `just verify` and the E2E leg run via
+`heavy-slot run "<label>" -- …`, exit 75 = blocked);
+the new E2E leg via `heavy-slot run "2.9 palette e2e" -- just test-e2e-file
 e2e/shell/test_command_palette_e2e.py` (real UI, real backend, real DB,
 no fakes — none are needed). The E2E leg seeds a novel with a scene, a
 canon entity and a timeline event through the real API, opens the
