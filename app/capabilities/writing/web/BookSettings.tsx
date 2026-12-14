@@ -49,9 +49,11 @@ import type { Novel, NovelChanges, Series } from "@shell/lib/api/client";
 import { localeOrder } from "@shell/lib/generated/catalogs";
 import { useTranslation, type MessageKey } from "@shell/lib/i18n";
 import { queryClient } from "@shell/lib/query";
-import { DramaticFormSelect } from "@shell/ui/dramaticFormSelect";
+import { Button } from "@shell/ui/button";
 import { Icon, type IconName } from "@shell/ui/icons";
+import { FieldShell, Input, inputFace } from "@shell/ui/input";
 import { useEscapeRefusal, useModalKeys } from "@shell/ui/modalKeys";
+import { Select } from "@shell/ui/select";
 
 import {
   formatGoalInput,
@@ -67,13 +69,13 @@ import {
 } from "./bookSettings";
 import { GENRE_PILL_DEFS, GENRE_CAP, wordBand, wouldOverflow, type Band } from "./newBook";
 import { progress } from "./shelf";
-import { ErrorLine, Spinner } from "./TreeDialogs";
+import { ErrorLine } from "./TreeDialogs";
 import { useCreateSeries, useSeriesQuery, useUpdateNovel } from "./workspace";
 import { FOCUS, SERIF } from "@shell/ui/card";
 
-/** The draft's input face — the card ground, the amber focus border. */
-const INPUT =
-  "h-9 w-full rounded border border-border bg-surface-container-lowest px-3 text-body text-foreground outline-none transition-shadow focus:border-focus focus:ring-1 focus:ring-focus";
+/* The text fields ride the shared Input/Select primitives (Task 6, D8):
+   label, hint and error wiring is primitive-owned; the one bespoke
+   control (the unit-suffixed target) rides FieldShell with inputFace. */
 
 /** The gauge's format categories — the new-book dialog's own keys, so a
  *  target bands identically on both surfaces. */
@@ -571,38 +573,30 @@ function SettingsForm({
             <SectionHead icon="menuBook" title={t("writing.settings.book.heading")} eyebrow={t("writing.settings.book.eyebrow")} />
             <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
               <div className="md:col-span-7">
-                <label htmlFor={`${headingId}-title`} className="mb-1.5 block text-label font-medium text-foreground">
-                  {t("writing.settings.titleLabel")}
-                </label>
-                <input
+                <Input
                   id={`${headingId}-title`}
-                  ref={titleRef}
+                  label={t("writing.settings.titleLabel")}
+                  error={fieldErrors.title ? t("writing.settings.titleRequired") : undefined}
+                  ref={(el) => {
+                    titleRef.current = el instanceof HTMLInputElement ? el : null;
+                  }}
                   type="text"
                   maxLength={200}
                   value={title}
-                  aria-invalid={fieldErrors.title === true}
                   onChange={(event) => setTitle(event.target.value)}
-                  className={`${INPUT} ${SERIF} text-lg text-primary ${fieldErrors.title ? "border-danger" : ""}`}
+                  className={`${SERIF} text-lg text-primary`}
                 />
-                {fieldErrors.title && (
-                  <p role="alert" className="mt-1 text-meta text-danger">
-                    {t("writing.settings.titleRequired")}
-                  </p>
-                )}
               </div>
               <div className="md:col-span-5">
-                <label htmlFor={`${headingId}-author`} className="mb-1.5 block text-label font-medium text-foreground">
-                  {t("writing.settings.authorLabel")}
-                </label>
-                <input
+                <Input
                   id={`${headingId}-author`}
+                  label={t("writing.settings.authorLabel")}
+                  hint={t("writing.settings.authorNote")}
                   type="text"
                   maxLength={200}
                   value={author}
                   onChange={(event) => setAuthor(event.target.value)}
-                  className={INPUT}
                 />
-                <p className="mt-1 text-meta text-muted">{t("writing.settings.authorNote")}</p>
               </div>
               <div className="md:col-span-8">
                 <span id={`${headingId}-genre`} className="mb-1.5 block text-label font-medium text-foreground">
@@ -654,18 +648,15 @@ function SettingsForm({
                 />
               </div>
               <div className="md:col-span-12">
-                <div className="mb-1.5 flex items-center justify-between gap-2">
-                  <label htmlFor={`${headingId}-blurb`} className="text-label font-medium text-foreground">
-                    {t("writing.settings.blurbLabel")}
-                  </label>
-                  <span className="text-meta text-muted">{t("writing.settings.blurbNote")}</span>
-                </div>
-                <textarea
+                <Input
                   id={`${headingId}-blurb`}
+                  label={t("writing.settings.blurbLabel")}
+                  hint={t("writing.settings.blurbNote")}
+                  multiline
                   rows={3}
                   value={blurb}
                   onChange={(event) => setBlurb(event.target.value)}
-                  className={`${INPUT} h-auto resize-y p-3 leading-relaxed`}
+                  className="resize-y leading-relaxed"
                 />
               </div>
             </div>
@@ -685,43 +676,42 @@ function SettingsForm({
                 <p className="mt-1.5 text-meta text-muted">{t("writing.settings.chapterGoalNote")}</p>
               </div>
               <div className="md:col-span-7">
-                <div className="mb-1.5 flex items-center justify-between gap-2">
-                  <label htmlFor={`${headingId}-target`} className="text-label font-medium text-foreground">
-                    {t("writing.settings.targetLabel")}
-                  </label>
-                  <span className="text-meta text-muted">{t("writing.settings.targetNote")}</span>
-                </div>
-                <div className="flex flex-wrap items-center gap-3">
-                  <div className="relative w-44">
-                    <input
-                      id={`${headingId}-target`}
-                      type="text"
-                      inputMode="numeric"
-                      value={targetRaw}
-                      aria-invalid={fieldErrors.target === true}
-                      onChange={(event) => setTargetRaw(event.target.value)}
-                      className={`${INPUT} pr-16 font-mono tabular-nums ${fieldErrors.target ? "border-danger" : ""}`}
-                    />
-                    <span className="pointer-events-none absolute right-3 top-2 text-meta text-muted">
-                      {t("writing.settings.targetUnit")}
-                    </span>
-                  </div>
-                  {band !== null && (
-                    <span className="inline-flex items-center gap-2 rounded border border-border bg-surface-container-lowest px-3 py-1.5">
-                      <span className="text-primary">
-                        <Icon name="autoStories" size={15} />
-                      </span>
-                      <span className="text-meta font-medium text-foreground">
-                        {t(BANDS[band].band)} ({t(BANDS[band].range)})
-                      </span>
-                    </span>
+                <FieldShell
+                  id={`${headingId}-target`}
+                  label={t("writing.settings.targetLabel")}
+                  hint={t("writing.settings.targetNote")}
+                  error={fieldErrors.target ? t("writing.settings.targetInvalid") : undefined}
+                >
+                  {(wire) => (
+                    <div className="flex flex-wrap items-center gap-3">
+                      <div className="relative w-44">
+                        <input
+                          id={wire.id}
+                          aria-describedby={wire.describedBy}
+                          aria-invalid={wire.invalid}
+                          type="text"
+                          inputMode="numeric"
+                          value={targetRaw}
+                          onChange={(event) => setTargetRaw(event.target.value)}
+                          className={`h-9 ${inputFace} ${FOCUS} pr-16 font-mono tabular-nums ${fieldErrors.target ? "border-danger" : "border-border"}`}
+                        />
+                        <span className="pointer-events-none absolute right-3 top-2 text-meta text-muted">
+                          {t("writing.settings.targetUnit")}
+                        </span>
+                      </div>
+                      {band !== null && (
+                        <span className="inline-flex items-center gap-2 rounded border border-border bg-surface-container-lowest px-3 py-1.5">
+                          <span className="text-primary">
+                            <Icon name="autoStories" size={15} />
+                          </span>
+                          <span className="text-meta font-medium text-foreground">
+                            {t(BANDS[band].band)} ({t(BANDS[band].range)})
+                          </span>
+                        </span>
+                      )}
+                    </div>
                   )}
-                </div>
-                {fieldErrors.target && (
-                  <p role="alert" className="mt-1 text-meta text-danger">
-                    {t("writing.settings.targetInvalid")}
-                  </p>
-                )}
+                </FieldShell>
                 <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-surface-container">
                   {targetProgress !== null && (
                     <div
@@ -803,21 +793,20 @@ function SettingsForm({
                 })}
               </div>
             </div>
-            <div>
-              <label htmlFor={`${headingId}-form`} className="mb-1.5 block text-label font-medium text-foreground">
-                {t("writing.settings.formLabel")}
-              </label>
-              <DramaticFormSelect
-                id={`${headingId}-form`}
-                value={form}
-                options={FORMS.map((entry) => ({ id: entry.id, label: t(entry.label) }))}
-                noneLabel={t("writing.settings.formNone")}
-                customLabel={(custom) => t("writing.settings.formCustom", { form: custom })}
-                onChange={(value) => setForm(value ?? "")}
-                inputClassName={INPUT}
-                wrapperClassName="md:w-1/2"
-              />
-            </div>
+            <Select
+              id={`${headingId}-form`}
+              label={t("writing.settings.formLabel")}
+              value={form}
+              noneLabel={t("writing.settings.formNone")}
+              options={[
+                ...FORMS.map((entry) => ({ value: entry.id, label: t(entry.label) })),
+                ...(form !== "" && !FORMS.some((entry) => entry.id === form)
+                  ? [{ value: form, label: t("writing.settings.formCustom", { form }) }]
+                  : []),
+              ]}
+              onChange={setForm}
+              wrapperClassName="md:w-1/2"
+            />
             <div>
               <span id={`${headingId}-role`} className="mb-1.5 block text-label font-medium text-foreground">
                 {t("writing.settings.roleLabel")}
@@ -909,47 +898,32 @@ function SettingsForm({
             <SectionHead icon="bookmarkCollection" title={t("writing.settings.series.heading")} eyebrow={t("writing.settings.series.eyebrow")} />
             <div className="grid grid-cols-1 items-end gap-4 md:grid-cols-12">
               <div className="md:col-span-6">
-                <label htmlFor={`${headingId}-series`} className="mb-1.5 block text-label font-medium text-foreground">
-                  {t("writing.settings.seriesLabel")}
-                </label>
-                <div className="relative">
-                  <select
-                    id={`${headingId}-series`}
-                    value={seriesId ?? ""}
-                    onChange={(event) => {
-                      seriesTouched.current = true;
-                      const next = event.target.value === "" ? null : event.target.value;
-                      setSeriesId(next);
-                      // Leaving the series takes the volume's face with it.
-                      if (next === null) setVolumeRaw("");
-                    }}
-                    className={`${INPUT} appearance-none pr-8`}
-                  >
-                    <option value="">{t("writing.settings.seriesNone")}</option>
-                    {seriesOptions.map((row) => (
-                      <option key={row.id} value={row.id}>
-                        {row.title}
-                      </option>
-                    ))}
-                  </select>
-                  <span className="pointer-events-none absolute right-2.5 top-2.5 text-muted">
-                    <Icon name="selectChevron" size={14} />
-                  </span>
-                </div>
+                <Select
+                  id={`${headingId}-series`}
+                  label={t("writing.settings.seriesLabel")}
+                  value={seriesId ?? ""}
+                  noneLabel={t("writing.settings.seriesNone")}
+                  options={seriesOptions.map((row) => ({ value: row.id, label: row.title }))}
+                  onChange={(value) => {
+                    seriesTouched.current = true;
+                    const next = value === "" ? null : value;
+                    setSeriesId(next);
+                    // Leaving the series takes the volume's face with it.
+                    if (next === null) setVolumeRaw("");
+                  }}
+                />
               </div>
               <div className="md:col-span-2">
-                <label htmlFor={`${headingId}-volume`} className="mb-1.5 block text-label font-medium text-foreground">
-                  {t("writing.settings.volumeLabel")}
-                </label>
-                <input
+                <Input
                   id={`${headingId}-volume`}
+                  label={t("writing.settings.volumeLabel")}
+                  error={fieldErrors.volume ? t("writing.settings.volumeInvalid") : undefined}
                   type="text"
                   inputMode="numeric"
                   disabled={seriesId === null}
                   value={volumeRaw}
-                  aria-invalid={fieldErrors.volume === true}
                   onChange={(event) => setVolumeRaw(event.target.value)}
-                  className={`${INPUT} text-center font-mono tabular-nums ${fieldErrors.volume ? "border-danger" : ""} ${seriesId === null ? "cursor-not-allowed opacity-50" : ""}`}
+                  className={`text-center font-mono tabular-nums ${seriesId === null ? "cursor-not-allowed opacity-50" : ""}`}
                 />
               </div>
               <div className="md:col-span-4">
@@ -959,8 +933,18 @@ function SettingsForm({
                       {t("writing.settings.seriesCreateLabel")}
                     </label>
                     <div className="flex items-center gap-2">
-                      <input
+                      <Input
                         id={`${headingId}-new-series`}
+                        wrapperClassName="min-w-0 flex-1"
+                        error={
+                          createError
+                            ? t(
+                                createError === "duplicate"
+                                  ? "writing.settings.seriesDuplicate"
+                                  : "writing.settings.seriesCreateError",
+                              )
+                            : undefined
+                        }
                         type="text"
                         maxLength={200}
                         value={newName}
@@ -972,38 +956,28 @@ function SettingsForm({
                             submitSeries();
                           }
                         }}
-                        className={INPUT}
                       />
-                      <button
-                        type="button"
-                        disabled={newName.trim() === "" || createSeries.isPending}
+                      <Button
+                        variant="primary"
+                        size="md"
+                        busy={createSeries.isPending}
+                        disabled={newName.trim() === ""}
                         onClick={submitSeries}
-                        className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded bg-primary px-3 text-label font-medium text-primary-foreground shadow-sm transition-all hover:opacity-95 ${FOCUS} ${newName.trim() === "" || createSeries.isPending ? "cursor-not-allowed opacity-60" : ""}`}
                       >
-                        {createSeries.isPending && <Spinner />}
                         {t("writing.settings.seriesCreateConfirm")}
-                      </button>
-                      <button
-                        type="button"
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        size="md"
                         onClick={() => {
                           setCreating(false);
                           setNewName("");
                           setCreateError(null);
                         }}
-                        className={`h-9 shrink-0 rounded border border-border px-2.5 text-label text-muted transition-colors hover:bg-surface-container ${FOCUS}`}
                       >
                         {t("writing.workspace.crud.cancel")}
-                      </button>
+                      </Button>
                     </div>
-                    {createError && (
-                      <p role="alert" className="text-meta text-danger">
-                        {t(
-                          createError === "duplicate"
-                            ? "writing.settings.seriesDuplicate"
-                            : "writing.settings.seriesCreateError",
-                        )}
-                      </p>
-                    )}
                   </div>
                 ) : (
                   <button
@@ -1022,11 +996,7 @@ function SettingsForm({
                 ) : (
                   <p className="text-meta text-muted">{t("writing.settings.seriesNote")}</p>
                 )}
-                {fieldErrors.volume && (
-                  <p role="alert" className="mt-1 text-meta text-danger">
-                    {t("writing.settings.volumeInvalid")}
-                  </p>
-                )}
+
               </div>
             </div>
           </section>
@@ -1080,23 +1050,13 @@ function SettingsForm({
               <span>{t("writing.settings.inheritance")}</span>
             </div>
             <div className="flex w-full items-center justify-end gap-3 sm:w-auto">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={onClose}
-                className={`rounded border border-border bg-surface-container-lowest px-4 py-1.5 text-label text-foreground transition-colors hover:bg-surface-container ${FOCUS} ${busy ? "cursor-not-allowed opacity-50" : ""}`}
-              >
+              <Button variant="secondary" size="md" disabled={busy} onClick={onClose}>
                 {t("writing.workspace.crud.cancel")}
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void save()}
-                className={`inline-flex items-center gap-1.5 rounded bg-primary px-5 py-1.5 text-label font-medium text-primary-foreground shadow-sm transition-all hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
-              >
-                {busy ? <Spinner /> : <Icon name="check" size={14} />}
+              </Button>
+              <Button variant="primary" size="md" busy={busy} onClick={() => void save()}>
+                {busy ? null : <Icon name="check" size={14} />}
                 {busy ? t("writing.settings.busy") : t("writing.workspace.crud.save")}
-              </button>
+              </Button>
             </div>
           </footer>
         </div>

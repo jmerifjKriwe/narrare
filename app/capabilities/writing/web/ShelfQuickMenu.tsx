@@ -192,6 +192,37 @@ export function ShelfQuickMenu({
   useEffect(() => {
     if (!open) return;
     function onKey(event: KeyboardEvent) {
+      // The shared menu walk (Task 6): Arrow keys cycle the enabled
+      // rows with wrap, Home/End jump — ported onto this portaled,
+      // staged popover (its clamp, confirm stage and busy discipline
+      // stay bespoke; the walk is the primitive's behaviour).
+      if (
+        event.key === "ArrowDown" ||
+        event.key === "ArrowUp" ||
+        event.key === "Home" ||
+        event.key === "End"
+      ) {
+        if (busy !== null) return;
+        const panel = document.getElementById(popoverId);
+        const rows = Array.from(
+          panel?.querySelectorAll<HTMLButtonElement>("button:not([disabled])") ?? [],
+        );
+        if (rows.length === 0) return;
+        event.preventDefault();
+        const current = rows.findIndex((row) => row === document.activeElement);
+        const target =
+          event.key === "Home"
+            ? 0
+            : event.key === "End"
+              ? rows.length - 1
+              : event.key === "ArrowDown"
+                ? (current + 1) % rows.length
+                : current <= 0
+                  ? rows.length - 1
+                  : current - 1;
+        rows[target]?.focus();
+        return;
+      }
       if (event.key !== "Escape" || busy !== null) return;
       event.preventDefault();
       if (view === "confirm") {
@@ -214,7 +245,7 @@ export function ShelfQuickMenu({
       document.removeEventListener("keydown", onKey);
       document.removeEventListener("mousedown", onDown);
     };
-  }, [open, view, busy]);
+  }, [open, view, busy, popoverId]);
 
   // Opening moves focus to the surface's own first control — the menu's
   // first action, the confirm's action button (the popover discipline).
@@ -498,7 +529,7 @@ export function ShelfQuickMenu({
                   setView("menu");
                   run(error);
                 }}
-                className={`mt-1 inline-flex items-center gap-1 text-meta font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
+                className={`mt-1 inline-flex min-h-6 items-center gap-1 text-meta font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
               >
                 {t("writing.shelf.error.retry")}
                 <Icon name="refresh" size={12} />

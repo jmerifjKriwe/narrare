@@ -119,6 +119,35 @@ export function TreeMenu({
     if (!open) return;
     firstRowRef.current?.focus();
     function onKey(event: KeyboardEvent) {
+      // The shared menu walk (Task 6): Arrow keys cycle the rows with
+      // wrap, Home/End jump — the primitive Menu's walk, ported onto
+      // this portaled popover (its measured dock-and-flip positioning
+      // is the bespoke part the primitive does not carry).
+      if (
+        event.key === "ArrowDown" ||
+        event.key === "ArrowUp" ||
+        event.key === "Home" ||
+        event.key === "End"
+      ) {
+        const rows = Array.from(
+          panelRef.current?.querySelectorAll<HTMLButtonElement>("button:not([disabled])") ?? [],
+        );
+        if (rows.length === 0) return;
+        event.preventDefault();
+        const current = rows.findIndex((row) => row === document.activeElement);
+        const target =
+          event.key === "Home"
+            ? 0
+            : event.key === "End"
+              ? rows.length - 1
+              : event.key === "ArrowDown"
+                ? (current + 1) % rows.length
+                : current <= 0
+                  ? rows.length - 1
+                  : current - 1;
+        rows[target]?.focus();
+        return;
+      }
       if (event.key !== "Escape") return;
       event.preventDefault();
       setOpen(false);
@@ -153,7 +182,7 @@ export function TreeMenu({
         aria-controls={open ? panelId : undefined}
         aria-label={label}
         onClick={() => setOpen((previous) => !previous)}
-        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-colors hover:text-foreground ${FOCUS} ${
+        className={`flex h-6 min-w-6 shrink-0 items-center justify-center rounded text-muted transition-colors hover:text-foreground ${FOCUS} ${
           open ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
         }`}
       >

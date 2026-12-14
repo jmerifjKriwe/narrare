@@ -232,7 +232,7 @@ function FailureFace({ controller }: { controller: ChatController }) {
           <a
             href={face.doorHref}
             data-testid="chat-failure-door"
-            className={"rounded border border-rule bg-card px-2 py-1 text-[10px] text-primary transition-colors hover:bg-surface-container-low " + FOCUS}
+            className={"inline-flex min-h-6 items-center rounded border border-rule bg-card px-2 py-1 text-[10px] text-primary transition-colors hover:bg-surface-container-low " + FOCUS}
           >
             {t(face.doorLabelKey)}
           </a>
@@ -243,7 +243,7 @@ function FailureFace({ controller }: { controller: ChatController }) {
             data-testid="chat-retry"
             disabled={controller.busyElsewhere}
             onClick={controller.retry}
-            className={"rounded border border-rule bg-card px-2 py-1 text-[10px] font-semibold text-primary transition-colors hover:bg-surface-container-low " + FOCUS}
+            className={"inline-flex min-h-6 items-center rounded border border-rule bg-card px-2 py-1 text-[10px] font-semibold text-primary transition-colors hover:bg-surface-container-low " + FOCUS}
           >
             {t("writing.chat.retry")}
           </button>

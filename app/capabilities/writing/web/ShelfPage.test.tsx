@@ -1421,6 +1421,39 @@ describe("the shelf — the quick menu opens with the draft's dialog discipline"
     expect(menuTriggerOf("Winterhaus").getAttribute("aria-expanded")).toBe("false");
   });
 
+  it("Arrow keys walk the menu rows with wrap; Home and End jump — the confirm walks too (Task 6)", async () => {
+    renderShelf();
+    await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
+
+    const dialog = openMenu("Winterhaus");
+    const duplicate = within(dialog).getByRole("button", { name: catalogText(de, "writing.shelf.menu.duplicate") });
+    const exp = within(dialog).getByRole("button", { name: catalogText(de, "writing.shelf.menu.export") });
+    const archive = within(dialog).getByRole("button", { name: catalogText(de, "writing.shelf.menu.archive") });
+    expect(document.activeElement).toBe(duplicate);
+    fireEvent.keyDown(document, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(exp);
+    fireEvent.keyDown(document, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(archive);
+    fireEvent.keyDown(document, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(duplicate);
+    fireEvent.keyDown(document, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(archive);
+    fireEvent.keyDown(document, { key: "Home" });
+    expect(document.activeElement).toBe(duplicate);
+    fireEvent.keyDown(document, { key: "End" });
+    expect(document.activeElement).toBe(archive);
+    // The confirm stage walks between its two answers too.
+    fireEvent.click(archive);
+    const confirm = screen.getByRole("dialog");
+    const cancel = within(confirm).getByRole("button", { name: catalogText(de, "writing.shelf.menu.confirm.cancel") });
+    const action = within(confirm).getByRole("button", { name: catalogText(de, "writing.shelf.menu.archive") });
+    expect(document.activeElement).toBe(action);
+    fireEvent.keyDown(document, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(cancel);
+    fireEvent.keyDown(document, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(action);
+  });
+
   it("an outside press closes without stealing focus", async () => {
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
@@ -1582,7 +1615,10 @@ describe("the shelf — export lands the artifact and refreshes the meta line", 
     fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, "writing.shelf.menu.export") }));
     const alert = await within(cardOf("Winterhaus")).findByRole("alert");
     expect(alert.textContent).toContain(catalogText(de, "writing.shelf.menu.error.export"));
-    expect(within(alert).getByRole("button", { name: catalogText(de, "writing.shelf.error.retry") })).toBeTruthy();
+    const retry = within(alert).getByRole("button", { name: catalogText(de, "writing.shelf.error.retry") });
+    expect(retry).toBeTruthy();
+    // D3: the notice's retry door keeps the 24px floor.
+    expect(retry.className).toContain("min-h-6");
   });
 });
 
@@ -2441,6 +2477,10 @@ describe("the shelf — the dialog creates for real and closes honestly", () => 
     // English ("create refused").
     expect(alert.textContent).toContain(catalogText(de, "errors.refused"));
     expect(alert.textContent).not.toContain("create refused");
+    // D3: the dialog error's retry door keeps the 24px floor.
+    expect(
+      within(dialog).getByRole("button", { name: catalogText(de, "writing.shelf.error.retry") }).className,
+    ).toContain("min-h-6");
     // The error stands in the pinned foot, outside the scroll region: on a
     // short viewport the reader hears it and sees it at once, no scroll owed.
     const scrollRegion = dialog.querySelector(".overflow-y-auto") as HTMLElement;

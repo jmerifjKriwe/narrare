@@ -327,9 +327,9 @@ which would also animate whatever a later edit adds to the same class
 list, silently and usually at layout cost. The corpus ratchet in
 `web/lib/tokens.test.ts` holds the existing sites at their Task 4
 baseline (upper-bound: cleaning a site never fails, adding one does),
-and each seam burns its own sites down in Tasks 5-10 — 71 sites in
-43 files remained after the Task 5 shell seam on 2026-12-14; Task 11
-asserts zero. There is no standing exception. The two IconRail
+and each seam burns its own sites down in Tasks 5-10 — 62 sites in
+38 files remained after the Task 6 writing seam on 2026-12-14 (71 sites
+in 43 files after the Task 5 shell seam); Task 11 asserts zero. There is no standing exception. The two IconRail
 layout-morph sites (the brand tile and the initials chip, whose width,
 height and colour morph together on rail state) were baselined until
 the Task 5 shell seam replaced `transition-all` with the enumerated

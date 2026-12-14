@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Page, Route, expect
 
 from app.capabilities.writing.e2e.helpers import (
     DATABASE,
@@ -690,3 +690,26 @@ def test_the_last_line_scrolls_clear_of_the_floating_prompt_bar(
         }"""
     )
     assert gap["lastBottom"] < gap["barTop"]
+
+
+def test_the_editor_error_face_clears_the_axe_floor(page: Page, installed: Stack) -> None:
+    """The workspace error face (D10/D9): every writing read refused, the
+    page-state failure stands inline as the one alert face — and the whole
+    face clears the axe floor. The audit's single axe violation lived
+    here (the reassurance line in muted ink on the danger tint); the
+    sentence now rides the foreground ink, and this leg pins it."""
+    novel = create_novel("Fehler-Buch")
+    chapter = create_chapter(str(novel["id"]), "Erstes Kapitel")
+    write_scene(str(chapter["id"]), "Ein Satz zum Verlieren.")
+
+    def refuse(route: Route) -> None:
+        route.fulfill(status=500, content_type="application/json", body='{"detail": []}')
+
+    page.route("**/api/writing/**", refuse)
+    page.goto(f"{BASE}/novels/{novel['id']}")
+    expect(page.get_by_role("alert")).to_be_visible()
+    expect(
+        page.get_by_role("heading", level=1, name=t("writing.workspace.error.title"))
+    ).to_be_visible()
+    expect(page.get_by_role("banner")).to_have_count(1)
+    assert_accessible(page)

@@ -410,6 +410,13 @@ describe("the scene tree", () => {
   it("the chevron collapses and expands — the scenes hide, the header stays", async () => {
     const props = await renderExplorer();
     const chevron = screen.getByRole("button", { name: "Kapitel 1 einklappen" });
+    // D3: the tree's dense doors keep a 24px hit area, glyph aside.
+    expect(chevron.className).toContain("h-6");
+    expect(chevron.className).toContain("w-6");
+    for (const grip of screen.getAllByTitle(catalogText(de, "writing.workspace.tree.moveHint"))) {
+      expect(grip.className).toContain("h-6");
+      expect(grip.className).toContain("w-6");
+    }
     fireEvent.click(chevron);
     expect(props.onToggleChapter).toHaveBeenCalledWith("c1");
     cleanup();
@@ -704,6 +711,9 @@ describe("the notice under the tree — the honest refusal, the retry", () => {
     const notice = screen.getByTestId("explorer-notice");
     expect(notice.getAttribute("role")).toBe("alert");
     expect(within(notice).getByText(catalogText(de, "writing.workspace.crud.createChapterError"))).toBeTruthy();
+    // D3: the notice's text doors keep the 24px floor, glyph aside.
+    expect(within(notice).getByRole("button", { name: catalogText(de, "writing.shelf.error.retry") }).className).toContain("min-h-6");
+    expect(within(notice).getByRole("button", { name: catalogText(de, "writing.workspace.crud.noticeClose") }).className).toContain("h-6");
     fireEvent.click(within(notice).getByRole("button", { name: catalogText(de, "writing.shelf.error.retry") }));
     expect(props.onNoticeRetry).toHaveBeenCalledTimes(1);
     fireEvent.click(within(notice).getByRole("button", { name: catalogText(de, "writing.workspace.crud.noticeClose") }));

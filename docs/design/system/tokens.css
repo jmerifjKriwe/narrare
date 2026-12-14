@@ -169,6 +169,10 @@
   --cover-crease: linear-gradient(90deg, rgba(0, 0, 0, 0.28) 0%, rgba(0, 0, 0, 0.12) 3%, rgba(255, 255, 255, 0.25) 5%, rgba(0, 0, 0, 0.08) 8%, transparent 14%);
   --cover-crease-pale: linear-gradient(90deg, rgba(44, 24, 16, 0.2) 0%, rgba(44, 24, 16, 0.08) 3%, rgba(255, 255, 255, 0.6) 5%, rgba(44, 24, 16, 0.05) 8%, transparent 14%);
   --cover-rim: light-dark(transparent, rgba(255, 255, 255, 0.08));
+  /* ShelfEmpty's blank book (Task 6): the wide soft spine shadow of the
+     book that holds no book — the draft's gradient verbatim, tokenised
+     beside the cover creases it cousins. */
+  --cover-crease-blank: linear-gradient(90deg, rgba(0, 0, 0, 0.45) 0%, rgba(255, 255, 255, 0.15) 50%, transparent 100%);
   /* light-dark() carries colours only (CSS Color 5), so the offsets are
    * theme-constant (the light spec values) and the colours carry the
    * per-theme switch, matching --shadow-card's shape. The spec's per-theme

@@ -96,7 +96,7 @@ function ChapterTargetPill({ chapter, onEditTarget }: { chapter: Chapter; onEdit
         onClick={onEditTarget}
         aria-label={t("writing.workspace.ribbon.targetEdit")}
         title={t("writing.workspace.ribbon.targetEdit")}
-        className={`rounded text-muted transition-colors hover:text-foreground ${FOCUS}`}
+        className={`flex h-6 min-w-6 items-center justify-center rounded text-muted transition-colors hover:text-foreground ${FOCUS}`}
       >
         <Icon name="write" size={12} />
       </button>
@@ -552,7 +552,7 @@ export function EditorColumn({
             <button
               type="button"
               onClick={onCreateScene}
-              className={`mt-3 flex items-center gap-1 rounded bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-all hover:opacity-95 ${FOCUS}`}
+              className={`mt-3 flex items-center gap-1 rounded bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-opacity hover:opacity-95 ${FOCUS}`}
             >
               <Icon name="plus" size={13} />
               <span>{t("writing.workspace.emptyChapter.action")}</span>

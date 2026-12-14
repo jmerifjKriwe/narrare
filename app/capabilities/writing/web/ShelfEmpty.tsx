@@ -26,7 +26,7 @@ import type { MouseEvent } from "react";
 import { FOCUS, SERIF } from "@shell/ui/card";
 
 /** The cover system's dark rim (BookCover's RIM): transparent in light. */
-const RIM = "border-y border-r [border-color:light-dark(transparent,rgba(255,255,255,0.08))]";
+const RIM = "border-y border-r [border-color:var(--cover-rim)]";
 
 /** The blank book — the draft's sepia object with its ribbon and seal. */
 function BlankBook() {
@@ -37,7 +37,7 @@ function BlankBook() {
       className={`relative my-6 flex h-72 w-48 shrink-0 flex-col justify-between overflow-hidden rounded-l-sm rounded-r-lg bg-cover-sepia p-5 text-cover-sepia-ink shadow-2xl ${RIM}`}
     >
       {/* The spine crease and the ribbon, the draft's own geometry. */}
-      <div className="absolute inset-y-0 left-0 w-4 bg-[linear-gradient(90deg,rgba(0,0,0,0.45)_0%,rgba(255,255,255,0.15)_50%,transparent_100%)]" />
+      <div className="absolute inset-y-0 left-0 w-4 [background-image:var(--cover-crease-blank)]" />
       <div className="absolute right-8 top-0 h-14 w-4 rounded-b-sm border-b border-primary/20 bg-secondary-container shadow-md" />
       <div className="relative z-10 pl-2 text-left">
         <span className="mb-1 block text-[9px] uppercase tracking-widest opacity-70">
