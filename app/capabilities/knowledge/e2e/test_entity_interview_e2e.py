@@ -35,7 +35,7 @@ from typing import TYPE_CHECKING
 
 import httpx
 import pytest
-from playwright.sync_api import Page, Route, expect
+from playwright.sync_api import Locator, Page, Route, expect
 
 from app.capabilities.knowledge.e2e.helpers import (
     BOOT_TIMEOUT,
@@ -135,7 +135,20 @@ def _resume(page: Page, entity_type: str) -> None:
         has=page.get_by_text(entity_type, exact=True)
     )
     expect(row).to_have_count(1)
-    row.get_by_role("button", name=t("knowledge.interview.resume")).click()
+    resume = row.get_by_role("button", name=t("knowledge.interview.resume"))
+    _assert_target_floor(resume)
+    resume.click()
+
+
+def _assert_target_floor(target: Locator) -> None:
+    """#1398: the rendered box clears the WCAG 2.2 2.5.8 24px floor in both
+    dimensions — the dense-row exception keeps the glyph small, never the
+    hit area. Measured on the real faces, never a synthetic size."""
+    box = target.evaluate(
+        "element => { const r = element.getBoundingClientRect();"
+        " return { width: r.width, height: r.height }; }"
+    )
+    assert box["width"] >= 24 and box["height"] >= 24, f"target below the 24px floor: {box}"
 
 
 def test_the_interview_asks_and_collects(page: Page, installed: Stack) -> None:
@@ -144,6 +157,8 @@ def test_the_interview_asks_and_collects(page: Page, installed: Stack) -> None:
     novel_id = _seed_canon()
     _open_interview(page, novel_id)
     assert_accessible(page)
+    _assert_target_floor(page.get_by_test_id("entity-interview-manual"))
+    _assert_target_floor(page.get_by_test_id("entity-interview-type-object"))
 
     page.get_by_test_id("entity-interview-type-object").click()
     page.get_by_test_id("entity-interview-start").click()
@@ -153,6 +168,8 @@ def test_the_interview_asks_and_collects(page: Page, installed: Stack) -> None:
     )
     assert_accessible(page)
 
+    _assert_target_floor(page.get_by_test_id("entity-interview-no-idea"))
+    _assert_target_floor(page.get_by_test_id("entity-interview-fill-all"))
     _say(page, f"Name: {NAME}")
     proposal = page.get_by_test_id("entity-interview-proposal")
     expect(proposal).to_contain_text(NAME)
@@ -182,6 +199,9 @@ def test_no_idea_offers_a_suggestion_with_three_actions(page: Page, installed: S
     expect(card.get_by_test_id("entity-interview-suggestion-accept")).to_be_visible()
     expect(card.get_by_test_id("entity-interview-suggestion-edit")).to_be_visible()
     expect(card.get_by_test_id("entity-interview-suggestion-reject")).to_be_visible()
+    _assert_target_floor(card.get_by_test_id("entity-interview-suggestion-accept"))
+    _assert_target_floor(card.get_by_test_id("entity-interview-suggestion-edit"))
+    _assert_target_floor(card.get_by_test_id("entity-interview-suggestion-reject"))
     assert_accessible(page)
 
     card.get_by_test_id("entity-interview-suggestion-edit").click()
@@ -512,6 +532,7 @@ def test_a_failure_of_the_interview_the_writer_left_waits_there(
         expect(failure).to_contain_text(t("knowledge.interview.failedExtraction"))
         expect(_composer(page)).to_have_value("unparseable")
         expect(page.get_by_test_id("entity-interview-retry")).to_be_visible()
+        _assert_target_floor(page.get_by_test_id("entity-interview-retry"))
     finally:
         while held:
             held.pop().continue_()
@@ -723,6 +744,7 @@ def test_suggestions_can_be_discarded(page: Page, installed: Stack) -> None:
     expect(proposal).to_contain_text(t("knowledge.interview.suggested"))
     expect(proposal).to_contain_text("Ein Vorschlag des Fake-Treibers.")
     expect(page.get_by_test_id("entity-interview-drop-suggestions")).to_be_visible()
+    _assert_target_floor(page.get_by_test_id("entity-interview-drop-suggestions"))
 
     page.get_by_test_id("entity-interview-drop-suggestions").click()
     expect(proposal).not_to_contain_text(t("knowledge.interview.suggested"))

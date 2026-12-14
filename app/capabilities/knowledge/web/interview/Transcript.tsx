@@ -86,7 +86,7 @@ function FailureFace({
           <a
             href={setupPath}
             data-testid="entity-interview-ai-setup"
-            className={`rounded border border-rule bg-card px-2 py-1 text-[10px] text-primary transition-colors hover:bg-surface-container-low ${FOCUS}`}
+            className={`inline-flex min-h-6 items-center rounded border border-rule bg-card px-2 py-1 text-[10px] text-primary transition-colors hover:bg-surface-container-low ${FOCUS}`}
           >
             {t("errors.aiSetup")}
           </a>
@@ -95,7 +95,7 @@ function FailureFace({
           <a
             href="/settings/ai-regeln"
             data-testid="entity-interview-settings-door"
-            className={`rounded border border-rule bg-card px-2 py-1 text-[10px] text-primary transition-colors hover:bg-surface-container-low ${FOCUS}`}
+            className={`inline-flex min-h-6 items-center rounded border border-rule bg-card px-2 py-1 text-[10px] text-primary transition-colors hover:bg-surface-container-low ${FOCUS}`}
           >
             {t("knowledge.interview.settingsDoor")}
           </a>
@@ -104,7 +104,7 @@ function FailureFace({
           <a
             href="/settings/prompts"
             data-testid="entity-interview-prompt-door"
-            className={`rounded border border-rule bg-card px-2 py-1 text-[10px] text-primary transition-colors hover:bg-surface-container-low ${FOCUS}`}
+            className={`inline-flex min-h-6 items-center rounded border border-rule bg-card px-2 py-1 text-[10px] text-primary transition-colors hover:bg-surface-container-low ${FOCUS}`}
           >
             {t("knowledge.interview.promptDoor")}
           </a>
@@ -115,7 +115,7 @@ function FailureFace({
             data-testid="entity-interview-retry"
             disabled={busy}
             onClick={onRetry}
-            className={`rounded border border-rule bg-card px-2 py-1 text-[10px] font-semibold text-primary transition-colors hover:bg-surface-container-low disabled:cursor-not-allowed disabled:text-muted ${FOCUS}`}
+            className={`inline-flex min-h-6 items-center rounded border border-rule bg-card px-2 py-1 text-[10px] font-semibold text-primary transition-colors hover:bg-surface-container-low disabled:cursor-not-allowed disabled:text-muted ${FOCUS}`}
           >
             {t("knowledge.interview.retry")}
           </button>
@@ -175,7 +175,7 @@ function SuggestionCard({
             data-testid="entity-interview-suggestion-accept"
             disabled={busy}
             onClick={onAccept}
-            className={`rounded bg-primary px-2 py-1 text-[10px] font-semibold text-primary-foreground transition-colors hover:opacity-95 disabled:cursor-not-allowed disabled:bg-surface-container disabled:text-muted ${FOCUS}`}
+            className={`inline-flex min-h-6 items-center rounded bg-primary px-2 py-1 text-[10px] font-semibold text-primary-foreground transition-colors hover:opacity-95 disabled:cursor-not-allowed disabled:bg-surface-container disabled:text-muted ${FOCUS}`}
           >
             {t("knowledge.interview.accept")}
           </button>
@@ -184,7 +184,7 @@ function SuggestionCard({
             data-testid="entity-interview-suggestion-edit"
             disabled={busy}
             onClick={onEdit}
-            className={`rounded border border-rule bg-card px-2 py-1 text-[10px] text-foreground transition-colors hover:bg-surface-container-low disabled:cursor-not-allowed disabled:text-muted ${FOCUS}`}
+            className={`inline-flex min-h-6 items-center rounded border border-rule bg-card px-2 py-1 text-[10px] text-foreground transition-colors hover:bg-surface-container-low disabled:cursor-not-allowed disabled:text-muted ${FOCUS}`}
           >
             {t("knowledge.interview.edit")}
           </button>
@@ -193,7 +193,7 @@ function SuggestionCard({
             data-testid="entity-interview-suggestion-reject"
             disabled={busy}
             onClick={onReject}
-            className={`px-1.5 py-1 text-[10px] text-muted transition-colors hover:text-danger disabled:cursor-not-allowed ${FOCUS}`}
+            className={`inline-flex min-h-6 items-center px-1.5 py-1 text-[10px] text-muted transition-colors hover:text-danger disabled:cursor-not-allowed ${FOCUS}`}
           >
             {t("knowledge.interview.reject")}
           </button>
