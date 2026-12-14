@@ -17,6 +17,7 @@ from app.capabilities.knowledge.repository import (
     UsageFacts,
     calls_for_runs,
     job_statuses,
+    usage_for_run,
     usage_for_runs,
 )
 from app.capabilities.knowledge.schemas import (
@@ -114,8 +115,7 @@ class RunMixin(KnowledgeServiceBase):
         statuses = await job_statuses(
             self.session, self.user_id, [run.job_id] if run.job_id is not None else []
         )
-        usages = await usage_for_runs(self.session, self.user_id, [(run.id, run.job_id)])
-        usage = usages.get(run.id, UsageFacts(0, 0, None, None, None, None))
+        usage = await usage_for_run(self.session, self.user_id, run.id, run.job_id)
         sources = await self.runs.sources_for_run(run.id)
         findings = await self.runs.findings_for_run(run.id)
         calls = await calls_for_runs(self.session, self.user_id, [(run.id, run.job_id)])
