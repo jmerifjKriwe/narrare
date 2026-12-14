@@ -1,14 +1,14 @@
 # Phase 2.5 Interchange — Foreign Formats In and Out — Design
 
 Date: 2026-12-12. Status: planning record for contract 2.5; implementation
-waits for the owner's release per contract, decisions D1-D11 below first.
+waits for the owner's release per contract, decisions D1-D11 below first. Refreshed 2026-12-14 against main 249977625 (kernel/caller module split absorbed into citations; D1-D11 unchanged, owner-settled 2026-12-12).
 Lane A (AGENTS.md: a new endpoint shape and a new reachable surface).
 
-Contract 2.5 (ROADMAP.md:125): "DOCX, Scrivener and ePub in; PDF, ePub and
+Contract 2.5 (ROADMAP.md:126): "DOCX, Scrivener and ePub in; PDF, ePub and
 DOCX out, downloaded from the browser." Unlocks: import studio, export and
-typesetting (ROADMAP.md:125). Phase 2 exit (ROADMAP.md:132-133): every family
+typesetting (ROADMAP.md:126). Phase 2 exit (ROADMAP.md:133-134): every family
 below can be built as a variant of a contract, not as a new subsystem.
-ROADMAP.md:116-117 asks each contract to be one small wave with its own E2E;
+ROADMAP.md:117-118 asks each contract to be one small wave with its own E2E;
 decision D11 names this contract's size honestly instead of hiding it.
 
 ## Intent and why
@@ -30,14 +30,14 @@ and books leave as finished files downloaded from the browser.
   existing engine, producing chapters, scenes and metadata (title derivation
   per D9) — no knowledge entities, no relations.
 - Export an owned novel as DOCX, ePub and PDF, downloaded from the browser
-  like today's ZIP (writing/router.py:314-371 precedent).
+  like today's ZIP (writing/interchange_routes.py:25-74 precedent).
 - One conversion hub: every foreign format maps to and from the canonical
   scene-prose/2 Markdown subset (ADR-106; scene bodies are CommonMark text,
-  app/kernel/contracts/novel.py:136-141), so fidelity claims are testable
+  app/kernel/contracts/novel.py:135-140), so fidelity claims are testable
   per format.
 - Round-trip truth as precisely scoped in D7: parsed structure and subset
   prose, with named exceptions, never byte identity and never silent loss.
-- The engine's ImportReport (app/kernel/interchange/engine.py:134) gains a
+- The engine's ImportReport (app/kernel/interchange/report.py:59-82) gains a
   warnings channel, so every import states what it dropped (D2).
 
 ## Non-goals
@@ -68,22 +68,21 @@ and books leave as finished files downloaded from the browser.
 The nine standing rules (docs/_shared/CONSTRAINTS.md) applied here:
 
 1. One capability is one folder; shared domain lives in the kernel.
-   Converters live in app/kernel/interchange/ beside engine.py/format.py/
-   tree.py; the writing capability stays the HTTP and UI caller, as today
-   (writing/service.py:61-69; setup/service.py:36-37 reuses the kernel).
+   Converters live in app/kernel/interchange/ beside the split kernel modules
+   (engine/report/repositories/merging/parsing/serializing/prose/archive; format.py is a facade); the writing capability stays the HTTP and UI caller, as today
+   (writing/interchange.py:23-31 behind the service.py:24 facade; setup/service.py:38-39 reuses the kernel).
 2. Done only with a green E2E through real UI, backend and database, one
    leg per seam (AGENTS.md: a task is a seam). Import needs that reachable
    surface — the shelf door exists but is disabled today
-   (writing/web/ShelfPage.tsx:278-290) — so the contract enables it (D6),
+   (writing/web/ShelfPage.tsx:277-285) — so the contract enables it (D6),
    and Scrivener's delivery shape (D8) must be one a browser file pick can
    actually produce, or the leg cannot exist.
 3. No side effect in the request path beyond its own transaction. Rendering
    reads rows; the export trace (last_exported_at) commits only on success,
-   exactly as writing/service.py:1150-1176 does for ZIP. A job, if ever,
-   enqueues inside the request transaction (kernel/jobs/models.py:102).
+   exactly as writing/interchange.py:43-114 does for ZIP. A job, if ever,
+   enqueues inside the request transaction (kernel/jobs/models.py:103).
 4. Every user-owned row carries user_id through the scoped repository base;
-   imports create rows only via the engine (engine.py:213-317 _Novels/
-   _Chapters/_Scenes), exports read scoped (engine.py:507-518).
+   imports create rows only via the engine (repositories.py:20-173 Entities/Novels/Chapters/Scenes/Edges), exports read scoped (engine.py:112-170).
 5. English in code and this doc; every new user-visible string in **all**
    catalogs the app carries — de/en/fr (i18n/registry/locales.json) — for
    the writing capability and, where the text belongs to the shell, the
@@ -111,27 +110,28 @@ is a plan gate, not an assumption (see Risks).
 
 | Piece | Where | State |
 |---|---|---|
-| Archive format (files + frontmatter) | interchange/format.py:81 (ArchiveError), :141 (NovelArchive), :389 (parse_archive), :607 (serialize_archive) | Live |
+| Archive format (files + frontmatter) | interchange/archive.py:15 (ArchiveError), :75 (NovelArchive), parsing.py:201 (parse_archive), serializing.py:69 (serialize_archive); format.py is now a 70-line facade | Live |
 | Archive tree / ZIP bytes | interchange/tree.py:46 (ArchiveTree), :27 (MAX_UNCOMPRESSED_BYTES = 100_000_000), :97 (open_zip), :162 (zip_bytes, byte-deterministic) | Live |
-| Engine export (novel -> files) | interchange/engine.py:507 (export_novel returns slug + file dict at :565; no NovelArchive is handed out) | Live |
-| Engine import + merge + ImportReport | engine.py:134-160 (ImportReport: conflicts, metadata_conflicts, normalizations — **no warnings channel yet**), :573 (import_archive), :591-593 (new novel refuses an empty title) | Live (backend) |
-| Scene section split/join (## headings) | engine.py:317 (split_scene_sections; empty body -> one empty untitled section, :338), :358 (join_scene_sequence) | Live |
-| Canonical prose subset | contracts/novel.py:136-141: scene-prose/2 CommonMark text — paragraphs, breaks, emphasis, strong, thematic breaks, lists (ADR-106; pipeline app/kernel/content/) | Live |
-| Export endpoint (path or ZIP download) | writing/router.py:314-371; schemas.py:388-392 (ExportRequest.mode: Literal["path","zip"]); service.py:1150-1221 | Live |
-| Import endpoint (upload or server path) | router.py:375-433 (20 MB cap check :420-421, 413 description :390; Starlette buffering note :417-419); service.py:135 (MAX_ARCHIVE_BYTES = 20_000_000), :1223-1285 (import_novel) | Backend |
-| Export UI (shelf quick menu) | writing/web/ShelfQuickMenu.tsx:53,178; web/lib/query.ts:568-590 (useExportNovel) | Live |
-| Import doors (disabled) | writing/web/ShelfPage.tsx:278-290 (pinned disabled by ShelfPage.test.tsx:530-545); setup/web/WelcomePage.tsx:55 (formats named), :216,248-259 (card disabled, SETUP-003); writing/web/EditorColumn.tsx:213-223 (ribbon export disabled, INTERIM #876) | Stubs awaiting this contract |
-| Jobs substrate | kernel/jobs/models.py:54 (Job), :102 (enqueue in request transaction); kernel/jobs/router.py:23 (prefix), :49-57 (GET /{job_id}) | Live; no interchange caller today |
+| Engine export (novel -> files) | interchange/engine.py:112-170 (export_novel returns slug + file dict at :170; no NovelArchive is handed out) | Live |
+| Engine import + merge + ImportReport | report.py:59-82 (ImportReport: conflicts :80, metadata_conflicts :81, normalizations :82 — **no warnings channel yet**), engine.py:173-234 (import_archive), :190-191 (new novel refuses an empty title) | Live (backend) |
+| Scene section split/join (## headings) | prose.py:23 (split_scene_sections; empty body -> one empty untitled section, :46), prose.py:64 (join_scene_sequence) | Live |
+| Canonical prose subset | contracts/novel.py:135-140: scene-prose/2 CommonMark text — paragraphs, breaks, emphasis, strong, thematic breaks, lists (ADR-106; pipeline app/kernel/content/) | Live |
+| Export endpoint (path or ZIP download) | writing/interchange_routes.py:25-74; schemas.py:426-430 (ExportRequest.mode: Literal["path","zip"]); writing/interchange.py:43-114 | Live |
+| Import endpoint (upload or server path) | interchange_routes.py:77-127 (20 MB cap precheck :123-124; Starlette buffering note :120-122); interchange.py:33 (MAX_ARCHIVE_BYTES = 20_000_000), :116-178 (import_novel) | Backend |
+| Export UI (shelf quick menu) | writing/web/ShelfQuickMenu.tsx:53,176; writing/web/writingQuery.ts:207-229 (useExportNovel; web/lib/query.ts is now a facade) | Live |
+| Import doors (disabled) | writing/web/ShelfPage.tsx:277-285 (pinned disabled by ShelfPage.test.tsx:532-549); setup/web/WelcomePage.tsx:51 (formats named), :213,245-256 (card disabled, SETUP-003); writing/web/EditorColumn.tsx:210-218 (ribbon export disabled, INTERIM #876) | Stubs awaiting this contract |
+| Jobs substrate | kernel/jobs/models.py:55 (Job), :103 (enqueue in request transaction); kernel/jobs/router.py:23 (prefix), :57-62 (GET /{job_id}) | Live; no interchange caller today |
+| DB migrations | head bed4cdecd2b1 (merge of 85e7c943bc2e scene_passages + 9f2c7a1b4e60 scene_plans.scene_id; FKs onto scenes.id (scene_passages also references chunks/users; scene_plans gains scene_id) — no novels/chapters/scenes column change) | Live |
 | Foreign formats | INDEX.md:161-162 "designed"; no converter code and no docx/epub/pdf dependency in pyproject.toml; no manuscript fixture files in tree | Designed |
 | WP3 interchange design | specs/2026-10-28-wp3-markdown-demo-export-design.md:20-23 ("a data format, not a final novel format: no PDF, EPUB, DOCX"); :202-208 (D9 homes: engine in kernel, HTTP in writing, UI at shelf) | The archive's founding record; this contract builds the final-format side it deferred |
-| Drafts | Stitch screens/io/manuscript-lore-import.html, production/export-typesetting.html (INDEX "designed" = draft exists); ROADMAP.md:217 design debt ("states for the import studio") gates wave 3.6 | Drafts exist, states verdict open |
+| Drafts | Stitch screens/io/manuscript-lore-import.html, production/export-typesetting.html (INDEX "designed" = draft exists); ROADMAP.md:218 design debt ("states for the import studio") gates wave 3.6 | Drafts exist, states verdict open |
 | User documentation | docs/user/import-export.md:3-8 ("there is no import button in this build"), :143-151 | Today's truth; rewritten at implementation |
 | v1 precedent (archive only) | docs/archive/v1/features/io/IO-001-export.md:48,80-90 — pandoc+Typst shipped PDF/ePub/MD/DOCX (ADR-081, not in current decisions index); old code deleted (AGENTS.md:6-9) | Historical evidence for approach A, not current code |
 | Tests | kernel/tests/test_interchange_engine.py (1137 lines), test_interchange_format.py (838), writing/tests/test_interchange_api.py (637) | Live |
 
 The v2 architecture spec (2026-10-21) names the kernel and jobs boundaries
 (spec sections 3 and 9; kernel/jobs resolved :550) but has no interchange
-chapter; section 11 (:463) even lists importing/exporting on the deletion
+chapter; section 11 (:462) even lists importing/exporting on the deletion
 list until the kernel exists — which it now does. This contract is written
 against CONSTRAINTS.md and the code.
 
@@ -171,7 +171,7 @@ cost stays.
   and parses the RTF subset that carries paragraphs and emphasis.
 
 Each converter maps foreign <-> the hub (NovelArchive-shaped tree + Markdown
-subset per scene). Import converters serialize through format.py and call
+subset per scene). Import converters serialize through the format facade (serializing.py) and call
 engine.import_archive, so merge rules, conflict reporting and the scoped
 repositories are reused, not duplicated. Trade-offs: DOCX import fidelity
 is bounded by what python-docx exposes (styles/runs; footnotes need raw
@@ -202,14 +202,14 @@ Implementation waits for these calls. Tasks name the decisions they require.
   Heading 2 = scene, preamble before first heading becomes an untitled
   scene of a first chapter; (b) whole document = one chapter, Heading 2
   splits scenes; (c) paragraphs only, one scene per document. Recommendation:
-  (a) — it mirrors the archive's own ## scene convention (engine.py:317)
+  (a) — it mirrors the archive's own ## scene convention (prose.py:23)
   and real manuscript habits (part/chapter/scene). Export writes the mirror
   image, so the round trip is exact by construction.
 - D2 — Import fidelity depth and the loss channel. Options: (a) prose
   subset only (paragraphs, breaks, em/strong, lists, thematic breaks);
   tables, images, footnotes, comments, tracked changes dropped and named
-  in a new ImportReport warnings channel (engine.py:134-160 gains the
-  field; schemas.py:437-458 exposes it; the shelf door renders the lines,
+  in a new ImportReport warnings channel (report.py:59-82 gains the
+  field; schemas.py:475-496 exposes it; the shelf door renders the lines,
   and an E2E leg asserts a named loss is visible); (b) also carry images as
   scene attachments (no such model exists); (c) also flatten tables to
   text. Recommendation: (a). No attachment model exists (rule 1/
@@ -230,9 +230,9 @@ Implementation waits for these calls. Tasks name the decisions they require.
   stylesheet so the studio (b) is a data change later, not a rewrite. The
   preset also pins which fonts the container image must carry (Risks).
 - D5 — Synchronous or job. Options: (a) synchronous in-request like today's
-  ZIP (service.py:1157-1176): bytes for export, ImportReport for import,
-  20 MB upload cap already mounted (router.py:420-421); (b) background job
-  via kernel/jobs (models.py:102) + poll + download endpoint.
+  ZIP (interchange.py:43-114): bytes for export, ImportReport for import,
+  20 MB upload cap already mounted (interchange_routes.py:123-124); (b) background job
+  via kernel/jobs (models.py:103) + poll + download endpoint.
   Recommendation: (a) for the contract. Moving to (b) later is a new door
   (job id + poll + download endpoint), i.e. an API change a successor
   contract makes deliberately — it is not breakage-free, and the docs must
@@ -240,7 +240,7 @@ Implementation waits for these calls. Tasks name the decisions they require.
   this decision with evidence (rule 6).
 - D6 — UI surface inside the contract. Options: (a) minimal reachable
   surface: enable the shelf's existing disabled import door
-  (ShelfPage.tsx:278-290) — file pick, format detected server-side, report
+  (ShelfPage.tsx:277-285) — file pick, format detected server-side, report
   shown; the door accepts foreign formats **and** a Narrare archive as a
   new novel (same engine path), so INDEX.md:159 flips backend -> live at
   the contract exit with its own E2E assertion; export menu gains format
@@ -249,16 +249,16 @@ Implementation waits for these calls. Tasks name the decisions they require.
   (a) — rule 2 demands a user-reachable path and the disabled door is
   already drawn and test-pinned; (c) cannot prove import, (b) rebuilds a
   Phase 3 wave inside a contract. The welcome card
-  (WelcomePage.tsx:216,248-259, SETUP-003) stays disabled until the studio
+  (WelcomePage.tsx:213,245-256, SETUP-003) stays disabled until the studio
   wave unless the owner pulls it forward.
 - D7 — Round-trip guarantee, precisely scoped (the contract's exit test).
   Options: (a) adopted with these boundaries: Narrare -> DOCX/ePub ->
   Narrare preserves chapters, scenes and subset prose **as parsed
   structure** (never file bytes: DOCX/EPUB writers stamp times), for
   chapters holding at least one scene. A chapter with zero scenes is a
-  real state (contracts/novel.py:117-118) but re-imports as one empty
-  scene (split_scene_sections("") -> [("","")], engine.py:338;
-  create_sequence, engine.py:299-303) — that 0 -> 1 transformation is
+  real state (contracts/novel.py:113-118) but re-imports as one empty
+  scene (split_scene_sections("") -> [("","")], prose.py:46;
+  create_sequence, repositories.py:141-144) — that 0 -> 1 transformation is
   asserted as a named exception, or D7 fails on every empty chapter.
   Foreign -> Narrare -> foreign preserves the subset; its losses are
   named by the ImportReport **at import time** — at re-export they no
@@ -268,7 +268,7 @@ Implementation waits for these calls. Tasks name the decisions they require.
   sentence rule 6 allows.
 - D8 — Scrivener delivery shape. A .scriv is a folder package; a browser
   file pick cannot hand over a folder, and the import endpoint takes
-  exactly one upload (router.py:401-403). Options: (a) the user uploads a
+  exactly one upload (interchange_routes.py:103-107). Options: (a) the user uploads a
   ZIP of the .scriv package (the server-path door already reads packages;
   the converter accepts ZIP bytes or a directory tree); (b) browser
   directory upload (webkitdirectory) widening the endpoint to a multipart
@@ -278,7 +278,7 @@ Implementation waits for these calls. Tasks name the decisions they require.
   "zip the .scriv folder first" (catalog string, de/en/fr). (b) stays a
   studio-wave improvement.
 - D9 — Title and metadata derivation on import. The engine refuses a
-  new-novel import without a non-empty title (engine.py:591-593), and
+  new-novel import without a non-empty title (engine.py:190-191), and
   foreign files routinely lack one. Options: (a) source metadata first
   (DOCX core properties title, EPUB dc:title, .scrivx project title), then
   the upload's filename stem, then the literal "Untitled manuscript"
@@ -294,7 +294,7 @@ Implementation waits for these calls. Tasks name the decisions they require.
   = one chapter. Recommendation: (a) — the spine is the reading order every
   reader honors, and toc-less EPUBs still import sensibly. This is a
   product decision recorded here, not in a test name.
-- D11 — Wave size. ROADMAP.md:116 wants one small wave per contract; this
+- D11 — Wave size. ROADMAP.md:117 wants one small wave per contract; this
   plan carries 8 tasks. Options: (a) one contract wave of 8 tasks with a
   natural split seam after Task 4 (both formats of the two library-based
   pairs done; PDF + Scrivener separable); (b) split now into 2.5a
@@ -309,25 +309,25 @@ Implementation waits for these calls. Tasks name the decisions they require.
   engine; exports stamp last_exported_at as today. The ImportReport gains
   a warnings field (API schema, not a DB migration).
 - Kernel: app/kernel/interchange/ gains one module per converter (docx.py,
-  epub.py, scrivener.py, pdf.py) beside engine/format/tree; engine.py is
+  epub.py, scrivener.py, pdf.py) beside the split kernel modules (engine/report/repositories/merging/parsing/serializing/prose/archive; format.py now a facade); engine.py is
   factored so archive construction is shared by ZIP and foreign exports
-  (today export_novel returns only slug + file dict, engine.py:507-565 —
+  (today export_novel returns only slug + file dict, engine.py:112-170 —
   the factor-out is a named task file, not an assumption). Converters
   pre-scan container entries (entry names/sizes against tree.py-scale caps)
   **before** any library opens the container: the tree.py caps guard only
-  the Narrare archive path (tree.py:101-120), while python-docx/ebooklib
+  the Narrare archive path (tree.py:97-128), while python-docx/ebooklib
   open their own ZIPs and the 20 MB upload cap bounds compressed bytes
   only — an un-scanned 20 MB ZIP can expand far past memory.
 - Endpoints (writing capability, widened — no new routes): export's
   existing `mode` field widens from Literal["path","zip"] to
-  Literal["path","zip","docx","epub","pdf"] (schemas.py:388-392), decided
+  Literal["path","zip","docx","epub","pdf"] (schemas.py:426-430), decided
   here rather than delegated: one field, download modes carry
-  Content-Disposition like ZIP (router.py:364-371), path mode stays
-  archive-only. Import (router.py:375) gains content-based format
+  Content-Disposition like ZIP (interchange_routes.py:69-73), path mode stays
+  archive-only. Import (interchange_routes.py:77) gains content-based format
   detection on the same upload door; each failure class gets a stable
   error code + de/en/fr catalog sentence (rule 5).
 - UI: shelf quick-menu format choices + the enabled import door (D6) in
-  app/capabilities/writing/web/, shell query hooks in web/lib/query.ts,
+  app/capabilities/writing/web/, writing query hooks in app/capabilities/writing/web/writingQuery.ts (web/lib/query.ts is a facade),
   de/en/fr catalog strings. The export-typesetting draft is audited with
   the import draft before surface work (plan Task 0).
 - E2E legs (one per seam, AGENTS.md): DOCX export download; DOCX import ->
@@ -348,7 +348,7 @@ Implementation waits for these calls. Tasks name the decisions they require.
   them then.
 - 2.4 Versions and comments: imported scenes start at version one under
   whatever 2.4 lands; no import-specific versioning. The engine merge
-  (:639 _merge_chapters) already produces revised-vs-current reports that
+  (merging.py:39 merge_chapters) already produces revised-vs-current reports that
   2.4's diffs can later render.
 - 2.6 Series: exports stay per-novel (per volume); series-level export is a
   Phase 3 consumer of this contract, not a change to it.
@@ -357,7 +357,7 @@ Implementation waits for these calls. Tasks name the decisions they require.
   it will name.
 - Phase 3 consumers (INDEX.md:161-164): import studio, typesetting studio
   (D4's CSS seam), corpus pass IO-002 (reads imported novels like any
-  other). ROADMAP.md:217's design-debt line (import-studio states) is
+  other). ROADMAP.md:218's design-debt line (import-studio states) is
   discharged by plan Task 0, before wave 3.6 needs it.
 
 ## Risks and verification plan
@@ -369,13 +369,13 @@ Implementation waits for these calls. Tasks name the decisions they require.
   Scrivener versions and OSes. Counter: the synthetic-pinned fixture plus a
   real-world sample checked at build time drive the parser's subset;
   unknown structures refuse with a named error or a named loss — never a
-  silent empty import (engine.py:586-594 refusal precedent).
+  silent empty import (engine.py:185-201 refusal precedent).
 - Hostile containers: DOCX/ePub are ZIP+XML; .scriv is a folder package
   (transported as ZIP per D8). Counter: entry pre-scan before any library
   opens the container (see Surfaces — the tree.py caps do NOT cover these
   paths), entity-expansion-safe XML parsing, refusals as named errors; the
-  20 MB upload cap (router.py:420-421) bounds compressed input only, and
-  the Starlette buffering note (:417-419) is inherited, not solved.
+  20 MB upload cap (interchange_routes.py:123-124) bounds compressed input only, and
+  the Starlette buffering note (interchange_routes.py:120-122) is inherited, not solved.
 - Container image carries neither the libraries nor the fonts by default:
   python:3.14-slim-class bases lack WeasyPrint's native stack (Pango/
   fontconfig-class libraries) and any serif font, so PDF could render
