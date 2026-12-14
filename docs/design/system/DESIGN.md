@@ -211,6 +211,7 @@ The typography operates on a deliberate dual-engine architecture:
 
 ### Hierarchy Rules
 - **Type floor (D7):** the smallest step is `eyebrow-tracked` at 11px — nothing renders below it in the UI. Arbitrary px text sizes (`text-[10px]` and kin) are banned by the corpus ratchet; the steps are eyebrow 11 / meta 12 / label 13 / body 14 / emph 15 / title 20 / hero 30. The one below-floor surface is the printed cover object, whose micro-type rides the `--cover-font-*` tokens (D11), never an arbitrary size.
+- **Word spacing (D7's ladder):** the small ladder (eyebrow 11px through emph 15px) carries a minimum `word-spacing` of `0.06em` via `--word-space-min` in `web/globals.css`, because Plus Jakarta Sans's space glyph measures ≈0.19em and reads glued at 1x DPI; title and hero are unchanged. Tailwind has no word-spacing sub-token, so one unlayered rule binds the five small steps, gated by `web/lib/tokens.test.ts`.
 - Every typographic step binds its leading directly to eliminate unwanted vertical shifts.
 - Micro-labels, book spine genres, and panel section indicators use `eyebrow-tracked` with forced uppercase styling and expanded tracking.
 - Numerals in metadata tables, token counts, and chapter words must utilize tabular figures (`font-variant-numeric: tabular-nums`) to prevent jitter across editing sessions.

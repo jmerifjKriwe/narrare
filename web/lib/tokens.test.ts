@@ -628,6 +628,35 @@ describe("the foundation tokens (D7)", () => {
     }
   });
 
+  it("binds the minimum word spacing to the five small steps only (#1222)", () => {
+    // Plus Jakarta Sans's space glyph measures about 0.19em, which reads
+    // glued at 11-15px on 1x DPI. Tailwind's --text-* namespace has no
+    // word-spacing sub-token, so one unlayered rule binds the five small
+    // steps; title and hero stay untouched.
+    expect(tokens["word-space-min"]).toBe("0.06em");
+    const live = CSS.replace(/\/\*[\s\S]*?\*\//g, "");
+    const rules: string[][] = [];
+    for (const match of live.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const selector = match[1]!;
+      const body = match[2]!;
+      if (!/word-spacing\s*:\s*var\(--word-space-min\)\s*;/.test(body)) continue;
+      rules.push(
+        selector
+          .split(",")
+          .map((part) => part.trim())
+          .filter(Boolean)
+          .sort(),
+      );
+    }
+    expect(rules).toEqual([
+      [".text-body", ".text-emph", ".text-eyebrow", ".text-label", ".text-meta"],
+    ]);
+    const bound = rules.flat();
+    for (const excluded of [".text-title", ".text-hero"]) {
+      expect(bound).not.toContain(excluded);
+    }
+  });
+
   it("carries the overlay and floating shadow tiers beside the card (D7)", () => {
     expect(parts(painted(tokens, "overlay-shadow", "light"))).toEqual(SHADOW_OVERLAY);
     expect(parts(painted(tokens, "overlay-shadow", "dark"))).toEqual(SHADOW_OVERLAY);
