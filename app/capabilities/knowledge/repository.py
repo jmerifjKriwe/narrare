@@ -22,6 +22,7 @@ from app.kernel.contracts.models import (
     EntityRelation,
     EntitySuggestion,
     Novel,
+    Scene,
 )
 from app.kernel.db.base import ScopedRepository
 from app.kernel.jobs.models import Job
@@ -58,6 +59,23 @@ def entity_search_text(name: str, aliases: Sequence[str], tags: Sequence[str]) -
     identity words (update, merge).
     """
     return " ".join([name, *aliases, *tags])
+
+
+async def scenes_for_chapter(
+    session: AsyncSession, user_id: UUID, chapter_id: UUID
+) -> Sequence[Scene]:
+    """One chapter's scenes in position order, owner-scoped.
+
+    The extraction job's single scene read (contract 2.1): the prompt's
+    joined prose and the run's input versions both derive from this one
+    result, so they can never disagree about which text was read.
+    """
+    result = await session.scalars(
+        select(Scene)
+        .where(Scene.chapter_id == chapter_id, Scene.user_id == user_id)
+        .order_by(Scene.position)
+    )
+    return result.all()
 
 
 async def touch_novel(session: AsyncSession, user_id: UUID, novel_id: UUID) -> None:
