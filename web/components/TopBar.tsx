@@ -429,26 +429,6 @@ export function TopBar({
               </span>
             )}
           </>
-        ) : settingsFace ? (
-          <>
-            <Link to="/" className={`inline-flex min-h-6 shrink-0 items-center text-muted transition-colors hover:text-foreground ${FOCUS}`}>
-              {t("shell.topbar.atelier")}
-            </Link>
-            <span aria-hidden="true" className="text-outline-variant">
-              /
-            </span>
-            <span className="truncate font-semibold text-foreground">{place}</span>
-          </>
-        ) : statisticsFace ? (
-          <>
-            <Link to="/" className={`inline-flex min-h-6 shrink-0 items-center text-muted transition-colors hover:text-foreground ${FOCUS}`}>
-              {t("shell.topbar.atelier")}
-            </Link>
-            <span aria-hidden="true" className="text-outline-variant">
-              /
-            </span>
-            <span className="truncate font-semibold text-foreground">{place}</span>
-          </>
         ) : (
           <>
             <Link to="/" className={`inline-flex min-h-6 shrink-0 items-center text-muted transition-colors hover:text-foreground ${FOCUS}`}>
