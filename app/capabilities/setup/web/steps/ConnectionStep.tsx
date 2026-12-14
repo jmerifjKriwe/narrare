@@ -11,6 +11,7 @@ import { useWizardState } from "../wizardState";
 import { WizardHeader } from "../WizardHeader";
 import { EmbeddingFace } from "./connection/EmbeddingFace";
 import { LlmFace } from "./connection/LlmFace";
+import { FOCUS, SERIF } from "@shell/ui/card";
 
 /**
  * The wizard's fifth step's frame — the connection step at
@@ -29,13 +30,6 @@ import { LlmFace } from "./connection/LlmFace";
  * done steps link back — and no „Änderungen speichern" button: every change
  * applies immediately (the round's standing rules).
  */
-
-/** The brand serif, the BookCover pattern: one stack, read from the token. */
-const SERIF = "[font-family:var(--font-serif)]";
-
-/** The shell's focus ring on every control this step offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
 
 export function ConnectionStep() {
   const t = useTranslation();

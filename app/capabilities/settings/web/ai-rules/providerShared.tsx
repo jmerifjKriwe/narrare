@@ -11,10 +11,9 @@ import { catalogs } from "@shell/lib/generated/catalogs";
 import { useTranslation } from "@shell/lib/i18n";
 import type { MessageKey } from "@shell/lib/i18n";
 import { type WireError } from "../aiRulesQuery";
+import { FOCUS } from "@shell/ui/card";
+export { FOCUS };
 
-
-export const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
 
 
 export const INPUT =

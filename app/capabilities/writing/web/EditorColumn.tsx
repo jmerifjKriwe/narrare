@@ -58,13 +58,7 @@ import type { SceneSplitRequest } from "./SceneSplit";
 import { Spinner } from "./TreeDialogs";
 import type { Continuation, SceneEntry, SinkController } from "./workspace";
 import { sceneCodeNumbers, sceneTitle, takeDeskFocus } from "./workspace";
-
-/** The brand serif, the BookCover pattern: one stack, read from the token. */
-const SERIF = "[font-family:var(--font-serif)]";
-
-/** The shell's focus ring on every control the column offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
+import { FOCUS, SERIF } from "@shell/ui/card";
 
 /** The draft's disabled tool door — the geometry stays, the action waits. */
 const DISABLED_DOOR =

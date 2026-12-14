@@ -29,13 +29,7 @@ import { Icon } from "@shell/ui/icons";
 import { useModalKeys } from "@shell/ui/modalKeys";
 
 import { Bone } from "./ShelfStates";
-
-/** The shell's focus ring on the one control the error state offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
-
-/** The brand serif, the BookCover pattern: one stack, read from the token. */
-const SERIF = "[font-family:var(--font-serif)]";
+import { FOCUS, SERIF } from "@shell/ui/card";
 
 /** Kachel 1 — the skeleton at the page's own geometry: the ribbon, the
  *  explorer strips, the editor card. Layout-stable, no flicker. */

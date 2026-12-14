@@ -5,11 +5,9 @@ import { formatDay } from "@shell/lib/format";
 import { useTranslation } from "@shell/lib/i18n";
 
 import { columns, goalY, scale } from "./statistics";
+import { FOCUS } from "@shell/ui/card";
 
 const BOX_HEIGHT = 250;
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
-
 /** The daily chart: one column per day of the window, today last and
  *  marked, zero days a visible tick on the baseline, a negative net
  *  below it. One tab stop; the arrow keys walk the days, hover and focus

@@ -8,6 +8,7 @@ import { Icon, type IconName } from "@shell/ui/icons";
 import { WizardHeader } from "../WizardHeader";
 import { useWizardState, type AiRole } from "../wizardState";
 import { chooseStepByIndex } from "./stepNavigation";
+import { FOCUS, SERIF } from "@shell/ui/card";
 
 /**
  * The wizard's third step — the `setup-step3-ki-regeln-tonalitaet` draft
@@ -46,13 +47,6 @@ import { chooseStepByIndex } from "./stepNavigation";
  * footer motto keeps full muted ink (the draft's muted/80 falls below AA on
  * the low rung).
  */
-
-/** The brand serif, the BookCover pattern: one stack, read from the token. */
-const SERIF = "[font-family:var(--font-serif)]";
-
-/** The shell's focus ring on every control this step offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
 
 /** The four roles in the draft's order; ids are the backend Literals. The
  *  lektor card wears the draft's standing recommendation badge. */

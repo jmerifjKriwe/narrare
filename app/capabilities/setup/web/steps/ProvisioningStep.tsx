@@ -24,6 +24,7 @@ import {
   type AiRole,
   type DramaticForm,
 } from "../wizardState";
+import { FOCUS, SERIF } from "@shell/ui/card";
 
 /**
  * The wizard's fourth step — the `setup-step4-bereitstellung-start` draft
@@ -85,13 +86,6 @@ import {
  * muted, state-success → success, state-danger → danger, primary-container →
  * primary, surface-container-high → surface-container-high.
  */
-
-/** The brand serif, the BookCover pattern: one stack, read from the token. */
-const SERIF = "[font-family:var(--font-serif)]";
-
-/** The shell's focus ring on every control this step offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
 
 /** How long the one POST may stay unanswered before the step abandons it.
  *  The local service binds a novel in seconds; a minute of silence means the

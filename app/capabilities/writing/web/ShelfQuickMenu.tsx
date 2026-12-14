@@ -52,10 +52,7 @@ import { formatDate } from "@shell/lib/format";
 import { useTranslation } from "@shell/lib/i18n";
 import { useArchiveNovel, useDuplicateNovel, useExportNovel } from "./writingQuery";
 import { Icon, type IconName } from "@shell/ui/icons";
-
-/** The shell's focus ring on every control the menu offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
+import { FOCUS } from "@shell/ui/card";
 
 /** The meta line's date face — the draft's „14. Feb. 2026" grammar. */
 const DATE_OPTS = { day: "numeric", month: "short", year: "numeric" } as const;

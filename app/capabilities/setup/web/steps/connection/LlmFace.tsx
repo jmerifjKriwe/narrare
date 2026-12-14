@@ -13,6 +13,7 @@ import {
   type WizardPatch,
   type WizardState,
 } from "../../wizardState";
+import { FOCUS } from "@shell/ui/card";
 
 /**
  * The connection step's language-model face (spec §5.6, boards 1, 5 and 6 of
@@ -33,10 +34,6 @@ import {
  * probe. The green verdict reports upward through `onGreen`; the step's
  * "Weiter" gate ANDs it with the embedding face's.
  */
-
-/** The shell's focus ring, every control this face offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
 
 /** The form's input face, the settings provider form's own (one idiom for
  *  the two surfaces that ask for an endpoint). */

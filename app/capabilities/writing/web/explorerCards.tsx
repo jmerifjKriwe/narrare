@@ -13,15 +13,11 @@ import { Icon } from "@shell/ui/icons";
 import { progress } from "./shelf";
 import { Bone } from "./ShelfStates";
 import { stageTitleKey, tensionCodes, type SceneEntry } from "./workspace";
+import { FOCUS, SERIF } from "@shell/ui/card";
+export { FOCUS };
+export { SERIF };
 
 
-/** The brand serif, the BookCover pattern: one stack, read from the token. */
-export const SERIF = "[font-family:var(--font-serif)]";
-
-
-/** The shell's focus ring on every control the column offers. */
-export const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
 
 
 /** The draft's card eyebrow. */

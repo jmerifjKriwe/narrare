@@ -6,13 +6,11 @@
 
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "@shell/lib/i18n";
-import { FOCUS } from "@shell/ui/card";
+import { FOCUS, SERIF } from "@shell/ui/card";
+export { SERIF };
 import { Icon } from "@shell/ui/icons";
 import { useModalKeys } from "@shell/ui/modalKeys";
 
-
-/** The brand serif, the BookCover pattern: one stack, read from the token. */
-export const SERIF = "[font-family:var(--font-serif)]";
 
 
 /** The schema's bounds, mirrored on the input so the writer meets them

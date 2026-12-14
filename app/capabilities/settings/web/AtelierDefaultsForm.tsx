@@ -36,12 +36,9 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation, type MessageKey } from "@shell/lib/i18n";
 import { queryClient } from "@shell/lib/query";
 import { useUpdateSettings } from "./settingsQuery";
-import { FOCUS } from "@shell/ui/card";
+import { FOCUS, SERIF } from "@shell/ui/card";
 import { DramaticFormSelect } from "@shell/ui/dramaticFormSelect";
 import { Icon } from "@shell/ui/icons";
-
-/** The brand serif, the BookCover pattern: one stack, read from the token. */
-const SERIF = "[font-family:var(--font-serif)]";
 
 /** The draft's input face — the card ground, the amber focus border. */
 const INPUT = `w-full rounded border border-border bg-panel px-3.5 py-2.5 text-body text-foreground transition-colors focus:border-primary ${FOCUS}`;

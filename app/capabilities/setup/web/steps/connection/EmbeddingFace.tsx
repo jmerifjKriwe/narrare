@@ -9,6 +9,7 @@ import { Icon } from "@shell/ui/icons";
 
 import { peekSecrets, setSecrets } from "../../connectionSecrets";
 import type { WizardPatch, WizardState } from "../../wizardState";
+import { FOCUS } from "@shell/ui/card";
 
 /**
  * The connection step's embedding face (spec §5.6, boards 1–4 and 7 of the
@@ -43,10 +44,6 @@ import type { WizardPatch, WizardState } from "../../wizardState";
  * cards keep theirs while it runs; failures and the failed presets-style
  * reads appear in the app's usual notice form.
  */
-
-/** The shell's focus ring, every control this face offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
 
 /** The form's input face, the settings provider form's own. */
 const INPUT =

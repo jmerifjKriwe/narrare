@@ -24,13 +24,7 @@ import { useEscapeRefusal, useModalKeys } from "@shell/ui/modalKeys";
 import { formatGoalInput, parseWordGoal } from "./bookSettings";
 import { ErrorLine, Spinner } from "./TreeDialogs";
 import { useUpdateChapter, useUpdateSettings } from "./workspace";
-
-/** The shell's focus ring on every control the dialog offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
-
-/** The brand serif, the BookCover pattern: one stack, read from the token. */
-const SERIF = "[font-family:var(--font-serif)]";
+import { FOCUS, SERIF } from "@shell/ui/card";
 
 export function GoalSetterDialog({
   kind,

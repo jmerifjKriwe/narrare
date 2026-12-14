@@ -52,13 +52,7 @@ import {
   useUpdateScene,
   type SceneEntry,
 } from "./workspace";
-
-/** The brand serif, the BookCover pattern: one stack, read from the token. */
-const SERIF = "[font-family:var(--font-serif)]";
-
-/** The shell's focus ring on every control the dialogs offer. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
+import { FOCUS, SERIF } from "@shell/ui/card";
 
 /** The schema's one length refusal, mirrored on the inputs so the writer
  *  meets the bound before the wire does. */

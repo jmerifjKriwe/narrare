@@ -34,13 +34,12 @@ import { SettingsHub } from "@shell/components/SettingsHub";
 import { useTranslation } from "@shell/lib/i18n";
 import { usePageTitle } from "@shell/lib/pageTitle";
 import { queryClient, useNovelsQuery } from "@shell/lib/query";
-import { FOCUS } from "@shell/ui/card";
+import { FOCUS, SERIF } from "@shell/ui/card";
 import { Icon, type IconName } from "@shell/ui/icons";
 
 import { PromptEditor, type EditorScope } from "./PromptEditor";
 import { usePromptDetail, usePromptsList, useResetPending, useResetPrompt, useResetRevision } from "./promptsQuery";
 
-const SERIF = "[font-family:var(--font-serif)]";
 const MONO = "[font-family:var(--font-mono)]";
 
 /** The bundled keys' glyphs, in the draft's icon order. The registry's key

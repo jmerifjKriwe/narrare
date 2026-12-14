@@ -69,13 +69,7 @@ import { GENRE_PILL_DEFS, GENRE_CAP, wordBand, wouldOverflow, type Band } from "
 import { progress } from "./shelf";
 import { ErrorLine, Spinner } from "./TreeDialogs";
 import { useCreateSeries, useSeriesQuery, useUpdateNovel } from "./workspace";
-
-/** The brand serif, the BookCover pattern: one stack, read from the token. */
-const SERIF = "[font-family:var(--font-serif)]";
-
-/** The shell's focus ring on every control the dialog offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
+import { FOCUS, SERIF } from "@shell/ui/card";
 
 /** The draft's input face — the card ground, the amber focus border. */
 const INPUT =

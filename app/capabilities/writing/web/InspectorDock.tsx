@@ -59,14 +59,11 @@ import { docks } from "@shell/lib/generated/docks";
 import { useTranslation } from "@shell/lib/i18n";
 import { isMac } from "@shell/lib/platform";
 import { useFindingsQuery } from "@shell/lib/query";
-import { CARD_EYEBROW, FOCUS } from "@shell/ui/card";
+import { CARD_EYEBROW, FOCUS, SERIF } from "@shell/ui/card";
 import { Icon } from "@shell/ui/icons";
 
 import { progress } from "./shelf";
 import { sceneCodeNumbers, type SceneEntry } from "./workspace";
-
-/** The brand serif, the BookCover pattern: one stack, read from the token. */
-const SERIF = "[font-family:var(--font-serif)]";
 
 export function InspectorDock({
   novel,

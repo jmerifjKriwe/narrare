@@ -47,6 +47,7 @@ import {
 } from "../aiRulesQuery";
 import { FamilyFace, familyKey } from "./providersSection";
 import { DeleteConfirmDialog } from "./DeleteConfirmDialog";
+import { FOCUS } from "@shell/ui/card";
 
 /** The discovery's own family map: a 409 here is the fake's no-endpoint
  *  face, never the delete guard's — the same code means a different refusal
@@ -55,9 +56,6 @@ function discoverFamily(status: number | undefined): MessageKey {
   if (status === 409) return "settings.ai.errors.noEndpoint";
   return familyKey(status);
 }
-
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
 
 const INPUT =
   "h-9 w-full rounded border border-border bg-surface-container-lowest px-3 text-body text-foreground outline-none transition-shadow focus:border-focus focus:ring-1 focus:ring-focus";

@@ -24,9 +24,7 @@ import { Link, useRouterState } from "@tanstack/react-router";
 
 import { useTranslation } from "../lib/i18n";
 import { Icon, type IconName } from "../ui/icons";
-
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
+import { FOCUS } from "../ui/card";
 
 /** The hub's items in the draft's order, each with its glyph and its own
  *  route. */

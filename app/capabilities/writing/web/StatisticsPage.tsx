@@ -12,10 +12,7 @@ import { StatisticsChart } from "./StatisticsChart";
 import { StatisticsStrip } from "./StatisticsStrip";
 import { StatisticsWindowSwitch } from "./StatisticsWindowSwitch";
 import { Bone } from "./ShelfStates";
-
-const SERIF = "[font-family:var(--font-serif)]";
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
+import { FOCUS, SERIF } from "@shell/ui/card";
 
 /** The statistics page (#1037): the shelf banner's door opens here. One
  *  reading per window feeds every section; the book choice narrows the

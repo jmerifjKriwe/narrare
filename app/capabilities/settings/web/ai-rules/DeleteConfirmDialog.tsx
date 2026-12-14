@@ -15,9 +15,7 @@ import { useEffect, useId, useRef } from "react";
 import { useTranslation } from "@shell/lib/i18n";
 import { Icon } from "@shell/ui/icons";
 import { useModalKeys } from "@shell/ui/modalKeys";
-
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
+import { FOCUS } from "@shell/ui/card";
 
 export function DeleteConfirmDialog({
   kind,

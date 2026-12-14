@@ -44,13 +44,11 @@ import { useTranslation } from "@shell/lib/i18n";
 import { usePageTitle } from "@shell/lib/pageTitle";
 import { useLanguageChoice } from "@shell/lib/language";
 import { useSettings, useTheme } from "@shell/lib/query";
-import { FOCUS } from "@shell/ui/card";
+import { FOCUS, SERIF } from "@shell/ui/card";
 
 import { AtelierDefaultsForm } from "./AtelierDefaultsForm";
 import { OfflineNote, ProfileForm } from "./profileForm";
 import { UpdatesSection } from "./UpdatesSection";
-
-const SERIF = "[font-family:var(--font-serif)]";
 
 /** The hash address table (the user block's doors and deep links): a
  *  section address names the field that answers it. A hash outside the

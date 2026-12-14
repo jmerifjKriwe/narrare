@@ -55,14 +55,7 @@ import { useShellOverlay } from "../lib/shellOverlays";
 import { Icon } from "../ui/icons";
 import { initialsFrom, useChromeNovels } from "./chrome";
 import { HelpCentreDialog } from "./HelpCentreDialog";
-
-/** The brand serif, the BookCover pattern: one stack, read from the token.
- *  Book titles wear it — the typographic discipline reserves it for them. */
-const SERIF = "[font-family:var(--font-serif)]";
-
-/** The shell's focus ring on every control the bar offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
+import { FOCUS, SERIF } from "../ui/card";
 
 /**
  * The user block (W7 Task 3) — the settings-allgemein draft's wired tile.

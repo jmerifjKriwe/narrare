@@ -22,13 +22,7 @@ import {
   UPDATE_INTERVAL_MAX,
   UPDATE_INTERVAL_MIN,
 } from "./updateInterval";
-
-/** The shell's focus ring on every control the section offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
-
-/** The brand serif, the BookCover pattern: one stack, read from the token. */
-const SERIF = "[font-family:var(--font-serif)]";
+import { FOCUS, SERIF } from "@shell/ui/card";
 
 /** The row's answers this section reads. */
 type UpdatesRow = {

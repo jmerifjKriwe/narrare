@@ -16,11 +16,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "@shell/lib/i18n";
 import { Icon } from "@shell/ui/icons";
 import { useModalKeys } from "@shell/ui/modalKeys";
-
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
-
-const SERIF = "[font-family:var(--font-serif)]";
+import { FOCUS, SERIF } from "./card";
 
 const SECONDARY = `inline-flex items-center justify-center rounded-lg border border-border bg-card px-3 py-1.5 text-label font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS}`;
 

@@ -35,7 +35,7 @@ import { SettingsHub } from "@shell/components/SettingsHub";
 import { useTranslation } from "@shell/lib/i18n";
 import { usePageTitle } from "@shell/lib/pageTitle";
 import { queryClient, activeNovelFallback, useNovelsQuery } from "@shell/lib/query";
-import { FOCUS } from "@shell/ui/card";
+import { FOCUS, SERIF } from "@shell/ui/card";
 import { Icon } from "@shell/ui/icons";
 
 import { useAssignments, useModels, usePresets, useProviders } from "../aiRulesQuery";
@@ -45,8 +45,6 @@ import { EmbeddingSection } from "./embeddingSection";
 import { ModelsSection } from "./modelsSection";
 import { ProvidersSection } from "./providersSection";
 import { TasksSection } from "./tasksSection";
-
-const SERIF = "[font-family:var(--font-serif)]";
 
 export function AiRulesPage() {
   const t = useTranslation();

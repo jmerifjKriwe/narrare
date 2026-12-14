@@ -28,7 +28,7 @@ import { useState, type ReactNode } from "react";
 
 import type { Entity, Relation } from "@shell/lib/api/client";
 import { useTranslation } from "@shell/lib/i18n";
-import { CARD_EYEBROW, FOCUS, NeutralRow } from "@shell/ui/card";
+import { CARD_EYEBROW, FOCUS, NeutralRow, SERIF } from "@shell/ui/card";
 import { Icon } from "@shell/ui/icons";
 
 import {
@@ -50,9 +50,6 @@ type DossierDialog =
   | { kind: "addRelation" }
   | { kind: "editRelation"; relation: Relation }
   | { kind: "deleteRelation"; relation: Relation };
-
-/** The brand serif, the BookCover pattern: one stack, read from the token. */
-const SERIF = "[font-family:var(--font-serif)]";
 
 /** The first letter of the name, the avatar's monogram — or a neutral mark. */
 function monogram(name: string): string {

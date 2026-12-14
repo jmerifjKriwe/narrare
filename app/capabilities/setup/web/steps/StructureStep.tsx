@@ -16,6 +16,7 @@ import {
   type Typology,
 } from "../wizardState";
 import { chooseStepByIndex } from "./stepNavigation";
+import { FOCUS, SERIF } from "@shell/ui/card";
 
 /**
  * The wizard's second step — the `setup-step2-dramaturgie-struktur` draft
@@ -48,13 +49,6 @@ import { chooseStepByIndex } from "./stepNavigation";
  * One contrast correction the E2E axe gate measures: the footer motto keeps
  * full muted ink — the draft's muted/80 falls below AA on the low rung.
  */
-
-/** The brand serif, the BookCover pattern: one stack, read from the token. */
-const SERIF = "[font-family:var(--font-serif)]";
-
-/** The shell's focus ring on every control this step offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
 
 /** The three typologies in the draft's order; ids are the registry's keys. */
 const TYPOLOGY_DEFS: readonly {

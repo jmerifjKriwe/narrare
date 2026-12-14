@@ -67,7 +67,7 @@ import { useTranslation, type MessageKey } from "@shell/lib/i18n";
 import { usePageTitle } from "@shell/lib/pageTitle";
 import { invalidateSourceSearch, useSourceSearch, useUploadDocument } from "./knowledgeQuery";
 import { queryClient, refused, useDocumentsQuery, useNovelQuery } from "@shell/lib/query";
-import { CARD_EYEBROW, FOCUS } from "@shell/ui/card";
+import { CARD_EYEBROW, FOCUS, SERIF } from "@shell/ui/card";
 import { Icon } from "@shell/ui/icons";
 
 import { DeleteDocumentDialog } from "./crudDialogs";
@@ -76,9 +76,6 @@ import { formatBytes, isTextFile, MAX_UPLOAD_BYTES, titleExtensions } from "./so
 const SOURCES_PATH = "/novels/$novelId/knowledge/sources";
 const GRAPH_PATH = "/novels/$novelId/knowledge/graph";
 const DOSSIERS_PATH = "/novels/$novelId/knowledge/dossiers";
-
-/** The brand serif, the BookCover pattern: one stack, read from the token. */
-const SERIF = "[font-family:var(--font-serif)]";
 
 /** The upload's refusals, each named in its own words — the client-side
  *  bounds and the server's answers share the vocabulary (a 413 IS the

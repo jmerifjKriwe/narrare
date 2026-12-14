@@ -47,10 +47,7 @@ import { Icon } from "@shell/ui/icons";
 
 import { activityIsEmpty, goalState, sparkline, todayState } from "./activity";
 import { Bone } from "./ShelfStates";
-
-/** The shell's focus ring on the one control the error state offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
+import { FOCUS } from "@shell/ui/card";
 
 /** The drafted line over the window's points — the pure helper's geometry,
  *  the tokens' ink: the area-writing stroke, the primary dot on today. */

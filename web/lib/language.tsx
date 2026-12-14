@@ -65,10 +65,7 @@ import { queryClient, settingsReadRow, settingsRow, type SettingsPayload } from 
 import { requireDefined } from "./requireDefined";
 import { Icon } from "../ui/icons";
 import { useOptionalToast } from "../ui/toast";
-
-/** The shell's focus ring on every control the contract offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
+import { FOCUS } from "../ui/card";
 
 /**
  * The choice and the write, shared by every face. `preSetup` selects the

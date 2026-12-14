@@ -76,13 +76,7 @@ import type { Theme } from "../lib/theme";
 import { Icon, type IconName } from "../ui/icons";
 import { useModalKeys } from "../ui/modalKeys";
 import { initialsFrom, useChromeNovels } from "./chrome";
-
-/** The brand serif, the BookCover pattern: one stack, read from the token. */
-const SERIF = "[font-family:var(--font-serif)]";
-
-/** The shell's focus ring on every control the rail offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
+import { FOCUS, SERIF } from "../ui/card";
 
 /** The expanded rail's labels: zero width and invisible while collapsed,
  *  revealed as the rail glides open — and always open on a coarse pointer,

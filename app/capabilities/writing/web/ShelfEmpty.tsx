@@ -23,13 +23,7 @@
 import { useTranslation } from "@shell/lib/i18n";
 import { Icon } from "@shell/ui/icons";
 import type { MouseEvent } from "react";
-
-/** The shell's focus ring on the one live control the empty shelf offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
-
-/** The brand serif, the BookCover pattern: one stack, read from the token. */
-const SERIF = "[font-family:var(--font-serif)]";
+import { FOCUS, SERIF } from "@shell/ui/card";
 
 /** The cover system's dark rim (BookCover's RIM): transparent in light. */
 const RIM = "border-y border-r [border-color:light-dark(transparent,rgba(255,255,255,0.08))]";

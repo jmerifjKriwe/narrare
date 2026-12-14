@@ -6,13 +6,12 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "@shell/lib/i18n";
-import { FOCUS } from "@shell/ui/card";
+import { FOCUS, SERIF } from "@shell/ui/card";
+export { SERIF };
 import { Icon } from "@shell/ui/icons";
 import { startLiveTest, type LiveTestContext, type WireError } from "./promptsQuery";
 import { RefusalFace } from "./refusal";
 
-
-export const SERIF = "[font-family:var(--font-serif)]";
 
 
 export const TOOLBAR_BUTTON =

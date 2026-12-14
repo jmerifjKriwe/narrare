@@ -31,10 +31,7 @@ import { createPortal } from "react-dom";
 
 import { useTranslation } from "@shell/lib/i18n";
 import { Icon } from "@shell/ui/icons";
-
-/** The shell's focus ring on every control the menu offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
+import { FOCUS } from "@shell/ui/card";
 
 /** The popover's width — the shelf menu's w-64 narrowed to the column. */
 const PANEL_WIDTH = 192;

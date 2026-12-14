@@ -71,13 +71,7 @@ import {
   wouldOverflow,
   type Band,
 } from "./newBook";
-
-/** The brand serif, the BookCover pattern: one stack, read from the token. */
-const SERIF = "[font-family:var(--font-serif)]";
-
-/** The shell's focus ring on every control the dialog offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
+import { FOCUS, SERIF } from "@shell/ui/card";
 
 /** The draft's slider range and step live in the model (newBook.ts), pinned
  *  beside the default and the column's ceiling. */

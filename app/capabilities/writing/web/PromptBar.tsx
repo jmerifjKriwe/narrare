@@ -30,10 +30,7 @@ import { useTranslation } from "@shell/lib/i18n";
 import { Icon } from "@shell/ui/icons";
 
 import { PROMPT_MAX_LENGTH, promptWithinBound, type Continuation } from "./workspace";
-
-/** The shell's focus ring on every control the bar offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
+import { FOCUS } from "@shell/ui/card";
 
 /** The drafted three — the repo icon is the pill's mark, the label is the
  *  prompt that rides the parameter (localized, du-tone). SVG on

@@ -21,6 +21,7 @@ import {
   useWizardState,
   wouldOverflow,
 } from "../wizardState";
+import { FOCUS, SERIF } from "@shell/ui/card";
 
 /**
  * The wizard's first step — the `setup-step1-basis-vorlage` draft ported 1:1
@@ -53,13 +54,6 @@ import {
  * port's flattened ink, clears AA on the ground and the card only, not on
  * the raised rungs.
  */
-
-/** The brand serif, the BookCover pattern: one stack, read from the token. */
-const SERIF = "[font-family:var(--font-serif)]";
-
-/** The shell's focus ring on every control this step offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
 
 /** The gauge's four format categories, in the draft's order. The boundaries
  *  are the draft's own bands; the widths and range labels are its gauge's. */

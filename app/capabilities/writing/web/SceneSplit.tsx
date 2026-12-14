@@ -30,6 +30,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { type MessageKey, useTranslation } from "@shell/lib/i18n";
 
 import { sceneTextFromDoc } from "./sceneDoc";
+import { FOCUS } from "@shell/ui/card";
 
 /** The payload the editor hands the page: the two canonical slices, the
  *  new scene's title, and the body the editor held when confirm was pressed
@@ -92,10 +93,6 @@ export function modShortcutKey(): "Meta" | "Control" {
 export function splitShortcutLabel(): string {
   return isApplePlatform() ? "Cmd" : "Ctrl";
 }
-
-/** The shell's focus ring on every control the panel offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
 
 function serializeBlocks(nodes: JSONContent[]): string {
   return sceneTextFromDoc({ type: "doc", content: nodes });

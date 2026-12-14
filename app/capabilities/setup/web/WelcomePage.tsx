@@ -9,6 +9,7 @@ import { usePageTitle } from "@shell/lib/pageTitle";
 import { Icon } from "@shell/ui/icons";
 
 import { demoDisplayTitle } from "./wizardState";
+import { FOCUS, SERIF } from "@shell/ui/card";
 
 /**
  * The welcome screen — the `welcome-atelier` draft ported 1:1 onto the
@@ -41,15 +42,6 @@ import { demoDisplayTitle } from "./wizardState";
  * draft's DE|EN|FR order. The copy stays selectable, the selection wearing
  * the draft body's own colours.
  */
-
-/** The brand serif, the BookCover pattern: one stack, read from the token
- *  (R17). The draft's prose-heading and editorial faces are this voice. */
-const SERIF = "[font-family:var(--font-serif)]";
-
-/** The draft's focus affordance is the shell's ring: the keyboard's pointer
- *  in the one focus colour, on every door and switch this page offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
 
 /** The formats the import card names — file extensions, not copy. */
 const FORMATS = [".docx", ".scriv", ".epub", ".md"] as const;

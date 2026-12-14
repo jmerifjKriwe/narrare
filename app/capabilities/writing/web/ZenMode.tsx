@@ -68,13 +68,7 @@ import {
   type SceneEntry,
   type ZenFocusMode,
 } from "./workspace";
-
-/** The brand serif, the BookCover pattern: one stack, read from the token. */
-const SERIF = "[font-family:var(--font-serif)]";
-
-/** The shell's focus ring on every control the room offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
+import { FOCUS, SERIF } from "@shell/ui/card";
 
 /** The trap's stop list — the LeaveGuard's own, plus the prose textbox
  *  (contenteditable), so the wrap reads the room's real seats. */

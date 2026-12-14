@@ -38,14 +38,11 @@ import { IconRail } from "./IconRail";
 import { ShellStatus } from "./ShellStatus";
 import { TopBar } from "./TopBar";
 import { UpdateBanner } from "./UpdateBanner";
+import { FOCUS } from "../ui/card";
 
 /** Tailwind's `lg` (64rem), named once for the one script that must agree
  *  with the stylesheet: the rail returns to the layout at this width. */
 const DESK_QUERY = "(min-width: 64rem)";
-
-/** The drawer door's keyboard target: the shell's focus ring. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
 
 export function ChromeFrame({
   standalone = false,

@@ -12,14 +12,10 @@ import { Icon } from "@shell/ui/icons";
 import { SceneProse } from "./SceneProse";
 import { scenePlainText } from "./sceneDoc";
 import { modShortcutKey, splitShortcutLabel } from "./SceneSplit";
+import { FOCUS, SERIF } from "@shell/ui/card";
+export { FOCUS };
+export { SERIF };
 
-
-/** The brand serif, the BookCover pattern: one stack, read from the token. */
-export const SERIF = "[font-family:var(--font-serif)]";
-
-/** The shell's focus ring on the ghost's one control. */
-export const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
 
 
 /** The proposal's editorial face — the prose's own scale and leading, the

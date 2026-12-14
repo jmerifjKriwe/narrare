@@ -143,12 +143,9 @@ import {
 } from "./workspace";
 import { LeaveGuardDialog, WorkspaceError, WorkspaceLoading } from "./WorkspaceStates";
 import { ZenMode } from "./ZenMode";
+import { FOCUS } from "@shell/ui/card";
 
 const routeApi = getRouteApi("/novels/$novelId");
-
-/** The shell's focus ring on the phone bar's two doors. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
 
 /** Tailwind's `lg` (64rem), named once for the one script that must agree
  *  with the stylesheet: the drawer closes when the desk columns return. */
