@@ -1,0 +1,376 @@
+name: Demo videos
+
+# Regenerates the README's demo films from the real app and opens a pull
+# request when they changed — but only on request. Runs on manual dispatch
+# (an explicit request: every recipe renders) and on every push to main,
+# where a push regenerates only when one of its non-merge commits carries
+# the `Demo videos: regenerate` footer; every other push, including one
+# that changes only the committed films under assets/video/, renders
+# nothing, so merging the film PR cannot re-render forever. The decision
+# itself lives in `scripts/demo_video_decide.py`: it reads complete git
+# output and ignores merge-commit bodies (GitHub writes an editable pull
+# request title there). Each recipe renders in its own matrix job and
+# uploads the film plus its review sheets; the publish job collects the
+# films, opens the update PR, and pushes onto an already-open one instead
+# of dropping the render. This workflow is not a required check: a flaky
+# film render must never block a merge, and the renderer itself stays
+# gated by the required `video-check` job in ci.yml.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+concurrency:
+  group: demo-videos
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  decide:
+    name: decide
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+      reason: ${{ steps.decide.outputs.reason }}
+      recipes: ${{ steps.decide.outputs.recipes }}
+      recipes_json: ${{ steps.decide.outputs.recipes_json }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Widen the push range to the last successful run
+        id: widen
+        if: github.event_name == 'push'
+        env:
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+          REPOSITORY: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # A queued push can be displaced by a newer one (one pending run
+          # per concurrency group), which would shrink the decide range to
+          # the surviving push alone. Widen the range to the last successful
+          # run on this workflow when it is an ancestor of this sha, so a
+          # footer in a displaced push still selects its run. A dispatch
+          # decides from the event alone, so this lookup runs on push only;
+          # the decide step then reads an empty before from the skipped
+          # step's output.
+          widened=$(python3 -m scripts.regeneration_decide widen \
+            --before "$BEFORE" \
+            --sha "$SHA" \
+            --workflow-file demo-videos.yml \
+            --repository "$REPOSITORY")
+          printf 'before=%s\n' "$widened" >> "$GITHUB_OUTPUT"
+      - name: Decide which films to regenerate
+        id: decide
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ steps.widen.outputs.before }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          python3 -m scripts.demo_video_decide \
+            --event "$EVENT" \
+            --before "$BEFORE" \
+            --sha "$SHA" | tee -a "$GITHUB_OUTPUT"
+
+  render:
+    name: render
+    needs: decide
+    if: needs.decide.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        recipe: ${{ fromJSON(needs.decide.outputs.recipes_json) }}
+    services:
+      postgres:
+        image: pgvector/pgvector@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd # pg17 — digest is the contract
+        env:
+          POSTGRES_USER: narrare
+          POSTGRES_PASSWORD: narrare
+          POSTGRES_DB: narrare
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U narrare"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      RECIPE: ${{ matrix.recipe }}
+      TMPDIR: ${{ github.workspace }}/demo-sheets-tmp
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup # zizmor: ignore[self-repository]
+        with:
+          python: "true"
+          node: "true"
+      - name: Prepare the sheets temp dir and the artifact dir
+        run: |
+          set -euo pipefail
+          mkdir -p "$TMPDIR" demo-artifacts
+      - name: Cache Playwright browsers
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('uv.lock') }}
+          restore-keys: ${{ runner.os }}-playwright-
+      - name: Install Playwright browser
+        run: uv run playwright install chromium
+      - name: The renderer's workspace and lockfile are present
+        # Without `video/pnpm-workspace.yaml` pnpm resolves the root
+        # workspace and Remotion never installs. Fail instead of rendering red.
+        run: |
+          test -f video/pnpm-workspace.yaml
+          test -f video/pnpm-lock.yaml
+      - name: Install the renderer's dependencies (lockfile is the contract)
+        run: pnpm --dir video install --frozen-lockfile
+      # The runner image ships no ffmpeg (ubuntu-26.04 proved it: run
+      # 49099344533 died here on `ffmpeg: command not found`), and the gate
+      # below only verifies the version. Alignment and review sheets need
+      # system ffmpeg, so install it ahead of the gate and the capture.
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Require system ffmpeg 5 or newer
+        run: |
+          set -euo pipefail
+          ffmpeg -version
+          ffprobe -version
+          version=$(ffmpeg -version | head -n 1)
+          major=$(printf '%s' "$version" | sed -n 's/.*version \([0-9][0-9]*\)\..*/\1/p')
+          if [ -z "$major" ] || [ "$major" -lt 5 ]; then
+            echo "::error::ffmpeg 5 or newer is required (alignment and review sheets), found: $version"
+            exit 1
+          fi
+      - name: Capture and render the film
+        run: |
+          set -euo pipefail
+          mkdir -p "$TMPDIR"
+          uv run python -m scripts.demo_video_cli \
+            --recipe "docs/demos/${RECIPE}.json" \
+            --out "demo-artifacts/${RECIPE}.mp4"
+      - name: Upload the film
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: demo-video-${{ matrix.recipe }}
+          path: |
+            demo-artifacts/${{ matrix.recipe }}.mp4
+            demo-artifacts/${{ matrix.recipe }}.suggestions.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload the review sheets
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: demo-sheets-${{ matrix.recipe }}
+          path: demo-sheets-tmp/narrare-demo-video-*/${{ matrix.recipe }}/**
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    name: publish
+    needs: [decide, render]
+    if: needs.render.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Publication always bases its update branch on main, even for a
+          # manual dispatch from a feature branch (whose code rendered the
+          # films as a preview): the PR then proposes only the films. When
+          # an update PR is already open, the step below fetches and
+          # adopts its branch instead.
+          ref: main
+      - name: Collect the rendered films
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: demo-video-*
+          path: incoming
+      - name: Open pull request if films changed
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RECIPES: ${{ needs.decide.outputs.recipes }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          IFS=',' read -ra recipe_ids <<< "$RECIPES"
+          branch="chore/demo-videos-${RUN_ID}"
+          pr_number=""
+          expected_sha=""
+          # An already-open update PR must not swallow an explicit render
+          # request: its branch is adopted, so the freshly rendered films
+          # land there. A failed lookup, a missing head branch, a failed
+          # fetch, checkout or push fails the job (set -e) - never silently.
+          pending=$(python3 -m scripts.demo_video_pr --repository "$REPOSITORY")
+          fail_lookup() {
+            local detail=${pending//$'\n'/ }
+            echo "::error::Demo-video PR lookup returned an unexpected value: '$detail' (expected pending=none or pending=<positive number>)"
+            exit 1
+          }
+          case "$pending" in
+            pending=none)
+              ;;
+            pending=*[!0-9]*|pending=)
+              fail_lookup
+              ;;
+            pending=[1-9]*)
+              pr_number="${pending#pending=}"
+              pr_branch=$(gh pr view "$pr_number" --repo "$REPOSITORY" --json headRefName --jq .headRefName)
+              if [ -z "$pr_branch" ]; then
+                echo "::error::PR #$pr_number names no head branch to adopt"
+                exit 1
+              fi
+              # The checkout above ran with persist-credentials: false, so
+              # the fetch carries the token itself, like the push below.
+              git fetch --no-tags \
+                "https://x-access-token:${GITHUB_TOKEN}@github.com/${REPOSITORY}.git" \
+                "refs/heads/${pr_branch}:refs/remotes/origin/${pr_branch}"
+              # The tip the lease below expects: the fetched one, so a foreign
+              # move of the branch after this fetch still stays rejected.
+              expected_sha=$(git rev-parse "origin/${pr_branch}")
+              git checkout -B "$pr_branch" "origin/${pr_branch}"
+              branch="$pr_branch"
+              ;;
+            *)
+              fail_lookup
+              ;;
+          esac
+          # The run comment, as one guarded function: a retry whose push
+          # landed on the adopted branch but whose comment failed reaches
+          # the empty-diff exit below and must still restore the link, and
+          # a repeated post must never duplicate it. Idempotent by run URL,
+          # read paginated so a long comment history cannot hide the answer.
+          post_run_comment() {
+            local bodies
+            bodies=$(gh api --paginate "repos/${REPOSITORY}/issues/${pr_number}/comments" --jq '.[].body')
+            case "$bodies" in
+              *"$RUN_URL"*)
+                echo "PR #$pr_number already carries a comment for run ${RUN_URL}"
+                return 0
+                ;;
+            esac
+            gh pr comment "$pr_number" --repo "$REPOSITORY" \
+              --body "Freshly rendered films from run ${RUN_URL} were pushed onto this branch. Review them against that run's demo-sheets-<recipe> artifacts — they supersede the sheets from the earlier run."
+          }
+          if [ -z "$pr_number" ]; then
+            git checkout -b "$branch"
+          fi
+          for recipe_id in "${recipe_ids[@]}"; do
+            cp "incoming/demo-video-${recipe_id}/${recipe_id}.mp4" "assets/video/${recipe_id}.mp4"
+            cp "incoming/demo-video-${recipe_id}/${recipe_id}.suggestions.json" "assets/video/${recipe_id}.suggestions.json"
+          done
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/video
+          if git diff --cached --quiet; then
+            if [ -n "$pr_number" ]; then
+              post_run_comment
+            fi
+            echo "no film changes; nothing to do"
+            exit 0
+          fi
+          # No `Demo videos: regenerate` footer: the merge back to main must
+          # not retrigger this workflow.
+          git commit -m "chore(demo-videos): regenerate demo films"
+          # The push travels by token URL, which no configured remote maps,
+          # so the lease must name the expected tip explicitly: an implicit
+          # lease reads "ref missing" here and would reject every push onto
+          # the existing adopt branch. The create path keeps the bare form —
+          # its branch cannot exist on the remote yet.
+          lease="--force-with-lease"
+          if [ -n "$expected_sha" ]; then
+            lease="--force-with-lease=refs/heads/${branch}:${expected_sha}"
+          fi
+          git push "$lease" "https://x-access-token:${GITHUB_TOKEN}@github.com/${REPOSITORY}.git" "HEAD:refs/heads/${branch}"
+          if [ -z "$pr_number" ]; then
+            gh pr create \
+              --repo "$REPOSITORY" \
+              --base main \
+              --head "$branch" \
+              --title "Regenerated demo videos" \
+              --body "Automated demo-film regeneration from the Demo videos workflow. Review the films in assets/video/ against the demo-sheets-<recipe> artifacts on run ${RUN_URL}, and merge if they look right."
+          else
+            post_run_comment
+            echo "pushed the rendered films onto the open update PR #$pr_number ($branch)"
+          fi
+
+  # A red demo-videos run must not be discoverable only by scrolling through
+  # Actions: one open issue labeled `ci/demo-videos` carries the failed run,
+  # gains a comment for each further failure while it stays open, and is
+  # closed when a run that meant to regenerate ends green again. The
+  # decide-skipped run reports nothing and leaves an open issue alone; a
+  # manual dispatch reports only to its own run log.
+  notify-failure:
+    needs: [decide, render, publish]
+    if: always() && !cancelled() && github.event_name == 'push' && (needs.decide.result != 'success' || needs.render.result != 'skipped')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Collect the demo-videos result
+        id: result
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          DECIDE_RESULT: ${{ needs.decide.result }}
+          RENDER_RESULT: ${{ needs.render.result }}
+          PUBLISH_RESULT: ${{ needs.publish.result }}
+        run: |
+          set -euo pipefail
+          failed=""
+          note() {
+            if [ "$2" != success ]; then
+              failed="${failed:+$failed, }$1 ($2)"
+            fi
+          }
+          note "decide" "$DECIDE_RESULT"
+          note "render" "$RENDER_RESULT"
+          note "publish" "$PUBLISH_RESULT"
+          if [ -n "$failed" ]; then
+            echo "failed=true" >> "$GITHUB_OUTPUT"
+            {
+              echo "body<<BODY"
+              printf 'Demo videos not green: %s\n\nNot green jobs: %s\n' "$RUN_URL" "$failed"
+              echo "BODY"
+            } >> "$GITHUB_OUTPUT"
+          else
+            echo "failed=false" >> "$GITHUB_OUTPUT"
+            echo "body=" >> "$GITHUB_OUTPUT"
+          fi
+          echo "close_comment=Demo videos green: $RUN_URL" >> "$GITHUB_OUTPUT"
+      - name: Open, update or close the ci/demo-videos issue
+        uses: ./.github/actions/failure-issue # zizmor: ignore[self-repository]
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          label: ci/demo-videos
+          label-color: D93F0B
+          label-description: A demo-videos run failed
+          title: Demo videos failed
+          body: ${{ steps.result.outputs.body }}
+          close-comment: ${{ steps.result.outputs.close_comment }}
+          failed: ${{ steps.result.outputs.failed }}

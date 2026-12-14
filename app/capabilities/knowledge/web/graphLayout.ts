@@ -94,7 +94,8 @@ export function layoutGraph(
   const n = nodes.length;
   if (n === 0) return positions;
   if (n === 1) {
-    positions.set(nodes[0].id, { x: 0, y: 0 });
+    const only = nodes[0];
+    if (only !== undefined) positions.set(only.id, { x: 0, y: 0 });
     return positions;
   }
 
@@ -130,45 +131,72 @@ export function layoutGraph(
     // Repulsion: every pair pushes apart, inverse in their distance.
     for (let i = 0; i < n; i++) {
       for (let j = i + 1; j < n; j++) {
-        const ox = xs[i] - xs[j];
-        const oy = ys[i] - ys[j];
+        const xi = xs[i];
+        const xj = xs[j];
+        const yi = ys[i];
+        const yj = ys[j];
+        if (xi === undefined || xj === undefined || yi === undefined || yj === undefined) continue;
+        const ox = xi - xj;
+        const oy = yi - yj;
         const distance = Math.hypot(ox, oy) || 0.01;
         const force = (k * k) / distance;
         const fx = (ox / distance) * force;
         const fy = (oy / distance) * force;
-        dx[i] += fx;
-        dy[i] += fy;
-        dx[j] -= fx;
-        dy[j] -= fy;
+        const dxi = dx[i];
+        const dyi = dy[i];
+        const dxj = dx[j];
+        const dyj = dy[j];
+        if (dxi !== undefined) dx[i] = dxi + fx;
+        if (dyi !== undefined) dy[i] = dyi + fy;
+        if (dxj !== undefined) dx[j] = dxj - fx;
+        if (dyj !== undefined) dy[j] = dyj - fy;
       }
     }
 
     // Attraction: every edge pulls its ends together, growing with distance.
     for (const [from, to] of edges) {
-      const ox = xs[from] - xs[to];
-      const oy = ys[from] - ys[to];
+      const xFrom = xs[from];
+      const xTo = xs[to];
+      const yFrom = ys[from];
+      const yTo = ys[to];
+      if (xFrom === undefined || xTo === undefined || yFrom === undefined || yTo === undefined) continue;
+      const ox = xFrom - xTo;
+      const oy = yFrom - yTo;
       const distance = Math.hypot(ox, oy) || 0.01;
       const force = (distance * distance) / k;
       const fx = (ox / distance) * force;
       const fy = (oy / distance) * force;
-      dx[from] -= fx;
-      dy[from] -= fy;
-      dx[to] += fx;
-      dy[to] += fy;
+      const dxFrom = dx[from];
+      const dyFrom = dy[from];
+      const dxTo = dx[to];
+      const dyTo = dy[to];
+      if (dxFrom !== undefined) dx[from] = dxFrom - fx;
+      if (dyFrom !== undefined) dy[from] = dyFrom - fy;
+      if (dxTo !== undefined) dx[to] = dxTo + fx;
+      if (dyTo !== undefined) dy[to] = dyTo + fy;
     }
 
     // Gravity keeps the web from drifting off the centre.
     for (let i = 0; i < n; i++) {
-      dx[i] -= xs[i] * gravity;
-      dy[i] -= ys[i] * gravity;
+      const dxi = dx[i];
+      const xi = xs[i];
+      if (dxi !== undefined && xi !== undefined) dx[i] = dxi - xi * gravity;
+      const dyi = dy[i];
+      const yi = ys[i];
+      if (dyi !== undefined && yi !== undefined) dy[i] = dyi - yi * gravity;
     }
 
     // Apply, capped by the cooling temperature so the pass settles.
     for (let i = 0; i < n; i++) {
-      const distance = Math.hypot(dx[i], dy[i]) || 0.01;
+      const dxi = dx[i];
+      const dyi = dy[i];
+      if (dxi === undefined || dyi === undefined) continue;
+      const distance = Math.hypot(dxi, dyi) || 0.01;
       const capped = Math.min(distance, temperature);
-      xs[i] += (dx[i] / distance) * capped;
-      ys[i] += (dy[i] / distance) * capped;
+      const xi = xs[i];
+      const yi = ys[i];
+      if (xi !== undefined) xs[i] = xi + (dxi / distance) * capped;
+      if (yi !== undefined) ys[i] = yi + (dyi / distance) * capped;
     }
     temperature *= COOLING;
   }
@@ -177,7 +205,9 @@ export function layoutGraph(
   const cx = xs.reduce((sum, value) => sum + value, 0) / n;
   const cy = ys.reduce((sum, value) => sum + value, 0) / n;
   nodes.forEach((entity, at) => {
-    positions.set(entity.id, { x: round(xs[at] - cx), y: round(ys[at] - cy) });
+    const x = xs[at];
+    const y = ys[at];
+    if (x !== undefined && y !== undefined) positions.set(entity.id, { x: round(x - cx), y: round(y - cy) });
   });
   return positions;
 }

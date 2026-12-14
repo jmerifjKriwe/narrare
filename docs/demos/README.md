@@ -39,9 +39,10 @@ archive by itself. The other three reports are empty.
 ## Run it
 
 ```bash
-just dev-services
+docker compose -f docker-compose.dev.yml up -d --wait postgres postgres_test   # Postgres for the capture stack (also started by `just dev-setup`)
 uv run playwright install chromium
 pnpm --dir video install   # standalone renderer; not part of the root workspace
+pnpm --dir video dev       # Remotion Studio, the interactive composition editor
 just demo-video
 just demo-video --recipe docs/demos/writing-continuation.json
 just demo-video --recipe docs/demos/entity-interview.json
@@ -62,9 +63,32 @@ release PRs legitimately skip it). Both CI and the nightly refuse to run when
 the workspace file pnpm resolves the root workspace and would check the wrong
 lock.
 
+## When to re-record
+
+The `Demo videos` workflow regenerates the committed films only on request:
+a manual dispatch renders every shipped film, and a push to `main` renders
+only when one of its non-merge commits carries the `Demo videos: regenerate`
+footer — the decide job (`scripts/demo_video_decide.py`) scans the pushed
+commit messages for that footer, never a merge commit's generated body
+(GitHub writes an editable pull request title there). There is no schedule
+and no path trigger: without the footer, a push that changes what a film
+shows or only the committed films under `assets/video/` renders nothing, so
+merging the film PR cannot re-render forever. A commit that changes what a
+film shows (the recipes in `docs/demos/` name the filmed surfaces) carries
+the footer; after merge the workflow renders and opens an advisory pull
+request with the re-rendered films — pushing onto an already-open film PR's
+branch instead of dropping the render. Re-record by hand with
+`just demo-video` when you are iterating on a package locally. The writing
+film's footer shows the same not-yet-available AI Assistant state; it is the
+real UI at capture time. Review a regeneration by watching the film and
+reading its review sheets: the run uploads one `demo-sheets-<recipe>`
+artifact per film, and the render log prints the sheet directory and the
+timing table. The workflow is advisory and never a required check; the
+renderer stays gated by `video-check`.
+
 ## Renderer licence
 
-Remotion 4.0.540 is used under the Free License, and the product owner confirmed on
+Remotion 4.0.548 is used under the Free License, and the product owner confirmed on
 2026-11-28 that the project meets the free eligibility. The authoritative terms are
 [Remotion's `LICENSE.md`](https://github.com/remotion-dev/remotion/blob/main/LICENSE.md),
 linked from Remotion's official licence page. The package declares
@@ -149,13 +173,15 @@ caption 32 px, index 16 px. If every corner is blocked, bottom-left stays and th
 sheets show it — the entity `review` (its form blocks every corner) and the planning
 `storyboard` (its stage grid does) are the two documented examples.
 
-The **intro and outro cards are 4 s each (120 frames)**. The intro carries only the
-localized series line and the film title; the outro only its eyebrow, the closing
-claim and the stand-in disclosure. The claim is the recipe's `outro.title`, or the
-localized default when the recipe has none (the entity film uses the default
-`Answers become canon.`). There is no subtitle and no outro body: the recipe has no
-`subtitle` field and its outro carries `title` only. The 120-frame card lengths are
-build defaults; a recipe does not set them.
+The **intro and outro cards last at least 4 s (120 frames), and longer when
+their copy needs the reading time** at the chapter pace (eyebrow plus title,
+computed in `build_video_props`). The intro carries only the localized series
+line and the film title; the outro only its eyebrow, the closing claim and the
+stand-in disclosure. The claim is the recipe's `outro.title`, or the localized
+default when the recipe has none (the entity film uses the default
+`Answers become canon.`). There is no subtitle and no outro body: the recipe
+has no `subtitle` field and its outro carries `title` only. A recipe does not
+set card lengths.
 
 ## Capture fidelity
 
@@ -203,7 +229,8 @@ Remotion props and staging files are temporary and are not committed.
 ## Review sheets
 
 Review sheets are an optional reading aid for the film and need the system
-`ffmpeg`: Remotion's bundled binary lacks the `select`, `tile` and `fps` filters
+`ffmpeg` (version 5 or newer): Remotion's bundled binary lacks the `select`,
+`tile` and `fps` filters
 the sheets use. `just demo-video` prints the review-sheets directory when a render
 ends. Without a system `ffmpeg` it prints a notice and skips the sheets; that never
 blocks the render or publishing the MP4. A **marked** capture (`first-start`, and
@@ -245,8 +272,9 @@ A recipe selects reusable capture packages in playback order:
 ```
 
 `title` is the film card (≤ 30 characters); `outro.title` is the closing claim
-(≤ 30, title only — there is no outro body). The intro and outro cards are 120
-frames (4 s) each by default; a recipe does not set them. An unknown field,
+(≤ 30, title only — there is no outro body). The intro and outro cards last
+at least 120 frames (4 s), longer when their copy needs it; a recipe does not
+set them. An unknown field,
 including the retired `subtitle` or an `outro.body`, is refused at load rather
 than ignored.
 

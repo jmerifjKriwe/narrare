@@ -53,10 +53,11 @@ import {
   type Job,
   type Suggestion,
 } from "@shell/lib/api/client";
+import type { Catalog } from "@shell/lib/generated/catalogs";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import { apiMock, reply } from "@shell/lib/test/api";
-import { de, en, fr, merged } from "@shell/lib/test/catalogs";
+import { catalogText, de, en, fr, merged } from "@shell/lib/test/catalogs";
 
 import { KnowledgeDock } from "./KnowledgeDock";
 
@@ -309,18 +310,18 @@ describe("the findings face reads the real queue", () => {
     await renderDock();
     const cards = await screen.findAllByTestId("knowledge-finding");
     expect(cards).toHaveLength(2);
-    expect(within(cards[0]).getByText("Stationsbezeichnung uneinheitlich")).toBeTruthy();
+    expect(within(cards[0]!).getByText("Stationsbezeichnung uneinheitlich")).toBeTruthy();
     expect(
-      within(cards[0]).getByText("Die Bezeichnung schwankt zwischen „Forschungsstation 7“ und „Station 9“."),
+      within(cards[0]!).getByText("Die Bezeichnung schwankt zwischen „Forschungsstation 7“ und „Station 9“."),
     ).toBeTruthy();
-    expect(within(cards[0]).getByText(de["knowledge.dock.conflict"])).toBeTruthy();
+    expect(within(cards[0]!).getByText(catalogText(de, "knowledge.dock.conflict"))).toBeTruthy();
     // The draft's severity shaping: the warning rail and the warning ink.
     // FindingRead carries no severity field — every finding is a
     // consistency conflict, so the draft's conflict tone stands for all.
-    expect(cards[0].querySelector("[data-severity-rail]")?.className).toContain("bg-warning");
+    expect(cards[0]!.querySelector("[data-severity-rail]")?.className).toContain("bg-warning");
     // A null detail renders no paragraph — never an invented evidence.
-    expect(within(cards[1]).getByText("Atemluft-Wert widerspricht sich")).toBeTruthy();
-    expect(within(cards[1]).queryByText(/schwankt/)).toBeNull();
+    expect(within(cards[1]!).getByText("Atemluft-Wert widerspricht sich")).toBeTruthy();
+    expect(within(cards[1]!).queryByText(/schwankt/)).toBeNull();
     // The ask carries the novel and the pending question.
     const call = api.GET.mock.calls.find(([path]) => path === "/api/knowledge/novels/{novel_id}/findings");
     expect(call?.[1]).toEqual({
@@ -340,8 +341,8 @@ describe("the findings face reads the real queue", () => {
     queue = [];
     await renderDock();
     const empty = await screen.findByTestId("knowledge-empty");
-    expect(within(empty).getByText(de["knowledge.dock.empty"])).toBeTruthy();
-    expect(within(empty).getByText(de["knowledge.dock.emptyNote"])).toBeTruthy();
+    expect(within(empty).getByText(catalogText(de, "knowledge.dock.empty"))).toBeTruthy();
+    expect(within(empty).getByText(catalogText(de, "knowledge.dock.emptyNote"))).toBeTruthy();
     expect(screen.queryByTestId("knowledge-finding")).toBeNull();
     expect(screen.getByText("0 offene Befunde")).toBeTruthy();
   });
@@ -357,7 +358,7 @@ describe("the findings face reads the real queue", () => {
       return baseGet(path);
     });
     await renderDock();
-    expect(await screen.findByText(de["knowledge.dock.loading"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "knowledge.dock.loading"))).toBeTruthy();
     expect(screen.queryByTestId("knowledge-finding")).toBeNull();
     resolveFindings(reply.get("/api/knowledge/novels/{novel_id}/findings", 200, [findingRow()]));
     expect(await screen.findByTestId("knowledge-finding")).toBeTruthy();
@@ -372,10 +373,10 @@ describe("the findings face reads the real queue", () => {
     });
     await renderDock();
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(de["knowledge.dock.loadFailed"])).toBeTruthy();
+    expect(within(alert).getByText(catalogText(de, "knowledge.dock.loadFailed"))).toBeTruthy();
     queue = [findingRow()];
     api.GET.mockImplementation(baseGet);
-    fireEvent.click(within(alert).getByRole("button", { name: de["knowledge.dock.retry"] }));
+    fireEvent.click(within(alert).getByRole("button", { name: catalogText(de, "knowledge.dock.retry") }));
     expect(await screen.findByTestId("knowledge-finding")).toBeTruthy();
   });
 });
@@ -388,7 +389,7 @@ describe("the two review decisions are real mutations", () => {
     // queue the refetch reads already lacks it — no race between the
     // decision and the answer it moves.
     queue = [F2];
-    fireEvent.click(within(cards[0]).getByRole("button", { name: de["knowledge.dock.acknowledge"] }));
+    fireEvent.click(within(cards[0]!).getByRole("button", { name: catalogText(de, "knowledge.dock.acknowledge") }));
     await waitFor(() => {
       const call = api.POST.mock.calls.find(
         ([path]) => path === "/api/knowledge/findings/{finding_id}/acknowledge",
@@ -406,7 +407,7 @@ describe("the two review decisions are real mutations", () => {
     await renderDock();
     const cards = await screen.findAllByTestId("knowledge-finding");
     queue = [findingRow()];
-    fireEvent.click(within(cards[1]).getByRole("button", { name: de["knowledge.dock.dismiss"] }));
+    fireEvent.click(within(cards[1]!).getByRole("button", { name: catalogText(de, "knowledge.dock.dismiss") }));
     await waitFor(() => {
       const call = api.POST.mock.calls.find(
         ([path]) => path === "/api/knowledge/findings/{finding_id}/dismiss",
@@ -427,19 +428,19 @@ describe("the two review decisions are real mutations", () => {
     );
     await renderDock();
     const cards = await screen.findAllByTestId("knowledge-finding");
-    const ack = within(cards[0]).getByRole("button", { name: de["knowledge.dock.acknowledge"] });
+    const ack = within(cards[0]!).getByRole("button", { name: catalogText(de, "knowledge.dock.acknowledge") });
     fireEvent.click(ack);
     await waitFor(() => expect((ack as HTMLButtonElement).disabled).toBe(true));
     expect(ack.getAttribute("aria-busy")).toBe("true");
     // The card's OTHER door locks with it — the server consumes the
     // finding once, so a sibling click would race the same row into a 409.
-    const ownDismiss = within(cards[0]).getByRole("button", { name: de["knowledge.dock.dismiss"] });
+    const ownDismiss = within(cards[0]!).getByRole("button", { name: catalogText(de, "knowledge.dock.dismiss") });
     expect((ownDismiss as HTMLButtonElement).disabled).toBe(true);
     // The sibling card's decisions stay live — one pending ask locks one
     // card, never the whole queue.
-    const sibling = within(cards[1]).getByRole("button", { name: de["knowledge.dock.acknowledge"] });
+    const sibling = within(cards[1]!).getByRole("button", { name: catalogText(de, "knowledge.dock.acknowledge") });
     expect((sibling as HTMLButtonElement).disabled).toBe(false);
-    const siblingDismiss = within(cards[1]).getByRole("button", { name: de["knowledge.dock.dismiss"] });
+    const siblingDismiss = within(cards[1]!).getByRole("button", { name: catalogText(de, "knowledge.dock.dismiss") });
     expect((siblingDismiss as HTMLButtonElement).disabled).toBe(false);
     queue = [F2];
     resolveAck(reply.post("/api/knowledge/findings/{finding_id}/acknowledge", 200, findingRow({ status: "acknowledged" })));
@@ -456,16 +457,16 @@ describe("the two review decisions are real mutations", () => {
     );
     await renderDock();
     const cards = await screen.findAllByTestId("knowledge-finding");
-    const dismiss = within(cards[1]).getByRole("button", { name: de["knowledge.dock.dismiss"] });
+    const dismiss = within(cards[1]!).getByRole("button", { name: catalogText(de, "knowledge.dock.dismiss") });
     fireEvent.click(dismiss);
     await waitFor(() => expect((dismiss as HTMLButtonElement).disabled).toBe(true));
     expect(dismiss.getAttribute("aria-busy")).toBe("true");
-    const ownAck = within(cards[1]).getByRole("button", { name: de["knowledge.dock.acknowledge"] });
+    const ownAck = within(cards[1]!).getByRole("button", { name: catalogText(de, "knowledge.dock.acknowledge") });
     expect((ownAck as HTMLButtonElement).disabled).toBe(true);
     // The busy ink stays on the door whose ask is in flight — the locked
     // sibling is disabled, not busy.
     expect(ownAck.getAttribute("aria-busy")).toBe("false");
-    const otherAck = within(cards[0]).getByRole("button", { name: de["knowledge.dock.acknowledge"] });
+    const otherAck = within(cards[0]!).getByRole("button", { name: catalogText(de, "knowledge.dock.acknowledge") });
     expect((otherAck as HTMLButtonElement).disabled).toBe(false);
     queue = [findingRow()];
     resolveDismiss(reply.post("/api/knowledge/findings/{finding_id}/dismiss", 200, findingRow({ id: "f2", status: "dismissed" })));
@@ -481,10 +482,10 @@ describe("the two review decisions are real mutations", () => {
     });
     await renderDock();
     const cards = await screen.findAllByTestId("knowledge-finding");
-    const ack = within(cards[0]).getByRole("button", { name: de["knowledge.dock.acknowledge"] });
+    const ack = within(cards[0]!).getByRole("button", { name: catalogText(de, "knowledge.dock.acknowledge") });
     fireEvent.click(ack);
-    const alert = await within(cards[0]).findByRole("alert");
-    expect(within(alert).getByText(de["knowledge.dock.actionFailed"])).toBeTruthy();
+    const alert = await within(cards[0]!).findByRole("alert");
+    expect(within(alert).getByText(catalogText(de, "knowledge.dock.actionFailed"))).toBeTruthy();
     await waitFor(() => expect((ack as HTMLButtonElement).disabled).toBe(false));
     // The 409's refetch keeps the card standing — the queue is the truth.
     expect(screen.getAllByTestId("knowledge-finding")).toHaveLength(2);
@@ -505,8 +506,8 @@ describe("the two review decisions are real mutations", () => {
     );
     await renderDock();
     const cards = await screen.findAllByTestId("knowledge-finding");
-    const first = within(cards[0]).getByRole("button", { name: de["knowledge.dock.acknowledge"] });
-    const second = within(cards[1]).getByRole("button", { name: de["knowledge.dock.acknowledge"] });
+    const first = within(cards[0]!).getByRole("button", { name: catalogText(de, "knowledge.dock.acknowledge") });
+    const second = within(cards[1]!).getByRole("button", { name: catalogText(de, "knowledge.dock.acknowledge") });
     fireEvent.click(first);
     await waitFor(() => expect((first as HTMLButtonElement).disabled).toBe(true));
     fireEvent.click(second);
@@ -520,9 +521,9 @@ describe("the two review decisions are real mutations", () => {
     // The first card's refusal names its own card alone: the sibling
     // keeps its busy face and wears no alert it did not earn.
     answers.get("f1")?.(reply.post("/api/knowledge/findings/{finding_id}/acknowledge", 409, { detail: "finding already reviewed" }));
-    const refusal = await within(cards[0]).findByRole("alert");
-    expect(within(refusal).getByText(de["knowledge.dock.actionFailed"])).toBeTruthy();
-    expect(within(cards[1]).queryByRole("alert")).toBeNull();
+    const refusal = await within(cards[0]!).findByRole("alert");
+    expect(within(refusal).getByText(catalogText(de, "knowledge.dock.actionFailed"))).toBeTruthy();
+    expect(within(cards[1]!).queryByRole("alert")).toBeNull();
     expect((second as HTMLButtonElement).disabled).toBe(true);
     expect(second.getAttribute("aria-busy")).toBe("true");
     // The sibling's answer settles its own card; the queue refetches.
@@ -549,7 +550,7 @@ describe("the consistency trigger rides the job lane honestly", () => {
     });
     await renderDock();
     expect(await screen.findByTestId("knowledge-empty")).toBeTruthy();
-    const trigger = screen.getByRole("button", { name: de["knowledge.dock.check"] });
+    const trigger = screen.getByRole("button", { name: catalogText(de, "knowledge.dock.check") });
     // The check files its finding while the job runs: the queue the
     // settle's refetch reads already carries it (the race-free order —
     // the mutation lands before any awaited answer resolves).
@@ -561,15 +562,15 @@ describe("the consistency trigger rides the job lane honestly", () => {
       const call = api.POST.mock.calls.find(([path]) => path === "/api/knowledge/consistency/{novel_id}");
       expect(call?.[1]).toEqual({ params: { path: { novel_id: NOVEL_ID } } });
     });
-    expect(await screen.findByText(de["knowledge.dock.checkBusy"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "knowledge.dock.checkBusy"))).toBeTruthy();
     expect((trigger as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByTestId("knowledge-finding")).toBeNull();
     // The settled job refetches the queue; the count reads the result.
     resolveJob(reply.get("/api/jobs/{job_id}", 200, jobRow("done")));
-    await waitFor(() => expect(screen.queryByText(de["knowledge.dock.checkBusy"])).toBeNull());
+    await waitFor(() => expect(screen.queryByText(catalogText(de, "knowledge.dock.checkBusy"))).toBeNull());
     expect(await screen.findByTestId("knowledge-finding")).toBeTruthy();
     expect(screen.getByText("1 offener Befund")).toBeTruthy();
-    expect((screen.getByRole("button", { name: de["knowledge.dock.check"] }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: catalogText(de, "knowledge.dock.check") }) as HTMLButtonElement).disabled).toBe(false);
     // The poll asked the job's own door.
     expect(api.GET.mock.calls.some(([path]) => path === "/api/jobs/{job_id}")).toBe(true);
   });
@@ -577,17 +578,17 @@ describe("the consistency trigger rides the job lane honestly", () => {
   it("a running job keeps the busy face across the poll's beat", async () => {
     jobStatus = "running";
     await renderDock();
-    const trigger = await screen.findByRole("button", { name: de["knowledge.dock.check"] });
+    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.check") });
     fireEvent.click(trigger);
-    expect(await screen.findByText(de["knowledge.dock.checkBusy"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "knowledge.dock.checkBusy"))).toBeTruthy();
     // The first poll answers running — the busy face holds. The lane's
     // one-second beat asks again; the second answer settles the job.
     await waitFor(() =>
       expect(api.GET.mock.calls.filter(([path]) => path === "/api/jobs/{job_id}").length).toBeGreaterThanOrEqual(1),
     );
-    expect(screen.getByText(de["knowledge.dock.checkBusy"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "knowledge.dock.checkBusy"))).toBeTruthy();
     jobStatus = "done";
-    await waitFor(() => expect(screen.queryByText(de["knowledge.dock.checkBusy"])).toBeNull(), {
+    await waitFor(() => expect(screen.queryByText(catalogText(de, "knowledge.dock.checkBusy"))).toBeNull(), {
       timeout: 5000,
     });
   });
@@ -600,12 +601,12 @@ describe("the consistency trigger rides the job lane honestly", () => {
       throw new Error(`unexpected POST: ${path}`);
     });
     await renderDock();
-    const trigger = await screen.findByRole("button", { name: de["knowledge.dock.check"] });
+    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.check") });
     fireEvent.click(trigger);
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(de["knowledge.dock.checkFailed"])).toBeTruthy();
+    expect(within(alert).getByText(catalogText(de, "knowledge.dock.checkFailed"))).toBeTruthy();
     expect((trigger as HTMLButtonElement).disabled).toBe(false);
-    expect(screen.queryByText(de["knowledge.dock.checkBusy"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "knowledge.dock.checkBusy"))).toBeNull();
   });
 
   it("a refused enqueue for a missing model shows the notice and the way to the AI rules", async () => {
@@ -616,13 +617,14 @@ describe("the consistency trigger rides the job lane honestly", () => {
       throw new Error(`unexpected POST: ${path}`);
     });
     await renderDock();
-    const trigger = await screen.findByRole("button", { name: de["knowledge.dock.check"] });
+    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.check") });
     fireEvent.click(trigger);
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(de["errors.llmNotConfigured"])).toBeTruthy();
-    expect(within(alert).queryByText(de["knowledge.dock.checkFailed"])).toBeNull();
-    const link = within(alert).getByRole("link", { name: de["errors.aiSetup"] });
+    expect(within(alert).getByText(catalogText(de, "errors.llmNotConfigured"))).toBeTruthy();
+    expect(within(alert).queryByText(catalogText(de, "knowledge.dock.checkFailed"))).toBeNull();
+    const link = within(alert).getByRole("link", { name: catalogText(de, "errors.aiSetup") });
     expect(link.getAttribute("href")).toBe("/settings/ai-regeln");
+    expect(link.className).toContain("min-h-6");
     expect((trigger as HTMLButtonElement).disabled).toBe(false);
   });
 
@@ -634,12 +636,12 @@ describe("the consistency trigger rides the job lane honestly", () => {
       throw new Error(`unexpected POST: ${path}`);
     });
     await renderDock();
-    const trigger = await screen.findByRole("button", { name: de["knowledge.dock.check"] });
+    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.check") });
     fireEvent.click(trigger);
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(de["errors.aiDisabled"])).toBeTruthy();
-    expect(within(alert).queryByText(de["knowledge.dock.checkFailed"])).toBeNull();
-    const link = within(alert).getByRole("link", { name: de["errors.aiSetup"] });
+    expect(within(alert).getByText(catalogText(de, "errors.aiDisabled"))).toBeTruthy();
+    expect(within(alert).queryByText(catalogText(de, "knowledge.dock.checkFailed"))).toBeNull();
+    const link = within(alert).getByRole("link", { name: catalogText(de, "errors.aiSetup") });
     expect(link.getAttribute("href")).toBe("/settings/ai-regeln");
     expect((trigger as HTMLButtonElement).disabled).toBe(false);
   });
@@ -659,10 +661,10 @@ describe("the consistency trigger rides the job lane honestly", () => {
       throw new Error(`unexpected POST: ${path}`);
     });
     await renderDock();
-    const trigger = await screen.findByRole("button", { name: de["knowledge.dock.check"] });
+    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.check") });
     fireEvent.click(trigger);
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(de["knowledge.dock.checkFailed"])).toBeTruthy();
+    expect(within(alert).getByText(catalogText(de, "knowledge.dock.checkFailed"))).toBeTruthy();
     expect((trigger as HTMLButtonElement).disabled).toBe(false);
   });
 
@@ -675,11 +677,11 @@ describe("the consistency trigger rides the job lane honestly", () => {
       throw new Error(`unexpected POST: ${path}`);
     });
     await renderDock();
-    const trigger = await screen.findByRole("button", { name: de["knowledge.dock.check"] });
+    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.check") });
     fireEvent.click(trigger);
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(de["errors.jobLaneBusy"])).toBeTruthy();
-    expect(within(alert).queryByText(de["knowledge.dock.checkFailed"])).toBeNull();
+    expect(within(alert).getByText(catalogText(de, "errors.jobLaneBusy"))).toBeTruthy();
+    expect(within(alert).queryByText(catalogText(de, "knowledge.dock.checkFailed"))).toBeNull();
   });
 
   it("a lane-busy check clears its alert when the blocking job settles", async () => {
@@ -691,10 +693,10 @@ describe("the consistency trigger rides the job lane honestly", () => {
       throw new Error(`unexpected POST: ${path}`);
     });
     await renderDock();
-    const trigger = await screen.findByRole("button", { name: de["knowledge.dock.check"] });
+    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.check") });
     fireEvent.click(trigger);
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(de["errors.jobLaneBusy"])).toBeTruthy();
+    expect(within(alert).getByText(catalogText(de, "errors.jobLaneBusy"))).toBeTruthy();
     // The alert watches the job the 409 named, not a lane of this dock's own.
     expect(polledJobIds()).toContain("j9");
 
@@ -744,10 +746,10 @@ describe("the consistency trigger rides the job lane honestly", () => {
     await renderDock();
     const findingsPath = "/api/knowledge/novels/{novel_id}/findings";
     const findingsBefore = reads(findingsPath);
-    const trigger = await screen.findByRole("button", { name: de["knowledge.dock.check"] });
+    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.check") });
     fireEvent.click(trigger);
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(de["errors.jobLaneBusy"])).toBeTruthy();
+    expect(within(alert).getByText(catalogText(de, "errors.jobLaneBusy"))).toBeTruthy();
     // The job row itself is gone: no resume can ever answer, so the alert
     // leaves and the trigger is live again — and nothing is reloaded,
     // because that job filed no result this dock could show.
@@ -759,12 +761,12 @@ describe("the consistency trigger rides the job lane honestly", () => {
   it("a failed job names itself after the settle — the queue still refetches", async () => {
     jobStatus = "failed";
     await renderDock();
-    const trigger = await screen.findByRole("button", { name: de["knowledge.dock.check"] });
+    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.check") });
     fireEvent.click(trigger);
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(de["knowledge.dock.checkFailed"])).toBeTruthy();
+    expect(within(alert).getByText(catalogText(de, "knowledge.dock.checkFailed"))).toBeTruthy();
     await waitFor(() => expect((trigger as HTMLButtonElement).disabled).toBe(false));
-    expect(screen.queryByText(de["knowledge.dock.checkBusy"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "knowledge.dock.checkBusy"))).toBeNull();
     // The settled failure cleared the lane — the next click is a fresh
     // enqueue, the retry contract's other half (only a live lane resumes),
     // and the fresh job is a new row the poll asks for and settles.
@@ -792,10 +794,10 @@ describe("the consistency trigger rides the job lane honestly", () => {
       return baseGet(path);
     });
     await renderDock();
-    const trigger = await screen.findByRole("button", { name: de["knowledge.dock.check"] });
+    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.check") });
     fireEvent.click(trigger);
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(de["knowledge.dock.pollFailed"])).toBeTruthy();
+    expect(within(alert).getByText(catalogText(de, "knowledge.dock.pollFailed"))).toBeTruthy();
     await waitFor(() => expect((trigger as HTMLButtonElement).disabled).toBe(false));
     // The lane still holds the job: the click must RESUME the poll, not
     // enqueue a second check the server may already be running (the API
@@ -809,7 +811,7 @@ describe("the consistency trigger rides the job lane honestly", () => {
     await waitFor(() => expect(polls()).toBeGreaterThan(before), { timeout: 5000 });
     // The resumed poll answers done: the settle lands, the queue refetches,
     // and the enqueue count never moved past one.
-    await waitFor(() => expect(screen.queryByText(de["knowledge.dock.checkBusy"])).toBeNull(), {
+    await waitFor(() => expect(screen.queryByText(catalogText(de, "knowledge.dock.checkBusy"))).toBeNull(), {
       timeout: 5000,
     });
     expect(
@@ -826,10 +828,10 @@ describe("the consistency trigger rides the job lane honestly", () => {
       return baseGet(path);
     });
     await renderDock();
-    const trigger = await screen.findByRole("button", { name: de["knowledge.dock.check"] });
+    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.check") });
     fireEvent.click(trigger);
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(de["knowledge.dock.pollFailed"])).toBeTruthy();
+    expect(within(alert).getByText(catalogText(de, "knowledge.dock.pollFailed"))).toBeTruthy();
     await waitFor(() => expect((trigger as HTMLButtonElement).disabled).toBe(false));
     // The job row is gone — destroyed under the session, the server's
     // own answer for a dead id — so a resume would re-ask a door that
@@ -845,7 +847,7 @@ describe("the consistency trigger rides the job lane honestly", () => {
     );
     // The fresh job is a new row the poll asks for; the settle lands and
     // the lane clears behind it.
-    await waitFor(() => expect(screen.queryByText(de["knowledge.dock.checkBusy"])).toBeNull(), {
+    await waitFor(() => expect(screen.queryByText(catalogText(de, "knowledge.dock.checkBusy"))).toBeNull(), {
       timeout: 5000,
     });
     expect(await screen.findByText("1 offener Befund")).toBeTruthy();
@@ -859,10 +861,10 @@ describe("the consistency trigger rides the job lane honestly", () => {
       return baseGet(path);
     });
     await renderDock();
-    const trigger = await screen.findByRole("button", { name: de["knowledge.dock.check"] });
+    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.check") });
     fireEvent.click(trigger);
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(de["knowledge.dock.pollFailed"])).toBeTruthy();
+    expect(within(alert).getByText(catalogText(de, "knowledge.dock.pollFailed"))).toBeTruthy();
     await waitFor(() => expect((trigger as HTMLButtonElement).disabled).toBe(false));
     // The wire died, not the row: a network failure carries no status,
     // and the click must still RESUME the poll — the job may still be
@@ -874,7 +876,7 @@ describe("the consistency trigger rides the job lane honestly", () => {
     const before = polls();
     fireEvent.click(trigger);
     await waitFor(() => expect(polls()).toBeGreaterThan(before), { timeout: 5000 });
-    await waitFor(() => expect(screen.queryByText(de["knowledge.dock.checkBusy"])).toBeNull(), {
+    await waitFor(() => expect(screen.queryByText(catalogText(de, "knowledge.dock.checkBusy"))).toBeNull(), {
       timeout: 5000,
     });
     expect(
@@ -886,9 +888,9 @@ describe("the consistency trigger rides the job lane honestly", () => {
   it("closing the dock mid-job does not lose the lane — a reopened dock resumes and lands the settle", async () => {
     jobStatus = "running";
     const first = await renderDock();
-    const trigger = await screen.findByRole("button", { name: de["knowledge.dock.check"] });
+    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.check") });
     fireEvent.click(trigger);
-    expect(await screen.findByText(de["knowledge.dock.checkBusy"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "knowledge.dock.checkBusy"))).toBeTruthy();
     // The dock closes while the job runs; the server finishes unwatched.
     first.unmount();
     jobStatus = "done";
@@ -896,13 +898,13 @@ describe("the consistency trigger rides the job lane honestly", () => {
     await renderDock();
     // The reopened dock resumes the busy face — the trigger never went
     // idle, so no second enqueue can pile onto work the server ran.
-    expect(await screen.findByText(de["knowledge.dock.checkBusy"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "knowledge.dock.checkBusy"))).toBeTruthy();
     expect(
       api.POST.mock.calls.filter(([path]) => path === "/api/knowledge/consistency/{novel_id}"),
     ).toHaveLength(1);
     // The resumed poll answers done; the settle lands — the queue
     // refetches and the count reads the result.
-    await waitFor(() => expect(screen.queryByText(de["knowledge.dock.checkBusy"])).toBeNull(), {
+    await waitFor(() => expect(screen.queryByText(catalogText(de, "knowledge.dock.checkBusy"))).toBeNull(), {
       timeout: 5000,
     });
     expect(await screen.findByText("1 offener Befund")).toBeTruthy();
@@ -914,12 +916,13 @@ describe("the entity chips read the novel's real rows", () => {
     await renderDock();
     const chips = await screen.findAllByTestId("knowledge-entity-chip");
     expect(chips).toHaveLength(2);
-    expect(within(chips[0]).getByText("ARIA")).toBeTruthy();
-    expect(within(chips[0]).getByText(de["knowledge.type.character"])).toBeTruthy();
-    expect(within(chips[1]).getByText("Horizon Station")).toBeTruthy();
-    expect(within(chips[1]).getByText(de["knowledge.type.location"])).toBeTruthy();
+    expect(within(chips[0]!).getByText("ARIA")).toBeTruthy();
+    expect(within(chips[0]!).getByText(catalogText(de, "knowledge.type.character"))).toBeTruthy();
+    expect(within(chips[1]!).getByText("Horizon Station")).toBeTruthy();
+    expect(within(chips[1]!).getByText(catalogText(de, "knowledge.type.location"))).toBeTruthy();
     // The type's glyph rides the chip (the draft's entity-pill icon).
-    expect(chips[0].querySelector("svg")).not.toBeNull();
+    expect(chips[0]!.querySelector("svg")).not.toBeNull();
+    expect(chips[0]!.className).toContain("min-h-6");
     // The header counts the list in the locale's own plural.
     expect(screen.getByText("2 Entitäten")).toBeTruthy();
     // The ask carries the novel and no filter — the whole canon.
@@ -939,7 +942,7 @@ describe("the entity chips read the novel's real rows", () => {
     entities = [entityRow({ type: "contraption" })];
     await renderDock();
     const chip = await screen.findByTestId("knowledge-entity-chip");
-    expect(within(chip).getByText(de["knowledge.type.generic"])).toBeTruthy();
+    expect(within(chip).getByText(catalogText(de, "knowledge.type.generic"))).toBeTruthy();
   });
 
   it("the chip is a door — it opens the lore graph with the row selected (Task 3)", async () => {
@@ -947,8 +950,8 @@ describe("the entity chips read the novel's real rows", () => {
     const chips = await screen.findAllByTestId("knowledge-entity-chip");
     // The inert interim retired: the chip is a button now, and its click
     // navigates to the graph with this row's id in the `entity` param.
-    expect(chips[0].tagName).toBe("BUTTON");
-    fireEvent.click(chips[0]);
+    expect(chips[0]!.tagName).toBe("BUTTON");
+    fireEvent.click(chips[0]!);
     const target = await screen.findByTestId("graph-target");
     expect(target.textContent).toBe("e1");
   });
@@ -957,8 +960,8 @@ describe("the entity chips read the novel's real rows", () => {
     entities = [];
     await renderDock();
     const empty = await screen.findByTestId("knowledge-entities-empty");
-    expect(within(empty).getByText(de["knowledge.dock.entitiesEmpty"])).toBeTruthy();
-    expect(within(empty).getByText(de["knowledge.dock.entitiesEmptyNote"])).toBeTruthy();
+    expect(within(empty).getByText(catalogText(de, "knowledge.dock.entitiesEmpty"))).toBeTruthy();
+    expect(within(empty).getByText(catalogText(de, "knowledge.dock.entitiesEmptyNote"))).toBeTruthy();
     expect(screen.queryByTestId("knowledge-entity-chip")).toBeNull();
     expect(screen.getByText("0 Entitäten")).toBeTruthy();
   });
@@ -974,7 +977,7 @@ describe("the entity chips read the novel's real rows", () => {
       return baseGet(path);
     });
     await renderDock();
-    expect(await screen.findByText(de["knowledge.dock.entitiesLoading"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "knowledge.dock.entitiesLoading"))).toBeTruthy();
     expect(screen.queryByTestId("knowledge-entity-chip")).toBeNull();
     resolveEntities(reply.get("/api/knowledge/novels/{novel_id}/entities", 200, [entityRow()]));
     expect(await screen.findByTestId("knowledge-entity-chip")).toBeTruthy();
@@ -989,9 +992,9 @@ describe("the entity chips read the novel's real rows", () => {
     });
     await renderDock();
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(de["knowledge.dock.entitiesFailed"])).toBeTruthy();
+    expect(within(alert).getByText(catalogText(de, "knowledge.dock.entitiesFailed"))).toBeTruthy();
     api.GET.mockImplementation(baseGet);
-    fireEvent.click(within(alert).getByRole("button", { name: de["knowledge.dock.retry"] }));
+    fireEvent.click(within(alert).getByRole("button", { name: catalogText(de, "knowledge.dock.retry") }));
     // The refetched canon: both rows the base answer carries.
     expect(await screen.findAllByTestId("knowledge-entity-chip")).toHaveLength(2);
   });
@@ -1011,10 +1014,10 @@ describe("the extraction trigger rides the job lane honestly", () => {
       return baseGet(path);
     });
     await renderDock();
-    const trigger = await screen.findByRole("button", { name: de["knowledge.dock.extract"] });
+    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.extract") });
     // The target note names the chapter the extraction reads — the
     // shell's dock fallback: the last-written chapter, never a guess.
-    expect(screen.getByText(de["knowledge.dock.extractTarget"].replace("{title}", "Nevada Echoes"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "knowledge.dock.extractTarget").replace("{title}", "Nevada Echoes"))).toBeTruthy();
     // The job files its suggestion while it runs: the queue the settle's
     // refetch reads already carries it (the race-free order).
     suggestions = [suggestionRow()];
@@ -1026,16 +1029,16 @@ describe("the extraction trigger rides the job lane honestly", () => {
         body: { chapter_id: "c2" },
       });
     });
-    expect(await screen.findByText(de["knowledge.dock.extractBusy"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "knowledge.dock.extractBusy"))).toBeTruthy();
     expect((trigger as HTMLButtonElement).disabled).toBe(true);
     expect(trigger.getAttribute("aria-busy")).toBe("true");
     expect(screen.queryByTestId("knowledge-suggestion")).toBeNull();
     // The settled job refetches the queue; the proposal stands for review.
     resolveJob(reply.get("/api/jobs/{job_id}", 200, jobRow("done", "extraction")));
-    await waitFor(() => expect(screen.queryByText(de["knowledge.dock.extractBusy"])).toBeNull());
+    await waitFor(() => expect(screen.queryByText(catalogText(de, "knowledge.dock.extractBusy"))).toBeNull());
     expect(await screen.findByTestId("knowledge-suggestion")).toBeTruthy();
     expect(
-      (screen.getByRole("button", { name: de["knowledge.dock.extract"] }) as HTMLButtonElement).disabled,
+      (screen.getByRole("button", { name: catalogText(de, "knowledge.dock.extract") }) as HTMLButtonElement).disabled,
     ).toBe(false);
     expect(api.GET.mock.calls.some(([path]) => path === "/api/jobs/{job_id}")).toBe(true);
   });
@@ -1044,15 +1047,15 @@ describe("the extraction trigger rides the job lane honestly", () => {
     jobKind = "extraction";
     jobStatus = "running";
     await renderDock();
-    const trigger = await screen.findByRole("button", { name: de["knowledge.dock.extract"] });
+    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.extract") });
     fireEvent.click(trigger);
-    expect(await screen.findByText(de["knowledge.dock.extractBusy"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "knowledge.dock.extractBusy"))).toBeTruthy();
     await waitFor(() =>
       expect(api.GET.mock.calls.filter(([path]) => path === "/api/jobs/{job_id}").length).toBeGreaterThanOrEqual(1),
     );
-    expect(screen.getByText(de["knowledge.dock.extractBusy"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "knowledge.dock.extractBusy"))).toBeTruthy();
     jobStatus = "done";
-    await waitFor(() => expect(screen.queryByText(de["knowledge.dock.extractBusy"])).toBeNull(), {
+    await waitFor(() => expect(screen.queryByText(catalogText(de, "knowledge.dock.extractBusy"))).toBeNull(), {
       timeout: 5000,
     });
   });
@@ -1065,12 +1068,12 @@ describe("the extraction trigger rides the job lane honestly", () => {
       throw new Error(`unexpected POST: ${path}`);
     });
     await renderDock();
-    const trigger = await screen.findByRole("button", { name: de["knowledge.dock.extract"] });
+    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.extract") });
     fireEvent.click(trigger);
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(de["knowledge.dock.extractFailed"])).toBeTruthy();
+    expect(within(alert).getByText(catalogText(de, "knowledge.dock.extractFailed"))).toBeTruthy();
     expect((trigger as HTMLButtonElement).disabled).toBe(false);
-    expect(screen.queryByText(de["knowledge.dock.extractBusy"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "knowledge.dock.extractBusy"))).toBeNull();
   });
 
   it("a lane-busy extraction explains the queued or running job", async () => {
@@ -1082,11 +1085,11 @@ describe("the extraction trigger rides the job lane honestly", () => {
       throw new Error(`unexpected POST: ${path}`);
     });
     await renderDock();
-    const trigger = await screen.findByRole("button", { name: de["knowledge.dock.extract"] });
+    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.extract") });
     fireEvent.click(trigger);
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(de["errors.jobLaneBusy"])).toBeTruthy();
-    expect(within(alert).queryByText(de["knowledge.dock.extractFailed"])).toBeNull();
+    expect(within(alert).getByText(catalogText(de, "errors.jobLaneBusy"))).toBeTruthy();
+    expect(within(alert).queryByText(catalogText(de, "knowledge.dock.extractFailed"))).toBeNull();
   });
 
   it("a lane-busy extraction clears its alert when the blocking job settles", async () => {
@@ -1099,10 +1102,10 @@ describe("the extraction trigger rides the job lane honestly", () => {
       throw new Error(`unexpected POST: ${path}`);
     });
     await renderDock();
-    const trigger = await screen.findByRole("button", { name: de["knowledge.dock.extract"] });
+    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.extract") });
     fireEvent.click(trigger);
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(de["errors.jobLaneBusy"])).toBeTruthy();
+    expect(within(alert).getByText(catalogText(de, "errors.jobLaneBusy"))).toBeTruthy();
 
     // The alert watches the job the 409 named, not a lane of this dock's own.
     expect(polledJobIds()).toContain("j9");
@@ -1151,10 +1154,10 @@ describe("the extraction trigger rides the job lane honestly", () => {
     await renderDock();
     const suggestionsPath = "/api/knowledge/novels/{novel_id}/suggestions";
     const suggestionsBefore = reads(suggestionsPath);
-    const trigger = await screen.findByRole("button", { name: de["knowledge.dock.extract"] });
+    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.extract") });
     fireEvent.click(trigger);
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(de["errors.jobLaneBusy"])).toBeTruthy();
+    expect(within(alert).getByText(catalogText(de, "errors.jobLaneBusy"))).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull(), { timeout: 5000 });
     expect((trigger as HTMLButtonElement).disabled).toBe(false);
     expect(reads(suggestionsPath)).toBe(suggestionsBefore);
@@ -1164,12 +1167,12 @@ describe("the extraction trigger rides the job lane honestly", () => {
     jobKind = "extraction";
     jobStatus = "failed";
     await renderDock();
-    const trigger = await screen.findByRole("button", { name: de["knowledge.dock.extract"] });
+    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.extract") });
     fireEvent.click(trigger);
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(de["knowledge.dock.extractFailed"])).toBeTruthy();
+    expect(within(alert).getByText(catalogText(de, "knowledge.dock.extractFailed"))).toBeTruthy();
     await waitFor(() => expect((trigger as HTMLButtonElement).disabled).toBe(false));
-    expect(screen.queryByText(de["knowledge.dock.extractBusy"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "knowledge.dock.extractBusy"))).toBeNull();
     // The settled failure cleared the lane — the next click is a fresh
     // enqueue, the retry contract's other half (only a live lane
     // resumes), and the fresh job is a new row the poll asks for and
@@ -1196,12 +1199,12 @@ describe("the extraction trigger rides the job lane honestly", () => {
     jobStatus = "failed";
     jobError = "llm-not-configured";
     await renderDock();
-    const trigger = await screen.findByRole("button", { name: de["knowledge.dock.extract"] });
+    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.extract") });
     fireEvent.click(trigger);
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(de["errors.llmNotConfigured"])).toBeTruthy();
-    expect(within(alert).queryByText(de["knowledge.dock.extractFailed"])).toBeNull();
-    const link = within(alert).getByRole("link", { name: de["errors.aiSetup"] });
+    expect(within(alert).getByText(catalogText(de, "errors.llmNotConfigured"))).toBeTruthy();
+    expect(within(alert).queryByText(catalogText(de, "knowledge.dock.extractFailed"))).toBeNull();
+    const link = within(alert).getByRole("link", { name: catalogText(de, "errors.aiSetup") });
     expect(link.getAttribute("href")).toBe("/settings/ai-regeln");
     await waitFor(() => expect((trigger as HTMLButtonElement).disabled).toBe(false));
   });
@@ -1213,12 +1216,12 @@ describe("the extraction trigger rides the job lane honestly", () => {
     jobStatus = "failed";
     jobError = "ai-disabled";
     await renderDock();
-    const trigger = await screen.findByRole("button", { name: de["knowledge.dock.extract"] });
+    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.extract") });
     fireEvent.click(trigger);
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(de["errors.aiDisabled"])).toBeTruthy();
-    expect(within(alert).queryByText(de["knowledge.dock.extractFailed"])).toBeNull();
-    const link = within(alert).getByRole("link", { name: de["errors.aiSetup"] });
+    expect(within(alert).getByText(catalogText(de, "errors.aiDisabled"))).toBeTruthy();
+    expect(within(alert).queryByText(catalogText(de, "knowledge.dock.extractFailed"))).toBeNull();
+    const link = within(alert).getByRole("link", { name: catalogText(de, "errors.aiSetup") });
     expect(link.getAttribute("href")).toBe("/settings/ai-regeln");
     await waitFor(() => expect((trigger as HTMLButtonElement).disabled).toBe(false));
   });
@@ -1232,12 +1235,12 @@ describe("the extraction trigger rides the job lane honestly", () => {
       return baseGet(path);
     });
     await renderDock();
-    const trigger = await screen.findByRole("button", { name: de["knowledge.dock.extract"] });
+    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.extract") });
     fireEvent.click(trigger);
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(de["knowledge.dock.extractPollFailed"])).toBeTruthy();
+    expect(within(alert).getByText(catalogText(de, "knowledge.dock.extractPollFailed"))).toBeTruthy();
     await waitFor(() => expect((trigger as HTMLButtonElement).disabled).toBe(false));
-    expect(screen.queryByText(de["knowledge.dock.extractBusy"])).toBeNull();
+    expect(screen.queryByText(catalogText(de, "knowledge.dock.extractBusy"))).toBeNull();
     // The lane still holds the job: the click resumes the poll — never a
     // second enqueue over work the server may already be running.
     api.GET.mockImplementation(baseGet);
@@ -1247,7 +1250,7 @@ describe("the extraction trigger rides the job lane honestly", () => {
     const before = polls();
     fireEvent.click(trigger);
     await waitFor(() => expect(polls()).toBeGreaterThan(before), { timeout: 5000 });
-    await waitFor(() => expect(screen.queryByText(de["knowledge.dock.extractBusy"])).toBeNull(), {
+    await waitFor(() => expect(screen.queryByText(catalogText(de, "knowledge.dock.extractBusy"))).toBeNull(), {
       timeout: 5000,
     });
     expect(
@@ -1265,10 +1268,10 @@ describe("the extraction trigger rides the job lane honestly", () => {
       return baseGet(path);
     });
     await renderDock();
-    const trigger = await screen.findByRole("button", { name: de["knowledge.dock.extract"] });
+    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.extract") });
     fireEvent.click(trigger);
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(de["knowledge.dock.extractPollFailed"])).toBeTruthy();
+    expect(within(alert).getByText(catalogText(de, "knowledge.dock.extractPollFailed"))).toBeTruthy();
     await waitFor(() => expect((trigger as HTMLButtonElement).disabled).toBe(false));
     // The check lane's own pin's twin: the job row is gone (404 — the
     // server's answer for a destroyed id), and a resume would re-ask a
@@ -1282,7 +1285,7 @@ describe("the extraction trigger rides the job lane honestly", () => {
         api.POST.mock.calls.filter(([path]) => path === "/api/knowledge/extraction/{novel_id}"),
       ).toHaveLength(2),
     );
-    await waitFor(() => expect(screen.queryByText(de["knowledge.dock.extractBusy"])).toBeNull(), {
+    await waitFor(() => expect(screen.queryByText(catalogText(de, "knowledge.dock.extractBusy"))).toBeNull(), {
       timeout: 5000,
     });
     expect(await screen.findByTestId("knowledge-suggestion")).toBeTruthy();
@@ -1292,9 +1295,9 @@ describe("the extraction trigger rides the job lane honestly", () => {
     jobKind = "extraction";
     jobStatus = "running";
     const first = await renderDock();
-    const trigger = await screen.findByRole("button", { name: de["knowledge.dock.extract"] });
+    const trigger = await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.extract") });
     fireEvent.click(trigger);
-    expect(await screen.findByText(de["knowledge.dock.extractBusy"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "knowledge.dock.extractBusy"))).toBeTruthy();
     // The dock closes while the job runs; the server finishes unwatched.
     first.unmount();
     jobStatus = "done";
@@ -1302,13 +1305,13 @@ describe("the extraction trigger rides the job lane honestly", () => {
     await renderDock();
     // The reopened dock resumes the busy face — the trigger never went
     // idle, so no second enqueue can pile onto work the server ran.
-    expect(await screen.findByText(de["knowledge.dock.extractBusy"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "knowledge.dock.extractBusy"))).toBeTruthy();
     expect(
       api.POST.mock.calls.filter(([path]) => path === "/api/knowledge/extraction/{novel_id}"),
     ).toHaveLength(1);
     // The resumed poll answers done; the settle lands — the proposal
     // stands for review.
-    await waitFor(() => expect(screen.queryByText(de["knowledge.dock.extractBusy"])).toBeNull(), {
+    await waitFor(() => expect(screen.queryByText(catalogText(de, "knowledge.dock.extractBusy"))).toBeNull(), {
       timeout: 5000,
     });
     expect(await screen.findByTestId("knowledge-suggestion")).toBeTruthy();
@@ -1317,8 +1320,8 @@ describe("the extraction trigger rides the job lane honestly", () => {
   it("a novel without chapters keeps the trigger honest — the note, no ask", async () => {
     chapters = [];
     await renderDock();
-    expect(await screen.findByText(de["knowledge.dock.noChapters"])).toBeTruthy();
-    expect(screen.queryByRole("button", { name: de["knowledge.dock.extract"] })).toBeNull();
+    expect(await screen.findByText(catalogText(de, "knowledge.dock.noChapters"))).toBeTruthy();
+    expect(screen.queryByRole("button", { name: catalogText(de, "knowledge.dock.extract") })).toBeNull();
     expect(api.POST.mock.calls.filter(([path]) => path === "/api/knowledge/extraction/{novel_id}")).toHaveLength(0);
   });
 
@@ -1331,10 +1334,10 @@ describe("the extraction trigger rides the job lane honestly", () => {
     });
     await renderDock();
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(de["knowledge.dock.chaptersFailed"])).toBeTruthy();
+    expect(within(alert).getByText(catalogText(de, "knowledge.dock.chaptersFailed"))).toBeTruthy();
     api.GET.mockImplementation(baseGet);
-    fireEvent.click(within(alert).getByRole("button", { name: de["knowledge.dock.retry"] }));
-    expect(await screen.findByRole("button", { name: de["knowledge.dock.extract"] })).toBeTruthy();
+    fireEvent.click(within(alert).getByRole("button", { name: catalogText(de, "knowledge.dock.retry") }));
+    expect(await screen.findByRole("button", { name: catalogText(de, "knowledge.dock.extract") })).toBeTruthy();
   });
 });
 
@@ -1344,18 +1347,18 @@ describe("the suggestion review is real mutations", () => {
     await renderDock();
     const cards = await screen.findAllByTestId("knowledge-suggestion");
     expect(cards).toHaveLength(2);
-    expect(within(cards[0]).getByText("Dr. Maya Chen")).toBeTruthy();
-    expect(within(cards[0]).getByText(de["knowledge.dock.suggestion"])).toBeTruthy();
-    expect(within(cards[0]).getByText(de["knowledge.type.character"])).toBeTruthy();
-    expect(within(cards[0]).getByText("Chefingenieurin der Tiefraum-Mission.")).toBeTruthy();
+    expect(within(cards[0]!).getByText("Dr. Maya Chen")).toBeTruthy();
+    expect(within(cards[0]!).getByText(catalogText(de, "knowledge.dock.suggestion"))).toBeTruthy();
+    expect(within(cards[0]!).getByText(catalogText(de, "knowledge.type.character"))).toBeTruthy();
+    expect(within(cards[0]!).getByText("Chefingenieurin der Tiefraum-Mission.")).toBeTruthy();
     // The proposal's edges ride the card: the target's name and the
     // vocabulary's wording for the type.
-    expect(within(cards[0]).getByText(/Horizon Station/)).toBeTruthy();
-    expect(within(cards[0]).getByText(de["knowledge.relation.located_in"])).toBeTruthy();
+    expect(within(cards[0]!).getByText(/Horizon Station/)).toBeTruthy();
+    expect(within(cards[0]!).getByText(catalogText(de, "knowledge.relation.located_in"))).toBeTruthy();
     // A null description renders no paragraph; an empty edge list no block.
-    expect(within(cards[1]).getByText("Resonanz-Transmitter")).toBeTruthy();
-    expect(within(cards[1]).queryByText(/Chefingenieurin/)).toBeNull();
-    expect(within(cards[1]).queryByText(de["knowledge.dock.suggestionRelations"])).toBeNull();
+    expect(within(cards[1]!).getByText("Resonanz-Transmitter")).toBeTruthy();
+    expect(within(cards[1]!).queryByText(/Chefingenieurin/)).toBeNull();
+    expect(within(cards[1]!).queryByText(catalogText(de, "knowledge.dock.suggestionRelations"))).toBeNull();
     // The queue ask carries the pending question.
     const call = api.GET.mock.calls.find(([path]) => path === "/api/knowledge/novels/{novel_id}/suggestions");
     expect(call?.[1]).toEqual({
@@ -1379,7 +1382,7 @@ describe("the suggestion review is real mutations", () => {
     // list the refetch reads already carries it — no race.
     entities = [entityRow({ id: "e-new", name: "Dr. Maya Chen" })];
     suggestions = [];
-    fireEvent.click(within(card).getByRole("button", { name: de["knowledge.dock.accept"] }));
+    fireEvent.click(within(card).getByRole("button", { name: catalogText(de, "knowledge.dock.accept") }));
     await waitFor(() => {
       const call = api.POST.mock.calls.find(
         ([path]) => path === "/api/knowledge/suggestions/{suggestion_id}/accept",
@@ -1390,7 +1393,7 @@ describe("the suggestion review is real mutations", () => {
     // optimistic insert; the consumed proposal leaves the queue.
     const chips = await screen.findAllByTestId("knowledge-entity-chip");
     expect(chips).toHaveLength(1);
-    expect(within(chips[0]).getByText("Dr. Maya Chen")).toBeTruthy();
+    expect(within(chips[0]!).getByText("Dr. Maya Chen")).toBeTruthy();
     await waitFor(() => expect(screen.queryByTestId("knowledge-suggestion")).toBeNull());
     expect(screen.getByText("1 Entität")).toBeTruthy();
   });
@@ -1400,7 +1403,7 @@ describe("the suggestion review is real mutations", () => {
     await renderDock();
     const card = await screen.findByTestId("knowledge-suggestion");
     suggestions = [];
-    fireEvent.click(within(card).getByRole("button", { name: de["knowledge.dock.discard"] }));
+    fireEvent.click(within(card).getByRole("button", { name: catalogText(de, "knowledge.dock.discard") }));
     await waitFor(() => {
       const call = api.POST.mock.calls.find(
         ([path]) => path === "/api/knowledge/suggestions/{suggestion_id}/discard",
@@ -1424,20 +1427,20 @@ describe("the suggestion review is real mutations", () => {
     );
     await renderDock();
     const cards = await screen.findAllByTestId("knowledge-suggestion");
-    const accept = within(cards[0]).getByRole("button", { name: de["knowledge.dock.accept"] });
+    const accept = within(cards[0]!).getByRole("button", { name: catalogText(de, "knowledge.dock.accept") });
     fireEvent.click(accept);
     await waitFor(() => expect((accept as HTMLButtonElement).disabled).toBe(true));
     expect(accept.getAttribute("aria-busy")).toBe("true");
     // The card's OTHER door locks with it — the server consumes the
     // suggestion once, so a sibling click would race the same row into a 409.
-    const ownDiscard = within(cards[0]).getByRole("button", { name: de["knowledge.dock.discard"] });
+    const ownDiscard = within(cards[0]!).getByRole("button", { name: catalogText(de, "knowledge.dock.discard") });
     expect((ownDiscard as HTMLButtonElement).disabled).toBe(true);
     expect(ownDiscard.getAttribute("aria-busy")).toBe("false");
     // The sibling card's decisions stay live — one pending ask locks one
     // card, never the whole queue.
-    const siblingAccept = within(cards[1]).getByRole("button", { name: de["knowledge.dock.accept"] });
+    const siblingAccept = within(cards[1]!).getByRole("button", { name: catalogText(de, "knowledge.dock.accept") });
     expect((siblingAccept as HTMLButtonElement).disabled).toBe(false);
-    const siblingDiscard = within(cards[1]).getByRole("button", { name: de["knowledge.dock.discard"] });
+    const siblingDiscard = within(cards[1]!).getByRole("button", { name: catalogText(de, "knowledge.dock.discard") });
     expect((siblingDiscard as HTMLButtonElement).disabled).toBe(false);
     suggestions = [S2];
     resolveAccept(reply.post("/api/knowledge/suggestions/{suggestion_id}/accept", 200, { entity: entityRow({ id: "e-new" }), skipped_relations: [] }));
@@ -1455,14 +1458,14 @@ describe("the suggestion review is real mutations", () => {
     );
     await renderDock();
     const cards = await screen.findAllByTestId("knowledge-suggestion");
-    const discard = within(cards[1]).getByRole("button", { name: de["knowledge.dock.discard"] });
+    const discard = within(cards[1]!).getByRole("button", { name: catalogText(de, "knowledge.dock.discard") });
     fireEvent.click(discard);
     await waitFor(() => expect((discard as HTMLButtonElement).disabled).toBe(true));
     expect(discard.getAttribute("aria-busy")).toBe("true");
-    const ownAccept = within(cards[1]).getByRole("button", { name: de["knowledge.dock.accept"] });
+    const ownAccept = within(cards[1]!).getByRole("button", { name: catalogText(de, "knowledge.dock.accept") });
     expect((ownAccept as HTMLButtonElement).disabled).toBe(true);
     expect(ownAccept.getAttribute("aria-busy")).toBe("false");
-    const otherAccept = within(cards[0]).getByRole("button", { name: de["knowledge.dock.accept"] });
+    const otherAccept = within(cards[0]!).getByRole("button", { name: catalogText(de, "knowledge.dock.accept") });
     expect((otherAccept as HTMLButtonElement).disabled).toBe(false);
     suggestions = [suggestionRow()];
     resolveDiscard(reply.post("/api/knowledge/suggestions/{suggestion_id}/discard", 200, suggestionRow({ id: "s2", status: "discarded" })));
@@ -1479,10 +1482,10 @@ describe("the suggestion review is real mutations", () => {
     });
     await renderDock();
     const card = await screen.findByTestId("knowledge-suggestion");
-    const accept = within(card).getByRole("button", { name: de["knowledge.dock.accept"] });
+    const accept = within(card).getByRole("button", { name: catalogText(de, "knowledge.dock.accept") });
     fireEvent.click(accept);
     const alert = await within(card).findByRole("alert");
-    expect(within(alert).getByText(de["knowledge.dock.actionFailed"])).toBeTruthy();
+    expect(within(alert).getByText(catalogText(de, "knowledge.dock.actionFailed"))).toBeTruthy();
     await waitFor(() => expect((accept as HTMLButtonElement).disabled).toBe(false));
     // The 409's refetch keeps the card standing — the queue is the truth.
     expect(screen.getAllByTestId("knowledge-suggestion")).toHaveLength(1);
@@ -1503,8 +1506,8 @@ describe("the suggestion review is real mutations", () => {
     );
     await renderDock();
     const cards = await screen.findAllByTestId("knowledge-suggestion");
-    const first = within(cards[0]).getByRole("button", { name: de["knowledge.dock.accept"] });
-    const second = within(cards[1]).getByRole("button", { name: de["knowledge.dock.accept"] });
+    const first = within(cards[0]!).getByRole("button", { name: catalogText(de, "knowledge.dock.accept") });
+    const second = within(cards[1]!).getByRole("button", { name: catalogText(de, "knowledge.dock.accept") });
     fireEvent.click(first);
     await waitFor(() => expect((first as HTMLButtonElement).disabled).toBe(true));
     fireEvent.click(second);
@@ -1516,9 +1519,9 @@ describe("the suggestion review is real mutations", () => {
     expect(second.getAttribute("aria-busy")).toBe("true");
     // The second card's refusal names its own card alone.
     answers.get("s2")?.(reply.post("/api/knowledge/suggestions/{suggestion_id}/accept", 409, { detail: "suggestion already reviewed" }));
-    const refusal = await within(cards[1]).findByRole("alert");
-    expect(within(refusal).getByText(de["knowledge.dock.actionFailed"])).toBeTruthy();
-    expect(within(cards[0]).queryByRole("alert")).toBeNull();
+    const refusal = await within(cards[1]!).findByRole("alert");
+    expect(within(refusal).getByText(catalogText(de, "knowledge.dock.actionFailed"))).toBeTruthy();
+    expect(within(cards[0]!).queryByRole("alert")).toBeNull();
     expect((first as HTMLButtonElement).disabled).toBe(true);
     // The first card's answer settles its own card; the queue refetches.
     suggestions = [S2];
@@ -1542,7 +1545,7 @@ describe("the suggestion review is real mutations", () => {
     await renderDock();
     const cards = await screen.findAllByTestId("knowledge-suggestion");
     suggestions = [S2];
-    fireEvent.click(within(cards[0]).getByRole("button", { name: de["knowledge.dock.accept"] }));
+    fireEvent.click(within(cards[0]!).getByRole("button", { name: catalogText(de, "knowledge.dock.accept") }));
     // The skip is transient (D8): announced once, naming the target the
     // accept could not reach — persisted nowhere. The literal is the
     // catalog's own one-form with the name filled in.
@@ -1550,7 +1553,7 @@ describe("the suggestion review is real mutations", () => {
     // The next decision clears the note — it belongs to the one accept.
     suggestions = [];
     const remaining = await screen.findByTestId("knowledge-suggestion");
-    fireEvent.click(within(remaining).getByRole("button", { name: de["knowledge.dock.discard"] }));
+    fireEvent.click(within(remaining).getByRole("button", { name: catalogText(de, "knowledge.dock.discard") }));
     await waitFor(() => expect(screen.queryByText(/konnte nicht gesetzt werden/)).toBeNull());
   });
 
@@ -1558,7 +1561,7 @@ describe("the suggestion review is real mutations", () => {
     suggestions = [];
     await renderDock();
     expect(await screen.findByTestId("knowledge-suggestions-empty")).toBeTruthy();
-    expect(screen.getByText(de["knowledge.dock.suggestionsEmpty"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "knowledge.dock.suggestionsEmpty"))).toBeTruthy();
     expect(screen.queryByTestId("knowledge-suggestion")).toBeNull();
   });
 
@@ -1573,7 +1576,7 @@ describe("the suggestion review is real mutations", () => {
       return baseGet(path);
     });
     await renderDock();
-    expect(await screen.findByText(de["knowledge.dock.suggestionsLoading"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "knowledge.dock.suggestionsLoading"))).toBeTruthy();
     expect(screen.queryByTestId("knowledge-suggestion")).toBeNull();
     resolveSuggestions(reply.get("/api/knowledge/novels/{novel_id}/suggestions", 200, [suggestionRow()]));
     expect(await screen.findByTestId("knowledge-suggestion")).toBeTruthy();
@@ -1588,10 +1591,10 @@ describe("the suggestion review is real mutations", () => {
     });
     await renderDock();
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(de["knowledge.dock.suggestionsFailed"])).toBeTruthy();
+    expect(within(alert).getByText(catalogText(de, "knowledge.dock.suggestionsFailed"))).toBeTruthy();
     suggestions = [suggestionRow()];
     api.GET.mockImplementation(baseGet);
-    fireEvent.click(within(alert).getByRole("button", { name: de["knowledge.dock.retry"] }));
+    fireEvent.click(within(alert).getByRole("button", { name: catalogText(de, "knowledge.dock.retry") }));
     expect(await screen.findByTestId("knowledge-suggestion")).toBeTruthy();
   });
 });
@@ -1633,7 +1636,7 @@ describe("the face speaks du-tone in every catalog — no German fallback", () =
     suggestions = [suggestionRow()];
     await renderDock();
     const chips = await screen.findAllByTestId("knowledge-entity-chip");
-    expect(within(chips[0]).getByText("Character")).toBeTruthy();
+    expect(within(chips[0]!).getByText("Character")).toBeTruthy();
     expect(screen.getByText("2 entities")).toBeTruthy();
     expect(screen.getByRole("button", { name: en["knowledge.dock.extract"] })).toBeTruthy();
     const card = await screen.findByTestId("knowledge-suggestion");
@@ -1651,7 +1654,7 @@ describe("the face speaks du-tone in every catalog — no German fallback", () =
     await renderDock();
     const empty = await screen.findByTestId("knowledge-empty");
     expect(within(empty).getByText("Aucune fracture ouverte")).toBeTruthy();
-    expect(screen.getByRole("button", { name: fr["knowledge.dock.check"] })).toBeTruthy();
+    expect(screen.getByRole("button", { name: catalogText(fr, "knowledge.dock.check") })).toBeTruthy();
     // French plural rules count 0 as „one" — the locale's own rule, not
     // the German other-form (the i18n gate's per-locale plural pin).
     expect(screen.getByText("0 constat ouvert")).toBeTruthy();
@@ -1663,18 +1666,20 @@ describe("the face speaks du-tone in every catalog — no German fallback", () =
     entities = [];
     await renderDock();
     expect(await screen.findByText("0 entité")).toBeTruthy();
-    expect(screen.getByRole("button", { name: fr["knowledge.dock.extract"] })).toBeTruthy();
+    expect(screen.getByRole("button", { name: catalogText(fr, "knowledge.dock.extract") })).toBeTruthy();
     const chipEmpty = await screen.findByTestId("knowledge-entities-empty");
     expect(within(chipEmpty).getByText("Aucune entité pour l'instant")).toBeTruthy();
     expect(screen.queryByText("Noch keine Entitäten")).toBeNull();
   });
 
   it("the three catalogs carry the face's keys in parity, each translated", () => {
-    const keys = Object.keys(de).filter((key) => key.startsWith("knowledge."));
+    const deCatalog = de;
+    if (deCatalog === undefined) throw new Error("missing catalog");
+    const keys = Object.keys(deCatalog).filter((key) => key.startsWith("knowledge."));
     expect(keys.length).toBeGreaterThan(0);
     for (const key of keys) {
       for (const locale of ["en", "fr"] as const) {
-        expect(merged[locale][key as keyof typeof en], `${locale}/${key}`).toBeTruthy();
+        expect(catalogText(merged[locale], key as keyof Catalog), `${locale}/${key}`).toBeTruthy();
       }
     }
     const translated = [
@@ -1699,20 +1704,38 @@ describe("the face speaks du-tone in every catalog — no German fallback", () =
       "knowledge.relation.located_in",
     ] as const;
     for (const key of translated) {
-      expect(en[key], key).not.toBe(de[key]);
-      expect(fr[key], key).not.toBe(de[key]);
+      expect(en[key], key).not.toBe(catalogText(de, key));
+      expect(catalogText(fr, key), key).not.toBe(catalogText(de, key));
     }
   });
 
   it("the German copy keeps the du register — no Sie form sneaks in", () => {
-    for (const [key, value] of Object.entries(de)) {
+    const deCatalog = de;
+    if (deCatalog === undefined) throw new Error("missing catalog");
+    for (const [key, value] of Object.entries(deCatalog)) {
       if (!key.startsWith("knowledge.")) continue;
       expect(value, key).not.toMatch(/\b(Sie|Ihnen|Ihr|Ihre)\b/);
     }
     // The du forms are present, not merely the absence of Sie.
-    expect(de["knowledge.dock.emptyNote"]).toContain("deinem");
-    expect(de["knowledge.dock.actionFailed"]).toContain("Versuche");
-    expect(de["knowledge.dock.entitiesEmptyNote"]).toContain("deinem");
-    expect(de["knowledge.dock.extractFailed"]).toContain("Versuche");
+    expect(catalogText(de, "knowledge.dock.emptyNote")).toContain("deinem");
+    expect(catalogText(de, "knowledge.dock.actionFailed")).toContain("Versuche");
+    expect(catalogText(de, "knowledge.dock.entitiesEmptyNote")).toContain("deinem");
+    expect(catalogText(de, "knowledge.dock.extractFailed")).toContain("Versuche");
+  });
+});
+
+describe("Task 7: the dock's decision doors meet the dense floor (D3, #1388)", () => {
+  it("the finding decision buttons carry min-h-6 and name their transitions", async () => {
+    queue = [findingRow()];
+    entities = [entityRow()];
+    suggestions = [];
+    chapters = [CH2];
+    jobStatus = "succeeded";
+    await renderDock();
+    const acknowledge = await screen.findByRole("button", { name: new RegExp(catalogText(de, "knowledge.dock.acknowledge")) });
+    expect(acknowledge.className).toContain("min-h-6");
+    expect(acknowledge.className).not.toContain("transition-all");
+    const dismiss = screen.getByRole("button", { name: new RegExp(catalogText(de, "knowledge.dock.dismiss")) });
+    expect(dismiss.className).toContain("min-h-6");
   });
 });

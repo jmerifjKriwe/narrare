@@ -36,7 +36,7 @@ import re
 from typing import TYPE_CHECKING
 
 import pytest
-from playwright.sync_api import Page, Request, expect
+from playwright.sync_api import Page, Request, Route, expect
 
 from app.capabilities.settings.e2e.helpers import (
     DATABASE,
@@ -522,6 +522,8 @@ def test_the_settings_pages_hold_one_main_landmark(page: Page, installed: Stack)
         page.goto(BASE + path)
         expect(page.get_by_test_id(marker)).to_be_visible()
         expect(page.get_by_role("main")).to_have_count(1)
+        # Task 9 (D2/#1386): exactly one visible h1 per settings page.
+        expect(page.get_by_role("heading", level=1)).to_have_count(1)
         # The page's content stands inside the shell's main, not beside it.
         expect(page.get_by_test_id(marker).locator("xpath=ancestor::main")).to_have_count(1)
 
@@ -575,6 +577,18 @@ def test_the_atelier_standard_saves_and_survives_a_reload(page: Page, installed:
     expect(section.get_by_text(ATELIER_NOTE)).to_be_visible()
     expect(save).to_be_disabled()
     expect(page.get_by_text(ATELIER_DIRTY)).to_have_count(0)
+
+    # Task 9 (D3 rendered proof): the typology clear door — set on the fresh
+    # face — measures at least 24px in both dimensions.
+    clear_box = section.get_by_role(
+        "button",
+        name=re.compile(re.escape(t("settings.atelier.typology.label")) + r": keine Angabe"),
+    ).bounding_box()
+    assert clear_box is not None, clear_box
+    assert clear_box["width"] >= 24 and clear_box["height"] >= 24, clear_box
+    slider_box = section.get_by_role("slider", name=CANON_LABEL).bounding_box()
+    assert slider_box is not None, slider_box
+    assert slider_box["width"] >= 24 and slider_box["height"] >= 24, slider_box
 
     # The four answers, dirtied through the real controls. The canon track
     # starts at its stored 3, so the arrows move natively: 4, then 5.
@@ -644,3 +658,26 @@ def test_the_atelier_standard_is_reachable_and_fits_a_phone(page: Page, installe
     # The new controls wrap instead of widening the page: the document and
     # ``#main`` both fit the 390 px viewport.
     assert_page_fits(page)
+
+    # Task 9 (catalog A9): the hub chrome wraps at the 320px floor too —
+    # the audit's clipped 374px nav cell.
+    page.set_viewport_size({"width": 320, "height": 844})
+    assert_page_fits(page)
+
+
+def test_the_settings_error_face_clears_the_axe_floor(page: Page, installed: Stack) -> None:
+    """The D12-promoted settings error face (Task 9): the settings read
+    refused with nothing to show stands as the outage alert over the page —
+    axe-clean — and the retry recovers the surface once the read answers."""
+
+    def refuse(route: Route) -> None:
+        route.fulfill(status=500, content_type="application/json", body='{"detail": []}')
+
+    page.route("**/api/settings*", refuse)
+    page.goto(BASE + "/settings")
+    expect(page.get_by_role("alert")).to_be_visible()
+    expect(page.get_by_text(t("settings.loadFailed"))).to_be_visible()
+    assert_accessible(page)
+    page.unroute("**/api/settings*", refuse)
+    page.get_by_role("button", name=t("settings.retry")).click()
+    expect(page.locator("#settings-author-name")).to_be_visible()

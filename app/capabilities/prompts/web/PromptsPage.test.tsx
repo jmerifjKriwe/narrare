@@ -32,10 +32,11 @@ vi.mock("@shell/lib/api/client", () => ({
 }));
 
 import type { Novel, PromptDetail, PromptPreview, PromptSummary } from "@shell/lib/api/client";
+import type { Catalog } from "@shell/lib/generated/catalogs";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import { apiMock, reply } from "@shell/lib/test/api";
-import { de } from "@shell/lib/test/catalogs";
+import { catalogText, de } from "@shell/lib/test/catalogs";
 import { novel } from "@shell/lib/test/fixtures";
 
 import { PromptsPage } from "./PromptsPage";
@@ -87,7 +88,7 @@ function detail(overrides: Partial<PromptDetail> = {}): PromptDetail {
 
 /** The refusal face's localized headline for a known reason. */
 function refusalHeadline(reason: string): string {
-  return de["prompts.refusal.headline"].replace("{reason}", de[`prompts.refusal.reason.${reason}` as keyof typeof de]);
+  return catalogText(de, "prompts.refusal.headline").replace("{reason}", catalogText(de, `prompts.refusal.reason.${reason}` as keyof Catalog));
 }
 
 let novelList: Novel[];
@@ -205,12 +206,12 @@ describe("the catalog with its override marks", () => {
     const cards = await screen.findAllByTestId("prompt-card");
     expect(cards.length).toBe(5);
     const continuation = within(cards[0]!);
-    expect(continuation.getByText(de["prompts.key.writing.continuation"])).toBeTruthy();
-    expect(continuation.getByText(de["prompts.catalog.globalStandard"])).toBeTruthy();
+    expect(continuation.getByText(catalogText(de, "prompts.key.writing.continuation"))).toBeTruthy();
+    expect(continuation.getByText(catalogText(de, "prompts.catalog.globalStandard"))).toBeTruthy();
     // The global-only key carries its scope fact beside the mark.
     const chat = within(cards[1]!);
-    expect(chat.getByText(de["prompts.catalog.globalStandard"])).toBeTruthy();
-    expect(chat.getByText(de["prompts.catalog.globalOnly"])).toBeTruthy();
+    expect(chat.getByText(catalogText(de, "prompts.catalog.globalStandard"))).toBeTruthy();
+    expect(chat.getByText(catalogText(de, "prompts.catalog.globalOnly"))).toBeTruthy();
     // No novel badge on the global scope.
     expect(screen.queryByTestId("override-badge")).toBeNull();
   });
@@ -220,8 +221,8 @@ describe("the catalog with its override marks", () => {
     scriptReads();
     renderPage();
     const cards = await screen.findAllByTestId("prompt-card");
-    expect(within(cards[0]!).getByText(de["prompts.catalog.globalOverride"])).toBeTruthy();
-    expect(within(cards[1]!).getByText(de["prompts.catalog.globalStandard"])).toBeTruthy();
+    expect(within(cards[0]!).getByText(catalogText(de, "prompts.catalog.globalOverride"))).toBeTruthy();
+    expect(within(cards[1]!).getByText(catalogText(de, "prompts.catalog.globalStandard"))).toBeTruthy();
   });
 
   it("the novel filter composes: the list re-asks with the novel, the inherits mark and the badge stand", async () => {
@@ -233,8 +234,8 @@ describe("the catalog with its override marks", () => {
       params: expect.objectContaining({ query: { novel_id: "novel-1" } }),
     })));
     const cards = await screen.findAllByTestId("prompt-card");
-    expect(within(cards[0]!).getByText(de["prompts.catalog.novelOverride"].replace("{novel}", "Dead Signal"))).toBeTruthy();
-    expect(within(cards[1]!).getByText(de["prompts.catalog.globalOnly"])).toBeTruthy();
+    expect(within(cards[0]!).getByText(catalogText(de, "prompts.catalog.novelOverride").replace("{novel}", "Dead Signal"))).toBeTruthy();
+    expect(within(cards[1]!).getByText(catalogText(de, "prompts.catalog.globalOnly"))).toBeTruthy();
     const badge = screen.getByTestId("override-badge");
     expect(badge.textContent).toContain("1 roman-spezifischer Override aktiv");
     // Back to global: the badge goes, the global marks answer.
@@ -252,7 +253,7 @@ describe("the editor's scope chips", () => {
     const legend = within(editor).getByTestId("variables-legend");
     expect(legend.textContent).toContain("chapter_title");
     expect(legend.textContent).toContain("tail");
-    expect(within(editor).getByText(de["prompts.key.writing.continuation.desc"])).toBeTruthy();
+    expect(within(editor).getByText(catalogText(de, "prompts.key.writing.continuation.desc"))).toBeTruthy();
   });
 
   it("with a novel selected the novel chip stands and rides the novel scope; a chip switch re-asks", async () => {
@@ -316,12 +317,12 @@ describe("the preview", () => {
     })));
     const card = await screen.findByTestId("preview-card");
     expect(within(card).getByTestId("preview-rendered").textContent).toContain("Gerenderter Text mit gefülltem Tail.");
-    expect(within(card).getByText(de["prompts.preview.diagnostics"])).toBeTruthy();
-    expect(within(card).getByText(de["prompts.preview.chars"].replace("{count}", "842"))).toBeTruthy();
-    expect(within(card).getByText(de["prompts.preview.lines"].replace("{count}", "18"))).toBeTruthy();
-    expect(within(card).getByText(de["prompts.preview.contractOk"])).toBeTruthy();
-    expect(within(card).getByText(de["prompts.preview.used"])).toBeTruthy();
-    expect(within(card).getByText(de["prompts.preview.unused"])).toBeTruthy();
+    expect(within(card).getByText(catalogText(de, "prompts.preview.diagnostics"))).toBeTruthy();
+    expect(within(card).getByText(catalogText(de, "prompts.preview.chars").replace("{count}", "842"))).toBeTruthy();
+    expect(within(card).getByText(catalogText(de, "prompts.preview.lines").replace("{count}", "18"))).toBeTruthy();
+    expect(within(card).getByText(catalogText(de, "prompts.preview.contractOk"))).toBeTruthy();
+    expect(within(card).getByText(catalogText(de, "prompts.preview.used"))).toBeTruthy();
+    expect(within(card).getByText(catalogText(de, "prompts.preview.unused"))).toBeTruthy();
   });
 
   it("a dirty draft rides the POST body and the novel query", async () => {
@@ -346,7 +347,7 @@ describe("the preview", () => {
     const editor = await readyEditor();
     fireEvent.click(within(editor).getByTestId("preview-button"));
     const card = await screen.findByTestId("preview-card");
-    expect(within(card).getByTestId("preview-contract-fail").textContent).toBe(de["prompts.preview.contractFail"]);
+    expect(within(card).getByTestId("preview-contract-fail").textContent).toBe(catalogText(de, "prompts.preview.contractFail"));
   });
 
   it("a key without a contract says so", async () => {
@@ -355,7 +356,7 @@ describe("the preview", () => {
     const editor = await readyEditor();
     fireEvent.click(within(editor).getByTestId("preview-button"));
     const card = await screen.findByTestId("preview-card");
-    expect(within(card).getByText(de["prompts.preview.contractNone"])).toBeTruthy();
+    expect(within(card).getByText(catalogText(de, "prompts.preview.contractNone"))).toBeTruthy();
   });
 
   it("a refused draft shows the refusal family without the wire's sentence", async () => {
@@ -364,7 +365,7 @@ describe("the preview", () => {
     const editor = await readyEditor();
     fireEvent.click(within(editor).getByTestId("preview-button"));
     const face = await screen.findByTestId("refusal-face");
-    expect(face.textContent).toContain(de["prompts.refusal.headline"].replace("{reason}", de["prompts.refusal.reason.syntax"]));
+    expect(face.textContent).toContain(catalogText(de, "prompts.refusal.headline").replace("{reason}", catalogText(de, "prompts.refusal.reason.syntax")));
     expect(face.textContent).not.toContain("unexpected 'endif' at line 3");
   });
 
@@ -373,7 +374,7 @@ describe("the preview", () => {
     renderPage();
     const editor = await readyEditor();
     fireEvent.click(within(editor).getByTestId("preview-button"));
-    expect(await screen.findByText(de["prompts.preview.busy"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "prompts.preview.busy"))).toBeTruthy();
   });
 });
 
@@ -466,7 +467,7 @@ describe("the save gate's refusal family", () => {
     renderPage();
     await saveDraft();
     const face = await screen.findByTestId("refusal-face");
-    expect(face.textContent).toContain(de["prompts.refusal.headline"].replace("{reason}", de[`prompts.refusal.reason.${reason}` as keyof typeof de]));
+    expect(face.textContent).toContain(catalogText(de, "prompts.refusal.headline").replace("{reason}", catalogText(de, `prompts.refusal.reason.${reason}` as keyof Catalog)));
     expect(face.textContent).toContain(label);
     expect(face.textContent).not.toContain("die ehrliche Detail-Sentence des Backends");
   });
@@ -476,7 +477,7 @@ describe("the save gate's refusal family", () => {
     renderPage();
     await saveDraft();
     const face = await screen.findByTestId("refusal-face");
-    expect(face.textContent).toContain(de["prompts.errors.generic"]);
+    expect(face.textContent).toContain(catalogText(de, "prompts.errors.generic"));
     const textarea = screen.getByTestId("draft-textarea") as HTMLTextAreaElement;
     expect(textarea.value).toBe("# Umgestimmt\n{{tail}}");
   });
@@ -487,7 +488,7 @@ describe("the save gate's refusal family", () => {
     await saveDraft();
     const face = await screen.findByTestId("refusal-face");
     expect(face.textContent).toContain(refusalHeadline("syntax"));
-    expect(face.textContent).toContain(de["prompts.refusal.place.syntax"].replace("{line}", "3"));
+    expect(face.textContent).toContain(catalogText(de, "prompts.refusal.place.syntax").replace("{line}", "3"));
   });
 
   it("an undefined-variable refusal names the unknown variable", async () => {
@@ -496,7 +497,7 @@ describe("the save gate's refusal family", () => {
     await saveDraft();
     const face = await screen.findByTestId("refusal-face");
     expect(face.textContent).toContain(refusalHeadline("undefined-variable"));
-    expect(face.textContent).toContain(de["prompts.refusal.place.undefined-variable"].replace("{name}", "nope"));
+    expect(face.textContent).toContain(catalogText(de, "prompts.refusal.place.undefined-variable").replace("{name}", "nope"));
   });
 
   it("a refusal whose cause names nothing keeps the headline alone", async () => {
@@ -518,7 +519,7 @@ describe("the reset", () => {
     const editor = await screen.findByTestId("prompts-editor");
     fireEvent.click(within(editor).getByTestId("reset-button"));
     // The one-time confirmation stands first; no delete has run.
-    expect(within(editor).getByTestId("reset-confirm").textContent).toContain(de["prompts.editor.resetConfirm"]);
+    expect(within(editor).getByTestId("reset-confirm").textContent).toContain(catalogText(de, "prompts.editor.resetConfirm"));
     expect(api.DELETE).not.toHaveBeenCalled();
     fireEvent.click(within(editor).getByTestId("reset-go"));
     await waitFor(() => expect(api.DELETE).toHaveBeenCalledWith("/api/prompts/{key}", expect.objectContaining({
@@ -531,7 +532,7 @@ describe("the reset", () => {
     api.DELETE.mockResolvedValue(reply.delete("/api/prompts/{key}", 204, undefined));
     renderPage();
     const editor = await readyEditor();
-    expect(within(editor).getByTestId("reset-button").textContent).toContain(de["prompts.editor.deleteOverride"]);
+    expect(within(editor).getByTestId("reset-button").textContent).toContain(catalogText(de, "prompts.editor.deleteOverride"));
     fireEvent.click(within(editor).getByTestId("reset-button"));
     fireEvent.click(within(editor).getByTestId("reset-go"));
     await waitFor(() => expect(api.DELETE).toHaveBeenCalledWith("/api/prompts/{key}", expect.objectContaining({
@@ -988,7 +989,7 @@ describe("the diff", () => {
     const panel = await screen.findByTestId("diff-panel");
     const bundled = await within(panel).findByTestId("diff-bundled");
     expect(bundled.textContent).toContain(BUNDLED);
-    expect(await within(panel).findByText(de["prompts.editor.diff.none"])).toBeTruthy();
+    expect(await within(panel).findByText(catalogText(de, "prompts.editor.diff.none"))).toBeTruthy();
   });
 
   it("with an override in force the override pane stands beside the bundled", async () => {
@@ -1036,7 +1037,7 @@ describe("the live test", () => {
     renderPage();
     const editor = await readyEditor();
     const warning = within(editor).getByTestId("live-warning");
-    expect(warning.textContent).toBe(de["prompts.live.warning"]);
+    expect(warning.textContent).toBe(catalogText(de, "prompts.live.warning"));
     expect(fetchMock).not.toHaveBeenCalled();
     fireEvent.click(within(editor).getByTestId("live-button"));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
@@ -1046,7 +1047,7 @@ describe("the live test", () => {
     // The pristine editor tests the saved effective: no content rides.
     expect(init.body).toBe(JSON.stringify({ content: null, novel_id: null }));
     expect(await within(editor).findByTestId("live-answer")).toBeTruthy();
-    expect(within(editor).getByTestId("live-done").textContent).toContain(de["prompts.live.done"]);
+    expect(within(editor).getByTestId("live-done").textContent).toContain(catalogText(de, "prompts.live.done"));
   });
 
   it("the fake provider wears its honest mark; a named driver its kind", async () => {
@@ -1055,8 +1056,8 @@ describe("the live test", () => {
     let editor = await readyEditor();
     fireEvent.click(within(editor).getByTestId("live-button"));
     const context = await within(editor).findByTestId("live-context");
-    expect(context.textContent).toContain(de["prompts.live.provider.fake"]);
-    expect(context.textContent).toContain(de["prompts.live.provider.fakeNote"]);
+    expect(context.textContent).toContain(catalogText(de, "prompts.live.provider.fake"));
+    expect(context.textContent).toContain(catalogText(de, "prompts.live.provider.fakeNote"));
     expect(context.textContent).not.toContain("Kein Provider konfiguriert");
     expect(context.textContent).toContain("Roman: Dead Signal");
     expect(context.textContent).toContain("Kapitel: Nevada Echoes");
@@ -1069,8 +1070,8 @@ describe("the live test", () => {
     editor = await readyEditor();
     fireEvent.click(within(editor).getByTestId("live-button"));
     const named = await within(editor).findByTestId("live-context");
-    expect(named.textContent).toContain(de["prompts.live.provider.kind"].replace("{kind}", "openai-chat"));
-    expect(named.textContent).not.toContain(de["prompts.live.provider.fakeNote"]);
+    expect(named.textContent).toContain(catalogText(de, "prompts.live.provider.kind").replace("{kind}", "openai-chat"));
+    expect(named.textContent).not.toContain(catalogText(de, "prompts.live.provider.fakeNote"));
   });
 
   it("the knowledge facts wear the catalog's labels, never the raw key", async () => {
@@ -1090,9 +1091,9 @@ describe("the live test", () => {
     const editor = await readyEditor();
     fireEvent.click(within(editor).getByTestId("live-button"));
     const context = await within(editor).findByTestId("live-context");
-    expect(context.textContent).toContain(`${de["prompts.live.facts.chars"]}: 120`);
-    expect(context.textContent).toContain(`${de["prompts.live.facts.chapters"]}: 2`);
-    expect(context.textContent).toContain(`${de["prompts.live.facts.entities"]}: 3`);
+    expect(context.textContent).toContain(`${catalogText(de, "prompts.live.facts.chars")}: 120`);
+    expect(context.textContent).toContain(`${catalogText(de, "prompts.live.facts.chapters")}: 2`);
+    expect(context.textContent).toContain(`${catalogText(de, "prompts.live.facts.entities")}: 3`);
     // The raw backend keys never reach the face when a label exists.
     expect(context.textContent).not.toContain("chapters: 2");
   });
@@ -1129,15 +1130,15 @@ describe("the live test", () => {
       429,
       (body: string) => new Response(body, { status: 429, headers: { "Retry-After": "14" } }),
       JSON.stringify({ detail: { code: "rate-limited", detail: "backend says" } }),
-      de["prompts.live.error.rateLimited"],
-      de["prompts.live.cooldown"].replace("{count}", "14"),
+      catalogText(de, "prompts.live.error.rateLimited"),
+      catalogText(de, "prompts.live.cooldown").replace("{count}", "14"),
     ],
     [
       "key-unavailable",
       503,
       (body: string) => new Response(body, { status: 503 }),
       JSON.stringify({ detail: { code: "key-unavailable", detail: "backend says" } }),
-      de["prompts.live.error.keyUnavailable"],
+      catalogText(de, "prompts.live.error.keyUnavailable"),
       null,
     ],
     [
@@ -1145,7 +1146,7 @@ describe("the live test", () => {
       409,
       (body: string) => new Response(body, { status: 409 }),
       JSON.stringify({ detail: { code: "no-context", detail: "backend says" } }),
-      de["prompts.live.error.noContext"],
+      catalogText(de, "prompts.live.error.noContext"),
       null,
     ],
     [
@@ -1153,7 +1154,7 @@ describe("the live test", () => {
       502,
       (body: string) => new Response(body, { status: 502 }),
       JSON.stringify({ detail: { code: "model-not-found", detail: "backend says" } }),
-      de["prompts.live.error.provider"],
+      catalogText(de, "prompts.live.error.provider"),
       null,
     ],
   ])("the %s pre-stream face localizes by code", async (_name, _status, respond, payload, copy, extra) => {
@@ -1173,7 +1174,7 @@ describe("the live test", () => {
     const editor = await readyEditor();
     fireEvent.click(within(editor).getByTestId("live-button"));
     const face = await within(editor).findByTestId("live-error");
-    expect(face.textContent).toContain(de["prompts.live.error.generic"].replace("{code}", "provider-error"));
+    expect(face.textContent).toContain(catalogText(de, "prompts.live.error.generic").replace("{code}", "provider-error"));
   });
 
   it("a stream that closes without a terminal frame is the interrupted face", async () => {
@@ -1182,7 +1183,7 @@ describe("the live test", () => {
     const editor = await readyEditor();
     fireEvent.click(within(editor).getByTestId("live-button"));
     const face = await within(editor).findByTestId("live-error");
-    expect(face.textContent).toContain(de["prompts.live.error.interrupted"]);
+    expect(face.textContent).toContain(catalogText(de, "prompts.live.error.interrupted"));
   });
 
   it("a draft the gate refuses shows the refusal family in the live card, not the wire's sentence", async () => {
@@ -1193,8 +1194,8 @@ describe("the live test", () => {
     const editor = await readyEditor();
     fireEvent.click(within(editor).getByTestId("live-button"));
     const face = await within(editor).findByTestId("refusal-face");
-    expect(face.textContent).toContain(de["prompts.live.error.draftRefused"]);
-    expect(face.textContent).toContain(de["prompts.refusal.headline"].replace("{reason}", de["prompts.refusal.reason.budget"]));
+    expect(face.textContent).toContain(catalogText(de, "prompts.live.error.draftRefused"));
+    expect(face.textContent).toContain(catalogText(de, "prompts.refusal.headline").replace("{reason}", catalogText(de, "prompts.refusal.reason.budget")));
     expect(face.textContent).not.toContain("the assembled context exceeds the budget");
   });
 
@@ -1218,7 +1219,7 @@ describe("the honest gates and the shared chrome", () => {
     });
     renderPage();
     const outage = await screen.findByTestId("prompts-outage");
-    expect(outage.textContent).toContain(de["prompts.loadFailed"]);
+    expect(outage.textContent).toContain(catalogText(de, "prompts.loadFailed"));
     api.GET.mockImplementation(async (path: string, init?: { params?: { path?: Record<string, string>; query?: Record<string, unknown> } }) => {
       if (path === "/api/writing/novels") return reply.get("/api/writing/novels", 200, novelList);
       if (path === "/api/prompts") return reply.get("/api/prompts", 200, summaries);
@@ -1238,7 +1239,7 @@ describe("the honest gates and the shared chrome", () => {
     });
     renderPage();
     const outage = await screen.findByTestId("prompts-outage");
-    expect(outage.textContent).toContain(de["prompts.loadFailed"]);
+    expect(outage.textContent).toContain(catalogText(de, "prompts.loadFailed"));
     // No loading card stands in the editor's place — the page is one outage.
     expect(screen.queryByTestId("prompts-editor")).toBeNull();
     // The retry re-asks the detail: the editor stands.
@@ -1329,8 +1330,8 @@ describe("the honest gates and the shared chrome", () => {
       effective_content: SAVED,
     });
     const state = screen.getByTestId("editor-state");
-    expect(state.textContent).toContain(de["prompts.editor.overrideActive.global"]);
-    expect(state.textContent).not.toContain(de["prompts.sovereign.body"]);
+    expect(state.textContent).toContain(catalogText(de, "prompts.editor.overrideActive.global"));
+    expect(state.textContent).not.toContain(catalogText(de, "prompts.sovereign.body"));
 
     // The pristine consequence: the saved draft no longer differs from its
     // baseline, so the preview asks for the saved effective, not the draft.
@@ -1345,18 +1346,18 @@ describe("the honest gates and the shared chrome", () => {
   it("the loading face stands while the reads ask", async () => {
     api.GET.mockImplementation(() => new Promise(() => {}));
     renderPage();
-    expect(await screen.findByText(de["prompts.loading"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "prompts.loading"))).toBeTruthy();
   });
 
   it("the hub chrome carries the three routes, the active face on Prompts", async () => {
     renderPage();
     await readyEditor();
-    const nav = screen.getByRole("navigation", { name: de["shell.hub.label"] });
+    const nav = screen.getByRole("navigation", { name: catalogText(de, "shell.hub.label") });
     const links = Array.from(nav.querySelectorAll("a"));
     expect(links.map((link) => link.textContent)).toEqual([
-      de["shell.hub.general"],
-      de["shell.hub.aiRules"],
-      de["shell.hub.prompts"],
+      catalogText(de, "shell.hub.general"),
+      catalogText(de, "shell.hub.aiRules"),
+      catalogText(de, "shell.hub.prompts"),
     ]);
     expect(links[2]?.getAttribute("aria-current")).toBe("page");
   });
@@ -1365,10 +1366,10 @@ describe("the honest gates and the shared chrome", () => {
     renderPage();
     const editor = await readyEditor();
     const expander = within(editor).getByTestId("refusal-reasons");
-    expect(expander.textContent).toContain(de["prompts.reasons.syntax.title"]);
-    expect(expander.textContent).toContain(de["prompts.reasons.variable.title"]);
-    expect(expander.textContent).toContain(de["prompts.reasons.cycle.title"]);
-    expect(expander.textContent).toContain(de["prompts.reasons.marker.title"]);
+    expect(expander.textContent).toContain(catalogText(de, "prompts.reasons.syntax.title"));
+    expect(expander.textContent).toContain(catalogText(de, "prompts.reasons.variable.title"));
+    expect(expander.textContent).toContain(catalogText(de, "prompts.reasons.cycle.title"));
+    expect(expander.textContent).toContain(catalogText(de, "prompts.reasons.marker.title"));
   });
 });
 
@@ -1425,5 +1426,28 @@ describe("the reset revision observer", () => {
     } finally {
       error.mockRestore();
     }
+  });
+});
+
+describe("Task 9 — D2 heading conformance and the scope row wrap", () => {
+  it("the prompts heading is the one visible h1 on the shared size (D2)", async () => {
+    renderPage();
+    const h1 = await screen.findByRole("heading", { level: 1, name: catalogText(de, "prompts.title") });
+    expect(h1.className).toContain("text-3xl");
+    expect(h1.className).toContain("font-semibold");
+    expect(h1.className).not.toContain("text-hero");
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+  });
+
+  it("the refusal-grounds disclosure carries a 24px hit area (D3)", async () => {
+    renderPage();
+    const summary = await screen.findByText(catalogText(de, "prompts.reasons.title"));
+    expect(summary.className).toContain("min-h-6");
+  });
+
+  it("the scope row wraps instead of widening the page (overflow)", async () => {
+    renderPage();
+    const scope = await screen.findByTestId("scope-select");
+    expect(scope.className).toContain("flex-wrap");
   });
 });

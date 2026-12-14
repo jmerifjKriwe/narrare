@@ -27,6 +27,8 @@ from cryptography.fernet import Fernet, InvalidToken
 from keyring.backends.null import Keyring as NullKeyring
 from keyring.errors import PasswordDeleteError
 
+from app.kernel.errors import CodedError, DomainError, ErrorCode, coded_detail
+
 SERVICE = "narrare"
 """The keyring service name; the entry's username is the provider row's id."""
 
@@ -34,20 +36,28 @@ _PROBE = "__narrare_tier_probe__"
 """A username no provider row has: reading it only asks the backend to answer."""
 
 
-class NoKeyStoreError(RuntimeError):
+class NoKeyStoreError(DomainError, RuntimeError):
     """Neither a usable OS keychain nor ``NARRE_SECRET_KEY``: storing is refused.
 
     No auto-generated key file exists below the two tiers (design D3), so the
     caller cannot store an ``api_key`` at all until one of them is configured.
     """
 
+    status = 503
 
-class KeyUnavailableError(RuntimeError):
+
+class KeyUnavailableError(CodedError, RuntimeError):
     """The stored key cannot be produced again: gone from the keychain, or
     undecryptable ciphertext. The message names the row's id — and never the
     key — so a caller can say which configuration lost its key while the
     masked list keeps showing the hint.
     """
+
+    status = 503
+    code = ErrorCode.KEY_UNAVAILABLE
+
+    def payload(self) -> dict[str, object]:
+        return coded_detail(self.code, str(self))
 
 
 def _keyring_usable() -> bool:

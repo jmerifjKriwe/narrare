@@ -34,7 +34,7 @@ export function numberWord(value: number): string {
   if (!Number.isInteger(value) || value < 1 || value > NUMBER_WORD_BOUND) {
     return String(value);
   }
-  return t(WORD_KEYS[value - 1]);
+  return t(WORD_KEYS[value - 1]!);
 }
 
 /** The word with its first letter capitalized — the eyebrow's own case. */

@@ -56,6 +56,12 @@ The same shelf in the reader's stored dark theme
 
 The novel's knowledge organized as dossiers with a character's dossier open
 
+### Dossiers in dark
+
+![The novel's knowledge as dossiers with a character open, in dark](../../assets/screenshots/46-dossiers-dark.png)
+
+The novel's knowledge as dossiers with a character open, in dark
+
 ### Sources
 
 ![The empty sources archive and its upload door](../../assets/screenshots/26-sources.png)
@@ -87,6 +93,12 @@ The same canon, canvas and dossier in the reader's stored dark theme
 ![The planned chain of cause and effect behind the story](../../assets/screenshots/27-causality.png)
 
 The planned chain of cause and effect behind the story
+
+### Causality in dark
+
+![The planned chain of cause and effect behind the story, in the reader's stored dark theme](../../assets/screenshots/47-causality-dark.png)
+
+The planned chain of cause and effect behind the story, in the reader's stored dark theme
 
 ### The timeline
 
@@ -132,6 +144,12 @@ The basis step: a working title, two genres and the live cover preview
 
 Language, appearance and the author profile
 
+### The settings hub in dark
+
+![Language, appearance and the author profile, in the reader's stored dark theme](../../assets/screenshots/48-settings-hub-dark.png)
+
+Language, appearance and the author profile, in the reader's stored dark theme
+
 ### AI rules
 
 ![The configured provider card and the create-provider form](../../assets/screenshots/29-ai-rules.png)
@@ -143,6 +161,12 @@ The configured provider card and the create-provider form
 ![The prompt catalog beside the selected prompt's editor and template](../../assets/screenshots/30-prompts.png)
 
 The prompt catalog beside the selected prompt's editor and template
+
+### Prompts in dark
+
+![The prompt catalog and editor, in the reader's stored dark theme](../../assets/screenshots/49-prompts-dark.png)
+
+The prompt catalog and editor, in the reader's stored dark theme
 
 ## Assistant
 

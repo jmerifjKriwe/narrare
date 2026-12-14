@@ -42,7 +42,7 @@ import { setSaveStatus } from "@shell/lib/saveStatus";
 import { ShellOverlayProvider, useShellOverlaysOpen } from "@shell/lib/shellOverlays";
 import { applyTheme } from "@shell/lib/theme";
 import { apiMock, reply } from "@shell/lib/test/api";
-import { de } from "@shell/lib/test/catalogs";
+import { catalogText, de } from "@shell/lib/test/catalogs";
 import { settings } from "@shell/lib/test/fixtures";
 import { IconRail } from "./IconRail";
 
@@ -264,6 +264,19 @@ const promptsRoute = createRoute({
   ),
 });
 
+/** The statistics page (#1037): writing's second shelf surface — the
+ *  shelf door marks the writing area there, never a door of its own. */
+const statisticsRoute = createRoute({
+  getParentRoute: () => testRoot,
+  path: "/statistics",
+  component: () => (
+    <>
+      <p>statistics</p>
+      <IconRail />
+    </>
+  ),
+});
+
 function renderRail(path = "/rail-test") {
   const router = createRouter({
     routeTree: testRoot.addChildren([
@@ -279,6 +292,7 @@ function renderRail(path = "/rail-test") {
       settingsRoute,
       aiRulesRoute,
       promptsRoute,
+      statisticsRoute,
     ]),
     history: createMemoryHistory({ initialEntries: [path] }),
   });
@@ -327,10 +341,10 @@ afterEach(() => {
 describe("the rail — brand and book switcher", () => {
   it("the brand head names the atelier and links home", async () => {
     renderRail();
-    const brand = await screen.findByRole("link", { name: de["app.title"] });
+    const brand = await screen.findByRole("link", { name: catalogText(de, "app.title") });
     expect(brand.getAttribute("href")).toBe("/");
     expect(brand.textContent).toContain("N");
-    expect(screen.getByText(de["shell.brand.tagline"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "shell.brand.tagline"))).toBeTruthy();
   });
 
   it("the switcher chip names the active book — the latest-edited unarchived", async () => {
@@ -350,7 +364,7 @@ describe("the rail — brand and book switcher", () => {
     const router = renderRail();
     fireEvent.click(await screen.findByRole("button", { name: /Aktives Buch/ }));
 
-    const menu = await screen.findByRole("menu", { name: de["shell.rail.menu.title"] });
+    const menu = await screen.findByRole("menu", { name: catalogText(de, "shell.rail.menu.title") });
     expect(within(menu).getByText(t("shell.rail.menu.count", { count: 2 }))).toBeTruthy();
     // The active book leads the menu's mark; every row opens its book's
     // workspace (W4 Task 11).
@@ -358,14 +372,14 @@ describe("the rail — brand and book switcher", () => {
     expect(dead.getAttribute("aria-current")).toBe("true");
     expect(dead.textContent).toContain("Science Fiction");
     expect(dead.textContent).toContain("5 %");
-    expect(dead.textContent).toContain(de["writing.shelf.status.draft"]);
+    expect(dead.textContent).toContain(catalogText(de, "writing.shelf.status.draft"));
     const winter = within(menu).getByRole("menuitem", { name: /Winterhaus/ });
     expect(winter.getAttribute("aria-current")).toBeNull();
     expect(winter.textContent).toContain(t("writing.shelf.chapters", { count: 2 }));
     // The archived book is not a switchable work.
     expect(within(menu).queryByText("Archivbuch")).toBeNull();
     // The draft's new-book action stands; the shelf owns the create dialog.
-    expect(within(menu).getByRole("menuitem", { name: de["shell.rail.newBook"] })).toBeTruthy();
+    expect(within(menu).getByRole("menuitem", { name: catalogText(de, "shell.rail.newBook") })).toBeTruthy();
     fireEvent.click(winter);
     await waitFor(() =>
       expect(router.state.location.pathname).toBe(`/novels/${WINTERHAUS.id}`),
@@ -379,16 +393,19 @@ describe("the rail — brand and book switcher", () => {
     fireEvent.click(trigger);
     const menu = await screen.findByRole("menu");
     const items = within(menu).getAllByRole("menuitem");
+    expect(items[0]).toBeDefined();
+    expect(items[1]).toBeDefined();
+    expect(items[2]).toBeDefined();
     expect(document.activeElement).toBe(items[0]);
 
-    fireEvent.keyDown(items[0], { key: "ArrowDown" });
+    fireEvent.keyDown(items[0]!, { key: "ArrowDown" });
     expect(document.activeElement).toBe(items[1]);
-    fireEvent.keyDown(items[1], { key: "ArrowDown" });
+    fireEvent.keyDown(items[1]!, { key: "ArrowDown" });
     expect(document.activeElement).toBe(items[2]);
     // Wrap at the end.
-    fireEvent.keyDown(items[2], { key: "ArrowDown" });
+    fireEvent.keyDown(items[2]!, { key: "ArrowDown" });
     expect(document.activeElement).toBe(items[0]);
-    fireEvent.keyDown(items[0], { key: "ArrowUp" });
+    fireEvent.keyDown(items[0]!, { key: "ArrowUp" });
     expect(document.activeElement).toBe(items[2]);
 
     fireEvent.keyDown(document, { key: "Escape" });
@@ -423,21 +440,21 @@ describe("the rail — brand and book switcher", () => {
         detail: [{ loc: ["query", "include_archived"], msg: "down", type: "value_error" }],
       });
     renderRail();
-    const trigger = await screen.findByRole("button", { name: de["shell.rail.switcher"] });
+    const trigger = await screen.findByRole("button", { name: catalogText(de, "shell.rail.switcher") });
     fireEvent.click(trigger);
     const menu = await screen.findByRole("menu");
-    expect(within(menu).getByText(de["shell.rail.menu.unavailable"])).toBeTruthy();
+    expect(within(menu).getByText(catalogText(de, "shell.rail.menu.unavailable"))).toBeTruthy();
     expect(within(menu).queryByRole("menuitem", { name: /Dead Signal/ })).toBeNull();
   });
 
   it("an empty library answers the honest empty line and the new-book door", async () => {
     novelsAnswer = async () => reply.get("/api/writing/novels", 200, []);
     const router = renderRail();
-    const trigger = await screen.findByRole("button", { name: de["shell.rail.switcher"] });
+    const trigger = await screen.findByRole("button", { name: catalogText(de, "shell.rail.switcher") });
     fireEvent.click(trigger);
     const menu = await screen.findByRole("menu");
-    expect(within(menu).getByText(de["shell.rail.menu.empty"])).toBeTruthy();
-    fireEvent.click(within(menu).getByRole("menuitem", { name: de["shell.rail.newBook"] }));
+    expect(within(menu).getByText(catalogText(de, "shell.rail.menu.empty"))).toBeTruthy();
+    fireEvent.click(within(menu).getByRole("menuitem", { name: catalogText(de, "shell.rail.newBook") }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/"));
   });
 });
@@ -445,25 +462,25 @@ describe("the rail — brand and book switcher", () => {
 describe("the rail — nav", () => {
   it("Bücherregal links home and wears the active face on /", async () => {
     renderRail("/");
-    const shelf = await screen.findByRole("link", { name: de["shell.nav.shelf"] });
+    const shelf = await screen.findByRole("link", { name: catalogText(de, "shell.nav.shelf") });
     expect(shelf.getAttribute("href")).toBe("/");
     expect(shelf.getAttribute("aria-current")).toBe("page");
   });
 
   it("Bücherregal is not current away from home", async () => {
     renderRail("/rail-test");
-    const shelf = await screen.findByRole("link", { name: de["shell.nav.shelf"] });
+    const shelf = await screen.findByRole("link", { name: catalogText(de, "shell.nav.shelf") });
     expect(shelf.getAttribute("aria-current")).toBeNull();
   });
 
   it("the editor door opens the active book's workspace — current on a workspace route", async () => {
     renderRail();
-    const editor = await screen.findByRole("link", { name: de["shell.nav.editor"] });
+    const editor = await screen.findByRole("link", { name: catalogText(de, "shell.nav.editor") });
     expect(editor.getAttribute("href")).toBe(`/novels/${DEAD_SIGNAL.id}`);
     expect(editor.getAttribute("aria-current")).toBeNull();
     cleanup();
     renderRail(`/novels/${WINTERHAUS.id}`);
-    const current = await screen.findByRole("link", { name: de["shell.nav.editor"] });
+    const current = await screen.findByRole("link", { name: catalogText(de, "shell.nav.editor") });
     expect(current.getAttribute("aria-current")).toBe("page");
     // The switcher's active book is the route's own, not the hero rule's.
     expect(
@@ -474,31 +491,31 @@ describe("the rail — nav", () => {
   it("with no book standing the editor waits disabled — the two later-wave doors keep their notes", async () => {
     novelsAnswer = async () => reply.get("/api/writing/novels", 200, []);
     renderRail();
-    const editor = await screen.findByRole("button", { name: de["shell.nav.editor"] });
+    const editor = await screen.findByRole("button", { name: catalogText(de, "shell.nav.editor") });
     expect(editor.hasAttribute("disabled")).toBe(true);
-    expect(editor.getAttribute("title")).toBe(de["shell.nav.editor.note"]);
+    expect(editor.getAttribute("title")).toBe(catalogText(de, "shell.nav.editor.note"));
     for (const [label, note] of [
-      [de["shell.nav.knowledge"], de["shell.nav.knowledge.note"]],
-      [de["shell.nav.planning"], de["shell.nav.planning.note"]],
+      [catalogText(de, "shell.nav.knowledge"), catalogText(de, "shell.nav.knowledge.note")],
+      [catalogText(de, "shell.nav.planning"), catalogText(de, "shell.nav.planning.note")],
     ] as const) {
       const button = screen.getByRole("button", { name: label });
       expect(button.hasAttribute("disabled")).toBe(true);
       expect(button.getAttribute("title")).toBe(note);
     }
     // Einstellungen is global — it opens with no book standing (W7 Task 3).
-    const gear = screen.getByRole("link", { name: de["shell.nav.settings"] });
+    const gear = screen.getByRole("link", { name: catalogText(de, "shell.nav.settings") });
     expect(gear.getAttribute("href")).toBe("/settings");
   });
 
   it("the Wissen door opens the active book's lore graph — current on the graph route (Task 3)", async () => {
     renderRail();
     // Once the books stand, Wissen is a live door to the active book's graph.
-    const wissen = await screen.findByRole("link", { name: de["shell.nav.knowledge"] });
+    const wissen = await screen.findByRole("link", { name: catalogText(de, "shell.nav.knowledge") });
     expect(wissen.getAttribute("href")).toBe(`/novels/${DEAD_SIGNAL.id}/knowledge/graph`);
     expect(wissen.getAttribute("aria-current")).toBeNull();
     cleanup();
     renderRail(`/novels/${WINTERHAUS.id}/knowledge/graph`);
-    const current = await screen.findByRole("link", { name: de["shell.nav.knowledge"] });
+    const current = await screen.findByRole("link", { name: catalogText(de, "shell.nav.knowledge") });
     expect(current.getAttribute("aria-current")).toBe("page");
     expect(current.getAttribute("href")).toBe(`/novels/${WINTERHAUS.id}/knowledge/graph`);
   });
@@ -508,14 +525,14 @@ describe("the rail — nav", () => {
     // dossiers are reached through the surfaces' own sibling doors. The
     // active face marks the AREA, so it stands on both routes.
     renderRail(`/novels/${WINTERHAUS.id}/knowledge/dossiers`);
-    const current = await screen.findByRole("link", { name: de["shell.nav.knowledge"] });
+    const current = await screen.findByRole("link", { name: catalogText(de, "shell.nav.knowledge") });
     expect(current.getAttribute("aria-current")).toBe("page");
     expect(current.getAttribute("href")).toBe(`/novels/${WINTERHAUS.id}/knowledge/graph`);
   });
 
   it("the Wissen door wears its active face on the sources route too — one area, three surfaces (Task 6)", async () => {
     renderRail(`/novels/${WINTERHAUS.id}/knowledge/sources`);
-    const current = await screen.findByRole("link", { name: de["shell.nav.knowledge"] });
+    const current = await screen.findByRole("link", { name: catalogText(de, "shell.nav.knowledge") });
     expect(current.getAttribute("aria-current")).toBe("page");
     expect(current.getAttribute("href")).toBe(`/novels/${WINTERHAUS.id}/knowledge/graph`);
   });
@@ -524,12 +541,12 @@ describe("the rail — nav", () => {
     renderRail();
     // Once the books stand, Planung is a live door to the active book's
     // timeline — the planning capability's first surface.
-    const planung = await screen.findByRole("link", { name: de["shell.nav.planning"] });
+    const planung = await screen.findByRole("link", { name: catalogText(de, "shell.nav.planning") });
     expect(planung.getAttribute("href")).toBe(`/novels/${DEAD_SIGNAL.id}/planning/timeline`);
     expect(planung.getAttribute("aria-current")).toBeNull();
     cleanup();
     renderRail(`/novels/${WINTERHAUS.id}/planning/timeline`);
-    const current = await screen.findByRole("link", { name: de["shell.nav.planning"] });
+    const current = await screen.findByRole("link", { name: catalogText(de, "shell.nav.planning") });
     expect(current.getAttribute("aria-current")).toBe("page");
     expect(current.getAttribute("href")).toBe(`/novels/${WINTERHAUS.id}/planning/timeline`);
   });
@@ -539,14 +556,14 @@ describe("the rail — nav", () => {
     // storyboard is reached through the surfaces' own sub-nav doors. The
     // active face marks the AREA, so it stands on both routes.
     renderRail(`/novels/${WINTERHAUS.id}/planning/storyboard`);
-    const current = await screen.findByRole("link", { name: de["shell.nav.planning"] });
+    const current = await screen.findByRole("link", { name: catalogText(de, "shell.nav.planning") });
     expect(current.getAttribute("aria-current")).toBe("page");
     expect(current.getAttribute("href")).toBe(`/novels/${WINTERHAUS.id}/planning/timeline`);
   });
 
   it("the Planung door wears its active face on the causality route too — one area, three surfaces (W6 Task 5)", async () => {
     renderRail(`/novels/${WINTERHAUS.id}/planning/causality`);
-    const current = await screen.findByRole("link", { name: de["shell.nav.planning"] });
+    const current = await screen.findByRole("link", { name: catalogText(de, "shell.nav.planning") });
     expect(current.getAttribute("aria-current")).toBe("page");
     expect(current.getAttribute("href")).toBe(`/novels/${WINTERHAUS.id}/planning/timeline`);
   });
@@ -554,12 +571,12 @@ describe("the rail — nav", () => {
   it("the gear door goes live — it opens /settings and wears the active face there (W7 Task 3)", async () => {
     renderRail();
     // The last later-wave door is live: the settings capability's own route.
-    const gear = await screen.findByRole("link", { name: de["shell.nav.settings"] });
+    const gear = await screen.findByRole("link", { name: catalogText(de, "shell.nav.settings") });
     expect(gear.getAttribute("href")).toBe("/settings");
     expect(gear.getAttribute("aria-current")).toBeNull();
     cleanup();
     renderRail("/settings");
-    const current = await screen.findByRole("link", { name: de["shell.nav.settings"] });
+    const current = await screen.findByRole("link", { name: catalogText(de, "shell.nav.settings") });
     expect(current.getAttribute("aria-current")).toBe("page");
     expect(current.getAttribute("href")).toBe("/settings");
   });
@@ -567,7 +584,7 @@ describe("the rail — nav", () => {
   it("the gear door marks the settings area on the hub's subpages too (#981)", async () => {
     for (const path of ["/settings/ai-regeln", "/settings/prompts"]) {
       renderRail(path);
-      const current = await screen.findByRole("link", { name: de["shell.nav.settings"] });
+      const current = await screen.findByRole("link", { name: catalogText(de, "shell.nav.settings") });
       expect(current.getAttribute("aria-current")).toBe("page");
       // The door still opens the area's first surface; the shelf is not
       // current there.
@@ -577,38 +594,48 @@ describe("the rail — nav", () => {
       expect(current.className).toContain("bg-primary/10");
       expect(current.className).toContain("text-primary");
       expect(
-        screen.getByRole("link", { name: de["shell.nav.shelf"] }).getAttribute("aria-current"),
+        screen.getByRole("link", { name: catalogText(de, "shell.nav.shelf") }).getAttribute("aria-current"),
       ).toBeNull();
       cleanup();
       queryClient.clear();
     }
+  });
+
+  it("the shelf door marks the statistics page as the writing area (#1037)", async () => {
+    renderRail("/statistics");
+    const current = await screen.findByRole("link", { name: catalogText(de, "shell.nav.shelf") });
+    expect(current.getAttribute("aria-current")).toBe("page");
+    expect(current.getAttribute("href")).toBe("/");
+    expect(
+      screen.getByRole("link", { name: catalogText(de, "shell.nav.settings") }).getAttribute("aria-current"),
+    ).toBeNull();
   });
 });
 
 describe("the rail — foot: sync, theme, user", () => {
   it("the sync dot rests at Gespeichert — the idle/saved green face", async () => {
     renderRail();
-    expect(await screen.findByText(de["shell.rail.saved"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "shell.rail.saved"))).toBeTruthy();
   });
 
   it("the sync dot speaks the live owner's three faces — one state with the topbar", async () => {
     renderRail();
-    expect(await screen.findByText(de["shell.rail.saved"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "shell.rail.saved"))).toBeTruthy();
     act(() => setSaveStatus("saving"));
-    expect(await screen.findByText(de["shell.rail.saving"])).toBeTruthy();
-    expect(screen.getByTitle(de["shell.rail.saving.note"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "shell.rail.saving"))).toBeTruthy();
+    expect(screen.getByTitle(catalogText(de, "shell.rail.saving.note"))).toBeTruthy();
     act(() => setSaveStatus("failed"));
-    expect(await screen.findByText(de["shell.rail.failed"])).toBeTruthy();
-    expect(screen.getByTitle(de["shell.rail.failed.note"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "shell.rail.failed"))).toBeTruthy();
+    expect(screen.getByTitle(catalogText(de, "shell.rail.failed.note"))).toBeTruthy();
     act(() => setSaveStatus("saved"));
-    expect(await screen.findByText(de["shell.rail.saved"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "shell.rail.saved"))).toBeTruthy();
   });
 
   it("the theme toggle cycles system → light → dark, applying and PATCHing each step", async () => {
     renderRail();
     const toggle = await screen.findByRole("button", { name: /Erscheinungsbild/ });
     expect(toggle.getAttribute("aria-label")).toBe(
-      t("shell.rail.theme", { current: de["shell.theme.system"], next: de["shell.theme.light"] }),
+      t("shell.rail.theme", { current: catalogText(de, "shell.theme.system"), next: catalogText(de, "shell.theme.light") }),
     );
 
     fireEvent.click(toggle);
@@ -616,7 +643,7 @@ describe("the rail — foot: sync, theme, user", () => {
     expect(api.PATCH).toHaveBeenCalledWith("/api/settings/theme", { body: { theme: "light" } });
     await waitFor(() =>
       expect(screen.getByRole("button", { name: /Erscheinungsbild/ }).getAttribute("aria-label")).toBe(
-        t("shell.rail.theme", { current: de["shell.theme.light"], next: de["shell.theme.dark"] }),
+        t("shell.rail.theme", { current: catalogText(de, "shell.theme.light"), next: catalogText(de, "shell.theme.dark") }),
       ),
     );
 
@@ -626,7 +653,7 @@ describe("the rail — foot: sync, theme, user", () => {
     // The row's answer drives the next step — wait for it before clicking.
     await waitFor(() =>
       expect(screen.getByRole("button", { name: /Erscheinungsbild/ }).getAttribute("aria-label")).toBe(
-        t("shell.rail.theme", { current: de["shell.theme.dark"], next: de["shell.theme.system"] }),
+        t("shell.rail.theme", { current: catalogText(de, "shell.theme.dark"), next: catalogText(de, "shell.theme.system") }),
       ),
     );
 
@@ -664,7 +691,7 @@ describe("the rail — foot: sync, theme, user", () => {
     authorName = null;
     email = null;
     renderRail();
-    expect(await screen.findByText(de["shell.rail.user"])).toBeTruthy();
+    expect(await screen.findByText(catalogText(de, "shell.rail.user"))).toBeTruthy();
     expect(screen.queryByText("HC")).toBeNull();
   });
 });

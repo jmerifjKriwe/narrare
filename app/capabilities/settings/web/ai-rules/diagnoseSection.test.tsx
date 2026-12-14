@@ -22,7 +22,7 @@ vi.mock("@shell/lib/api/client", () => ({
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import { apiMock, reply } from "@shell/lib/test/api";
-import { de } from "@shell/lib/test/catalogs";
+import { catalogText, de } from "@shell/lib/test/catalogs";
 import { settings } from "@shell/lib/test/fixtures";
 
 import { DiagnoseSection } from "./diagnoseSection";
@@ -99,11 +99,11 @@ describe("the off face (board 9, p3-ki-aus)", () => {
 
     const card = await screen.findByTestId("driver-card");
     expect(card.getAttribute("data-driver-kind")).toBe("disabled");
-    expect(within(card).getByText(de["settings.ai.diag.disabledTitle"])).toBeTruthy();
-    expect(within(card).getByText(de["settings.ai.diag.disabledBody"])).toBeTruthy();
+    expect(within(card).getByText(catalogText(de, "settings.ai.diag.disabledTitle"))).toBeTruthy();
+    expect(within(card).getByText(catalogText(de, "settings.ai.diag.disabledBody"))).toBeTruthy();
     expect(within(card).queryByRole("link")).toBeNull();
-    expect(within(card).queryByText(de["settings.ai.diag.noAction"])).toBeNull();
-    expect(within(card).queryByText(de["errors.aiDisabled"])).toBeNull();
+    expect(within(card).queryByText(catalogText(de, "settings.ai.diag.noAction"))).toBeNull();
+    expect(within(card).queryByText(catalogText(de, "errors.aiDisabled"))).toBeNull();
   });
 
   it("the switch is unchecked and named for the way back; the board's hint rides it", async () => {
@@ -114,7 +114,7 @@ describe("the off face (board 9, p3-ki-aus)", () => {
     expect(control.getAttribute("role")).toBe("switch");
     expect(control.getAttribute("aria-checked")).toBe("false");
     expect(control.getAttribute("id")).toBe("ai-master-switch");
-    expect(screen.getByText(de["settings.ai.diag.switchOnHint"])).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "settings.ai.diag.switchOnHint"))).toBeTruthy();
   });
 });
 
@@ -134,18 +134,18 @@ describe("the switch's two directions", () => {
     fireEvent.click(opener);
 
     await waitFor(() => expect(patches()).toHaveLength(1));
-    expect(patches()[0][0]).toBe("/api/settings");
+    expect(patches()[0]![0]).toBe("/api/settings");
     // The flag travels alone: no stored locale is read or re-sent, so a
     // concurrent language write in another tab can never be reverted. The
     // successful write's own invalidation refetch may follow; nothing may
     // precede the PATCH.
     expect(requests[atRest]).toBe("PATCH /api/settings");
-    expect(patches()[0][1].body).toEqual({ ai_disabled: false });
+    expect(patches()[0]![1].body).toEqual({ ai_disabled: false });
     await waitFor(() =>
       expect(screen.getByTestId("driver-card").getAttribute("data-driver-kind")).toBe("unconfigured"),
     );
     const card = screen.getByTestId("driver-card");
-    expect(within(card).getByText(de["settings.ai.diag.unconfiguredTitle"])).toBeTruthy();
+    expect(within(card).getByText(catalogText(de, "settings.ai.diag.unconfiguredTitle"))).toBeTruthy();
     const link = within(card).getByRole("link");
     expect(link.getAttribute("href")).toBe("#sektion-provider");
     // The switch followed the flag: on. And the keyboard keeps its place:
@@ -183,7 +183,7 @@ describe("the switch's two directions", () => {
     fireEvent.click(await screen.findByTestId("ai-master-switch"));
 
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText(de["app.aiOff.title"])).toBeTruthy();
+    expect(within(dialog).getByText(catalogText(de, "app.aiOff.title"))).toBeTruthy();
     expect(patches()).toHaveLength(0);
   });
 
@@ -199,10 +199,10 @@ describe("the switch's two directions", () => {
     fireEvent.click(screen.getByTestId("ai-off-continue"));
 
     await waitFor(() => expect(patches()).toHaveLength(1));
-    expect(patches()[0][0]).toBe("/api/settings");
+    expect(patches()[0]![0]).toBe("/api/settings");
     // Nothing is asked before the write: the PATCH is the very next request.
     expect(requests[atRest]).toBe("PATCH /api/settings");
-    expect(patches()[0][1].body).toEqual({ ai_disabled: true });
+    expect(patches()[0]![1].body).toEqual({ ai_disabled: true });
     await waitFor(() =>
       expect(screen.getByTestId("driver-card").getAttribute("data-driver-kind")).toBe("disabled"),
     );
@@ -229,7 +229,7 @@ describe("the switch's two directions", () => {
     renderSection();
     fireEvent.click(await screen.findByTestId("ai-master-switch"));
     await screen.findByRole("dialog");
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: de["app.aiOff.back"] }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: catalogText(de, "app.aiOff.back") }));
 
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(patches()).toHaveLength(0);
@@ -248,7 +248,7 @@ describe("the switch's two directions", () => {
 
     await waitFor(() => expect(patches()).toHaveLength(1));
     expect(requests[atRest]).toBe("PATCH /api/settings");
-    expect(patches()[0][1].body).toEqual({ ai_disabled: false });
+    expect(patches()[0]![1].body).toEqual({ ai_disabled: false });
   });
 
   it("a refused write appears in the usual notice form, and the switch keeps its truth", async () => {
@@ -258,7 +258,7 @@ describe("the switch's two directions", () => {
     fireEvent.click(await screen.findByTestId("ai-master-switch"));
 
     const alert = await screen.findByTestId("ai-master-switch-error");
-    expect(alert.textContent).toBe(de["errors.refused"]);
+    expect(alert.textContent).toBe(catalogText(de, "errors.refused"));
     // The write never landed, so the driver's word stands: off.
     expect(screen.getByTestId("ai-master-switch").getAttribute("aria-checked")).toBe("false");
   });
@@ -275,9 +275,9 @@ describe("the switch rides every driver state (R1)", () => {
       expect(card.getAttribute("data-driver-kind")).toBe(kind);
       // The switch is named for its one action; the label and its sr-only
       // twin share the sentence, so the name is the assertion.
-      const control = within(card).getByRole("switch", { name: de["settings.ai.diag.switchOff"] });
+      const control = within(card).getByRole("switch", { name: catalogText(de, "settings.ai.diag.switchOff") });
       expect(control.getAttribute("aria-checked")).toBe("true");
-      expect(within(card).getByText(de["settings.ai.diag.switchOffHint"])).toBeTruthy();
+      expect(within(card).getByText(catalogText(de, "settings.ai.diag.switchOffHint"))).toBeTruthy();
     },
   );
 
@@ -292,6 +292,6 @@ describe("the switch rides every driver state (R1)", () => {
     driverKind = "configured";
     renderSection();
     const configuredCard = await screen.findByTestId("driver-card");
-    expect(within(configuredCard).getByText(de["settings.ai.diag.noAction"])).toBeTruthy();
+    expect(within(configuredCard).getByText(catalogText(de, "settings.ai.diag.noAction"))).toBeTruthy();
   });
 });

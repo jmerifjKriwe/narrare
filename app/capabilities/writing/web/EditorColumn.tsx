@@ -43,6 +43,7 @@
  * experience (D16), and „+ Szene 1 anlegen" starts it.
  */
 
+import type { Editor } from "@tiptap/core";
 import type { Chapter, Novel } from "@shell/lib/api/client";
 import { type MessageKey, useTranslation } from "@shell/lib/i18n";
 import { capitalizedWord } from "@shell/lib/numberWords";
@@ -55,15 +56,9 @@ import { PromptBar } from "./PromptBar";
 import { SceneEditor } from "./SceneEditor";
 import type { SceneSplitRequest } from "./SceneSplit";
 import { Spinner } from "./TreeDialogs";
-import type { Continuation, SceneEntry } from "./workspace";
+import type { Continuation, SceneEntry, SinkController } from "./workspace";
 import { sceneCodeNumbers, sceneTitle, takeDeskFocus } from "./workspace";
-
-/** The brand serif, the BookCover pattern: one stack, read from the token. */
-const SERIF = "[font-family:var(--font-serif)]";
-
-/** The shell's focus ring on every control the column offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
+import { FOCUS, SERIF } from "@shell/ui/card";
 
 /** The draft's disabled tool door — the geometry stays, the action waits. */
 const DISABLED_DOOR =
@@ -101,7 +96,7 @@ function ChapterTargetPill({ chapter, onEditTarget }: { chapter: Chapter; onEdit
         onClick={onEditTarget}
         aria-label={t("writing.workspace.ribbon.targetEdit")}
         title={t("writing.workspace.ribbon.targetEdit")}
-        className={`rounded text-muted transition-colors hover:text-foreground ${FOCUS}`}
+        className={`flex h-6 min-w-6 items-center justify-center rounded text-muted transition-colors hover:text-foreground ${FOCUS}`}
       >
         <Icon name="write" size={12} />
       </button>
@@ -305,6 +300,9 @@ function ScenePaper({
   zenBusy,
   onSplit,
   splitRequest,
+  onReady,
+  onSplitPanel,
+  sink,
 }: {
   novel: Novel;
   entry: SceneEntry;
@@ -318,6 +316,12 @@ function ScenePaper({
   zenBusy: boolean;
   onSplit?: (request: SceneSplitRequest) => Promise<MessageKey | null>;
   splitRequest?: { token: number; sceneId: string };
+  onReady?: (editor: Editor | null) => void;
+  onSplitPanel?: (open: boolean) => void;
+  /** The desk's active-only sink (stage 2, spec 8.5): the page derives
+   *  it — a proposal whose identity stopped matching the live document
+   *  never reaches this editor. Absent, no preview stands. */
+  sink?: SinkController;
 }) {
   const t = useTranslation();
   const code = sceneCodeNumbers(entry);
@@ -376,8 +380,11 @@ function ScenePaper({
             overlayOpen={overlayOpen}
             language={novel.language ?? null}
             editable={!zenBusy}
-            onSplit={onSplit}
-            splitRequest={splitRequest}
+            {...(onSplit !== undefined ? { onSplit } : {})}
+            {...(splitRequest !== undefined ? { splitRequest } : {})}
+            {...(onReady !== undefined ? { onReady } : {})}
+            {...(onSplitPanel !== undefined ? { onSplitPanel } : {})}
+            {...(sink !== undefined ? { sink } : {})}
             onChange={(body) => {
               setWords(countWords(body));
               onBodyChange(body);
@@ -430,6 +437,9 @@ export function EditorColumn({
   inert = false,
   onSplit,
   splitRequest,
+  onReady,
+  onSplitPanel,
+  sink,
 }: {
   novel: Novel;
   /** The active scene — null on the empty faces. */
@@ -476,6 +486,14 @@ export function EditorColumn({
   onSplit?: (request: SceneSplitRequest) => Promise<MessageKey | null>;
   /** A menu-originated split for this scene — the page's request token. */
   splitRequest?: { token: number; sceneId: string };
+  /** The live editor instance up to the page (stage 2, spec 8.2.1): the
+   *  sink controller subscribes to it; null on unmount clears it. */
+  onReady?: (editor: Editor | null) => void;
+  /** The split panel's open report up to the page (stage 2, spec 8.7). */
+  onSplitPanel?: (open: boolean) => void;
+  /** The desk's active-only sink controller (stage 2, spec 8.5) —
+   *  forwarded to the scene paper; zen receives none. */
+  sink?: SinkController;
 }) {
   const t = useTranslation();
   // An absent door stays inert rather than falling back to a retry that
@@ -512,8 +530,11 @@ export function EditorColumn({
             continuation={continuation}
             overlayOpen={overlayOpen}
             zenBusy={zenBusy}
-            onSplit={onSplit}
-            splitRequest={splitRequest}
+            {...(onSplit !== undefined ? { onSplit } : {})}
+            {...(splitRequest !== undefined ? { splitRequest } : {})}
+            {...(onReady !== undefined ? { onReady } : {})}
+            {...(onSplitPanel !== undefined ? { onSplitPanel } : {})}
+            {...(sink !== undefined ? { sink } : {})}
           />
         ) : emptyChapter ? (
           /* Kachel 4 — the empty chapter: the scene explained, the
@@ -531,7 +552,7 @@ export function EditorColumn({
             <button
               type="button"
               onClick={onCreateScene}
-              className={`mt-3 flex items-center gap-1 rounded bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-all hover:opacity-95 ${FOCUS}`}
+              className={`mt-3 flex items-center gap-1 rounded bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-opacity hover:opacity-95 ${FOCUS}`}
             >
               <Icon name="plus" size={13} />
               <span>{t("writing.workspace.emptyChapter.action")}</span>

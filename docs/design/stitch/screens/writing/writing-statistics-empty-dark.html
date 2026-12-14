@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="de"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Atelier / Statistiken — Narrare</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;0,600;1,400&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "outline-variant": "#3D372E",
+            "on-primary": "#1D140D",
+            "area-chat": "#72A5C3",
+            "surface-dim": "#16140F",
+            "bg-panel-light": "#1C1914",
+            "tertiary-fixed-dim": "#fcb882",
+            "primary": "#D39562",
+            "text-muted-light": "#89867F",
+            "surface": "#16140F",
+            "bg-soft-dark": "#2C2922",
+            "secondary-fixed-dim": "#e3bfb2",
+            "inverse-primary": "#ffb695",
+            "error": "#F27474",
+            "on-tertiary": "#1D140D",
+            "surface-variant": "#3A352C",
+            "secondary-container": "#2C2922",
+            "secondary": "#ABA391",
+            "area-settings": "#ABA391",
+            "primary-fixed": "#D39562",
+            "on-primary-fixed": "#1D140D",
+            "on-error-container": "#F27474",
+            "cover-sepia": "#D39562",
+            "background": "#16140F",
+            "cover-pale": "#2C2922",
+            "inverse-on-surface": "#16140F",
+            "tertiary": "#D88D68",
+            "state-danger": "#F27474",
+            "on-error": "#1D140D",
+            "rule-light": "#302D28",
+            "on-surface": "#DFDEDA",
+            "on-secondary-fixed": "#DFDEDA",
+            "rule-dark": "#302D28",
+            "tertiary-container": "#302111",
+            "on-tertiary-fixed": "#DFDEDA",
+            "on-tertiary-fixed-variant": "#89867F",
+            "cover-ink": "#DFDEDA",
+            "outline": "#564E43",
+            "bg-card-light": "#211F1A",
+            "error-container": "#331515",
+            "on-surface-variant": "#89867F",
+            "bg-soft-light": "#2C2922",
+            "on-primary-container": "#1D140D",
+            "state-success": "#52D47E",
+            "on-secondary-fixed-variant": "#89867F",
+            "state-warning": "#E5A84B",
+            "on-background": "#DFDEDA",
+            "text-foreground-dark": "#DFDEDA",
+            "bg-panel-dark": "#1C1914",
+            "text-muted-dark": "#89867F",
+            "on-tertiary-container": "#E5A84B",
+            "inverse-surface": "#DFDEDA",
+            "on-primary-fixed-variant": "#1D140D",
+            "border-light": "#35332D",
+            "bg-card-dark": "#211F1A",
+            "on-secondary": "#1D140D",
+            "surface-container-highest": "#2E2A23",
+            "area-planning": "#C686C0",
+            "border-dark": "#35332D",
+            "surface-bright": "#2E2A23",
+            "surface-container-low": "#191611",
+            "surface-container-lowest": "#100E0A",
+            "primary-fixed-dim": "#D39562",
+            "amber-focus": "#F2AD73",
+            "amber-focus-dark": "#F2AD73",
+            "on-secondary-container": "#DFDEDA",
+            "surface-container-high": "#27241E",
+            "surface-tint": "#D39562",
+            "bg-canvas-light": "#16140F",
+            "surface-container": "#211F1A",
+            "primary-container": "#D39562",
+            "secondary-fixed": "#2C2922",
+            "bg-canvas-dark": "#16140F",
+            "area-knowledge": "#B4B65B",
+            "tertiary-fixed": "#302111",
+            "area-writing": "#D88D68"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "rail-collapsed": "3rem",
+            "space-md": "1rem",
+            "space-xl": "2rem",
+            "prose-max-width": "34rem",
+            "rail-expanded": "10.5rem",
+            "margin": "1.5rem",
+            "gutter": "1rem",
+            "space-lg": "1.5rem",
+            "space-sm": "0.5rem",
+            "space-xs": "0.25rem",
+            "dock-width": "21rem",
+            "container-max": "75rem"
+          },
+          "fontFamily": {
+            "label-default": ["Plus Jakarta Sans"],
+            "headline-emph": ["Plus Jakarta Sans"],
+            "body-default": ["Plus Jakarta Sans"],
+            "eyebrow-tracked": ["Plus Jakarta Sans"],
+            "meta-default": ["Plus Jakarta Sans"],
+            "prose-editorial": ["EB Garamond"],
+            "headline-title": ["Plus Jakarta Sans"],
+            "prose-heading-2": ["EB Garamond"],
+            "headline-hero": ["Plus Jakarta Sans"],
+            "prose-heading-1": ["EB Garamond"]
+          },
+          "fontSize": {
+            "label-default": ["13px", { "lineHeight": "18px", "fontWeight": "500" }],
+            "headline-emph": ["15px", { "lineHeight": "22px", "fontWeight": "600" }],
+            "body-default": ["14px", { "lineHeight": "22px", "fontWeight": "400" }],
+            "eyebrow-tracked": ["11px", { "lineHeight": "16px", "letterSpacing": "0.08em", "fontWeight": "600" }],
+            "meta-default": ["12px", { "lineHeight": "17px", "fontWeight": "400" }],
+            "prose-editorial": ["18px", { "lineHeight": "31.5px", "letterSpacing": "0.01em", "fontWeight": "400" }],
+            "headline-title": ["20px", { "lineHeight": "26px", "letterSpacing": "-0.015em", "fontWeight": "600" }],
+            "prose-heading-2": ["21px", { "lineHeight": "28px", "fontWeight": "600" }],
+            "headline-hero": ["28px", { "lineHeight": "32px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "prose-heading-1": ["26px", { "lineHeight": "34px", "letterSpacing": "-0.01em", "fontWeight": "600" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+      font-size: 20px;
+      line-height: 1;
+    }
+    .nav-rail:hover .rail-label,
+    .nav-rail:focus-within .rail-label {
+      opacity: 1;
+      transform: translateX(0);
+    }
+    .rail-label {
+      opacity: 0;
+      transform: translateX(-4px);
+      transition: opacity 150ms ease, transform 150ms ease;
+    }
+  </style>
+</head>
+<body class="bg-bg-canvas-light dark:bg-bg-canvas-dark text-cover-ink dark:text-text-foreground-dark font-body-default text-body-default antialiased selection:bg-primary-fixed selection:text-on-primary-fixed">
+<aside aria-label="Hauptnavigation" class="nav-rail group fixed top-0 left-0 h-screen z-40 flex flex-col justify-between py-space-md bg-bg-panel-light dark:bg-bg-panel-dark border-r border-border-light dark:border-border-dark w-rail-collapsed hover:w-rail-expanded transition-all duration-200 overflow-hidden">
+<div class="flex flex-col gap-space-md">
+<div class="flex items-center px-3 h-8 gap-3 shrink-0">
+<div class="w-6 h-6 rounded bg-primary-container text-on-primary flex items-center justify-center shrink-0 font-prose-heading-2 text-prose-heading-2">
+          N
+        </div>
+<div class="rail-label flex flex-col min-w-0 whitespace-nowrap">
+<span class="font-headline-title text-headline-title text-cover-ink dark:text-text-foreground-dark leading-none">Atelier</span>
+<span class="font-meta-default text-meta-default text-text-muted-light dark:text-text-muted-dark">Lokal gespeichert</span>
+</div>
+</div>
+<nav class="flex flex-col gap-space-xs px-1.5 mt-space-sm">
+<a aria-current="page" class="flex items-center gap-3 px-2 py-2 rounded-lg text-primary dark:text-amber-focus-dark font-semibold bg-bg-soft-light dark:bg-bg-soft-dark transition-all duration-200 whitespace-nowrap" href="#">
+<span class="material-symbols-outlined shrink-0" data-icon="edit_note">edit_note</span>
+<span class="rail-label font-label-default text-label-default">Atelier</span>
+</a>
+<a class="flex items-center gap-3 px-2 py-2 rounded-lg text-text-muted-light dark:text-text-muted-dark hover:bg-bg-soft-light dark:hover:bg-bg-soft-dark hover:text-cover-ink dark:hover:text-text-foreground-dark transition-all duration-200 whitespace-nowrap" href="#">
+<span class="material-symbols-outlined shrink-0" data-icon="account_tree">account_tree</span>
+<span class="rail-label font-label-default text-label-default">Planung</span>
+</a>
+<a class="flex items-center gap-3 px-2 py-2 rounded-lg text-text-muted-light dark:text-text-muted-dark hover:bg-bg-soft-light dark:hover:bg-bg-soft-dark hover:text-cover-ink dark:hover:text-text-foreground-dark transition-all duration-200 whitespace-nowrap" href="#">
+<span class="material-symbols-outlined shrink-0" data-icon="hub">hub</span>
+<span class="rail-label font-label-default text-label-default">Wissen</span>
+</a>
+<a class="flex items-center gap-3 px-2 py-2 rounded-lg text-text-muted-light dark:text-text-muted-dark hover:bg-bg-soft-light dark:hover:bg-bg-soft-dark hover:text-cover-ink dark:hover:text-text-foreground-dark transition-all duration-200 whitespace-nowrap" href="#">
+<span class="material-symbols-outlined shrink-0" data-icon="forum">forum</span>
+<span class="rail-label font-label-default text-label-default">Assistent</span>
+</a>
+<a class="flex items-center gap-3 px-2 py-2 rounded-lg text-text-muted-light dark:text-text-muted-dark hover:bg-bg-soft-light dark:hover:bg-bg-soft-dark hover:text-cover-ink dark:hover:text-text-foreground-dark transition-all duration-200 whitespace-nowrap" href="#">
+<span class="material-symbols-outlined shrink-0" data-icon="settings">settings</span>
+<span class="rail-label font-label-default text-label-default">Einstellungen</span>
+</a>
+</nav>
+</div>
+<div class="px-2.5 flex items-center gap-3 whitespace-nowrap">
+<div class="w-7 h-7 rounded-full bg-bg-soft-light dark:bg-bg-soft-dark border border-border-light dark:border-border-dark flex items-center justify-center shrink-0 text-text-muted-light dark:text-text-muted-dark font-meta-default text-meta-default" title="Autorenprofil">
+        A
+      </div>
+<span class="rail-label font-meta-default text-meta-default text-text-muted-light dark:text-text-muted-dark">Autorenprofil</span>
+</div>
+</aside>
+<div class="pl-rail-collapsed min-h-screen flex flex-col">
+<header class="sticky top-0 z-30 flex justify-between items-center w-full px-space-lg h-12 bg-bg-panel-light dark:bg-bg-panel-dark border-b border-border-light dark:border-border-dark">
+<div class="flex items-center gap-2">
+<span class="font-label-default text-label-default text-cover-ink dark:text-text-foreground-dark">Atelier / Statistiken</span>
+</div>
+<div class="flex items-center gap-1">
+<button aria-label="Suchen" class="w-8 h-8 rounded-lg flex items-center justify-center text-text-muted-light dark:text-text-muted-dark hover:bg-bg-soft-light dark:hover:bg-bg-soft-dark hover:text-cover-ink dark:hover:text-text-foreground-dark transition-colors duration-150" type="button">
+<span class="material-symbols-outlined" data-icon="search">search</span>
+</button>
+<button aria-label="Erscheinungsbild wechseln" class="w-8 h-8 rounded-lg flex items-center justify-center text-text-muted-light dark:text-text-muted-dark hover:bg-bg-soft-light dark:hover:bg-bg-soft-dark hover:text-cover-ink dark:hover:text-text-foreground-dark transition-colors duration-150" id="theme-toggle" type="button">
+<span class="material-symbols-outlined" data-icon="dark_mode">dark_mode</span>
+</button>
+</div>
+</header>
+<main class="flex-1 w-full max-w-container-max mx-auto px-space-lg py-space-xl flex flex-col gap-space-lg">
+<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-space-md">
+<h1 class="font-prose-heading-1 text-prose-heading-1 text-cover-ink dark:text-text-foreground-dark">Statistiken</h1>
+<div aria-label="Zeitraum wählen" class="inline-flex items-center p-0.5 rounded-lg bg-bg-soft-light dark:bg-bg-soft-dark border border-border-light dark:border-border-dark self-start sm:self-auto" role="group">
+<button class="window-btn px-3 py-1 rounded font-label-default text-label-default text-text-muted-light dark:text-text-muted-dark hover:text-cover-ink dark:hover:text-text-foreground-dark transition-colors duration-150" data-window="7" type="button">7 Tage</button>
+<button aria-pressed="true" class="window-btn px-3 py-1 rounded font-label-default text-label-default bg-bg-card-light dark:bg-bg-card-dark text-primary dark:text-amber-focus-dark border border-border-light dark:border-border-dark transition-colors duration-150" data-window="30" type="button">30 Tage</button>
+<button class="window-btn px-3 py-1 rounded font-label-default text-label-default text-text-muted-light dark:text-text-muted-dark hover:text-cover-ink dark:hover:text-text-foreground-dark transition-colors duration-150" data-window="90" type="button">90 Tage</button>
+<button class="window-btn px-3 py-1 rounded font-label-default text-label-default text-text-muted-light dark:text-text-muted-dark hover:text-cover-ink dark:hover:text-text-foreground-dark transition-colors duration-150" data-window="365" type="button">365 Tage</button>
+</div>
+</div>
+<section aria-label="Zusammenfassung" class="bg-bg-card-light dark:bg-bg-card-dark border border-border-light dark:border-border-dark rounded-xl grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 divide-y md:divide-y-0 md:divide-x divide-rule-light dark:divide-rule-dark">
+<div class="p-space-md flex flex-col gap-1">
+<span class="font-meta-default text-meta-default text-text-muted-light dark:text-text-muted-dark">Gesamt im Zeitraum</span>
+<span class="font-headline-title text-headline-title text-cover-ink dark:text-text-foreground-dark tabular-nums">0 Wörter</span>
+</div>
+<div class="p-space-md flex flex-col gap-1">
+<span class="font-meta-default text-meta-default text-text-muted-light dark:text-text-muted-dark">Durchschnitt pro Tag</span>
+<span class="font-headline-title text-headline-title text-cover-ink dark:text-text-foreground-dark tabular-nums">0,0 W/Tag</span>
+</div>
+<div class="p-space-md flex flex-col gap-1">
+<span class="font-meta-default text-meta-default text-text-muted-light dark:text-text-muted-dark">Bester Tag</span>
+<span class="font-headline-title text-headline-title text-cover-ink dark:text-text-foreground-dark tabular-nums">—</span>
+</div>
+<div class="p-space-md flex flex-col gap-1">
+<span class="font-meta-default text-meta-default text-text-muted-light dark:text-text-muted-dark">Aktive Tage</span>
+<span class="font-headline-title text-headline-title text-cover-ink dark:text-text-foreground-dark tabular-nums">0</span>
+</div>
+<div class="p-space-md flex flex-col gap-1">
+<span class="font-meta-default text-meta-default text-text-muted-light dark:text-text-muted-dark">Heute</span>
+<span class="font-headline-title text-headline-title text-cover-ink dark:text-text-foreground-dark tabular-nums">0 Wörter</span>
+</div>
+<div class="p-space-md flex flex-col gap-1">
+<span class="font-meta-default text-meta-default text-text-muted-light dark:text-text-muted-dark">Aktuelle Serie</span>
+<span class="font-headline-title text-headline-title text-cover-ink dark:text-text-foreground-dark tabular-nums">0 Tage</span>
+<span class="font-meta-default text-meta-default text-text-muted-light dark:text-text-muted-dark">unabhängig vom Zeitraum</span>
+</div>
+</section>
+<section aria-label="Tagesverlauf" class="bg-bg-card-light dark:bg-bg-card-dark border border-border-light dark:border-border-dark rounded-xl p-space-lg flex flex-col gap-space-md">
+<div class="flex items-center justify-between">
+<h2 class="font-headline-emph text-headline-emph text-cover-ink dark:text-text-foreground-dark" id="chart-heading">Tagesverlauf (30 Tage)</h2>
+</div>
+<div class="pt-space-lg pb-space-xs">
+<div class="h-36 flex items-end gap-1.5 border-b border-border-light dark:border-border-dark pb-0" id="daily-chart">
+</div>
+<div class="flex justify-end pt-space-xs">
+<span class="font-meta-default text-meta-default text-primary dark:text-amber-focus-dark">Heute</span>
+</div>
+</div>
+</section>
+<section aria-label="Buchaktivität" class="bg-bg-panel-light dark:bg-bg-panel-dark border border-border-light dark:border-border-dark rounded-xl py-space-xl px-space-lg flex items-center justify-center text-center">
+<p class="font-prose-editorial text-prose-editorial text-text-muted-light dark:text-text-muted-dark max-w-prose-max-width">
+          Noch keine Schreibaktivität — der erste Schreibtag beginnt mit dem ersten Kapitel.
+        </p>
+</section>
+</main>
+</div>
+<script>
+    (function () {
+      const chartContainer = document.getElementById('daily-chart');
+      const chartHeading = document.getElementById('chart-heading');
+      const windowButtons = document.querySelectorAll('.window-btn');
+      const themeToggle = document.getElementById('theme-toggle');
+
+      function renderEmptyBars(days) {
+        chartContainer.innerHTML = '';
+        for (let i = 0; i < days; i++) {
+          const isToday = i === days - 1;
+          const col = document.createElement('div');
+          col.className = 'flex-1 flex flex-col items-center justify-end h-full';
+          col.title = isToday ? 'Heute: 0 Wörter' : '0 Wörter';
+
+          const tick = document.createElement('div');
+          tick.className = isToday
+            ? 'w-full h-1 rounded-t bg-primary dark:bg-amber-focus-dark'
+            : 'w-full h-0.5 rounded-t bg-border-light dark:bg-border-dark';
+
+          col.appendChild(tick);
+          chartContainer.appendChild(col);
+        }
+      }
+
+      renderEmptyBars(30);
+
+      windowButtons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const days = Number(btn.getAttribute('data-window'));
+          windowButtons.forEach((b) => {
+            b.setAttribute('aria-pressed', 'false');
+            b.className = 'window-btn px-3 py-1 rounded font-label-default text-label-default text-text-muted-light dark:text-text-muted-dark hover:text-cover-ink dark:hover:text-text-foreground-dark transition-colors duration-150';
+          });
+          btn.setAttribute('aria-pressed', 'true');
+          btn.className = 'window-btn px-3 py-1 rounded font-label-default text-label-default bg-bg-card-light dark:bg-bg-card-dark text-primary dark:text-amber-focus-dark border border-border-light dark:border-border-dark transition-colors duration-150';
+          chartHeading.textContent = `Tagesverlauf (${days} Tage)`;
+          renderEmptyBars(days);
+        });
+      });
+
+      themeToggle.addEventListener('click', () => {
+        document.documentElement.classList.toggle('dark');
+      });
+    })();
+  </script>
+</body></html>

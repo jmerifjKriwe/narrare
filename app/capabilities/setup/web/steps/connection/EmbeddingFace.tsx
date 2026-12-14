@@ -6,9 +6,12 @@ import { formatNumber } from "@shell/lib/format";
 import { useTranslation, type MessageKey } from "@shell/lib/i18n";
 import { catalogs } from "@shell/lib/generated/catalogs";
 import { Icon } from "@shell/ui/icons";
+import { Button } from "@shell/ui/button";
+import { Input } from "@shell/ui/input";
 
 import { peekSecrets, setSecrets } from "../../connectionSecrets";
 import type { WizardPatch, WizardState } from "../../wizardState";
+import { FOCUS } from "@shell/ui/card";
 
 /**
  * The connection step's embedding face (spec §5.6, boards 1–4 and 7 of the
@@ -44,17 +47,10 @@ import type { WizardPatch, WizardState } from "../../wizardState";
  * reads appear in the app's usual notice form.
  */
 
-/** The shell's focus ring, every control this face offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
-
-/** The form's input face, the settings provider form's own. */
-const INPUT =
-  "h-9 w-full rounded border border-border bg-surface-container-lowest px-3 text-body text-foreground outline-none transition-shadow focus:border-focus focus:ring-1 focus:ring-focus";
-
-/** The secondary button: the probes and the download, the boards' bordered
- *  card-colored shape in the app's tokens. */
-const SECONDARY = `inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-1.5 text-label font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS}`;
+/** Task 10 (D8): the endpoint fields ride the shared Input and the
+ *  probe/download doors the shared Button — the local INPUT/SECONDARY
+ *  faces are retired; the field hints move into the hint slots, so
+ *  describedby names them (D8) instead of standing outside the label. */
 
 const CHIP = "inline-flex items-center gap-1 rounded px-2 py-0.5 text-meta font-medium";
 
@@ -216,7 +212,10 @@ export function EmbeddingFace({
           // (min_length 1); the probe stores nothing, so the localized
           // entry name is a throwaway label, never a saved row's.
           name: t("setup.connection.embed.probeName"),
-          dimensions: state.embedDimensions ?? undefined,
+          // Under exactOptionalPropertyTypes an unset truncation hint omits
+          // the key instead of carrying undefined into the probe body —
+          // absent is the wire's own meaning of "no hint".
+          ...(state.embedDimensions !== null ? { dimensions: state.embedDimensions } : {}),
         };
     try {
       const { data, error, response } = await client.POST("/api/settings/embedding-profiles/probe", { body });
@@ -384,8 +383,8 @@ export function EmbeddingFace({
                 } ${downloadingHere ? "cursor-default" : ""}`}
               >
                 <div className="space-y-1.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2">
                       {/* The selection control is the card's radio — the dot,
                           named by the card title — not the whole card: a radio
                           wrapping the card would nest the licence link, the
@@ -409,13 +408,18 @@ export function EmbeddingFace({
                             choose(entry.id);
                           }
                         }}
-                        className={`flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-full border ${FOCUS} ${
-                          isSelected ? "border-primary" : "border-outline-variant"
-                        }`}
+                        className={`flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center ${FOCUS}`}
                       >
-                        {isSelected && (
-                          <span aria-hidden="true" className="h-2 w-2 rounded-full bg-primary" />
-                        )}
+                        {/* D3: the focusable radio carries a 24px hit area;
+                            the 16px ring it draws stays the dense glyph. */}
+                        <span
+                          aria-hidden="true"
+                          className={`flex h-4 w-4 items-center justify-center rounded-full border ${
+                            isSelected ? "border-primary" : "border-outline-variant"
+                          }`}
+                        >
+                          {isSelected && <span className="h-2 w-2 rounded-full bg-primary" />}
+                        </span>
                       </div>
                       <h3
                         id={`embed-card-${entry.id}-name`}
@@ -463,7 +467,7 @@ export function EmbeddingFace({
                       target="_blank"
                       rel="noreferrer"
                       onClick={(event) => event.stopPropagation()}
-                      className={`inline-flex items-center gap-1 text-meta text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
+                      className={`inline-flex min-h-6 items-center gap-1 text-meta text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
                     >
                       <Icon name="openInNew" size={12} />
                       {entry.license_key !== null && isCatalogKey(entry.license_key)
@@ -483,7 +487,7 @@ export function EmbeddingFace({
                       download, so no unlock stands waiting on the tick (the
                       probe is the card's own door and stays enabled). */}
                   {isSelected && entryGated && downloadable && (
-                    <label className="flex cursor-pointer select-none items-center gap-2 pt-1.5">
+                    <label className="flex min-h-6 cursor-pointer select-none items-center gap-2 pt-1.5">
                       <input
                         type="checkbox"
                         data-testid={`embed-licence-${entry.id}`}
@@ -553,27 +557,24 @@ export function EmbeddingFace({
                           its verified chip (board 4). The licence gates it
                           (board 2's hint under the disabled button). */}
                       {isSelected && downloadable ? (
-                        <button
-                          type="button"
+                        <Button
+                          variant="secondary"
+                          size="md"
                           data-testid={`embed-download-${entry.id}`}
                           disabled={downloadBlocked || downloading}
                           onClick={(event) => {
                             event.stopPropagation();
                             askDownload(entry);
                           }}
-                          className={`${SECONDARY} self-start disabled:cursor-not-allowed disabled:opacity-60`}
+                          className="self-start"
                         >
                           {t("setup.connection.embed.download")}
-                        </button>
+                        </Button>
                       ) : (
                         !isSelected && (
-                          <button
-                            type="button"
-                            disabled
-                            className={`${SECONDARY} cursor-not-allowed self-start opacity-60`}
-                          >
+                          <Button variant="secondary" size="md" disabled className="self-start">
                             {t("setup.connection.embed.download")}
-                          </button>
+                          </Button>
                         )
                       )}
                       {isSelected && entryGated && !licence && downloadable && (
@@ -590,7 +591,7 @@ export function EmbeddingFace({
                   {isSelected && !downloadingHere && (
                     <div className="mt-1 flex w-full items-center border-t border-rule pt-3">
                       {probe.status === "failed" ? (
-                        <div className="flex w-full flex-col gap-3 rounded-lg border border-danger/35 bg-danger/10 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="flex w-full flex-col gap-3 rounded-[var(--radius-surface)] border border-danger/35 bg-danger/10 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between">
                           <div className="flex items-start gap-2.5 text-danger sm:items-center">
                             <span className="mt-0.5 shrink-0 sm:mt-0">
                               <Icon name="warning" size={18} />
@@ -604,16 +605,17 @@ export function EmbeddingFace({
                               )}
                             </span>
                           </div>
-                          <button
-                            type="button"
+                          <Button
+                            variant="secondary"
+                            size="md"
+                            className="shrink-0"
                             onClick={(event) => {
                               event.stopPropagation();
                               void runProbe();
                             }}
-                            className={`${SECONDARY} shrink-0`}
                           >
                             {t("setup.connection.embed.retry")}
-                          </button>
+                          </Button>
                         </div>
                       ) : probe.status === "ok" ? (
                         <p className="flex items-center gap-1.5 text-meta font-medium text-success tabular-nums">
@@ -625,15 +627,15 @@ export function EmbeddingFace({
                           </span>
                         </p>
                       ) : (
-                        <button
-                          type="button"
+                        <Button
+                          variant="secondary"
+                          size="md"
                           data-testid={`embed-probe-${entry.id}`}
                           onClick={(event) => {
                             event.stopPropagation();
                             void runProbe();
                           }}
                           disabled={entry.state !== "ready" || probe.status === "probing"}
-                          className={`${SECONDARY} ${entry.state !== "ready" || probe.status === "probing" ? "cursor-not-allowed opacity-60" : ""}`}
                         >
                           <span className="text-primary">
                             <Icon name="spark" size={16} />
@@ -643,7 +645,7 @@ export function EmbeddingFace({
                               ? t("setup.connection.embed.probing")
                               : t("setup.connection.embed.probe")}
                           </span>
-                        </button>
+                        </Button>
                       )}
                     </div>
                   )}
@@ -654,94 +656,62 @@ export function EmbeddingFace({
         </div>
       ) : (
         /* „Benutzerdefiniert" (D4): the endpoint form, board 7 — the fields,
-           the container and mask hints, the by-value probe. The hints sit
-           outside their labels, so a field's accessible name stays its own. */
+           the container and mask hints, the by-value probe. Task 10 (D8):
+           the hints ride the shared Input's hint slot, so describedby
+           names them while the label stays the field's accessible name. */
         <div className="space-y-4">
           <div className="grid grid-cols-1 gap-x-6 gap-y-4 md:grid-cols-2">
-            <div className="space-y-1">
-              <label>
-                <span className="mb-1 block text-label font-medium text-foreground">
-                  {t("setup.connection.embed.endpoint.baseUrl")}
-                </span>
-                <input
-                  id="embed-base-url"
-                  type="text"
-                  value={state.embedUrl}
-                  onChange={(event) => {
-                    clearProbe();
-                    update({ embedUrl: event.target.value });
-                  }}
-                  className={`${INPUT} font-mono text-meta`}
-                />
-              </label>
-              <span className="block text-meta leading-relaxed text-muted">
-                {t("setup.connection.embed.endpoint.containerHint")}
-              </span>
-            </div>
+            <Input
+              id="embed-base-url"
+              label={t("setup.connection.embed.endpoint.baseUrl")}
+              hint={t("setup.connection.embed.endpoint.containerHint")}
+              type="text"
+              value={state.embedUrl}
+              onChange={(event) => {
+                clearProbe();
+                update({ embedUrl: event.target.value });
+              }}
+              className="font-mono"
+            />
 
-            <div className="space-y-1">
-              <label>
-                <span className="mb-1 block text-label font-medium text-foreground">
-                  {t("setup.connection.embed.endpoint.apiKey")}
-                </span>
-                <input
-                  id="embed-api-key"
-                  type="password"
-                  autoComplete="off"
-                  onChange={(event) => writeKey(event.target.value)}
-                  className={INPUT}
-                />
-              </label>
-              <span className="block text-meta leading-relaxed text-muted">
-                {t("setup.connection.embed.endpoint.keyHint")}
-              </span>
-            </div>
+            <Input
+              id="embed-api-key"
+              label={t("setup.connection.embed.endpoint.apiKey")}
+              hint={t("setup.connection.embed.endpoint.keyHint")}
+              type="password"
+              autoComplete="off"
+              onChange={(event) => writeKey(event.target.value)}
+            />
 
-            <div className="space-y-1">
-              <label>
-                <span className="mb-1 block text-label font-medium text-foreground">
-                  {t("setup.connection.embed.endpoint.model")}
-                </span>
-                <input
-                  id="embed-model"
-                  type="text"
-                  value={state.embedModel}
-                  onChange={(event) => {
-                    clearProbe();
-                    update({ embedModel: event.target.value });
-                  }}
-                  className={INPUT}
-                />
-              </label>
-              <span className="block text-meta leading-relaxed text-muted">
-                {t("setup.connection.embed.endpoint.modelHint")}
-              </span>
-            </div>
+            <Input
+              id="embed-model"
+              label={t("setup.connection.embed.endpoint.model")}
+              hint={t("setup.connection.embed.endpoint.modelHint")}
+              type="text"
+              value={state.embedModel}
+              onChange={(event) => {
+                clearProbe();
+                update({ embedModel: event.target.value });
+              }}
+            />
 
-            <div className="space-y-1">
-              <label>
-                <span className="mb-1 block text-label font-medium text-foreground">
-                  {t("setup.connection.embed.endpoint.dimensions")}
-                </span>
-                <input
-                  id="embed-dimensions"
-                  type="number"
-                  min={1}
-                  value={state.embedDimensions ?? ""}
-                  onChange={(event) => {
-                    clearProbe();
-                    const parsed = Number.parseInt(event.target.value, 10);
-                    update({ embedDimensions: Number.isNaN(parsed) || parsed < 1 ? null : parsed });
-                  }}
-                  className={INPUT}
-                />
-              </label>
-            </div>
+            <Input
+              id="embed-dimensions"
+              label={t("setup.connection.embed.endpoint.dimensions")}
+              type="number"
+              min={1}
+              value={state.embedDimensions ?? ""}
+              onChange={(event) => {
+                clearProbe();
+                const parsed = Number.parseInt(event.target.value, 10);
+                update({ embedDimensions: Number.isNaN(parsed) || parsed < 1 ? null : parsed });
+              }}
+            />
           </div>
 
           <div className="flex items-center border-t border-rule pt-4">
             {probe.status === "failed" ? (
-              <div className="flex w-full flex-col gap-3 rounded-lg border border-danger/35 bg-danger/10 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex w-full flex-col gap-3 rounded-[var(--radius-surface)] border border-danger/35 bg-danger/10 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex items-start gap-2.5 text-danger sm:items-center">
                   <span className="mt-0.5 shrink-0 sm:mt-0">
                     <Icon name="warning" size={18} />
@@ -755,9 +725,9 @@ export function EmbeddingFace({
                     )}
                   </span>
                 </div>
-                <button type="button" onClick={() => void runProbe()} className={`${SECONDARY} shrink-0`}>
+                <Button variant="secondary" size="md" className="shrink-0" onClick={() => void runProbe()}>
                   {t("setup.connection.embed.retry")}
-                </button>
+                </Button>
               </div>
             ) : probe.status === "ok" ? (
               <p className="flex items-center gap-1.5 text-meta font-medium text-success tabular-nums">
@@ -769,8 +739,9 @@ export function EmbeddingFace({
                 </span>
               </p>
             ) : (
-              <button
-                type="button"
+              <Button
+                variant="secondary"
+                size="md"
                 data-testid="embed-endpoint-probe"
                 onClick={() => void runProbe()}
                 disabled={
@@ -778,13 +749,6 @@ export function EmbeddingFace({
                   state.embedModel.trim() === "" ||
                   probe.status === "probing"
                 }
-                className={`${SECONDARY} ${
-                  state.embedUrl.trim() === "" ||
-                  state.embedModel.trim() === "" ||
-                  probe.status === "probing"
-                    ? "cursor-not-allowed opacity-60"
-                    : ""
-                }`}
               >
                 <span className="text-primary">
                   <Icon name="spark" size={16} />
@@ -794,7 +758,7 @@ export function EmbeddingFace({
                     ? t("setup.connection.embed.probing")
                     : t("setup.connection.embed.probe")}
                 </span>
-              </button>
+              </Button>
             )}
           </div>
         </div>

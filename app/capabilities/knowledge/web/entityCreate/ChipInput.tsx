@@ -60,7 +60,7 @@ export function ChipInput({
         <label htmlFor={id} className="block text-meta font-medium text-foreground">
           {label}
         </label>
-        <span className="text-[11px] text-muted">{hint}</span>
+        <span id={`${id}-hint`} className="text-[11px] text-muted">{hint}</span>
       </div>
       <div className="flex min-h-8 flex-wrap items-center gap-1 rounded border border-border bg-surface-container-low px-2.5 py-1.5">
         {values.map((value) => (
@@ -87,6 +87,7 @@ export function ChipInput({
           value={draft}
           maxLength={NAME_MAX}
           placeholder={placeholder}
+          aria-describedby={`${id}-hint`}
           onChange={(event) => onDraftChange(event.target.value)}
           onBlur={commit}
           onKeyDown={(event) => {
@@ -94,7 +95,7 @@ export function ChipInput({
             event.preventDefault();
             commit();
           }}
-          className="min-w-[8rem] flex-1 bg-transparent text-body text-foreground outline-none placeholder:text-muted"
+          className="min-h-6 min-w-[8rem] flex-1 bg-transparent text-body text-foreground outline-none placeholder:text-muted"
         />
       </div>
     </div>

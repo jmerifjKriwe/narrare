@@ -23,10 +23,10 @@ from typing import TYPE_CHECKING
 
 from fastapi import FastAPI
 
-from app.api import static_delivery
+from app.api import error_handlers, static_delivery
 from app.api.origin_guard import OriginGuard
 from app.generated.capabilities import CAPABILITIES as REGISTERED
-from app.kernel.configuration import allowed_origins, validate_configuration
+from app.kernel.configuration import allowed_origins, hostnames_of, validate_configuration
 from app.kernel.db.migrate import prepare_database
 from app.kernel.db.session import CONFIG, DATABASE_URL, Session
 from app.kernel.jobs.router import router as jobs_router
@@ -195,9 +195,12 @@ def create_app(dist: Path | None = None) -> FastAPI:
     Mount the web shell only when that directory contains index.html.
     """
     app = FastAPI(title="Narrare", version=__version__, lifespan=lifespan)
-    # The CSRF boundary comes before every router: an unsafe request with a
-    # foreign Origin is refused before a route, dependency or session runs.
-    app.add_middleware(OriginGuard, allowed_origins=allowed_origins())
+    # The boundary comes before every router: a foreign Host, or an unsafe
+    # request with a foreign Origin, is refused before a route, dependency
+    # or session runs.
+    origins = allowed_origins()
+    app.add_middleware(OriginGuard, allowed_origins=origins, allowed_hosts=hostnames_of(origins))
+    error_handlers.register(app)
 
     for folder in sorted(path for path in CAPABILITIES.iterdir() if (path / "router.py").exists()):
         # nosemgrep

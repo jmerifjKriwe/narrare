@@ -1,3 +1,5 @@
+import {requireDefined} from "./guards";
+
 export type OutroCopy = {
   eyebrow: string;
   title: string;
@@ -29,11 +31,11 @@ export const INTRO_COPY_LINES: Record<string, string> = {
 };
 
 export function introCopy(locale: string): string {
-  return INTRO_COPY_LINES[locale] ?? INTRO_COPY_LINES.en;
+  return requireDefined(INTRO_COPY_LINES[locale] ?? INTRO_COPY_LINES.en, "Missing intro copy: en");
 }
 
 export function outroCopy(locale: string): OutroCopy {
-  return COPY[locale] ?? COPY.en;
+  return requireDefined(COPY[locale] ?? COPY.en, "Missing outro copy: en");
 }
 
 export function resolvedOutro(

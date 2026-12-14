@@ -31,7 +31,14 @@ from app.kernel.llm import catalog
 from app.kernel.llm.anthropic_messages import AnthropicMessagesProvider
 from app.kernel.llm.audit import audited_stream
 from app.kernel.llm.catalog import ModelInfo
-from app.kernel.llm.contract import DONE, CompletionEvent, CompletionRequest, Delta, Usage
+from app.kernel.llm.contract import (
+    DONE,
+    CompletionEvent,
+    CompletionRequest,
+    Delta,
+    UnknownProviderKindError,
+    Usage,
+)
 from app.kernel.llm.fake import FakeProvider
 from app.kernel.llm.models import (
     CUSTOM_OUTPUT_PROFILE,
@@ -40,6 +47,7 @@ from app.kernel.llm.models import (
     ProviderProfile,
 )
 from app.kernel.llm.openai_chat import OpenAIChatProvider
+from app.kernel.llm.provision import ProviderProvisionRefusedError
 from app.kernel.llm.repositories import AssignmentRepository, ProfileRepository, ProviderRepository
 from app.kernel.llm.resolution import (
     AI_DISABLED,
@@ -48,6 +56,7 @@ from app.kernel.llm.resolution import (
     AiDisabled,
     ResolvedProvider,
     environment_provider,
+    from_profile,
     require_provider,
     resolve_provider,
 )
@@ -773,6 +782,90 @@ async def test_a_provider_whose_key_is_lost_refuses_by_name(
 
     with pytest.raises(KeyUnavailableError, match=str(provider.id)):
         await _resolve(OWNER, "chat.ask")
+
+
+@pytest.mark.usefixtures("two_users")
+async def test_from_profile_refuses_a_keyed_suffix_named_stored_endpoint(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A legacy row saved before the strict rule: resolution refuses by name
+    instead of sending the stored key over cleartext http."""
+    monkeypatch.setenv("NARRE_KEYRING", "off")
+    monkeypatch.setenv("NARRE_SECRET_KEY", Fernet.generate_key().decode())
+    async with Session() as session:
+        providers = ProviderRepository(session, OWNER)
+        provider = await providers.create(
+            name="Legacy", kind="openai-chat", base_url="http://ollama.lan:11434/v1"
+        )
+        column = save_key(provider.id, "sk-test-secret")
+        await providers.update(provider, api_key=column, api_key_hint="cret")
+        profile = await ProfileRepository(session, OWNER).create(
+            name="Legacy model", provider_id=provider.id, model="m"
+        )
+        with pytest.raises(ProviderProvisionRefusedError) as refused:
+            from_profile(profile, provider)
+    assert refused.value.cleartext_fields == ("base_url",)
+
+
+@pytest.mark.usefixtures("two_users")
+async def test_from_profile_serves_a_keyed_private_ip_stored_endpoint(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The homelab layout that stays: a private IP literal with a key serves."""
+    monkeypatch.setenv("NARRE_KEYRING", "off")
+    monkeypatch.setenv("NARRE_SECRET_KEY", Fernet.generate_key().decode())
+    async with Session() as session:
+        providers = ProviderRepository(session, OWNER)
+        provider = await providers.create(
+            name="Homelab", kind="openai-chat", base_url="http://192.168.1.42:11434/v1"
+        )
+        column = save_key(provider.id, "sk-test-secret")
+        await providers.update(provider, api_key=column, api_key_hint="cret")
+        profile = await ProfileRepository(session, OWNER).create(
+            name="Homelab model", provider_id=provider.id, model="m"
+        )
+        resolved = from_profile(profile, provider)
+    assert isinstance(resolved.provider, OpenAIChatProvider)
+
+
+@pytest.mark.usefixtures("two_users")
+async def test_from_profile_serves_an_https_endpoint_with_a_suffix_named_models_url(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Completions never ride ``models_url``: a keyed https endpoint with a
+    legacy suffix-named list URL still resolves for calls; discovery keeps
+    vetting the list URL on its own path."""
+    monkeypatch.setenv("NARRE_KEYRING", "off")
+    monkeypatch.setenv("NARRE_SECRET_KEY", Fernet.generate_key().decode())
+    async with Session() as session:
+        providers = ProviderRepository(session, OWNER)
+        provider = await providers.create(
+            name="Cloud",
+            kind="openai-chat",
+            base_url=REMOTE,
+            models_url="http://lists.vendor.lan/v1/models",
+        )
+        column = save_key(provider.id, "sk-test-secret")
+        await providers.update(provider, api_key=column, api_key_hint="cret")
+        profile = await ProfileRepository(session, OWNER).create(
+            name="Cloud model", provider_id=provider.id, model="m"
+        )
+        resolved = from_profile(profile, provider)
+    assert isinstance(resolved.provider, OpenAIChatProvider)
+
+
+@pytest.mark.usefixtures("two_users")
+async def test_from_profile_refuses_an_unknown_provider_kind() -> None:
+    """A provider row carrying an unknown kind refuses by name in from_profile."""
+    async with Session() as session:
+        provider = await ProviderRepository(session, OWNER).create(
+            name="Mistral", kind="mistral", base_url=REMOTE
+        )
+        profile = await ProfileRepository(session, OWNER).create(
+            name="Mistral model", provider_id=provider.id, model="mistral-large"
+        )
+        with pytest.raises(UnknownProviderKindError, match="unknown kind"):
+            from_profile(profile, provider)
 
 
 @pytest.mark.usefixtures("two_users")

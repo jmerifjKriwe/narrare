@@ -72,10 +72,13 @@ log for the named cause:
 
 ## Every browser write is refused with 403
 
-A state-changing browser request must carry an allowed `Origin`. Safe reads
-still work, which is why the interface may load while creating, saving, setup
-and other writes fail. The API answers `403` with `cross-origin request
-refused`.
+A state-changing browser request must carry an allowed `Origin`, and every
+request must arrive under an allowed `Host` name. If the address in the
+browser bar is not configured, the API refuses the page itself — reads
+included. If only the Origin is missing or wrong (the Host name is
+configured, the browser origin is not), the interface may load while
+creating, saving, setup and other writes fail. Either way the API answers
+`403` with `cross-origin request refused`.
 
 The loopback origins on ports 3100 and 8000 are always allowed. Every other
 scheme, host or published port must be named exactly:

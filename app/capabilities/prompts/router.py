@@ -39,21 +39,15 @@ from app.capabilities.prompts.schemas import (
 )
 from app.capabilities.prompts.service import (
     LiveTestPrepared,
-    LiveTestRateLimitedError,
-    PromptNotFoundError,
-    PromptRefusedError,
     PromptService,
 )
 from app.kernel.auth import current_user_id
 from app.kernel.db.session import get_session
 from app.kernel.embeddings import AiDisabled, EmbeddingProvider, get_embedding_provider
-from app.kernel.errors import ErrorCode, NotConfiguredError, coded_detail
+from app.kernel.errors import ErrorCode, coded_detail
 from app.kernel.llm.audit import audited_stream
 from app.kernel.llm.contract import CompletionEvent, CompletionRequest, Message, error_code
 from app.kernel.llm.streaming import FinalizingStreamingResponse, answer_events
-from app.kernel.prompts import LiveContextMissingError
-from app.kernel.retrieval import EmbeddingMismatchError
-from app.kernel.secrets import KeyUnavailableError
 
 router = APIRouter(prefix="/api/prompts", tags=["prompts"])
 
@@ -91,38 +85,10 @@ _NOT_FOUND_RESPONSES: dict[int | str, dict[str, Any]] = {
 _KEY_RESPONSES = _NOT_FOUND_RESPONSES | _REFUSED_RESPONSES
 
 
-def _refused(error: PromptRefusedError) -> HTTPException:
-    """The gate's refusal as a 422 naming its reason, its detail and its fact.
-
-    The ``detail`` payload is flat and stable: ``reason`` first, the sentence
-    second, then the fact the cause names — a refusal whose cause names nothing
-    adds no key. The HTTP body nests that payload under ``detail``, as every
-    HTTPException does.
-    """
-    body: dict[str, object] = {"reason": error.reason, "detail": str(error)}
-    if error.line is not None:
-        body["line"] = error.line
-    if error.name is not None:
-        body["name"] = error.name
-    return HTTPException(status_code=422, detail=body)
-
-
-def _errors(error: Exception) -> HTTPException:
-    """The service vocabulary's mapping, shared by every route."""
-    if isinstance(error, PromptNotFoundError):
-        return HTTPException(status_code=404, detail=str(error))
-    if isinstance(error, PromptRefusedError):
-        return _refused(error)
-    return HTTPException(status_code=500, detail=str(error))
-
-
 @router.get("", response_model=list[PromptSummary], responses=_REFUSED_RESPONSES)
 async def list_prompts(service: ServiceDep, novel_id: UUID | None = None) -> list[PromptSummary]:
     """Every bundled prompt with its facts and its two override tiers."""
-    try:
-        return await service.list(novel_id)
-    except PromptRefusedError as error:
-        raise _refused(error) from None
+    return await service.list(novel_id)
 
 
 @router.get("/{key}", response_model=PromptDetail, responses=_KEY_RESPONSES)
@@ -132,10 +98,7 @@ async def get_prompt(
     novel_id: UUID | None = None,
 ) -> PromptDetail:
     """One prompt as the editor shows it: bundled source, legend, override."""
-    try:
-        return await service.detail(key, novel_id)
-    except (PromptNotFoundError, PromptRefusedError) as error:
-        raise _errors(error) from None
+    return await service.detail(key, novel_id)
 
 
 @router.put("/{key}", response_model=PromptDetail, responses=_KEY_RESPONSES)
@@ -145,10 +108,7 @@ async def put_prompt(
     payload: PromptSave,
 ) -> PromptDetail:
     """Validate and save the override for the scope; the fresh detail answers."""
-    try:
-        return await service.save(key, payload.content, payload.novel_id)
-    except (PromptNotFoundError, PromptRefusedError) as error:
-        raise _errors(error) from None
+    return await service.save(key, payload.content, payload.novel_id)
 
 
 @router.delete("/{key}", status_code=204, responses=_KEY_RESPONSES)
@@ -158,10 +118,7 @@ async def delete_prompt(
     novel_id: UUID | None = None,
 ) -> None:
     """Reset the override for the scope; the other tier is untouched."""
-    try:
-        await service.delete(key, novel_id)
-    except (PromptNotFoundError, PromptRefusedError) as error:
-        raise _errors(error) from None
+    await service.delete(key, novel_id)
 
 
 @router.get("/{key}/diff", response_model=PromptDiff, responses=_KEY_RESPONSES)
@@ -171,10 +128,7 @@ async def get_prompt_diff(
     novel_id: UUID | None = None,
 ) -> PromptDiff:
     """The bundled template against the override in force for the scope."""
-    try:
-        return await service.diff(key, novel_id)
-    except (PromptNotFoundError, PromptRefusedError) as error:
-        raise _errors(error) from None
+    return await service.diff(key, novel_id)
 
 
 @router.post("/{key}/preview", response_model=PromptPreview, responses=_KEY_RESPONSES)
@@ -194,15 +148,7 @@ async def preview_prompt(
     No model call, nothing persisted; a draft the sandbox refuses is the
     named 422, a contract failure the diagnostic inside the 200.
     """
-    try:
-        return await service.preview(key, novel_id, body.content if body is not None else None)
-    except (PromptNotFoundError, PromptRefusedError) as error:
-        raise _errors(error) from None
-
-
-def _coded(status: int, code: ErrorCode, detail: str) -> HTTPException:
-    """The live test's coded face: the code the surfaces localize, the detail."""
-    return HTTPException(status_code=status, detail=coded_detail(code, detail))
+    return await service.preview(key, novel_id, body.content if body is not None else None)
 
 
 def _live_test_responses() -> dict[int | str, dict[str, Any]]:
@@ -283,41 +229,12 @@ async def live_test_prompt(
     rides the key's task assignment and its own real context assembly; the
     answer streams and lands only in the audit row the task's calls share.
     """
-    try:
-        prepared = await service.prepare_live_test(
-            key,
-            payload.content if payload is not None else None,
-            payload.novel_id if payload is not None else None,
-            embeddings,
-        )
-    except PromptNotFoundError as error:
-        raise _errors(error) from None
-    except PromptRefusedError as error:
-        raise _refused(error) from None
-    except NotConfiguredError as error:
-        # The live test's model or its embedding boundary serves nothing: the
-        # coded 409 names which one, never a generic provider failure.
-        raise _coded(409, error.code, str(error)) from None
-    except LiveContextMissingError as error:
-        # The capability's real assembly found nothing to ride: the named
-        # 409, never a sample swap.
-        raise _coded(409, ErrorCode.NO_CONTEXT, str(error)) from None
-    except LiveTestRateLimitedError as error:
-        raise HTTPException(
-            status_code=429,
-            detail=coded_detail(ErrorCode.RATE_LIMITED, str(error)),
-            headers={"Retry-After": str(error.retry_after)},
-        ) from None
-    except KeyUnavailableError as error:
-        # The message names the row, never the key — safe to carry.
-        raise _coded(503, ErrorCode.KEY_UNAVAILABLE, str(error)) from None
-    except EmbeddingMismatchError as error:
-        raise _coded(
-            409,
-            ErrorCode.EMBEDDING_MISMATCH,
-            f"the stored corpus is embedded at width {error.stored}; "
-            f"this request embeds at {error.found}",
-        ) from None
+    prepared = await service.prepare_live_test(
+        key,
+        payload.content if payload is not None else None,
+        payload.novel_id if payload is not None else None,
+        embeddings,
+    )
     # Resolution and assembly read the request's session; the stream's only
     # write is the audit's own short session. The pooled connection goes back
     # before the provider stream holds the response open.
@@ -344,11 +261,15 @@ async def live_test_prompt(
         first = await anext(events)
     except StopAsyncIteration:
         await events.aclose()
-        raise _coded(502, ErrorCode.UNKNOWN, "the provider answered nothing") from None
+        raise HTTPException(
+            status_code=502, detail=coded_detail(ErrorCode.UNKNOWN, "the provider answered nothing")
+        ) from None
     except Exception as failure:
         await events.aclose()
         logger.exception("live test provider failed before its first token")
-        raise _coded(502, error_code(failure), str(failure)) from None
+        raise HTTPException(
+            status_code=502, detail=coded_detail(error_code(failure), str(failure))
+        ) from None
     return FinalizingStreamingResponse(
         _live_test_events(prepared, events, first),
         media_type="text/event-stream",

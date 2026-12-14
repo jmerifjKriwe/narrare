@@ -31,10 +31,8 @@ import { createPortal } from "react-dom";
 
 import { useTranslation } from "@shell/lib/i18n";
 import { Icon } from "@shell/ui/icons";
-
-/** The shell's focus ring on every control the menu offers. */
-const FOCUS =
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
+import { FOCUS } from "@shell/ui/card";
+import { menuWalkIndex } from "@shell/ui/menu";
 
 /** The popover's width — the shelf menu's w-64 narrowed to the column. */
 const PANEL_WIDTH = 192;
@@ -122,6 +120,29 @@ export function TreeMenu({
     if (!open) return;
     firstRowRef.current?.focus();
     function onKey(event: KeyboardEvent) {
+      // The shared menu walk (Task 6): Arrow keys cycle the rows with
+      // wrap, Home/End jump — the primitive Menu's walk, ported onto
+      // this portaled popover (its measured dock-and-flip positioning
+      // is the bespoke part the primitive does not carry).
+      if (
+        event.key === "ArrowDown" ||
+        event.key === "ArrowUp" ||
+        event.key === "Home" ||
+        event.key === "End"
+      ) {
+        // The walk only owns keys while focus stands inside the panel:
+        // tabbing out must not let a stray Home/End/arrow yank focus back.
+        if (!panelRef.current?.contains(document.activeElement)) return;
+        const rows = Array.from(
+          panelRef.current?.querySelectorAll<HTMLButtonElement>("button:not([disabled])") ?? [],
+        );
+        if (rows.length === 0) return;
+        event.preventDefault();
+        const current = rows.findIndex((row) => row === document.activeElement);
+        const target = menuWalkIndex(rows.length, current, event.key);
+        rows[target]?.focus();
+        return;
+      }
       if (event.key !== "Escape") return;
       event.preventDefault();
       setOpen(false);
@@ -156,7 +177,7 @@ export function TreeMenu({
         aria-controls={open ? panelId : undefined}
         aria-label={label}
         onClick={() => setOpen((previous) => !previous)}
-        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-colors hover:text-foreground ${FOCUS} ${
+        className={`flex h-6 min-w-6 shrink-0 items-center justify-center rounded text-muted transition-colors hover:text-foreground ${FOCUS} ${
           open ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
         }`}
       >

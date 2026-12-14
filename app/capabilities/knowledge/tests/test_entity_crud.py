@@ -34,7 +34,7 @@ OTHER_USER = uuid4()
 
 
 def _client() -> AsyncClient:
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    return AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost")
 
 
 async def _entities(*rows: tuple[str, str, str]) -> list[Entity]:
@@ -141,6 +141,9 @@ async def test_a_patch_is_validated_like_the_parse_contract() -> None:
         for name in ("", "   ", "x" * 201):
             refused = await client.patch(f"/api/knowledge/entities/{mira.id}", json={"name": name})
             assert refused.status_code == 422, name
+            detail = refused.json()["detail"]
+            assert detail["code"] == "entity-invalid"
+            assert detail["field"]
         unknown_type = await client.patch(
             f"/api/knowledge/entities/{mira.id}", json={"type": "idea"}
         )

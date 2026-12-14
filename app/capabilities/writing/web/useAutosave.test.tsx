@@ -121,7 +121,7 @@ describe("the debounce", () => {
     expect(api.PUT).not.toHaveBeenCalled();
     await tick(400);
     expect(api.PUT).toHaveBeenCalledTimes(1);
-    expect(api.PUT.mock.calls[0][1].body).toEqual({ body: "neu" });
+    expect(api.PUT.mock.calls[0]![1].body).toEqual({ body: "neu" });
     expect(result.current.status).toBe("saved");
   });
 });
@@ -170,7 +170,7 @@ describe("the flush", () => {
     expect(outcome).toBe("saved");
     expect(api.PUT).toHaveBeenCalledTimes(2);
     // The newer draft is written from the body the first answer landed.
-    expect(api.PUT.mock.calls[1][1].body).toEqual({
+    expect(api.PUT.mock.calls[1]![1].body).toEqual({
       body: "zweiter",
       expected_version: "v-next",
     });
@@ -194,7 +194,7 @@ describe("the refused write", () => {
     });
     expect(outcome).toBe("saved");
     expect(api.PUT).toHaveBeenCalledTimes(2);
-    expect(api.PUT.mock.calls[1][1].body).toEqual({ body: "verloren?" });
+    expect(api.PUT.mock.calls[1]![1].body).toEqual({ body: "verloren?" });
     expect(result.current.status).toBe("saved");
   });
 
@@ -209,7 +209,9 @@ describe("the refused write", () => {
     api.PUT.mockResolvedValueOnce(ok());
     await tick(AUTOSAVE_DELAY_MS);
     expect(result.current.status).toBe("saved");
-    expect(api.PUT.mock.calls[1][1].body).toEqual({ body: "zweit" });
+    const retryCall = api.PUT.mock.calls[1];
+    expect(retryCall).toBeDefined();
+    expect(retryCall![1].body).toEqual({ body: "zweit" });
   });
 
   it("a network throw is a failure too, not a crash", async () => {
@@ -250,7 +252,9 @@ describe("the stale body (two tabs, one scene)", () => {
     const { result } = mount("v1");
     act(() => result.current.schedule("Ein neuer Satz."));
     await tick(AUTOSAVE_DELAY_MS);
-    expect(api.PUT.mock.calls[0][1].body).toEqual({
+    const savedCall = api.PUT.mock.calls[0];
+    expect(savedCall).toBeDefined();
+    expect(savedCall![1].body).toEqual({
       body: "Ein neuer Satz.",
       expected_version: "v1",
     });
@@ -272,7 +276,9 @@ describe("the stale body (two tabs, one scene)", () => {
     await act(async () => {
       await result.current.flush();
     });
-    expect(api.PUT.mock.calls[1][1].body).toEqual({
+    const retryCall = api.PUT.mock.calls[1];
+    expect(retryCall).toBeDefined();
+    expect(retryCall![1].body).toEqual({
       body: "Meine Fassung.",
       expected_version: "v1",
     });
@@ -291,7 +297,9 @@ describe("the stale body (two tabs, one scene)", () => {
     rerender({ version: "v-other", epoch: "desk" });
     act(() => result.current.schedule("Meine Fassung."));
     await tick(AUTOSAVE_DELAY_MS);
-    expect(api.PUT.mock.calls[0][1].body).toEqual({
+    const savedCall = api.PUT.mock.calls[0];
+    expect(savedCall).toBeDefined();
+    expect(savedCall![1].body).toEqual({
       body: "Meine Fassung.",
       expected_version: "v1",
     });
@@ -306,7 +314,9 @@ describe("the stale body (two tabs, one scene)", () => {
     rerender({ version: "v-zen", epoch: "zen" });
     act(() => result.current.schedule("Aus dem frischen Dokument."));
     await tick(AUTOSAVE_DELAY_MS);
-    expect(api.PUT.mock.calls[0][1].body).toEqual({
+    const savedCall = api.PUT.mock.calls[0];
+    expect(savedCall).toBeDefined();
+    expect(savedCall![1].body).toEqual({
       body: "Aus dem frischen Dokument.",
       expected_version: "v-zen",
     });
@@ -323,7 +333,9 @@ describe("the stale body (two tabs, one scene)", () => {
     rerender({ version: "v-restored", epoch: "desk:1" });
     act(() => result.current.schedule("Der wiederhergestellte Text."));
     await tick(AUTOSAVE_DELAY_MS);
-    expect(api.PUT.mock.calls[0][1].body).toEqual({
+    const savedCall = api.PUT.mock.calls[0];
+    expect(savedCall).toBeDefined();
+    expect(savedCall![1].body).toEqual({
       body: "Der wiederhergestellte Text.",
       expected_version: "v-restored",
     });
@@ -339,13 +351,17 @@ describe("the stale body (two tabs, one scene)", () => {
     await act(async () => {
       await result.current.overwrite();
     });
-    expect(api.PUT.mock.calls[1][1].body).toEqual({ body: "Meine Fassung." });
+    const overwriteCall = api.PUT.mock.calls[1];
+    expect(overwriteCall).toBeDefined();
+    expect(overwriteCall![1].body).toEqual({ body: "Meine Fassung." });
     expect(result.current.conflict).toBe(false);
     expect(result.current.status).toBe("saved");
     // The next save carries the landed stamp, not the stale one.
     act(() => result.current.schedule("Weiter."));
     await tick(AUTOSAVE_DELAY_MS);
-    expect(api.PUT.mock.calls[2][1].body).toEqual({
+    const nextCall = api.PUT.mock.calls[2];
+    expect(nextCall).toBeDefined();
+    expect(nextCall![1].body).toEqual({
       body: "Weiter.",
       expected_version: "v2",
     });
@@ -391,7 +407,7 @@ describe("the read family and the chrome seam", () => {
       document.dispatchEvent(new Event("visibilitychange"));
     });
     expect(api.PUT).toHaveBeenCalledTimes(1);
-    expect(api.PUT.mock.calls[0][1].body).toEqual({ body: "Tab weg" });
+    expect(api.PUT.mock.calls[0]![1].body).toEqual({ body: "Tab weg" });
     delete (document as { visibilityState?: unknown }).visibilityState;
   });
 });

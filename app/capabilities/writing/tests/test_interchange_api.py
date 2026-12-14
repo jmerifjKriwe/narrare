@@ -43,7 +43,7 @@ OTHER_USER = UUID("00000000-0000-0000-0000-000000000002")
 
 
 def _client() -> AsyncClient:
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    return AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost")
 
 
 async def _create_novel(client: AsyncClient, title: str, chapter: str | None = None) -> UUID:
@@ -526,7 +526,7 @@ async def test_import_path_os_error_does_not_disclose_the_backend_detail(
     def denied(_path: Path) -> None:
         raise PermissionError(13, "Permission denied", str(_path))
 
-    monkeypatch.setattr("app.capabilities.writing.service.open_directory", denied)
+    monkeypatch.setattr("app.capabilities.writing.interchange.open_directory", denied)
     async with _client() as client:
         response = await client.post("/api/writing/novels/import", data={"path": str(existing)})
 
