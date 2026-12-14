@@ -522,7 +522,7 @@ export function StructureStep() {
                     <circle cx="350" cy="52" r="3.5" fill="currentColor" />
                   </svg>
                 </div>
-                <div className="grid grid-cols-5 border-t border-rule/60 pt-1 text-center text-eyebrow font-semibold uppercase tracking-wide text-muted sm:text-eyebrow sm:tracking-wider">
+                <div className="grid grid-cols-5 border-t border-rule/60 pt-1 text-center text-eyebrow font-semibold uppercase tracking-wide text-muted sm:tracking-wider">
                   <span className="text-left">{t("setup.structure.preview.beatExpos")}</span>
                   <span>{t("setup.structure.preview.beatInciting")}</span>
                   <span>{t("setup.structure.preview.beatMidpoint")}</span>
