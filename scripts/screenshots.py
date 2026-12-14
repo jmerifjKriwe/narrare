@@ -309,6 +309,8 @@ def _reopen_settings_dark(page: Page, settings: Locator, profile: Locator) -> No
 def _reopen_prompts_dark(page: Page, prompts: Locator) -> None:
     page.goto(f"{WEB}/settings/prompts")
     expect(prompts).to_be_visible()
+    expect(page.get_by_test_id("prompt-card")).to_have_count(6)
+    expect(page.get_by_test_id("prompts-editor")).to_be_visible()
 
 
 def _open_workspace(page: Page, novel_id: str) -> None:

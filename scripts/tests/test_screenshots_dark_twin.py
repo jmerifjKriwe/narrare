@@ -191,4 +191,6 @@ def test_reopen_prompts_dark_reopens_at_the_top(
 
     assert rig.page.gotos == [f"{screenshots.WEB}/settings/prompts"]
     assert ("visible", "testid", {}) in rig.calls
+    assert ("count", "testid", {"test_id": "prompt-card"}, 6) in rig.calls
+    assert ("visible", "testid", {"test_id": "prompts-editor"}) in rig.calls
     assert not any(call[0] in ("nth", "scroll") for call in rig.calls)
