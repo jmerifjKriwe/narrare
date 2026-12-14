@@ -608,6 +608,21 @@ def test_demo_videos_publish_adopts_an_open_film_pr() -> None:
     assert "git checkout" in script
     assert "git push" in script
     assert "continue-on-error" not in json.dumps(steps)
+    # The adopt push carries the fetched tip as an explicit lease. The push
+    # travels by token URL, which no configured remote maps, so an implicit
+    # lease reads "ref missing" and would reject every push onto an existing
+    # branch - the films would never land on the open PR. A foreign move of
+    # the branch between fetch and push still stays rejected: the expected
+    # tip is the fetched one, not "any".
+    assert "expected_sha=$(git rev-parse" in script
+    assert "--force-with-lease=refs/heads/${branch}:${expected_sha}" in script
+    # The adopted PR learns about the new films by a comment posted after
+    # the push: reviewer-authored body text stays untouched, and the stale
+    # first-run link is answered by the current run's.
+    push_at = script.index("git push")
+    comment_at = script.index("gh pr comment")
+    assert push_at < comment_at
+    assert "RUN_URL" in script[comment_at:]
 
 
 def test_demo_videos_decide_step_uses_the_shared_widening_core() -> None:

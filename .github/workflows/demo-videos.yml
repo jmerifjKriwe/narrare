@@ -217,6 +217,7 @@ jobs:
           IFS=',' read -ra recipe_ids <<< "$RECIPES"
           branch="chore/demo-videos-${RUN_ID}"
           pr_number=""
+          expected_sha=""
           # An already-open update PR must not swallow an explicit render
           # request: its branch is adopted, so the freshly rendered films
           # land there. A failed lookup, a missing head branch, a failed
@@ -245,6 +246,9 @@ jobs:
               git fetch --no-tags \
                 "https://x-access-token:${GITHUB_TOKEN}@github.com/${REPOSITORY}.git" \
                 "refs/heads/${pr_branch}:refs/remotes/origin/${pr_branch}"
+              # The tip the lease below expects: the fetched one, so a foreign
+              # move of the branch after this fetch still stays rejected.
+              expected_sha=$(git rev-parse "origin/${pr_branch}")
               git checkout -B "$pr_branch" "origin/${pr_branch}"
               branch="$pr_branch"
               ;;
@@ -269,7 +273,16 @@ jobs:
           # No `Demo videos: regenerate` footer: the merge back to main must
           # not retrigger this workflow.
           git commit -m "chore(demo-videos): regenerate demo films"
-          git push --force-with-lease "https://x-access-token:${GITHUB_TOKEN}@github.com/${REPOSITORY}.git" "HEAD:refs/heads/${branch}"
+          # The push travels by token URL, which no configured remote maps,
+          # so the lease must name the expected tip explicitly: an implicit
+          # lease reads "ref missing" here and would reject every push onto
+          # the existing adopt branch. The create path keeps the bare form —
+          # its branch cannot exist on the remote yet.
+          lease="--force-with-lease"
+          if [ -n "$expected_sha" ]; then
+            lease="--force-with-lease=refs/heads/${branch}:${expected_sha}"
+          fi
+          git push "$lease" "https://x-access-token:${GITHUB_TOKEN}@github.com/${REPOSITORY}.git" "HEAD:refs/heads/${branch}"
           if [ -z "$pr_number" ]; then
             gh pr create \
               --repo "$REPOSITORY" \
@@ -278,6 +291,8 @@ jobs:
               --title "Regenerated demo videos" \
               --body "Automated demo-film regeneration from the Demo videos workflow. Review the films in assets/video/ against the demo-sheets-<recipe> artifacts on run ${RUN_URL}, and merge if they look right."
           else
+            gh pr comment "$pr_number" --repo "$REPOSITORY" \
+              --body "Freshly rendered films from run ${RUN_URL} were pushed onto this branch. Review them against that run's demo-sheets-<recipe> artifacts — they supersede the sheets from the earlier run."
             echo "pushed the rendered films onto the open update PR #$pr_number ($branch)"
           fi
 
