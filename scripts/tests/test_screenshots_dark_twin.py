@@ -40,10 +40,6 @@ class FakeLocator:
         self._page.calls.append(("filter", has_text))
         return self
 
-    def nth(self, index: int) -> FakeLocator:
-        self._page.calls.append(("nth", index))
-        return self
-
 
 class FakePage:
     """The page surface the seams touch, recording every call."""
@@ -186,13 +182,13 @@ def test_reopen_settings_dark_scrolls_the_profile_back(
     assert ("scroll", "testid", "testid", 20) in rig.calls
 
 
-def test_reopen_prompts_dark_scrolls_the_sixth_card_back(
+def test_reopen_prompts_dark_reopens_at_the_top(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     rig = Rig(monkeypatch)
 
-    _reopen_prompts_dark(cast("Page", rig.page), rig.locator(), rig.locator())
+    _reopen_prompts_dark(cast("Page", rig.page), rig.locator())
 
     assert rig.page.gotos == [f"{screenshots.WEB}/settings/prompts"]
-    assert ("nth", 5) in rig.calls
-    assert ("scroll", "testid", "testid", 2) in rig.calls
+    assert ("visible", "testid", {}) in rig.calls
+    assert not any(call[0] in ("nth", "scroll") for call in rig.calls)
