@@ -1,37 +1,25 @@
-"""Decide which demo films a Screenshots-style push should regenerate.
+"""Decide whether the Demo videos workflow should regenerate the films.
 
-The `Demo videos` workflow asks one question on every push to ``main``: did
-a film-relevant path change, or did a commit ask for a run explicitly? This
-module answers it from git history so the decision is testable without
-GitHub, and it names the affected recipes so a package-only change renders
-one film instead of four.
+The `Demo videos` workflow runs on manual dispatch and on every push to
+``main``. Films are expensive and their bytes drift on every render, so
+a push regenerates only when a commit asks for it: the footer
+``Demo videos: regenerate`` in one of the range's non-merge commits. A
+manual dispatch is an explicit request and always regenerates every
+recipe. A push without the footer — including one that changes only the
+committed films under ``assets/video/`` — renders nothing: merging the
+film PR would otherwise re-render forever. The workflow carries no
+schedule, and no other event regenerates.
 
-The mapping is the contract the workflow documents in CONTRIBUTING.md and
-`docs/demos/README.md`: a web or capability-web production change, or the
-English catalog, can alter any recorded frame and selects every recipe;
-the shared capture/render core (`demo_video_cli`, the manifest, the
-capture modules beside them, the `video/` renderer), the scripted demo
-replies (`app/kernel/llm/fake.py`) and the bundled novel every recipe
-captures (`app/kernel/interchange/demos/dead-signal/`) likewise select
-all; a capture package or a recipe file selects only the recipes that use
-it. Files that cannot change a film never trigger a run: test and spec
-files, test helpers, typecheck-only config, non-English catalogs, the
-renderer's tests, docs and tooling-only config, the review-sheet and
-shutdown-watchdog helpers, the other bundled novels, documentation and
-the committed films themselves.
-
-Two details are shared with `scripts/screenshots_decide.py` through
-`scripts/regeneration_decide.py`, deliberately. Footer scanning uses
-``git log --no-merges``: GitHub writes an editable pull
-request title into the merge commit's body, and a title must not force a
-multi-minute film render. Changed paths are copied out whole and matched
-in process, so a long path list cannot die of SIGPIPE under ``pipefail``.
+Footer scanning uses ``git log --no-merges``: GitHub writes an editable
+pull request title into the merge commit's body, and a title must not
+force a multi-minute film render. The scan is shared with
+`scripts/screenshots_decide.py` through ``scripts/regeneration_decide.py``,
+deliberately, and every externally derived value is validated before it
+reaches an argv.
 
 The CLI prints ``run=``, ``reason=``, ``recipes=`` (comma-separated) and
-``recipes_json=`` (a JSON list for the workflow matrix). Manual dispatch
-and the schedule always regenerate every recipe; the explicit footers keep
-their precedence: ``Demo videos: regenerate`` wins over everything,
-``skip`` suppresses only when no film path changed.
+``recipes_json=`` (a JSON list for the workflow matrix). A dispatch or a
+regenerate footer selects every shipped recipe.
 """
 
 from __future__ import annotations
@@ -44,52 +32,24 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 from scripts.regeneration_decide import (
-    changed_files,
     commit_messages,
     footer_action,
     validate_range,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Sequence
 
 _SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 _PACKAGE = re.compile(r"[a-z][a-z0-9_]*")
 
-# A path whose change can alter any film: the app surface the capture walks,
-# the shared capture/render core and the renderer itself. The negative
-# lookaheads drop the paths under those prefixes that provably cannot
-# change a frame: test/spec files and test helpers, typecheck-only config,
-# non-English catalogs (every capture runs en-US), the renderer's tests,
-# docs and tooling-only config, and the demo_video helpers that feed only
-# the review sheets or process teardown. `vite.config.ts`, `package.json`
-# and the lockfile stay triggering: they shape the served bundle.
-GLOBAL_PATH = re.compile(
-    r"^(?:web/(?!.*\.(?:test|spec)\.[^/]+$|lib/test/"
-    r"|lib/generated/catalogs/(?!en\.ts$)[^/]+\.ts$"
-    r"|lib/generated/overlays\.ts$"
-    r"|tsconfig(?:\.json|\.tsbuildinfo)$|\.gitignore$"
-    r"|public/fonts/[^/]+\.txt$)"
-    r"|app/capabilities/[^/]+/web/(?!.*\.(?:test|spec)\.[^/]+$"
-    r"|i18n/(?!en\.json$)[^/]+\.json$)"
-    r"|i18n/en\.json$"
-    r"|video/(?!.*\.(?:test|spec)\.[^/]+$|.*\.md$"
-    r"|vitest\.config\.[^/]+$|biome\.video\.json$|tsconfig\.json$"
-    r"|\.gitignore$)"
-    r"|app/kernel/llm/fake\.py$|app/kernel/interchange/demos/dead-signal/"
-    r"|scripts/demo_video_cli\.py$|scripts/demo_video_manifest\.py$"
-    r"|scripts/demo_video/(?!review\.py$|shutdown\.py$)[^/]+\.py$)"
-)
-PACKAGE_PATH = re.compile(r"^scripts/demo_video/packages/([^/]+)\.py$")
-RECIPE_PATH = re.compile(r"^docs/demos/([^/]+)\.json$")
-
-SKIP_REASON = "no film path changed and no regenerate override; skipping"
+SKIP_REASON = "no regenerate footer in the pushed commits; skipping"
 _GIT_REQUIRED = "git is required to decide whether to regenerate demo videos"
 
 
 @dataclass(frozen=True)
 class RecipeRef:
-    """One recipe's identity for selection: its id and capture packages."""
+    """One recipe's identity: its id and its capture packages."""
 
     id: str
     packages: tuple[str, ...]
@@ -98,10 +58,10 @@ class RecipeRef:
 def load_recipes(root: Path) -> tuple[RecipeRef, ...]:
     """Read every recipe under ``docs/demos/``, in filename order.
 
-    Only the fields the selection mapping needs are read (`id`,
-    `packages`); the filename stem must equal the id, because the workflow
-    rebuilds the recipe path from the id. A malformed recipe fails here
-    instead of silently selecting nothing.
+    Only the recipe identity fields are read (`id`, `packages`); the
+    filename stem must equal the id, because the workflow rebuilds the
+    recipe path from the id. A malformed recipe fails here instead of
+    silently selecting nothing.
     """
     demos = root / "docs" / "demos"
     recipes: list[RecipeRef] = []
@@ -133,35 +93,16 @@ def load_recipes(root: Path) -> tuple[RecipeRef, ...]:
     return tuple(recipes)
 
 
-def recipes_for_paths(paths: Iterable[str], recipes: tuple[RecipeRef, ...]) -> tuple[str, ...]:
-    """The recipes whose films a change to ``paths`` can alter, in recipe order."""
-    wanted_ids: set[str] = set()
-    wanted_packages: set[str] = set()
-    for path in paths:
-        if GLOBAL_PATH.match(path):
-            return tuple(recipe.id for recipe in recipes)
-        package = PACKAGE_PATH.match(path)
-        if package:
-            wanted_packages.add(package.group(1))
-            continue
-        recipe_file = RECIPE_PATH.match(path)
-        if recipe_file:
-            wanted_ids.add(recipe_file.group(1))
-    return tuple(
-        recipe.id
-        for recipe in recipes
-        if recipe.id in wanted_ids or wanted_packages.intersection(recipe.packages)
-    )
-
-
 def decide(event: str, before: str, sha: str, root: Path) -> tuple[bool, str, tuple[str, ...]]:
     """Whether this event regenerates films, why, and which recipes."""
     recipes = load_recipes(root)
     all_ids = tuple(recipe.id for recipe in recipes)
     if not all_ids:
         return False, "no demo recipes found; skipping", ()
+    if event == "workflow_dispatch":
+        return True, "workflow_dispatch: always regenerate", all_ids
     if event != "push":
-        return True, f"{event}: always regenerate", all_ids
+        return False, f"{event}: films regenerate only on request; skipping", ()
     if not before or not before.strip("0"):
         return True, "first push: regenerate", all_ids
 
@@ -169,21 +110,12 @@ def decide(event: str, before: str, sha: str, root: Path) -> tuple[bool, str, tu
     # or option text in a revision would otherwise become a git option.
     validate_range(before, sha)
 
-    # Only commits an author wrote may override the path decision; a merge
-    # commit's body carries GitHub's editable pull request title. The shared
-    # core scans with --no-merges and reads the changed paths whole.
+    # Only commits an author wrote may request the run; a merge commit's
+    # body carries GitHub's editable pull request title. The shared core
+    # scans with --no-merges.
     commits = commit_messages(before, sha, root, git_required_message=_GIT_REQUIRED)
-    action = footer_action(commits, "Demo videos")
-    if action == "regenerate":
+    if footer_action(commits, "Demo videos") == "regenerate":
         return True, "override: regenerate requested", all_ids
-
-    changed = changed_files(before, sha, root, git_required_message=_GIT_REQUIRED)
-    selected = recipes_for_paths(changed, recipes)
-    if selected:
-        return True, f"film path changed: regenerate {', '.join(selected)}", selected
-
-    if action == "skip":
-        return False, "override: skip requested and no film path changed", ()
     return False, SKIP_REASON, ()
 
 

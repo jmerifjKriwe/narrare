@@ -61,6 +61,7 @@ from playwright.sync_api import Locator, expect, sync_playwright
 from app.kernel.testing.jobs import wait_for_job
 from app.kernel.testing.stack import API_PORT, WEB_PORT, run_stack, stop_shared_web
 from app.kernel.testing.vendor import chat_vendor
+from scripts.capture_clock import clock_init_script
 from scripts.screenshot_manifest import SHOTS, render_index, validate_shots
 from scripts.screenshots_publish import publish, publish_subset
 
@@ -181,6 +182,18 @@ def _append_written(written: list[Path], path: Path | None) -> None:
     """Record a captured frame; a filtered-out shot wrote nothing to record."""
     if path is not None:
         written.append(path)
+
+
+def _pin_graph_view(page: Page) -> None:
+    """Shoot the graph at its fit framing, not wherever the first measure landed.
+
+    The canvas fits once when its container is first measured; if that
+    measure races the interview column's own settling, the framing keeps
+    the raced zoom and the frame's bytes drift between captures. The HUD's
+    reset recomputes the same pure fit against the settled container, so
+    the framing is a function of the layout, never of the race.
+    """
+    page.get_by_test_id("reset-view").click()
 
 
 def _require_inside(
@@ -1220,6 +1233,7 @@ def _capture(
         2
     )
     _settle_interview(page)
+    _pin_graph_view(page)
     _append_written(written, _shot(page, out, "33-entity-interview", only=shots))
 
     # End that session so the dark frame opens a fresh one through the same
@@ -1242,6 +1256,7 @@ def _capture(
         2
     )
     _settle_interview(page)
+    _pin_graph_view(page)
     _append_written(written, _shot(page, out, "34-entity-interview-dark", only=shots))
 
     # The local vendor is no longer needed; its random port must not reach
@@ -1341,7 +1356,7 @@ def capture(out: Path, shots: Collection[str] | None = None) -> list[Path]:
             # clock the frame shows. The clock itself runs one hour ahead of
             # this run's own seed, so the shelf's relative "last edited"
             # reads one hour ago — a stable, plausible label, not seconds.
-            page.add_init_script(f'Date.prototype.toLocaleTimeString = () => "{TRANSCRIPT_TIME}";')
+            page.add_init_script(clock_init_script(TRANSCRIPT_TIME))
             page.clock.install(time=datetime.now(UTC) + timedelta(hours=1))
 
             # 24. The welcome, before setup closes its door.

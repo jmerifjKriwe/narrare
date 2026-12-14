@@ -43,9 +43,9 @@ pnpm, a running Postgres (`just dev-services`).
 
 ## When the workflow re-records for you
 
-The `Demo videos` workflow (`scripts/demo_video_decide.py`) re-renders the
-affected recipes on pushes that touch the app surface, the capture core or
-the renderer, and opens an advisory PR. Force all films with a
-`Demo videos: regenerate` commit footer; suppress with
-`Demo videos: skip` (a film-path change still wins). Do not force-push or
-duplicate an open regeneration PR — review or replace it instead.
+The `Demo videos` workflow (`scripts/demo_video_decide.py`) re-renders only
+on request: a manual dispatch renders every film, and a push renders only
+when a non-merge commit in its range carries the `Demo videos: regenerate`
+commit footer — without it the films stay as committed. After the merge it
+opens an advisory PR; do not force-push or duplicate an open regeneration
+PR — review or replace it instead.

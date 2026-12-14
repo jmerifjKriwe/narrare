@@ -325,6 +325,16 @@ def test_selection_follows_manifest_order_not_input_order() -> None:
     ]
 
 
+def test_the_capture_clock_script_selects_only_the_transcript_shots() -> None:
+    # A clock-label change moves only the transcript stamp's pixels: the two
+    # interview frames. The zen pomodoro is paused before it mounts, and
+    # every other time on screen is relative.
+    assert shots_for_paths(["scripts/capture_clock.py"]) == [
+        "33-entity-interview",
+        "34-entity-interview-dark",
+    ]
+
+
 def test_every_mapped_shot_name_exists_in_the_manifest() -> None:
     known = {shot.name for shot in SHOTS}
     for _pattern, names in _SHOT_PATHS:

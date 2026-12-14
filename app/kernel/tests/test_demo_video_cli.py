@@ -48,7 +48,9 @@ def test_transcript_time_uses_each_ui_locales_clock_style() -> None:
 def test_init_script_installs_clock_pointer_and_key_cap() -> None:
     script = init_script("en")
 
-    assert "toLocaleTimeString" in script
+    assert "Intl.DateTimeFormat" in script
+    assert "12:00 PM" in script
+    assert "toLocaleTimeString" not in script
     assert script.endswith(OVERLAY_SCRIPT)
 
 

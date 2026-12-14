@@ -379,7 +379,8 @@ UI_PATH = re.compile(
     r"|app/capabilities/[^/]+/web/(?!.*\.(?:test|spec)\.[^/]+$"
     r"|i18n/(?!en\.json$)[^/]+\.json$)"
     r"|i18n/en\.json$"
-    r"|scripts/screenshots\.py$|scripts/screenshot_manifest\.py$)"
+    r"|scripts/screenshots\.py$|scripts/screenshot_manifest\.py$"
+    r"|scripts/capture_clock\.py$)"
 )
 
 # The demonstrably surface-specific paths, verified against the import
@@ -390,8 +391,9 @@ UI_PATH = re.compile(
 # are also hosted, closed, by the graph and dossiers pages, hence their
 # wider unions); the prompts capability's routes file is its only route.
 # Every other triggering path - shared shell and tokens, capability
-# catalogs and route tables, the capture scripts, and anything unmapped -
-# falls back to all shots in shots_for_paths. When in doubt, capture all.
+# catalogs and route tables, the other capture scripts, and anything
+# unmapped - falls back to all shots in shots_for_paths. When in doubt,
+# capture all.
 _SHOT_PATHS: tuple[tuple[str, tuple[str, ...]], ...] = (
     # Writing: the shelf page, the workspace page (every frame on the
     # workspace route) and zen mode inside it.
@@ -571,6 +573,10 @@ _SHOT_PATHS: tuple[tuple[str, tuple[str, ...]], ...] = (
     # surfaces a frame shows.
     ("app/capabilities/setup/web/WelcomePage.tsx", ("24-welcome-setup",)),
     ("app/capabilities/setup/web/steps/BasisStep.tsx", ("45-setup-basis",)),
+    # Capture tooling: the transcript stamp's clock pin. A label change
+    # moves only the two interview frames' pixels - the zen pomodoro is
+    # paused before it mounts, and every other time on screen is relative.
+    ("scripts/capture_clock.py", ("33-entity-interview", "34-entity-interview-dark")),
 )
 
 
