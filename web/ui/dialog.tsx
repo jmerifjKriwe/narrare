@@ -1,4 +1,12 @@
-import { useEffect, useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  type ReactElement,
+  type ReactNode,
+  type RefObject,
+} from "react";
 
 import { FOCUS } from "./card";
 import { Icon } from "./icons";
@@ -32,8 +40,15 @@ import { FOCUSABLE, useModalKeys } from "./modalKeys";
  * callback identity per render never moves focus. `layout="pinned"` is
  * the flex-column face with shrink-0 header/footer and a scrollable
  * children region; the default `"scroll"` layout is unchanged. The
- * heading row renders only when a cross or a beside badge stands beside
- * it; with neither, the heading is a bare block.
+ * heading row renders only when a cross or a beside/leading badge stands
+ * beside it; with neither, the heading is a bare block. Beside groups the
+ * heading and its badge in one flex group so the two stay adjacent;
+ * leading puts the badge left of one column holding heading over
+ * description. An explicit descriptionId is always honoured (the
+ * caller's assertion that its body node renders); the generated
+ * aria-describedby id is set only when the primitive renders the
+ * description node. A custom heading node requires headingId
+ * (the node's own id) so aria-labelledby always resolves.
  */
 const SCRIM_CLASS =
   "fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[1px] [overscroll-behavior:contain]";
@@ -47,50 +62,12 @@ const CHILDREN_CLASS_PINNED = "min-h-0 flex-1 overflow-y-auto px-6 py-4 [overscr
 const FOOTER_CLASS_SCROLL = "flex items-center justify-end gap-2 border-t border-rule pt-4";
 const FOOTER_CLASS_PINNED = "flex shrink-0 items-center justify-end gap-2 border-t border-rule px-6 py-4";
 const HEADING_CLASS = "font-semibold text-title text-foreground";
+const HEADING_GROUP_CLASS = "flex min-w-0 items-center gap-2";
+const HEADING_COLUMN_CLASS = "flex min-w-0 flex-1 flex-col gap-1";
 const DESCRIPTION_CLASS = "text-body leading-relaxed text-muted";
 const CROSS_CLASS = `flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`;
 
-export function Dialog({
-  title,
-  description,
-  children,
-  footer,
-  onClose,
-  closeLabel,
-  showCloseButton = true,
-  openerId,
-  survivorFocusId,
-  retiredRef,
-  refusal,
-  enabled = true,
-  scrimDismiss = true,
-  role = "dialog",
-  initialFocusRef,
-  scrimTestId = "dialog-scrim",
-  panelTestId,
-  className,
-  panelClassName,
-  scrimClassName,
-  headingClassName,
-  crossClassName,
-  closeContent,
-  headerClassName,
-  footerClassName,
-  childrenClassName,
-  closeDisabled = false,
-  badge,
-  badgePlacement = "above",
-  headingId,
-  descriptionId,
-  heading,
-  topSlot,
-  suspended = false,
-  returnFocusId,
-  layout = "scroll",
-  closeButtonRef,
-}: {
-  /** The heading text; optional when the `heading` node slot supplies the node. */
-  title?: string;
+type DialogBaseProps = {
   description?: string;
   children: ReactNode;
   footer?: ReactNode;
@@ -118,7 +95,7 @@ export function Dialog({
   panelClassName?: string;
   /** REPLACES the scrim class string. */
   scrimClassName?: string;
-  /** REPLACES the <h2> class string. */
+  /** REPLACES the <h2> class string (title branch). */
   headingClassName?: string;
   /** REPLACES the cross class string. */
   crossClassName?: string;
@@ -126,6 +103,11 @@ export function Dialog({
   closeContent?: ReactNode;
   /** REPLACES the heading-row class string. */
   headerClassName?: string;
+  /** Beside placement only: REPLACES the heading+badge group class string. */
+  headingGroupClassName?: string;
+  /** Leading placement only: REPLACES the heading-over-description column
+   *  class string wholesale; an empty string renders a bare column. */
+  leadingColumnClassName?: string;
   /** REPLACES the footer wrapper class string. */
   footerClassName?: string;
   /** Pinned layout only: REPLACES the children region class string. */
@@ -134,13 +116,14 @@ export function Dialog({
   closeDisabled?: boolean;
   /** The caller's node, rendered bare with no wrapper classes. */
   badge?: ReactNode;
-  badgePlacement?: "above" | "beside";
-  /** Overrides the generated heading id (`aria-labelledby` target). */
-  headingId?: string;
-  /** Overrides the generated description id (`aria-describedby` target). */
+  /** "above" (default): badge over the heading. "beside": badge grouped
+   *  with the heading in the heading row. "leading": badge left of one
+   *  column holding heading over description, cross after the column. */
+  badgePlacement?: "above" | "beside" | "leading";
+  /** Overrides the generated description id (`aria-describedby` target).
+   *  Always honoured when given, with or without a description string:
+   *  the caller's assertion that its body node renders (e.g. in children). */
   descriptionId?: string;
-  /** Replaces the <h2> node; `title` is optional when given. */
-  heading?: ReactNode;
   /** Full-width strip above the heading row, inside the panel. */
   topSlot?: ReactNode;
   /** A stacked dialog owns the keyboard: trap stood down, panel inert,
@@ -156,12 +139,80 @@ export function Dialog({
   layout?: "scroll" | "pinned";
   /** Forwarded to the cross button. */
   closeButtonRef?: RefObject<HTMLButtonElement | null>;
-}) {
+};
+
+/**
+ * The heading contract, discriminated so `aria-labelledby` always resolves:
+ * either the string `title` (the primitive renders the <h2>, with an
+ * optional `headingId` override), or a custom `heading` node together with
+ * a required `headingId` — the caller's node must carry that id.
+ */
+export type DialogProps = DialogBaseProps &
+  (
+    | {
+        title: string;
+        heading?: undefined;
+        /** Overrides the generated heading id (`aria-labelledby` target). */
+        headingId?: string;
+      }
+    | {
+        heading: ReactElement;
+        /** Required with a custom heading: the id the heading node carries,
+         *  so `aria-labelledby` resolves to it. */
+        headingId: string;
+        title?: undefined;
+      }
+  );
+
+export function Dialog({
+  title,
+  description,
+  children,
+  footer,
+  onClose,
+  closeLabel,
+  showCloseButton = true,
+  openerId,
+  survivorFocusId,
+  retiredRef,
+  refusal,
+  enabled = true,
+  scrimDismiss = true,
+  role = "dialog",
+  initialFocusRef,
+  scrimTestId = "dialog-scrim",
+  panelTestId,
+  className,
+  panelClassName,
+  scrimClassName,
+  headingClassName,
+  crossClassName,
+  closeContent,
+  headerClassName,
+  headingGroupClassName,
+  leadingColumnClassName,
+  footerClassName,
+  childrenClassName,
+  closeDisabled = false,
+  badge,
+  badgePlacement = "above",
+  headingId,
+  descriptionId,
+  heading,
+  topSlot,
+  suspended = false,
+  returnFocusId,
+  layout = "scroll",
+  closeButtonRef,
+}: DialogProps) {
   const panelRef = useRef<HTMLDivElement | null>(null);
   const closeRef = useRef<HTMLButtonElement | null>(null);
   const returnRef = useRef<HTMLElement | null>(null);
   const generatedHeadingId = useId().replace(/:/g, "");
   const resolvedHeadingId = headingId ?? generatedHeadingId;
+  // An explicit descriptionId is always honoured: it is the caller's
+  // assertion that its body node renders (e.g. inside children). The
+  // generated id is set only when the primitive renders the description.
   const resolvedDescriptionId =
     descriptionId ?? (description !== undefined ? `${resolvedHeadingId}-body` : undefined);
   const escapeNotice = useModalKeys(panelRef, onClose, {
@@ -242,7 +293,8 @@ export function Dialog({
     ) : null);
   const badgePresent = badge !== undefined && badge !== null;
   const badgeBeside = badgePresent && badgePlacement === "beside";
-  const showHeaderRow = showCloseButton || badgeBeside;
+  const badgeLeading = badgePresent && badgePlacement === "leading";
+  const showHeaderRow = showCloseButton || badgeBeside || badgeLeading;
   const crossButton = showCloseButton ? (
     <button
       type="button"
@@ -260,21 +312,37 @@ export function Dialog({
       {closeContent ?? <Icon name="cross" size={14} />}
     </button>
   ) : null;
-  const headingBlock = showHeaderRow ? (
-    <div className={headerClassName ?? (pinned ? HEADER_CLASS_PINNED : HEADER_CLASS_SCROLL)}>
-      {headingNode}
-      {badgeBeside ? badge : null}
-      {crossButton}
-    </div>
-  ) : (
-    headingNode
-  );
   const descriptionNode =
     description !== undefined ? (
       <p id={resolvedDescriptionId} className={DESCRIPTION_CLASS}>
         {description}
       </p>
     ) : null;
+  const headerClass = headerClassName ?? (pinned ? HEADER_CLASS_PINNED : HEADER_CLASS_SCROLL);
+  const headingBlock = badgeLeading ? (
+    <div className={headerClass}>
+      {badge}
+      <div className={leadingColumnClassName ?? HEADING_COLUMN_CLASS}>
+        {headingNode}
+        {descriptionNode}
+      </div>
+      {crossButton}
+    </div>
+  ) : showHeaderRow ? (
+    <div className={headerClass}>
+      {badgeBeside ? (
+        <div className={headingGroupClassName ?? HEADING_GROUP_CLASS}>
+          {headingNode}
+          {badge}
+        </div>
+      ) : (
+        headingNode
+      )}
+      {crossButton}
+    </div>
+  ) : (
+    headingNode
+  );
   const footerNode =
     footer !== undefined ? (
       <div className={footerClassName ?? (pinned ? FOOTER_CLASS_PINNED : FOOTER_CLASS_SCROLL)}>{footer}</div>
@@ -282,7 +350,7 @@ export function Dialog({
   const childrenRegion = pinned ? (
     <div className={childrenClassName ?? CHILDREN_CLASS_PINNED}>
       {escapeNotice}
-      {descriptionNode}
+      {!badgeLeading && descriptionNode}
       {children}
     </div>
   ) : null;
@@ -312,7 +380,7 @@ export function Dialog({
         {!pinned && escapeNotice}
         {badgePresent && badgePlacement === "above" ? badge : null}
         {headingBlock}
-        {!pinned && descriptionNode}
+        {!pinned && !badgeLeading && descriptionNode}
         {pinned ? childrenRegion : children}
         {footerNode}
       </div>

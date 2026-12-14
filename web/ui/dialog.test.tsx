@@ -300,7 +300,7 @@ describe("Dialog", () => {
     expect(badge.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("badge beside sits bare in the heading row beside the heading", () => {
+  it("badge beside groups heading and badge together in the row, cross outside the group", () => {
     render(
       <Dialog
         title="T"
@@ -315,8 +315,33 @@ describe("Dialog", () => {
     const badge = screen.getByTestId("badge");
     const heading = screen.getByRole("heading", { name: "T" });
     expect(badge.className).toBe("badge-face");
-    expect(badge.parentElement).toBe(heading.parentElement);
-    expect(heading.parentElement?.className).toContain("justify-between");
+    const group = heading.parentElement;
+    expect(badge.parentElement).toBe(group);
+    expect(group?.className).toBe("flex min-w-0 items-center gap-2");
+    expect(heading.compareDocumentPosition(badge) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const row = group?.parentElement;
+    expect(row?.className).toContain("justify-between");
+    const close = screen.getByRole("button", { name: "Schließen" });
+    expect(close.parentElement).toBe(row);
+    expect(close.parentElement).not.toBe(group);
+  });
+
+  it("headingGroupClassName replaces the beside group string wholesale", () => {
+    render(
+      <Dialog
+        title="T"
+        closeLabel="Schließen"
+        onClose={vi.fn()}
+        badgePlacement="beside"
+        headingGroupClassName="custom-group"
+        badge={<span className="badge-face" data-testid="badge">Kennzeichen</span>}
+      >
+        <button type="button">drinnen</button>
+      </Dialog>,
+    );
+    const heading = screen.getByRole("heading", { name: "T" });
+    expect(heading.parentElement?.className).toBe("custom-group");
+    expect(screen.getByTestId("badge").parentElement).toBe(heading.parentElement);
   });
 
   it("a beside badge keeps the heading row when there is no cross", () => {
@@ -335,6 +360,8 @@ describe("Dialog", () => {
     const heading = screen.getByRole("heading", { name: "T" });
     expect(heading.parentElement).not.toBe(screen.getByRole("dialog"));
     expect(screen.getByTestId("badge").parentElement).toBe(heading.parentElement);
+    expect(heading.parentElement?.className).toBe("flex min-w-0 items-center gap-2");
+    expect(heading.parentElement?.parentElement).not.toBe(screen.getByRole("dialog"));
     expect(screen.queryByRole("button", { name: "Schließen" })).toBeNull();
   });
 
@@ -383,6 +410,148 @@ describe("Dialog", () => {
     expect(screen.queryByRole("heading", { level: 2 })).toBeNull();
     expect(screen.getByRole("heading", { level: 3, name: "Eigener Titel" })).toBeTruthy();
     expect(screen.getByRole("dialog").getAttribute("aria-labelledby")).toBe("slot-heading");
+    expect(screen.getByRole("dialog", { name: "Eigener Titel" })).toBeTruthy();
+  });
+
+  it("an explicit descriptionId is honoured without a description node (the caller's body assertion)", () => {
+    render(
+      <Dialog title="T" descriptionId="caller-body" closeLabel="Schließen" onClose={vi.fn()}>
+        <button type="button">drinnen</button>
+      </Dialog>,
+    );
+    expect(screen.getByRole("dialog").getAttribute("aria-describedby")).toBe("caller-body");
+  });
+
+  it("no description and no descriptionId leaves aria-describedby unset", () => {
+    render(
+      <Dialog title="T" closeLabel="Schließen" onClose={vi.fn()}>
+        <button type="button">drinnen</button>
+      </Dialog>,
+    );
+    expect(screen.getByRole("dialog").getAttribute("aria-describedby")).toBeNull();
+  });
+
+  it("badge leading puts the badge left of one column holding heading over description, cross after the column", () => {
+    render(
+      <Dialog
+        title="Titel"
+        description="Beschreibungstext"
+        headingId="lead-heading"
+        descriptionId="lead-desc"
+        closeLabel="Schließen"
+        onClose={vi.fn()}
+        badgePlacement="leading"
+        badge={<span className="badge-face" data-testid="badge">!</span>}
+      >
+        <button type="button">drinnen</button>
+      </Dialog>,
+    );
+    const badge = screen.getByTestId("badge");
+    expect(badge.className).toBe("badge-face");
+    const heading = screen.getByRole("heading", { name: "Titel" });
+    const descriptionEl = screen.getByText("Beschreibungstext");
+    const column = heading.parentElement;
+    expect(descriptionEl.parentElement).toBe(column);
+    expect(column?.className).toBe("flex min-w-0 flex-1 flex-col gap-1");
+    expect(badge.compareDocumentPosition(column!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const close = screen.getByRole("button", { name: "Schließen" });
+    expect(column!.compareDocumentPosition(close) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(close.parentElement).toBe(column?.parentElement);
+    const panel = screen.getByRole("dialog", { name: "Titel" });
+    expect(panel.getAttribute("aria-labelledby")).toBe("lead-heading");
+    expect(panel.getAttribute("aria-describedby")).toBe("lead-desc");
+    expect(descriptionEl.id).toBe("lead-desc");
+  });
+
+  it("badge leading in pinned layout keeps the description in the heading column, not the scroller", () => {
+    render(
+      <Dialog
+        title="Titel"
+        description="Beschreibungstext"
+        closeLabel="Schließen"
+        onClose={vi.fn()}
+        layout="pinned"
+        badgePlacement="leading"
+        badge={<span className="badge-face" data-testid="badge">!</span>}
+      >
+        <button type="button">innen</button>
+      </Dialog>,
+    );
+    const heading = screen.getByRole("heading", { name: "Titel" });
+    const descriptionEl = screen.getByText("Beschreibungstext");
+    expect(descriptionEl.parentElement).toBe(heading.parentElement);
+    const scroller = screen.getByRole("button", { name: "innen" }).parentElement;
+    expect(scroller?.contains(descriptionEl)).toBe(false);
+    expect(screen.getByRole("dialog").getAttribute("aria-describedby")).toBe(descriptionEl.id);
+  });
+
+  it("leadingColumnClassName accepts an empty string, rendering an empty class on the column", () => {
+    render(
+      <Dialog
+        title="Titel"
+        description="Beschreibungstext"
+        closeLabel="Schließen"
+        onClose={vi.fn()}
+        badgePlacement="leading"
+        leadingColumnClassName=""
+        badge={<span className="badge-face" data-testid="badge">!</span>}
+      >
+        <button type="button">drinnen</button>
+      </Dialog>,
+    );
+    const column = screen.getByRole("heading", { name: "Titel" }).parentElement;
+    expect(column?.className).toBe("");
+    expect(column?.getAttribute("class")).toBe("");
+    expect(screen.getByText("Beschreibungstext").parentElement).toBe(column);
+  });
+
+  it("leadingColumnClassName replaces the leading column string wholesale", () => {
+    render(
+      <Dialog
+        title="Titel"
+        description="Beschreibungstext"
+        closeLabel="Schließen"
+        onClose={vi.fn()}
+        badgePlacement="leading"
+        leadingColumnClassName="custom-column"
+        badge={<span className="badge-face" data-testid="badge">!</span>}
+      >
+        <button type="button">drinnen</button>
+      </Dialog>,
+    );
+    const column = screen.getByRole("heading", { name: "Titel" }).parentElement;
+    expect(column?.className).toBe("custom-column");
+  });
+
+  it("leading without a cross still renders the badge-plus-column row, no cross present", () => {
+    render(
+      <Dialog
+        title="Titel"
+        description="Beschreibungstext"
+        headingId="lead-heading"
+        descriptionId="lead-desc"
+        closeLabel="Schließen"
+        onClose={vi.fn()}
+        showCloseButton={false}
+        badgePlacement="leading"
+        badge={<span className="badge-face" data-testid="badge">!</span>}
+      >
+        <button type="button">drinnen</button>
+      </Dialog>,
+    );
+    const badge = screen.getByTestId("badge");
+    expect(badge.className).toBe("badge-face");
+    const heading = screen.getByRole("heading", { name: "Titel" });
+    const descriptionEl = screen.getByText("Beschreibungstext");
+    const column = heading.parentElement;
+    expect(descriptionEl.parentElement).toBe(column);
+    expect(column?.parentElement).not.toBe(screen.getByRole("dialog"));
+    expect(badge.parentElement).toBe(column?.parentElement);
+    expect(screen.queryByRole("button", { name: "Schließen" })).toBeNull();
+    const panel = screen.getByRole("dialog", { name: "Titel" });
+    expect(panel.getAttribute("aria-labelledby")).toBe("lead-heading");
+    expect(panel.getAttribute("aria-describedby")).toBe("lead-desc");
+    expect(descriptionEl.id).toBe("lead-desc");
   });
 
   it("topSlot renders bare inside the panel before the heading", () => {
