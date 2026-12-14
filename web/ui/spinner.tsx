@@ -12,7 +12,7 @@ export function Spinner({ className }: { className?: string }) {
   return (
     <span
       aria-hidden="true"
-      className={`h-3.5 w-3.5 shrink-0 rounded-full border border-current border-t-transparent ${
+      className={`inline-block h-3.5 w-3.5 shrink-0 rounded-full border border-current border-t-transparent ${
         reduced ? "" : "animate-spin"
       } ${className ?? ""}`}
     />

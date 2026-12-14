@@ -32,6 +32,9 @@ describe("Spinner", () => {
     const { container } = render(<Spinner />);
     const ring = container.querySelector("span");
     expect(ring?.className).toContain("animate-spin");
+    // inline-block: size and rotation must hold outside a flex parent too
+    // (the knowledge tone wrapper renders it inside a plain span).
+    expect(ring?.className).toContain("inline-block");
     expect(ring?.getAttribute("aria-hidden")).toBe("true");
   });
 
