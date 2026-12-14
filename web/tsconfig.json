@@ -5,6 +5,7 @@
     "types": ["vite/client"],
     "strict": true,
     "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
     "noEmit": true,
     // vite.config.ts imports its worker-cap helper with the .ts extension,
     // which Vite's native config loader needs.
