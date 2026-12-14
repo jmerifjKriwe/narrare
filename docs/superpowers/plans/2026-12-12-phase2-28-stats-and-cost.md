@@ -37,12 +37,12 @@
 - Create: `app/kernel/llm/usage.py`
 - Create: `app/kernel/llm/router.py`
 - Create: `app/kernel/tests/test_llm_usage.py`
-- Modify: `app/api/main.py` (import beside the jobs import at `:32`; mount beside `app.include_router(jobs_router)` at `:210`)
+- Modify: `app/api/main.py` (import beside the jobs import at `:32`; mount beside `app.include_router(jobs_router)` at `:213`)
 - Create: `app/capabilities/settings/web/usageQuery.ts`
 - Create: `app/capabilities/settings/web/UsagePage.tsx`
 - Create: `app/capabilities/settings/web/UsagePage.test.tsx`
 - Modify: `app/capabilities/settings/web/routes.tsx` (lazy `/settings/usage` route beside `aiRulesRoute`, added to the exported `routes` tuple)
-- Modify: `web/components/SettingsHub.tsx` (`ITEMS` at `:33-41`: fourth entry; widen the `labelKey` union)
+- Modify: `web/components/SettingsHub.tsx` (`ITEMS` at `:31-39`: fourth entry; widen the `labelKey` union)
 - Modify: `app/capabilities/settings/web/i18n/en.json`, `de.json`, `fr.json` (`settings.usage.*` keys, per the design's copy table)
 - Modify: `i18n/en.json`, `i18n/de.json`, `i18n/fr.json` (`shell.hub.usage`)
 - Create: `app/capabilities/settings/e2e/test_usage_e2e.py`
@@ -76,7 +76,7 @@ Expected: FAIL — `app/kernel/llm/usage.py` does not exist.
 
 - [ ] **Step 3: Implement `summarise` in `app/kernel/llm/usage.py` and the route in `app/kernel/llm/router.py` per the Interfaces block**
 
-Semantics pinned by design §Recommended design: repository-scoped user filter; cutoff `datetime.now(UTC) - timedelta(days=days)` in Python, no bound for `days=0`; errors via `count(*) FILTER (WHERE status = ERROR)`; token sums NULL when a group is all-NULL; cost sum over non-NULL only, `None` when `priced_calls == 0`, priced-at-zero rows count as priced; order `calls DESC`, group key ASC; select only measure columns — never `prompt_text`/`response_text`. Mount in `app/api/main.py` beside the jobs router (`:210-211`).
+Semantics pinned by design §Recommended design: repository-scoped user filter; cutoff `datetime.now(UTC) - timedelta(days=days)` in Python, no bound for `days=0`; errors via `count(*) FILTER (WHERE status = ERROR)`; token sums NULL when a group is all-NULL; cost sum over non-NULL only, `None` when `priced_calls == 0`, priced-at-zero rows count as priced; order `calls DESC`, group key ASC; select only measure columns — never `prompt_text`/`response_text`. Mount in `app/api/main.py` beside the jobs router (`:213-214`). 2.1's refreshed per-run aggregation (§6.3 all-or-nothing NULL rule) is a different reading — settled O2 semantics govern this endpoint; do not lift 2.1 arithmetic unchanged (design, Dependencies).
 
 - [ ] **Step 4: Run the backend tests to verify they pass; regenerate the client**
 
@@ -97,9 +97,9 @@ Expected: FAIL on the new `UsagePage.test.tsx` — `UsagePage.tsx` / `usageQuery
 - [ ] **Step 7: Write the settings E2E leg (red, before the page exists)**
 
 Create `app/capabilities/settings/e2e/test_usage_e2e.py`:
-- Header: `pytestmark = [pytest.mark.e2e, pytest.mark.timeout(240)]` (the sibling suites' marker, `test_ai_rules_e2e.py:54`); import `assert_accessible` from `app.kernel.testing.a11y` as the sibling suites do (`test_ai_rules_e2e.py:47`).
+- Header: `pytestmark = [pytest.mark.e2e, pytest.mark.timeout(240)]` (the sibling suites' marker, `test_ai_rules_e2e.py:56`); import `assert_accessible` from `app.kernel.testing.a11y` as the sibling suites do (`test_ai_rules_e2e.py:48`).
 - Fixtures: the suite's `stack`/`installed` session fixtures (`conftest.py:58`, `:99`) and Playwright's `page` — no new harness.
-- Flow: open `/settings/usage` on the fresh stack → empty-state text visible, hub item present, and the document title names the page (`page.title()` carries `${title} — Narrare`, `web/lib/pageTitle.ts:104-111`; assert it contains the German catalog word from the design's copy table). Then configure a fake provider + model using the existing helpers (`create_fake_provider` `helpers.py:150`, `create_model` `helpers.py:161`) and drive the model-test face exactly as `test_ai_rules_e2e.py:177-218` walks it, so a real audit row lands (`task_key="settings.test"`, `app/capabilities/settings/models_service.py:458-466`; the stack runs with `NARRE_ALLOW_FAKE=1`, `app/conftest.py:58`). Reload → totals and the `settings.test` row show calls ≥ 1; fake-zero cost renders as a real figure with no unpriced mark. Switch the period control to 7 days → the row remains (refetch proven; exclusion of old rows is proven by the backend period test, Step 1 — the E2E does not claim it). Run `assert_accessible(page)` on the populated page. Assert no prompt/response text appears anywhere on the page.
+- Flow: open `/settings/usage` on the fresh stack → empty-state text visible, hub item present, and the document title names the page (`page.title()` carries `${title} — Narrare`, `web/lib/pageTitle.ts:104-111`; assert it contains the German catalog word from the design's copy table). Then configure a fake provider + model using the existing helpers (`create_fake_provider` `helpers.py:150`, `create_model` `helpers.py:161`) and drive the model-test face exactly as `test_ai_rules_e2e.py:189-230` walks it, so a real audit row lands (`task_key="settings.test"`, `app/capabilities/settings/models_crud.py:283-288` (the model service is a facade since the capability split); the stack runs with `NARRE_ALLOW_FAKE=1`, `app/conftest.py:58`). Reload → totals and the `settings.test` row show calls ≥ 1; fake-zero cost renders as a real figure with no unpriced mark. Switch the period control to 7 days → the row remains (refetch proven; exclusion of old rows is proven by the backend period test, Step 1 — the E2E does not claim it). Run `assert_accessible(page)` on the populated page. Assert no prompt/response text appears anywhere on the page.
 Run: `just test-e2e-file app/capabilities/settings/e2e/test_usage_e2e.py`
 Expected: FAIL — `/settings/usage` does not exist yet.
 
@@ -188,11 +188,11 @@ git commit -m "feat(settings): per-model spend in the usage summary" -m "User-vi
 ### Task 3: Whole-branch verification and record correction
 
 **Files:**
-- Modify: `docs/features/INDEX.md` (STATS-002 `idea` → `live` at `:196`; STATS-001 `backend` → `live` at `:195`)
-- Modify: `ROADMAP.md` (`:90-92` activity loose-door sentence; `:110-112` Phase-1 exit residue — mark the activity door closed, keep the dedicated-statistics-page absence honest)
+- Modify: `docs/features/INDEX.md` (STATS-002 `idea` → `live` at `:196` only — STATS-001 already became `live` upstream with the writing statistics page)
+- Modify: `ROADMAP.md` (`:91-92` activity loose-door sentence; `:111-113` Phase-1 exit residue — mark the activity door closed; the writing statistics page exists, the Structure view remains the other loose door)
 - Modify: `docs/superpowers/specs/2026-11-09-llm-usage-view-design.md` (Status line only: superseded by the 2026-12-12 design — one line, no rewrite of history)
 
-This task is documentation-plus-verification only, deliberately separate from the product tasks: the STATS-001 reclassification and loose-door edits widen the review surface beyond 2.8's product contract (justified by the stale-record goal and rule 6), so they land as their own `chore(docs)` commit a reviewer can accept or reject independently.
+This task is documentation-plus-verification only, deliberately separate from the product tasks: the ROADMAP loose-door edits widen the review surface beyond 2.8's product contract (justified by the stale-record goal and rule 6), so they land as their own `chore(docs)` commit a reviewer can accept or reject independently.
 
 **Interfaces:**
 - Consumes: Tasks 1–2 green on their own gates.
@@ -200,7 +200,7 @@ This task is documentation-plus-verification only, deliberately separate from th
 
 - [ ] **Step 1: Measurement gate for O5 (index)**
 
-Seed a large audit slice in a throwaway test database — tens of thousands of `llm_calls` rows for one user with a second user's rows beside them (the design's seeded-slice shape) — and time `summarise(days=30)`; record the number in the task report. If the read is comfortably interactive (order of a second or less on this seeded volume), O5a stands and no migration is written. If not, stop and return to the owner with the measurement — the index becomes its own reviewed decision, not a silent addition.
+Seed a large audit slice in a throwaway test database — tens of thousands of `llm_calls` rows for one user with a second user's rows beside them (the design's seeded-slice shape) — and time `summarise(days=30)`; record the number in the task report. If 2.1 has landed by then with its `(user_id, run_id)`/`(user_id, job_id)` indexes (revising head `bed4cdecd2b1`), re-check the timing against them before concluding O5a. If the read is comfortably interactive (order of a second or less on this seeded volume), O5a stands and no migration is written. If not, stop and return to the owner with the measurement — the index becomes its own reviewed decision, not a silent addition.
 
 - [ ] **Step 2: Run the full touched gates and read the output**
 

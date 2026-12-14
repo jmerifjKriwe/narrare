@@ -1,7 +1,7 @@
 # Phase 2.8 Stats and cost — design
 
 Date: 2026-12-12. Lane: A (new read endpoint, new user-visible surface,
-`AGENTS.md:114-117`). Contract: `ROADMAP.md:128` — "One read endpoint over
+`AGENTS.md:114-117`). Contract: `ROADMAP.md:129` — "One read endpoint over
 the model-call audit; the activity read already exists, and Phase 1 gives
 it a surface"; unlocks "Cost view, per-task spend". Status of the
 2026-11-09 LLM-usage-view spec this design supersedes: Proposed, never
@@ -10,9 +10,10 @@ implementation plan is
 `docs/superpowers/plans/2026-12-12-phase2-28-stats-and-cost.md`. No code
 is written by this planning step (which itself lands as a `chore(docs)`
 commit containing only this design and its plan — that commit is the
-planner's, not a task in the plan). Where this design and the plan assume
-the recommendations in "Owner decisions" below, an owner decision to the
-contrary reopens the affected section before implementation starts.
+planner's, not a task in the plan). Owner decisions O1–O6 below were
+settled on 2026-12-12 exactly as recommended here; that settlement is
+not an implementation release. Refreshed 2026-12-14 against merged main
+(`b478c6d92`): moved facts only, O1–O6 unchanged.
 
 ## Intent and why
 
@@ -22,7 +23,7 @@ the writer has run since Phase 1. What no surface answers is the owner's
 plain question: *what did my AI use cost, which task spent it, and on
 which model?* The data exists; the read does not. `docs/features/INDEX.md:196`
 registers exactly that as STATS-002 ("What the model calls cost, per task
-and model", state `idea`, phase `2`), and `ROADMAP.md:218` carries the
+and model", state `idea`, phase `2`), and `ROADMAP.md:219` carries the
 same gap as design debt ("Stats — A cost and usage view — Contract 2.8").
 2.8 closes it with the smallest thing that answers the question: one
 user-scoped aggregate read over `llm_calls`, and one settings surface
@@ -46,7 +47,9 @@ that renders it. Per-token and per-call detail already exist as rows;
   joined page path cannot show another user's rows to begin with.
 - The stale records corrected in the same wave: the 2026-11-09 spec's
   false premises (below), and the Phase-1 "no surface shows activity"
-  claim in `ROADMAP.md:90-92` / the INDEX state of STATS-001.
+  claim in `ROADMAP.md:91-92` (INDEX already corrected STATS-001 to
+  `live` upstream; the ROADMAP text and its exit residue at `:111-113`
+  still lag).
 
 ## Non-goals
 
@@ -59,8 +62,9 @@ that renders it. Per-token and per-call detail already exist as rows;
   series in this wave; time enters only as the period filter.
 - No join to runs (`job_id`/`run_id` values) or to novels. The contract
   scopes the read to the audit; 2.1's run query is a different read.
-- No second stats surface. The Shelf banner's disabled statistics door
-  and the writing-activity surfaces are not rewired (owner decision O6).
+- No second stats surface. The Shelf banner's statistics door (now a
+  link to the writing statistics page) and the writing-activity surfaces
+  are not rewired by this contract (owner decision O6).
 
 ## Anti-goals
 
@@ -112,29 +116,39 @@ one reviewer per task, one whole-branch review, a new E2E leg. And the
 Git rules: conventional commits, `User-visible:` lines for `feat`, and
 the docs-only commit for this planning step as `chore(docs)`.
 
-## IST-Stand (measured 2026-12-12 against the tree)
+## IST-Stand (measured 2026-12-12; refreshed 2026-12-14 against main `b478c6d92`)
 
 Three premises in the starting brief and the older records do not
 survive measurement; they shape the design, so they are stated first.
 
-1. **The settings router is not empty.** `app/capabilities/settings/router.py`
-   is 1,143 lines with prefix `/api/settings` (`:138`) and 28 route
-   decorators (`:404`–`:1099`): settings row, theme, models,
-   providers/presets/probe, assignments, tasks, driver,
-   embedding-catalog/profiles. There is no usage route in it — but any
-   design that assumes an empty router misplaces the work.
-2. **The activity read already has surfaces.** `ROADMAP.md:90-92` says
-   no surface shows `GET /api/writing/activity`. In fact the Shelf
-   banner renders the live aggregate (`app/capabilities/writing/web/ShelfBanner.tsx:1-7,163`),
-   the shelf streak chip (`ShelfPage.tsx:117`) and the explorer daily
-   ring (`ExplorerColumn.tsx:120-126`) read the same query
-   (`web/lib/query.ts:378-390`), and the shelf E2E asserts the banner
-   (`app/capabilities/writing/e2e/test_shelf_e2e.py:299-310`). What is
-   true: the banner's statistics door is deliberately disabled — "no
-   statistics surface exists to open yet" (`ShelfBanner.tsx:28-29`) — so
-   no dedicated statistics *page* exists. INDEX:195 marks STATS-001
-   `backend`, which is stale by the inventory's own definition (`live`
-   = surface + backend + E2E, `docs/features/INDEX.md:22`).
+1. **The settings capability is split, and nothing in it reads usage.**
+   At planning time the router was 1,143 lines; since then it became a
+   54-line facade (`app/capabilities/settings/router.py:49-54`) composing
+   five sub-routers, each `APIRouter(prefix="/api/settings")` in its own
+   `*_routes.py` (`settings_routes.py:18`, `models_routes.py:22`,
+   `providers_routes.py:30`, `assignments_routes.py:23`,
+   `embedding_routes.py:41`); `schemas.py` (145 lines) and
+   `models_service.py` (52 lines) are likewise re-export/composition
+   facades over `*_schemas.py` and mixin modules. There is still no
+   usage route in any of them — but any design that assumes an empty
+   (or a monolithic) router misplaces the work.
+2. **The activity read has surfaces — and since the refresh, a dedicated
+   writing-statistics page.** `ROADMAP.md:91-92` still says no surface
+   shows `GET /api/writing/activity`, and the Phase-1 exit (`:111-113`)
+   still counts that loose door open; both lag the tree (the ROADMAP
+   itself defers to INDEX on disagreement, `ROADMAP.md:8-10`). The Shelf
+   banner renders the live aggregate, the shelf streak chip and the
+   explorer daily ring read the same query — now capability-local at
+   `app/capabilities/writing/web/writingQuery.ts:43-55` (the shell's
+   `web/lib/query.ts` is a re-export facade since the split) — and the
+   banner's statistics door is now a link to the writing statistics
+   page (`ShelfBanner.tsx:28-29` comment, `:236` link; route
+   `/statistics` at `app/capabilities/writing/web/routes.tsx:85-93`,
+   in the route tuple at `:135`; E2E door test
+   `app/capabilities/writing/e2e/test_statistics_e2e.py:76-92`). INDEX:195
+   accordingly marks STATS-001 `live`. What remains true for 2.8: the
+   statistics page shows writing output (words), never model spend —
+   no cost surface exists anywhere.
 3. **Calls are already priced.** The 2026-11-09 spec (and the stale
    comment at `app/kernel/llm/models.py:260`) say `cost_usd` stays NULL
    until a catalog prices it. Today the vendored catalog prices calls:
@@ -161,7 +175,7 @@ What stands, verified:
 - **One writer.** `record_call` adds to the caller's session and never
   commits (`app/kernel/llm/audit.py:1-6,46-118`); `audited_stream`
   writes through its own shielded session (`:121-204`). Tokens are the
-  provider-reported `Usage` (`app/kernel/llm/contract.py:129-148`);
+  provider-reported `Usage` (`app/kernel/llm/contract.py:138`);
   absent usage stores NULL tokens, never an estimate.
 - **Prices are catalog-only.** `ModelInfo` price fields
   (`app/kernel/llm/catalog.py:47-57`), snapshot parsed once per process
@@ -169,22 +183,24 @@ What stands, verified:
   catalog's or nobody's" (`:154-191`). No price fields exist on
   `ProviderProfile` (`app/kernel/llm/models.py:149-173`) or in any
   settings schema; `ModelRead` exposes `in_catalog` and failure marks but no price field
-  (`app/capabilities/settings/schemas.py:440-467`). Past costs stay as
+  (`app/capabilities/settings/provider_schemas.py:123`,
+  `in_catalog` at `:148`). Past costs stay as
   recorded (evidence-based-AI spec history:
   `docs/superpowers/specs/2026-11-04-provider-presets-and-model-profiles-design.md:81-83`).
 - **No aggregate read exists.** `app/kernel/llm/` has no `router.py`
   and no `usage.py`. The app mounts capability routers plus the jobs
-  and updates kernel routers only (`app/api/main.py:204,210-211`); the
+  and updates kernel routers only (`app/api/main.py:207,213-214`); the
   generated OpenAPI (`web/lib/api/openapi.json`) carries no
   llm-calls/usage/cost path. The one internal audit read is
   `ModelService._last_failure` — newest status/error per profile for
-  the failure mark (`app/capabilities/settings/models_service.py:690-713`),
-  never tokens or cost.
+  the failure mark (`app/capabilities/settings/models_crud.py:335-358`,
+  select at `:350-352` — the model service is a 52-line facade since the
+  capability split), never tokens or cost.
 - **The settings surface today.** Two routes, `/settings` and
   `/settings/ai-regeln` (`app/capabilities/settings/web/routes.tsx:39-69`);
   the shell-owned hub chrome has exactly three items (`/settings`,
   `/settings/ai-regeln`, `/settings/prompts`,
-  `web/components/SettingsHub.tsx:33-41`), labels in the shared catalogs.
+  `web/components/SettingsHub.tsx:31-39`), labels in the shared catalogs.
   Capability-local strict query seams are the precedent
   (`app/capabilities/settings/web/aiRulesQuery.ts:1-6` — "only this
   surface reads them, so they do not join the shell's shared seam").
@@ -206,15 +222,16 @@ What stands, verified:
 
 |  | Writing activity (exists) | This contract (2.8) |
 |---|---|---|
-| Endpoint | `GET /api/writing/activity?days=` (`app/capabilities/writing/router.py:295-310`) | `GET /api/llm-calls/summary?days=` (new) |
-| Source | `daily_words`: net prose words per novel per day (`app/capabilities/writing/models.py:19-38`, `repository.py:607-643`) | `llm_calls`: one row per provider call (`app/kernel/llm/models.py:221-275`) |
-| Unit | words/day, streak, weekly average, today vs. goal (`service.py:404-460`, `schemas.py:350-385`) | calls, errors, input/output tokens, recorded USD per task/model |
+| Endpoint | `GET /api/writing/activity?days=` (`app/capabilities/writing/novels_routes.py:161-176`) | `GET /api/llm-calls/summary?days=` (new) |
+| Source | `daily_words`: net prose words per novel per day (`app/capabilities/writing/models.py:26`, `daily_words_repository.py:20-66`) | `llm_calls`: one row per provider call (`app/kernel/llm/models.py:221-275`) |
+| Unit | words/day, streak, weekly average, today vs. goal, per-book series (`novels.py:283`, `schemas.py:373,396`) | calls, errors, input/output tokens, recorded USD per task/model |
 | Dimensions | date only | `task_key`, `model`, `provider_kind`, period |
+| Surface | `/statistics` writing page (`web/routes.tsx:85-93`) | `/settings/usage` page (new, O1) |
 | Owner | writing capability | kernel (read) + settings (surface) |
 
 They share only the shape "user-scoped grouped read over a window".
 Neither substitutes for the other; the contract line itself separates
-them ("the activity read already exists", `ROADMAP.md:128`). No code,
+them ("the activity read already exists", `ROADMAP.md:129`). No code,
 schema, or surface is shared between them in this wave.
 
 ## Approaches considered
@@ -223,7 +240,7 @@ schema, or surface is shared between them in this wave.
 
 New `app/kernel/llm/usage.py` (scoping + aggregation) and
 `app/kernel/llm/router.py` (one route), mounted beside the jobs router
-in `app/api/main.py:210-211`. One endpoint,
+in `app/api/main.py:213-214`. One endpoint,
 `GET /api/llm-calls/summary?days=`, answers totals, `by_task`, and
 `by_model` in one payload. The settings capability gains a hub page
 (e.g. `/settings/usage`) with a capability-local query seam over the
@@ -232,17 +249,19 @@ the jobs-router precedent for shared kernel reads; the read stays
 reusable by later surfaces (the evidence/run foundation already
 defers run reads toward this contract's neighbourhood,
 `docs/superpowers/specs/2026-12-01-evidence-run-foundation-design.md:618,1027-1028`);
-the settings router (1,143 lines) does not grow; the surface gets the
-hub prominence "Cost view" implies. *Against:* a new kernel file pair
+the read sits beside the table it reads; the surface gets the
+hub prominence "Cost view" implies. (The growth argument changed
+shape with the capability split — the settings router is now a 54-line
+facade — but the kernel home still wins on reuse and ownership.) *Against:* a new kernel file pair
 and one mount line; the hub grows a fourth item.
 
 ### B — Settings-capability endpoint + panel inside AI rules
 
-`GET /api/settings/usage` inside the existing settings router, service
-delegating to the same kernel query; the view renders as a section
+`GET /api/settings/usage` as a new `*_routes.py` + `*_schemas.py` pair
+inside the settings capability, service delegating to the same kernel query; the view renders as a section
 beside System-Diagnose on `AiRulesPage` (the `diagnoseSection.tsx`
 precedent — it already reads audit failure state). *For:* no new
-router, no new route, no hub change; smallest diff. *Against:* spend
+mount in `main.py`, no hub change; smallest diff. *Against:* spend
 history mixes into a configuration-and-diagnostics page that is
 already the longest settings surface; a period filter and two tables
 fit it poorly; discoverability is low precisely where the contract
@@ -265,9 +284,9 @@ they do not merge.
 Also considered and rejected: a per-call list endpoint with filters
 (raw rows invite prompt/response exposure and pagination machinery the
 contract does not ask for — "one read endpoint" over aggregates, per
-`ROADMAP.md:128` and INDEX:196 "per task and model").
+`ROADMAP.md:129` and INDEX:196 "per task and model").
 
-## Recommended design (approach A, pending owner decisions)
+## Recommended design (approach A; O1–O6 settled 2026-12-12 as recommended)
 
 **Endpoint.** `GET /api/llm-calls/summary?days=30` in
 `app/kernel/llm/router.py`, following `app/kernel/jobs/router.py`:
@@ -393,7 +412,7 @@ drift.
   already recorded truth at call time, NULL stays visibly unpriced,
   fake/local zeros stay real zeros. (b) Tokens only, no money: simpler
   and currency-free, but then the surface cannot be a cost view and
-  ROADMAP:128's "per-task spend" goes unanswered. (c) Re-price
+  ROADMAP:129's "per-task spend" goes unanswered. (c) Re-price
   unpriced rows at read time from the current catalog: rewrites
   history, contradicts "costs of past calls stay as recorded", and
   makes the page disagree with the audit. (d) Editable price fields on
@@ -416,11 +435,13 @@ drift.
   **recommended**. (b) Add `(user_id, created_at)` with a migration in
   this wave (the 2026-11-09 D3, revisited): costs a write-side index
   on the audit hot path and the migration gate, justified only by a
-  measured scan problem.
+  measured scan problem. (Head at refresh: single head `bed4cdecd2b1`;
+  a 2.8 revision would revise it — as would 2.1's proposed audit indexes.)
 - **O6 — Neighbour surfaces.** (a) Leave the Shelf banner's statistics
-  door disabled and writing activity untouched — **recommended**; the
-  usage page is a cost view, not the writing-statistics page that door
-  promises, and wiring it would blur the delimitation. (b) Point the
+  door — now a link to the writing statistics page — and writing
+  activity untouched — **recommended**; the usage page is a cost view,
+  not the writing-statistics page that door promises, and wiring it
+  would blur the delimitation. (b) Point the
   door at `/settings/usage`: honest only with relabelled copy, and it
   makes a writing surface vouch for an AI-cost page.
 
@@ -432,7 +453,7 @@ drift.
   models.
 - **Backend:** create `app/kernel/llm/usage.py`,
   `app/kernel/llm/router.py`; modify `app/api/main.py` (one import, one
-  `include_router` beside `:210`); tests in
+  `include_router` beside `:213`); tests in
   `app/kernel/tests/test_llm_usage.py` (new), alongside the existing
   `test_llm_audit.py`.
 - **Generated:** `just generate` refreshes `web/lib/api/openapi.json`
@@ -446,23 +467,40 @@ drift.
   switch, empty state, and axe (rule 2); second-user absence is
   asserted in the kernel test (rule 4).
 - **Records (same wave):** `docs/features/INDEX.md` — STATS-002
-  `idea` → `live`; STATS-001 `backend` → `live` per the measured
-  surfaces; `ROADMAP.md:90-92,110-112` — the activity loose door is
-  closed (no dedicated statistics page remains the honest residue).
+  `idea` → `live` (STATS-001 already became `live` upstream with the
+  writing statistics page); `ROADMAP.md:91-92,111-113` — close the
+  activity loose door in the text (the statistics page exists; the
+  Structure view remains the other loose door).
 
 ## Dependencies to other Phase-2 contracts
 
-- **2.1 Uniform run (landed):** `llm_calls.job_id`/`run_id` exist
+- **2.1 Uniform run:** `llm_calls.job_id`/`run_id` exist
   (`models.py:249-250`), but 2.8 reads none of those columns and does
-  not join them in this wave. The evidence spec's deferral of a
-  runs/stats read to 2.8 (`2026-12-01-…:618,1027-1028`) is honoured by
-  keeping the read reusable, not by expanding scope.
-- **Phase 1 (landed):** the settings hub, the generated client seam,
-  and the activity surfaces 2.8's page sits beside.
+  not join them in this wave. Its refreshed design (branch
+  `feat/phase2-21-uniform-run`, §9) proposes that 2.8 lift 2.1's
+  standalone `usage_for_run(session, user_id, run_id, job_id)`
+  aggregation unchanged so both contracts share one NULL-cost reading.
+  Verified against that branch (2026-12-14): the *shape* is compatible
+  (standalone kernel-table read, `user_id` filter in every clause), the
+  *arithmetic* is not — 2.1 §6.3 makes a whole figure NULL when any
+  counted call lacks it, while settled O2 here sums the non-NULL rows
+  and reports priced/unpriced coverage. Lifting it unchanged would
+  change O2, which needs the owner; until the owner aligns the two
+  readings, 2.8 keeps O2 semantics and the shared seam is the
+  standalone-function discipline, not identical arithmetic. 2.1 §7 also
+  proposes `(user_id, run_id)` / `(user_id, job_id)` indexes revising
+  head `bed4cdecd2b1`; if 2.1 lands first, O5's measurement re-checks
+  against them. The evidence spec's deferral of a runs/stats read to
+  2.8 (`2026-12-01-…:618,1027-1028`) is honoured by keeping the read
+  reusable, not by expanding scope.
+- **Phase 1 (landed, plus the writing statistics page):** the settings
+  hub, the generated client seam, and the activity/statistics surfaces
+  2.8's page sits beside — a different surface for a different unit
+  (words, in writing; spend, in settings).
 - **2.2–2.7, 2.9, 2.10:** no dependency in either direction
-  (`ROADMAP.md:119-130`); task keys are free text, so new tasks from
+  (`ROADMAP.md:120-131`); task keys are free text, so new tasks from
   later contracts appear in the per-task table without a migration.
-- **Phase 3 wave 8 ("Series and stats", `ROADMAP.md:164`):** the likely
+- **Phase 3 wave 8 ("Series and stats", `ROADMAP.md:165`):** the likely
   consumer of a fuller statistics surface; 2.8 deliberately ships the
   table-shaped read it can build on.
 
@@ -478,6 +516,13 @@ drift.
   (NULL vs. 0.0, `catalog.py:223-255`); the aggregation must not
   collapse them. Totals invariant and per-group null rules are tested
   directly.
+- **Two NULL-cost readings (2.1 vs. settled O2).** 2.1 §6.3 (per-run:
+  any unreported figure nulls the sum) and O2 (per-period: sum priced
+  rows, report coverage) answer different questions, but 2.1 §9
+  proposes one shared reading. Mitigation for now: the divergence is
+  recorded in Dependencies with both rules quoted; neither contract
+  lifts the other's arithmetic unchanged without an owner decision
+  aligning them.
 - **Audit growth vs. the existing index.** Unmeasured. The
   verification plan seeds a large audit slice (tens of thousands of
   rows for one user, a second user's rows beside them) and times the
