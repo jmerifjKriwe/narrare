@@ -381,6 +381,70 @@ class SceneVersionDetailRead(SceneVersionRead):
     text: str
 
 
+class DiffWordPairRead(BaseModel):
+    """One token pair inside a changed paragraph pair (design 5.3A).
+
+    ``kind`` is the token opcode the NORMAL-form diff decided
+    (equal/replace/insert/delete) -- the face marks from it, never from
+    stored-token equality, so a marker change on an unchanged word
+    (``goodbye*`` -> ``goodbye`` inside an equal span) stays unmarked.
+    The tokens are the stored ones, markers included; an empty side is
+    a pure insertion/deletion token. ``*_sep_before`` is the stored
+    whitespace immediately before the token on that side, so the face
+    renders the paragraph's own line breaks instead of rejoining
+    tokens with single spaces.
+    """
+
+    old: str
+    new: str
+    kind: str
+    old_sep_before: str = ""
+    new_sep_before: str = ""
+
+
+class DiffHunkRead(BaseModel):
+    """One derived paragraph hunk between two texts (design 5.3A).
+
+    ``kind`` is one of equal/delete/insert/replace, over the normal
+    forms; ``old_texts``/``new_texts`` are the stored block texts the
+    hunk covers. ``word_pairs`` carries the token highlight only for a
+    replace hunk: one list per paired paragraph (paired by position
+    inside the hunk), each a list of token pairs. It is null for every
+    other kind, over the per-paragraph token cap, over the total
+    word-diff budget, on a replace run that is not cleanly 1:1, on a
+    dissimilar pair (below the similarity threshold), and where
+    stored and normal token counts cannot be mapped by position (a
+    list block's markers) -- the hunk then reads as an honest
+    paragraph-level replace, never a partial token diff.
+    """
+
+    kind: str
+    old_start: int
+    old_end: int
+    new_start: int
+    new_end: int
+    old_texts: list[str]
+    new_texts: list[str]
+    word_pairs: list[list[DiffWordPairRead]] | None = None
+
+
+class SceneDiffRead(BaseModel):
+    """The derived diff between one version and another text (design 6.2).
+
+    Nothing here is stored: the hunks are computed on read from the two
+    texts. Over the paragraph cap the answer refuses honestly --
+    ``too_large`` with no hunks and null counts, never a truncated
+    diff dressed as a whole one; the counts are null then because they
+    were not measured, not because they measured zero. A replace hunk
+    counts its old paragraphs removed and its new ones added.
+    """
+
+    hunks: list[DiffHunkRead]
+    paragraphs_added: int | None
+    paragraphs_removed: int | None
+    too_large: bool = False
+
+
 class ScenePassageCreate(BaseModel):
     """The attach body: the library passage to link to the scene."""
 

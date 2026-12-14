@@ -4,9 +4,12 @@ verbatim moves; the shared session, repositories and setup guard stay in
 base.py.
 """
 
+import re
 from collections.abc import Sequence  # noqa: TC003
 from datetime import UTC, datetime
-from uuid import UUID  # noqa: TC003
+from difflib import SequenceMatcher
+from itertools import zip_longest
+from uuid import UUID
 
 from sqlalchemy import delete
 
@@ -18,7 +21,10 @@ from app.capabilities.writing.errors import (
 )
 from app.capabilities.writing.models import SCENE_VERSION_KINDS, SceneVersion
 from app.capabilities.writing.schemas import (
+    DiffHunkRead,
+    DiffWordPairRead,
     SceneCreate,
+    SceneDiffRead,
     SceneRead,
     SceneRestore,
     SceneSplitCreate,
@@ -28,7 +34,8 @@ from app.capabilities.writing.schemas import (
     SceneVersionDetailRead,
     SceneVersionRead,
 )
-from app.kernel.content import canonicalize
+from app.kernel.content import canonicalize, parse_document, project_document, serialize_document
+from app.kernel.content.ast import Document
 from app.kernel.content.profiles import SCENE_PROFILE_ID
 from app.kernel.contracts.models import Scene
 from app.kernel.contracts.positions import lock_novel
@@ -43,6 +50,33 @@ def body_version(body: str) -> str:
     kernel's ``content_hash`` is the one hash over stored text; the check's
     materialised versions cite the same stamp this read carries."""
     return content_hash(body)
+
+
+DIFF_MAX_PARAGRAPHS = 1000
+"""Over this many blocks on either side the derived diff refuses
+(design 11): the honest too-large shape, never a truncated diff. The
+largest scene fixture the tree tests today is 8 paragraphs
+(test_scene_passages), so the cap sits two orders above it."""
+
+DIFF_MAX_PARAGRAPH_TOKENS = 1000
+"""Over this many normal-form tokens in one changed paragraph the
+word highlight refuses (``word_pairs`` null, an honest paragraph-level
+replace). The same largest fixture's paragraphs run to ~91 tokens."""
+
+DIFF_HUNK_KINDS = ("equal", "delete", "insert", "replace")
+"""The closed hunk vocabulary of the derived diff (design 5.3A)."""
+
+
+DIFF_MIN_PAIR_SIMILARITY = 0.35
+"""A position-paired paragraph pair whose normal-form token ratio
+falls below this reads as unrelated paragraphs: word_pairs null for
+the hunk instead of an invented word-by-word diff between them."""
+
+DIFF_MAX_WORD_DIFF_TOKENS = 10000
+"""The cumulative budget of normal-form tokens (both sides) the word
+highlight may spend across one diff. A pair that would exceed it --
+and every later replace hunk -- answers word_pairs null; the budget
+bounds total matcher work no matter how many paragraphs changed."""
 
 
 class SceneMixin(WritingServiceBase):
@@ -341,6 +375,235 @@ class SceneMixin(WritingServiceBase):
         await self.append_scene_version(scene, kind="restore", restored_from_version_id=target.id)
         await self.session.commit()
         return self._scene_with_words(scene, new_words)
+
+    @staticmethod
+    def _diff_paragraphs(text: str) -> list[tuple[str, str]]:
+        """Stored text as (stored, normal-form) paragraph pairs, in order.
+
+        Each top-level block is one paragraph unit: the rendered text is
+        that block serialized on its own (the 5.3A wrapper -- parse, then
+        ``Document(children=[block])`` through the serializer), and the
+        comparison text is the same block's plain projection, where
+        markers vanish. A block that serializes to nothing (a dropped
+        construct) carries no paragraph and is skipped.
+        """
+        paragraphs: list[tuple[str, str]] = []
+        for block in parse_document(text).children:
+            stored = serialize_document(Document(children=[block]), SCENE_PROFILE_ID)
+            if not stored:
+                continue
+            paragraphs.append((stored, project_document(Document(children=[block]))))
+        return paragraphs
+
+    @staticmethod
+    def _stored_tokens(text: str) -> tuple[list[str], list[str]]:
+        """Stored tokens with the whitespace before each (separators kept).
+
+        The highlight renders from these spans, so a hard break or any
+        other stored whitespace survives into the face instead of being
+        rejoined with single spaces. ``seps[i]`` is the whitespace run
+        immediately before ``tokens[i]`` (empty for the first token
+        unless the text leads with whitespace); a trailing run after
+        the last token belongs to no token and is dropped.
+        """
+        tokens: list[str] = []
+        seps: list[str] = []
+        pending = ""
+        for part in re.split(r"(\s+)", text):
+            if not part:
+                continue
+            if part.isspace():
+                pending = part
+            else:
+                tokens.append(part)
+                seps.append(pending)
+                pending = ""
+        return tokens, seps
+
+    @staticmethod
+    def _diff_word_pairs(
+        old_paragraph: tuple[str, str], new_paragraph: tuple[str, str]
+    ) -> list[DiffWordPairRead] | None:
+        """Token pairs for one changed paragraph pair, or None (5.3A).
+
+        The token diff runs over the normal forms; each pair carries
+        the opcode ``kind`` that diff decided (equal/replace/insert/
+        delete, computed on NORMAL-form tokens -- a marker change on an
+        unchanged word is ``equal``, never a highlight) and the stored
+        tokens at the same positions, markers and separators included.
+        None -- an honest paragraph-level replace -- when either side
+        is over the per-paragraph token cap, when the pair's normal
+        forms are dissimilar (token ratio under
+        ``DIFF_MIN_PAIR_SIMILARITY``: position pairing would invent
+        word diffs between unrelated paragraphs), or when stored and
+        normal token counts disagree (a list block's markers have no
+        normal tokens to map onto), so the highlight never guesses.
+        """
+        old_stored, old_normal = old_paragraph
+        new_stored, new_normal = new_paragraph
+        old_tokens = old_normal.split()
+        new_tokens = new_normal.split()
+        if (
+            len(old_tokens) > DIFF_MAX_PARAGRAPH_TOKENS
+            or len(new_tokens) > DIFF_MAX_PARAGRAPH_TOKENS
+        ):
+            return None
+        old_stored_tokens, old_seps = SceneMixin._stored_tokens(old_stored)
+        new_stored_tokens, new_seps = SceneMixin._stored_tokens(new_stored)
+        if len(old_stored_tokens) != len(old_tokens) or len(new_stored_tokens) != len(new_tokens):
+            return None
+        matcher = SequenceMatcher(None, old_tokens, new_tokens, autojunk=False)
+        if matcher.ratio() < DIFF_MIN_PAIR_SIMILARITY:
+            return None
+        pairs: list[DiffWordPairRead] = []
+        for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+            if tag == "equal":
+                pairs.extend(
+                    DiffWordPairRead(
+                        old=old_stored_tokens[i],
+                        new=new_stored_tokens[j],
+                        kind=tag,
+                        old_sep_before=old_seps[i],
+                        new_sep_before=new_seps[j],
+                    )
+                    for i, j in zip(range(i1, i2), range(j1, j2), strict=True)
+                )
+            elif tag == "delete":
+                pairs.extend(
+                    DiffWordPairRead(
+                        old=old_stored_tokens[i],
+                        new="",
+                        kind=tag,
+                        old_sep_before=old_seps[i],
+                        new_sep_before="",
+                    )
+                    for i in range(i1, i2)
+                )
+            elif tag == "insert":
+                pairs.extend(
+                    DiffWordPairRead(
+                        old="",
+                        new=new_stored_tokens[j],
+                        kind=tag,
+                        old_sep_before="",
+                        new_sep_before=new_seps[j],
+                    )
+                    for j in range(j1, j2)
+                )
+            else:  # replace: pair by position, the tail against empty
+                for i, j in zip_longest(range(i1, i2), range(j1, j2)):
+                    pairs.append(
+                        DiffWordPairRead(
+                            old=old_stored_tokens[i] if i is not None else "",
+                            new=new_stored_tokens[j] if j is not None else "",
+                            kind=tag,
+                            old_sep_before=old_seps[i] if i is not None else "",
+                            new_sep_before=new_seps[j] if j is not None else "",
+                        )
+                    )
+        return pairs
+
+    @classmethod
+    def _diff_texts(cls, old_text: str, new_text: str) -> SceneDiffRead:
+        """The derived diff between two stored texts (design 5.3A).
+
+        Paragraphs compare in the normal form -- a marker-only edit
+        answers equal hunks while the rendered stored texts keep their
+        markers -- with ``autojunk=False`` at both levels. Over the
+        paragraph cap the answer is the too-large shape: no hunks and
+        null counts, never a truncated diff.
+        """
+        old_paragraphs = cls._diff_paragraphs(old_text)
+        new_paragraphs = cls._diff_paragraphs(new_text)
+        if len(old_paragraphs) > DIFF_MAX_PARAGRAPHS or len(new_paragraphs) > DIFF_MAX_PARAGRAPHS:
+            return SceneDiffRead(
+                hunks=[], paragraphs_added=None, paragraphs_removed=None, too_large=True
+            )
+        opcodes = SequenceMatcher(
+            None,
+            [normal for _stored, normal in old_paragraphs],
+            [normal for _stored, normal in new_paragraphs],
+            autojunk=False,
+        ).get_opcodes()
+        if not opcodes:
+            # Two empty texts: identical answers one equal hunk, like
+            # every other identical pair.
+            opcodes = [("equal", 0, 0, 0, 0)]
+        added = sum(j2 - j1 for tag, _i1, _i2, j1, j2 in opcodes if tag in {"insert", "replace"})
+        removed = sum(i2 - i1 for tag, i1, i2, _j1, _j2 in opcodes if tag in {"delete", "replace"})
+        hunks: list[DiffHunkRead] = []
+        spent = 0
+        budget_done = False
+        for tag, i1, i2, j1, j2 in opcodes:
+            if tag not in DIFF_HUNK_KINDS:  # SequenceMatcher's closed tag set
+                raise ValueError(f"unknown diff hunk kind: {tag}")
+            word_pairs: list[list[DiffWordPairRead]] | None = None
+            if tag == "replace" and not budget_done and (i2 - i1) == (j2 - j1):
+                # Only a cleanly 1:1 run pairs paragraphs by position; an
+                # unequal run (an interior insert inside a change) has no
+                # honest pairing and reads as a paragraph-level replace.
+                collected: list[list[DiffWordPairRead]] | None = []
+                for old_paragraph, new_paragraph in zip(
+                    old_paragraphs[i1:i2], new_paragraphs[j1:j2], strict=True
+                ):
+                    cost = len(old_paragraph[1].split()) + len(new_paragraph[1].split())
+                    if spent + cost > DIFF_MAX_WORD_DIFF_TOKENS:
+                        # The cumulative budget is spent: this hunk and
+                        # every later replace read without word pairs.
+                        collected = None
+                        budget_done = True
+                        break
+                    spent += cost
+                    pair = cls._diff_word_pairs(old_paragraph, new_paragraph)
+                    if pair is None:
+                        collected = None
+                        break
+                    collected.append(pair)
+                word_pairs = collected
+            hunks.append(
+                DiffHunkRead(
+                    kind=tag,
+                    old_start=i1,
+                    old_end=i2,
+                    new_start=j1,
+                    new_end=j2,
+                    old_texts=[stored for stored, _normal in old_paragraphs[i1:i2]],
+                    new_texts=[stored for stored, _normal in new_paragraphs[j1:j2]],
+                    word_pairs=word_pairs,
+                )
+            )
+        return SceneDiffRead(
+            hunks=hunks, paragraphs_added=added, paragraphs_removed=removed, too_large=False
+        )
+
+    async def diff_scene_versions(
+        self, scene_id: UUID, version_id: UUID, against: str
+    ) -> SceneDiffRead:
+        """The derived diff of one version against another text (6.2).
+
+        ``against`` is a version id of this scene or ``live`` -- the
+        saved live body, read as stored; the read never flushes and
+        writes nothing. A version of another scene or user, on either
+        side, answers as absent like the scene itself. Nothing is
+        stored: paragraphs compare in the normal form and render from
+        the stored blocks (``_diff_texts``).
+        """
+        scene = await self.get_scene(scene_id)
+        subject = await self.scene_versions.get(scene.id, version_id)
+        if subject is None:
+            raise NotFoundError("scene version not found")
+        if against == "live":
+            other_text = scene.body
+        else:
+            try:
+                against_id = UUID(against)
+            except ValueError:
+                raise NotFoundError("scene version not found") from None
+            other = await self.scene_versions.get(scene.id, against_id)
+            if other is None:
+                raise NotFoundError("scene version not found")
+            other_text = other.text
+        return self._diff_texts(subject.text, other_text)
 
     async def split_scene(
         self, scene_id: UUID, payload: SceneSplitCreate

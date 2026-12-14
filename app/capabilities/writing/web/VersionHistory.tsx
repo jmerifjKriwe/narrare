@@ -22,6 +22,7 @@ import { FOCUS } from "@shell/ui/card";
 import { useState } from "react";
 
 import type { FlushOutcome } from "./useAutosave";
+import { VersionDiff } from "./VersionDiff";
 import {
   useRestoreSceneVersion,
   useSceneVersionsQuery,
@@ -84,6 +85,11 @@ export function VersionHistory({
     dirty: boolean;
   } | null>(null);
   const [storedScene, setStoredScene] = useState<Scene | null>(null);
+  // The version whose derived diff stands open below the list (Task 3):
+  // it compares against the saved live text, labelled as such. The row
+  // itself is kept so a restore asked from inside the diff pane hands
+  // back to this face's confirmation with the same row and dirty cap.
+  const [diffRow, setDiffRow] = useState<SceneVersion | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const busy = snapshot.isPending || restore.isPending;
 
@@ -294,6 +300,15 @@ export function VersionHistory({
                   {formatDate(row.created_at, { dateStyle: "medium", timeStyle: "short" })}
                 </span>
                 <span className="text-muted">{t("writing.versions.chars", { count: row.char_count })}</span>
+                <button
+                  type="button"
+                  data-testid="version-diff-door"
+                  aria-label={t("writing.diff.title")}
+                  onClick={() => setDiffRow(row)}
+                  className={`${DOOR_BUTTON} ${FOCUS} ml-auto`}
+                >
+                  {t("writing.diff.title")}
+                </button>
                 {!row.is_live && (
                   <button
                     type="button"
@@ -304,7 +319,7 @@ export function VersionHistory({
                       setNotice(null);
                       setPendingRestore({ row, dirty });
                     }}
-                    className={`${DOOR_BUTTON} ${FOCUS} ml-auto`}
+                    className={`${DOOR_BUTTON} ${FOCUS}`}
                   >
                     {t("writing.versions.restore")}
                   </button>
@@ -314,6 +329,20 @@ export function VersionHistory({
           </ul>
         )}
       </div>
+
+      {diffRow !== null && (
+        <VersionDiff
+          sceneId={sceneId}
+          versionId={diffRow.id}
+          against="live"
+          onRestoreRequest={() => {
+            setStoredScene(null);
+            setNotice(null);
+            setPendingRestore({ row: diffRow, dirty });
+          }}
+          onClose={() => setDiffRow(null)}
+        />
+      )}
     </section>
   );
 }

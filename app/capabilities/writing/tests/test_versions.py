@@ -327,3 +327,554 @@ async def test_version_under_wrong_scene_404() -> None:
         assert restore.status_code == 404
 
         assert (await _detail(client, first_id, version["id"]))["text"] == ALPHA
+
+
+# --- Derived diff (2.4 Task 3, design 5.3A/6.2) -----------------------------
+#
+# The caps are pinned here against the largest scene fixture the tree
+# already tests: 8 paragraphs of ~91 tokens each
+# (test_scene_passages.py). The paragraph cap (1000) and the
+# per-paragraph token cap (1000) sit an order of magnitude above it;
+# a pair over the paragraph cap answers the honest too-large shape
+# (no hunks, no counts), and a changed pair over the token cap answers
+# word_pairs=None -- never a truncated diff.
+
+DIFF_MAX_PARAGRAPHS = 1000
+DIFF_MAX_PARAGRAPH_TOKENS = 1000
+
+
+async def _diff(
+    client: AsyncClient, scene_id: str, version_id: str, against: str
+) -> dict[str, Any]:
+    response = await client.get(
+        f"/api/writing/scenes/{scene_id}/versions/{version_id}/diff",
+        params={"against": against},
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+async def test_diff_identical_one_equal_hunk() -> None:
+    async with _client() as client:
+        body = "Alpha one.\n\nAlpha two."
+        scene = await _create_scene(client, body)
+        version = await _snapshot(client, scene["id"])
+
+        diff = await _diff(client, scene["id"], version["id"], version["id"])
+
+        assert diff["too_large"] is False
+        assert diff["paragraphs_added"] == 0
+        assert diff["paragraphs_removed"] == 0
+        assert diff["hunks"] == [
+            {
+                "kind": "equal",
+                "old_start": 0,
+                "old_end": 2,
+                "new_start": 0,
+                "new_end": 2,
+                "old_texts": ["Alpha one.", "Alpha two."],
+                "new_texts": ["Alpha one.", "Alpha two."],
+                "word_pairs": None,
+            }
+        ]
+
+
+async def test_diff_paragraph_insert_delete() -> None:
+    async with _client() as client:
+        scene = await _create_scene(client, "One.\n\nTwo.\n\nThree.")
+        before = await _snapshot(client, scene["id"])
+        await _edit(client, scene["id"], "One.\n\nInserted.\n\nTwo.")
+        after = await _snapshot(client, scene["id"])
+
+        diff = await _diff(client, scene["id"], before["id"], after["id"])
+
+        assert diff["too_large"] is False
+        assert diff["paragraphs_added"] == 1
+        assert diff["paragraphs_removed"] == 1
+        assert [(h["kind"], h["old_texts"], h["new_texts"]) for h in diff["hunks"]] == [
+            ("equal", ["One."], ["One."]),
+            ("insert", [], ["Inserted."]),
+            ("equal", ["Two."], ["Two."]),
+            ("delete", ["Three."], []),
+        ]
+        insert = diff["hunks"][1]
+        assert (insert["old_start"], insert["old_end"]) == (1, 1)
+        assert (insert["new_start"], insert["new_end"]) == (1, 2)
+        assert insert["word_pairs"] is None
+        delete = diff["hunks"][3]
+        assert (delete["old_start"], delete["old_end"]) == (2, 3)
+        assert (delete["new_start"], delete["new_end"]) == (3, 3)
+        assert delete["word_pairs"] is None
+
+
+async def test_diff_word_pairs_mark_only_changed_words() -> None:
+    async with _client() as client:
+        scene = await _create_scene(client, "The quick brown fox jumps.")
+        before = await _snapshot(client, scene["id"])
+        await _edit(client, scene["id"], "The *swift* brown fox jumps.")
+        after = await _snapshot(client, scene["id"])
+
+        diff = await _diff(client, scene["id"], before["id"], after["id"])
+
+        # A replaced paragraph counts as one removed and one added at
+        # paragraph granularity; the word highlight inside it is finer.
+        assert diff["paragraphs_added"] == 1
+        assert diff["paragraphs_removed"] == 1
+        assert len(diff["hunks"]) == 1
+        hunk = diff["hunks"][0]
+        assert hunk["kind"] == "replace"
+        assert (hunk["old_start"], hunk["old_end"]) == (0, 1)
+        assert (hunk["new_start"], hunk["new_end"]) == (0, 1)
+        # The rendered stored text keeps its markers.
+        assert hunk["old_texts"] == ["The quick brown fox jumps."]
+        assert hunk["new_texts"] == ["The *swift* brown fox jumps."]
+        # Word pairs are per paired paragraph; only the changed word's
+        # pair differs, and it carries the stored (marked) tokens.
+        assert hunk["word_pairs"] == [
+            [
+                {
+                    "old": "The",
+                    "new": "The",
+                    "kind": "equal",
+                    "old_sep_before": "",
+                    "new_sep_before": "",
+                },
+                {
+                    "old": "quick",
+                    "new": "*swift*",
+                    "kind": "replace",
+                    "old_sep_before": " ",
+                    "new_sep_before": " ",
+                },
+                {
+                    "old": "brown",
+                    "new": "brown",
+                    "kind": "equal",
+                    "old_sep_before": " ",
+                    "new_sep_before": " ",
+                },
+                {
+                    "old": "fox",
+                    "new": "fox",
+                    "kind": "equal",
+                    "old_sep_before": " ",
+                    "new_sep_before": " ",
+                },
+                {
+                    "old": "jumps.",
+                    "new": "jumps.",
+                    "kind": "equal",
+                    "old_sep_before": " ",
+                    "new_sep_before": " ",
+                },
+            ]
+        ]
+        # Marked by the normal-form kind, never by stored equality.
+        changed = [p for p in hunk["word_pairs"][0] if p["kind"] != "equal"]
+        assert [(p["old"], p["new"]) for p in changed] == [("quick", "*swift*")]
+
+
+async def test_diff_marker_only_change_is_equal() -> None:
+    async with _client() as client:
+        scene = await _create_scene(client, "The quick brown fox.")
+        before = await _snapshot(client, scene["id"])
+        await _edit(client, scene["id"], "The *quick* **brown** fox.")
+        after = await _snapshot(client, scene["id"])
+
+        diff = await _diff(client, scene["id"], before["id"], after["id"])
+
+        # Comparison is in the normal form: markers alone are no hunk.
+        # The rendered stored texts still differ by their markers.
+        assert diff["paragraphs_added"] == 0
+        assert diff["paragraphs_removed"] == 0
+        assert len(diff["hunks"]) == 1
+        hunk = diff["hunks"][0]
+        assert hunk["kind"] == "equal"
+        assert hunk["old_texts"] == ["The quick brown fox."]
+        assert hunk["new_texts"] == ["The *quick* **brown** fox."]
+        assert hunk["word_pairs"] is None
+
+
+async def test_diff_empty_vs_filled() -> None:
+    async with _client() as client:
+        scene = await _create_scene(client, "")
+        empty = await _snapshot(client, scene["id"])
+        await _edit(client, scene["id"], "Filled text here.")
+        filled = await _snapshot(client, scene["id"])
+
+        diff = await _diff(client, scene["id"], empty["id"], filled["id"])
+
+        assert diff["too_large"] is False
+        assert diff["paragraphs_added"] == 1
+        assert diff["paragraphs_removed"] == 0
+        assert diff["hunks"] == [
+            {
+                "kind": "insert",
+                "old_start": 0,
+                "old_end": 0,
+                "new_start": 0,
+                "new_end": 1,
+                "old_texts": [],
+                "new_texts": ["Filled text here."],
+                "word_pairs": None,
+            }
+        ]
+
+        reverse = await _diff(client, scene["id"], filled["id"], empty["id"])
+        assert reverse["paragraphs_added"] == 0
+        assert reverse["paragraphs_removed"] == 1
+        assert reverse["hunks"][0]["kind"] == "delete"
+        assert reverse["hunks"][0]["old_texts"] == ["Filled text here."]
+        assert reverse["hunks"][0]["new_texts"] == []
+
+
+async def test_diff_over_paragraph_cap_too_large_shape() -> None:
+    async with _client() as client:
+        paragraphs = [f"Paragraph {index}." for index in range(DIFF_MAX_PARAGRAPHS + 1)]
+        scene = await _create_scene(client, "\n\n".join(paragraphs))
+        before = await _snapshot(client, scene["id"])
+        paragraphs[0] = "Paragraph changed."
+        await _edit(client, scene["id"], "\n\n".join(paragraphs))
+        after = await _snapshot(client, scene["id"])
+
+        diff = await _diff(client, scene["id"], before["id"], after["id"])
+
+        # Over the cap the answer refuses honestly: no hunks, no counts,
+        # never a truncated diff dressed as a whole one.
+        assert diff == {
+            "hunks": [],
+            "paragraphs_added": None,
+            "paragraphs_removed": None,
+            "too_large": True,
+        }
+
+
+async def test_diff_over_token_cap_word_pairs_null() -> None:
+    async with _client() as client:
+        old_tokens = ["word"] * DIFF_MAX_PARAGRAPH_TOKENS + ["end"]
+        scene = await _create_scene(client, " ".join(old_tokens))
+        before = await _snapshot(client, scene["id"])
+        new_tokens = ["word"] * DIFF_MAX_PARAGRAPH_TOKENS + ["finish"]
+        await _edit(client, scene["id"], " ".join(new_tokens))
+        after = await _snapshot(client, scene["id"])
+
+        diff = await _diff(client, scene["id"], before["id"], after["id"])
+
+        assert diff["too_large"] is False
+        assert len(diff["hunks"]) == 1
+        hunk = diff["hunks"][0]
+        assert hunk["kind"] == "replace"
+        # Over the per-paragraph token cap the hunk stays an honest
+        # paragraph-level replace: word_pairs is null, not partial.
+        assert hunk["word_pairs"] is None
+        assert hunk["old_texts"] == [" ".join(old_tokens)]
+        assert hunk["new_texts"] == [" ".join(new_tokens)]
+
+
+async def test_diff_against_live_uses_saved_body() -> None:
+    async with _client() as client:
+        scene = await _create_scene(client, "Saved alpha text.")
+        version = await _snapshot(client, scene["id"])
+        await _edit(client, scene["id"], "Saved bravo text.")
+        history_before = await _history(client, scene["id"])
+
+        diff = await _diff(client, scene["id"], version["id"], "live")
+
+        assert diff["too_large"] is False
+        assert len(diff["hunks"]) == 1
+        hunk = diff["hunks"][0]
+        assert hunk["kind"] == "replace"
+        assert hunk["old_texts"] == ["Saved alpha text."]
+        assert hunk["new_texts"] == ["Saved bravo text."]
+        assert hunk["word_pairs"] == [
+            [
+                {
+                    "old": "Saved",
+                    "new": "Saved",
+                    "kind": "equal",
+                    "old_sep_before": "",
+                    "new_sep_before": "",
+                },
+                {
+                    "old": "alpha",
+                    "new": "bravo",
+                    "kind": "replace",
+                    "old_sep_before": " ",
+                    "new_sep_before": " ",
+                },
+                {
+                    "old": "text.",
+                    "new": "text.",
+                    "kind": "equal",
+                    "old_sep_before": " ",
+                    "new_sep_before": " ",
+                },
+            ]
+        ]
+        # The read is derived: it writes nothing and flushes nothing.
+        assert await _history(client, scene["id"]) == history_before
+        live = await client.get(f"/api/writing/scenes/{scene['id']}")
+        assert live.json()["body"] == "Saved bravo text."
+
+
+async def test_diff_wrong_scene_or_version_404() -> None:
+    async with _client() as client:
+        scene = await _create_scene(client, ALPHA)
+        version = await _snapshot(client, scene["id"])
+        other = await _create_scene(client, BRAVO)
+
+        wrong_scene = await client.get(
+            f"/api/writing/scenes/{other['id']}/versions/{version['id']}/diff",
+            params={"against": "live"},
+        )
+        assert wrong_scene.status_code == 404
+
+        wrong_version = await client.get(
+            f"/api/writing/scenes/{scene['id']}/versions/{uuid4()}/diff",
+            params={"against": "live"},
+        )
+        assert wrong_version.status_code == 404
+
+        wrong_against = await client.get(
+            f"/api/writing/scenes/{scene['id']}/versions/{version['id']}/diff",
+            params={"against": str(uuid4())},
+        )
+        assert wrong_against.status_code == 404
+
+        foreign_id = await _seed_foreign_version(UUID(scene["id"]))
+        foreign = await client.get(
+            f"/api/writing/scenes/{scene['id']}/versions/{foreign_id}/diff",
+            params={"against": "live"},
+        )
+        assert foreign.status_code == 404
+
+
+async def test_diff_marker_growth_only_softly_marked() -> None:
+    """A marker moved by inserted words marks only the insertion.
+
+    The normal-form diff decides ``kind``: goodbye is equal on both
+    sides (stored ``goodbye*`` vs ``goodbye`` differs only by the
+    closing marker the insertion displaced), softly is the insert.
+    """
+    async with _client() as client:
+        scene = await _create_scene(client, "*She said goodbye*")
+        before = await _snapshot(client, scene["id"])
+        await _edit(client, scene["id"], "*She said goodbye softly*")
+        after = await _snapshot(client, scene["id"])
+
+        diff = await _diff(client, scene["id"], before["id"], after["id"])
+        hunk = diff["hunks"][0]
+        assert hunk["kind"] == "replace"
+        assert hunk["word_pairs"] == [
+            [
+                {
+                    "old": "*She",
+                    "new": "*She",
+                    "kind": "equal",
+                    "old_sep_before": "",
+                    "new_sep_before": "",
+                },
+                {
+                    "old": "said",
+                    "new": "said",
+                    "kind": "equal",
+                    "old_sep_before": " ",
+                    "new_sep_before": " ",
+                },
+                {
+                    "old": "goodbye*",
+                    "new": "goodbye",
+                    "kind": "equal",
+                    "old_sep_before": " ",
+                    "new_sep_before": " ",
+                },
+                {
+                    "old": "",
+                    "new": "softly*",
+                    "kind": "insert",
+                    "old_sep_before": "",
+                    "new_sep_before": " ",
+                },
+            ]
+        ]
+        pairs = hunk["word_pairs"][0]
+        marked_old = [p["old"] for p in pairs if p["kind"] != "equal" and p["old"]]
+        marked_new = [p["new"] for p in pairs if p["kind"] != "equal" and p["new"]]
+        assert marked_old == []
+        assert marked_new == ["softly*"]
+
+
+async def test_diff_emphasis_change_marks_pair_not_neighbours() -> None:
+    async with _client() as client:
+        scene = await _create_scene(client, "He *loved* the rain.")
+        before = await _snapshot(client, scene["id"])
+        await _edit(client, scene["id"], "He *adored* the *rain*.")
+        after = await _snapshot(client, scene["id"])
+
+        diff = await _diff(client, scene["id"], before["id"], after["id"])
+        pairs = diff["hunks"][0]["word_pairs"][0]
+        assert [(p["old"], p["new"], p["kind"]) for p in pairs] == [
+            ("He", "He", "equal"),
+            ("*loved*", "*adored*", "replace"),
+            ("the", "the", "equal"),
+            ("rain.", "*rain*.", "equal"),
+        ]
+
+
+async def test_diff_replace_unequal_run_word_pairs_null() -> None:
+    """A 2->3 replace run (interior insert inside a change) has no
+    honest position pairing: word_pairs null for the whole hunk."""
+    async with _client() as client:
+        scene = await _create_scene(client, "Alpha red fox runs.\n\nBravo blue hen lays.")
+        before = await _snapshot(client, scene["id"])
+        await _edit(
+            client,
+            scene["id"],
+            "Alpha crimson fox runs.\n\nInserted middle para.\n\nBravo azure hen lays.",
+        )
+        after = await _snapshot(client, scene["id"])
+
+        diff = await _diff(client, scene["id"], before["id"], after["id"])
+        assert len(diff["hunks"]) == 1
+        hunk = diff["hunks"][0]
+        assert hunk["kind"] == "replace"
+        assert hunk["old_texts"] == ["Alpha red fox runs.", "Bravo blue hen lays."]
+        assert hunk["new_texts"] == [
+            "Alpha crimson fox runs.",
+            "Inserted middle para.",
+            "Bravo azure hen lays.",
+        ]
+        assert hunk["word_pairs"] is None
+
+
+async def test_diff_dissimilar_pair_word_pairs_null() -> None:
+    """Two unrelated paragraphs position-paired by a replace run are
+    below the similarity threshold (0.35): no invented word diff."""
+    async with _client() as client:
+        scene = await _create_scene(client, "Cats sleep quietly all day long.")
+        before = await _snapshot(client, scene["id"])
+        await _edit(client, scene["id"], "Quantum zebras orbit Jupiter silently tonight.")
+        after = await _snapshot(client, scene["id"])
+
+        diff = await _diff(client, scene["id"], before["id"], after["id"])
+        hunk = diff["hunks"][0]
+        assert hunk["kind"] == "replace"
+        assert hunk["word_pairs"] is None
+
+
+async def test_diff_largest_fixture_shape_under_caps_full_pairs() -> None:
+    """The largest scene shape the tree tests (8 paragraphs x ~92
+    tokens, test_scene_passages) diffs with full word pairs, well
+    under both caps and the cumulative budget."""
+    async with _client() as client:
+        paragraphs = [f"Absatz {index}. " + "Wort " * 90 for index in range(8)]
+        scene = await _create_scene(client, "\n\n".join(paragraphs))
+        before = await _snapshot(client, scene["id"])
+        paragraphs[0] = "Absatz 0. Changed " + "Wort " * 89
+        await _edit(client, scene["id"], "\n\n".join(paragraphs))
+        after = await _snapshot(client, scene["id"])
+
+        diff = await _diff(client, scene["id"], before["id"], after["id"])
+        assert diff["too_large"] is False
+        assert [h["kind"] for h in diff["hunks"]] == ["replace", "equal"]
+        pairs = diff["hunks"][0]["word_pairs"]
+        assert pairs is not None
+        assert len(pairs) == 1
+        # 92 tokens a side; the matcher aligns the one-word change as
+        # an insert plus a delete, so the pair list runs one long.
+        assert len(pairs[0]) == 93
+        changed = [(p["old"], p["new"], p["kind"]) for p in pairs[0] if p["kind"] != "equal"]
+        assert changed == [("", "Changed", "insert"), ("Wort", "", "delete")]
+
+
+async def test_diff_paragraph_cap_boundary_1000_still_compares() -> None:
+    async with _client() as client:
+        paragraphs = [f"Paragraph {index}." for index in range(1000)]
+        scene = await _create_scene(client, "\n\n".join(paragraphs))
+        before = await _snapshot(client, scene["id"])
+        paragraphs[999] = "Paragraph changed."
+        await _edit(client, scene["id"], "\n\n".join(paragraphs))
+        after = await _snapshot(client, scene["id"])
+
+        diff = await _diff(client, scene["id"], before["id"], after["id"])
+        assert diff["too_large"] is False
+        assert diff["hunks"][-1]["kind"] == "replace"
+        assert diff["hunks"][-1]["word_pairs"] is not None
+
+
+async def test_diff_token_cap_boundary_1000_still_highlighted() -> None:
+    async with _client() as client:
+        old_tokens = ["word"] * 999 + ["end"]
+        scene = await _create_scene(client, " ".join(old_tokens))
+        before = await _snapshot(client, scene["id"])
+        new_tokens = ["word"] * 999 + ["finish"]
+        await _edit(client, scene["id"], " ".join(new_tokens))
+        after = await _snapshot(client, scene["id"])
+
+        diff = await _diff(client, scene["id"], before["id"], after["id"])
+        hunk = diff["hunks"][0]
+        assert hunk["kind"] == "replace"
+        assert hunk["word_pairs"] is not None
+        assert len(hunk["word_pairs"][0]) == 1000
+        assert hunk["word_pairs"][0][-1] == {
+            "old": "end",
+            "new": "finish",
+            "kind": "replace",
+            "old_sep_before": " ",
+            "new_sep_before": " ",
+        }
+
+
+async def test_diff_word_budget_exhausts_later_hunks_null() -> None:
+    """Ten changed paragraphs of 600 tokens each (1200 budget cost per
+    pair) against the 10000 cumulative budget: eight hunks highlight,
+    the rest and every later replace read word_pairs null."""
+    async with _client() as client:
+        old_paras: list[str] = []
+        new_paras: list[str] = []
+        for index in range(10):
+            old_paras.append(" ".join(["word"] * 599 + [f"old{index}"]))
+            new_paras.append(" ".join(["word"] * 599 + [f"new{index}"]))
+            if index < 9:
+                old_paras.append(f"Separator {index} stays.")
+                new_paras.append(f"Separator {index} stays.")
+        scene = await _create_scene(client, "\n\n".join(old_paras))
+        before = await _snapshot(client, scene["id"])
+        await _edit(client, scene["id"], "\n\n".join(new_paras))
+        after = await _snapshot(client, scene["id"])
+
+        diff = await _diff(client, scene["id"], before["id"], after["id"])
+        replaces = [h for h in diff["hunks"] if h["kind"] == "replace"]
+        assert len(replaces) == 10
+        assert all(h["word_pairs"] is not None for h in replaces[:8])
+        assert all(h["word_pairs"] is None for h in replaces[8:])
+
+
+async def test_diff_word_pairs_preserve_hard_break_separator() -> None:
+    """A hard break inside a highlighted paragraph rides the pair's
+    separator: the stored whitespace before the changed token is the
+    break itself, and sep+token spans rebuild both stored texts."""
+    async with _client() as client:
+        scene = await _create_scene(client, "She said\ngoodbye softly now.")
+        before = await _snapshot(client, scene["id"])
+        await _edit(client, scene["id"], "She said\ngoodbye loudly now.")
+        after = await _snapshot(client, scene["id"])
+
+        diff = await _diff(client, scene["id"], before["id"], after["id"])
+        hunk = diff["hunks"][0]
+        pairs = hunk["word_pairs"][0]
+        assert [(p["old"], p["new"], p["kind"]) for p in pairs] == [
+            ("She", "She", "equal"),
+            ("said", "said", "equal"),
+            ("goodbye", "goodbye", "equal"),
+            ("softly", "loudly", "replace"),
+            ("now.", "now.", "equal"),
+        ]
+        # The break rides the separator of the token that follows it.
+        after_break = next(p for p in pairs if p["old"] == "goodbye")
+        assert after_break["old_sep_before"] == "\n"
+        assert after_break["new_sep_before"] == "\n"
+        rebuilt_old = "".join(p["old_sep_before"] + p["old"] for p in pairs if p["old"])
+        rebuilt_new = "".join(p["new_sep_before"] + p["new"] for p in pairs if p["new"])
+        assert rebuilt_old == hunk["old_texts"][0]
+        assert rebuilt_new == hunk["new_texts"][0]

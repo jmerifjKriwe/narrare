@@ -2201,6 +2201,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/writing/scenes/{scene_id}/versions/{version_id}/diff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Diff Scene Version
+         * @description Return the derived paragraph diff of one version against another
+         *     version of the same scene or against the saved live body
+         *     (``against=live``; the read never flushes). Respond with HTTP 404
+         *     when the scene is absent or unowned, or either version is not this
+         *     scene's. Over the paragraph cap the answer is the too-large shape
+         *     (no hunks, null counts), never a truncated diff.
+         */
+        get: operations["diff_scene_version_api_writing_scenes__scene_id__versions__version_id__diff_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/writing/scenes/{scene_id}/versions/{version_id}/restore": {
         parameters: {
             query?: never;
@@ -2713,6 +2738,72 @@ export interface components {
             code: "default-profile";
             /** Detail */
             detail: string;
+        };
+        /**
+         * DiffHunkRead
+         * @description One derived paragraph hunk between two texts (design 5.3A).
+         *
+         *     ``kind`` is one of equal/delete/insert/replace, over the normal
+         *     forms; ``old_texts``/``new_texts`` are the stored block texts the
+         *     hunk covers. ``word_pairs`` carries the token highlight only for a
+         *     replace hunk: one list per paired paragraph (paired by position
+         *     inside the hunk), each a list of token pairs. It is null for every
+         *     other kind, over the per-paragraph token cap, over the total
+         *     word-diff budget, on a replace run that is not cleanly 1:1, on a
+         *     dissimilar pair (below the similarity threshold), and where
+         *     stored and normal token counts cannot be mapped by position (a
+         *     list block's markers) -- the hunk then reads as an honest
+         *     paragraph-level replace, never a partial token diff.
+         */
+        DiffHunkRead: {
+            /** Kind */
+            kind: string;
+            /** New End */
+            new_end: number;
+            /** New Start */
+            new_start: number;
+            /** New Texts */
+            new_texts: string[];
+            /** Old End */
+            old_end: number;
+            /** Old Start */
+            old_start: number;
+            /** Old Texts */
+            old_texts: string[];
+            /** Word Pairs */
+            word_pairs?: components["schemas"]["DiffWordPairRead"][][] | null;
+        };
+        /**
+         * DiffWordPairRead
+         * @description One token pair inside a changed paragraph pair (design 5.3A).
+         *
+         *     ``kind`` is the token opcode the NORMAL-form diff decided
+         *     (equal/replace/insert/delete) -- the face marks from it, never from
+         *     stored-token equality, so a marker change on an unchanged word
+         *     (``goodbye*`` -> ``goodbye`` inside an equal span) stays unmarked.
+         *     The tokens are the stored ones, markers included; an empty side is
+         *     a pure insertion/deletion token. ``*_sep_before`` is the stored
+         *     whitespace immediately before the token on that side, so the face
+         *     renders the paragraph's own line breaks instead of rejoining
+         *     tokens with single spaces.
+         */
+        DiffWordPairRead: {
+            /** Kind */
+            kind: string;
+            /** New */
+            new: string;
+            /**
+             * New Sep Before
+             * @default
+             */
+            new_sep_before: string;
+            /** Old */
+            old: string;
+            /**
+             * Old Sep Before
+             * @default
+             */
+            old_sep_before: string;
         };
         /**
          * DocumentEmptyBody
@@ -4911,6 +5002,30 @@ export interface components {
              * @default
              */
             title: string;
+        };
+        /**
+         * SceneDiffRead
+         * @description The derived diff between one version and another text (design 6.2).
+         *
+         *     Nothing here is stored: the hunks are computed on read from the two
+         *     texts. Over the paragraph cap the answer refuses honestly --
+         *     ``too_large`` with no hunks and null counts, never a truncated
+         *     diff dressed as a whole one; the counts are null then because they
+         *     were not measured, not because they measured zero. A replace hunk
+         *     counts its old paragraphs removed and its new ones added.
+         */
+        SceneDiffRead: {
+            /** Hunks */
+            hunks: components["schemas"]["DiffHunkRead"][];
+            /** Paragraphs Added */
+            paragraphs_added: number | null;
+            /** Paragraphs Removed */
+            paragraphs_removed: number | null;
+            /**
+             * Too Large
+             * @default false
+             */
+            too_large: boolean;
         };
         /** SceneOrderMismatchDetail */
         SceneOrderMismatchDetail: {
@@ -11509,6 +11624,49 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SceneVersionDetailRead"];
+                };
+            };
+            /** @description Scene or version not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    diff_scene_version_api_writing_scenes__scene_id__versions__version_id__diff_get: {
+        parameters: {
+            query: {
+                against: string;
+            };
+            header?: never;
+            path: {
+                scene_id: string;
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneDiffRead"];
                 };
             };
             /** @description Scene or version not found */

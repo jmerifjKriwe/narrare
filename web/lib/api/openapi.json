@@ -927,6 +927,107 @@
         "title": "DefaultProfileRefusal",
         "type": "object"
       },
+      "DiffHunkRead": {
+        "description": "One derived paragraph hunk between two texts (design 5.3A).\n\n``kind`` is one of equal/delete/insert/replace, over the normal\nforms; ``old_texts``/``new_texts`` are the stored block texts the\nhunk covers. ``word_pairs`` carries the token highlight only for a\nreplace hunk: one list per paired paragraph (paired by position\ninside the hunk), each a list of token pairs. It is null for every\nother kind, over the per-paragraph token cap, over the total\nword-diff budget, on a replace run that is not cleanly 1:1, on a\ndissimilar pair (below the similarity threshold), and where\nstored and normal token counts cannot be mapped by position (a\nlist block's markers) -- the hunk then reads as an honest\nparagraph-level replace, never a partial token diff.",
+        "properties": {
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "new_end": {
+            "title": "New End",
+            "type": "integer"
+          },
+          "new_start": {
+            "title": "New Start",
+            "type": "integer"
+          },
+          "new_texts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "New Texts",
+            "type": "array"
+          },
+          "old_end": {
+            "title": "Old End",
+            "type": "integer"
+          },
+          "old_start": {
+            "title": "Old Start",
+            "type": "integer"
+          },
+          "old_texts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Old Texts",
+            "type": "array"
+          },
+          "word_pairs": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "$ref": "#/components/schemas/DiffWordPairRead"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Word Pairs"
+          }
+        },
+        "required": [
+          "kind",
+          "old_start",
+          "old_end",
+          "new_start",
+          "new_end",
+          "old_texts",
+          "new_texts"
+        ],
+        "title": "DiffHunkRead",
+        "type": "object"
+      },
+      "DiffWordPairRead": {
+        "description": "One token pair inside a changed paragraph pair (design 5.3A).\n\n``kind`` is the token opcode the NORMAL-form diff decided\n(equal/replace/insert/delete) -- the face marks from it, never from\nstored-token equality, so a marker change on an unchanged word\n(``goodbye*`` -> ``goodbye`` inside an equal span) stays unmarked.\nThe tokens are the stored ones, markers included; an empty side is\na pure insertion/deletion token. ``*_sep_before`` is the stored\nwhitespace immediately before the token on that side, so the face\nrenders the paragraph's own line breaks instead of rejoining\ntokens with single spaces.",
+        "properties": {
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "new": {
+            "title": "New",
+            "type": "string"
+          },
+          "new_sep_before": {
+            "default": "",
+            "title": "New Sep Before",
+            "type": "string"
+          },
+          "old": {
+            "title": "Old",
+            "type": "string"
+          },
+          "old_sep_before": {
+            "default": "",
+            "title": "Old Sep Before",
+            "type": "string"
+          }
+        },
+        "required": [
+          "old",
+          "new",
+          "kind"
+        ],
+        "title": "DiffWordPairRead",
+        "type": "object"
+      },
       "DocumentEmptyBody": {
         "description": "The empty upload's wire body: the facts nested under ``detail``,\nas every ``HTTPException`` body is.",
         "properties": {
@@ -5574,6 +5675,52 @@
           }
         },
         "title": "SceneCreate",
+        "type": "object"
+      },
+      "SceneDiffRead": {
+        "description": "The derived diff between one version and another text (design 6.2).\n\nNothing here is stored: the hunks are computed on read from the two\ntexts. Over the paragraph cap the answer refuses honestly --\n``too_large`` with no hunks and null counts, never a truncated\ndiff dressed as a whole one; the counts are null then because they\nwere not measured, not because they measured zero. A replace hunk\ncounts its old paragraphs removed and its new ones added.",
+        "properties": {
+          "hunks": {
+            "items": {
+              "$ref": "#/components/schemas/DiffHunkRead"
+            },
+            "title": "Hunks",
+            "type": "array"
+          },
+          "paragraphs_added": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paragraphs Added"
+          },
+          "paragraphs_removed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paragraphs Removed"
+          },
+          "too_large": {
+            "default": false,
+            "title": "Too Large",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "hunks",
+          "paragraphs_added",
+          "paragraphs_removed"
+        ],
+        "title": "SceneDiffRead",
         "type": "object"
       },
       "SceneOrderMismatchDetail": {
@@ -15810,6 +15957,79 @@
           }
         },
         "summary": "Get Scene Version",
+        "tags": [
+          "writing"
+        ]
+      }
+    },
+    "/api/writing/scenes/{scene_id}/versions/{version_id}/diff": {
+      "get": {
+        "description": "Return the derived paragraph diff of one version against another\nversion of the same scene or against the saved live body\n(``against=live``; the read never flushes). Respond with HTTP 404\nwhen the scene is absent or unowned, or either version is not this\nscene's. Over the paragraph cap the answer is the too-large shape\n(no hunks, null counts), never a truncated diff.",
+        "operationId": "diff_scene_version_api_writing_scenes__scene_id__versions__version_id__diff_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "against",
+            "required": true,
+            "schema": {
+              "title": "Against",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SceneDiffRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Scene or version not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Diff Scene Version",
         "tags": [
           "writing"
         ]

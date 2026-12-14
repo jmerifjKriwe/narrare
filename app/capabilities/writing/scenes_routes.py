@@ -11,6 +11,7 @@ from app.capabilities.writing.deps import ServiceDep  # noqa: TC001
 from app.capabilities.writing.schemas import (
     SceneConflictRead,
     SceneCreate,
+    SceneDiffRead,
     SceneOrderMismatchRead,
     SceneOrderUpdate,
     SceneRead,
@@ -161,6 +162,23 @@ async def get_scene_version(
     HTTP 404 when the scene is absent or unowned, or the version is not
     this scene's."""
     return await service.get_scene_version(scene_id, version_id)
+
+
+@router.get(
+    "/scenes/{scene_id}/versions/{version_id}/diff",
+    response_model=SceneDiffRead,
+    responses={404: {"model": WritingErrorRead, "description": "Scene or version not found"}},
+)
+async def diff_scene_version(
+    scene_id: UUID, version_id: UUID, against: str, service: ServiceDep
+) -> SceneDiffRead:
+    """Return the derived paragraph diff of one version against another
+    version of the same scene or against the saved live body
+    (``against=live``; the read never flushes). Respond with HTTP 404
+    when the scene is absent or unowned, or either version is not this
+    scene's. Over the paragraph cap the answer is the too-large shape
+    (no hunks, null counts), never a truncated diff."""
+    return await service.diff_scene_versions(scene_id, version_id, against)
 
 
 @router.post(

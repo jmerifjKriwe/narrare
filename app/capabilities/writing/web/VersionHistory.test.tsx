@@ -221,4 +221,57 @@ describe("the version history face", () => {
     expect(calls).toEqual(["flush"]);
     expect(post).not.toHaveBeenCalled();
   });
+  it("test_diff_restore_hands_back_to_history_confirm", async () => {
+    // The diff pane's restore asks this face's confirmation: with the
+    // editor dirty, the snapshot-first default door stands (6.2) --
+    // the pane itself never posts a restore.
+    const row = versionRow();
+    post.mockImplementation((async (path: string, init: { body: unknown }) => {
+      void init;
+      if (path.includes("/restore")) {
+        return { data: sceneRow({ body: "Alpha scene text." }), response: { ok: true, status: 200 } };
+      }
+      return { data: versionRow({ id: "v-snap" }), response: { ok: true, status: 201 } };
+    }) as never);
+    get.mockImplementation((async (path: string) => {
+      if (path.includes("/diff")) {
+        return {
+          data: {
+            too_large: false,
+            paragraphs_added: 0,
+            paragraphs_removed: 0,
+            hunks: [
+              {
+                kind: "equal",
+                old_start: 0,
+                old_end: 1,
+                new_start: 0,
+                new_end: 1,
+                old_texts: ["Alpha scene text."],
+                new_texts: ["Alpha scene text."],
+                word_pairs: null,
+              },
+            ],
+          },
+          response: { ok: true, status: 200 },
+        };
+      }
+      return { data: [row], response: { ok: true, status: 200 } };
+    }) as never);
+    const onRestored = vi.fn();
+    renderHistory({ dirty: true, onRestored });
+
+    fireEvent.click(await screen.findByTestId("version-diff-door"));
+    fireEvent.click(await screen.findByTestId("version-diff-restore"));
+
+    const confirm = await screen.findByTestId("version-restore-confirm");
+    expect(confirm.textContent).toContain(catalogText(de, "writing.versions.restoreDirtyBody"));
+    expect(post).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("version-restore-snapshot-first"));
+    await waitFor(() => expect(onRestored).toHaveBeenCalled());
+    const paths = post.mock.calls.map((call) => String(call[0]));
+    expect(paths.some((path) => path.includes("/versions"))).toBe(true);
+    expect(paths.some((path) => path.includes("/restore"))).toBe(true);
+  });
 });

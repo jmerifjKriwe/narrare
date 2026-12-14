@@ -617,6 +617,7 @@ export function useSnapshotSceneVersion(
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: sceneVersionsKey(sceneId) });
+      void queryClient.invalidateQueries({ queryKey: sceneDiffKeyPrefix(sceneId) });
     },
   });
 }
@@ -657,9 +658,66 @@ export function useRestoreSceneVersion(
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: sceneVersionsKey(sceneId) });
+      void queryClient.invalidateQueries({ queryKey: sceneDiffKeyPrefix(sceneId) });
       if (chapterId !== undefined && novelId !== undefined) {
         invalidateSceneReads(chapterId, novelId);
       }
+    },
+  });
+}
+
+/** One version's derived diff against another text (2.4 Task 3): the
+ * hunk list plus the added/removed paragraph counts, or the too-large
+ * refusal (no hunks, null counts) when a side is over the cap. */
+export type SceneDiff = components["schemas"]["SceneDiffRead"];
+
+/** One derived paragraph hunk, as the diff face renders it. */
+export type DiffHunk = components["schemas"]["DiffHunkRead"];
+
+/** The diff family prefix one scene's comparisons read under: a
+ * snapshot or restore moves the live text a ``live`` comparison reads,
+ * and both writes invalidate the whole family so no answered diff
+ * stands stale against the new saved body. */
+export function sceneDiffKeyPrefix(sceneId: string): readonly string[] {
+  return ["writing", "scene-diff", sceneId];
+}
+
+/** The diff key one comparison reads under: subject, scene and the
+ * compared text (a version id or ``live``) all name the answer. */
+export function sceneVersionDiffKey(
+  sceneId: string,
+  versionId: string,
+  against: string,
+): readonly string[] {
+  return [...sceneDiffKeyPrefix(sceneId), versionId, against];
+}
+
+/** The derived diff of one version against ``against`` (another version
+ * id, or ``live`` for the saved body). An answer that is not ok throws,
+ * so the face holds either the server's hunks or the failure -- never
+ * an invented empty comparison. */
+export function useSceneVersionDiffQuery(
+  sceneId: string | undefined,
+  versionId: string | undefined,
+  against: string | undefined,
+): UseQueryResult<SceneDiff> {
+  return useQuery({
+    queryKey: sceneVersionDiffKey(sceneId ?? "", versionId ?? "", against ?? ""),
+    enabled: sceneId !== undefined && versionId !== undefined && against !== undefined,
+    queryFn: async () => {
+      const { data, error, response } = await client.GET(
+        "/api/writing/scenes/{scene_id}/versions/{version_id}/diff",
+        {
+          params: {
+            path: { scene_id: sceneId as string, version_id: versionId as string },
+            query: { against: against as string },
+          },
+        },
+      );
+      if (!response.ok || !data) {
+        throw refusedRequest("scene version diff unavailable", response, error);
+      }
+      return data;
     },
   });
 }
