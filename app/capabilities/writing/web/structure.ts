@@ -302,7 +302,10 @@ export function useUpdateScene(
       if (!response.ok || !data) throw refused("scene update refused", response.status);
       return data;
     },
-    onSuccess: (_data, { chapterId }) => invalidateSceneReads(chapterId, novelId),
+    onSuccess: (_data, { chapterId, sceneId }) => {
+      invalidateSceneReads(chapterId, novelId);
+      invalidateSceneVersionReads(sceneId);
+    },
   });
 }
 
@@ -410,7 +413,10 @@ export function useSplitScene(
       }
       return data;
     },
-    onSuccess: (_data, input) => invalidateStructureReads(novelId, input.chapterId),
+    onSuccess: (_data, input) => {
+      invalidateStructureReads(novelId, input.chapterId);
+      invalidateSceneVersionReads(input.sceneId);
+    },
   });
 }
 
@@ -450,7 +456,11 @@ export function useUndoSplit(
       }
       return data;
     },
-    onSuccess: (_data, input) => invalidateStructureReads(novelId, input.chapterId),
+    onSuccess: (_data, input) => {
+      invalidateStructureReads(novelId, input.chapterId);
+      invalidateSceneVersionReads(input.sceneId);
+      invalidateSceneVersionReads(input.nextSceneId);
+    },
   });
 }
 
@@ -556,5 +566,304 @@ export function useReorderScenes(
       }
     },
     onSuccess: (_data, { chapterId }) => invalidateArrangement(novelId, chapterId),
+  });
+}
+
+
+// --- Scene versions (2.4 Task 2) -------------------------------------------
+//
+// The history face's three asks share one key per scene: the list reads
+// metadata newest-first, a snapshot posts the live body (the flush gate
+// lives in the face, beside the autosave that owns it), and a restore
+// posts the flushed stamp -- its 409 carries the stored scene beside
+// the status, the split's own refusal shape.
+
+/** One version's history metadata, as the list reads it. */
+export type SceneVersion = components["schemas"]["SceneVersionRead"];
+
+/** The versions key one scene's history reads and invalidates under. */
+export function sceneVersionsKey(sceneId: string): readonly string[] {
+  return ["writing", "scene-versions", sceneId];
+}
+
+/** A scene's version history, newest first. An answer that is not ok
+ *  throws, so the face holds either the server's rows or the failure --
+ *  never an invented empty list. */
+export function useSceneVersionsQuery(
+  sceneId: string | undefined,
+): UseQueryResult<SceneVersion[]> {
+  return useQuery({
+    queryKey: sceneVersionsKey(sceneId ?? ""),
+    enabled: sceneId !== undefined,
+    queryFn: async () => {
+      const { data, error, response } = await client.GET("/api/writing/scenes/{scene_id}/versions", {
+        params: { path: { scene_id: sceneId as string } },
+      });
+      if (!response.ok) throw refusedRequest("scene versions unavailable", response, error);
+      return data ?? [];
+    },
+  });
+}
+
+/** Snapshotting the live body: the POST answers the (possibly
+ *  deduplicated) row; the history key refetches so the list shows the
+ *  moment that just landed. */
+export function useSnapshotSceneVersion(
+  sceneId: string,
+): UseMutationResult<SceneVersion, Error, { label?: string | null }> {
+  return useMutation({
+    mutationFn: async ({ label }) => {
+      const { data, response } = await client.POST(
+        "/api/writing/scenes/{scene_id}/versions",
+        {
+          params: { path: { scene_id: sceneId } },
+          body: label ? { label } : {},
+        },
+      );
+      if (!response.ok || !data) {
+        throw refused("scene version snapshot refused", response.status);
+      }
+      return data;
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: sceneVersionsKey(sceneId) });
+      void queryClient.invalidateQueries({ queryKey: sceneDiffKeyPrefix(sceneId) });
+    },
+  });
+}
+
+/** The 409's stored scene, when a restore refusal is the scene conflict
+ *  -- the other tab's copy the face names. Any other refusal carries none. */
+function storedSceneFrom(error: unknown): Scene | null {
+  const detail = (error as { detail?: { code?: string; scene?: Scene } } | null | undefined)
+    ?.detail;
+  if (detail?.code !== "scene_conflict") return null;
+  return detail.scene ?? null;
+}
+
+/** Restoring one version whole: the POST answers the live scene (the
+ *  restored body and stamp). Success refetches the history and the
+ *  scene family -- the editor reads the restored row from that cache. A
+ *  409 throws with the stored scene beside its status. */
+export function useRestoreSceneVersion(
+  sceneId: string,
+  chapterId?: string,
+  novelId?: string,
+): UseMutationResult<Scene, Error, { versionId: string; expectedVersion: string | null }> {
+  return useMutation({
+    mutationFn: async ({ versionId, expectedVersion }) => {
+      const { data, error, response } = await client.POST(
+        "/api/writing/scenes/{scene_id}/versions/{version_id}/restore",
+        {
+          params: { path: { scene_id: sceneId, version_id: versionId } },
+          body: expectedVersion !== null ? { expected_version: expectedVersion } : {},
+        },
+      );
+      if (!response.ok || !data) {
+        throw Object.assign(refused("scene version restore refused", response.status), {
+          storedScene: response.status === 409 ? storedSceneFrom(error) : null,
+        });
+      }
+      return data;
+    },
+    onSuccess: () => {
+      invalidateSceneVersionReads(sceneId);
+      if (chapterId !== undefined && novelId !== undefined) {
+        invalidateSceneReads(chapterId, novelId);
+      }
+    },
+  });
+}
+
+/** One version's derived diff against another text (2.4 Task 3): the
+ * hunk list plus the added/removed paragraph counts, or the too-large
+ * refusal (no hunks, null counts) when a side is over the cap. */
+export type SceneDiff = components["schemas"]["SceneDiffRead"];
+
+/** One derived paragraph hunk, as the diff face renders it. */
+export type DiffHunk = components["schemas"]["DiffHunkRead"];
+
+/** The diff family prefix one scene's comparisons read under: a
+ * snapshot or restore moves the live text a ``live`` comparison reads,
+ * and both writes invalidate the whole family so no answered diff
+ * stands stale against the new saved body. */
+export function sceneDiffKeyPrefix(sceneId: string): readonly string[] {
+  return ["writing", "scene-diff", sceneId];
+}
+
+/** The diff key one comparison reads under: subject, scene and the
+ * compared text (a version id or ``live``) all name the answer. */
+export function sceneVersionDiffKey(
+  sceneId: string,
+  versionId: string,
+  against: string,
+): readonly string[] {
+  return [...sceneDiffKeyPrefix(sceneId), versionId, against];
+}
+
+/** The derived diff of one version against ``against`` (another version
+ * id, or ``live`` for the saved body). An answer that is not ok throws,
+ * so the face holds either the server's hunks or the failure -- never
+ * an invented empty comparison. */
+export function useSceneVersionDiffQuery(
+  sceneId: string | undefined,
+  versionId: string | undefined,
+  against: string | undefined,
+): UseQueryResult<SceneDiff> {
+  return useQuery({
+    queryKey: sceneVersionDiffKey(sceneId ?? "", versionId ?? "", against ?? ""),
+    enabled: sceneId !== undefined && versionId !== undefined && against !== undefined,
+    queryFn: async () => {
+      const { data, error, response } = await client.GET(
+        "/api/writing/scenes/{scene_id}/versions/{version_id}/diff",
+        {
+          params: {
+            path: { scene_id: sceneId as string, version_id: versionId as string },
+            query: { against: against as string },
+          },
+        },
+      );
+      if (!response.ok || !data) {
+        throw refusedRequest("scene version diff unavailable", response, error);
+      }
+      return data;
+    },
+  });
+}
+
+// --- Scene comments (2.4 Task 4) -------------------------------------------
+//
+// One scene's comments share one key: the list reads both state axes, a
+// create posts the remark with its passage quote/context (the flush gate
+// lives in the panel, beside the autosave that owns it), and resolve /
+// reopen / patch / delete touch only their own columns -- a refusal
+// carries its status and detail, so the 422s (not in saved text,
+// ambiguous with its candidate count) reach the face that names them.
+
+/** One scene comment as the panel reads it: both state axes plus the
+ *  derived ``scene_moved`` for scene-level notes. */
+export type SceneComment = components["schemas"]["SceneCommentRead"];
+
+/** The comments key one scene's remarks read and invalidate under. */
+export function sceneCommentsKey(sceneId: string): readonly string[] {
+  return ["writing", "scene-comments", sceneId];
+}
+
+/** Every 2.4 read family for one scene -- history, diffs and comments --
+ *  asked again after a landed body write moved the text they were
+ *  answered against: a save re-resolves anchors server-side, so the
+ *  panel, the decorations and the is_live flags must refetch or they
+ *  keep showing the pre-save verdicts (PR #1435 F1). */
+export function invalidateSceneVersionReads(sceneId: string): void {
+  void queryClient.invalidateQueries({ queryKey: sceneVersionsKey(sceneId) });
+  void queryClient.invalidateQueries({ queryKey: sceneDiffKeyPrefix(sceneId) });
+  void queryClient.invalidateQueries({ queryKey: sceneCommentsKey(sceneId) });
+}
+
+/** A scene's comments in creation order. An answer that is not ok
+ *  throws, so the face holds either the server's rows or the failure --
+ *  never an invented empty list. */
+export function useSceneCommentsQuery(
+  sceneId: string | undefined,
+): UseQueryResult<SceneComment[]> {
+  return useQuery({
+    queryKey: sceneCommentsKey(sceneId ?? ""),
+    enabled: sceneId !== undefined,
+    queryFn: async () => {
+      const { data, error, response } = await client.GET(
+        "/api/writing/scenes/{scene_id}/comments",
+        { params: { path: { scene_id: sceneId as string } } },
+      );
+      if (!response.ok) throw refusedRequest("scene comments unavailable", response, error);
+      return data ?? [];
+    },
+  });
+}
+
+/** What a create may carry: the remark, and for a passage comment the
+ *  selected plain text with its surrounding context (disambiguation
+ *  inputs only -- never stored truth). */
+export interface CreateSceneCommentInput {
+  body: string;
+  quote?: string | null;
+  contextBefore?: string | null;
+  contextAfter?: string | null;
+}
+
+/** Creating a comment: the POST answers the stored row (cited version,
+ *  server-cut anchor). A 422 throws with its detail beside the status --
+ *  the ambiguous refusal carries its candidate count there. */
+export function useCreateSceneComment(
+  sceneId: string,
+): UseMutationResult<SceneComment, Error, CreateSceneCommentInput> {
+  return useMutation({
+    mutationFn: async (input: CreateSceneCommentInput) => {
+      const { data, error, response } = await client.POST(
+        "/api/writing/scenes/{scene_id}/comments",
+        {
+          params: { path: { scene_id: sceneId } },
+          body: {
+            body: input.body,
+            ...(input.quote != null && input.quote !== ""
+              ? {
+                  quote: input.quote,
+                  context_before: input.contextBefore ?? null,
+                  context_after: input.contextAfter ?? null,
+                }
+              : {}),
+          },
+        },
+      );
+      if (!response.ok || !data) {
+        throw refusedRequest("scene comment create refused", response, error);
+      }
+      return data;
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: sceneCommentsKey(sceneId) });
+    },
+  });
+}
+
+/** Flipping only the editorial state: resolve posts ``resolved``,
+ *  reopen posts ``open`` -- the anchor verdict never rides here. */
+export function useSetSceneCommentState(
+  sceneId: string,
+): UseMutationResult<SceneComment, Error, { commentId: string; state: "open" | "resolved" }> {
+  return useMutation({
+    mutationFn: async (input: { commentId: string; state: "open" | "resolved" }) => {
+      const { data, error, response } = await client.POST(
+        input.state === "resolved"
+          ? "/api/writing/scenes/{scene_id}/comments/{comment_id}/resolve"
+          : "/api/writing/scenes/{scene_id}/comments/{comment_id}/reopen",
+        { params: { path: { scene_id: sceneId, comment_id: input.commentId } } },
+      );
+      if (!response.ok || !data) {
+        throw refusedRequest("scene comment state refused", response, error);
+      }
+      return data;
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: sceneCommentsKey(sceneId) });
+    },
+  });
+}
+
+/** Deleting a comment: the row goes, its cited version stands (the
+ *  server's own rule -- no version family rides this invalidation). */
+export function useDeleteSceneComment(
+  sceneId: string,
+): UseMutationResult<void, Error, string> {
+  return useMutation({
+    mutationFn: async (commentId: string) => {
+      const { error, response } = await client.DELETE(
+        "/api/writing/scenes/{scene_id}/comments/{comment_id}",
+        { params: { path: { scene_id: sceneId, comment_id: commentId } } },
+      );
+      if (!response.ok) throw refusedRequest("scene comment delete refused", response, error);
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: sceneCommentsKey(sceneId) });
+    },
   });
 }
