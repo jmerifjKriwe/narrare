@@ -20,6 +20,47 @@ Commits follow [Conventional Commits](https://www.conventionalcommits.org/).
 
 ---
 
+## [0.10.2](https://github.com/jmerifjKriwe/narrare/compare/v0.10.1...v0.10.2) (2026-12-15)
+
+
+### 🐛 Bug Fixes
+
+* a string opened immediately after = (attribute/assignment position) continues across newlines; a JS string cannot span lines (syntax error), so in valid corpus code only JSX attribute literals take that path, and every other string keeps the newline resync that bounds a JSX-text apostrophe to its own line. Regex/template handling untouched. Two lexer tests pin the multiline shape and the apostrophe resync (same-quote variant kills the resync-removal mutant). Independent scoped re-review APPROVE-equivalent (0 Important; corpus counts identical under old and new lexer, transition-all still 0). ([8532b0a](https://github.com/jmerifjKriwe/narrare/commit/8532b0aff70f7d6c7303d2c0a6288e59de3515eb))
+* **knowledge-web:** migrate dialogs onto shared Dialog ([08728cc](https://github.com/jmerifjKriwe/narrare/commit/08728cc1bd254a394b44d4863ffaf13c1e88fa7b))
+* **knowledge:** keep the 24px floor at smaller root font sizes ([26a8f56](https://github.com/jmerifjKriwe/narrare/commit/26a8f569d41c30cf8b3990d17e628abfa35985ee))
+* **knowledge:** lift interview targets to the 24px floor ([50aa5b9](https://github.com/jmerifjKriwe/narrare/commit/50aa5b94c40edb1740807d305f37a22d6063cd05)), closes [#1398](https://github.com/jmerifjKriwe/narrare/issues/1398)
+* **planning-web:** migrate timeline and storyboard dialogs onto shared Dialog ([df4ed93](https://github.com/jmerifjKriwe/narrare/commit/df4ed93cdd674bf79393ff81f98b3086baeecff6))
+* **settings-web:** busy doors use shared Button busy label ([5870d42](https://github.com/jmerifjKriwe/narrare/commit/5870d42d66a7acbd292e9873c2d0d671344ff69a))
+* **settings:** explain invalid custom token counts in AI rules ([12dc411](https://github.com/jmerifjKriwe/narrare/commit/12dc411d74f9a97d70e1fd18caebe9d28d320719)), closes [#1402](https://github.com/jmerifjKriwe/narrare/issues/1402)
+* **setup-web:** busy doors use shared Button busy label ([1c02cf7](https://github.com/jmerifjKriwe/narrare/commit/1c02cf7dba5f261bca54053f328272897b7226e4))
+* **setup:** remove bare hover shadow from setup continue buttons ([d83f482](https://github.com/jmerifjKriwe/narrare/commit/d83f4829be6e42150bbabfb6dd08d4d6e47e11d0)), closes [#1414](https://github.com/jmerifjKriwe/narrare/issues/1414)
+* **web-shell:** migrate HelpCentre and ReleaseNotes dialogs onto shared Dialog ([ba0fc39](https://github.com/jmerifjKriwe/narrare/commit/ba0fc39f29f91f9237fde34fe9eb213896121da8))
+* **web-shell:** migrate TopBar, IconRail and language menus onto shared Menu ([40c23f6](https://github.com/jmerifjKriwe/narrare/commit/40c23f694b9d2a06fce95c81027acf6bdf82a11f))
+* **web:** bring every design-token pattern to zero corpus-wide ([a89ce2d](https://github.com/jmerifjKriwe/narrare/commit/a89ce2dd9fb0bf54eb1d19b2bac124ae4a7984f9))
+* **web:** code keeps normal word spacing under the small steps ([dbacc8b](https://github.com/jmerifjKriwe/narrare/commit/dbacc8b0b11ef9010e60b254c5c8799bea3e399c))
+* **web:** give Bone an explicit radius so skeletons keep their corners ([84f00d9](https://github.com/jmerifjKriwe/narrare/commit/84f00d95344046e2cbafe78dcd274e40462233e8))
+* **web:** guarantee Dialog accessible name, group beside badge, add leading placement ([3118002](https://github.com/jmerifjKriwe/narrare/commit/3118002252cdb9fb525bb9e3e09f6e00e8a65f6f))
+* **web:** keep focus inside a dialog when its panel holds focus ([1f0c004](https://github.com/jmerifjKriwe/narrare/commit/1f0c004b63c414bb19a44da4c77b45f07751c7e4)), closes [#1423](https://github.com/jmerifjKriwe/narrare/issues/1423)
+* **web:** knowledge dialog busy spinners keep their size and turn ([5551e84](https://github.com/jmerifjKriwe/narrare/commit/5551e84a91e5f1443e1325dfa196eae9c71fc1a3))
+* **web:** lay token foundations, dedup shared exports and honour reduced motion ([a49630f](https://github.com/jmerifjKriwe/narrare/commit/a49630f3168c35b2651a23f25fd73af8d3b90040))
+* **web:** put knowledge pages on the shared subbar, form and target standards ([ab0a5ef](https://github.com/jmerifjKriwe/narrare/commit/ab0a5ef0371c422b7361588262e7b82f8ae6f401))
+* **web:** put planning pages on the shared subbar, form and target standards ([91d313f](https://github.com/jmerifjKriwe/narrare/commit/91d313f5a4ec69ec23c6e229b4f3d94e07f97c5c))
+* **web:** put settings and prompts on the shared heading, form and target standards ([743246c](https://github.com/jmerifjKriwe/narrare/commit/743246c516c9da6dbf5a3fd7b9e7a8ca15b362dd))
+* **web:** put the setup wizard on the shared heading, form and target standards ([9b5ba6b](https://github.com/jmerifjKriwe/narrare/commit/9b5ba6b3dd2870620377cccc41364a7f4babb60f))
+* **web:** read TopBar titles from the page hook and lead the settled chrome with a skip link ([725f391](https://github.com/jmerifjKriwe/narrare/commit/725f39155b75a034fce8d908abf234dcf954c0d4))
+* **web:** register the card shadow as a Tailwind utility ([2281f93](https://github.com/jmerifjKriwe/narrare/commit/2281f93fc5f78e676e2dcb5e448ab4552e6fd408))
+* **web:** render the cover's spec shadow geometry in the dark theme ([f7536e5](https://github.com/jmerifjKriwe/narrare/commit/f7536e5d1d8f20e874f31161cd0fdd63d9808b68))
+* **web:** retry buttons animate their press shrink ([88e44a9](https://github.com/jmerifjKriwe/narrare/commit/88e44a90fd25f02b15d361665209f8628024252a))
+* **web:** setup skip link lands past the banner ([f44e685](https://github.com/jmerifjKriwe/narrare/commit/f44e685d2653d8853e136235006cd651be301b42))
+* **web:** shelf and tree menus only handle walk keys while focus is inside ([230c2cf](https://github.com/jmerifjKriwe/narrare/commit/230c2cfbbaac80c3f69c30a2542cb07b67c71303))
+* **web:** show the route-loading shell while a lazy chunk loads ([9f500f0](https://github.com/jmerifjKriwe/narrare/commit/9f500f09427cfe69412df19bf7520c07ae87dbe5))
+* **web:** skip link joins the small-ladder word spacing ([b778cb2](https://github.com/jmerifjKriwe/narrare/commit/b778cb25c4fc1ae2ac76a953475f9282d24a2bda))
+* **web:** small text sizes carry a minimum word spacing ([23ee4e9](https://github.com/jmerifjKriwe/narrare/commit/23ee4e921656916e665f682adeb390bb4efb4c60)), closes [#1222](https://github.com/jmerifjKriwe/narrare/issues/1222)
+* **web:** stop scrim press from stealing the Dialog focus return ([e86c8d9](https://github.com/jmerifjKriwe/narrare/commit/e86c8d90c220bb1079fe6f6bbbf686081633a1b2)), closes [#1426](https://github.com/jmerifjKriwe/narrare/issues/1426)
+* **web:** wire writing forms to the shared standard and lift dense targets to 24px ([c191a86](https://github.com/jmerifjKriwe/narrare/commit/c191a867ef1c8aa46f01ac34bc8ee6e3d03ae2c1))
+* **writing-web:** migrate dialogs onto shared Dialog ([49c0a91](https://github.com/jmerifjKriwe/narrare/commit/49c0a9153e40ff447c84f846c34ae9c920205018))
+* **writing-web:** migrate tree and shelf menus onto shared Menu ([5dc9830](https://github.com/jmerifjKriwe/narrare/commit/5dc9830dc1c982a5a1c25058e54d4700a13464b5))
+
 ## [0.10.1](https://github.com/jmerifjKriwe/narrare/compare/v0.10.0...v0.10.1) (2026-12-14)
 
 
