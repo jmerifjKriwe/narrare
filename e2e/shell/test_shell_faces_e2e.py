@@ -130,8 +130,14 @@ def test_the_route_loading_face_stands_while_the_chunk_pends(page: Page, install
         assert_accessible(page)
     finally:
         _release(page, "**/*StatisticsPage*", held)
+    expect(page.get_by_test_id("shell-route-loading")).to_be_hidden(timeout=30_000)
+    # Post-release completion is chunk download/compile + StatisticsPage mount +
+    # its data asks; under full-suite/CI load it exceeded the 30s budget
+    # (CI e2e-suites shell job 152454070375 at 6d8aa459b; local verify-all on
+    # 441957e70) while isolated runs pass in seconds — the heading must still
+    # appear, with a budget that covers the load-driven tail.
     expect(page.get_by_role("heading", name=t("writing.statistics.title"))).to_be_visible(
-        timeout=30_000
+        timeout=90_000
     )
 
 
