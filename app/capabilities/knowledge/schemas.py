@@ -501,3 +501,86 @@ class FindingRead(BaseModel):
     # or one whose quotes resolved nowhere, reads an empty list.
     evidence: list[EvidenceRead]
     created_at: datetime
+
+
+class UsageRead(BaseModel):
+    """One run's usage record, derived from the `llm_calls` audit at read
+    time (contract 2.1, design section 6.3). A figure is NULL when any
+    counted call did not report it — unknown is never read as zero. A
+    deterministic run (no provider call) reads calls/errors 0 with every
+    figure NULL."""
+
+    calls: int
+    errors: int
+    input_tokens: int | None
+    output_tokens: int | None
+    cost_usd: float | None
+    latency_ms: int | None
+
+
+class RunSourceRead(BaseModel):
+    """One input source's metadata: never the stored text."""
+
+    scene_id: UUID
+    content_hash: str
+    char_count: int
+
+
+class RunCallRead(BaseModel):
+    """One audited provider call's identification: never its prompt or
+    response text (decision D6)."""
+
+    task_key: str
+    prompt_key: str | None
+    provider_kind: str
+    model: str
+    status: str
+    error_code: str | None
+    input_tokens: int | None
+    output_tokens: int | None
+    cost_usd: float | None
+    latency_ms: int
+    created_at: datetime
+
+
+class FindingRefRead(BaseModel):
+    """One finding a run filed, by reference."""
+
+    id: UUID
+    summary: str
+    status: str
+
+
+class RunRead(BaseModel):
+    """One analysis run: what it read, asked under, ran on, answered — and
+    its one usage record. `findings_count` counts this run's findings (0 for
+    extraction runs; their count is `outcome.suggestions`)."""
+
+    id: UUID
+    analysis: str
+    novel_id: UUID | None
+    job_id: UUID | None
+    # The driving job's status; NULL when no lane drove the run or the job
+    # row is gone — a run outlives the lane row by design.
+    status: str | None
+    prompt_key: str | None
+    prompt_version: str | None
+    schema_version: str | None
+    provider_kind: str | None
+    model: str | None
+    model_revision: str | None
+    outcome: dict[str, Any] | None
+    sources_count: int
+    findings_count: int
+    usage: UsageRead
+    created_at: datetime
+
+
+class RunDetailRead(RunRead):
+    """One run in full: source metadata, per-call identification and the
+    findings it filed (empty for extraction runs — suggestions carry no
+    run link in 2.1)."""
+
+    sources: list[RunSourceRead]
+    calls: list[RunCallRead]
+    findings: list[FindingRefRead]
