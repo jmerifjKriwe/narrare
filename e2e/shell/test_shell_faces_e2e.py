@@ -147,18 +147,30 @@ def test_the_route_loading_face_stands_while_the_chunk_pends(page: Page, install
         expect(page.get_by_test_id("shell-route-loading")).to_be_visible(timeout=30_000)
         assert_accessible(page)
     finally:
-        _release(page, "**/*StatisticsPage*", held)
-    expect(page.get_by_test_id("shell-route-loading")).to_be_hidden(timeout=90_000)
-    # Post-release completion is one stage: chunk download/compile + mount
-    # replaces the loading face; the heading stands with the mount while its
-    # data ask pends. Under full-suite/CI load that stage exceeded the 30s
-    # budget (CI e2e-suites shell job 152454070375 at 6d8aa459b; local
-    # verify-all on 441957e70; 2026-12-15 verify-all: loading face still visible
-    # after 30s, E2E 1 failed/292 passed) while isolated runs pass in seconds —
-    # both waits carry the load-sized 90s budget.
+        # Synchronise the release on the chunk response itself (the settings
+        # suite's held-route pattern): the resumed download completing is
+        # the signal, not a wall-clock hope.
+        with page.expect_response(
+            lambda answer: "StatisticsPage" in answer.url and answer.request.method == "GET",
+            timeout=90_000,
+        ) as arrived:
+            _release(page, "**/*StatisticsPage*", held)
+    assert arrived.value.status == 200
+    # One mount stage, one wait: the heading is the mount signal (the
+    # fallback unmounts with it), so no second sequential budget stacks on
+    # top. Measured derivation for this budget: with the transform warm and
+    # every response in (chunk + submodules + setup-status all landed by
+    # 4.1s in the instrumented leg failure), the mount itself is under
+    # 0.5s of browser work — but whole-machine stall windows under the
+    # 2-worker leg inflate seconds-fast neighbours to ~90s wall (CI run
+    # 49579376420: the gw1 neighbour took 91s; local leg: mount still
+    # pending 90s after its last input). 240s is ~2.6x the largest stall
+    # quantum observed; the face-hidden check after the heading is then a
+    # consistency assert, not a stage.
     expect(page.get_by_role("heading", name=t("writing.statistics.title"))).to_be_visible(
-        timeout=90_000
+        timeout=240_000
     )
+    expect(page.get_by_test_id("shell-route-loading")).to_be_hidden(timeout=30_000)
 
 
 def test_the_pending_face_stands_while_the_setup_gate_pends(page: Page, installed: Stack) -> None:
