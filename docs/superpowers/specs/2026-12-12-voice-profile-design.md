@@ -1,8 +1,8 @@
 # Voice Profile (Phase 2, contract 2.3) — one profile shape for an author and for a character
 
-> **Status:** Draft for owner decision — planning only. No product code in
-> this change; implementation starts only after a dedicated release per
-> contract.
+> **Status:** Approved by the owner 2026-12-15 (decisions D1–D9 as
+> recommended; Stitch checkpoints (a) settings screen and (b) dossier
+> draft-stands confirmed) — Lane A implementation in progress per plan.
 > **Date:** 2026-12-12
 > **Refreshed:** 2026-12-14 against main `7ead032a2` (merge `54ee11056` on
 > this branch); citations updated to the moved lines, decisions D1–D9 unchanged.
@@ -483,7 +483,7 @@ the author's; the owner decides at release of this contract.
 | 2.4 Versions and comments (`:125`) | **Soft.** `example_lines` are plain user quotes now; evidence spans against immutable scene versions (evidence foundation) become linkable once 2.4 exists. No 2.3 field depends on it. |
 | 2.6 Series (`:127`) | **Later additive.** "A series owns canon and voice": a future series-scope row is an additive `subject_kind`/scope extension, explicitly not built now. |
 | Evidence/run foundation (built, §4.3) | **Reused later, not consumed now.** Its `AnalysisRun`/`EvidenceSpan` are the Phase 3 write path for profile statements. |
-| Stitch drafts | **Hard for the settings surface.** The dossier cards are already drafted (W5 authority, gap ledger header). A settings voice section is undrafted; per "no undrafted code" (`ROADMAP.md` feature-complete §3) its UI task waits for a Stitch round + owner checkpoint (plan Task 1). |
+| Stitch drafts | **Hard for the settings surface.** The dossier cards are already drafted (W5 authority, gap ledger header). A settings voice section was drafted and archived 2026-12-15 (plan Task 1, owner checkpoint (a); supersedes `settings-allgemein-2` at the same archive name, no dark face generated yet). |
 | Phase 3 unlocks | ANAL-007 author voice, ANAL-008 character voice, ANAL-009 drift, WRITE-010 voice check (`INDEX.md:76,141-143`) — consumers, not blockers. |
 
 ## 10. Risks
