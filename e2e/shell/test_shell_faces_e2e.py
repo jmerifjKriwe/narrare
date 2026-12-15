@@ -119,6 +119,24 @@ def test_the_shelf_error_face_answers_a_refused_novels_ask(page: Page, installed
 def test_the_route_loading_face_stands_while_the_chunk_pends(page: Page, installed: Stack) -> None:
     """Held StatisticsPage chunk, in-app navigation: the loading face
     stands instead of a blank main while the chunk is awaited."""
+    # Warm the dev-server transform in a throwaway context first (#1412
+    # recurrence, PR #1427 CI at 7e09a0531): the post-release stage used to
+    # include the first Vite transform of the statistics graph, which under
+    # full-suite load blew the 90s budget while isolated runs take seconds.
+    # The measured page keeps a cold browser cache (its own context), so
+    # the request below still pends at the hold — only the server-side
+    # transform cache is warm, leaving download + mount as the timed stage.
+    browser = page.context.browser
+    assert browser is not None
+    warm_context = browser.new_context(locale="de-DE")
+    try:
+        warm = warm_context.new_page()
+        warm.goto(BASE + "/statistics")
+        expect(warm.get_by_role("heading", name=t("writing.statistics.title"))).to_be_visible(
+            timeout=90_000
+        )
+    finally:
+        warm_context.close()
     page.goto(BASE + "/")
     door = page.get_by_role("link", name=t("writing.shelf.banner.stats"))
     expect(door).to_be_visible(timeout=30_000)
