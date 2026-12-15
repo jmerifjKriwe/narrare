@@ -216,3 +216,34 @@ class NovelRepository(ScopedRepository[Novel]):
             .group_by(Novel.series_id)
         )
         return {series_id: int(count) for series_id, count in rows.all() if series_id is not None}
+
+    async def prior_volume_blurbs(
+        self, series_id: UUID, before_volume: int
+    ) -> list[tuple[int, str, str]]:
+        """Earlier volumes' blurbs for the continuation's prior-volumes block.
+
+        One scoped query (Contract 2.6 Task 4, Decision 5 = A): this user's
+        novels in ``series_id`` numbered strictly before ``before_volume``
+        with a non-empty blurb, newest volume first — the order the packer
+        spends its capped slice in. Later volumes never ride: a continuation
+        builds on what precedes the book, not on what follows it. Returns
+        ``(series_volume, title, blurb)`` triples.
+        """
+        rows = (
+            await self.session.scalars(
+                self.query()
+                .where(
+                    Novel.series_id == series_id,
+                    Novel.series_volume.is_not(None),
+                    Novel.series_volume < before_volume,
+                    Novel.blurb.is_not(None),
+                    Novel.blurb != "",
+                )
+                .order_by(Novel.series_volume.desc())
+            )
+        ).all()
+        return [
+            (novel.series_volume, novel.title, novel.blurb)
+            for novel in rows
+            if novel.series_volume is not None and novel.blurb and novel.blurb.strip()
+        ]

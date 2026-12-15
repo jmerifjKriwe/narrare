@@ -11,10 +11,11 @@ from sqlalchemy import select
 
 from app.capabilities.writing.base import WritingServiceBase
 from app.capabilities.writing.prompts import PredecessorScene, render_continuation, scaffold_length
+from app.kernel.canon import EffectiveCanonRepository, EffectiveEntity
 from app.kernel.content import project_text
 from app.kernel.content.profiles import SCENE_PROFILE_ID
 from app.kernel.context import allocate
-from app.kernel.contracts.models import Chapter, Entity, Scene
+from app.kernel.contracts.models import Chapter, Scene
 
 
 class ContinuationMixin(WritingServiceBase):
@@ -89,8 +90,12 @@ class ContinuationMixin(WritingServiceBase):
         # The scan reads the projection: emphasis markers in the stored tail
         # never split a name the writer marked whole (`**Captain** Mira`).
         folded = project_text(tail, SCENE_PROFILE_ID).casefold()
-        ranked: list[tuple[int, Entity]] = []
-        for entity in await self.entities.list_for_novel(chapter.novel_id):
+        ranked: list[tuple[int, EffectiveEntity]] = []
+        effective = await EffectiveCanonRepository(self.session, self.user_id).list_for_novel(
+            chapter.novel_id
+        )
+        for item in effective:
+            entity = item.entity
             positions = [
                 index
                 for index in (
@@ -100,10 +105,17 @@ class ContinuationMixin(WritingServiceBase):
                 if index >= 0
             ]
             if positions:
-                ranked.append((min(positions), entity))
-        ranked.sort(key=lambda pair: (pair[0], pair[1].name))
+                ranked.append((min(positions), item))
+        ranked.sort(key=lambda pair: (pair[0], pair[1].entity.name))
         predecessors = await self._continuation_predecessors(scene, chapter)
         passages = await self._scene_passage_texts(scene.id)
+        # Earlier volumes' blurbs (Decision 5 = A): deterministic text only,
+        # fetched only when the book is a numbered series volume.
+        prior_volumes: list[tuple[int, str, str]] = []
+        if novel is not None and novel.series_id is not None and novel.series_volume is not None:
+            prior_volumes = await self.novels.prior_volume_blurbs(
+                novel.series_id, novel.series_volume
+            )
         scope: UUID | None = (
             chapter.novel_id if isinstance(render_novel_id, str) else render_novel_id
         )
@@ -115,13 +127,14 @@ class ContinuationMixin(WritingServiceBase):
             novel_title=novel.title if novel else "",
             chapter_title=chapter.title,
             body=scene.body,
-            entities=[entity for _, entity in ranked],
+            entities=[item for _, item in ranked],
             predecessors=predecessors,
             genre=novel.genre if novel else None,
             blurb=novel.blurb if novel else None,
             active_chapter_id=chapter.id,
             prompt=prompt,
             passages=passages,
+            prior_volumes=prior_volumes,
             source=source,
         )
 

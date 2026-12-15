@@ -17,11 +17,16 @@ from playwright.sync_api import Page, expect
 
 from app.capabilities.knowledge.e2e.helpers import (
     BOOT_TIMEOUT,
+    DATABASE,
+    create_chapter,
     create_entity,
     create_novel,
     list_entities,
+    write_scene,
 )
 from app.kernel.testing.a11y import assert_accessible
+from app.kernel.testing.db_rows import rows
+from app.kernel.testing.jobs import wait_for_job
 from app.kernel.testing.stack import API_URL, WEB_URL
 from app.kernel.testing.texts import t
 
@@ -37,6 +42,7 @@ OVERLAY_TEXT = "Die Band-zwei-Fassung."
 SERIES_BADGE = t("knowledge.canon.seriesBadge")
 OVERLAY_BADGE = t("knowledge.canon.overlayBadge")
 CHARACTER = t("knowledge.type.character")
+SETTLE_TIMEOUT = 20_000
 
 
 def _api(method: str, path: str, **kwargs: Any) -> httpx.Response:
@@ -161,3 +167,87 @@ def test_shared_series_canon_promote_override_demote_and_safe_delete(
     assert len(preserved) == 1
     assert preserved[0]["scope"] == "volume"
     assert preserved[0]["novel_id"] == vol1_id
+
+
+def test_cross_volume_continuation_and_consistency_check_against_series_canon(
+    page: Page, installed: Stack
+) -> None:
+    """Task 4 (Decision 5 = A): a character promoted in Volume 1 rides into
+    Volume 2's continuation prompt as labelled series canon, Volume 1's
+    blurb rides as a prior-volume entry, and Volume 2's consistency check —
+    grounded on the same effective canon — files its finding with evidence
+    and a full run record."""
+    _series_id, vol1_id, vol2_id = _series_with_volumes()
+
+    blurbed = _api(
+        "PATCH", f"/api/writing/novels/{vol1_id}", json={"blurb": "Der erste Band endet am Hafen."}
+    )
+    blurbed.raise_for_status()
+
+    hero = create_entity(
+        vol1_id, name="Mira", entity_type="character", content="Kanon aus Band eins."
+    )
+    promoted = _api("POST", f"/api/knowledge/entities/{hero['id']}/promote")
+    promoted.raise_for_status()
+    assert promoted.json()["scope"] == "series"
+
+    chapter1 = create_chapter(vol2_id, "Ankunft")
+    scene1 = write_scene(str(chapter1["id"]), "Mira blickt auf den Hafen. Mira ist 34 Jahre alt.")
+    chapter2 = create_chapter(vol2_id, "Später")
+    write_scene(str(chapter2["id"]), "Mira ist 37 und will fort.")
+
+    # The continuation stream in Volume 2 completes against the real
+    # backend, and the prompt it sent carries the shared canon and the
+    # earlier volume's blurb.
+    streamed = _api("POST", f"/api/writing/scenes/{scene1['id']}/continue")
+    assert streamed.status_code == 200, streamed.text
+    assert "event: done" in streamed.text
+    assert "event: error" not in streamed.text
+    [(continuation_prompt,)] = rows(
+        DATABASE,
+        "SELECT prompt_text FROM llm_calls WHERE task_key = 'writing.continuation'",
+    )
+    assert "Mira (character · Series Canon)" in continuation_prompt
+    assert "Kanon aus Band eins." in continuation_prompt
+    assert "Prior volumes:" in continuation_prompt
+    assert "Der erste Band endet am Hafen." in continuation_prompt
+
+    # The dock's check on Volume 2: one job, one run, one finding — with
+    # its evidence spans resolved against the Volume 2 scenes it read.
+    page.goto(f"{BASE}/novels/{vol2_id}")
+    page.get_by_role("group", name=t("writing.workspace.dock.tabs")).get_by_role(
+        "button", name=t("knowledge.dockTitle")
+    ).click()
+    expect(page.get_by_test_id("knowledge-dock")).to_be_visible(timeout=BOOT_TIMEOUT)
+    with page.expect_response(
+        lambda r: "/api/knowledge/consistency/" in r.url and r.request.method == "POST"
+    ) as accepted:
+        page.get_by_role("button", name=t("knowledge.dock.check")).click()
+    job_id = str(accepted.value.json()["job_id"])
+    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+        job = wait_for_job(client, job_id)
+    assert job["status"] == "done", job
+
+    finding_card = page.get_by_test_id("knowledge-finding")
+    expect(finding_card).to_have_count(1, timeout=SETTLE_TIMEOUT)
+    expect(finding_card).to_contain_text("Mira: 34 vs. 37")
+    assert_accessible(page)
+
+    [(prompt_version, schema_version, run_novel_id)] = rows(
+        DATABASE,
+        "SELECT prompt_version, schema_version, novel_id FROM analysis_runs"
+        " WHERE novel_id = :novel_id",
+        {"novel_id": vol2_id},
+    )
+    assert prompt_version and schema_version
+    assert str(run_novel_id) == vol2_id
+    assert rows(DATABASE, "SELECT count(*) FROM evidence_spans") == [(2,)]
+    assert rows(DATABASE, "SELECT count(*) FROM finding_evidence") == [(2,)]
+
+    findings = _api("GET", f"/api/knowledge/novels/{vol2_id}/findings")
+    findings.raise_for_status()
+    [finding_row] = findings.json()
+    assert [entry["quote"] for entry in finding_row["evidence"]] == [
+        "Mira ist 34",
+        "Mira ist 37",
+    ]

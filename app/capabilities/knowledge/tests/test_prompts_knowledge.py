@@ -34,7 +34,9 @@ CHAPTERS = [(CHAPTER_TITLE, CHAPTER_BODY), (LATER_TITLE, LATER_BODY)]
 DERIVED_NAMES = ["Mira", "Haus", "See", "Der", "Leuchtturm", "Nebel", "Dorf"]
 
 # Today's outputs for the inputs above, captured before the docking: the
-# regression pins the rewrite must hold byte for byte.
+# regression pins the rewrite must hold byte for byte. The consistency
+# golden's grounding lines carry their canon tier since Contract 2.6
+# Task 4 ([Volume] here — the fixture's pairs are volume entities).
 EXTRACTION_GOLDEN = (
     "PURPOSE: extract-entities\n"
     "\n"
@@ -69,8 +71,8 @@ CONSISTENCY_GOLDEN = (
     'commentary. Answer with {"items": []} when the chapters agree.\n'
     "\n"
     "The story's accepted entities, as grounding:\n"
-    "Mira (character)\n"
-    "Haus (location)\n"
+    "[Volume] Mira (character)\n"
+    "[Volume] Haus (location)\n"
     "\n"
     f"Chapter: {CHAPTER_TITLE}\n"
     f"Text:\nSOURCE: {CHAPTER_BODY}\n"

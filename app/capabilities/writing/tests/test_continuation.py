@@ -31,7 +31,6 @@ from app.capabilities.writing.prompts import (
     continuation_prompt,
     scaffold_length,
 )
-from app.capabilities.writing.repository import EntityRepository
 from app.capabilities.writing.router import (
     _continuation_events,  # pyright: ignore[reportPrivateUsage]  test the stream's finalizer
     continue_scene,
@@ -39,6 +38,7 @@ from app.capabilities.writing.router import (
 from app.capabilities.writing.schemas import SceneCreate
 from app.capabilities.writing.service import WritingService
 from app.kernel.auth import LOCAL_USER_ID
+from app.kernel.canon import EffectiveCanonRepository
 from app.kernel.content import project_text
 from app.kernel.content.profiles import SCENE_PROFILE_ID
 from app.kernel.context import BudgetImpossibleError, ContextBudgets, allocate
@@ -1729,7 +1729,7 @@ async def test_the_entity_scan_window_shrinks_by_the_instruction() -> None:
     assert "Writer's instruction:" in instructed
 
 
-async def test_the_entity_repository_lists_only_its_novels_entities() -> None:
+async def test_the_effective_canon_lists_only_its_novels_entities() -> None:
     """The scan's source is scoped: another novel's entities never enter the list."""
     async with Session() as session:
         service = WritingService(session, LOCAL_USER_ID)
@@ -1739,8 +1739,8 @@ async def test_the_entity_repository_lists_only_its_novels_entities() -> None:
         session.add(Entity(user_id=LOCAL_USER_ID, novel_id=other.id, name="Fremd", type="generic"))
         await session.commit()
 
-        mine = await EntityRepository(session, LOCAL_USER_ID).list_for_novel(novel.id)
-        assert [entity.name for entity in mine] == ["Mira"]
+        mine = await EffectiveCanonRepository(session, LOCAL_USER_ID).list_for_novel(novel.id)
+        assert [item.entity.name for item in mine] == ["Mira"]
 
 
 # --- The optional prompt parameter (W4 D5) ---------------------------------

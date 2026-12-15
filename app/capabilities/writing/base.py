@@ -13,7 +13,6 @@ from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 from app.capabilities.writing.repository import (
     ChapterRepository,
     DailyWordsRepository,
-    EntityRepository,
     NovelRepository,
     ScenePassageRepository,
     SceneRepository,
@@ -30,7 +29,7 @@ class WritingServiceBase:
         self.novels = NovelRepository(session, user_id)
         self.chapters = ChapterRepository(session, user_id)
         self.scenes = SceneRepository(session, user_id)
-        self.entities = EntityRepository(session, user_id)
+
         self.series = SeriesRepository(session, user_id)
         self.daily_words = DailyWordsRepository(session, user_id)
         self.passages = ScenePassageRepository(session, user_id)

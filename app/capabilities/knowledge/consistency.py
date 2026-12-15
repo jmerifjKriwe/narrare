@@ -23,7 +23,8 @@ from app.capabilities.knowledge.models import (  # noqa: TC001  the NamedTuples'
 from app.capabilities.knowledge.parsing import parse_findings
 from app.capabilities.knowledge.prompts import CONSISTENCY_KEY, ParsedFinding, consistency_variables
 from app.capabilities.knowledge.prose import chapter_groups, owner, projected_prose
-from app.capabilities.knowledge.repository import ConsistencyFindingRepository, EntityRepository
+from app.capabilities.knowledge.repository import ConsistencyFindingRepository
+from app.kernel.canon import EffectiveCanonRepository
 from app.kernel.content import project_text
 from app.kernel.content.profiles import SCENE_PROFILE_ID
 from app.kernel.contracts.models import Chapter, Novel, Scene
@@ -200,9 +201,9 @@ async def check_consistency(
             .order_by(Chapter.position)
         )
     ).all()
-    entities = await EntityRepository(session, owner(job)).list_for_novel(novel_id)
+    effective = await EffectiveCanonRepository(session, owner(job)).list_for_novel(novel_id)
 
-    canon = [(entity.name, entity.type) for entity in entities]
+    canon = [(item.entity.name, item.entity.type, item.scope) for item in effective]
 
     # The scenes are read ONCE, scoped and in reading order, and both views
     # derive from that one result: the projected join the prompt carries (the
