@@ -309,7 +309,7 @@ async def test_concurrent_first_patches_answer_200_with_one_row(
         first_task: asyncio.Task[VoiceProfile] = asyncio.create_task(
             service_a.upsert_voice_profile(mira.id, VoiceProfileUpdate(want="Konkurrent"))
         )
-        await entered.wait()
+        await _await_pause_or_failure(entered, release, first_task)
         pid = await session_b.scalar(text("SELECT pg_backend_pid()"))
         second_task: asyncio.Task[VoiceProfile] = asyncio.create_task(
             service_b.upsert_voice_profile(mira.id, VoiceProfileUpdate(need="Mein Bedarf"))
@@ -381,6 +381,89 @@ async def _pause_first_profile_read(
     return entered, release
 
 
+async def _await_pause_or_failure(
+    entered: asyncio.Event,
+    release: asyncio.Event,
+    *tasks: asyncio.Task[object],
+    timeout: float = 5.0,
+) -> None:
+    """Wait for the pause point, surfacing an early task failure at once.
+
+    Waiting on the pause alone would hang until the test timeout when a
+    watched task raises before reaching the pause (e.g. inside the
+    entity lock), losing the original exception. Racing the pause
+    against the watched tasks makes the first finisher speak: a failed
+    task re-raises here (via result()), a task that finishes clean
+    before the pause is an assertion (the paused sequence never ran),
+    and neither within timeout is a timeout. Any failure path releases
+    the pause and cancels the outstanding watched tasks; the success
+    path leaves both standing for the caller.
+    """
+    entered_task = asyncio.create_task(entered.wait())
+    try:
+        done, _pending = await asyncio.wait(
+            {entered_task, *tasks}, timeout=timeout, return_when=asyncio.FIRST_COMPLETED
+        )
+        for task in tasks:
+            if task.done():
+                task.result()
+                if entered_task not in done:
+                    raise AssertionError("watched task finished before the pause was entered")
+        if entered_task in done:
+            return
+        raise TimeoutError(f"pause not entered within {timeout}s")
+    except BaseException:
+        release.set()
+        for task in tasks:
+            task.cancel()
+        raise
+    finally:
+        entered_task.cancel()
+        await asyncio.gather(entered_task, return_exceptions=True)
+
+
+async def test_pause_wait_surfaces_an_early_task_failure() -> None:
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def boom() -> None:
+        raise RuntimeError("early PATCH failure")
+
+    task: asyncio.Task[None] = asyncio.create_task(boom())
+    with pytest.raises(RuntimeError, match="early PATCH failure"):
+        await _await_pause_or_failure(entered, release, task)
+    assert release.is_set()
+
+
+async def test_pause_wait_times_out_and_cancels_the_watched_task() -> None:
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def hang() -> None:
+        await release.wait()
+
+    task: asyncio.Task[None] = asyncio.create_task(hang())
+    with pytest.raises(TimeoutError):
+        await _await_pause_or_failure(entered, release, task, timeout=0.1)
+    assert release.is_set()
+    await asyncio.gather(task, return_exceptions=True)
+    assert task.cancelled()
+
+
+async def test_pause_wait_success_leaves_task_and_release_standing() -> None:
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def pause_then_finish() -> str:
+        entered.set()
+        await release.wait()
+        return "done"
+
+    task: asyncio.Task[str] = asyncio.create_task(pause_then_finish())
+    await _await_pause_or_failure(entered, release, task)
+    assert not release.is_set()
+    assert not task.done()
+    release.set()
+    assert await task == "done"
+
+
 async def test_a_voice_patch_and_a_retype_serialise_on_the_entity_lock(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -405,7 +488,7 @@ async def test_a_voice_patch_and_a_retype_serialise_on_the_entity_lock(
         patch_task: asyncio.Task[VoiceProfile] = asyncio.create_task(
             service_a.upsert_voice_profile(mira.id, VoiceProfileUpdate(want="Heim"))
         )
-        await entered.wait()
+        await _await_pause_or_failure(entered, release, patch_task)
         # The PATCH holds the entity lock, paused after it: the retype
         # must reach that lock and wait there — not finish inside it.
         pid = await session_b.scalar(text("SELECT pg_backend_pid()"))
