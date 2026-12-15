@@ -65,7 +65,6 @@ import {
   parseVolume,
   parseWordGoal,
   sameNovelBaseline,
-  seriesIdForTitle,
   type NovelBaseline,
 } from "./bookSettings";
 import { GENRE_PILL_DEFS, GENRE_CAP, wordBand, wouldOverflow, type Band } from "./newBook";
@@ -306,9 +305,7 @@ function SettingsForm({
   const [form, setForm] = useState(baseline.dramatic_form ?? "");
   const [role, setRole] = useState<string | null>(baseline.ai_role);
   const [canon, setCanon] = useState<number | null>(baseline.canon_strictness);
-  const [seriesId, setSeriesId] = useState<string | null>(
-    seriesIdForTitle(series.data ?? [], novel.series_title ?? null),
-  );
+  const [seriesId, setSeriesId] = useState<string | null>(novel.series_id ?? null);
   // The link's baseline — the select's value at mount (or the adoption
   // below when the list arrives late). The diff compares against it, so
   // a late list never reads as a typed change.
@@ -318,15 +315,16 @@ function SettingsForm({
     baseline.series_volume != null ? String(baseline.series_volume) : "",
   );
 
-  // The series list may land after the form mounted (a retry after a
-  // refusal): adopt the book's link once, until the writer touches the
-  // select — then the choice is theirs alone.
+  // The link binds by the novel's own series_id (NovelRead carries it
+  // since Contract 2.6): adopt a refetched link until the writer touches
+  // the select — then the choice is theirs alone. A series renamed
+  // elsewhere keeps the link, because the id never moved.
   useEffect(() => {
-    if (seriesTouched.current || series.data === undefined) return;
-    const resolved = seriesIdForTitle(series.data, novel.series_title ?? null);
+    if (seriesTouched.current) return;
+    const resolved = novel.series_id ?? null;
     seriesBaseline.current = resolved;
     setSeriesId(resolved);
-  }, [series.data, novel.series_title]);
+  }, [novel.series_id]);
 
   // --- The inline series create -----------------------------------------
   const [creating, setCreating] = useState(false);
@@ -384,6 +382,9 @@ function SettingsForm({
     setRole(arriving.ai_role);
     setCanon(arriving.canon_strictness);
     setVolumeRaw(arriving.series_volume != null ? String(arriving.series_volume) : "");
+    seriesBaseline.current = arriving.series_id;
+    seriesTouched.current = false;
+    setSeriesId(arriving.series_id);
   }
 
   const titleRef = useRef<HTMLInputElement | null>(null);
@@ -1029,6 +1030,26 @@ function SettingsForm({
                   <ErrorLine message={t("writing.settings.seriesLoadError")} onRetry={() => void series.refetch()} />
                 ) : (
                   <p className="text-meta text-muted">{t("writing.settings.seriesNote")}</p>
+                )}
+                {seriesId !== null && (
+                  <p className="mt-2">
+                    {/* The canvas door held like every close path (busy or
+                        dirty): leaving through here must never discard a
+                        typed draft or close mid-write — the profile door's
+                        rule, mirrored. */}
+                    <button
+                      type="button"
+                      disabled={busy || dirty}
+                      onClick={() => {
+                        onClose();
+                        void navigate({ to: "/series/$seriesId", params: { seriesId } });
+                      }}
+                      className={`inline-flex h-9 items-center gap-1.5 rounded-[var(--radius-sm)] border border-border bg-surface-container px-3 text-label font-medium text-primary transition-colors hover:bg-surface-container ${FOCUS} ${busy || dirty ? "cursor-not-allowed opacity-50" : ""}`}
+                    >
+                      {t("writing.series.open")}
+                      <Icon name="arrowRight" size={14} />
+                    </button>
+                  </p>
                 )}
 
               </div>

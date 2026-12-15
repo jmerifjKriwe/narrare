@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import DateTime, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import DateTime, ForeignKey, Index, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.kernel.db.base import UserOwned
@@ -36,6 +36,19 @@ at the write."""
 
 class Novel(UserOwned):
     __tablename__ = "novels"
+    # One number per volume inside a series (Contract 2.6, Decision 4 = A):
+    # gaps (1 and 3) and unnumbered spin-offs (NULL volume) stand, a second
+    # "Band 1" in the same series does not. The partial form keeps
+    # standalone books — and linked books without a number — outside it.
+    __table_args__ = (
+        Index(
+            "uq_novels_series_volume",
+            "series_id",
+            "series_volume",
+            unique=True,
+            postgresql_where=text("series_id IS NOT NULL AND series_volume IS NOT NULL"),
+        ),
+    )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     title: Mapped[str] = mapped_column(String(200))

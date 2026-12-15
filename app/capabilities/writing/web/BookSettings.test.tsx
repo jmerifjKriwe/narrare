@@ -42,13 +42,13 @@ import { apiMock, reply } from "@shell/lib/test/api";
 import { catalogText, de } from "@shell/lib/test/catalogs";
 
 import { BookSettings } from "./BookSettings";
+import * as bookSettingsModel from "./bookSettings";
 import {
   formatGoalInput,
   genresFromNovel,
   joinGenresWithRest,
   parseVolume,
   parseWordGoal,
-  seriesIdForTitle,
 } from "./bookSettings";
 import { TARGET_WORDS_MAX } from "./newBook";
 
@@ -80,6 +80,7 @@ function novelRow(overrides: Partial<Novel> = {}): Novel {
     updated_at: "2026-11-14T10:00:00Z",
     last_exported_at: null,
     status: "draft",
+    series_id: "se2",
     series_title: "Tiefsee-Chroniken",
     series_volume: 1,
     archived_at: null,
@@ -93,8 +94,24 @@ function novelRow(overrides: Partial<Novel> = {}): Novel {
 }
 
 const SERIES: Series[] = [
-  { id: "se1", title: "Erebus-Expeditionen", created_at: "2026-11-01T10:00:00Z" },
-  { id: "se2", title: "Tiefsee-Chroniken", created_at: "2026-11-02T10:00:00Z" },
+  {
+    id: "se1",
+    title: "Erebus-Expeditionen",
+    description: null,
+    created_at: "2026-11-01T10:00:00Z",
+    updated_at: "2026-11-01T10:00:00Z",
+    volume_count: 0,
+    canon_count: 0,
+  },
+  {
+    id: "se2",
+    title: "Tiefsee-Chroniken",
+    description: null,
+    created_at: "2026-11-02T10:00:00Z",
+    updated_at: "2026-11-02T10:00:00Z",
+    volume_count: 1,
+    canon_count: 0,
+  },
 ];
 
 /** The opener the dialog returns focus to — the harness owns the open
@@ -127,8 +144,13 @@ function renderWithOpener(makeUi: (openerId: string, onClose: () => void) => Rea
     path: "/settings",
     component: () => <p>settings</p>,
   });
+  const seriesRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/series/$seriesId",
+    component: () => <p>series canvas</p>,
+  });
   const router = createRouter({
-    routeTree: rootRoute.addChildren([settingsRoute]),
+    routeTree: rootRoute.addChildren([settingsRoute, seriesRoute]),
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
   render(
@@ -159,7 +181,15 @@ function mockWrites() {
   });
   api.POST.mockImplementation(async (path: string, init?: { body?: { title?: string } }) => {
     if (path === "/api/writing/series") {
-      return reply.post("/api/writing/series", 201, { id: "se3", title: init?.body?.title ?? "", created_at: "2026-11-18T10:00:00Z" });
+      return reply.post("/api/writing/series", 201, {
+        id: "se3",
+        title: init?.body?.title ?? "",
+        description: null,
+        created_at: "2026-11-18T10:00:00Z",
+        updated_at: "2026-11-18T10:00:00Z",
+        volume_count: 0,
+        canon_count: 0,
+      });
     }
     throw new Error(`unexpected POST: ${path}`);
   });
@@ -178,8 +208,13 @@ function renderLive(novel: Novel) {
     return <BookSettings novel={row} openerId="live-opener" onClose={() => {}} />;
   }
   const rootRoute = createRootRoute({ component: Harness });
+  const seriesRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/series/$seriesId",
+    component: () => <p>series canvas</p>,
+  });
   const router = createRouter({
-    routeTree: rootRoute,
+    routeTree: rootRoute.addChildren([seriesRoute]),
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
   render(
@@ -244,10 +279,8 @@ describe("the pure model", () => {
     expect(genresFromNovel(null)).toEqual({ pills: [], rest: "" });
   });
 
-  it("the series select resolves the link by the joined title", () => {
-    expect(seriesIdForTitle(SERIES, "Tiefsee-Chroniken")).toBe("se2");
-    expect(seriesIdForTitle(SERIES, null)).toBeNull();
-    expect(seriesIdForTitle(SERIES, "Gone")).toBeNull();
+  it("the title-based series lookup is retired — the id binds the link", () => {
+    expect("seriesIdForTitle" in bookSettingsModel).toBe(false);
   });
 
   it("parseVolume counts from one, empty is the unset, the column's ceiling holds", () => {
@@ -355,11 +388,41 @@ describe("the fields read the real rows", () => {
     expect(option.getAttribute("title")).toBe("ZH-HANS-CN");
   });
 
+
+  it("binds the series link by series_id across a rename, and opens the canvas", async () => {
+    // The joined title is stale ("Ehemaliger Name" names no listed series):
+    // only the id binds the link — the retired title lookup would unlink.
+    const router = await openDialog(novelRow({ series_title: "Ehemaliger Name" }));
+    expect(valueOf(screen.getByLabelText(catalogText(de, "writing.settings.seriesLabel")))).toBe("se2");
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.series.open") }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/series/se2"));
+  });
+  it("holds the canvas door while the draft stands dirty — like every close path", async () => {
+    await openDialog();
+    const door = () =>
+      screen.getByRole("button", { name: catalogText(de, "writing.series.open") }) as HTMLButtonElement;
+    // Clean, the door stands open.
+    expect(door().disabled).toBe(false);
+    // A typed draft holds it: leaving here would discard the edit, so the
+    // door answers like the dialog's dirty hold — disabled, never a
+    // silent close.
+    fireEvent.change(screen.getByLabelText(catalogText(de, "writing.settings.titleLabel")), {
+      target: { value: "Dead Signal II" },
+    });
+    expect(door().disabled).toBe(true);
+    // Returning the draft to pristine releases the door again.
+    fireEvent.change(screen.getByLabelText(catalogText(de, "writing.settings.titleLabel")), {
+      target: { value: "Dead Signal" },
+    });
+    expect(door().disabled).toBe(false);
+  });
+
   it("an unset book keeps the honest neutrals — no goal, no status, no series", async () => {
     await openDialog(
       novelRow({
         status: null,
         target_words: null,
+        series_id: null,
         series_title: null,
         series_volume: null,
         author_typology: null,
@@ -559,7 +622,17 @@ describe("the series section", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.settings.seriesCreateConfirm") }));
     await waitFor(() => expect(save.disabled).toBe(true));
-    settleCreate(reply.post("/api/writing/series", 201, { id: "se3", title: "Neue Chroniken", created_at: "2026-11-18T10:00:00Z" }));
+    settleCreate(
+        reply.post("/api/writing/series", 201, {
+          id: "se3",
+          title: "Neue Chroniken",
+          description: null,
+          created_at: "2026-11-18T10:00:00Z",
+          updated_at: "2026-11-18T10:00:00Z",
+          volume_count: 0,
+          canon_count: 0,
+        }),
+      );
     await waitFor(() => expect(save.disabled).toBe(false));
   });
 });

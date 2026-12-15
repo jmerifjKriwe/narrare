@@ -79,6 +79,7 @@ class NovelRead(BaseModel):
     # read, None when the book stands alone; ``archived_at`` is when the
     # book left the main grid, None while it is on the shelf.
     status: str | None = None
+    series_id: UUID | None = None
     series_title: str | None = None
     series_volume: int | None = None
     archived_at: datetime | None = None
@@ -151,7 +152,54 @@ class SeriesRead(BaseModel):
 
     id: UUID
     title: str
+    description: str | None = None
     created_at: datetime
+    updated_at: datetime
+    # Derived, not stored: how many books the series groups, and how much
+    # shared canon it owns (Contract 2.6 — the canon count reads 0 until
+    # Task 2 wires the EffectiveCanonRepository into the delete path).
+    volume_count: int = 0
+    canon_count: int = 0
+
+
+class SeriesVolumeRead(BaseModel):
+    """One volume on the series canvas: the book's own facts plus its
+    derived word count (Task 1 ships this shape without
+    ``inherit_series_voice`` — that column lands with Task 5)."""
+
+    id: UUID
+    title: str
+    series_volume: int | None = None
+    status: str | None = None
+    word_count: int = 0
+    target_words: int | None = None
+    blurb: str | None = None
+
+
+class SeriesDetailRead(SeriesRead):
+    """The series with its volumes in number order (unnumbered last)."""
+
+    volumes: list[SeriesVolumeRead] = []
+
+
+class SeriesUpdate(BaseModel):
+    """The PATCH body: only the fields present are the change, the novel
+    update's rule. A carried ``null`` description clears it; the title is
+    trimmed and never clearable — a nameless series is refused by field
+    at the service boundary."""
+
+    title: str | None = Field(default=None, max_length=200)
+    description: str | None = None
+
+
+class SeriesDeleteRequest(BaseModel):
+    """The DELETE body's canon choice (Contract 2.6, Decision 3 = A):
+    with canon in play the caller names ``demote`` (with the surviving
+    volume) or ``delete`` explicitly; Task 1 carries the shape and the
+    stubbed count, Task 2 wires the moves."""
+
+    canon_action: Literal["demote", "delete"] | None = None
+    demote_to_novel_id: UUID | None = None
 
 
 class ChapterCreate(BaseModel):

@@ -1,0 +1,339 @@
+// @vitest-environment jsdom
+/**
+ * The series canvas (Contract 2.6 Task 1): the shelf-adjacent overview at
+ * /series/$seriesId — editable title and description, the volumes in
+ * number order with their word progress, the volume-number editor and
+ * unlink, the honest duplicate feedback (409 title, 409 volume), the
+ * delete flow, and the canon/voice slots Task 3/5 populate. The API
+ * client is mocked at its module boundary; the real stack's proof is
+ * the E2E leg.
+ */
+import { cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+
+// Full-suite load: see WorkspacePage.test.tsx.
+configure({ asyncUtilTimeout: 5000 });
+import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@shell/lib/api/client", () => ({
+  client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
+}));
+
+import type { Novel, SeriesDetail } from "@shell/lib/api/client";
+import { applyLocale } from "@shell/lib/locale";
+import { queryClient } from "@shell/lib/query";
+import { apiMock, reply } from "@shell/lib/test/api";
+import { catalogText, de } from "@shell/lib/test/catalogs";
+
+import { SeriesCanvasPage } from "./SeriesCanvasPage";
+
+const api = apiMock();
+
+function freshDetail(): SeriesDetail {
+  return {
+    id: "se1",
+    title: "Tiefsee-Chroniken",
+    description: "Neblig und tief.",
+    created_at: "2026-11-01T10:00:00Z",
+    updated_at: "2026-11-02T10:00:00Z",
+    volume_count: 2,
+    canon_count: 0,
+    volumes: [
+      {
+        id: "n1",
+        title: "Band Eins",
+        series_volume: 1,
+        status: "draft",
+        word_count: 1200,
+        target_words: 65000,
+        blurb: "Der Anfang.",
+      },
+      {
+        id: "n2",
+        title: "Band Zwei",
+        series_volume: 2,
+        status: "revision",
+        word_count: 3400,
+        target_words: 65000,
+        blurb: null,
+      },
+    ],
+  };
+}
+
+let detailState: SeriesDetail;
+let patchSeriesStatus = 200;
+let patchNovelStatus = 200;
+let getStatus = 200;
+
+function novelReply(overrides: Partial<Novel> = {}): Novel {
+  return {
+    id: "n1",
+    title: "Band Eins",
+    genre: null,
+    blurb: null,
+    author: null,
+    language: null,
+    chapter_count: 1,
+    word_count: 1200,
+    created_at: "2026-11-01T10:00:00Z",
+    updated_at: "2026-11-02T10:00:00Z",
+    last_exported_at: null,
+    ...overrides,
+  };
+}
+
+function mockApi() {
+  api.GET.mockImplementation(async () => {
+    if (getStatus !== 200) {
+      return reply.get("/api/writing/series/{series_id}", 404, { detail: "series not found" });
+    }
+    return reply.get("/api/writing/series/{series_id}", 200, structuredClone(detailState));
+  });
+  api.PATCH.mockImplementation(
+    async (
+      path: string,
+      init?: {
+        body?: Record<string, unknown>;
+        params?: { path: { novel_id?: string; series_id?: string } };
+      },
+    ) => {
+      if (path === "/api/writing/series/{series_id}") {
+        if (patchSeriesStatus === 409) {
+          return reply.patch("/api/writing/series/{series_id}", 409, {
+            detail: "series title already exists",
+          });
+        }
+        const body = init?.body ?? {};
+        if (typeof body.title === "string") detailState = { ...detailState, title: body.title };
+        if ("description" in body) {
+          detailState = {
+            ...detailState,
+            description: typeof body.description === "string" ? body.description : null,
+          };
+        }
+        const { volumes: _volumes, ...series } = detailState;
+        return reply.patch("/api/writing/series/{series_id}", 200, series);
+      }
+      if (path === "/api/writing/novels/{novel_id}") {
+        if (patchNovelStatus === 409) {
+          return reply.patch("/api/writing/novels/{novel_id}", 409, {
+            detail: "series volume already exists",
+          });
+        }
+        const body = init?.body ?? {};
+        const novelId = init?.params?.path.novel_id ?? "";
+        if (body.series_id === null) {
+          detailState = {
+            ...detailState,
+            volumes: (detailState.volumes ?? []).filter((v) => v.id !== novelId),
+            volume_count: (detailState.volume_count ?? 1) - 1,
+          };
+        } else if (typeof body.series_volume === "number") {
+          detailState = {
+            ...detailState,
+            volumes: (detailState.volumes ?? []).map((v) =>
+              v.id === novelId ? { ...v, series_volume: body.series_volume as number } : v,
+            ),
+          };
+        }
+        return reply.patch("/api/writing/novels/{novel_id}", 200, novelReply({ id: novelId }));
+      }
+      throw new Error(`unexpected PATCH: ${path}`);
+    },
+  );
+  api.DELETE.mockImplementation(async (path: string) => {
+    if (path === "/api/writing/series/{series_id}") {
+      return reply.delete("/api/writing/series/{series_id}", 204, undefined);
+    }
+    throw new Error(`unexpected DELETE: ${path}`);
+  });
+}
+
+function renderCanvas() {
+  mockApi();
+  const rootRoute = createRootRoute({ component: () => <Outlet /> });
+  const homeRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/",
+    component: () => <p>shelf home</p>,
+  });
+  const seriesRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/series/$seriesId",
+    component: SeriesCanvasPage,
+  });
+  const novelRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/novels/$novelId",
+    component: () => <p>workspace face</p>,
+  });
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([homeRoute, seriesRoute, novelRoute]),
+    history: createMemoryHistory({ initialEntries: ["/series/se1"] }),
+  });
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  return router;
+}
+
+function volumeRow(title: string): HTMLElement {
+  const row = screen
+    .getAllByRole("listitem")
+    .find((item) => within(item).queryByRole("link", { name: title }) !== null);
+  if (row === undefined) throw new Error(`no volume row for ${title}`);
+  return row;
+}
+
+beforeEach(() => {
+  applyLocale("de");
+  vi.stubGlobal("navigator", { language: "de-DE", languages: ["de-DE"] });
+  detailState = freshDetail();
+  patchSeriesStatus = 200;
+  patchNovelStatus = 200;
+  getStatus = 200;
+});
+
+afterEach(() => {
+  cleanup();
+  queryClient.clear();
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
+
+describe("the series canvas", () => {
+  it("opens on the series with its volumes in order and word progress", async () => {
+    renderCanvas();
+    expect(
+      await screen.findByLabelText(catalogText(de, "writing.series.titleLabel")),
+    ).toBeTruthy();
+    const titleInput = screen.getByLabelText(
+      catalogText(de, "writing.series.titleLabel"),
+    ) as HTMLInputElement;
+    expect(titleInput.value).toBe("Tiefsee-Chroniken");
+    const description = screen.getByLabelText(
+      catalogText(de, "writing.series.descriptionLabel"),
+    ) as HTMLTextAreaElement;
+    expect(description.value).toBe("Neblig und tief.");
+
+    expect(screen.getByRole("heading", { name: catalogText(de, "writing.series.volumes.heading") })).toBeTruthy();
+    const rows = screen.getAllByRole("listitem");
+    expect(rows).toHaveLength(2);
+    expect(within(rows[0]!).getByRole("link", { name: "Band Eins" }).getAttribute("href")).toContain(
+      "/novels/n1",
+    );
+    expect(rows[0]!.textContent).toContain("1.200");
+    expect(rows[0]!.textContent).toContain(catalogText(de, "writing.shelf.status.draft"));
+    expect(rows[1]!.textContent).toContain("3.400");
+
+    // The canon and voice slots stand honestly empty until their tasks.
+    expect(screen.getByText(catalogText(de, "writing.series.canon.heading"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "writing.series.voice.heading"))).toBeTruthy();
+  });
+
+  it("shows the empty state for a series without volumes", async () => {
+    detailState = { ...freshDetail(), volumes: [], volume_count: 0 };
+    renderCanvas();
+    expect(await screen.findByText(catalogText(de, "writing.series.empty"))).toBeTruthy();
+    expect(screen.queryAllByRole("listitem")).toHaveLength(0);
+  });
+
+  it("saves the title and description inline — only the carried fields ride", async () => {
+    renderCanvas();
+    await screen.findByLabelText(catalogText(de, "writing.series.titleLabel"));
+    fireEvent.change(screen.getByLabelText(catalogText(de, "writing.series.titleLabel")), {
+      target: { value: "Tiefsee-Chroniken II" },
+    });
+    fireEvent.change(
+      screen.getByLabelText(catalogText(de, "writing.series.descriptionLabel")),
+      { target: { value: "Weniger Nebel." } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
+    await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
+    expect(api.PATCH.mock.calls[0]![0]).toBe("/api/writing/series/{series_id}");
+    expect(api.PATCH.mock.calls[0]![1].body).toEqual({
+      title: "Tiefsee-Chroniken II",
+      description: "Weniger Nebel.",
+    });
+  });
+
+  it("answers a duplicate title with its own note — nothing is saved", async () => {
+    patchSeriesStatus = 409;
+    renderCanvas();
+    await screen.findByLabelText(catalogText(de, "writing.series.titleLabel"));
+    fireEvent.change(screen.getByLabelText(catalogText(de, "writing.series.titleLabel")), {
+      target: { value: "Erebus-Expeditionen" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
+    expect(
+      await screen.findByText(catalogText(de, "writing.settings.seriesDuplicate")),
+    ).toBeTruthy();
+  });
+
+  it("answers a duplicate volume number with its own note", async () => {
+    patchNovelStatus = 409;
+    renderCanvas();
+    await screen.findByLabelText(catalogText(de, "writing.series.titleLabel"));
+    const row = volumeRow("Band Zwei");
+    fireEvent.change(
+      within(row).getByLabelText(`${catalogText(de, "writing.settings.volumeLabel")}: Band Zwei`),
+      { target: { value: "1" } },
+    );
+    fireEvent.click(
+      within(row).getByRole("button", {
+        name: catalogText(de, "writing.series.volumeSaveLabel").replace("{title}", "Band Zwei"),
+      }),
+    );
+    expect(
+      await screen.findByText(catalogText(de, "writing.series.errorDuplicateVolume")),
+    ).toBeTruthy();
+  });
+
+  it("unlinks a volume — the number goes with the link", async () => {
+    renderCanvas();
+    await screen.findByLabelText(catalogText(de, "writing.series.titleLabel"));
+    const row = volumeRow("Band Eins");
+    fireEvent.click(
+      within(row).getByRole("button", {
+        name: catalogText(de, "writing.series.unlinkLabel").replace("{title}", "Band Eins"),
+      }),
+    );
+    await waitFor(() => expect(api.PATCH).toHaveBeenCalledWith("/api/writing/novels/{novel_id}", expect.objectContaining({ body: { series_id: null, series_volume: null } })));
+    await waitFor(() => expect(screen.queryByRole("link", { name: "Band Eins" })).toBeNull());
+  });
+
+  it("deletes the series through its confirm and lands on the shelf", async () => {
+    const router = renderCanvas();
+    await screen.findByLabelText(catalogText(de, "writing.series.titleLabel"));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.series.delete") }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(
+      within(dialog).getByText(
+        catalogText(de, "writing.series.delete.body").replace("{title}", "Tiefsee-Chroniken"),
+      ),
+    ).toBeTruthy();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: catalogText(de, "writing.series.deleteConfirm") }),
+    );
+    await waitFor(() => expect(api.DELETE).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText("shelf home")).toBeTruthy();
+    expect(router.state.location.pathname).toBe("/");
+  });
+
+  it("answers a failed load with its error face", async () => {
+    getStatus = 404;
+    renderCanvas();
+    expect(await screen.findByText(catalogText(de, "writing.series.loadError"))).toBeTruthy();
+  });
+});

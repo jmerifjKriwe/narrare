@@ -2179,6 +2179,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/writing/series/{series_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Series
+         * @description Return an owned series with its volumes in number order; respond
+         *     with HTTP 404 when it is not found or not the current user's.
+         */
+        get: operations["get_series_api_writing_series__series_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Series
+         * @description Delete an owned series; its books stay as standalone novels with
+         *     neither link nor volume number. Respond with HTTP 404 for an absent
+         *     or unowned series. The canon choice rides the optional body
+         *     (Contract 2.6, Decision 3 = A); Task 1 stubs the canon count.
+         */
+        delete: operations["delete_series_api_writing_series__series_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Series
+         * @description Rename or describe an owned series: only the carried fields change.
+         *
+         *     Respond with HTTP 404 for an absent or unowned series, HTTP 409 when
+         *     another series of the user already carries the name
+         *     case-insensitively (naming itself again in another case stands), or
+         *     HTTP 422 naming the field for a whitespace-only title.
+         */
+        patch: operations["update_series_api_writing_series__series_id__patch"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3932,6 +3969,8 @@ export interface components {
             language: string | null;
             /** Last Exported At */
             last_exported_at: string | null;
+            /** Series Id */
+            series_id?: string | null;
             /** Series Title */
             series_title?: string | null;
             /** Series Volume */
@@ -5110,13 +5149,36 @@ export interface components {
             /** Title */
             title: string;
         };
-        /** SeriesRead */
-        SeriesRead: {
+        /**
+         * SeriesDeleteRequest
+         * @description The DELETE body's canon choice (Contract 2.6, Decision 3 = A):
+         *     with canon in play the caller names ``demote`` (with the surviving
+         *     volume) or ``delete`` explicitly; Task 1 carries the shape and the
+         *     stubbed count, Task 2 wires the moves.
+         */
+        SeriesDeleteRequest: {
+            /** Canon Action */
+            canon_action?: ("demote" | "delete") | null;
+            /** Demote To Novel Id */
+            demote_to_novel_id?: string | null;
+        };
+        /**
+         * SeriesDetailRead
+         * @description The series with its volumes in number order (unnumbered last).
+         */
+        SeriesDetailRead: {
+            /**
+             * Canon Count
+             * @default 0
+             */
+            canon_count: number;
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
+            /** Description */
+            description?: string | null;
             /**
              * Id
              * Format: uuid
@@ -5124,6 +5186,94 @@ export interface components {
             id: string;
             /** Title */
             title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /**
+             * Volume Count
+             * @default 0
+             */
+            volume_count: number;
+            /**
+             * Volumes
+             * @default []
+             */
+            volumes: components["schemas"]["SeriesVolumeRead"][];
+        };
+        /** SeriesRead */
+        SeriesRead: {
+            /**
+             * Canon Count
+             * @default 0
+             */
+            canon_count: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Description */
+            description?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /**
+             * Volume Count
+             * @default 0
+             */
+            volume_count: number;
+        };
+        /**
+         * SeriesUpdate
+         * @description The PATCH body: only the fields present are the change, the novel
+         *     update's rule. A carried ``null`` description clears it; the title is
+         *     trimmed and never clearable — a nameless series is refused by field
+         *     at the service boundary.
+         */
+        SeriesUpdate: {
+            /** Description */
+            description?: string | null;
+            /** Title */
+            title?: string | null;
+        };
+        /**
+         * SeriesVolumeRead
+         * @description One volume on the series canvas: the book's own facts plus its
+         *     derived word count (Task 1 ships this shape without
+         *     ``inherit_series_voice`` — that column lands with Task 5).
+         */
+        SeriesVolumeRead: {
+            /** Blurb */
+            blurb?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Series Volume */
+            series_volume?: number | null;
+            /** Status */
+            status?: string | null;
+            /** Target Words */
+            target_words?: number | null;
+            /** Title */
+            title: string;
+            /**
+             * Word Count
+             * @default 0
+             */
+            word_count: number;
         };
         /**
          * SessionClosedBody
@@ -10505,6 +10655,15 @@ export interface operations {
                     "application/json": components["schemas"]["WritingErrorRead"];
                 };
             };
+            /** @description Another volume of the series already carries this volume number */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
             /** @description An invalid field, named in `detail` */
             422: {
                 headers: {
@@ -11263,6 +11422,150 @@ export interface operations {
                 };
             };
             /** @description Setup required, or the user already owns a series with this name (case-insensitively) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description A nameless series, named in `detail[].loc` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FieldRefusalsRead"];
+                };
+            };
+        };
+    };
+    get_series_api_writing_series__series_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                series_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeriesDetailRead"];
+                };
+            };
+            /** @description Series not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_series_api_writing_series__series_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                series_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["SeriesDeleteRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Series not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description The series still owns canon and needs an explicit choice */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_series_api_writing_series__series_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                series_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SeriesUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeriesRead"];
+                };
+            };
+            /** @description Series not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description The user already owns a series with this name (case-insensitively) */
             409: {
                 headers: {
                     [name: string]: unknown;

@@ -3684,6 +3684,18 @@
             ],
             "title": "Last Exported At"
           },
+          "series_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Id"
+          },
           "series_title": {
             "anyOf": [
               {
@@ -6047,12 +6059,63 @@
         "title": "SeriesCreate",
         "type": "object"
       },
-      "SeriesRead": {
+      "SeriesDeleteRequest": {
+        "description": "The DELETE body's canon choice (Contract 2.6, Decision 3 = A):\nwith canon in play the caller names ``demote`` (with the surviving\nvolume) or ``delete`` explicitly; Task 1 carries the shape and the\nstubbed count, Task 2 wires the moves.",
         "properties": {
+          "canon_action": {
+            "anyOf": [
+              {
+                "enum": [
+                  "demote",
+                  "delete"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canon Action"
+          },
+          "demote_to_novel_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Demote To Novel Id"
+          }
+        },
+        "title": "SeriesDeleteRequest",
+        "type": "object"
+      },
+      "SeriesDetailRead": {
+        "description": "The series with its volumes in number order (unnumbered last).",
+        "properties": {
+          "canon_count": {
+            "default": 0,
+            "title": "Canon Count",
+            "type": "integer"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
           },
           "id": {
             "format": "uuid",
@@ -6062,14 +6125,184 @@
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "volume_count": {
+            "default": 0,
+            "title": "Volume Count",
+            "type": "integer"
+          },
+          "volumes": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SeriesVolumeRead"
+            },
+            "title": "Volumes",
+            "type": "array"
           }
         },
         "required": [
           "id",
           "title",
-          "created_at"
+          "created_at",
+          "updated_at"
+        ],
+        "title": "SeriesDetailRead",
+        "type": "object"
+      },
+      "SeriesRead": {
+        "properties": {
+          "canon_count": {
+            "default": 0,
+            "title": "Canon Count",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "volume_count": {
+            "default": 0,
+            "title": "Volume Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "created_at",
+          "updated_at"
         ],
         "title": "SeriesRead",
+        "type": "object"
+      },
+      "SeriesUpdate": {
+        "description": "The PATCH body: only the fields present are the change, the novel\nupdate's rule. A carried ``null`` description clears it; the title is\ntrimmed and never clearable — a nameless series is refused by field\nat the service boundary.",
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "title": "SeriesUpdate",
+        "type": "object"
+      },
+      "SeriesVolumeRead": {
+        "description": "One volume on the series canvas: the book's own facts plus its\nderived word count (Task 1 ships this shape without\n``inherit_series_voice`` — that column lands with Task 5).",
+        "properties": {
+          "blurb": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blurb"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "series_volume": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Volume"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "target_words": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Words"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "word_count": {
+            "default": 0,
+            "title": "Word Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "title"
+        ],
+        "title": "SeriesVolumeRead",
         "type": "object"
       },
       "SessionClosedBody": {
@@ -14478,6 +14711,16 @@
             },
             "description": "Novel not found"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Another volume of the series already carries this volume number"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -15503,6 +15746,204 @@
           }
         },
         "summary": "Create Series",
+        "tags": [
+          "writing"
+        ]
+      }
+    },
+    "/api/writing/series/{series_id}": {
+      "delete": {
+        "description": "Delete an owned series; its books stay as standalone novels with\nneither link nor volume number. Respond with HTTP 404 for an absent\nor unowned series. The canon choice rides the optional body\n(Contract 2.6, Decision 3 = A); Task 1 stubs the canon count.",
+        "operationId": "delete_series_api_writing_series__series_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "series_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Series Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/SeriesDeleteRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Series not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "The series still owns canon and needs an explicit choice"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Series",
+        "tags": [
+          "writing"
+        ]
+      },
+      "get": {
+        "description": "Return an owned series with its volumes in number order; respond\nwith HTTP 404 when it is not found or not the current user's.",
+        "operationId": "get_series_api_writing_series__series_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "series_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Series Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeriesDetailRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Series not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Series",
+        "tags": [
+          "writing"
+        ]
+      },
+      "patch": {
+        "description": "Rename or describe an owned series: only the carried fields change.\n\nRespond with HTTP 404 for an absent or unowned series, HTTP 409 when\nanother series of the user already carries the name\ncase-insensitively (naming itself again in another case stands), or\nHTTP 422 naming the field for a whitespace-only title.",
+        "operationId": "update_series_api_writing_series__series_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "series_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Series Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SeriesUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeriesRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Series not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "The user already owns a series with this name (case-insensitively)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FieldRefusalsRead"
+                }
+              }
+            },
+            "description": "A nameless series, named in `detail[].loc`"
+          }
+        },
+        "summary": "Update Series",
         "tags": [
           "writing"
         ]

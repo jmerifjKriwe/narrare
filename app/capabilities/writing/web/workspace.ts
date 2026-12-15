@@ -30,7 +30,14 @@ import {
   type UseMutationResult,
   type UseQueryResult,
 } from "@tanstack/react-query";
-import { client, type Novel, type NovelChanges, type Series } from "@shell/lib/api/client";
+import {
+  client,
+  type Novel,
+  type NovelChanges,
+  type Series,
+  type SeriesChanges,
+  type SeriesDetail,
+} from "@shell/lib/api/client";
 import { queryClient } from "@shell/lib/query";
 import { refused } from "./structure";
 
@@ -79,6 +86,86 @@ export function useCreateSeries(): UseMutationResult<Series, Error, { title: str
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["series"] });
+    },
+  });
+}
+
+
+/** One series with its volumes (Contract 2.6 Task 1): the canvas read.
+ *  The key carries the series' own id so two canvases never share a
+ *  cache row; the writes below invalidate it beside the list. */
+export function useSeriesDetailQuery(seriesId: string): UseQueryResult<SeriesDetail> {
+  return useQuery({
+    queryKey: ["series", seriesId],
+    enabled: seriesId !== "",
+    queryFn: async () => {
+      const { data, response } = await client.GET("/api/writing/series/{series_id}", {
+        params: { path: { series_id: seriesId } },
+      });
+      if (!response.ok || !data) throw refused("series detail refused", response.status);
+      return data;
+    },
+  });
+}
+
+
+/** The series PATCH: only the carried fields change (a carried null
+ *  description clears). The list, this series' detail and the novels
+ *  family refetch — the shelf's series lines read the changed row. */
+export function useUpdateSeries(): UseMutationResult<
+  Series,
+  Error,
+  { seriesId: string; title?: string; description?: string | null }
+> {
+  return useMutation({
+    mutationFn: async ({ seriesId, title, description }) => {
+      const body: SeriesChanges = {};
+      if (title !== undefined) body.title = title;
+      if (description !== undefined) body.description = description;
+      const { data, response } = await client.PATCH("/api/writing/series/{series_id}", {
+        params: { path: { series_id: seriesId } },
+        body,
+      });
+      if (!response.ok || !data) throw refused("series update refused", response.status);
+      return data;
+    },
+    onSuccess: (_data, variables) => {
+      void queryClient.invalidateQueries({ queryKey: ["series"] });
+      void queryClient.invalidateQueries({ queryKey: ["series", variables.seriesId] });
+      void queryClient.invalidateQueries({ queryKey: ["novels"] });
+    },
+  });
+}
+
+
+/** The series DELETE: the canon choice rides the body only when the
+ *  caller names one (Task 1's canvas deletes the canon-free series
+ *  bare). Success invalidates the series list and the novels — the
+ *  books stand standalone again on the next shelf read. */
+export function useDeleteSeries(): UseMutationResult<
+  void,
+  Error,
+  { seriesId: string; canonAction?: "demote" | "delete"; demoteToNovelId?: string }
+> {
+  return useMutation({
+    mutationFn: async ({ seriesId, canonAction, demoteToNovelId }) => {
+      const carriesChoice = canonAction !== undefined || demoteToNovelId !== undefined;
+      const { response } = await client.DELETE("/api/writing/series/{series_id}", {
+        params: { path: { series_id: seriesId } },
+        ...(carriesChoice
+          ? {
+              body: {
+                canon_action: canonAction ?? null,
+                demote_to_novel_id: demoteToNovelId ?? null,
+              },
+            }
+          : {}),
+      });
+      if (!response.ok) throw refused("series delete refused", response.status);
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["series"] });
+      void queryClient.invalidateQueries({ queryKey: ["novels"] });
     },
   });
 }

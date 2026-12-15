@@ -18,6 +18,7 @@ import shutil
 import subprocess
 import sys
 import threading
+from datetime import UTC, datetime
 from os import environ, utime
 from pathlib import Path
 from time import monotonic
@@ -29,7 +30,7 @@ from alembic import command
 from alembic.script import ScriptDirectory
 from sqlalchemy import Uuid, event, text
 from sqlalchemy.engine import make_url
-from sqlalchemy.exc import ProgrammingError
+from sqlalchemy.exc import IntegrityError, ProgrammingError
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.kernel.auth import LOCAL_USER_ID
@@ -2843,3 +2844,124 @@ async def test_concurrent_starts_migrate_once(url: str) -> None:
             assert rows == 1
     finally:
         await engine.dispose()
+
+
+# ---------------------------------------------------------------------------
+# A data-carrying replay: the series lifecycle step (Contract 2.6 Task 1)
+# ---------------------------------------------------------------------------
+
+SERIES_LIFECYCLE_PREDECESSOR = "bed4cdecd2b1"
+"""The head the series lifecycle step grows from (Decision 4 = A)."""
+
+
+async def test_series_lifecycle_revision_deduplicates_volumes_and_refuses_downgrade(
+    url: str,
+) -> None:
+    """Legacy duplicate volumes dedupe by age; the index then refuses new ones.
+
+    The gate replays real history over real rows: upgrade to the head before
+    this step, seed one series whose two books both claim volume 1 (plus a
+    volume 3 and a second series with its own volume 1), upgrade to head.
+    The earlier ``created_at`` keeps 1, the later book's number becomes
+    NULL, the other series is untouched, the series row gains its
+    description (NULL) and an ``updated_at`` backfilled from ``created_at``,
+    a fresh duplicate insert is refused by ``uq_novels_series_volume``, and
+    the revision's downgrade carries the house refusal.
+    """
+    await drop_every_table(url)
+    await asyncio.to_thread(command.upgrade, alembic_config(url), SERIES_LIFECYCLE_PREDECESSOR)
+
+    user_id, series_id, other_series_id = uuid4(), uuid4(), uuid4()
+    earliest, later, third, foreign = uuid4(), uuid4(), uuid4(), uuid4()
+    engine = create_async_engine(url)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text("INSERT INTO users (id, created_at) VALUES (:id, now())"),
+                {"id": user_id},
+            )
+            for row_id, title, stamp in (
+                (series_id, "Echo", datetime(2026, 1, 1, 10, tzinfo=UTC)),
+                (other_series_id, "Andere Reihe", datetime(2026, 1, 1, 10, tzinfo=UTC)),
+            ):
+                await connection.execute(
+                    text(
+                        "INSERT INTO series (id, user_id, title, created_at) "
+                        "VALUES (:id, :user_id, :title, :stamp)"
+                    ),
+                    {"id": row_id, "user_id": user_id, "title": title, "stamp": stamp},
+                )
+            for novel_id, title, owner_series, volume, stamp in (
+                (earliest, "Früher Band", series_id, 1, datetime(2026, 1, 1, 10, tzinfo=UTC)),
+                (later, "Später Band", series_id, 1, datetime(2026, 1, 2, 10, tzinfo=UTC)),
+                (third, "Dritter Band", series_id, 3, datetime(2026, 1, 3, 10, tzinfo=UTC)),
+                (foreign, "Fremder Band", other_series_id, 1, datetime(2026, 1, 4, 10, tzinfo=UTC)),
+            ):
+                await connection.execute(
+                    text(
+                        "INSERT INTO novels (id, user_id, title, series_id,"
+                        " series_volume, created_at, updated_at)"
+                        " VALUES (:id, :user_id, :title, :series_id, :volume, :stamp, :stamp)"
+                    ),
+                    {
+                        "id": novel_id,
+                        "user_id": user_id,
+                        "title": title,
+                        "series_id": owner_series,
+                        "volume": volume,
+                        "stamp": stamp,
+                    },
+                )
+    finally:
+        await engine.dispose()
+
+    await asyncio.to_thread(command.upgrade, alembic_config(url), "head")
+
+    engine = create_async_engine(url)
+    try:
+        async with engine.connect() as connection:
+            volumes = {
+                str(novel_id): volume
+                for novel_id, volume in (
+                    await connection.execute(text("SELECT id, series_volume FROM novels"))
+                ).all()
+            }
+            description, created_at, updated_at = (
+                await connection.execute(
+                    text("SELECT description, created_at, updated_at FROM series WHERE id = :id"),
+                    {"id": series_id},
+                )
+            ).one()
+        # The unique index refuses a new duplicate outright.
+        try:
+            async with engine.begin() as connection:
+                await connection.execute(
+                    text(
+                        "INSERT INTO novels (id, user_id, title, series_id,"
+                        " series_volume, created_at, updated_at)"
+                        " VALUES (:id, :user_id, 'Duplikat', :series_id, 1, now(), now())"
+                    ),
+                    {"id": uuid4(), "user_id": user_id, "series_id": series_id},
+                )
+        except IntegrityError:
+            pass
+        else:
+            raise AssertionError("a duplicate series volume landed past the unique index")
+    finally:
+        await engine.dispose()
+
+    assert volumes[str(earliest)] == 1
+    assert volumes[str(later)] is None
+    assert volumes[str(third)] == 3
+    assert volumes[str(foreign)] == 1
+    assert description is None
+    assert updated_at == created_at
+    assert await _models_diff(url) == []
+
+    revision = ScriptDirectory.from_config(default_config()).get_revision(head_revision())
+    assert revision is not None
+    with pytest.raises(RuntimeError) as refused:
+        revision.module.downgrade()
+    assert "downgrade is not supported" in str(refused.value)
+    assert "pre-migration dump" in str(refused.value)
+    assert await _version_row(url) == head_revision()

@@ -6,7 +6,7 @@ from __future__ import annotations
 from typing import Annotated
 from uuid import UUID  # noqa: TC003
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Body, Query
 
 from app.capabilities.writing.deps import ServiceDep  # noqa: TC001
 from app.capabilities.writing.schemas import (
@@ -16,7 +16,10 @@ from app.capabilities.writing.schemas import (
     NovelRead,
     NovelUpdate,
     SeriesCreate,
+    SeriesDeleteRequest,
+    SeriesDetailRead,
     SeriesRead,
+    SeriesUpdate,
     WritingErrorRead,
 )
 from app.capabilities.writing.service import MAX_ACTIVITY_DAYS, MIN_ACTIVITY_DAYS
@@ -69,6 +72,10 @@ async def create_novel(payload: NovelCreate, service: ServiceDep) -> NovelRead:
     response_model=NovelRead,
     responses={
         404: {"model": WritingErrorRead, "description": "Novel not found"},
+        409: {
+            "model": WritingErrorRead,
+            "description": "Another volume of the series already carries this volume number",
+        },
         422: {"model": WritingErrorRead, "description": "An invalid field, named in `detail`"},
     },
 )
@@ -127,7 +134,7 @@ async def duplicate_novel(novel_id: UUID, service: ServiceDep) -> NovelRead:
 async def list_series(service: ServiceDep) -> list[SeriesRead]:
     """The current user's series, alphabetical — the book-settings
     select's list. Never another user's row (the scoped repository)."""
-    return [SeriesRead.model_validate(row) for row in await service.list_series()]
+    return list(await service.list_series())
 
 
 @router.post(
@@ -156,6 +163,66 @@ async def create_series(payload: SeriesCreate, service: ServiceDep) -> SeriesRea
     title (the schema refuses an empty or over-long one)."""
     series = await service.create_series(payload.title)
     return SeriesRead.model_validate(series)
+
+
+@router.get(
+    "/series/{series_id}",
+    response_model=SeriesDetailRead,
+    responses={404: {"model": WritingErrorRead, "description": "Series not found"}},
+)
+async def get_series(series_id: UUID, service: ServiceDep) -> SeriesDetailRead:
+    """Return an owned series with its volumes in number order; respond
+    with HTTP 404 when it is not found or not the current user's."""
+    return await service.get_series(series_id)
+
+
+@router.patch(
+    "/series/{series_id}",
+    response_model=SeriesRead,
+    responses={
+        404: {"model": WritingErrorRead, "description": "Series not found"},
+        409: {
+            "model": WritingErrorRead,
+            "description": "The user already owns a series with this name (case-insensitively)",
+        },
+        422: {
+            "model": FieldRefusalsRead,
+            "description": "A nameless series, named in `detail[].loc`",
+        },
+    },
+)
+async def update_series(series_id: UUID, payload: SeriesUpdate, service: ServiceDep) -> SeriesRead:
+    """Rename or describe an owned series: only the carried fields change.
+
+    Respond with HTTP 404 for an absent or unowned series, HTTP 409 when
+    another series of the user already carries the name
+    case-insensitively (naming itself again in another case stands), or
+    HTTP 422 naming the field for a whitespace-only title.
+    """
+    return await service.update_series(series_id, payload)
+
+
+@router.delete(
+    "/series/{series_id}",
+    status_code=204,
+    responses={
+        404: {"model": WritingErrorRead, "description": "Series not found"},
+        409: {
+            "model": WritingErrorRead,
+            "description": "The series still owns canon and needs an explicit choice",
+        },
+    },
+)
+async def delete_series(
+    series_id: UUID,
+    service: ServiceDep,
+    payload: Annotated[SeriesDeleteRequest | None, Body()] = None,
+) -> None:
+    """Delete an owned series; its books stay as standalone novels with
+    neither link nor volume number. Respond with HTTP 404 for an absent
+    or unowned series. The canon choice rides the optional body
+    (Contract 2.6, Decision 3 = A); Task 1 stubs the canon count."""
+    await service.delete_series(series_id, payload)
 
 
 @router.get("/activity", response_model=ActivityRead)

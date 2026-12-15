@@ -9,9 +9,9 @@ from __future__ import annotations
 from collections.abc import Sequence  # noqa: TC003
 from uuid import UUID  # noqa: TC003
 
-from sqlalchemy import func
+from sqlalchemy import func, select
 
-from app.kernel.contracts.models import Series
+from app.kernel.contracts.models import Novel, Series
 from app.kernel.db.base import ScopedRepository
 
 
@@ -43,3 +43,54 @@ class SeriesRepository(ScopedRepository[Series]):
         return await self.session.scalar(
             self.query().where(func.lower(Series.title) == func.lower(title))
         )
+
+    async def get_with_volumes(self, series_id: UUID) -> tuple[Series, Sequence[Novel]] | None:
+        """One owned series with its volumes in number order.
+
+        Numbered volumes climb (1, 2, 3 …), unnumbered spin-offs stand
+        last in creation order — the canvas's deterministic order (the
+        partial unique index keeps two books from ever sharing a
+        number, so no tie-break by title is needed). Another user's
+        series reads as absent (None), never as an empty shell.
+        """
+        series = await self.get(series_id)
+        if series is None:
+            return None
+        volumes = await self.session.scalars(
+            select(Novel)
+            .where(Novel.user_id == self.user_id, Novel.series_id == series_id)
+            .order_by(
+                Novel.series_volume.asc().nulls_last(),
+                Novel.created_at.asc(),
+                Novel.id.asc(),
+            )
+        )
+        return series, volumes.all()
+
+    async def update(self, series: Series, *, title: str, description: str | None) -> Series:
+        """Write the series' effective title and description; flush, commit
+        is the caller's. The service computes the effective pair (the
+        carried fields over the stored ones) so an absent field never
+        reads as a clear here."""
+        series.title = title
+        series.description = description
+        await self.session.flush()
+        return series
+
+    async def delete(self, series: Series) -> None:
+        """Mark the supplied series for deletion; the caller commits.
+
+        The novels' SET NULL foreign key ungroups its books at the
+        database, but the service clears each volume's number first in
+        the same transaction — a number without a series must never
+        survive (Contract 2.6 Task 1)."""
+        await self.session.delete(series)
+
+    async def volume_count(self, series_id: UUID) -> int:
+        """How many of this user's books the series groups — one count."""
+        count = await self.session.scalar(
+            select(func.count())
+            .select_from(Novel)
+            .where(Novel.user_id == self.user_id, Novel.series_id == series_id)
+        )
+        return int(count or 0)

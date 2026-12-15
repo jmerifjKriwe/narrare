@@ -193,3 +193,14 @@ class NovelRepository(ScopedRepository[Novel]):
             .where(Novel.id == novel_id, Novel.user_id == self.user_id)
             .values(last_exported_at=datetime.now(UTC), updated_at=Novel.updated_at)
         )
+
+    async def series_volume_counts(self) -> dict[UUID, int]:
+        """How many books each linked series groups, one grouped query
+        over this user's novels — the shelf list's derived fact, never
+        one count per series row."""
+        rows = await self.session.execute(
+            select(Novel.series_id, func.count())
+            .where(Novel.user_id == self.user_id, Novel.series_id.is_not(None))
+            .group_by(Novel.series_id)
+        )
+        return {series_id: int(count) for series_id, count in rows.all() if series_id is not None}

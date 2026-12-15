@@ -14,8 +14,11 @@ from sqlalchemy.exc import IntegrityError
 from app.capabilities.writing.base import WritingServiceBase
 from app.capabilities.writing.errors import (
     DuplicateSeriesError,
+    DuplicateSeriesVolumeError,
     FieldRefusedError,
     NotFoundError,
+    SeriesCanonConflictError,
+    SeriesNotFoundError,
 )
 from app.capabilities.writing.metadata import (
     InvalidNovelUpdateError,
@@ -28,6 +31,11 @@ from app.capabilities.writing.schemas import (
     ActivityRead,
     NovelRead,
     NovelUpdate,
+    SeriesDeleteRequest,
+    SeriesDetailRead,
+    SeriesRead,
+    SeriesUpdate,
+    SeriesVolumeRead,
 )
 from app.kernel.contracts.models import Novel, Series, User
 from app.kernel.db.sqlstate import UNIQUE_VIOLATION
@@ -163,8 +171,22 @@ class NovelShelfMixin(WritingServiceBase):
         # An empty body carries no field and must not advance updated_at:
         # save nothing, commit nothing, so "last written" stays where it was.
         if updates:
-            novel = await self.novels.save(novel, updates)
-            await self.session.commit()
+            try:
+                novel = await self.novels.save(novel, updates)
+                await self.session.commit()
+            except IntegrityError as error:
+                # The volume index's backstop (Contract 2.6, Decision 4):
+                # a second book claiming a series' number is the named
+                # 409, never a bare integrity failure. Only that index's
+                # verdict maps — any other violation surfaces as itself.
+                await self.session.rollback()
+                constraint = getattr(error.orig, "constraint_name", None)
+                if getattr(error.orig, "sqlstate", None) == UNIQUE_VIOLATION and (
+                    constraint == "uq_novels_series_volume"
+                    or "uq_novels_series_volume" in str(error)
+                ):
+                    raise DuplicateSeriesVolumeError from None
+                raise
         titles = await self.novels.series_titles([novel])
         return self._with_counts(
             novel,
@@ -206,9 +228,120 @@ class NovelShelfMixin(WritingServiceBase):
         await self.session.commit()
         return series
 
-    async def list_series(self) -> Sequence[Series]:
-        """The user's own series, alphabetical — the settings select's list."""
-        return await self.series.list()
+    async def list_series(self) -> Sequence[SeriesRead]:
+        """The user's own series, alphabetical — the settings select's list,
+        each row carrying its derived volume count (one grouped query)."""
+        counts = await self.novels.series_volume_counts()
+        return [
+            SeriesRead.model_validate(row).model_copy(
+                update={"volume_count": counts.get(row.id, 0), "canon_count": 0}
+            )
+            for row in await self.series.list()
+        ]
+
+    def _series_read(self, series: Series, volume_count: int) -> SeriesRead:
+        """One series row as the response shape, its derived facts filled in.
+        The canon count is the Task 1 stub (0) — Task 2 wires the real
+        count through EffectiveCanonRepository."""
+        return SeriesRead.model_validate(series).model_copy(
+            update={"volume_count": volume_count, "canon_count": 0}
+        )
+
+    async def get_series(self, series_id: UUID) -> SeriesDetailRead:
+        """One owned series with its volumes in number order (Contract 2.6
+        Task 1): each volume carries its status, word count, target and
+        blurb for the shelf-adjacent canvas. Raise SeriesNotFoundError
+        for an absent or unowned series — another user's row reads as
+        absent, never as an empty shell."""
+        found = await self.series.get_with_volumes(series_id)
+        if found is None:
+            raise SeriesNotFoundError()
+        series, volumes = found
+        counts = await self.novels.counts()
+        detail = SeriesDetailRead.model_validate(series).model_copy(
+            update={
+                "volume_count": len(volumes),
+                "canon_count": 0,
+                "volumes": [
+                    SeriesVolumeRead(
+                        id=volume.id,
+                        title=volume.title,
+                        series_volume=volume.series_volume,
+                        status=volume.status,
+                        word_count=counts.get(volume.id, (0, 0))[1],
+                        target_words=volume.target_words,
+                        blurb=volume.blurb,
+                    )
+                    for volume in volumes
+                ],
+            }
+        )
+        return detail
+
+    async def update_series(self, series_id: UUID, payload: SeriesUpdate) -> SeriesRead:
+        """Rename or describe an owned series: only the carried fields change.
+
+        The title is trimmed like a book's and refused by field when
+        nameless; renaming onto another series' name (case-insensitively)
+        is the duplicate 409, while naming itself again in another case
+        (echo -> Echo) stands — the conflict check skips the series'
+        own row. A carried null description clears it. The table's
+        unique index is the race backstop, mapped to the same 409.
+        Raise SeriesNotFoundError for an absent or unowned series.
+        """
+        series = await self.series.get(series_id)
+        if series is None:
+            raise SeriesNotFoundError()
+        title = series.title
+        description = series.description
+        provided = payload.model_fields_set
+        if "title" in provided and payload.title is not None:
+            trimmed = payload.title.strip()
+            if not trimmed:
+                raise FieldRefusedError(("title",), "a series needs a name")
+            found = await self.series.find_by_title(trimmed)
+            if found is not None and found.id != series_id:
+                raise DuplicateSeriesError
+            title = trimmed
+        if "description" in provided:
+            description = (payload.description or "").strip() or None
+        if "title" in provided or "description" in provided:
+            try:
+                series = await self.series.update(series, title=title, description=description)
+            except IntegrityError as error:
+                await self.session.rollback()
+                if getattr(error.orig, "sqlstate", None) != UNIQUE_VIOLATION:
+                    raise
+                raise DuplicateSeriesError from None
+            await self.session.commit()
+        return self._series_read(series, await self.series.volume_count(series_id))
+
+    async def delete_series(
+        self, series_id: UUID, payload: SeriesDeleteRequest | None = None
+    ) -> None:
+        """Delete an owned series and ungroup its books in one transaction.
+
+        Each linked book loses its series link AND its volume number
+        explicitly before the row goes — the SET NULL foreign key alone
+        would orphan the number, and a number without a series belongs
+        to nothing. The canon count is the Task 1 stub (0): no series
+        owns canon until Task 2, whose wiring refuses here with
+        SeriesCanonConflictError while canon stands without an explicit
+        demote/delete choice. Raise SeriesNotFoundError for an absent
+        or unowned series.
+        """
+        series = await self.series.get(series_id)
+        if series is None:
+            raise SeriesNotFoundError()
+        canon_count = 0
+        if canon_count > 0:
+            raise SeriesCanonConflictError(canon_count)
+        found = await self.series.get_with_volumes(series_id)
+        volumes: Sequence[Novel] = found[1] if found is not None else ()
+        for volume in volumes:
+            await self.novels.save(volume, {"series_id": None, "series_volume": None})
+        await self.series.delete(series)
+        await self.session.commit()
 
     async def delete_novel(self, novel_id: UUID) -> None:
         """Delete a novel: the row goes, and everything it carried goes with it.

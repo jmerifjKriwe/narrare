@@ -11,6 +11,14 @@ export type NovelCreate = components["schemas"]["NovelCreate"];
  *  carried null clears — the server's `model_fields_set` contract. */
 export type NovelChanges = components["schemas"]["NovelUpdate"];
 export type Series = components["schemas"]["SeriesRead"];
+/** The series canvas read (Contract 2.6 Task 1): the series with its
+ *  volumes in number order. */
+export type SeriesDetail = components["schemas"]["SeriesDetailRead"];
+export type SeriesVolume = components["schemas"]["SeriesVolumeRead"];
+/** The series PATCH body: only the carried fields change. */
+export type SeriesChanges = components["schemas"]["SeriesUpdate"];
+/** The series DELETE body's canon choice (Decision 3 = A). */
+export type SeriesDeleteRequest = components["schemas"]["SeriesDeleteRequest"];
 export type Activity = components["schemas"]["ActivityRead"];
 export type ActivityPoint = components["schemas"]["ActivityPoint"];
 export type ActivityNovel = components["schemas"]["ActivityNovel"];
