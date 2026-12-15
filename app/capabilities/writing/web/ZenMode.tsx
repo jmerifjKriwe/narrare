@@ -255,11 +255,11 @@ export function ZenMode({
             disabled={zenBusy}
             aria-label={t(zenBusy ? "writing.workspace.zen.exitBusy" : "writing.workspace.zen.exit")}
             aria-keyshortcuts="Escape"
-            className={`group flex items-center gap-2 rounded-lg border border-border/70 bg-card/80 px-3 py-1.5 text-meta text-muted shadow-sm backdrop-blur-md transition-colors hover:bg-card hover:text-foreground ${FOCUS} ${zenBusy ? "cursor-not-allowed opacity-60" : ""}`}
+            className={`group flex items-center gap-2 rounded-[var(--radius-control)] border border-border/70 bg-card/80 px-3 py-1.5 text-meta text-muted shadow-card backdrop-blur-md transition-colors hover:bg-card hover:text-foreground ${FOCUS} ${zenBusy ? "cursor-not-allowed opacity-60" : ""}`}
           >
             {zenBusy ? <Spinner tone="muted" /> : <Icon name="arrowLeft" size={15} />}
             <span>{t(zenBusy ? "writing.workspace.zen.exitBusy" : "writing.workspace.zen.exit")}</span>
-            <kbd className="ml-1 rounded border border-border bg-soft/80 px-1.5 py-0.5 font-mono text-[10px] text-muted/80">
+            <kbd className="ml-1 rounded-[var(--radius-sm)] border border-border bg-soft/80 px-1.5 py-0.5 font-mono text-eyebrow text-muted/80">
               Esc
             </kbd>
           </button>
@@ -269,13 +269,13 @@ export function ZenMode({
           {status === "failed" && conflict && (
             <div
               data-testid="zen-conflict"
-              className="flex flex-wrap items-center gap-2 rounded-lg border border-danger/40 bg-card/80 px-3 py-1.5 text-meta text-danger shadow-sm backdrop-blur-md"
+              className="flex flex-wrap items-center gap-2 rounded-[var(--radius-control)] border border-danger/40 bg-card/80 px-3 py-1.5 text-meta text-danger shadow-card backdrop-blur-md"
             >
               <span>{t("writing.workspace.foot.conflict")}</span>
               <button
                 type="button"
                 onClick={onOverwrite}
-                className={`flex min-h-6 items-center gap-1 text-[11px] font-semibold underline underline-offset-2 hover:opacity-80 ${FOCUS}`}
+                className={`flex min-h-6 items-center gap-1 text-eyebrow font-semibold underline underline-offset-2 hover:opacity-80 ${FOCUS}`}
               >
                 {t("writing.workspace.foot.overwrite")}
               </button>
@@ -285,7 +285,7 @@ export function ZenMode({
         <div className="pointer-events-auto flex items-center gap-3">
           {/* The counters — today the aggregate's net (neutral when
               unavailable), the session the live delta since entry. */}
-          <div className="flex items-center gap-1.5 rounded-lg border border-border/60 bg-card/70 px-3 py-1.5 text-meta tabular-nums text-muted shadow-sm backdrop-blur-md">
+          <div className="flex items-center gap-1.5 rounded-[var(--radius-control)] border border-border/60 bg-card/70 px-3 py-1.5 text-meta tabular-nums text-muted shadow-card backdrop-blur-md">
             {t("writing.workspace.zen.counters", {
               state: todayVoice,
               count: todayWords ?? 0,
@@ -298,7 +298,7 @@ export function ZenMode({
           <div
             role="group"
             aria-label={t("writing.workspace.zen.timer.label")}
-            className="flex items-center gap-2 rounded-lg border border-border/60 bg-card/70 px-2.5 py-1.5 shadow-sm backdrop-blur-md"
+            className="flex items-center gap-2 rounded-[var(--radius-control)] border border-border/60 bg-card/70 px-2.5 py-1.5 shadow-card backdrop-blur-md"
           >
             <button
               type="button"
@@ -347,7 +347,7 @@ export function ZenMode({
                 gate rides full muted (the spine's discipline, same floor). */}
             <div aria-hidden="true" className="mt-6 flex items-center justify-center gap-3 text-muted">
               <span className="h-px w-10 bg-border" />
-              <span className="text-[10px] uppercase tracking-[0.2em]">
+              <span className="text-eyebrow uppercase tracking-[0.2em]">
                 {t("writing.workspace.zen.focusDivider")}
               </span>
               <span className="h-px w-10 bg-border" />
@@ -410,7 +410,7 @@ export function ZenMode({
                 aria-pressed={focus === preset.mode}
                 className={`min-h-6 rounded-full px-3 py-1 text-meta transition-[background-color,border-color,color,box-shadow] ${FOCUS} ${
                   focus === preset.mode
-                    ? "border border-border/50 bg-card font-semibold text-primary shadow-sm"
+                    ? "border border-border/50 bg-card font-semibold text-primary shadow-card"
                     : "zen-preset-idle font-medium hover:text-foreground"
                 }`}
               >

@@ -91,7 +91,7 @@ function buildSinkGhostDOM(view: EditorView, proposal: SinkProposal): HTMLElemen
   const paragraphOnly = blocks.every((block) => block.type.name === "paragraph");
   if (proposal.kind === "insert" && paragraphOnly) {
     const wrap = doc.createElement("span");
-    wrap.className = `${GHOST_PROSE} scene-ghost-prose rounded bg-area-writing/5 px-1 py-0.5`;
+    wrap.className = `${GHOST_PROSE} scene-ghost-prose rounded-[var(--radius-sm)] bg-area-writing/5 px-1 py-0.5`;
     wrap.setAttribute("data-testid", "sink-ghost");
     wrap.setAttribute("contenteditable", "false");
     if (blocks.length > 1) {
@@ -131,7 +131,7 @@ function buildSinkGhostDOM(view: EditorView, proposal: SinkProposal): HTMLElemen
   }
   const wrap = doc.createElement("div");
   wrap.className =
-    `${GHOST_PROSE} scene-ghost-prose rounded bg-area-writing/5 px-2 py-0.5 [&_p+p]:mt-6` +
+    `${GHOST_PROSE} scene-ghost-prose rounded-[var(--radius-sm)] bg-area-writing/5 px-2 py-0.5 [&_p+p]:mt-6` +
     (proposal.kind === "replace" ? " border-l-2 border-area-writing/50 pl-2" : "");
   wrap.setAttribute("data-testid", "sink-ghost");
   wrap.setAttribute("contenteditable", "false");

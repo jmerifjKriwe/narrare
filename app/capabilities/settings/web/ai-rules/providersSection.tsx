@@ -145,14 +145,14 @@ export function ProvidersSection({
         <h2 id="ai-rules-providers-heading" tabIndex={-1} className="text-title font-semibold text-foreground">
           {t("settings.ai.section.providers")}
         </h2>
-        <span className="rounded bg-surface-container-high px-2 py-0.5 text-meta font-semibold text-primary">
+        <span className="rounded-[var(--radius-sm)] bg-surface-container-high px-2 py-0.5 text-meta font-semibold text-primary">
           {t("settings.ai.providers.badge", { count: providers.length })}
         </span>
       </div>
 
       {/* The guarantee banner — the draft's card, its conditional copy. */}
-      <div className="flex items-start gap-3.5 rounded-lg border border-border bg-surface p-4 shadow-sm">
-        <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded bg-success/10 text-success">
+      <div className="flex items-start gap-3.5 rounded-[var(--radius-control)] border border-border bg-surface p-4 shadow-card">
+        <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-success/10 text-success">
           <Icon name="shield" size={17} />
         </span>
         <div className="space-y-1">
@@ -163,7 +163,7 @@ export function ProvidersSection({
 
       {/* The provider cards. */}
       {providers.length === 0 ? (
-        <p className="rounded-lg border border-border bg-card p-4 text-meta text-muted">
+        <p className="rounded-[var(--radius-control)] border border-border bg-card p-4 text-meta text-muted">
           {t("settings.ai.providers.empty")}
         </p>
       ) : (
@@ -175,12 +175,12 @@ export function ProvidersSection({
               <article
                 key={provider.id}
                 data-testid="provider-card"
-                className="flex flex-col justify-between space-y-4 rounded-lg border border-border bg-card p-5 shadow-sm"
+                className="flex flex-col justify-between space-y-4 rounded-[var(--radius-control)] border border-border bg-card p-5 shadow-card"
               >
                 <div className="space-y-3">
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-center gap-2.5">
-                      <span className="flex h-9 w-9 items-center justify-center rounded bg-background text-foreground">
+                      <span className="flex h-9 w-9 items-center justify-center rounded-[var(--radius-sm)] bg-background text-foreground">
                         <Icon name={local ? "house" : "globe"} size={18} />
                       </span>
                       <div>
@@ -192,7 +192,7 @@ export function ProvidersSection({
                     </div>
                     <span
                       title={provider.kind}
-                      className="rounded bg-surface-container px-2 py-0.5 text-eyebrow uppercase tracking-wider text-muted"
+                      className="rounded-[var(--radius-sm)] bg-surface-container px-2 py-0.5 text-eyebrow uppercase tracking-wider text-muted"
                     >
                       {provider.vendor ?? provider.kind}
                     </span>
@@ -203,11 +203,11 @@ export function ProvidersSection({
                       {t("settings.ai.provider.endpoint")}
                     </span>
                     {provider.base_url === null ? (
-                      <div className="rounded bg-background px-2.5 py-1.5 text-meta text-muted">
+                      <div className="rounded-[var(--radius-sm)] bg-background px-2.5 py-1.5 text-meta text-muted">
                         {t("settings.ai.provider.noEndpoint")}
                       </div>
                     ) : (
-                      <div className="select-all rounded bg-background px-2.5 py-1.5 font-mono text-meta text-foreground">
+                      <div className="select-all rounded-[var(--radius-sm)] bg-background px-2.5 py-1.5 font-mono text-meta text-foreground">
                         {provider.base_url}
                       </div>
                     )}
@@ -225,7 +225,7 @@ export function ProvidersSection({
                         <span className="block text-eyebrow uppercase tracking-wider text-muted">
                           {t("settings.ai.provider.key.masked")}
                         </span>
-                        <div className="select-all rounded bg-background px-2.5 py-1.5 font-mono text-meta text-muted">
+                        <div className="select-all rounded-[var(--radius-sm)] bg-background px-2.5 py-1.5 font-mono text-meta text-muted">
                           {provider.api_key_mask}
                         </div>
                         <p className="pt-0.5 text-meta text-muted">{t("settings.ai.provider.key.note")}</p>
@@ -290,7 +290,7 @@ export function ProvidersSection({
                         <button
                           type="submit"
                           disabled={editBusy}
-                          className={`rounded-[var(--radius-control)] bg-primary px-4 py-1 text-label font-semibold text-primary-foreground shadow-sm transition-colors hover:opacity-95 ${FOCUS} ${editBusy ? "cursor-not-allowed opacity-60" : ""}`}
+                          className={`rounded-[var(--radius-control)] bg-primary px-4 py-1 text-label font-semibold text-primary-foreground shadow-card transition-colors hover:opacity-95 ${FOCUS} ${editBusy ? "cursor-not-allowed opacity-60" : ""}`}
                         >
                           {t("settings.ai.save")}
                         </button>
@@ -335,7 +335,7 @@ export function ProvidersSection({
 
       {/* The create form card — or, after a landed create, the key-once
           face until Fertig retires it. */}
-      <div className="space-y-4 rounded-lg border border-border bg-panel p-5 shadow-sm">
+      <div className="space-y-4 rounded-[var(--radius-control)] border border-border bg-panel p-5 shadow-card">
         {created !== null ? (
           <div data-testid="key-once-face" className="space-y-3">
             <div className="flex items-center gap-2">
@@ -353,7 +353,7 @@ export function ProvidersSection({
             {created.apiKey !== null && (
               <div
                 data-testid="created-key"
-                className="select-all break-all rounded bg-background px-2.5 py-1.5 font-mono text-meta text-foreground"
+                className="select-all break-all rounded-[var(--radius-sm)] bg-background px-2.5 py-1.5 font-mono text-meta text-foreground"
               >
                 {created.apiKey}
               </div>
@@ -367,7 +367,7 @@ export function ProvidersSection({
             <div className="space-y-0.5">
               <div className="flex items-center gap-2">
                 <span className="text-emph font-semibold text-foreground">{t("settings.ai.create.title")}</span>
-                <span className="rounded bg-surface px-1.5 py-0.5 text-eyebrow uppercase tracking-wider text-muted">
+                <span className="rounded-[var(--radius-sm)] bg-surface px-1.5 py-0.5 text-eyebrow uppercase tracking-wider text-muted">
                   {t("settings.ai.create.badge")}
                 </span>
               </div>
@@ -418,7 +418,7 @@ export function ProvidersSection({
               <button
                 type="submit"
                 disabled={createBusy}
-                className={`inline-flex items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-4 py-1.5 text-label font-semibold text-primary-foreground shadow-sm transition-colors hover:opacity-95 ${FOCUS} ${createBusy ? "cursor-not-allowed opacity-60" : ""}`}
+                className={`inline-flex items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-4 py-1.5 text-label font-semibold text-primary-foreground shadow-card transition-colors hover:opacity-95 ${FOCUS} ${createBusy ? "cursor-not-allowed opacity-60" : ""}`}
               >
                 <Icon name="plus" size={15} />
                 {createBusy ? t("settings.saving") : t("settings.ai.create.submit")}

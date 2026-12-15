@@ -213,7 +213,7 @@ export function AtelierDefaultsForm({ row }: { row: AtelierRow }) {
           clear();
         }}
         aria-label={t("settings.atelier.clearField", { field: t(field) })}
-        className={`inline-flex min-h-6 items-center rounded px-1.5 py-0.5 text-meta text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
+        className={`inline-flex min-h-6 items-center rounded-[var(--radius-sm)] px-1.5 py-0.5 text-meta text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
       >
         {t("settings.atelier.clear")}
       </button>
@@ -232,7 +232,7 @@ export function AtelierDefaultsForm({ row }: { row: AtelierRow }) {
           <p className="mt-0.5 max-w-2xl text-meta text-muted">{t("settings.atelier.sub")}</p>
         </div>
         {dirty && (
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium text-primary">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-0.5 text-eyebrow font-medium text-primary">
             <span aria-hidden="true" className="h-1.5 w-1.5 animate-pulse rounded-full bg-primary" />
             {t("settings.atelier.dirty")}
           </span>
@@ -245,7 +245,7 @@ export function AtelierDefaultsForm({ row }: { row: AtelierRow }) {
           event.preventDefault();
           save();
         }}
-        className="space-y-6 rounded-lg border border-border bg-card p-6 shadow-sm"
+        className="space-y-6 rounded-[var(--radius-control)] border border-border bg-card p-6 shadow-card"
       >
         {/* Feld: Autorentyp — three cards, none marked while unset. */}
         <div className="space-y-2">
@@ -272,9 +272,9 @@ export function AtelierDefaultsForm({ row }: { row: AtelierRow }) {
               return (
                 <label
                   key={entry.id}
-                  className={`relative flex cursor-pointer flex-col gap-1 rounded-lg border p-3.5 transition-colors has-[:focus-visible]:outline-hidden has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus ${
+                  className={`relative flex cursor-pointer flex-col gap-1 rounded-[var(--radius-control)] border p-3.5 transition-colors has-[:focus-visible]:outline-hidden has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus ${
                     selected
-                      ? "border-primary bg-surface-container shadow-sm"
+                      ? "border-primary bg-surface-container shadow-card"
                       : "border-border bg-surface-container-lowest hover:bg-surface-container"
                   }`}
                 >
@@ -375,9 +375,9 @@ export function AtelierDefaultsForm({ row }: { row: AtelierRow }) {
               return (
                 <label
                   key={entry.id}
-                  className={`relative cursor-pointer rounded-lg border p-2.5 transition-colors has-[:focus-visible]:outline-hidden has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus ${
+                  className={`relative cursor-pointer rounded-[var(--radius-control)] border p-2.5 transition-colors has-[:focus-visible]:outline-hidden has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus ${
                     selected
-                      ? "border-primary bg-surface-container shadow-sm"
+                      ? "border-primary bg-surface-container shadow-card"
                       : "border-border bg-surface-container-lowest hover:bg-surface-container"
                   }`}
                 >
@@ -422,7 +422,7 @@ export function AtelierDefaultsForm({ row }: { row: AtelierRow }) {
 
         {/* Feld: Kanon-Strenge — the one-to-five track, its named stops, and
             the unset badge that claims no level until the writer moves it. */}
-        <div className="space-y-3 rounded-lg border border-border bg-surface-container-lowest p-4">
+        <div className="space-y-3 rounded-[var(--radius-control)] border border-border bg-surface-container-lowest p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <label
@@ -434,7 +434,7 @@ export function AtelierDefaultsForm({ row }: { row: AtelierRow }) {
               <p className="text-meta text-muted">{t("settings.atelier.canon.question")}</p>
             </div>
             <div className="flex items-center gap-2">
-              <span className="inline-flex items-center rounded border border-border bg-surface-container px-2.5 py-0.5 text-meta font-semibold text-primary">
+              <span className="inline-flex items-center rounded-[var(--radius-sm)] border border-border bg-surface-container px-2.5 py-0.5 text-meta font-semibold text-primary">
                 {canon === null
                   ? t("settings.atelier.canon.unset")
                   : canonName !== undefined
@@ -503,7 +503,7 @@ export function AtelierDefaultsForm({ row }: { row: AtelierRow }) {
         {error !== null && (
           <div
             role="alert"
-            className="flex flex-wrap items-center justify-between gap-2 rounded border border-danger/40 bg-panel px-3 py-2"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-danger/40 bg-panel px-3 py-2"
           >
             <p className="text-meta text-danger">
               {error.status === 422 ? t("settings.atelier.refused") : t("settings.atelier.error")}
@@ -512,7 +512,7 @@ export function AtelierDefaultsForm({ row }: { row: AtelierRow }) {
               type="button"
               disabled={busy}
               onClick={save}
-              className={`rounded border border-border bg-surface-container-low px-3 py-1.5 text-meta font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS} ${busy ? "cursor-not-allowed opacity-50" : ""}`}
+              className={`rounded-[var(--radius-sm)] border border-border bg-surface-container-low px-3 py-1.5 text-meta font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS} ${busy ? "cursor-not-allowed opacity-50" : ""}`}
             >
               {t("settings.atelier.retry")}
             </button>
@@ -532,14 +532,14 @@ export function AtelierDefaultsForm({ row }: { row: AtelierRow }) {
               type="button"
               disabled={busy}
               onClick={discard}
-              className={`rounded px-4 py-2 text-meta font-medium text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS} ${busy ? "cursor-not-allowed opacity-50" : ""}`}
+              className={`rounded-[var(--radius-sm)] px-4 py-2 text-meta font-medium text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS} ${busy ? "cursor-not-allowed opacity-50" : ""}`}
             >
               {t("settings.atelier.discard")}
             </button>
             <button
               type="submit"
               disabled={busy || !dirty}
-              className={`rounded-[var(--radius-control)] bg-primary px-4 py-2 text-meta font-semibold text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 ${FOCUS} ${busy || !dirty ? "cursor-not-allowed opacity-60" : ""}`}
+              className={`rounded-[var(--radius-control)] bg-primary px-4 py-2 text-meta font-semibold text-primary-foreground shadow-card transition-[opacity,background-color] hover:opacity-95 ${FOCUS} ${busy || !dirty ? "cursor-not-allowed opacity-60" : ""}`}
             >
               {busy ? t("settings.atelier.saving") : t("settings.atelier.save")}
             </button>

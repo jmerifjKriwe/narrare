@@ -623,7 +623,7 @@ export function LoreGraphPage() {
                   <span
                     aria-hidden="true"
                     data-testid="graph-new-entity-count"
-                    className="flex h-4 min-w-4 items-center justify-center rounded-full bg-secondary-container px-1 font-mono text-[10px] font-bold text-primary"
+                    className="flex h-4 min-w-4 items-center justify-center rounded-full bg-secondary-container px-1 font-mono text-eyebrow font-bold text-primary"
                   >
                     {openInterviewCount}
                   </span>
@@ -681,7 +681,7 @@ export function LoreGraphPage() {
             }`}
           >
             {t("knowledge.graph.allTypes")}
-            <span className={`rounded-full px-1.5 text-[11px] ${activeType === null ? "bg-surface/20" : "bg-surface-container-high"}`}>
+            <span className={`rounded-full px-1.5 text-eyebrow ${activeType === null ? "bg-surface/20" : "bg-surface-container-high"}`}>
               {entityList.length}
             </span>
           </button>
@@ -771,7 +771,7 @@ export function LoreGraphPage() {
                       setActiveType(null);
                       setQuery("");
                     }}
-                    className={`rounded border border-border bg-surface-container-low px-3 py-1.5 text-meta font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS}`}
+                    className={`rounded-[var(--radius-sm)] border border-border bg-surface-container-low px-3 py-1.5 text-meta font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS}`}
                   >
                     {t("knowledge.graph.clearFilters")}
                   </button>
@@ -877,12 +877,12 @@ export function LoreGraphPage() {
                           <Icon name={entityTypeIcon(entity.type)} size={20} />
                         </span>
                         <span className="min-w-0 flex-1">
-                          <span className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-foreground ${theme.tint}`}>
+                          <span className={`inline-flex items-center gap-1 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-eyebrow font-bold uppercase tracking-wider text-foreground ${theme.tint}`}>
                             <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${theme.dot}`} />
                             {entityTypeLabel(t, entity.type)}
                           </span>
                           <span className="mt-0.5 block truncate text-label font-semibold text-foreground">{entity.name}</span>
-                          {line !== "" && <span className="block truncate text-[11px] text-muted">{line}</span>}
+                          {line !== "" && <span className="block truncate text-eyebrow text-muted">{line}</span>}
                         </span>
                       </button>
                     </div>
@@ -971,7 +971,7 @@ export function LoreGraphPage() {
                     ref={closeButtonRef}
                     onClick={() => closeEdge(true)}
                     aria-label={t("knowledge.graph.closeNote")}
-                    className={`flex h-6 w-6 items-center justify-center rounded text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
+                    className={`flex h-6 w-6 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
                   >
                     <Icon name="cross" size={13} />
                   </button>
@@ -979,7 +979,7 @@ export function LoreGraphPage() {
                 <p className="mt-1 text-meta font-semibold text-foreground">
                   {nameById.get(edge.from_entity_id)?.name ?? edge.from_entity_id} → {nameById.get(edge.to_entity_id)?.name ?? edge.to_entity_id}
                 </p>
-                <p className="text-[11px] text-primary">{relationTypeLabel(t, edge.relation_type)}</p>
+                <p className="text-eyebrow text-primary">{relationTypeLabel(t, edge.relation_type)}</p>
                 <p className="mt-1 text-meta leading-relaxed text-muted">
                   {edge.note !== null && edge.note.trim() !== "" ? edge.note : t("knowledge.graph.edgeNoNote")}
                 </p>

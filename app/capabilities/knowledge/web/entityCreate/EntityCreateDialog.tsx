@@ -40,7 +40,7 @@ import { RelationRows } from "./RelationRows";
 import { SuggestedMark } from "../SuggestedMark";
 
 const CREATE_PANEL =
-  "max-h-[calc(100vh-2rem)] w-full max-w-xl space-y-3 overflow-y-auto rounded-lg border border-border bg-panel p-5 shadow-overlay";
+  "max-h-[calc(100vh-2rem)] w-full max-w-xl space-y-3 overflow-y-auto rounded-[var(--radius-control)] border border-border bg-panel p-5 shadow-overlay";
 
 /** Whether two chip lists hold the same values in the same order. */
 function sameList(left: readonly string[], right: readonly string[]): boolean {
@@ -303,7 +303,7 @@ export function EntityCreateDialog({
             <div
               data-testid="entity-create-duplicate-note"
               role="status"
-              className="flex items-start gap-1.5 rounded border border-rule bg-surface-container-low px-2.5 py-2 text-meta leading-snug text-foreground"
+              className="flex items-start gap-1.5 rounded-[var(--radius-sm)] border border-rule bg-surface-container-low px-2.5 py-2 text-meta leading-snug text-foreground"
             >
               <span className="mt-0.5 shrink-0 text-primary">
                 <Icon name="info" size={13} />
@@ -330,13 +330,13 @@ export function EntityCreateDialog({
                 role="group"
                 aria-labelledby={`${headingId}-type-label`}
                 data-testid="entity-create-type-locked"
-                className="flex items-center justify-between gap-2 rounded border border-border bg-surface-container-low px-2.5 py-1.5"
+                className="flex items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-border bg-surface-container-low px-2.5 py-1.5"
               >
                 <span className="flex items-center gap-1.5 text-body text-foreground">
                   <Icon name="lock" size={14} />
                   <span className="font-medium">{entityTypeLabel(t, type)}</span>
                 </span>
-                <span className="rounded bg-surface-container-high px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-foreground">
+                <span className="rounded-[var(--radius-sm)] bg-surface-container-high px-1.5 py-0.5 text-eyebrow font-semibold uppercase tracking-wide text-foreground">
                   {t("knowledge.create.locked")}
                 </span>
               </div>
@@ -426,7 +426,7 @@ export function EntityCreateDialog({
               <p
                 id={relationLimitNoteId}
                 data-testid="entity-create-relation-limit-note"
-                className="text-[11px] leading-snug text-muted"
+                className="text-eyebrow leading-snug text-muted"
               >
                 {t("knowledge.create.relationLimit")}
               </p>
@@ -463,7 +463,7 @@ export function EntityCreateDialog({
           <div
             id={failureId}
             role="alert"
-            className="rounded border border-danger/40 bg-danger/10 px-2.5 py-2 text-meta text-foreground"
+            className="rounded-[var(--radius-sm)] border border-danger/40 bg-danger/10 px-2.5 py-2 text-meta text-foreground"
           >
             <div className="flex items-start gap-1.5">
               <span className="mt-0.5 shrink-0 text-danger">
@@ -480,7 +480,7 @@ export function EntityCreateDialog({
                 {failure.code !== null && (
                   <p
                     data-testid="entity-create-refusal-code"
-                    className="mt-0.5 font-mono text-[11px] text-danger"
+                    className="mt-0.5 font-mono text-eyebrow text-danger"
                   >
                     {failure.code}
                   </p>
@@ -505,7 +505,7 @@ export function EntityCreateDialog({
               data-testid="entity-create-cancel"
               disabled={busy}
               onClick={onClose}
-              className={`rounded border border-border px-2.5 py-1.5 text-meta text-muted transition-colors hover:bg-surface-container-low ${FOCUS} ${busy ? "cursor-not-allowed opacity-50" : ""}`}
+              className={`rounded-[var(--radius-sm)] border border-border px-2.5 py-1.5 text-meta text-muted transition-colors hover:bg-surface-container-low ${FOCUS} ${busy ? "cursor-not-allowed opacity-50" : ""}`}
             >
               {t("knowledge.crud.cancel")}
             </button>
@@ -514,7 +514,7 @@ export function EntityCreateDialog({
               data-testid="entity-create-save"
               disabled={!ready || busy}
               onClick={save}
-              className={`inline-flex items-center gap-1.5 rounded bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 ${FOCUS} ${!ready || busy ? "cursor-not-allowed opacity-60" : ""}`}
+              className={`inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-card transition-[opacity,background-color] hover:opacity-95 ${FOCUS} ${!ready || busy ? "cursor-not-allowed opacity-60" : ""}`}
             >
               {busy && <Spinner />}
               {busy ? t("knowledge.crud.busy") : t("knowledge.create.save")}

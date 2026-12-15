@@ -92,7 +92,7 @@ function StageSelect({
         value={chapter.stage_key}
         disabled={assign.isPending}
         onChange={(event) => assign.mutate({ chapterId: chapter.chapter_id, stageKey: event.target.value })}
-        className={`min-h-6 w-full rounded border border-border bg-surface-container-low px-1.5 py-0.5 text-meta text-foreground transition-colors ${FOCUS} ${
+        className={`min-h-6 w-full rounded-[var(--radius-sm)] border border-border bg-surface-container-low px-1.5 py-0.5 text-meta text-foreground transition-colors ${FOCUS} ${
           assign.isPending ? "cursor-wait opacity-60" : ""
         }`}
       >
@@ -103,7 +103,7 @@ function StageSelect({
         ))}
       </select>
       {failed && (
-        <span id={errorId} role="alert" className="text-[11px] leading-tight text-danger">
+        <span id={errorId} role="alert" className="text-eyebrow leading-tight text-danger">
           {t("planning.storyboard.stageError")}
         </span>
       )}
@@ -248,7 +248,7 @@ export function StoryboardPage() {
           <span className="mb-1 flex items-start justify-between gap-1">
             <span className="flex items-center gap-1.5">
               <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${SYNC_DOT[chapter.sync_status] ?? SYNC_DOT.empty}`} />
-              <span className="text-[10px] font-bold uppercase tracking-wider text-muted">
+              <span className="text-eyebrow font-bold uppercase tracking-wider text-muted">
                 {t("planning.storyboard.chapterCard", { position: chapter.position + 1 })}
                 {selected ? ` · ${t("planning.storyboard.focusActive")}` : ""}
               </span>
@@ -319,10 +319,10 @@ export function StoryboardPage() {
         aria-label={stageLabel(t, stage.key)}
         className="flex flex-col gap-2 rounded-[var(--radius-surface)] bg-surface-container-low p-2.5 shadow-card"
       >
-        <div className="flex flex-col gap-1 rounded-[var(--radius-control)] bg-card p-2.5 shadow-sm">
+        <div className="flex flex-col gap-1 rounded-[var(--radius-control)] bg-card p-2.5 shadow-card">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-[10px] font-bold uppercase tracking-wider text-muted">{stageLabel(t, stage.key)}</h2>
-            <span className="rounded bg-surface-container px-1.5 py-0.5 font-mono text-[11px] text-muted">
+            <h2 className="text-eyebrow font-bold uppercase tracking-wider text-muted">{stageLabel(t, stage.key)}</h2>
+            <span className="rounded-[var(--radius-sm)] bg-surface-container px-1.5 py-0.5 font-mono text-eyebrow text-muted">
               {t("planning.storyboard.stageShare", { share, words: formatNumber(words) })}
             </span>
           </div>
@@ -380,7 +380,7 @@ export function StoryboardPage() {
                   target: formatNumber(novelTarget),
                 })}
               </span>
-              <span className="rounded bg-surface-container px-1.5 py-0.5 font-mono text-[11px] font-semibold text-primary">
+              <span className="rounded-[var(--radius-sm)] bg-surface-container px-1.5 py-0.5 font-mono text-eyebrow font-semibold text-primary">
                 {t("planning.storyboard.progressPercent", {
                   percent: Math.min(100, Math.round((novelWords / novelTarget) * 100)),
                 })}
@@ -438,7 +438,7 @@ export function StoryboardPage() {
             prepares the remap without writing. */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-muted">
+            <span className="flex items-center gap-1 text-eyebrow font-bold uppercase tracking-wider text-muted">
               <Icon name="schema" size={14} /> {t("planning.storyboard.structureLabel")}
             </span>
             <div data-testid="storyboard-structure-switcher" className="flex flex-wrap gap-1">
@@ -452,7 +452,7 @@ export function StoryboardPage() {
                     onClick={() => {
                       if (!active) setPendingStructure(structure.id);
                     }}
-                    className={`flex min-h-6 items-center gap-1 rounded-[var(--radius-control)] px-2.5 py-0.5 text-label shadow-sm transition-colors ${FOCUS} ${
+                    className={`flex min-h-6 items-center gap-1 rounded-[var(--radius-control)] px-2.5 py-0.5 text-label shadow-card transition-colors ${FOCUS} ${
                       active
                         ? "bg-primary font-medium text-primary-foreground"
                         : "bg-card text-foreground hover:bg-surface-container"
@@ -465,7 +465,7 @@ export function StoryboardPage() {
               })}
             </div>
           </div>
-          <span className="text-[11px] italic text-muted">{t("planning.storyboard.structureNote")}</span>
+          <span className="text-eyebrow italic text-muted">{t("planning.storyboard.structureNote")}</span>
         </div>
         {/* The remap notice — the draft's explanatory helper, standing
             exactly while a structure change is prepared. */}
@@ -490,14 +490,14 @@ export function StoryboardPage() {
                 type="button"
                 id="storyboard-remap-apply"
                 onClick={() => setRemapOpen(true)}
-                className={`inline-flex min-h-6 items-center rounded-[var(--radius-control)] bg-secondary/20 px-2.5 py-1 text-[11px] font-semibold text-foreground transition-colors hover:bg-secondary/30 ${FOCUS}`}
+                className={`inline-flex min-h-6 items-center rounded-[var(--radius-control)] bg-secondary/20 px-2.5 py-1 text-eyebrow font-semibold text-foreground transition-colors hover:bg-secondary/30 ${FOCUS}`}
               >
                 {t("planning.storyboard.remapApply")}
               </button>
               <button
                 type="button"
                 onClick={() => setPendingStructure(null)}
-                className={`inline-flex min-h-6 items-center rounded-[var(--radius-control)] px-2.5 py-1 text-[11px] text-muted transition-colors hover:bg-surface-container ${FOCUS}`}
+                className={`inline-flex min-h-6 items-center rounded-[var(--radius-control)] px-2.5 py-1 text-eyebrow text-muted transition-colors hover:bg-surface-container ${FOCUS}`}
               >
                 {t("planning.crud.cancel")}
               </button>
@@ -553,7 +553,7 @@ export function StoryboardPage() {
                   <Link
                     to="/novels/$novelId"
                     params={{ novelId }}
-                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 ${FOCUS}`}
+                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-card transition-[opacity,background-color] hover:opacity-95 ${FOCUS}`}
                   >
                     <Icon name="plus" size={14} /> {t("planning.storyboard.emptyDoor")}
                   </Link>

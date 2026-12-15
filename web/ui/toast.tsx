@@ -136,7 +136,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 setFocused(false);
               }
             }}
-            className="pointer-events-auto flex max-w-md items-start gap-2 rounded-lg border border-rule bg-panel px-3 py-2 shadow-overlay"
+            className="pointer-events-auto flex max-w-md items-start gap-2 rounded-[var(--radius-control)] border border-rule bg-panel px-3 py-2 shadow-overlay"
           >
             <span
               className={`mt-0.5 shrink-0 ${
@@ -159,7 +159,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               type="button"
               aria-label={t("shell.toast.dismiss")}
               onClick={dismiss}
-              className={`-mr-1 flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted transition-colors hover:text-foreground ${FOCUS}`}
+              className={`-mr-1 flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:text-foreground ${FOCUS}`}
             >
               <Icon name="cross" size={12} />
             </button>

@@ -18,12 +18,30 @@ function Panel({ onEscape, disabledLast = false }: { onEscape: () => void; disab
   const panelRef = useRef<HTMLDivElement | null>(null);
   useModalKeys(panelRef, onEscape);
   return (
-    <div ref={panelRef} role="dialog" aria-modal="true" aria-label="panel">
+    <div ref={panelRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="panel">
       <button type="button">first</button>
       <input aria-label="middle" />
       <button type="button" disabled={disabledLast}>
         last
       </button>
+    </div>
+  );
+}
+
+/** A panel with no controls of its own — the panel is the whole landing. */
+function EmptyPanel({ onEscape }: { onEscape: () => void }) {
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  useModalKeys(panelRef, onEscape);
+  return <div ref={panelRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="empty" />;
+}
+
+/** A panel with one control: first and last are the same node. */
+function SinglePanel({ onEscape }: { onEscape: () => void }) {
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  useModalKeys(panelRef, onEscape);
+  return (
+    <div ref={panelRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="single">
+      <button type="button">only</button>
     </div>
   );
 }
@@ -102,6 +120,69 @@ describe("useModalKeys", () => {
     screen.getByRole("button", { name: "outside" }).focus();
     fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "last" }));
+  });
+
+  it("Shift+Tab on the panel wraps to the last control", () => {
+    render(<Panel onEscape={vi.fn()} />);
+    const panel = screen.getByRole("dialog", { name: "panel" });
+    panel.focus();
+    expect(document.activeElement).toBe(panel);
+    fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "last" }));
+  });
+
+  it("Tab on the panel wraps to the first control", () => {
+    render(<Panel onEscape={vi.fn()} />);
+    const panel = screen.getByRole("dialog", { name: "panel" });
+    panel.focus();
+    expect(document.activeElement).toBe(panel);
+    fireEvent.keyDown(document, { key: "Tab" });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "first" }));
+  });
+
+  it("Tab on an empty panel stays on the panel", () => {
+    render(<EmptyPanel onEscape={vi.fn()} />);
+    const panel = screen.getByRole("dialog", { name: "empty" });
+    panel.focus();
+    expect(document.activeElement).toBe(panel);
+    // jsdom performs no native tab movement: the contract is the prevented default.
+    expect(fireEvent.keyDown(document, { key: "Tab" })).toBe(false);
+    expect(document.activeElement).toBe(panel);
+  });
+
+  it("Shift+Tab on an empty panel stays on the panel", () => {
+    render(<EmptyPanel onEscape={vi.fn()} />);
+    const panel = screen.getByRole("dialog", { name: "empty" });
+    panel.focus();
+    expect(document.activeElement).toBe(panel);
+    expect(fireEvent.keyDown(document, { key: "Tab", shiftKey: true })).toBe(false);
+    expect(document.activeElement).toBe(panel);
+  });
+
+  it("Tab on the panel with a single control lands on that control", () => {
+    render(<SinglePanel onEscape={vi.fn()} />);
+    const panel = screen.getByRole("dialog", { name: "single" });
+    panel.focus();
+    expect(document.activeElement).toBe(panel);
+    fireEvent.keyDown(document, { key: "Tab" });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "only" }));
+  });
+
+  it("Shift+Tab on the panel with a single control lands on that control", () => {
+    render(<SinglePanel onEscape={vi.fn()} />);
+    const panel = screen.getByRole("dialog", { name: "single" });
+    panel.focus();
+    expect(document.activeElement).toBe(panel);
+    fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "only" }));
+  });
+
+  it("Escape on an empty trapped panel still answers", () => {
+    const onEscape = vi.fn();
+    render(<EmptyPanel onEscape={onEscape} />);
+    screen.getByRole("dialog", { name: "empty" }).focus();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onEscape).toHaveBeenCalledTimes(1);
   });
 
   it("a disabled control stays out of the trap's population", () => {

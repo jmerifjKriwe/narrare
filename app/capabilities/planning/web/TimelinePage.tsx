@@ -264,7 +264,7 @@ export function TimelinePage() {
             // Plain text, not a door: the workspace route knows no chapter
             // param, and a link that lands anywhere but the chapter it
             // names would be a half-true navigation control.
-            <span className="rounded-[var(--radius-control)] bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">
+            <span className="rounded-[var(--radius-control)] bg-primary/10 px-2 py-0.5 text-eyebrow font-semibold text-primary">
               {chapterChipWords(chapter.position, unorderedCard)}
             </span>
           ) : event.chapter_id !== null && chapters.isError ? (
@@ -310,7 +310,7 @@ export function TimelinePage() {
             type="button"
             id="timeline-new-event"
             onClick={() => setDialog({ kind: "create", openerId: "timeline-new-event" })}
-            className={`inline-flex items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-3 py-1 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 ${FOCUS}`}
+            className={`inline-flex items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-3 py-1 text-meta font-medium text-primary-foreground shadow-card transition-[opacity,background-color] hover:opacity-95 ${FOCUS}`}
           >
             <Icon name="plus" size={14} /> {t("planning.timeline.newEvent")}
           </button>
@@ -379,7 +379,7 @@ export function TimelinePage() {
                   type="button"
                   aria-pressed={quick === key}
                   onClick={() => setQuick(key)}
-                  className={`inline-flex min-h-6 items-center rounded-[calc(var(--radius-control)-2px)] px-2.5 py-0.5 text-meta font-semibold transition-colors ${FOCUS} ${
+                  className={`inline-flex min-h-6 items-center rounded-[var(--radius-sm)] px-2.5 py-0.5 text-meta font-semibold transition-colors ${FOCUS} ${
                     quick === key ? "bg-surface-container text-primary" : "text-muted hover:text-foreground"
                   }`}
                 >
@@ -444,7 +444,7 @@ export function TimelinePage() {
             <button
               type="button"
               onClick={clearFilters}
-              className={`rounded border border-border bg-surface-container-low px-3 py-1.5 text-meta font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS}`}
+              className={`rounded-[var(--radius-sm)] border border-border bg-surface-container-low px-3 py-1.5 text-meta font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS}`}
             >
               {t("planning.timeline.clearFilters")}
             </button>
@@ -527,7 +527,7 @@ export function TimelinePage() {
                   order — no client re-sort. */}
               <section data-testid="timeline-ordered" aria-label={t("planning.timeline.orderedSection")} className="flex flex-col gap-3">
                 <div className="flex items-center justify-between">
-                  <h2 className="rounded-[var(--radius-control)] bg-surface-container-high px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider text-primary">
+                  <h2 className="rounded-[var(--radius-control)] bg-surface-container-high px-2 py-0.5 text-eyebrow font-bold uppercase tracking-wider text-primary">
                     {t("planning.timeline.orderedSection")}
                   </h2>
                   <span className="text-meta text-muted">
@@ -549,7 +549,7 @@ export function TimelinePage() {
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="rounded-[var(--radius-control)] bg-surface-container px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider text-muted">
+                    <h2 className="rounded-[var(--radius-control)] bg-surface-container px-2 py-0.5 text-eyebrow font-bold uppercase tracking-wider text-muted">
                       {t("planning.timeline.unorderedSection")}
                     </h2>
                     <span className="text-meta text-muted">{t("planning.timeline.unorderedNote")}</span>
@@ -575,7 +575,7 @@ export function TimelinePage() {
                       <Icon name="plus" size={22} />
                     </span>
                     <span className="text-label font-medium text-foreground">{t("planning.timeline.newUndated")}</span>
-                    <span className="text-[11px] text-muted">{t("planning.timeline.newUndatedNote")}</span>
+                    <span className="text-eyebrow text-muted">{t("planning.timeline.newUndatedNote")}</span>
                   </button>
                 </div>
               </section>

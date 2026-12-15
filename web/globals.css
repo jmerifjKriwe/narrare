@@ -176,8 +176,8 @@
    * system spec Sektion 01, 147-178): the spine creases, the dark rim and
    * the contact shadow formerly spelled as literals in BookCover.tsx.
    * Values are the spec's (147-178) — colours and gradients verbatim; the
-   * shadow's offsets are theme-constant for valid light-dark() (see
-   * --cover-shadow below). The component reads them through
+   * shadow follows the standard --shadow-card shape (see --cover-shadow
+   * below: aligned 2026-12-14). The component reads them through
    * literal arbitrary utilities (`[background-image:var(--cover-crease)]`
    * and kin) the scanner sees. */
   --cover-crease: linear-gradient(90deg, rgba(0, 0, 0, 0.28) 0%, rgba(0, 0, 0, 0.12) 3%, rgba(255, 255, 255, 0.25) 5%, rgba(0, 0, 0, 0.08) 8%, transparent 14%);
@@ -187,15 +187,20 @@
      book that holds no book — the draft's gradient verbatim, tokenised
      beside the cover creases it cousins. */
   --cover-crease-blank: linear-gradient(90deg, rgba(0, 0, 0, 0.45) 0%, rgba(255, 255, 255, 0.15) 50%, transparent 100%);
-  /* light-dark() carries colours only (CSS Color 5), so the offsets are
-   * theme-constant (the light spec values) and the colours carry the
-   * per-theme switch, matching --shadow-card's shape. The spec's per-theme
-   * offsets sat inside light-dark() in the pre-token component, which
-   * browsers reject wholesale — valid CSS here is the fix (review Task 3);
-   * the colours are the spec's (Sektion 01, 165-178) verbatim. */
+  /* The standard shadow shape (aligned 2026-12-14, owner-approved): the
+   * same light-dark() mechanism --shadow-card uses, including its
+   * transparent-half trick generalised — each theme's geometry rides its
+   * own layers with transparent colours in the other half, so the spec's
+   * per-theme geometry (light 0 1px 2px / 0 4px 12px; dark 0 2px 4px /
+   * 0 8px 24px, Sektion 01, 165-178) renders in both themes with valid
+   * CSS and no deviation. light-dark() carries colours only (CSS Color
+   * 5); per-theme offsets inside it are invalid and browsers reject them
+   * wholesale, as they did the pre-token component's spelling. */
   --cover-shadow:
-    0 1px 2px light-dark(rgba(44, 24, 16, 0.06), rgba(0, 0, 0, 0.6)),
-    0 4px 12px light-dark(rgba(44, 24, 16, 0.08), rgba(0, 0, 0, 0.45)),
+    0 1px 2px light-dark(rgba(44, 24, 16, 0.06), transparent),
+    0 4px 12px light-dark(rgba(44, 24, 16, 0.08), transparent),
+    0 2px 4px light-dark(transparent, rgba(0, 0, 0, 0.6)),
+    0 8px 24px light-dark(transparent, rgba(0, 0, 0, 0.45)),
     inset 1px 0 0 light-dark(rgba(255, 255, 255, 0.15), rgba(255, 255, 255, 0.08)),
     inset -1px 0 0 light-dark(rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.4));
 
@@ -249,6 +254,14 @@
     0 1px 3px 0 light-dark(rgba(44, 24, 16, 0.05), rgba(0, 0, 0, 0.35)),
     0 1px 2px -1px light-dark(rgba(44, 24, 16, 0.03), transparent);
 
+  /* The explorer's drag-insertion edges (zero-assertions follow-up,
+     2026-12-14): inset 2px primary rules that paint inside the
+     target row's own box, so the drop indicator never shifts
+     layout — tokenised from the arbitrary shadows in
+     explorerRows.tsx, gated in tokens.test.ts. */
+  --drop-edge-top: inset 0 2px 0 0 var(--primary);
+  --drop-edge-bottom: inset 0 -2px 0 0 var(--primary);
+
   /* The sync badge pastille: a soft container + ink pair. Light keeps the
    * drafted pistachio/sage values; dark gets a dimmed green container with
    * light ink so it stays AA on the midnight card. */
@@ -282,6 +295,10 @@
    * the prose surface below and the procedural cover's title both read it,
    * so the two can never drift into different serifs. */
   --font-serif: "EB Garamond", Georgia, "Times New Roman", serif;
+  /* The smallest word space the UI ladder allows (D7, #1222): Plus Jakarta
+   * Sans's space glyph measures about 0.19em and reads glued at 11-15px on
+   * 1x DPI displays, so the five small steps bind this minimum below. */
+  --word-space-min: 0.06em;
   /* The keyboard's voice: keycaps, badges, code, dates and the numeric
    * metadata. IBM Plex Mono is self-hosted (the faces are declared below;
    * the OFL notice sits beside them), so a keycap's glyph has the same shape
@@ -492,6 +509,12 @@ body {
   --color-scrim: var(--scrim);
   --shadow-overlay: var(--overlay-shadow);
   --shadow-floating: var(--floating-shadow);
+  /* The card tier's utility registration (HeyDeer G on PR #1418): the
+     :root token alone generates NO shadow-card utility — unregistered,
+     Tailwind reads the class as a shadow-COLOR utility (var(--card))
+     and paints no elevation at all. The self-alias registers the
+     box-shadow utility against the :root token's own name. */
+  --shadow-card: var(--shadow-card);
   /* The theme's sans IS the UI voice: every `text-*` step and every element
    * without a family of its own speaks in Plus Jakarta Sans. */
   --font-sans: var(--font-ui);
@@ -530,6 +553,26 @@ body {
   --text-hero--line-height: 1.2;
   --text-hero--font-weight: 700;
   --text-hero--letter-spacing: -0.025em;
+}
+
+/* The small ladder's minimum word spacing (D7, #1222): the UI font's space
+ * glyph is narrow at 11-15px and reads glued at 1x DPI. Tailwind's --text-*
+ * namespace has no word-spacing sub-token, so the five small steps bind the
+ * token here; unlayered on purpose so it wins over @layer utilities. */
+.text-eyebrow,
+.text-meta,
+.text-label,
+.text-body,
+.text-emph {
+  word-spacing: var(--word-space-min);
+}
+
+/* Code keeps normal word spacing (#1222): in pre/code a space is alignment
+ * or content, so code beneath or carrying a small step cancels the minimum
+ * above. Follows the main rule so both order and specificity favor it. */
+:is(.text-eyebrow, .text-meta, .text-label, .text-body, .text-emph) :is(pre, code),
+:is(pre, code):is(.text-eyebrow, .text-meta, .text-label, .text-body, .text-emph) {
+  word-spacing: normal;
 }
 
 /* The workspace prose's drop cap (W4 Task 11 read-only, Task 12 live): the
