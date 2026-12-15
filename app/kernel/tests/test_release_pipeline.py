@@ -1021,6 +1021,12 @@ def test_a_successful_retry_drops_stale_workflow_blocks_first() -> None:
     assert names.index("Remove stale workflow blocks from the draft notes") < names.index(
         "Record the digest and the size in the draft notes"
     )
+    assert names.index("Record the digest and the size in the draft notes") < names.index(
+        "Record the internal-commit count in the draft notes"
+    )
+    assert names.index("Record the internal-commit count in the draft notes") < names.index(
+        "Say so when the promotion did not happen"
+    )
 
 
 def _run_notes_cleanup(tmp_path: Path, body: str) -> tuple[subprocess.CompletedProcess[str], Path]:
@@ -1103,6 +1109,204 @@ def test_cleanup_removes_an_old_digest_block(tmp_path: Path) -> None:
     assert notes_out.read_text(encoding="utf-8") == (
         "## What's Changed\n\n* a real change by @someone in #1\n"
     )
+
+
+def test_cleanup_removes_an_old_internal_commits_block(tmp_path: Path) -> None:
+    body = (
+        "## What's Changed\n"
+        "\n"
+        "* a real change by @someone in #1\n"
+        "\n"
+        "---\n"
+        "**Internal commits:** 2 additional internal commits are not listed above "
+        "— see the [full comparison](https://github.com/Owner/Repo/compare/v0.9.0...v1.2.3).\n"
+    )
+
+    completed, notes_out = _run_notes_cleanup(tmp_path, body)
+
+    assert completed.returncode == 0, completed.stderr
+    assert notes_out.exists(), "the successful retry did not rewrite the draft notes"
+    assert notes_out.read_text(encoding="utf-8") == (
+        "## What's Changed\n\n* a real change by @someone in #1\n"
+    )
+
+
+def _run_internal_count(
+    tmp_path: Path, predecessor: str, subjects: list[str]
+) -> tuple[subprocess.CompletedProcess[str], dict[str, str]]:
+    step = _step(
+        _load_yaml(PUBLISH)["jobs"]["resolve"],
+        "Count internal commits since the previous tag",
+    )
+    run = step.get("run")
+    assert isinstance(run, str), "the internal-commit count step has no shell script"
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    git = bin_dir / "git"
+    git.write_text(
+        "#!/usr/bin/env bash\n"
+        "set -euo pipefail\n"
+        'if [ "${1:-}" = describe ]; then\n'
+        '  if [ -z "${FAKE_PREV:-}" ]; then exit 128; fi\n'
+        "  printf '%s\\n' \"$FAKE_PREV\"\n"
+        "  exit 0\n"
+        "fi\n"
+        'if [ "${1:-}" = log ]; then\n'
+        '  cat "$FAKE_SUBJECTS"\n'
+        "  exit 0\n"
+        "fi\n"
+        "exit 1\n",
+        encoding="utf-8",
+    )
+    git.chmod(0o755)
+    subjects_path = tmp_path / "subjects"
+    subjects_path.write_text("".join(f"{subject}\n" for subject in subjects), encoding="utf-8")
+    output = tmp_path / "github-output"
+    output.write_text("", encoding="utf-8")
+    bash = shutil.which("bash")
+    assert bash is not None, "bash is required to run the workflow step"
+
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+        "GITHUB_OUTPUT": str(output),
+        "TAG": "v1.0.0",
+        "FAKE_PREV": predecessor,
+        "FAKE_SUBJECTS": str(subjects_path),
+    }
+    completed = subprocess.run(  # noqa: S603  # nosec  # fixed argv, trusted workflow script
+        [bash, "-c", run],
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=env,
+    )
+    return completed, _outputs(output)
+
+
+def test_internal_commit_count_counts_only_internal_subjects(tmp_path: Path) -> None:
+    completed, outputs = _run_internal_count(
+        tmp_path,
+        "v0.9.0",
+        [
+            "feat(writing): x",
+            "chore(ci): y",
+            "refactor!: z",
+            "fix: w",
+            "docs: v",
+            "revert: u",
+        ],
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    assert outputs == {"internal_commits": "2", "previous_tag": "v0.9.0"}
+
+
+def test_internal_commit_count_is_empty_without_a_predecessor(tmp_path: Path) -> None:
+    completed, outputs = _run_internal_count(tmp_path, "", ["chore: y"])
+
+    assert completed.returncode == 0, completed.stderr
+    assert outputs == {"internal_commits": "", "previous_tag": ""}
+
+
+def test_internal_commit_count_is_zero_when_no_subject_matches(tmp_path: Path) -> None:
+    completed, outputs = _run_internal_count(
+        tmp_path, "v0.9.0", ["feat(writing): x", "fix: w", "revert: u"]
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    assert outputs == {"internal_commits": "0", "previous_tag": "v0.9.0"}
+
+
+def _run_internal_note(
+    tmp_path: Path, body: str, count: str, previous_tag: str
+) -> tuple[subprocess.CompletedProcess[str], Path]:
+    step = _step(
+        _load_yaml(PUBLISH)["jobs"]["publish"],
+        "Record the internal-commit count in the draft notes",
+    )
+    run = step.get("run")
+    assert isinstance(run, str), "the internal-commit note step has no shell script"
+
+    bin_dir, _gh_log, _docker_log = _fake_tools(tmp_path, [], set())
+    body_path = tmp_path / "draft-body"
+    body_path.write_text(body, encoding="utf-8")
+    notes_out = tmp_path / "edited-notes"
+    output = tmp_path / "github-output"
+    output.write_text("", encoding="utf-8")
+    bash = shutil.which("bash")
+    assert bash is not None, "bash is required to run the workflow step"
+
+    env = {
+        **_base_env(bin_dir, tmp_path, output),
+        "TAG": "v1.0.0",
+        "INTERNAL_COMMITS": count,
+        "PREVIOUS_TAG": previous_tag,
+        "GITHUB_REPOSITORY": "Owner/Repo",
+        "FAKE_BODY": str(body_path),
+        "FAKE_NOTES_OUT": str(notes_out),
+    }
+    completed = subprocess.run(  # noqa: S603  # nosec  # fixed argv, trusted workflow script
+        [bash, "-c", run],
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=env,
+    )
+    return completed, notes_out
+
+
+@pytest.mark.parametrize(
+    ("count", "sentence"),
+    [
+        ("2", "2 additional internal commits are not listed above"),
+        ("1", "1 additional internal commit is not listed above"),
+    ],
+)
+def test_the_internal_commit_footnote_is_appended(
+    tmp_path: Path, count: str, sentence: str
+) -> None:
+    body = "## What's Changed\n\n* a real change by @someone in #1\n"
+
+    completed, notes_out = _run_internal_note(tmp_path, body, count, "v0.9.0")
+
+    assert completed.returncode == 0, completed.stderr
+    assert notes_out.exists(), "the internal-commit footnote was not recorded"
+    assert notes_out.read_text(encoding="utf-8") == (
+        body
+        + "\n---\n"
+        + f"**Internal commits:** {sentence} — see the [full comparison]"
+        + "(https://github.com/Owner/Repo/compare/v0.9.0...v1.0.0).\n"
+    )
+
+
+@pytest.mark.parametrize("count", ["", "0"])
+def test_no_internal_commit_footnote_without_a_count(tmp_path: Path, count: str) -> None:
+    body = "## What's Changed\n\n* a real change by @someone in #1\n"
+
+    completed, notes_out = _run_internal_note(tmp_path, body, count, "v0.9.0")
+
+    assert completed.returncode == 0, completed.stderr
+    assert not notes_out.exists(), "notes were edited without internal commits"
+
+
+def test_the_internal_commit_count_flows_from_resolve_to_the_notes() -> None:
+    jobs = _load_yaml(PUBLISH)["jobs"]
+    count_step = _step(jobs["resolve"], "Count internal commits since the previous tag")
+
+    assert count_step["id"] == "internal"
+    assert count_step["env"]["TAG"] == "${{ steps.resolve.outputs.tag }}"
+    outputs = jobs["resolve"]["outputs"]
+    assert outputs["internal_commits"] == "${{ steps.internal.outputs.internal_commits }}"
+    assert outputs["previous_tag"] == "${{ steps.internal.outputs.previous_tag }}"
+    checkout = _steps(jobs["resolve"])[0]
+    assert checkout["with"]["fetch-depth"] == "0"
+    note = _step(jobs["publish"], "Record the internal-commit count in the draft notes")
+    assert note["env"]["INTERNAL_COMMITS"] == "${{ needs.resolve.outputs.internal_commits }}"
+    assert note["env"]["PREVIOUS_TAG"] == "${{ needs.resolve.outputs.previous_tag }}"
 
 
 def test_warning_cleanup_leaves_clean_notes_unedited(tmp_path: Path) -> None:
