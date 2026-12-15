@@ -133,6 +133,17 @@ describe("EditEntityDialog", () => {
     expect(desc.value).toBe("Leitende Bio-Physikerin.");
   });
 
+  it("the form header row holds heading and close cross together in one justify-between row", () => {
+    mount(harnessEdit);
+    openDialog();
+    const dialog = screen.getByRole("dialog");
+    const heading = screen.getByRole("heading", { name: catalogText(de, "knowledge.crud.editEntityTitle") });
+    const cross = screen.getByRole("button", { name: catalogText(de, "knowledge.crud.close") });
+    expect(dialog.contains(heading)).toBe(true);
+    expect(cross.parentElement).toBe(heading.parentElement);
+    expect(heading.parentElement?.className).toContain("justify-between");
+  });
+
   it("a blank name is refused before the wire — the required guard", () => {
     mount(harnessEdit);
     openDialog();

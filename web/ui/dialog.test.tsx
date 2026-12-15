@@ -100,6 +100,45 @@ describe("Dialog", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it("a dismissing scrim press prevents the pointer default before closing (#1426)", () => {
+    const onClose = vi.fn();
+    render(
+      <Dialog title="T" closeLabel="Schließen" onClose={onClose}>
+        <button type="button">drinnen</button>
+      </Dialog>,
+    );
+    const press = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+    fireEvent(screen.getByTestId("dialog-scrim"), press);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(press.defaultPrevented).toBe(true);
+  });
+
+  it("a mousedown inside the panel is not default-prevented and does not dismiss", () => {
+    const onClose = vi.fn();
+    render(
+      <Dialog title="T" closeLabel="Schließen" onClose={onClose}>
+        <button type="button">drinnen</button>
+      </Dialog>,
+    );
+    const press = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+    fireEvent(screen.getByRole("button", { name: "drinnen" }), press);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(press.defaultPrevented).toBe(false);
+  });
+
+  it("a scrim press that does not dismiss is not default-prevented", () => {
+    const onClose = vi.fn();
+    render(
+      <Dialog title="T" closeLabel="Schließen" onClose={onClose} scrimDismiss={false}>
+        <button type="button">drinnen</button>
+      </Dialog>,
+    );
+    const press = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+    fireEvent(screen.getByTestId("dialog-scrim"), press);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(press.defaultPrevented).toBe(false);
+  });
+
   it("the close button carries the caller's label and closes", () => {
     const onClose = vi.fn();
     render(
@@ -615,6 +654,71 @@ describe("Dialog", () => {
     expect(screen.getByTestId("suspended-panel").hasAttribute("inert")).toBe(false);
     expect(scrim.getAttribute("aria-hidden")).toBeNull();
     expect(document.activeElement).toBe(inside);
+  });
+
+  it("while suspended, Tab does not wrap into the panel (trap stood down)", () => {
+    const onClose = vi.fn();
+    function TabHarness({ suspended }: { suspended: boolean }) {
+      return (
+        <Dialog title="T" closeLabel="Schließen" onClose={onClose} suspended={suspended}>
+          <button type="button">erster</button>
+          <button type="button">zwei</button>
+        </Dialog>
+      );
+    }
+    const { rerender } = render(<TabHarness suspended={false} />);
+    const last = screen.getByRole("button", { name: "zwei" });
+    // Captured before suspending: while suspended the scrim is aria-hidden,
+    // so the panel leaves role queries (addressed by element ref instead).
+    const first = screen.getByRole("button", { name: "erster" });
+    last.focus();
+    rerender(<TabHarness suspended />);
+    fireEvent.keyDown(document, { key: "Tab" });
+    expect(document.activeElement).toBe(last);
+    // Backwards direction: unsuspending re-lands on the first content
+    // control; suspending again must not let Shift+Tab wrap out of it.
+    // (Focusing into the inert panel directly is a no-op, by design.)
+    rerender(<TabHarness suspended={false} />);
+    expect(document.activeElement).toBe(first);
+    rerender(<TabHarness suspended />);
+    fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(first);
+  });
+
+  it("landingScroll lands with a plain focus; the default landing prevents scroll", () => {
+    const calls: Array<{ el: HTMLElement; options: FocusOptions | undefined }> = [];
+    const original = HTMLElement.prototype.focus;
+    const spy = vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(function (this: HTMLElement, options?: FocusOptions) {
+      calls.push({ el: this, options });
+      return original.call(this, options);
+    });
+    function LandingHarness({ landingScroll }: { landingScroll?: boolean }) {
+      const firstRef = useRef<HTMLButtonElement | null>(null);
+      return (
+        <Dialog
+          title="T"
+          closeLabel="Schließen"
+          onClose={vi.fn()}
+          initialFocusRef={firstRef}
+          {...(landingScroll !== undefined ? { landingScroll } : {})}
+        >
+          <button type="button" ref={firstRef}>innen</button>
+        </Dialog>
+      );
+    }
+    try {
+      const first = render(<LandingHarness />);
+      const inside = screen.getByRole("button", { name: "innen" });
+      expect(calls.find((call) => call.el === inside)?.options).toEqual({ preventScroll: true });
+      first.unmount();
+      calls.length = 0;
+      render(<LandingHarness landingScroll />);
+      const insideAgain = screen.getByRole("button", { name: "innen" });
+      expect(calls.find((call) => call.el === insideAgain)?.options).toBeUndefined();
+      expect(document.activeElement).toBe(insideAgain);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("returnFocusId outranks the opener at unmount", () => {

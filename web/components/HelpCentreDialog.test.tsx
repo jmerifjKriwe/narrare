@@ -420,6 +420,39 @@ describe("HelpCentreDialog — the migration pins (Issue #1397 Task 10)", () => 
     await waitFor(() => expect(document.activeElement).toBe(opener));
   });
 
+  it("Escape returns focus to the ref-less opener, not #main (capture precedes the Dialog landing)", async () => {
+    function RefLessHarness() {
+      const [open, setOpen] = useState(false);
+      return createElement(
+        "div",
+        null,
+        createElement("button", { type: "button", onClick: () => setOpen(true) }, "Ref-less opener"),
+        createElement(HelpCentreDialog, {
+          surface: "help-centre",
+          open,
+          onClose: () => setOpen(false),
+        }),
+      );
+    }
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(
+        ShellOverlayProvider,
+        null,
+        createElement("main", { id: "main", tabIndex: -1 }),
+        children,
+      );
+    render(createElement(RefLessHarness), { wrapper });
+    const opener = screen.getByRole("button", { name: "Ref-less opener" });
+    opener.focus();
+    fireEvent.click(opener);
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Close" })));
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(document.activeElement).toBe(opener);
+    expect(document.activeElement).not.toBe(document.getElementById("main"));
+  });
+
   it("focus falls to #main when the opener is gone at close", async () => {
     renderHarness();
 

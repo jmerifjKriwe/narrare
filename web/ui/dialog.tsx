@@ -139,6 +139,10 @@ type DialogBaseProps = {
   layout?: "scroll" | "pinned";
   /** Forwarded to the cross button. */
   closeButtonRef?: RefObject<HTMLButtonElement | null>;
+  /** Landing focus scrolls its target into view (plain `.focus()`, the
+   *  BASE bespoke-Modal spelling) instead of today's `preventScroll`.
+   *  Default false: the shared landing never scrolls the page. */
+  landingScroll?: boolean;
 };
 
 /**
@@ -204,6 +208,7 @@ export function Dialog({
   returnFocusId,
   layout = "scroll",
   closeButtonRef,
+  landingScroll = false,
 }: DialogProps) {
   const panelRef = useRef<HTMLDivElement | null>(null);
   const closeRef = useRef<HTMLButtonElement | null>(null);
@@ -254,8 +259,11 @@ export function Dialog({
       const nodes = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE));
       target = nodes.find((node) => node !== closeRef.current) ?? null;
     }
-    (target ?? panel)?.focus({ preventScroll: true });
-  }, [initialFocusRef, suspended]);
+    const landingTarget = target ?? panel;
+    if (landingTarget === null) return;
+    if (landingScroll) landingTarget.focus();
+    else landingTarget.focus({ preventScroll: true });
+  }, [initialFocusRef, suspended, landingScroll]);
 
   // The return: unmount only, never a suspend toggle or a prop-identity
   // change. Precedence: `returnFocusId` -> retired+`survivorFocusId` ->
@@ -362,7 +370,13 @@ export function Dialog({
       aria-hidden={suspended || undefined}
       className={scrimClass}
       onMouseDown={(event) => {
-        if (!suspended && scrimDismiss && event.target === event.currentTarget) onClose();
+        // A dismissing press prevents the pointer default BEFORE closing
+        // (#1426): the browser's mousedown default would blur the pending
+        // unmount return. Suspended/no-dismiss presses keep the default.
+        if (!suspended && scrimDismiss && event.target === event.currentTarget) {
+          event.preventDefault();
+          onClose();
+        }
       }}
     >
       <div

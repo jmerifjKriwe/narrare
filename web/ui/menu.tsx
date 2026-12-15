@@ -51,7 +51,10 @@ export type MenuEntry =
       /** Staged confirm: selecting the row opens this stage instead of
        *  closing. While `busy`, the stage holds with both doors disabled
        *  and Escape, outside press and the trigger toggle are all ignored,
-       *  until the caller settles it through the controlled props. */
+       *  until the caller settles it through the controlled props. The
+       *  stage doors are plain buttons, not menuitems: under
+       *  `role="menu"` the panel keeps menu semantics while staged (the
+       *  shipped consumer renders `role="dialog"`). */
       confirm?: {
         title: ReactNode;
         body?: ReactNode;
@@ -303,9 +306,17 @@ export function Menu({
         } else if (prevStageKeyRef.current !== null) {
           const pending = pendingReturnIndexRef.current;
           pendingReturnIndexRef.current = null;
-          const targetIndex =
-            pending !== null && itemRefs.current[pending] ? pending : firstEnabled;
-          if (targetIndex !== undefined) itemRefs.current[targetIndex]?.focus({ preventScroll: true });
+          const pendingNode = pending !== null ? itemRefs.current[pending] : null;
+          if (pending !== null && pendingNode && !pendingNode.disabled) {
+            pendingNode.focus({ preventScroll: true });
+          } else if (pending !== null) {
+            // The originating row became disabled/busy (or left the list)
+            // while the stage stood: never focus a disabled row — the
+            // focus-loss rule's fallback is the trigger.
+            triggerRef.current?.focus({ preventScroll: true });
+          } else if (firstEnabled !== undefined) {
+            itemRefs.current[firstEnabled]?.focus({ preventScroll: true });
+          }
         }
       }
     }

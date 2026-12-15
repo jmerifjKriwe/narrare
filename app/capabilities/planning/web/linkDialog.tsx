@@ -62,6 +62,7 @@ export function LinkDialog({
       onClose={onClose}
       scrimDismiss
       initialFocusRef={closeRef}
+      landingScroll
       scrimTestId="modal-scrim-link"
       panelClassName={`${FORM_PANEL} [overscroll-behavior:contain]`}
       returnFocusId={() => returnFocusId?.(pickedRef.current) ?? null}

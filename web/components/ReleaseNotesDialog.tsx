@@ -21,7 +21,7 @@
  * unmount, falling back to the shell's `#main` landmark when the opener is
  * gone.
  */
-import { useEffect, useId, useRef, type RefObject } from "react";
+import { useId, useLayoutEffect, useRef, type RefObject } from "react";
 import ReactMarkdown from "react-markdown";
 
 import { useTranslation } from "../lib/i18n";
@@ -60,11 +60,14 @@ export function ReleaseNotesDialog({
   useShellOverlay(true);
 
   // Capture the opener the Dialog's return reads at unmount: the caller's
-  // ref when given, else whatever held focus as it opened. The shell's
-  // opener buttons carry no id (the ref is their handle), so when the
-  // captured element has none the capture mints one onto it — the return
-  // callback below then names it, exactly as the old element return did.
-  useEffect(() => {
+  // ref when given, else whatever held focus as it opened. A layout
+  // effect, so the capture precedes the Dialog's passive landing (which
+  // focuses the cross) — a passive capture here would read the cross.
+  // The shell's opener buttons carry no id (the ref is their handle), so
+  // when the captured element has none the capture mints one onto it —
+  // the return callback below then names it, exactly as the old element
+  // return did.
+  useLayoutEffect(() => {
     const el =
       returnFocusTo?.current ??
       (document.activeElement instanceof HTMLElement ? document.activeElement : null);

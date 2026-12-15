@@ -30,7 +30,7 @@
  * while it stands (the release-notes discipline); `open` also stands it
  * down when a caller keeps it mounted and toggles visibility instead.
  */
-import { useEffect, useId, useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import ReactMarkdown from "react-markdown";
 
 import { helpFor, type HelpTopic } from "../lib/generated/help";
@@ -82,11 +82,14 @@ export function HelpCentreDialog({
   useShellOverlay(open);
 
   // Capture the opener the Dialog's return reads at unmount: the caller's
-  // ref when given, else whatever held focus as it opened. The shell's
-  // opener buttons carry no id (the ref is their handle), so when the
-  // captured element has none the capture mints one onto it — the return
-  // callback below then names it, exactly as the old element return did.
-  useEffect(() => {
+  // ref when given, else whatever held focus as it opened. A layout
+  // effect, so the capture precedes the Dialog's passive landing (which
+  // focuses the cross) — a passive capture here would read the cross.
+  // The shell's opener buttons carry no id (the ref is their handle), so
+  // when the captured element has none the capture mints one onto it —
+  // the return callback below then names it, exactly as the old element
+  // return did.
+  useLayoutEffect(() => {
     if (!open) return;
     const el =
       returnFocusTo?.current ??

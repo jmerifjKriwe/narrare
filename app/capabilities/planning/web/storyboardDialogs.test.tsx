@@ -418,8 +418,19 @@ describe("Task 4 pins: the shared-Dialog face and focus contract (written pre-sw
       );
     }
     mount(<LinkHarness />);
+    // The landing is a plain .focus() (BASE bespoke Modal spelling): the
+    // cancel door at the panel foot scrolls into view, no preventScroll.
+    const landingCalls: Array<{ el: HTMLElement; options: FocusOptions | undefined }> = [];
+    const originalFocus = HTMLElement.prototype.focus;
+    const focusSpy = vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(function (this: HTMLElement, options?: FocusOptions) {
+      landingCalls.push({ el: this, options });
+      return originalFocus.call(this, options);
+    });
     fireEvent.click(screen.getByText("opener"));
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: catalogText(de, "planning.crud.cancel") }));
+    const cancelDoor = screen.getByRole("button", { name: catalogText(de, "planning.crud.cancel") });
+    expect(document.activeElement).toBe(cancelDoor);
+    expect(landingCalls.find((call) => call.el === cancelDoor)?.options).toBeUndefined();
+    focusSpy.mockRestore();
     fireEvent.click(screen.getByRole("button", { name: "Die Rückkehr" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(document.getElementById("picked-target"));

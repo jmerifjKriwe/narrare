@@ -571,6 +571,37 @@ describe("Menu staged confirm", () => {
     expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "Archivieren" }));
   });
 
+  it("Cancel with the originating row disabled while the stage stood falls back to the trigger", () => {
+    const onConfirm = vi.fn();
+    const { rerender } = stagedMenu(baseConfirm(onConfirm));
+    const trigger = screen.getByRole("button", { name: "Optionen öffnen" });
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Archivieren" }));
+    expect(screen.getByRole("button", { name: "Abbrechen" })).toBeTruthy();
+    rerender(
+      <Menu
+        label="Buch-Optionen"
+        triggerLabel="Optionen öffnen"
+        triggerContent={<span>du</span>}
+        stageClassName="stage-x"
+        stageDoorsClassName="doors-x"
+        cancelClassName="cancel-door"
+        confirmClassName="confirm-door"
+        items={[
+          { key: "archive", label: "Archivieren", disabled: true, confirm: baseConfirm(onConfirm) },
+          { key: "other", label: "Other" },
+        ]}
+      />,
+    );
+    const archiveRow = screen.queryByRole("menuitem", { name: "Archivieren" });
+    // The stage still stands; the row behind it is disabled now.
+    fireEvent.click(screen.getByRole("button", { name: "Abbrechen" }));
+    expect(archiveRow).toBeNull();
+    expect(screen.getByRole("menuitem", { name: "Archivieren" })).toBeTruthy();
+    expect((screen.getByRole("menuitem", { name: "Archivieren" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(document.activeElement).toBe(trigger);
+  });
+
   it("Escape in stage returns to the list without closing", () => {
     stagedMenu(baseConfirm(vi.fn()));
     fireEvent.click(screen.getByRole("button", { name: "Optionen öffnen" }));
