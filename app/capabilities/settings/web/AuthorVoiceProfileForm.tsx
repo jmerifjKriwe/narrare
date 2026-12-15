@@ -169,17 +169,20 @@ export function AuthorVoiceProfileForm() {
 
   const scopeNovel = (novels.data ?? []).find((novel) => novel.id === scope);
   // An addressed book the novels read no longer carries (deleted or
-  // archived elsewhere, or the read failed) is unavailable — never the
+  // archived elsewhere) is unavailable — and so is an addressed book
+  // while the novels read is in error, even when a refresh failure
+  // retains the cached list with the book still in it: availability is
+  // unproven then, and the backend accepts archived books. Never the
   // default: the badge and the picker's standing option say so, and the
-  // inputs rest until the writer picks a scope that stands.
+  // inputs rest until the writer picks a scope that stands (below).
   const scopeUnavailable =
-    scope !== "" && (novels.data !== undefined || novels.isError) && scopeNovel === undefined;
+    scope !== "" && (novels.isError || (novels.data !== undefined && scopeNovel === undefined));
   const scopeName =
     scope === ""
       ? t("settings.voice.scope.default")
-      : scopeNovel !== undefined
-        ? scopeNovel.title
-        : t("settings.voice.scope.unavailable");
+      : scopeUnavailable || scopeNovel === undefined
+        ? t("settings.voice.scope.unavailable")
+        : scopeNovel.title;
 
   const busy = update.isPending;
   // The inputs rest on a failed read or an unavailable book; the scope
@@ -326,7 +329,13 @@ export function AuthorVoiceProfileForm() {
             disabled={busy || loading || dirty}
             options={[
               { value: "", label: t("settings.voice.scope.default") },
-              ...(novels.data ?? []).map((novel) => ({ value: novel.id, label: novel.title })),
+              ...(novels.data ?? []).map((novel) => ({
+                value: novel.id,
+                // While unavailable (incl. a failed refresh retaining the
+                // cached book) the addressed option wears the unavailable
+                // label, never the cached title.
+                label: novel.id === scope && scopeUnavailable ? scopeName : novel.title,
+              })),
               // An unavailable book (deleted/archived elsewhere, or a
               // failed novels read) keeps its option standing under the
               // unavailable label (scopeName) — never the default's;
@@ -351,7 +360,9 @@ export function AuthorVoiceProfileForm() {
               </button>
             </div>
           )}
-          {scopeUnavailable && (
+          {/* While the novels read is in error, its alert+retry above is
+              already the notice; the unavailable note would only repeat it. */}
+          {scopeUnavailable && !novels.isError && (
             <div role="alert" className="rounded-[var(--radius-control)] border border-danger/40 bg-panel px-3 py-2">
               <p className="text-meta text-danger">{t("settings.voice.scope.unavailableNote")}</p>
             </div>

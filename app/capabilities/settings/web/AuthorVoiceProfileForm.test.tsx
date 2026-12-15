@@ -434,4 +434,59 @@ describe("the Stimmprofil section", () => {
     // The picker itself stays up: switching away is the door out.
     expect(scopeSelect().disabled).toBe(false);
   });
+
+  it("a failed novels refresh retaining cached data labels the addressed book unavailable, rests inputs and save, and a successful retry recovers", async () => {
+    defaultRow = voiceRow({ diction: "Standard" });
+    novelRow = voiceRow({
+      id: "44444444-4444-4444-8444-444444444444",
+      novel_id: BOOK_ID,
+      diction: "Nur dieses Buch",
+    });
+    renderForm();
+    await waitFor(() => expect(field("settings.voice.core.diction").value).toBe("Standard"));
+    fireEvent.change(scopeSelect(), { target: { value: BOOK_ID } });
+    await waitFor(() => expect(field("settings.voice.core.diction").value).toBe("Nur dieses Buch"));
+    // Populated cache, scope addressed: the badge names the cached book.
+    expect(screen.getAllByText("Dead Signal").length).toBeGreaterThanOrEqual(2);
+    expect(field("settings.voice.core.diction").disabled).toBe(false);
+
+    fireEvent.change(field("settings.voice.core.diction"), { target: { value: "Entwurf" } });
+    expect(saveButton().disabled).toBe(false);
+
+    // A background refresh fails: react-query retains the last data
+    // (the book still cached) alongside the error — modelled here by
+    // invalidating against a failing mock, not by clearing the cache.
+    novelsStatus = 500;
+    await queryClient.invalidateQueries({ queryKey: ["novels", { include_archived: false }] });
+
+    expect(
+      await screen.findByText(catalogText(de, "settings.voice.scope.novelsFailed")),
+    ).toBeTruthy();
+    const unavailable = catalogText(de, "settings.voice.scope.unavailable");
+    await waitFor(() => expect(screen.getAllByText(unavailable).length).toBeGreaterThanOrEqual(2));
+    const standing = Array.from(scopeSelect().options).find((option) => option.value === BOOK_ID);
+    expect(standing?.textContent).toBe(unavailable);
+    // The novels-failed alert+retry is the notice in the error case;
+    // the unavailable note is suppressed rather than doubled.
+    expect(screen.queryByText(catalogText(de, "settings.voice.scope.unavailableNote"))).toBeNull();
+    expect(field("settings.voice.core.diction").disabled).toBe(true);
+    expect(saveButton().disabled).toBe(true);
+
+    // Discard frees the picker (it rests only on busy/loading/dirty,
+    // never on unavailability); the inputs stay rested while unavailable.
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.voice.discard") }));
+    expect(scopeSelect().disabled).toBe(false);
+    expect(field("settings.voice.core.diction").disabled).toBe(true);
+    expect(saveButton().disabled).toBe(true);
+
+    // A successful refetch recovers availability: the cached book's
+    // title is the badge again, the inputs open, and an edit saves.
+    novelsStatus = 200;
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.retry") }));
+    await waitFor(() => expect(field("settings.voice.core.diction").disabled).toBe(false));
+    expect(screen.getAllByText("Dead Signal").length).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByText(unavailable)).toBeNull();
+    fireEvent.change(field("settings.voice.core.diction"), { target: { value: "Wieder da" } });
+    expect(saveButton().disabled).toBe(false);
+  });
 });

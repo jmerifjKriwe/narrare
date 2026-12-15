@@ -268,6 +268,90 @@ describe("useVoiceDraft — background refresh", () => {
     expect(hook.result.current.dirty).toBe(false);
   });
 
+  it("create-then-delete: the confirming read clears the retained-404 echo, so a later genuine missing seeds empty", () => {
+    // Opened on 404 (no row yet): the retained pre-save 404 is the echo.
+    const { hook, update } = setup({ status: "missing" });
+    act(() => hook.result.current.setField("diction", "Entwurf"));
+    act(() => hook.result.current.reseed(toFields(V2), "row-1|2026-01-02T00:00:00Z"));
+    // While the post-save refetch is pending the query still answers
+    // 404: the retained echo is held and the saved answers stand.
+    update({ status: "missing" });
+    expect(hook.result.current.fields).toEqual(toFields(V2));
+    expect(hook.result.current.baseline).toEqual(toFields(V2));
+    // The confirming refetch lands with the saved version: the echo is
+    // spent (the seededFor early-return must clear it).
+    update({ status: "ok", row: V2, version: "row-1|2026-01-02T00:00:00Z" });
+    expect(hook.result.current.fields).toEqual(toFields(V2));
+    expect(hook.result.current.baseline).toEqual(toFields(V2));
+    // A later genuine 404 (deleted/retyped elsewhere) is a different
+    // event, not the stale echo: the honest blank seeds.
+    update({ status: "missing" });
+    expect(hook.result.current.fields).toEqual(EMPTY);
+    expect(hook.result.current.baseline).toEqual(EMPTY);
+    expect(hook.result.current.dirty).toBe(false);
+  });
+
+  it("a same-row fractional stamp newer within the same second is accepted, not read as stale", () => {
+    const { hook, update } = setup({
+      status: "ok",
+      row: V1,
+      version: "row-1|2026-01-01T12:00:00Z",
+    });
+    update({
+      status: "ok",
+      row: V2,
+      version: "row-1|2026-01-01T12:00:00.100000Z",
+    });
+    expect(hook.result.current.fields).toEqual(toFields(V2));
+    expect(hook.result.current.baseline).toEqual(toFields(V2));
+    expect(hook.result.current.dirty).toBe(false);
+  });
+
+  it("a same-row whole-second stamp older than a seeded fractional stamp is ignored", () => {
+    const { hook, update } = setup({
+      status: "ok",
+      row: V1,
+      version: "row-1|2026-01-01T12:00:00.100000Z",
+    });
+    update({
+      status: "ok",
+      row: V2,
+      version: "row-1|2026-01-01T12:00:00Z",
+    });
+    expect(hook.result.current.fields).toEqual(toFields(V1));
+    expect(hook.result.current.baseline).toEqual(toFields(V1));
+  });
+
+  it("a different-row fractional stamp newer within the same second is accepted", () => {
+    const { hook, update } = setup({
+      status: "ok",
+      row: V1,
+      version: "row-1|2026-01-01T12:00:00Z",
+    });
+    update({
+      status: "ok",
+      row: V2,
+      version: "row-2|2026-01-01T12:00:00.100000Z",
+    });
+    expect(hook.result.current.fields).toEqual(toFields(V2));
+    expect(hook.result.current.baseline).toEqual(toFields(V2));
+  });
+
+  it("a different-row whole-second stamp older than a seeded fractional stamp is ignored", () => {
+    const { hook, update } = setup({
+      status: "ok",
+      row: V1,
+      version: "row-1|2026-01-01T12:00:00.100000Z",
+    });
+    update({
+      status: "ok",
+      row: V2,
+      version: "row-2|2026-01-01T12:00:00Z",
+    });
+    expect(hook.result.current.fields).toEqual(toFields(V1));
+    expect(hook.result.current.baseline).toEqual(toFields(V1));
+  });
+
   it("a newer stamp of the same row still merges when dirty, then replaces when clean", () => {
     const { hook, update } = setup({
       status: "ok",

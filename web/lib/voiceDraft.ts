@@ -129,6 +129,22 @@ function parseVersion(version: string): { rowId: string; updatedAt: string } {
     : { rowId: version.slice(0, cut), updatedAt: version.slice(cut + 1) };
 }
 
+/** Normalise an ISO stamp to microsecond precision for comparison: pad a
+ * missing/short fractional part to six digits (and truncate beyond six),
+ * keeping the trailing zone. Lexicographic order then matches time order
+ * even when one stamp omits the fraction (whole seconds) and a newer one
+ * carries it — "." sorts before "Z", so the raw strings would invert the
+ * order within the same second. No Date.parse: millisecond truncation
+ * would lose the sub-millisecond ordering. Non-ISO stamps pass through. */
+function normalizeStamp(stamp: string): string {
+  if (stamp === "") return stamp;
+  const match = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d+))?(.*)$/.exec(stamp);
+  if (match === null) return stamp;
+  const [, head, fraction, tail] = match;
+  const padded = (fraction ?? "").slice(0, 6).padEnd(6, "0");
+  return `${head}.${padded}${tail}`;
+}
+
 /**
  * The draft state both voice forms mount: baseline/fields seeded from
  * the addressed scope's server row, diff-only changes, dirty-merge on
@@ -170,7 +186,13 @@ export function useVoiceDraft<Row, F extends Record<string, string>>(
     if (source.status === "pending" || source.status === "failed") return;
     const version = source.status === "ok" ? source.version : "none";
     const key = `${seedKey}|${version}`;
-    if (seededFor.current === key) return;
+    if (seededFor.current === key) {
+      // The confirming read of the saved row landed (reseed remembered
+      // its version): the pre-save echo is spent, so a later genuine
+      // 404 must not match the stale echo key and be ignored forever.
+      preSaveEchoRef.current = null;
+      return;
+    }
     // A stale echo of the pre-save read must not regress the saved
     // answers: while the post-save refetch is pending the query still
     // holds the pre-save row (the resolved default row when the save
@@ -183,8 +205,10 @@ export function useVoiceDraft<Row, F extends Record<string, string>>(
     const seeded = seededIdentityRef.current;
     if (seeded !== null && seeded.seedKey === seedKey && seeded.kind === "row" && source.status === "ok") {
       const incoming = parseVersion(source.version);
-      if (incoming.rowId === seeded.rowId && incoming.updatedAt <= seeded.updatedAt) return;
-      if (incoming.rowId !== seeded.rowId && incoming.updatedAt < seeded.updatedAt) return;
+      const incomingStamp = normalizeStamp(incoming.updatedAt);
+      const seededStamp = normalizeStamp(seeded.updatedAt);
+      if (incoming.rowId === seeded.rowId && incomingStamp <= seededStamp) return;
+      if (incoming.rowId !== seeded.rowId && incomingStamp < seededStamp) return;
     }
     const serverFields = source.status === "ok" ? toFields(source.row) : empty;
     const scopeSwitch = seededFor.current === null || seedKeyRef.current !== seedKey;
