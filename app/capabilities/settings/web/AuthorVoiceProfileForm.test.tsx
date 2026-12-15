@@ -369,4 +369,69 @@ describe("the Stimmprofil section", () => {
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.retry") }));
     await waitFor(() => expect(novelsAsks()).toBeGreaterThan(before));
   });
+
+  it("a book removed from the novels list reads as unavailable, rests the save, and switching away clears it", async () => {
+    defaultRow = voiceRow({ diction: "Standard" });
+    renderForm();
+    await waitFor(() => expect(field("settings.voice.core.diction").value).toBe("Standard"));
+    fireEvent.change(scopeSelect(), { target: { value: BOOK_ID } });
+    await waitFor(() => expect(field("settings.voice.core.diction").value).toBe("Standard"));
+
+    fireEvent.change(field("settings.voice.core.diction"), { target: { value: "Entwurf" } });
+    expect(saveButton().disabled).toBe(false);
+
+    // The book vanishes (deleted or archived in another tab).
+    novelsList = [];
+    await queryClient.invalidateQueries({ queryKey: ["novels", { include_archived: false }] });
+
+    const unavailable = catalogText(de, "settings.voice.scope.unavailable");
+    await waitFor(() => expect(screen.getAllByText(unavailable).length).toBeGreaterThanOrEqual(2));
+    // Badge and the standing option both name the unavailable book —
+    // neither wears the default's label.
+    const standing = Array.from(scopeSelect().options).find((option) => option.value === BOOK_ID);
+    expect(standing?.textContent).toBe(unavailable);
+    expect(
+      screen.getByText(catalogText(de, "settings.voice.scope.unavailableNote")),
+    ).toBeTruthy();
+    expect(saveButton().disabled).toBe(true);
+    expect(field("settings.voice.core.diction").disabled).toBe(true);
+
+    // Discard frees the picker; switching to the default clears it.
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.voice.discard") }));
+    fireEvent.change(scopeSelect(), { target: { value: "" } });
+    await waitFor(() => expect(field("settings.voice.core.diction").value).toBe("Standard"));
+    expect(screen.queryByText(unavailable)).toBeNull();
+    expect(screen.queryByText(catalogText(de, "settings.voice.scope.unavailableNote"))).toBeNull();
+    expect(screen.getAllByText(catalogText(de, "settings.voice.scope.default")).length).toBe(2);
+  });
+
+  it("a failed novels read labels the addressed book scope unavailable, not the default", async () => {
+    defaultRow = voiceRow({ diction: "Standard" });
+    novelRow = voiceRow({
+      id: "44444444-4444-4444-8444-444444444444",
+      novel_id: BOOK_ID,
+      diction: "Nur dieses Buch",
+    });
+    renderForm();
+    await waitFor(() => expect(field("settings.voice.core.diction").value).toBe("Standard"));
+    fireEvent.change(scopeSelect(), { target: { value: BOOK_ID } });
+    await waitFor(() => expect(field("settings.voice.core.diction").value).toBe("Nur dieses Buch"));
+
+    // The novels read now fails outright: the addressed book is not in
+    // any list the form can see.
+    novelsStatus = 500;
+    await queryClient.resetQueries({ queryKey: ["novels", { include_archived: false }] });
+
+    const unavailable = catalogText(de, "settings.voice.scope.unavailable");
+    await waitFor(() => expect(screen.getAllByText(unavailable).length).toBeGreaterThanOrEqual(2));
+    expect(
+      await screen.findByText(catalogText(de, "settings.voice.scope.novelsFailed")),
+    ).toBeTruthy();
+    const standing = Array.from(scopeSelect().options).find((option) => option.value === BOOK_ID);
+    expect(standing?.textContent).toBe(unavailable);
+    expect(field("settings.voice.core.diction").disabled).toBe(true);
+    expect(saveButton().disabled).toBe(true);
+    // The picker itself stays up: switching away is the door out.
+    expect(scopeSelect().disabled).toBe(false);
+  });
 });

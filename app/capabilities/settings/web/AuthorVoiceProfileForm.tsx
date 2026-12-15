@@ -19,7 +19,9 @@
  * override does not stand yet opens on the resolved default row's answers,
  * and only a dirtied save writes the override at that book's scope. No row
  * at either tier (the read's 404) opens the honest blank form — empty means
- * empty, never example content (spec G5/A7). While the form is dirty the
+ * empty, never example content (spec G5/A7). A book the novels read no
+ * longer carries reads as unavailable — badge, standing option and
+ * resting inputs — never as the default. While the form is dirty the
  * scope picker rests disabled: switching scope would seed another scope's
  * answers over the unsaved ones, so the writer discards first, explicitly.
  * The book-settings face is untouched (spec A2) — this section is the only
@@ -165,16 +167,31 @@ export function AuthorVoiceProfileForm() {
   });
   const { fields, dirty, changes } = draft;
 
+  const scopeNovel = (novels.data ?? []).find((novel) => novel.id === scope);
+  // An addressed book the novels read no longer carries (deleted or
+  // archived elsewhere, or the read failed) is unavailable — never the
+  // default: the badge and the picker's standing option say so, and the
+  // inputs rest until the writer picks a scope that stands.
+  const scopeUnavailable =
+    scope !== "" && (novels.data !== undefined || novels.isError) && scopeNovel === undefined;
+  const scopeName =
+    scope === ""
+      ? t("settings.voice.scope.default")
+      : scopeNovel !== undefined
+        ? scopeNovel.title
+        : t("settings.voice.scope.unavailable");
+
   const busy = update.isPending;
-  // The inputs rest on a failed read; the scope picker does not — picking
-  // another scope is how the writer walks away from a failed read.
-  const disabled = busy || loading || readFailed;
+  // The inputs rest on a failed read or an unavailable book; the scope
+  // picker does not — picking another scope is how the writer walks
+  // away from either.
+  const disabled = busy || loading || readFailed || scopeUnavailable;
 
   /** The one save: diff against the baseline and ride the mutation with only
    *  the dirtied fields, at the addressed scope. The saved truth stands in
    *  the fields at once, from the server's own row. */
   function save() {
-    if (busy || loading || !dirty) return;
+    if (busy || loading || !dirty || scopeUnavailable) return;
     setError(null);
     update.mutate(
       { novelId, changes: changes as AuthorVoiceProfileChanges },
@@ -202,10 +219,6 @@ export function AuthorVoiceProfileForm() {
     draft.beginScope();
     setError(null);
   }
-  const scopeNovel = (novels.data ?? []).find((novel) => novel.id === scope);
-  const scopeName =
-    scope === "" ? t("settings.voice.scope.default") : (scopeNovel?.title ?? t("settings.voice.scope.default"));
-
   const set = (key: keyof Fields) => (value: string) => draft.setField(key, value);
 
   const textAreaField = (key: (typeof TEXT_FIELDS)[number]) => (
@@ -314,8 +327,10 @@ export function AuthorVoiceProfileForm() {
             options={[
               { value: "", label: t("settings.voice.scope.default") },
               ...(novels.data ?? []).map((novel) => ({ value: novel.id, label: novel.title })),
-              // A failed novels read keeps at least the addressed scope's
-              // option standing (the error line below names the retry).
+              // An unavailable book (deleted/archived elsewhere, or a
+              // failed novels read) keeps its option standing under the
+              // unavailable label (scopeName) — never the default's;
+              // the novels error line below names the retry.
               ...(scope !== "" && !(novels.data ?? []).some((novel) => novel.id === scope)
                 ? [{ value: scope, label: scopeName }]
                 : []),
@@ -334,6 +349,11 @@ export function AuthorVoiceProfileForm() {
               >
                 {t("settings.retry")}
               </button>
+            </div>
+          )}
+          {scopeUnavailable && (
+            <div role="alert" className="rounded-[var(--radius-control)] border border-danger/40 bg-panel px-3 py-2">
+              <p className="text-meta text-danger">{t("settings.voice.scope.unavailableNote")}</p>
             </div>
           )}
           <p className="text-meta leading-relaxed text-muted">{t("settings.voice.scope.helper")}</p>
@@ -411,8 +431,8 @@ export function AuthorVoiceProfileForm() {
             </button>
             <button
               type="submit"
-              disabled={busy || loading || !dirty || readFailed}
-              className={`rounded-[var(--radius-control)] bg-primary px-4 py-2 text-meta font-semibold text-primary-foreground transition-[opacity,background-color] hover:opacity-95 ${FOCUS} ${busy || loading || !dirty ? "cursor-not-allowed opacity-60" : ""}`}
+              disabled={busy || loading || !dirty || readFailed || scopeUnavailable}
+              className={`rounded-[var(--radius-control)] bg-primary px-4 py-2 text-meta font-semibold text-primary-foreground transition-[opacity,background-color] hover:opacity-95 ${FOCUS} ${busy || loading || !dirty || scopeUnavailable ? "cursor-not-allowed opacity-60" : ""}`}
             >
               {busy ? t("settings.saving") : t("settings.voice.save")}
             </button>

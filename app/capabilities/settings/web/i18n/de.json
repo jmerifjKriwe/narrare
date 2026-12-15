@@ -363,5 +363,7 @@
   "settings.voice.scope.helper": "Ein einzelnes Buch kann ein eigenes Stimmprofil erhalten; sonst gilt der Atelier-Standard.",
   "settings.voice.scope.label": "Geltungsbereich",
   "settings.voice.scope.novelsFailed": "Die Bücherliste ist gerade nicht erreichbar.",
+  "settings.voice.scope.unavailable": "Buch nicht verfügbar",
+  "settings.voice.scope.unavailableNote": "Dieses Buch ist nicht mehr verfügbar. Wähle einen anderen Geltungsbereich, um fortzufahren.",
   "settings.voice.sub": "Beschreibt, wie du schreibst — Stil, Rhythmus und erzählerische Haltung."
 }

@@ -363,5 +363,7 @@
   "settings.voice.scope.helper": "A single book can have its own voice profile; otherwise the atelier default applies.",
   "settings.voice.scope.label": "Scope",
   "settings.voice.scope.novelsFailed": "The list of books is unavailable right now.",
+  "settings.voice.scope.unavailable": "Book unavailable",
+  "settings.voice.scope.unavailableNote": "This book is no longer available. Pick another scope to continue.",
   "settings.voice.sub": "Describes how you write — style, rhythm and narrative stance."
 }

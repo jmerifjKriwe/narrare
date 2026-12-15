@@ -363,5 +363,7 @@
   "settings.voice.scope.helper": "Un livre seul peut recevoir son propre profil vocal ; sinon, le standard de l'atelier s'applique.",
   "settings.voice.scope.label": "Portée",
   "settings.voice.scope.novelsFailed": "La liste des livres est momentanément inaccessible.",
+  "settings.voice.scope.unavailable": "Livre indisponible",
+  "settings.voice.scope.unavailableNote": "Ce livre n'est plus disponible. Choisis une autre portée pour continuer.",
   "settings.voice.sub": "Décrit ta façon d'écrire — style, rythme et posture narrative."
 }
