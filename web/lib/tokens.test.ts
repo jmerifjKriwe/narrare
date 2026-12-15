@@ -416,21 +416,69 @@ describe("the shell's tokens", () => {
     // both arguments resolves to the same painted value and slips past a
     // resolved-layer check, while browsers reject the whole declaration.
     // Function names are ASCII case-insensitive and only a call (not a
-    // longer identifier ending in light-dark) counts. var() references are
-    // expanded first: custom properties substitute before light-dark()
-    // parses, so lengths hidden behind var(--x) are geometry too. A missing
-    // token with a fallback uses it; one without, or a cycle, is a
-    // violation (both drop the declaration at computed-value time).
+    // longer identifier ending in light-dark) counts. Custom properties
+    // substitute before light-dark() parses, so the whole inner argument
+    // list is expanded through var() first and then split: commas or empty
+    // text produced by substitution count. A var() whose target is unusable
+    // at computed-value time — undeclared, cyclic (fallback references
+    // participate), a CSS-wide keyword, or itself unresolvable — uses its
+    // own fallback; without a fallback the light-dark() call is a violation.
+    // Lookups read only declared tokens, never Object.prototype members.
+    type Expanded = { ok: true; text: string } | { ok: false; reason: string };
     const violations: string[] = [];
     const geometry = /^[+-]?(\d|\.\d)/;
-    const expandVars = (input: string, tokenName: string, raw: string, stack: string[]): string => {
+    const cssWideKeyword = /^(?:initial|inherit|unset|revert|revert-layer)$/i;
+    const ownToken = (name: string): string | undefined =>
+      Object.prototype.hasOwnProperty.call(tokens, name) && typeof tokens[name] === "string"
+        ? tokens[name]
+        : undefined;
+    const varNames = (text: string): string[] =>
+      [...text.matchAll(/(?<![\w-])var\(\s*(--[\w-]+)/gi)].map((match) => match[1]!.slice(2));
+    const dependencyCache = new Map<string, string[]>();
+    const dependencies = (name: string): string[] => {
+      const cached = dependencyCache.get(name);
+      if (cached !== undefined) return cached;
+      const value = ownToken(name);
+      const found =
+        value === undefined
+          ? []
+          : varNames(value).filter((dependency) => ownToken(dependency) !== undefined);
+      dependencyCache.set(name, found);
+      return found;
+    };
+    const reaches = (from: string, target: string, seen: Set<string>): boolean => {
+      if (seen.has(from)) return false;
+      seen.add(from);
+      return dependencies(from).some(
+        (dependency) => dependency === target || reaches(dependency, target, seen),
+      );
+    };
+    const cyclicCache = new Map<string, boolean>();
+    const isCyclic = (name: string): boolean => {
+      const cached = cyclicCache.get(name);
+      if (cached !== undefined) return cached;
+      const result = reaches(name, name, new Set());
+      cyclicCache.set(name, result);
+      return result;
+    };
+    const referencesStack = (text: string, stack: string[], seen = new Set<string>()): boolean => {
+      for (const referenced of varNames(text)) {
+        if (stack.includes(referenced)) return true;
+        if (seen.has(referenced)) continue;
+        seen.add(referenced);
+        const value = ownToken(referenced);
+        if (value !== undefined && referencesStack(value, stack, seen)) return true;
+      }
+      return false;
+    };
+    const expandVars = (input: string, stack: string[]): Expanded => {
       let out = "";
       let rest = input;
       const varCall = /(?<![\w-])var\(/gi;
       for (;;) {
         varCall.lastIndex = 0;
         const match = varCall.exec(rest);
-        if (!match) return out + rest;
+        if (!match) return { ok: true, text: out + rest };
         const at = match.index;
         out += rest.slice(0, at);
         const open = at + match[0].length;
@@ -442,8 +490,7 @@ describe("the shell's tokens", () => {
           close += 1;
         }
         if (depth > 0) {
-          violations.push(`--${tokenName}: ${raw} has unbalanced var(${rest.slice(open)}`);
-          return out + rest.slice(at);
+          return { ok: false, reason: `unbalanced var(${rest.slice(open)}` };
         }
         const rawVar = rest.slice(at, close);
         const inner = rest.slice(open, close - 1);
@@ -463,20 +510,29 @@ describe("the shell's tokens", () => {
         if (/^--[\w-]+$/.test(property)) {
           const referenced = property.slice(2);
           if (stack.includes(referenced)) {
-            violations.push(`--${tokenName}: ${raw} has a cyclic var() reference to ${property}`);
+            return { ok: false, reason: `cyclic var() reference to ${property}` };
+          }
+          const target = ownToken(referenced);
+          let resolved: Expanded;
+          if (target === undefined) {
+            resolved = { ok: false, reason: `missing ${property}` };
+          } else if (cssWideKeyword.test(target.trim())) {
+            resolved = { ok: false, reason: `${property} is guaranteed-invalid (${target.trim()})` };
+          } else if (isCyclic(referenced)) {
+            resolved = { ok: false, reason: `${property} is part of a var() cycle` };
+          } else if (fallback !== undefined && referencesStack(fallback, stack)) {
+            return { ok: false, reason: `cyclic var() reference through fallback of ${property}` };
           } else {
-            const target = tokens[referenced];
-            if (target === undefined) {
-              if (fallback !== undefined) {
-                replacement = expandVars(fallback, tokenName, raw, [...stack, referenced]);
-              } else {
-                violations.push(
-                  `--${tokenName}: ${raw} references missing ${property} with no fallback`,
-                );
-              }
-            } else {
-              replacement = expandVars(target, tokenName, raw, [...stack, referenced]);
-            }
+            resolved = expandVars(target, [...stack, referenced]);
+          }
+          if (resolved.ok) {
+            replacement = resolved.text;
+          } else if (fallback !== undefined) {
+            const expandedFallback = expandVars(fallback, stack);
+            if (!expandedFallback.ok) return expandedFallback;
+            replacement = expandedFallback.text;
+          } else {
+            return resolved;
           }
         }
         out += replacement;
@@ -504,26 +560,30 @@ describe("the shell's tokens", () => {
           break;
         }
         const raw = value.slice(at, close);
-        const args = parts(value.slice(open, close - 1));
-        if (args.length !== 2 || args.some((arg) => arg.length === 0)) {
-          violations.push(`--${name}: ${raw} must take exactly two non-empty arguments`);
+        const expanded = expandVars(value.slice(open, close - 1), [name]);
+        if (!expanded.ok) {
+          violations.push(`--${name}: ${raw} has unusable var(): ${expanded.reason}`);
         } else {
-          for (const arg of args) {
-            const expanded = expandVars(arg, name, raw, []);
-            if (nestedCall.test(expanded)) {
-              violations.push(`--${name}: ${raw} nests light-dark()`);
-            }
-            let bare = expanded;
-            let previous = "";
-            while (bare !== previous) {
-              previous = bare;
-              bare = bare.replace(/\([^()]*\)/g, "");
-            }
-            for (const piece of bare.split(/\s+/).filter(Boolean)) {
-              if (geometry.test(piece)) {
-                violations.push(
-                  `--${name}: ${raw} spells geometry "${piece}" (light-dark() takes colours only)`,
-                );
+          const args = parts(expanded.text);
+          if (args.length !== 2 || args.some((arg) => arg.length === 0)) {
+            violations.push(`--${name}: ${raw} must take exactly two non-empty arguments`);
+          } else {
+            for (const arg of args) {
+              if (nestedCall.test(arg)) {
+                violations.push(`--${name}: ${raw} nests light-dark()`);
+              }
+              let bare = arg;
+              let previous = "";
+              while (bare !== previous) {
+                previous = bare;
+                bare = bare.replace(/\([^()]*\)/g, "");
+              }
+              for (const piece of bare.split(/\s+/).filter(Boolean)) {
+                if (geometry.test(piece)) {
+                  violations.push(
+                    `--${name}: ${raw} spells geometry "${piece}" (light-dark() takes colours only)`,
+                  );
+                }
               }
             }
           }
