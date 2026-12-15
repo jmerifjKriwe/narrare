@@ -5,11 +5,10 @@
 
 import { useTranslation } from "@shell/lib/i18n";
 import type { MessageKey } from "@shell/lib/i18n";
+import { Button } from "@shell/ui/button";
 import { Icon } from "@shell/ui/icons";
-import { Spinner } from "@shell/ui/spinner";
 import { type EmbeddingProfile, type WireError } from "../embeddingQuery";
 import {
-  BUTTON,
   CHIP,
   GHOST_BUTTON,
   CheckStamp,
@@ -68,34 +67,34 @@ export function ProfileRow({
         {testError !== null && <TestRefusalFace error={testError} />}
       </div>
       <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
-        <button
+        <Button
           type="button"
+          variant="secondary"
+          size="xs"
           data-testid={`embedding-test-${profile.id}`}
+          busy={testingId === profile.id}
+          busyLabel={t("settings.ai.embedding.profiles.testing")}
           disabled={testingId === profile.id}
           onClick={() => onTest(profile.id)}
-          className={BUTTON}
         >
-          {testingId === profile.id && <Spinner />}
-          {testingId === profile.id
-            ? t("settings.ai.embedding.profiles.testing")
-            : profile.last_checked_at !== null && profile.last_check_ok === false
-              ? t("settings.ai.embedding.profiles.retest")
-              : t("settings.ai.embedding.profiles.test")}
-        </button>
+          {profile.last_checked_at !== null && profile.last_check_ok === false
+            ? t("settings.ai.embedding.profiles.retest")
+            : t("settings.ai.embedding.profiles.test")}
+        </Button>
         <CheckStamp profile={profile} />
         {!profile.is_active && (
-          <button
+          <Button
             type="button"
+            variant="secondary"
+            size="xs"
             data-testid={`embedding-profile-activate-${profile.id}`}
+            busy={activatingId === profile.id}
+            busyLabel={t("settings.ai.embedding.catalog.activating")}
             disabled={activatingId === profile.id}
             onClick={() => onActivate(profile.id)}
-            className={BUTTON}
           >
-            {activatingId === profile.id && <Spinner />}
-            {activatingId === profile.id
-              ? t("settings.ai.embedding.catalog.activating")
-              : t("settings.ai.embedding.profiles.activate")}
-          </button>
+            {t("settings.ai.embedding.profiles.activate")}
+          </Button>
         )}
         <button
           type="button"

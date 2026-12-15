@@ -12,11 +12,13 @@ HUD's honest reset. The dossier panel, the client-side filters and the CRUD
 dialog ride the same real API the vitest pins mock at the client boundary.
 """
 
+import contextlib
 import re
+import threading
 from typing import TYPE_CHECKING
 
 import pytest
-from playwright.sync_api import FloatRect, Page, expect
+from playwright.sync_api import FloatRect, Page, Route, expect
 
 from app.capabilities.knowledge.e2e.helpers import (
     BOOT_TIMEOUT,
@@ -285,7 +287,8 @@ def test_the_edge_speaks_to_the_keyboard(page: Page, installed: Stack) -> None:
 def test_a_node_opens_its_dossier_and_the_edit_is_real(page: Page, installed: Stack) -> None:
     """The node click opens the shared dossier on the row's own facts; the
     relation card's door selects the other end; the edit dialog writes
-    through the real PATCH and the graph refetches the server's truth."""
+    through the real PATCH and the graph refetches the server's truth.
+    The dialog's cross hold (dirty) and busy-label swap ride the held PATCH."""
     novel_id = _seed_graph()
     _goto_graph(page, novel_id)
 
@@ -322,8 +325,46 @@ def test_a_node_opens_its_dossier_and_the_edit_is_real(page: Page, installed: St
     page.locator("#dossier-edit").click()
     dialog = page.get_by_role("dialog", name=t("knowledge.crud.editEntityTitle"))
     expect(dialog).to_be_visible()
+    # Task 3 pins on the shared Dialog: the cross stands enabled while the
+    # form is pristine and is held the moment an answer stands dirty.
+    cross = dialog.get_by_role("button", name=t("knowledge.crud.close"))
+    expect(cross).to_be_enabled()
     dialog.get_by_label(t("knowledge.crud.nameLabel")).fill("Vulkanbund")
-    dialog.get_by_role("button", name=t("knowledge.crud.save")).click()
+    expect(cross).to_be_disabled()
+    # The busy word swaps in while the PATCH is held at the route (the
+    # entity-interview leg's deterministic hold: the handler keeps the
+    # request and the test thread releases it), cross and cancel held.
+    held: list[Route] = []
+    reached = threading.Event()
+
+    def _hold_patch(route: Route) -> None:
+        if route.request.method != "PATCH":
+            route.continue_()
+            return
+        reached.set()
+        held.append(route)
+
+    page.route("**/api/knowledge/entities/*", _hold_patch)
+    try:
+        dialog.get_by_role("button", name=t("knowledge.crud.save")).click()
+        busy_save = dialog.get_by_role("button", name=t("knowledge.crud.busy"))
+        expect(busy_save).to_be_visible()
+        expect(busy_save).to_be_disabled()
+        expect(cross).to_be_disabled()
+        expect(dialog.get_by_role("button", name=t("knowledge.crud.cancel"))).to_be_disabled()
+        assert reached.wait(timeout=10), "the PATCH never reached the route handler"
+        with page.expect_response(
+            lambda answer: (
+                answer.request.method == "PATCH" and "/api/knowledge/entities/" in answer.url
+            )
+        ) as answered:
+            held.pop(0).continue_()
+        assert answered.value.status == 200
+    finally:
+        page.unroute("**/api/knowledge/entities/*", _hold_patch)
+        for route in held:
+            with contextlib.suppress(Exception):
+                route.continue_()
     expect(dialog).to_have_count(0)
     expect(dossier.get_by_role("heading", name="Vulkanbund")).to_be_visible()
     expect(page.get_by_test_id("graph-node").filter(has_text="Vulkanbund")).to_be_visible()

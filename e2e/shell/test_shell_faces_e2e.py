@@ -30,6 +30,7 @@ test releases it itself — no sleeping handler that could let a face pass
 vacuously. Every face carries its visibility assertions and the axe floor.
 """
 
+import re
 import time
 from contextlib import suppress
 from typing import TYPE_CHECKING
@@ -129,8 +130,14 @@ def test_the_route_loading_face_stands_while_the_chunk_pends(page: Page, install
         assert_accessible(page)
     finally:
         _release(page, "**/*StatisticsPage*", held)
+    expect(page.get_by_test_id("shell-route-loading")).to_be_hidden(timeout=30_000)
+    # Post-release completion is chunk download/compile + StatisticsPage mount +
+    # its data asks; under full-suite/CI load it exceeded the 30s budget
+    # (CI e2e-suites shell job 152454070375 at 6d8aa459b; local verify-all on
+    # 441957e70) while isolated runs pass in seconds — the heading must still
+    # appear, with a budget that covers the load-driven tail.
     expect(page.get_by_role("heading", name=t("writing.statistics.title"))).to_be_visible(
-        timeout=30_000
+        timeout=90_000
     )
 
 
@@ -149,3 +156,23 @@ def test_the_pending_face_stands_while_the_setup_gate_pends(page: Page, installe
     expect(page.get_by_role("heading", name=t("writing.statistics.title"))).to_be_visible(
         timeout=30_000
     )
+
+
+def test_the_language_menu_marks_the_current_language(page: Page, installed: Stack) -> None:
+    """Task 11: the chrome language menu carries the radio state — the
+    current language (Deutsch on the installed stack) is checked, the
+    others are not, and Escape folds the menu back onto the chip."""
+    page.goto(BASE + "/")
+    chip = page.get_by_role("button", name=re.compile("Sprache"))
+    expect(chip).to_be_visible(timeout=30_000)
+    chip.click()
+    menu = page.get_by_role("menu", name=t("shell.language"))
+    expect(menu).to_be_visible()
+    current = menu.get_by_role("menuitemradio", name=re.compile("Deutsch"))
+    expect(current).to_have_attribute("aria-checked", "true")
+    other = menu.get_by_role("menuitemradio", name=re.compile("English"))
+    expect(other).to_have_attribute("aria-checked", "false")
+    assert_accessible(page)
+    page.keyboard.press("Escape")
+    expect(menu).to_have_count(0)
+    expect(chip).to_be_focused()

@@ -744,6 +744,8 @@ describe("the profile form — its own dirty form", () => {
     // two buttons rest — no second click, no discard mid-flight.
     const busy = await screen.findByRole("button", { name: catalogText(de, "settings.saving") });
     expect((busy as HTMLButtonElement).disabled).toBe(true);
+    expect(busy.getAttribute("aria-busy")).toBe("true");
+    expect(busy.querySelector(".animate-spin")).not.toBeNull();
     expect(
       (screen.getByRole("button", { name: catalogText(de, "settings.discard") }) as HTMLButtonElement).disabled,
     ).toBe(true);
@@ -755,6 +757,20 @@ describe("the profile form — its own dirty form", () => {
       ).toBe(false),
     );
     expect(screen.queryByText(catalogText(de, "settings.saving"))).toBeNull();
+  });
+
+  it("Task 6 delta pins: the profile pair rides the shared Button at sm (33.04px -> 32px), gated on busy", async () => {
+    await open();
+    const save = saveButton();
+    expect(save.className).toContain("h-8 px-3 text-meta");
+    expect(save.className).toContain("bg-primary");
+    expect(save.className).toContain("hover:bg-primary/90");
+    expect(save.disabled).toBe(false);
+    expect(save.querySelector(".animate-spin")).toBeNull();
+    const discard = screen.getByRole("button", { name: catalogText(de, "settings.discard") }) as HTMLButtonElement;
+    expect(discard.className).toContain("h-8 px-3 text-meta");
+    expect(discard.className).toContain("hover:bg-soft hover:text-foreground");
+    expect(discard.disabled).toBe(false);
   });
 
   it("a 422 refusal names itself, keeps the answers, and the retry re-runs the ask", async () => {

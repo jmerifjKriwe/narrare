@@ -7,9 +7,9 @@
  * error with a retry) and the destructive calm for the delete
  * (role="alertdialog", focus on the safe answer, Escape cancels, the scrim
  * does NOT dismiss, the loss named before it happens). The keyboard
- * discipline rides the shell's one home (`@shell/ui/modalKeys`): the trap
- * and the wrap shared, the Escape answer each dialog's own and a held one
- * spoken instead of swallowed (#1024).
+ * discipline is the shared Dialog's (`@shell/ui/dialog` over
+ * `@shell/ui/modalKeys`): the trap and the wrap shared, the Escape answer
+ * each dialog's own and a held one spoken instead of swallowed (#1024).
  *
  * The fields are the row's real ones only — the title (never blank, the
  * chapters' rule), the free-text date label with its hint, the
@@ -25,10 +25,10 @@
  * destructive remove as the draft's inspector does; it hands the event to
  * the page, which opens the confirm.
  *
- * The module imports no other capability (rule 1): the busy spinner, the
- * error line and the modal frame are re-owned here on the shell's tokens,
- * the knowledge family's geometry, speaking the planning catalog's own
- * words.
+ * The module imports no other capability (rule 1): the frame is the
+ * shared Dialog wearing this family's faces as slot content
+ * (`timelinePrimitives`), the error line stays re-owned there on the
+ * shell's tokens, and the words are the planning catalog's own.
  */
 
 export { CreateEventDialog, DeleteEventDialog, EditEventDialog } from "./eventDialogs";

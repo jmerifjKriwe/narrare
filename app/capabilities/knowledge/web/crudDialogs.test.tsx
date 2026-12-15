@@ -152,6 +152,17 @@ describe("EditEntityDialog", () => {
     expect(screen.queryByText(catalogText(de, "knowledge.crud.editRetypeVoiceNote"))).toBeNull();
   });
 
+  it("the form header row holds heading and close cross together in one justify-between row", () => {
+    mount(harnessEdit);
+    openDialog();
+    const dialog = screen.getByRole("dialog");
+    const heading = screen.getByRole("heading", { name: catalogText(de, "knowledge.crud.editEntityTitle") });
+    const cross = screen.getByRole("button", { name: catalogText(de, "knowledge.crud.close") });
+    expect(dialog.contains(heading)).toBe(true);
+    expect(cross.parentElement).toBe(heading.parentElement);
+    expect(heading.parentElement?.className).toContain("justify-between");
+  });
+
   it("a blank name is refused before the wire — the required guard", () => {
     mount(harnessEdit);
     openDialog();
@@ -874,5 +885,155 @@ describe("Task 7 fix round 1: the dialogs' retry doors meet the dense floor (D3)
     const alert = await screen.findByRole("alert");
     const retry = within(alert).getByRole("button", { name: new RegExp(catalogText(de, "knowledge.crud.retry")) });
     expect(retry.className).toContain("min-h-6");
+  });
+});
+
+describe("Task 3 pins: the shared-Dialog face contract (panel, heading, cross, badge)", () => {
+  // Literal class contracts, independent of the implementation consts:
+  // these strings are the faces the shared Dialog must reproduce through
+  // its replacement slots, overscroll included (the bespoke Modal appended
+  // [overscroll-behavior:contain] at render; the consts alone lack it).
+  const FOCUS_RING = "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
+  const FORM_PANEL_PIN =
+    "max-h-[calc(100vh-2rem)] w-full max-w-sm space-y-3 overflow-y-auto rounded-[var(--radius-control)] border border-border bg-panel p-5 shadow-overlay [overscroll-behavior:contain]";
+  const CONFIRM_PANEL_PIN =
+    "max-h-[calc(100vh-2rem)] w-full max-w-xs space-y-2.5 overflow-y-auto rounded-[var(--radius-control)] border border-border bg-panel p-4 text-center shadow-overlay [overscroll-behavior:contain]";
+  const SCRIM_PIN =
+    "fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[1px] [overscroll-behavior:contain]";
+  const SERIF_HEADING_PIN = "[font-family:var(--font-serif)] text-body font-semibold text-foreground";
+  const CROSS_PIN =
+    "flex h-6 w-6 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:text-foreground " +
+    FOCUS_RING;
+
+  it("form face: exact panel/scrim strings, serif heading wired by id, one cross — enabled pristine, held while dirty", () => {
+    const Harness = harness((close) => <EditEntityDialog entity={MAYA} openerId="opener" onClose={close} />);
+    mount(Harness);
+    openDialog();
+    const panel = screen.getByRole("dialog");
+    expect(panel.className).toBe(FORM_PANEL_PIN);
+    expect(screen.getByTestId("modal-scrim").className).toBe(SCRIM_PIN);
+    const heading = screen.getByRole("heading", { name: catalogText(de, "knowledge.crud.editEntityTitle") });
+    expect(heading.className).toBe(SERIF_HEADING_PIN);
+    expect(heading.id).not.toBe("");
+    expect(panel.getAttribute("aria-labelledby")).toBe(heading.id);
+    // A form dialog carries no body description id.
+    expect(panel.getAttribute("aria-describedby")).toBeNull();
+    // Landing: the name field (existing suites pin the return to the opener).
+    expect(document.activeElement).toBe(
+      screen.getByLabelText(catalogText(de, "knowledge.crud.nameLabel")),
+    );
+    const crosses = screen.getAllByRole("button", { name: catalogText(de, "knowledge.crud.close") });
+    expect(crosses).toHaveLength(1);
+    const cross = crosses[0] as HTMLButtonElement;
+    expect(cross.disabled).toBe(false);
+    expect(cross.className.trim()).toBe(CROSS_PIN);
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.nameLabel")), {
+      target: { value: "Maya" },
+    });
+    expect(cross.disabled).toBe(true);
+    expect(cross.className.trim()).toBe(CROSS_PIN + " cursor-not-allowed opacity-50");
+    expect(screen.getAllByRole("button", { name: catalogText(de, "knowledge.crud.close") })).toHaveLength(1);
+  });
+
+  it("confirm face: exact panel string, badge above the heading, heading/body ids wired, no cross, landing on the safe answer", () => {
+    const Harness = harness((close) => (
+      <DeleteEntityDialog entity={MAYA} relationCount={2} openerId="opener" onClose={close} />
+    ));
+    mount(Harness);
+    openDialog();
+    const panel = screen.getByRole("alertdialog");
+    expect(panel.className).toBe(CONFIRM_PANEL_PIN);
+    expect(screen.getByTestId("modal-scrim").className).toBe(SCRIM_PIN);
+    const heading = screen.getByRole("heading", { name: catalogText(de, "knowledge.crud.deleteEntityTitle") });
+    expect(heading.className).toBe(SERIF_HEADING_PIN);
+    expect(panel.getAttribute("aria-labelledby")).toBe(heading.id);
+    const body = document.getElementById(panel.getAttribute("aria-describedby") ?? "");
+    expect(body?.className).toBe("mt-0.5 text-meta leading-snug text-muted");
+    expect(body?.textContent).toContain("Dr. Maya Chen");
+    const badge = Array.from(panel.querySelectorAll("div")).find(
+      (el) =>
+        el.className ===
+        "mx-auto flex h-8 w-8 items-center justify-center rounded-full border border-danger/30 bg-danger/10 text-danger",
+    );
+    expect(badge).toBeDefined();
+    expect(badge?.parentElement).toBe(panel);
+    expect(badge!.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The confirm face stands without a cross.
+    expect(screen.queryByRole("button", { name: catalogText(de, "knowledge.crud.close") })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.cancel") }));
+  });
+
+  it("busy face: the save label swaps to the busy word, cancel and cross are held", async () => {
+    let resolve: (value: ReturnType<typeof reply.patch<"/api/knowledge/entities/{entity_id}", 200>>) => void = () => {};
+    api.PATCH.mockImplementation(() => new Promise((r) => { resolve = r; }));
+    const Harness = harness((close) => <EditEntityDialog entity={MAYA} openerId="opener" onClose={close} />);
+    mount(Harness);
+    openDialog();
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.nameLabel")), { target: { value: "Maya" } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.save") }));
+    const busySave = await screen.findByRole("button", { name: catalogText(de, "knowledge.crud.busy") });
+    expect(busySave.textContent?.trim()).toBe(catalogText(de, "knowledge.crud.busy"));
+    expect((busySave as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: catalogText(de, "knowledge.crud.cancel") }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: catalogText(de, "knowledge.crud.close") }) as HTMLButtonElement).disabled).toBe(true);
+    resolve(reply.patch("/api/knowledge/entities/{entity_id}", 200, MAYA));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+});
+
+describe("Task 3 sanctioned delta: the footer pairs ride the shared Button at the sm rung", () => {
+  // Measured bespoke heights (tokens): text-meta line 0.75rem x 1.42 =
+  // 17.04px + py-1.5 12px = 29.04px borderless, +2px border on the
+  // bordered door -> footer row 31.04px. Nearest rung sm (h-8 = 32px,
+  // ~1px on the row; spec §3(a)) — the identical bespoke pair in
+  // GoalSetter rides sm. Labels and gating are unchanged (pinned above
+  // and in the family suites); only the door face is the shared one.
+  it("form pair: cancel secondary, save primary busy-labelled, both h-8", async () => {
+    let resolve: (value: ReturnType<typeof reply.patch<"/api/knowledge/entities/{entity_id}", 200>>) => void = () => {};
+    api.PATCH.mockImplementation(() => new Promise((r) => { resolve = r; }));
+    const Harness = harness((close) => <EditEntityDialog entity={MAYA} openerId="opener" onClose={close} />);
+    mount(Harness);
+    openDialog();
+    const cancel = screen.getByRole("button", { name: catalogText(de, "knowledge.crud.cancel") });
+    const save = screen.getByRole("button", { name: catalogText(de, "knowledge.crud.save") });
+    expect(cancel.className).toContain("h-8");
+    expect(cancel.className).toContain("border-border");
+    expect(cancel.className).toContain("bg-card");
+    expect(save.className).toContain("h-8");
+    expect(save.className).toContain("bg-primary");
+    expect(save.className).toContain("hover:bg-primary/90");
+    expect(save.className).not.toContain("opacity-95");
+    expect(save.className).not.toContain("py-1.5");
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.nameLabel")), { target: { value: "Maya" } });
+    fireEvent.click(save);
+    const busySave = await screen.findByRole("button", { name: catalogText(de, "knowledge.crud.busy") });
+    expect(busySave.getAttribute("aria-busy")).toBe("true");
+    expect(busySave.querySelector(".animate-spin")).not.toBeNull();
+    resolve(reply.patch("/api/knowledge/entities/{entity_id}", 200, MAYA));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("confirm pair: safe answer primary, destructive answer destructive, both h-8, consequence title kept", () => {
+    const Harness = harness((close) => (
+      <DeleteEntityDialog entity={MAYA} relationCount={2} openerId="opener" onClose={close} />
+    ));
+    mount(Harness);
+    openDialog();
+    const cancel = screen.getByRole("button", { name: catalogText(de, "knowledge.crud.cancel") });
+    const confirm = screen.getByRole("button", { name: catalogText(de, "knowledge.crud.deleteConfirm") });
+    expect(cancel.className).toContain("h-8");
+    expect(cancel.className).toContain("bg-primary");
+    // The exact shared-Button destructive face at sm (variant + size +
+    // the base string; trimmed only for buttonClassName's trailing
+    // template space) — a bare "border-danger" substring would also have
+    // matched the retired bespoke border-danger/40 door.
+    expect(confirm.className.trim()).toBe(
+      "inline-flex items-center justify-center gap-1.5 rounded-[var(--radius-control)] transition-colors disabled:cursor-not-allowed disabled:opacity-60 border border-danger text-danger hover:bg-danger/10 h-8 px-3 text-meta focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus",
+    );
+    // Maya is a character: the consequence title is the voice-aware note
+    // (the branch's delete copy), not the bare entity note.
+    expect(confirm.getAttribute("title")).toBe(
+      catalogText(de, "knowledge.crud.deleteEntityNoteWithProfile"),
+    );
   });
 });

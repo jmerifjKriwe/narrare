@@ -3,18 +3,13 @@
  * over the dialog primitives.
  */
 
-import { useId, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { KnowledgeDocument } from "@shell/lib/api/client";
 import { useTranslation } from "@shell/lib/i18n";
 import { useDeleteDocument } from "./knowledgeQuery";
 import { useEscapeRefusal } from "@shell/ui/modalKeys";
 import {
-  CONFIRM_PANEL,
-  SERIF,
-  ConfirmBadge,
-  ConfirmFooter,
-  ErrorLine,
-  Modal,
+  KnowledgeDeleteConfirm,
 } from "./dialogPrimitives";
 
 // --- The document delete (W5 Task 6 — the sources archive) ------------------
@@ -48,8 +43,6 @@ export function DeleteDocumentDialog({
 
   const cancelRef = useRef<HTMLButtonElement | null>(null);
   const retiredRef = useRef(false);
-  const headingId = useId();
-  const bodyId = useId();
 
   function confirm() {
     setError(false);
@@ -63,40 +56,19 @@ export function DeleteDocumentDialog({
   }
 
   return (
-    <Modal
+    <KnowledgeDeleteConfirm
+      title={t("knowledge.sources.deleteTitle")}
+      body={t("knowledge.sources.deleteBody", { title: document.title, count: document.chunk_count })}
+      confirmTitle={t("knowledge.sources.deleteNote")}
       openerId={openerId}
-      role="alertdialog"
-      headingId={headingId}
-      bodyId={bodyId}
-      onDismiss={() => {
-        if (!busy) onClose();
-      }}
-      {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
-      scrimDismiss={false}
-      focusRef={cancelRef}
-      panelClassName={CONFIRM_PANEL}
+      busy={busy}
+      error={error}
+      onClose={onClose}
+      refusal={escapeRefusal}
+      cancelRef={cancelRef}
       survivorFocusId={fallbackFocusId}
       retiredRef={retiredRef}
-    >
-      <ConfirmBadge icon="trash" />
-      <div>
-        <h2 id={headingId} className={`${SERIF} text-body font-semibold text-foreground`}>
-          {t("knowledge.sources.deleteTitle")}
-        </h2>
-        <p id={bodyId} className="mt-0.5 text-meta leading-snug text-muted">
-          {t("knowledge.sources.deleteBody", { title: document.title, count: document.chunk_count })}
-        </p>
-      </div>
-      {error && <ErrorLine message={t("knowledge.crud.deleteError")} onRetry={confirm} />}
-      <ConfirmFooter
-        busy={busy}
-        confirmTitle={t("knowledge.sources.deleteNote")}
-        busyLabel={t("knowledge.crud.deleteBusy")}
-        confirmLabel={t("knowledge.crud.deleteConfirm")}
-        onCancel={onClose}
-        onConfirm={confirm}
-        cancelRef={cancelRef}
-      />
-    </Modal>
+      onConfirm={confirm}
+    />
   );
 }

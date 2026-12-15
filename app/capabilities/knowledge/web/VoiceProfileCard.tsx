@@ -24,7 +24,9 @@ import { CARD_EYEBROW, FOCUS } from "@shell/ui/card";
 import { Icon } from "@shell/ui/icons";
 import { Input } from "@shell/ui/input";
 
-import { ErrorLine, Spinner } from "./dialogPrimitives";
+import { Spinner } from "@shell/ui/spinner";
+
+import { ErrorLine } from "./dialogPrimitives";
 import {
   useUpdateVoiceProfile,
   useVoiceProfileQuery,

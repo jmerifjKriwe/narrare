@@ -25,6 +25,7 @@
 import { useState, type FormEvent } from "react";
 import type { Model, Provider, Preset } from "@shell/lib/api/client";
 import { useTranslation } from "@shell/lib/i18n";
+import { Button } from "@shell/ui/button";
 import { Icon } from "@shell/ui/icons";
 import {
   useCreateProvider,
@@ -415,14 +416,25 @@ export function ProvidersSection({
             </div>
             {createError !== null && <FamilyFace error={createError} />}
             <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
-              <button
+              {/* Task 6 (§3(a)): shared Button primary at xs — bespoke 29.94px
+                  (text-label 17.94 + py-1.5 12) -> 28px; the plus lead stands
+                  in both faces, the spinner joins it while busy. */}
+              <Button
                 type="submit"
+                variant="primary"
+                size="xs"
+                busy={createBusy}
+                busyLabel={
+                  <>
+                    <Icon name="plus" size={15} />
+                    {t("settings.saving")}
+                  </>
+                }
                 disabled={createBusy}
-                className={`inline-flex items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-4 py-1.5 text-label font-semibold text-primary-foreground shadow-card transition-colors hover:opacity-95 ${FOCUS} ${createBusy ? "cursor-not-allowed opacity-60" : ""}`}
               >
                 <Icon name="plus" size={15} />
-                {createBusy ? t("settings.saving") : t("settings.ai.create.submit")}
-              </button>
+                {t("settings.ai.create.submit")}
+              </Button>
             </div>
           </form>
         )}

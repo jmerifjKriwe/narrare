@@ -8,7 +8,7 @@
  * a topic bound to another surface must never appear; catalogs are real.
  */
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { createElement, type ReactNode } from "react";
+import { createElement, useRef, useState, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const FIXTURES = vi.hoisted(() => {
@@ -88,6 +88,7 @@ vi.mock("../lib/generated/help", () => ({
 import { helpFor } from "../lib/generated/help";
 import { applyLocale } from "../lib/locale";
 import { ShellOverlayProvider } from "../lib/shellOverlays";
+import { FOCUS } from "../ui/card";
 import { HelpCentreDialog } from "./HelpCentreDialog";
 
 const FALLBACK_HINT = "Shown in English — this topic has no translation in your language yet.";
@@ -289,23 +290,181 @@ describe("HelpCentreDialog — the modal discipline", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
 
-    // The panel's own close (the scrim outside it carries the same name).
+    // The panel's own close cross (the scrim carries no button).
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
     expect(onClose).toHaveBeenCalledTimes(2);
   });
 
-  it("a press on the scrim closes through onClose", async () => {
+  it("a press on the scrim closes through onClose, and the scrim is no tab stop", async () => {
     const onClose = vi.fn();
     renderDialog("help-centre", onClose);
 
     const dialog = await screen.findByRole("dialog");
     expect(dialog.getAttribute("aria-modal")).toBe("true");
-    const scrim = screen
-      .getAllByRole("button", { name: "Close" })
-      .find((button) => button.closest("[role='dialog']") === null);
-    expect(scrim).toBeDefined();
-    fireEvent.click(scrim as HTMLElement);
+    // The Dialog scrim is a presentation surface, not a focusable close
+    // button (spec §4 recorded delta): the panel's cross is the only
+    // Close control, and a press on the scrim itself closes.
+    const scrim = screen.getByTestId("dialog-scrim");
+    expect(scrim.tagName).toBe("DIV");
+    expect(scrim.getAttribute("tabindex")).toBeNull();
+    expect(within(dialog).getAllByRole("button", { name: "Close" })).toHaveLength(1);
+    fireEvent.mouseDown(scrim);
 
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe("HelpCentreDialog — the migration pins (Issue #1397 Task 10)", () => {
+  const PANEL_CLASS =
+    "relative flex max-h-[85vh] w-full max-w-4xl flex-col rounded-[var(--radius-control)] border border-border bg-surface-container-lowest shadow-overlay [overscroll-behavior:contain]";
+  const CROSS_CLASS = `shrink-0 rounded-[var(--radius-sm)] p-1 text-muted transition-colors hover:bg-surface-container-low hover:text-foreground ${FOCUS}`;
+
+  it("focus lands on the close cross when the dialog opens", async () => {
+    renderDialog("help-centre");
+
+    const dialog = await screen.findByRole("dialog");
+    const cross = within(dialog).getByRole("button", { name: "Close" });
+    await waitFor(() => expect(document.activeElement).toBe(cross));
+  });
+
+  it("pins the exact panel, heading, cross and scrim strings", async () => {
+    renderDialog("help-centre");
+
+    const dialog = screen.getByTestId("help-centre-dialog");
+    expect(dialog.className).toBe(PANEL_CLASS);
+    const heading = within(dialog).getByRole("heading", { name: "Help Centre" });
+    expect(dialog.getAttribute("aria-labelledby")).toBe(heading.id);
+    expect(heading.className).toBe("flex items-center gap-2 text-title font-semibold text-foreground");
+    expect(heading.parentElement?.className).toBe(
+      "flex items-start justify-between gap-4 border-b border-rule px-6 py-4",
+    );
+
+    const cross = within(dialog).getByRole("button", { name: "Close" });
+    expect(cross.className).toBe(CROSS_CLASS);
+    expect(cross.querySelector("svg")?.getAttribute("width")).toBe("16");
+
+    // The Dialog's scrim: the token scrim at the one blur plus the
+    // overscroll gain, and no tab stop — the only Close button standing
+    // is the panel's cross (spec §4 recorded delta).
+    const scrim = screen.getByTestId("dialog-scrim");
+    expect(scrim.tagName).toBe("DIV");
+    expect(scrim.getAttribute("tabindex")).toBeNull();
+    expect(scrim.className).toBe(
+      "fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[1px] [overscroll-behavior:contain]",
+    );
+    expect(screen.getAllByRole("button", { name: "Close" })).toHaveLength(1);
+  });
+
+  it("pins the inner scrollers and their exact strings", async () => {
+    renderDialog("help-centre");
+
+    const dialog = await screen.findByRole("dialog");
+    const nav = within(dialog).getByRole("navigation", { name: "Help Centre" });
+    expect(nav.className).toBe(
+      "max-h-56 shrink-0 overflow-y-auto border-b border-rule px-4 py-4 md:max-h-none md:w-72 md:border-b-0 md:border-r",
+    );
+    const scroller = dialog.querySelector("[tabindex='0']");
+    expect(scroller?.className).toBe(`min-h-0 flex-1 overflow-y-auto px-6 py-4 ${FOCUS}`);
+    expect(scroller?.parentElement?.className).toBe("flex min-h-0 flex-1 flex-col md:flex-row");
+    // The caller-owned row rides inside the pinned children region: the
+    // region is the nearest scroll host, the row its flex child.
+    expect(scroller?.parentElement?.parentElement?.className).toBe("flex min-h-0 flex-1 flex-col");
+  });
+
+  // The opener harness: a real opener button handed over by ref (no id —
+  // the TopBar help door's shape), closable by Escape through local state.
+  function OpenerHarness() {
+    const [open, setOpen] = useState(true);
+    const [showOpener, setShowOpener] = useState(true);
+    const openerRef = useRef<HTMLButtonElement | null>(null);
+    return createElement(
+      "div",
+      null,
+      showOpener
+        ? createElement("button", { type: "button", ref: openerRef }, "Harness opener")
+        : null,
+      createElement(
+        "button",
+        { type: "button", "data-testid": "drop-opener", onClick: () => setShowOpener(false) },
+        "Drop opener",
+      ),
+      createElement(HelpCentreDialog, {
+        surface: "help-centre",
+        open,
+        onClose: () => setOpen(false),
+        returnFocusTo: openerRef,
+      }),
+    );
+  }
+
+  function renderHarness() {
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(
+        ShellOverlayProvider,
+        null,
+        createElement("main", { id: "main", tabIndex: -1 }),
+        children,
+      );
+    return render(createElement(OpenerHarness), { wrapper });
+  }
+
+  it("Escape closes and returns focus to the opener", async () => {
+    renderHarness();
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toBeTruthy();
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const opener = screen.getByRole("button", { name: "Harness opener" });
+    await waitFor(() => expect(document.activeElement).toBe(opener));
+  });
+
+  it("Escape returns focus to the ref-less opener, not #main (capture precedes the Dialog landing)", async () => {
+    function RefLessHarness() {
+      const [open, setOpen] = useState(false);
+      return createElement(
+        "div",
+        null,
+        createElement("button", { type: "button", onClick: () => setOpen(true) }, "Ref-less opener"),
+        createElement(HelpCentreDialog, {
+          surface: "help-centre",
+          open,
+          onClose: () => setOpen(false),
+        }),
+      );
+    }
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(
+        ShellOverlayProvider,
+        null,
+        createElement("main", { id: "main", tabIndex: -1 }),
+        children,
+      );
+    render(createElement(RefLessHarness), { wrapper });
+    const opener = screen.getByRole("button", { name: "Ref-less opener" });
+    opener.focus();
+    fireEvent.click(opener);
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Close" })));
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(document.activeElement).toBe(opener);
+    expect(document.activeElement).not.toBe(document.getElementById("main"));
+  });
+
+  it("focus falls to #main when the opener is gone at close", async () => {
+    renderHarness();
+
+    await screen.findByRole("dialog");
+    fireEvent.click(screen.getByTestId("drop-opener"));
+    expect(screen.queryByRole("button", { name: "Harness opener" })).toBeNull();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() =>
+      expect(document.activeElement).toBe(document.getElementById("main")),
+    );
   });
 });

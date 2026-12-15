@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "./button";
 import { Icon } from "./icons";
 import { Spinner } from "./spinner";
+import { FOCUS } from "./card";
 
 /**
  * The feedback family (Task 4, D6): the `animate-pulse` loaders and the
@@ -106,6 +107,42 @@ export function ErrorState({
             </Button>
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+/** The loss-free error line with the retry that re-runs the very ask —
+ *  the shelf quick menu's gentle error, inside the panel. `tall` is the
+ *  knowledge and planning families' min-height spelling of the retry. */
+export function ErrorLine({
+  message,
+  retryLabel,
+  onRetry,
+  tall = false,
+}: {
+  message: string;
+  retryLabel: string;
+  onRetry: () => void;
+  tall?: boolean;
+}) {
+  return (
+    <div role="alert" className="rounded-[var(--radius-control)] border border-rule border-l-2 border-l-danger bg-surface-container-lowest p-2.5 text-left">
+      <div className="flex items-start gap-1.5">
+        <span className="mt-0.5 shrink-0 text-danger">
+          <Icon name="warning" size={14} />
+        </span>
+        <div className="flex-1">
+          <p className="text-meta leading-tight text-foreground">{message}</p>
+          <button
+            type="button"
+            onClick={onRetry}
+            className={`mt-1 inline-flex ${tall ? "min-h-6 " : ""}items-center gap-1 text-meta font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
+          >
+            {retryLabel}
+            <Icon name="refresh" size={12} />
+          </button>
+        </div>
       </div>
     </div>
   );
