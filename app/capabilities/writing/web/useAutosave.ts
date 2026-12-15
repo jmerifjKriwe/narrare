@@ -99,31 +99,49 @@ export function useAutosave(
   // The body awaiting the wire. Replaced, never patched in place — a newer
   // body mid-flight is a new attempt, and the reference tells them apart.
   const pending = useRef<string | null>(null);
+  // Bumped when the draft is dropped (or retired at a document
+  // re-initialization) or the hook goes away: an answer that lands after
+  // that belongs to an attempt nobody is waiting for.
+  const generation = useRef(0);
+  // The conflict face's one shot: the next write ignores the stamp — the
+  // explicit overwrite — then the guard resumes from the landed answer.
+  const overwriteNext = useRef(false);
   // The prose stamp the document was initialized from, captured when the
   // editor re-initializes — a scene change or the zen swap's fresh read —
   // and advanced only by this hook's landed saves. It is deliberately NOT
   // re-read on an ordinary prop change: a background refetch after another
   // tab's save must not hand the stale document the newer stamp.
   const documentKey = `${sceneId ?? "none"}:${documentEpoch}`;
+  // The document key the reset effect below last saw: initialization
+  // records the first key, so the effect fires only on a later change —
+  // exactly the renders where the stamp block above retired a draft.
+  const retiredKey = useRef(documentKey);
   const stamp = useRef<{ key: string; version: string | null }>({
     key: documentKey,
     version: bodyVersion,
   });
   if (stamp.current.key !== documentKey) {
     stamp.current = { key: documentKey, version: bodyVersion };
+    // Retire the old document's draft with its stamp: a body typed into
+    // the pre-accept (or pre-undo) document must never be written under
+    // the stamp the re-initialized document just adopted — the CAS would
+    // pass and the typed body would silently overwrite what the accept
+    // or undo landed. The new document starts with nothing pending;
+    // in-flight answers belong to the retired generation.
+    pending.current = null;
+    overwriteNext.current = false;
+    generation.current += 1;
+    if (timer.current !== null) {
+      clearTimeout(timer.current);
+      timer.current = null;
+    }
   }
-  // The conflict face's one shot: the next write ignores the stamp — the
-  // explicit overwrite — then the guard resumes from the landed answer.
-  const overwriteNext = useRef(false);
   const id = useRef(sceneId);
   id.current = sceneId;
   const chapter = useRef(chapterId);
   chapter.current = chapterId;
   const novel = useRef(novelId);
   novel.current = novelId;
-  // Bumped when the draft is dropped or the hook goes away: an answer that
-  // lands after that belongs to an attempt nobody is waiting for.
-  const generation = useRef(0);
   // The tail of the write queue. Never rejects: `attempt` resolves every path.
   const writes = useRef<Promise<FlushOutcome>>(Promise.resolve("clean"));
 
@@ -247,6 +265,24 @@ export function useAutosave(
     setConflict(false);
     setStatus("idle");
   }, []);
+
+  // The retirement's other half (the render-phase block above may not
+  // setState): once the key change commits, the old document's conflict
+  // face and engaged status must not stand on the new document — an
+  // in-flight answer retired as `stale` touches neither, and an undo
+  // restoring a clean body would otherwise keep showing the conflict.
+  // Trigger: only a documentKey change past the initial one (scene
+  // switch, zen swap, undo restore — the same renders that retired the
+  // draft). Mount (initial key already recorded) and ordinary saves
+  // (key unchanged) never fire it, so a draft typed into the new
+  // document right after the bump keeps its `saving` untouched.
+  useEffect(() => {
+    if (retiredKey.current === documentKey) return;
+    retiredKey.current = documentKey;
+    conflictRef.current = false;
+    setConflict(false);
+    setStatus("idle");
+  }, [documentKey]);
 
   /** The live document's stamp, read at call time — never the cache row. */
   const documentVersion = useCallback((): string | null => stamp.current.version, []);

@@ -301,8 +301,12 @@ class ProposalMixin(WritingServiceBase):
         if first < 0 or body.find(payload.passage, first + 1) >= 0:
             raise SelectionUnresolvedError
         base_start = first
-        # The read transaction ends here: nothing reads the database while
-        # the provider answers (the chat turn's own order). A lost key
+        # The read transaction ends here: the commit releases the scene
+        # row — no lock on it is held while the provider answers (the
+        # chat turn's own order). require_provider opens a fresh pool
+        # transaction for its resolution reads, and that transaction
+        # stays open across the generation below; what it never holds
+        # is the scene row's lock. A lost key
         # (KeyUnavailableError, 503 key-unavailable) and a missing or
         # disabled provider (NotConfiguredError, coded 409) pass through
         # unchanged — their own codes name the remedy, and no call ran, so

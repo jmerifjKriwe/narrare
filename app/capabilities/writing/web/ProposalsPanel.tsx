@@ -312,8 +312,11 @@ export function ProposalsPanel({
                     </span>
                   )}
 
-                  {hunk.status === "pending" && !isStale && (
+                  {hunk.status === "pending" && (
                     <div className="flex items-center justify-end gap-1.5 border-t border-border pt-2">
+                      {/* Discard writes no scene text, so it stays offered
+                          on a stale card; only Accept is stamp-refused
+                          there and is not offered at all. */}
                       <button
                         type="button"
                         data-testid="proposal-hunk-discard"
@@ -323,15 +326,17 @@ export function ProposalsPanel({
                       >
                         {t("writing.workspace.proposals.discard")}
                       </button>
-                      <button
-                        type="button"
-                        data-testid="proposal-hunk-accept"
-                        disabled={busyId !== null}
-                        onClick={() => void handleAccept(proposal, hunk)}
-                        className={`${ACCEPT_BUTTON} ${FOCUS}`}
-                      >
-                        {t("writing.workspace.proposals.accept")}
-                      </button>
+                      {!isStale && (
+                        <button
+                          type="button"
+                          data-testid="proposal-hunk-accept"
+                          disabled={busyId !== null}
+                          onClick={() => void handleAccept(proposal, hunk)}
+                          className={`${ACCEPT_BUTTON} ${FOCUS}`}
+                        >
+                          {t("writing.workspace.proposals.accept")}
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>

@@ -36,6 +36,12 @@ dispatches on it — the one line that tells an interview from any other prompt.
 """
 
 PURPOSE_FREE_CHAT = "free-chat"
+"""The free chat's purpose: a conversational answer from the sources and the transcript.
+
+Like the interview's, the template declares it on its first line, the free
+chat's contract requires it, and the fake dispatches on it — onto the prose
+path, never a structured shape.
+"""
 
 PURPOSE_REWRITE = "rewrite-passage"
 """The rewrite prompt's purpose: return the passage rewritten, nothing else.
@@ -46,12 +52,6 @@ altered passage, never a structured shape. The builder chose the purpose
 marker over ``response_schema``: the answer is canonical prose text, and a
 JSON envelope would make every provider invent escaping the diff then has
 to undo byte-exactly.
-"""
-"""The free chat's purpose: a conversational answer from the sources and the transcript.
-
-Like the interview's, the template declares it on its first line, the free
-chat's contract requires it, and the fake dispatches on it — onto the prose
-path, never a structured shape.
 """
 
 TYPE_PREFIX = "TYPE: "

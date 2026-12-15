@@ -196,6 +196,10 @@ describe("the proposals panel faces", () => {
       await screen.findByText(catalogText(de, "writing.workspace.proposals.staleBody")),
     ).toBeTruthy();
     expect(screen.queryByTestId("proposal-hunk-accept")).toBeNull();
+    // Per-hunk discard stays offered on the stale card (it writes no scene
+    // text); only Accept is stamp-refused and hidden.
+    const card = screen.getByTestId("proposal-hunk-card");
+    expect(within(card).getByTestId("proposal-hunk-discard")).toBeTruthy();
     expect(screen.getByTestId("proposal-regenerate")).toBeTruthy();
     expect(screen.getByTestId("proposal-discard")).toBeTruthy();
   });

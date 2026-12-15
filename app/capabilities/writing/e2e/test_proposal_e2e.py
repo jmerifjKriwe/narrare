@@ -136,9 +136,26 @@ def test_rewrite_accept_per_hunk_then_stale_refusal(page: Page, installed: Stack
     assert _stored_body(scene_id) == edited
     assert_accessible(page)
 
-    # Discard the stale proposal: the panel stands empty again.
-    panel.get_by_test_id("proposal-discard").click()
+    # Discard the last pending hunk per-hunk, on the stale card itself
+    # (spec §10: discard hunk 3). With two hunks accepted the server's
+    # recompute lands the proposal `applied` — the panel lists no applied
+    # state, so the card leaves and the empty hint stands; the applied
+    # list proves the landing honestly beyond the disappearance.
+    page.get_by_test_id("proposal-hunk-card").nth(2).get_by_test_id("proposal-hunk-discard").click()
     expect(panel.get_by_text(EMPTY_HINT)).to_be_visible(timeout=15_000)
     expect(page.get_by_test_id("proposal-hunk-card")).to_have_count(0)
+    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+        applied_response = client.get(
+            f"/api/writing/novels/{novel_id}/scenes/{scene_id}/proposals",
+            params={"status": "applied"},
+        )
+    applied_response.raise_for_status()
+    applied_rows = applied_response.json()
+    assert len(applied_rows) == 1
+    assert applied_rows[0]["status"] == "applied"
+    hunk_statuses = [
+        hunk["status"] for hunk in sorted(applied_rows[0]["hunks"], key=lambda h: h["ordinal"])
+    ]
+    assert hunk_statuses == ["accepted", "accepted", "discarded"]
     assert _stored_body(scene_id) == edited
     assert_accessible(page)
