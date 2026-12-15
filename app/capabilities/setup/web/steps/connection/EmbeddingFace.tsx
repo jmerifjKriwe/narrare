@@ -590,6 +590,8 @@ export function EmbeddingFace({
                       An unrelated card's download does not close it. */}
                   {isSelected && !downloadingHere && (
                     <div className="mt-1 flex w-full items-center border-t border-rule pt-3">
+                      {/* Task 7 (§3(a)): shared Button busy — secondary md
+                          (36px row, delta 0) as bespoke, gating unchanged. */}
                       {probe.status === "failed" ? (
                         <div className="flex w-full flex-col gap-3 rounded-[var(--radius-surface)] border border-danger/35 bg-danger/10 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between">
                           <div className="flex items-start gap-2.5 text-danger sm:items-center">
@@ -630,6 +632,15 @@ export function EmbeddingFace({
                         <Button
                           variant="secondary"
                           size="md"
+                          busy={probe.status === "probing"}
+                          busyLabel={
+                            <>
+                              <span className="text-primary">
+                                <Icon name="spark" size={16} />
+                              </span>
+                              <span>{t("setup.connection.embed.probing")}</span>
+                            </>
+                          }
                           data-testid={`embed-probe-${entry.id}`}
                           onClick={(event) => {
                             event.stopPropagation();
@@ -640,11 +651,7 @@ export function EmbeddingFace({
                           <span className="text-primary">
                             <Icon name="spark" size={16} />
                           </span>
-                          <span>
-                            {probe.status === "probing"
-                              ? t("setup.connection.embed.probing")
-                              : t("setup.connection.embed.probe")}
-                          </span>
+                          <span>{t("setup.connection.embed.probe")}</span>
                         </Button>
                       )}
                     </div>
@@ -710,6 +717,8 @@ export function EmbeddingFace({
           </div>
 
           <div className="flex items-center border-t border-rule pt-4">
+            {/* Task 7 (§3(a)): shared Button busy — secondary md (36px row,
+                delta 0) as bespoke, gating unchanged. */}
             {probe.status === "failed" ? (
               <div className="flex w-full flex-col gap-3 rounded-[var(--radius-surface)] border border-danger/35 bg-danger/10 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex items-start gap-2.5 text-danger sm:items-center">
@@ -742,6 +751,15 @@ export function EmbeddingFace({
               <Button
                 variant="secondary"
                 size="md"
+                busy={probe.status === "probing"}
+                busyLabel={
+                  <>
+                    <span className="text-primary">
+                      <Icon name="spark" size={16} />
+                    </span>
+                    <span>{t("setup.connection.embed.probing")}</span>
+                  </>
+                }
                 data-testid="embed-endpoint-probe"
                 onClick={() => void runProbe()}
                 disabled={
@@ -753,11 +771,7 @@ export function EmbeddingFace({
                 <span className="text-primary">
                   <Icon name="spark" size={16} />
                 </span>
-                <span>
-                  {probe.status === "probing"
-                    ? t("setup.connection.embed.probing")
-                    : t("setup.connection.embed.probe")}
-                </span>
+                <span>{t("setup.connection.embed.probe")}</span>
               </Button>
             )}
           </div>
