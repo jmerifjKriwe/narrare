@@ -354,6 +354,36 @@
         "title": "Body_upload_document_api_knowledge_documents_post",
         "type": "object"
       },
+      "CanonBlockerRead": {
+        "description": "One volume holding against a series canon move: its id, the\ntotal count and the overlay/relation split behind it.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "novel_id": {
+            "format": "uuid",
+            "title": "Novel Id",
+            "type": "string"
+          },
+          "overlay_count": {
+            "title": "Overlay Count",
+            "type": "integer"
+          },
+          "relation_count": {
+            "title": "Relation Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "novel_id",
+          "count",
+          "overlay_count",
+          "relation_count"
+        ],
+        "title": "CanonBlockerRead",
+        "type": "object"
+      },
       "CatalogEntryRead": {
         "description": "One catalog entry as the settings listing shows it: the catalog's row\nbeside its state on this instance's disk.\n\n``bytes`` is the pinned download size; ``downloaded_bytes`` is what is\nactually on disk — the partial's size while a download runs, the landed\nfile's once it completed, ``None`` when nothing of the entry is there.\n``state`` is ``unavailable`` for an entry whose pins are blank (the\ncatalog cannot be verified against it and no download may be asked for),\nelse ``absent``, ``partial`` or ``ready``.\n\nThe card fields are the catalog's own display facts (2026-12-06\namendment, A1): the i18n keys the card renders the name, the languages\nand the licence from (``None`` falls back to the raw id and codes), the\ntechnical ``variant`` label — never translated — and, where the\n2026-12-05 measurement derived them, the RAM and disk minimums in MiB.\n``license_accepted_at`` is the manifest's own record: ``None`` is the\nhonest unset, a present value is what the activation copies onto the\nprofile.",
         "properties": {
@@ -2103,6 +2133,21 @@
         "title": "EntityCreate",
         "type": "object"
       },
+      "EntityDemoteRequest": {
+        "description": "The demote's whole ask: the volume the canon row moves into. The\ntarget must belong to the canon row's series, else the service\nrefuses by name (422) before any blocker arithmetic.",
+        "properties": {
+          "target_novel_id": {
+            "format": "uuid",
+            "title": "Target Novel Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target_novel_id"
+        ],
+        "title": "EntityDemoteRequest",
+        "type": "object"
+      },
       "EntityInvalidRefusalBody": {
         "description": "The field refusal's wire body: the facts nested under ``detail``,\nas every ``HTTPException`` body is.",
         "properties": {
@@ -2156,6 +2201,52 @@
         "title": "EntityMerge",
         "type": "object"
       },
+      "EntityOverrideCreate": {
+        "description": "The overlay's initial body: every field optional, an absent one\ncopies the canon row it shadows, so a bare customize starts from the\ncanon text and edits from there.",
+        "properties": {
+          "aliases": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aliases"
+          },
+          "content": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content"
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tags"
+          }
+        },
+        "title": "EntityOverrideCreate",
+        "type": "object"
+      },
       "EntityRead": {
         "properties": {
           "aliases": {
@@ -2184,9 +2275,50 @@
             "type": "string"
           },
           "novel_id": {
-            "format": "uuid",
-            "title": "Novel Id",
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Novel Id"
+          },
+          "overrides_entity_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overrides Entity Id"
+          },
+          "scope": {
+            "description": "The tier the row stands in, derived from its owner: series\ncanon rows (series_id set) read series, every novel row - plain\nor overlay - reads volume.",
+            "enum": [
+              "series",
+              "volume"
+            ],
+            "readOnly": true,
+            "title": "Scope",
             "type": "string"
+          },
+          "series_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Id"
           },
           "tags": {
             "items": {
@@ -2214,7 +2346,8 @@
           "tags",
           "content",
           "created_at",
-          "updated_at"
+          "updated_at",
+          "scope"
         ],
         "title": "EntityRead",
         "type": "object"
@@ -2946,6 +3079,63 @@
           "detail"
         ],
         "title": "KeyUnavailableDetail",
+        "type": "object"
+      },
+      "KnowledgeCanonBlockerRead": {
+        "description": "One volume holding against a canon move: its id, the total count\nand the overlay/relation split behind it (the kernel CanonBlockers\nwire shape).",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "novel_id": {
+            "format": "uuid",
+            "title": "Novel Id",
+            "type": "string"
+          },
+          "overlay_count": {
+            "title": "Overlay Count",
+            "type": "integer"
+          },
+          "relation_count": {
+            "title": "Relation Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "novel_id",
+          "count",
+          "overlay_count",
+          "relation_count"
+        ],
+        "title": "KnowledgeCanonBlockerRead",
+        "type": "object"
+      },
+      "KnowledgeCanonConflictRead": {
+        "description": "The 409 body of a canon conflict (demote, referenced-canon\ndelete/merge): the sentence, how much canon stands in play, and the\nvolumes whose overlays or edges reference it.",
+        "properties": {
+          "blockers": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/KnowledgeCanonBlockerRead"
+            },
+            "title": "Blockers",
+            "type": "array"
+          },
+          "canon_count": {
+            "default": 0,
+            "title": "Canon Count",
+            "type": "integer"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "KnowledgeCanonConflictRead",
         "type": "object"
       },
       "KnowledgeErrorRead": {
@@ -6043,6 +6233,33 @@
         "title": "SearchRequest",
         "type": "object"
       },
+      "SeriesCanonConflictRead": {
+        "description": "The 409 body of a series canon conflict: the sentence, how much\ncanon the series owns, and the volumes blocking the move - the\ntyped shape the delete and unlink doors answer with.",
+        "properties": {
+          "blockers": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CanonBlockerRead"
+            },
+            "title": "Blockers",
+            "type": "array"
+          },
+          "canon_count": {
+            "default": 0,
+            "title": "Canon Count",
+            "type": "integer"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "SeriesCanonConflictRead",
+        "type": "object"
+      },
       "SeriesCreate": {
         "description": "One new series: the name the shelf groups its volumes by. The width\nis a novel title's own (the column's String(200)); the service trims\nand refuses a whitespace-only name — a series is named like a book.",
         "properties": {
@@ -6152,6 +6369,51 @@
           "updated_at"
         ],
         "title": "SeriesDetailRead",
+        "type": "object"
+      },
+      "SeriesEntityCreate": {
+        "description": "The POST body of a series canon row: its fields and the relation\nlines to place, the volume create's shape without a novel. The\nvalues are checked by the service exactly as a volume create's are,\nand every relation line must land inside the series' scope.",
+        "properties": {
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Aliases",
+            "type": "array"
+          },
+          "content": {
+            "default": "",
+            "title": "Content",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "relations": {
+            "items": {
+              "$ref": "#/components/schemas/RelationLine"
+            },
+            "title": "Relations",
+            "type": "array"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type"
+        ],
+        "title": "SeriesEntityCreate",
         "type": "object"
       },
       "SeriesRead": {
@@ -9581,7 +9843,7 @@
     },
     "/api/knowledge/entities/{entity_id}": {
       "delete": {
-        "description": "Delete an entity. Its relations' foreign keys cascade: the edges go\nwith the row.\n\nRaise HTTP 404 for an absent or unowned entity.",
+        "description": "Delete an entity. Its relations' foreign keys cascade: the edges go\nwith the row - except a series canon row another volume still\nreferences, which refuses with the typed 409 naming its blockers.\n\nRaise HTTP 404 for an absent or unowned entity, or HTTP 409 for a\nreferenced series canon row.",
         "operationId": "delete_entity_api_knowledge_entities__entity_id__delete",
         "parameters": [
           {
@@ -9608,6 +9870,16 @@
               }
             },
             "description": "Entity not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeCanonConflictRead"
+                }
+              }
+            },
+            "description": "A series canon row another volume still references"
           },
           "422": {
             "content": {
@@ -9702,6 +9974,91 @@
         ]
       }
     },
+    "/api/knowledge/entities/{entity_id}/demote": {
+      "post": {
+        "description": "Move a series canon row into a volume of its series.\n\nReturn the row as a volume entity; raise HTTP 404 for an absent or\nunowned entity, HTTP 409 with its blockers while another volume's\noverlay or edge references it, or HTTP 422 when the target is no\nvolume of the series.",
+        "operationId": "demote_entity_api_knowledge_entities__entity_id__demote_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Entity Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EntityDemoteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntityRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Entity not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeCanonConflictRead"
+                }
+              }
+            },
+            "description": "Another volume still overrides or links this canon row"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/KnowledgeValidationBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/KnowledgeErrorRead"
+                    }
+                  ],
+                  "title": "Response 422 Demote Entity Api Knowledge Entities  Entity Id  Demote Post"
+                }
+              }
+            },
+            "description": "A framework field list, or a demote target outside the series"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
+          }
+        },
+        "summary": "Demote Entity",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
     "/api/knowledge/entities/{entity_id}/merge": {
       "post": {
         "description": "Fold this entity into another: the target survives, the source is\ndeleted, and the source's edges re-point and its fields fold into the\nsurvivor.\n\nReturn the folded target; raise HTTP 404 if either entity is absent or\nunowned, or HTTP 422 for a self-merge or a target in another novel.",
@@ -9749,6 +10106,16 @@
             },
             "description": "Entity not found"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeCanonConflictRead"
+                }
+              }
+            },
+            "description": "A canon row another volume still references, or an overlay source"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -9772,6 +10139,73 @@
           }
         },
         "summary": "Merge Entity",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
+    "/api/knowledge/entities/{entity_id}/promote": {
+      "post": {
+        "description": "Move a volume entity into its novel's series canon.\n\nReturn the row as canon; raise HTTP 404 for an absent or unowned\nentity, or HTTP 409 when the novel stands alone, the row already\nis canon, or the row is an overlay.",
+        "operationId": "promote_entity_api_knowledge_entities__entity_id__promote_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Entity Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntityRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Entity not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "The entity cannot move into series canon"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
+          }
+        },
+        "summary": "Promote Entity",
         "tags": [
           "knowledge"
         ]
@@ -9900,13 +10334,16 @@
                     },
                     {
                       "$ref": "#/components/schemas/EntityInvalidRefusalBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/KnowledgeErrorRead"
                     }
                   ],
                   "title": "Response 422 Add Relation Api Knowledge Entities  Entity Id  Relations Post"
                 }
               }
             },
-            "description": "A framework field list or a coded relation-type refusal"
+            "description": "A framework field list, a coded relation-type refusal, or a scope refusal"
           }
         },
         "summary": "Add Relation",
@@ -10200,6 +10637,16 @@
               ],
               "title": "Q"
             }
+          },
+          {
+            "in": "query",
+            "name": "include_overridden",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Overridden",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -10242,6 +10689,101 @@
           }
         },
         "summary": "List Entities",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
+    "/api/knowledge/novels/{novel_id}/entities/{canon_entity_id}/override": {
+      "post": {
+        "description": "Shadow a series canon row for one volume with its own overlay.\n\nReturn the overlay row; raise HTTP 404 for an absent or unowned\nnovel or canon row, or HTTP 409 when the novel is not in the\ncanon's series or an overlay already stands there.",
+        "operationId": "create_volume_overlay_api_knowledge_novels__novel_id__entities__canon_entity_id__override_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "novel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Novel Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "canon_entity_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Canon Entity Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EntityOverrideCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntityRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Novel or entity not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "The novel is not in the canon's series, or already overrides it"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/KnowledgeValidationBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EntityInvalidRefusalBody"
+                    }
+                  ],
+                  "title": "Response 422 Create Volume Overlay Api Knowledge Novels  Novel Id  Entities  Canon Entity Id  Override Post"
+                }
+              }
+            },
+            "description": "A framework field list or a coded entity-invalid refusal"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
+          }
+        },
+        "summary": "Create Volume Overlay",
         "tags": [
           "knowledge"
         ]
@@ -10703,6 +11245,143 @@
           }
         },
         "summary": "Search",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
+    "/api/knowledge/series/{series_id}/entities": {
+      "get": {
+        "description": "All series canon rows of one owned series, name order.\n\nAn owned series with no canon answers an empty list; a series the\ncaller does not own answers HTTP 404 - the kernel series read tells\nthe two apart.",
+        "operationId": "list_series_entities_api_knowledge_series__series_id__entities_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "series_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Series Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/EntityRead"
+                  },
+                  "title": "Response List Series Entities Api Knowledge Series  Series Id  Entities Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Series not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
+          }
+        },
+        "summary": "List Series Entities",
+        "tags": [
+          "knowledge"
+        ]
+      },
+      "post": {
+        "description": "Create a series canon row by hand, with its relation lines.\n\nReturn the row; raise HTTP 404 for an absent or unowned series, or\nHTTP 422 for an invalid field, a line outside the series' scope, a\nduplicate line, or too many lines - the create-by-hand door's own\ncoded shapes.",
+        "operationId": "create_series_entity_api_knowledge_series__series_id__entities_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "series_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Series Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SeriesEntityCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntityRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Series not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/KnowledgeValidationBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RelationRowRefusalBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EntityInvalidRefusalBody"
+                    }
+                  ],
+                  "title": "Response 422 Create Series Entity Api Knowledge Series  Series Id  Entities Post"
+                }
+              }
+            },
+            "description": "A framework field list, or a coded refusal naming its row or field"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
+          }
+        },
+        "summary": "Create Series Entity",
         "tags": [
           "knowledge"
         ]
@@ -14715,7 +15394,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/WritingErrorRead"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/WritingErrorRead"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SeriesCanonConflictRead"
+                    }
+                  ],
+                  "title": "Response 409 Update Novel Api Writing Novels  Novel Id  Patch"
                 }
               }
             },
@@ -15802,7 +16489,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/WritingErrorRead"
+                  "$ref": "#/components/schemas/SeriesCanonConflictRead"
                 }
               }
             },

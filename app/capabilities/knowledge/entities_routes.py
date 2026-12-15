@@ -11,13 +11,17 @@ from fastapi import APIRouter
 from app.capabilities.knowledge.deps import ServiceDep  # noqa: TC001
 from app.capabilities.knowledge.schemas import (
     EntityCreate,
+    EntityDemoteRequest,
     EntityInvalidRefusalBody,
+    EntityOverrideCreate,
     EntityRead,
     EntityUpdate,
+    KnowledgeCanonConflictRead,
     KnowledgeErrorRead,
     KnowledgeValidationBody,
     NovelNotFoundBody,
     RelationRowRefusalBody,
+    SeriesEntityCreate,
 )
 
 router = APIRouter(prefix="/api/knowledge", tags=["knowledge"])
@@ -77,13 +81,148 @@ async def update_entity(entity_id: UUID, payload: EntityUpdate, service: Service
     status_code=204,
     responses={
         404: {"model": KnowledgeErrorRead, "description": "Entity not found"},
+        409: {
+            "model": KnowledgeCanonConflictRead,
+            "description": "A series canon row another volume still references",
+        },
         500: {"description": "A server fault answers 500, with no body the client reads"},
     },
 )
 async def delete_entity(entity_id: UUID, service: ServiceDep) -> None:
     """Delete an entity. Its relations' foreign keys cascade: the edges go
-    with the row.
+    with the row - except a series canon row another volume still
+    references, which refuses with the typed 409 naming its blockers.
 
-    Raise HTTP 404 for an absent or unowned entity.
+    Raise HTTP 404 for an absent or unowned entity, or HTTP 409 for a
+    referenced series canon row.
     """
     await service.delete_entity(entity_id)
+
+
+@router.get(
+    "/series/{series_id}/entities",
+    response_model=list[EntityRead],
+    responses={
+        404: {"model": KnowledgeErrorRead, "description": "Series not found"},
+        500: {"description": "A server fault answers 500, with no body the client reads"},
+    },
+)
+async def list_series_entities(series_id: UUID, service: ServiceDep) -> list[EntityRead]:
+    """All series canon rows of one owned series, name order.
+
+    An owned series with no canon answers an empty list; a series the
+    caller does not own answers HTTP 404 - the kernel series read tells
+    the two apart.
+    """
+    entities = await service.list_series_entities(series_id)
+    return [EntityRead.model_validate(entity) for entity in entities]
+
+
+@router.post(
+    "/series/{series_id}/entities",
+    response_model=EntityRead,
+    status_code=201,
+    responses={
+        404: {"model": KnowledgeErrorRead, "description": "Series not found"},
+        422: {
+            "model": KnowledgeValidationBody | RelationRowRefusalBody | EntityInvalidRefusalBody,
+            "description": "A framework field list, or a coded refusal naming its row or field",
+        },
+        500: {"description": "A server fault answers 500, with no body the client reads"},
+    },
+)
+async def create_series_entity(
+    series_id: UUID, payload: SeriesEntityCreate, service: ServiceDep
+) -> EntityRead:
+    """Create a series canon row by hand, with its relation lines.
+
+    Return the row; raise HTTP 404 for an absent or unowned series, or
+    HTTP 422 for an invalid field, a line outside the series' scope, a
+    duplicate line, or too many lines - the create-by-hand door's own
+    coded shapes.
+    """
+    entity = await service.create_series_entity(series_id, payload)
+    return EntityRead.model_validate(entity)
+
+
+@router.post(
+    "/entities/{entity_id}/promote",
+    response_model=EntityRead,
+    responses={
+        404: {"model": KnowledgeErrorRead, "description": "Entity not found"},
+        409: {
+            "model": KnowledgeErrorRead,
+            "description": "The entity cannot move into series canon",
+        },
+        500: {"description": "A server fault answers 500, with no body the client reads"},
+    },
+)
+async def promote_entity(entity_id: UUID, service: ServiceDep) -> EntityRead:
+    """Move a volume entity into its novel's series canon.
+
+    Return the row as canon; raise HTTP 404 for an absent or unowned
+    entity, or HTTP 409 when the novel stands alone, the row already
+    is canon, or the row is an overlay.
+    """
+    entity = await service.promote_entity(entity_id)
+    return EntityRead.model_validate(entity)
+
+
+@router.post(
+    "/entities/{entity_id}/demote",
+    response_model=EntityRead,
+    responses={
+        404: {"model": KnowledgeErrorRead, "description": "Entity not found"},
+        409: {
+            "model": KnowledgeCanonConflictRead,
+            "description": "Another volume still overrides or links this canon row",
+        },
+        422: {
+            "model": KnowledgeValidationBody | KnowledgeErrorRead,
+            "description": "A framework field list, or a demote target outside the series",
+        },
+        500: {"description": "A server fault answers 500, with no body the client reads"},
+    },
+)
+async def demote_entity(
+    entity_id: UUID, payload: EntityDemoteRequest, service: ServiceDep
+) -> EntityRead:
+    """Move a series canon row into a volume of its series.
+
+    Return the row as a volume entity; raise HTTP 404 for an absent or
+    unowned entity, HTTP 409 with its blockers while another volume's
+    overlay or edge references it, or HTTP 422 when the target is no
+    volume of the series.
+    """
+    entity = await service.demote_entity(entity_id, payload.target_novel_id)
+    return EntityRead.model_validate(entity)
+
+
+@router.post(
+    "/novels/{novel_id}/entities/{canon_entity_id}/override",
+    response_model=EntityRead,
+    status_code=201,
+    responses={
+        404: {"model": KnowledgeErrorRead, "description": "Novel or entity not found"},
+        409: {
+            "model": KnowledgeErrorRead,
+            "description": "The novel is not in the canon's series, or already overrides it",
+        },
+        422: {
+            "model": KnowledgeValidationBody | EntityInvalidRefusalBody,
+            "description": "A framework field list or a coded entity-invalid refusal",
+        },
+        500: {"description": "A server fault answers 500, with no body the client reads"},
+    },
+)
+async def create_volume_overlay(
+    novel_id: UUID, canon_entity_id: UUID, payload: EntityOverrideCreate, service: ServiceDep
+) -> EntityRead:
+    """Shadow a series canon row for one volume with its own overlay.
+
+    Return the overlay row; raise HTTP 404 for an absent or unowned
+    novel or canon row, or HTTP 409 when the novel is not in the
+    canon's series or an overlay already stands there.
+    """
+    entity = await service.create_volume_overlay(novel_id, canon_entity_id, payload)
+    return EntityRead.model_validate(entity)

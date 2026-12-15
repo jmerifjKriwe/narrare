@@ -270,12 +270,14 @@ async def test_a_relation_needs_both_ends_present_owned_and_local() -> None:
         )
         assert theirs.status_code == 404
 
-        # and so is an entity from another novel of mine
+        # an entity from another novel of mine exists but shares no story
+        # world: the scope invariant refuses it by name (422, spec 7.3) -
+        # only a missing or foreign row answers the absence's 404
         other_story = await client.post(
             f"/api/knowledge/entities/{mira.id}/relations",
             json={"to_entity_id": str(elsewhere.id), "relation_type": "kennt"},
         )
-        assert other_story.status_code == 404
+        assert other_story.status_code == 422
 
         unknown_source = await client.post(
             f"/api/knowledge/entities/{uuid4()}/relations",

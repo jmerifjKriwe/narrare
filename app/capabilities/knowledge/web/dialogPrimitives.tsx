@@ -331,6 +331,7 @@ export function KnowledgeDeleteConfirm({
   openerId,
   busy,
   error,
+  errorMessage,
   onClose,
   refusal,
   cancelRef,
@@ -344,6 +345,10 @@ export function KnowledgeDeleteConfirm({
   openerId: string;
   busy: boolean;
   error: boolean;
+  /** The refusal's own sentence where the caller localized the typed
+   *  body (a canon blocker's count) - the generic delete line stands
+   *  when it is absent. */
+  errorMessage?: string | undefined;
   onClose: () => void;
   refusal?: string | undefined;
   cancelRef: RefObject<HTMLButtonElement | null>;
@@ -365,7 +370,9 @@ export function KnowledgeDeleteConfirm({
       survivorFocusId={survivorFocusId}
       retiredRef={retiredRef}
     >
-      {error && <ErrorLine message={t("knowledge.crud.deleteError")} onRetry={onConfirm} />}
+      {error && (
+        <ErrorLine message={errorMessage ?? t("knowledge.crud.deleteError")} onRetry={onConfirm} />
+      )}
       <ConfirmFooter
         busy={busy}
         confirmTitle={confirmTitle}

@@ -13,8 +13,9 @@ from app.capabilities.knowledge.base import KnowledgeServiceBase
 from app.capabilities.knowledge.errors import (
     NotFoundError,
     RelationExistsError,
+    RelationScopeError,
 )
-from app.capabilities.knowledge.repository import touch_novel
+from app.capabilities.knowledge.repository import novel_series_id
 from app.capabilities.knowledge.schemas import RelationPatch  # noqa: TC001
 from app.capabilities.knowledge.validation import (
     validate_relation_type,
@@ -93,6 +94,25 @@ class RelationMixin(KnowledgeServiceBase):
                 if relation is None:
                     return None
 
+    async def _scope_compatible(self, source: Entity, target: Entity) -> bool:
+        """Whether an edge may join these two rows (Contract 2.6, spec
+        section 7.3): both ends in the same novel, both series canon of
+        the same series, or a volume entity against canon of its own
+        novel's series. The two series rows of different series must
+        never pass on ``novel_id`` equality - both are ``None`` there,
+        which is exactly the gap this check closes. A mixed pair asks
+        the volume's novel row for its series, scoped to the caller.
+        """
+        if source.novel_id is not None and target.novel_id is not None:
+            return source.novel_id == target.novel_id
+        if source.series_id is not None and target.series_id is not None:
+            return source.series_id == target.series_id
+        volume, canon = (source, target) if source.novel_id is not None else (target, source)
+        if volume.novel_id is None or canon.series_id is None:
+            return False
+        series_id = await novel_series_id(self.session, self.user_id, volume.novel_id)
+        return series_id is not None and series_id == canon.series_id
+
     async def _place_relation(
         self,
         entity: Entity,
@@ -102,10 +122,13 @@ class RelationMixin(KnowledgeServiceBase):
     ) -> EntityRelation:
         """Validate one edge from this entity and flush it; no commit.
 
-        The target must be an owned entity of the same novel, the type
-        nonblank and at most 80 characters, and the exact edge not already
-        present — the add_relation contract, shared with the hand-made create
-        and accept's proposal placement so the three cannot drift.
+        The target must be an owned entity in a scope-compatible story
+        world (see :meth:`_scope_compatible` - same novel, same-series
+        canon, or a volume entity against its series' canon), the type
+        nonblank and at most 80 characters, and the exact edge not
+        already present — the add_relation contract, shared with the
+        hand-made create and accept's proposal placement so the three
+        cannot drift.
 
         Both ends are locked FOR KEY SHARE, ascending, before the insert.
         The insert's own foreign-key check takes the same locks but in the
@@ -119,20 +142,37 @@ class RelationMixin(KnowledgeServiceBase):
         ends = await self._lock_ends([entity.id, to_entity_id])
         source = ends.get(entity.id)
         target = ends.get(to_entity_id)
-        if source is None or target is None or target.novel_id != source.novel_id:
+        if source is None or target is None:
             raise NotFoundError("entity not found")
+        # Both ends exist and are owned: an incompatible pair is the
+        # scope refusal (422), never the absence's 404 - the row is
+        # there, the relationship is what the invariant refuses. The
+        # create-by-hand door maps it to its row refusal, accept skips
+        # the proposal, the relation door answers it by name.
+        if not await self._scope_compatible(source, target):
+            raise RelationScopeError
         checked = validate_relation_type(relation_type)
         if await self.relations.edge(source.id, target.id, checked) is not None:
             raise RelationExistsError
         return await self.relations.create(source.id, target.id, checked, note)
 
     async def novel_relations(self, novel_id: UUID) -> Sequence[EntityRelation]:
-        """The novel's whole edge set, oldest first.
+        """The novel's graph edge set, oldest first: every edge whose
+        both ends stand in the novel's effective canon (Contract 2.6).
+
+        A standalone novel keeps its own edges exactly as before. In a
+        series, canon-canon edges show in every member volume, a volume
+        entity's edge into canon only in its own volume, and another
+        volume's edge into the same canon never leaks across - the
+        both-ends rule of ``list_for_both_ends``.
 
         Raise NotFoundError for an absent or unowned novel.
         """
-        await self._own_novel(novel_id)
-        return await self.relations.list_for_novel(novel_id)
+        novel = await self._own_novel(novel_id)
+        if novel.series_id is None:
+            return await self.relations.list_for_novel(novel_id)
+        effective = await self.canon.list_for_novel(novel_id)
+        return await self.relations.list_for_both_ends([item.entity.id for item in effective])
 
     async def entity_relations(self, entity_id: UUID) -> Sequence[EntityRelation]:
         """The entity's edges, both directions, oldest first.
@@ -179,10 +219,13 @@ class RelationMixin(KnowledgeServiceBase):
             if getattr(error.orig, "sqlstate", None) == UNIQUE_VIOLATION:
                 raise RelationExistsError from None
             raise NotFoundError("entity not found") from None
-        # the canon gained an edge (D8): the book was written in
-        # — a series canon row (Contract 2.6) has no novel to touch.
-        if entity.novel_id is not None:
-            await touch_novel(self.session, self.user_id, entity.novel_id)
+        # the canon gained an edge (D8): every volume whose effective
+        # canon the edge moves is touched - the source's novel, or every
+        # member volume when an end is series canon (Contract 2.6 policy).
+        await self._touch_entity_scope(entity)
+        target = await self.entities.get(relation.to_entity_id)
+        if target is not None and target.id != entity.id:
+            await self._touch_entity_scope(target)
         await self.session.commit()
         return relation
 
@@ -208,12 +251,12 @@ class RelationMixin(KnowledgeServiceBase):
         relation = await self._relation_under_lock(relation_id)
         if relation is None:
             raise NotFoundError("relation not found")
-        # The edge's novel, from either end: an edge joins one story —
-        # add_relation enforces it at birth and a merge cannot cross
-        # novels — so the from-end's row answers for the whole edge. Read
-        # before the patch: a later read would autoflush the pending
-        # retype outside the race backstop the commit below carries.
-        end = await self.entities.get(relation.from_entity_id)
+        # Both ends, read before the patch: a later read would autoflush
+        # the pending retype outside the race backstop the commit below
+        # carries. The ends also name the touch scope below - an edge's
+        # volumes are its ends' volumes (Contract 2.6 policy).
+        from_end = await self.entities.get(relation.from_entity_id)
+        to_end = await self.entities.get(relation.to_entity_id)
         provided = changes.model_fields_set
         if "relation_type" in provided:
             checked = validate_relation_type(changes.relation_type)
@@ -229,8 +272,10 @@ class RelationMixin(KnowledgeServiceBase):
         try:
             # the canon changed (D8): the retype is a write to the book,
             # and a refused one rolls back with the retype it rode
-            if end is not None and end.novel_id is not None:
-                await touch_novel(self.session, self.user_id, end.novel_id)
+            if from_end is not None:
+                await self._touch_entity_scope(from_end)
+            if to_end is not None:
+                await self._touch_entity_scope(to_end)
             await self.session.commit()
         except IntegrityError:
             # The constraint caught what the look-before-write missed: a
@@ -256,10 +301,13 @@ class RelationMixin(KnowledgeServiceBase):
         relation = await self._relation_under_lock(relation_id)
         if relation is None:
             raise NotFoundError("relation not found")
-        # Either end names the edge's novel (see update_relation): the
-        # canon is about to lose an edge (D8), and the book was written in.
-        end = await self.entities.get(relation.from_entity_id)
+        # Both ends name the touch scope (see update_relation): the
+        # canon is about to lose an edge (D8), and the books were written in.
+        from_end = await self.entities.get(relation.from_entity_id)
+        to_end = await self.entities.get(relation.to_entity_id)
         await self.relations.delete(relation)
-        if end is not None and end.novel_id is not None:
-            await touch_novel(self.session, self.user_id, end.novel_id)
+        if from_end is not None:
+            await self._touch_entity_scope(from_end)
+        if to_end is not None:
+            await self._touch_entity_scope(to_end)
         await self.session.commit()

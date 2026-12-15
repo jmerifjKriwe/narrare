@@ -15,6 +15,7 @@ from app.capabilities.writing.schemas import (
     NovelCreate,
     NovelRead,
     NovelUpdate,
+    SeriesCanonConflictRead,
     SeriesCreate,
     SeriesDeleteRequest,
     SeriesDetailRead,
@@ -73,7 +74,7 @@ async def create_novel(payload: NovelCreate, service: ServiceDep) -> NovelRead:
     responses={
         404: {"model": WritingErrorRead, "description": "Novel not found"},
         409: {
-            "model": WritingErrorRead,
+            "model": WritingErrorRead | SeriesCanonConflictRead,
             "description": "Another volume of the series already carries this volume number,"
             " or the novel still references the old series' canon (unlink blockers in the body)",
         },
@@ -209,7 +210,7 @@ async def update_series(series_id: UUID, payload: SeriesUpdate, service: Service
     responses={
         404: {"model": WritingErrorRead, "description": "Series not found"},
         409: {
-            "model": WritingErrorRead,
+            "model": SeriesCanonConflictRead,
             "description": "The series still owns canon and needs an explicit choice",
         },
     },

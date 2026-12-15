@@ -192,6 +192,26 @@ class SeriesUpdate(BaseModel):
     description: str | None = None
 
 
+class CanonBlockerRead(BaseModel):
+    """One volume holding against a series canon move: its id, the
+    total count and the overlay/relation split behind it."""
+
+    novel_id: UUID
+    count: int
+    overlay_count: int
+    relation_count: int
+
+
+class SeriesCanonConflictRead(BaseModel):
+    """The 409 body of a series canon conflict: the sentence, how much
+    canon the series owns, and the volumes blocking the move - the
+    typed shape the delete and unlink doors answer with."""
+
+    detail: str
+    canon_count: int = 0
+    blockers: list[CanonBlockerRead] = []
+
+
 class SeriesDeleteRequest(BaseModel):
     """The DELETE body's canon choice (Contract 2.6, Decision 3 = A):
     with canon in play the caller names ``demote`` (with the surviving

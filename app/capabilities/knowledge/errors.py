@@ -170,6 +170,70 @@ class RelationLimitError(CodedError, ValueError):
         return coded_detail(self.code, str(self), row=self.row)
 
 
+class RelationScopeError(DomainError):
+    """An edge's ends share no story world (Contract 2.6 scope invariant):
+    not the same novel, not canon of the same series, and not a volume
+    entity against its own novel's series canon. Both ends exist and are
+    owned - the refusal is the relationship, never an absence - so the
+    route answers 422 where a missing row answers 404."""
+
+    status = 422
+
+    def __init__(self, message: str = "entities do not share a novel or series") -> None:
+        super().__init__(message)
+
+
+class EntityConflictError(DomainError):
+    """A canon move the row's own state refuses: promoting a standalone
+    or overlay row, promoting canon twice, shadowing canon from a novel
+    outside its series, or an overlay that already stands."""
+
+    status = 409
+
+    def __init__(self, message: str = "entity conflicts with this move") -> None:
+        super().__init__(message)
+
+
+class InvalidDemoteTargetError(DomainError):
+    """A demote names a target volume outside the canon row's series
+    (absent, another user's, standalone, or another series') - one 422,
+    never a leak of which other volumes exist."""
+
+    status = 422
+
+    def __init__(self, message: str = "demote target is not a volume of this series") -> None:
+        super().__init__(message)
+
+
+class CanonConflictError(DomainError):
+    """A canon move other volumes still reference (Contract 2.6,
+    Decision 3 = A): the 409 body carries the count in play and the
+    blocking volumes - overlays and edges counted per volume - so the
+    surface lists what to clear instead of guessing. Canon-canon edges
+    block a delete without naming a volume; they never block a demote,
+    whose far end stays in the series."""
+
+    status = 409
+
+    def __init__(
+        self,
+        message: str = "series canon is still referenced by other volumes",
+        *,
+        canon_count: int = 1,
+        blockers: list[dict[str, object]] | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.canon_count = canon_count
+        self.blockers = blockers or []
+
+    def response_body(self) -> dict[str, object]:
+        return {
+            "detail": str(self),
+            "canon_count": self.canon_count,
+            "blockers": self.blockers,
+        }
+
+
 class RelationTargetInvalidError(CodedError, ValueError):
     """A create's relation line names an entity outside the novel.
 

@@ -89,6 +89,18 @@ class NovelRepository(ScopedRepository[Novel]):
     async def get(self, novel_id: UUID) -> Novel | None:
         return await self.session.scalar(self.query().where(Novel.id == novel_id))
 
+    async def list_for_series(self, series_id: UUID) -> Sequence[Novel]:
+        """Every volume of one series, scoped, in volume order
+        (unnumbered last by creation) - the bulk canon moves' member
+        list: touching or unlinking rides the scoped repository, never
+        a hand-written user comparison in the service."""
+        result = await self.session.scalars(
+            self.query()
+            .where(Novel.series_id == series_id)
+            .order_by(Novel.series_volume.asc().nulls_last(), Novel.created_at)
+        )
+        return result.all()
+
     async def save(self, novel: Novel, changes: dict[str, Any]) -> Novel:
         """Apply a metadata edit and flush; the commit is the caller's.
 

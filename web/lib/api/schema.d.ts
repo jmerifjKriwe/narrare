@@ -313,9 +313,11 @@ export interface paths {
         /**
          * Delete Entity
          * @description Delete an entity. Its relations' foreign keys cascade: the edges go
-         *     with the row.
+         *     with the row - except a series canon row another volume still
+         *     references, which refuses with the typed 409 naming its blockers.
          *
-         *     Raise HTTP 404 for an absent or unowned entity.
+         *     Raise HTTP 404 for an absent or unowned entity, or HTTP 409 for a
+         *     referenced series canon row.
          */
         delete: operations["delete_entity_api_knowledge_entities__entity_id__delete"];
         options?: never;
@@ -329,6 +331,31 @@ export interface paths {
          *     clears the body.
          */
         patch: operations["update_entity_api_knowledge_entities__entity_id__patch"];
+        trace?: never;
+    };
+    "/api/knowledge/entities/{entity_id}/demote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Demote Entity
+         * @description Move a series canon row into a volume of its series.
+         *
+         *     Return the row as a volume entity; raise HTTP 404 for an absent or
+         *     unowned entity, HTTP 409 with its blockers while another volume's
+         *     overlay or edge references it, or HTTP 422 when the target is no
+         *     volume of the series.
+         */
+        post: operations["demote_entity_api_knowledge_entities__entity_id__demote_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/knowledge/entities/{entity_id}/merge": {
@@ -350,6 +377,30 @@ export interface paths {
          *     unowned, or HTTP 422 for a self-merge or a target in another novel.
          */
         post: operations["merge_entity_api_knowledge_entities__entity_id__merge_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/knowledge/entities/{entity_id}/promote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Promote Entity
+         * @description Move a volume entity into its novel's series canon.
+         *
+         *     Return the row as canon; raise HTTP 404 for an absent or unowned
+         *     entity, or HTTP 409 when the novel stands alone, the row already
+         *     is canon, or the row is an overlay.
+         */
+        post: operations["promote_entity_api_knowledge_entities__entity_id__promote_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -483,6 +534,30 @@ export interface paths {
         get: operations["list_entities_api_knowledge_novels__novel_id__entities_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/knowledge/novels/{novel_id}/entities/{canon_entity_id}/override": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Volume Overlay
+         * @description Shadow a series canon row for one volume with its own overlay.
+         *
+         *     Return the overlay row; raise HTTP 404 for an absent or unowned
+         *     novel or canon row, or HTTP 409 when the novel is not in the
+         *     canon's series or an overlay already stands there.
+         */
+        post: operations["create_volume_overlay_api_knowledge_novels__novel_id__entities__canon_entity_id__override_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -629,6 +704,39 @@ export interface paths {
         put?: never;
         /** Search */
         post: operations["search_api_knowledge_search_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/knowledge/series/{series_id}/entities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Series Entities
+         * @description All series canon rows of one owned series, name order.
+         *
+         *     An owned series with no canon answers an empty list; a series the
+         *     caller does not own answers HTTP 404 - the kernel series read tells
+         *     the two apart.
+         */
+        get: operations["list_series_entities_api_knowledge_series__series_id__entities_get"];
+        put?: never;
+        /**
+         * Create Series Entity
+         * @description Create a series canon row by hand, with its relation lines.
+         *
+         *     Return the row; raise HTTP 404 for an absent or unowned series, or
+         *     HTTP 422 for an invalid field, a line outside the series' scope, a
+         *     duplicate line, or too many lines - the create-by-hand door's own
+         *     coded shapes.
+         */
+        post: operations["create_series_entity_api_knowledge_series__series_id__entities_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2396,6 +2504,24 @@ export interface components {
             title?: string | null;
         };
         /**
+         * CanonBlockerRead
+         * @description One volume holding against a series canon move: its id, the
+         *     total count and the overlay/relation split behind it.
+         */
+        CanonBlockerRead: {
+            /** Count */
+            count: number;
+            /**
+             * Novel Id
+             * Format: uuid
+             */
+            novel_id: string;
+            /** Overlay Count */
+            overlay_count: number;
+            /** Relation Count */
+            relation_count: number;
+        };
+        /**
          * CatalogEntryRead
          * @description One catalog entry as the settings listing shows it: the catalog's row
          *     beside its state on this instance's disk.
@@ -3266,6 +3392,19 @@ export interface components {
             type: string;
         };
         /**
+         * EntityDemoteRequest
+         * @description The demote's whole ask: the volume the canon row moves into. The
+         *     target must belong to the canon row's series, else the service
+         *     refuses by name (422) before any blocker arithmetic.
+         */
+        EntityDemoteRequest: {
+            /**
+             * Target Novel Id
+             * Format: uuid
+             */
+            target_novel_id: string;
+        };
+        /**
          * EntityInvalidRefusalBody
          * @description The field refusal's wire body: the facts nested under ``detail``,
          *     as every ``HTTPException`` body is.
@@ -3300,6 +3439,20 @@ export interface components {
              */
             target_id: string;
         };
+        /**
+         * EntityOverrideCreate
+         * @description The overlay's initial body: every field optional, an absent one
+         *     copies the canon row it shadows, so a bare customize starts from the
+         *     canon text and edits from there.
+         */
+        EntityOverrideCreate: {
+            /** Aliases */
+            aliases?: string[] | null;
+            /** Content */
+            content?: string | null;
+            /** Tags */
+            tags?: string[] | null;
+        };
         /** EntityRead */
         EntityRead: {
             /** Aliases */
@@ -3318,11 +3471,20 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+            /** Novel Id */
+            novel_id: string | null;
+            /** Overrides Entity Id */
+            overrides_entity_id?: string | null;
             /**
-             * Novel Id
-             * Format: uuid
+             * Scope
+             * @description The tier the row stands in, derived from its owner: series
+             *     canon rows (series_id set) read series, every novel row - plain
+             *     or overlay - reads volume.
+             * @enum {string}
              */
-            novel_id: string;
+            readonly scope: "series" | "volume";
+            /** Series Id */
+            series_id?: string | null;
             /** Tags */
             tags: string[];
             /** Type */
@@ -3679,6 +3841,45 @@ export interface components {
              * @constant
              */
             code: "key-unavailable";
+            /** Detail */
+            detail: string;
+        };
+        /**
+         * KnowledgeCanonBlockerRead
+         * @description One volume holding against a canon move: its id, the total count
+         *     and the overlay/relation split behind it (the kernel CanonBlockers
+         *     wire shape).
+         */
+        KnowledgeCanonBlockerRead: {
+            /** Count */
+            count: number;
+            /**
+             * Novel Id
+             * Format: uuid
+             */
+            novel_id: string;
+            /** Overlay Count */
+            overlay_count: number;
+            /** Relation Count */
+            relation_count: number;
+        };
+        /**
+         * KnowledgeCanonConflictRead
+         * @description The 409 body of a canon conflict (demote, referenced-canon
+         *     delete/merge): the sentence, how much canon stands in play, and the
+         *     volumes whose overlays or edges reference it.
+         */
+        KnowledgeCanonConflictRead: {
+            /**
+             * Blockers
+             * @default []
+             */
+            blockers: components["schemas"]["KnowledgeCanonBlockerRead"][];
+            /**
+             * Canon Count
+             * @default 0
+             */
+            canon_count: number;
             /** Detail */
             detail: string;
         };
@@ -5142,6 +5343,26 @@ export interface components {
             query: string;
         };
         /**
+         * SeriesCanonConflictRead
+         * @description The 409 body of a series canon conflict: the sentence, how much
+         *     canon the series owns, and the volumes blocking the move - the
+         *     typed shape the delete and unlink doors answer with.
+         */
+        SeriesCanonConflictRead: {
+            /**
+             * Blockers
+             * @default []
+             */
+            blockers: components["schemas"]["CanonBlockerRead"][];
+            /**
+             * Canon Count
+             * @default 0
+             */
+            canon_count: number;
+            /** Detail */
+            detail: string;
+        };
+        /**
          * SeriesCreate
          * @description One new series: the name the shelf groups its volumes by. The width
          *     is a novel title's own (the column's String(200)); the service trims
@@ -5203,6 +5424,30 @@ export interface components {
              * @default []
              */
             volumes: components["schemas"]["SeriesVolumeRead"][];
+        };
+        /**
+         * SeriesEntityCreate
+         * @description The POST body of a series canon row: its fields and the relation
+         *     lines to place, the volume create's shape without a novel. The
+         *     values are checked by the service exactly as a volume create's are,
+         *     and every relation line must land inside the series' scope.
+         */
+        SeriesEntityCreate: {
+            /** Aliases */
+            aliases?: string[];
+            /**
+             * Content
+             * @default
+             */
+            content: string;
+            /** Name */
+            name: string;
+            /** Relations */
+            relations?: components["schemas"]["RelationLine"][];
+            /** Tags */
+            tags?: string[];
+            /** Type */
+            type: string;
         };
         /** SeriesRead */
         SeriesRead: {
@@ -7012,6 +7257,15 @@ export interface operations {
                     "application/json": components["schemas"]["KnowledgeErrorRead"];
                 };
             };
+            /** @description A series canon row another volume still references */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeCanonConflictRead"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -7081,6 +7335,66 @@ export interface operations {
             };
         };
     };
+    demote_entity_api_knowledge_entities__entity_id__demote_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EntityDemoteRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntityRead"];
+                };
+            };
+            /** @description Entity not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
+            /** @description Another volume still overrides or links this canon row */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeCanonConflictRead"];
+                };
+            };
+            /** @description A framework field list, or a demote target outside the series */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeValidationBody"] | components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
+            /** @description A server fault answers 500, with no body the client reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     merge_entity_api_knowledge_entities__entity_id__merge_post: {
         parameters: {
             query?: never;
@@ -7114,6 +7428,15 @@ export interface operations {
                     "application/json": components["schemas"]["KnowledgeErrorRead"];
                 };
             };
+            /** @description A canon row another volume still references, or an overlay source */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeCanonConflictRead"];
+                };
+            };
             /** @description A framework field list or a merge refusal sentence */
             422: {
                 headers: {
@@ -7121,6 +7444,62 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["KnowledgeValidationBody"] | components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
+            /** @description A server fault answers 500, with no body the client reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    promote_entity_api_knowledge_entities__entity_id__promote_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntityRead"];
+                };
+            };
+            /** @description Entity not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
+            /** @description The entity cannot move into series canon */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
             /** @description A server fault answers 500, with no body the client reads */
@@ -7214,13 +7593,13 @@ export interface operations {
                     "application/json": components["schemas"]["KnowledgeErrorRead"];
                 };
             };
-            /** @description A framework field list or a coded relation-type refusal */
+            /** @description A framework field list, a coded relation-type refusal, or a scope refusal */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["KnowledgeValidationBody"] | components["schemas"]["EntityInvalidRefusalBody"];
+                    "application/json": components["schemas"]["KnowledgeValidationBody"] | components["schemas"]["EntityInvalidRefusalBody"] | components["schemas"]["KnowledgeErrorRead"];
                 };
             };
         };
@@ -7391,6 +7770,7 @@ export interface operations {
                 type?: string | null;
                 tag?: string | null;
                 q?: string | null;
+                include_overridden?: boolean;
             };
             header?: never;
             path: {
@@ -7425,6 +7805,67 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description A server fault answers 500, with no body the client reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    create_volume_overlay_api_knowledge_novels__novel_id__entities__canon_entity_id__override_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                novel_id: string;
+                canon_entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EntityOverrideCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntityRead"];
+                };
+            };
+            /** @description Novel or entity not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
+            /** @description The novel is not in the canon's series, or already overrides it */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
+            /** @description A framework field list or a coded entity-invalid refusal */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeValidationBody"] | components["schemas"]["EntityInvalidRefusalBody"];
                 };
             };
             /** @description A server fault answers 500, with no body the client reads */
@@ -7765,6 +8206,104 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["SearchRefusalBody"];
                 };
+            };
+        };
+    };
+    list_series_entities_api_knowledge_series__series_id__entities_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                series_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntityRead"][];
+                };
+            };
+            /** @description Series not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description A server fault answers 500, with no body the client reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    create_series_entity_api_knowledge_series__series_id__entities_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                series_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SeriesEntityCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntityRead"];
+                };
+            };
+            /** @description Series not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
+            /** @description A framework field list, or a coded refusal naming its row or field */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeValidationBody"] | components["schemas"]["RelationRowRefusalBody"] | components["schemas"]["EntityInvalidRefusalBody"];
+                };
+            };
+            /** @description A server fault answers 500, with no body the client reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -10663,7 +11202,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WritingErrorRead"];
+                    "application/json": components["schemas"]["WritingErrorRead"] | components["schemas"]["SeriesCanonConflictRead"];
                 };
             };
             /** @description An invalid field, named in `detail` */
@@ -11520,7 +12059,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WritingErrorRead"];
+                    "application/json": components["schemas"]["SeriesCanonConflictRead"];
                 };
             };
             /** @description Validation Error */

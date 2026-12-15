@@ -42,6 +42,7 @@ import { useCallback, useMemo, useState } from "react";
 
 import { useTranslation } from "@shell/lib/i18n";
 import { usePageTitle } from "@shell/lib/pageTitle";
+import { useNovelQuery } from "@shell/lib/query";
 import { CARD_EYEBROW, FOCUS } from "@shell/ui/card";
 import { Icon } from "@shell/ui/icons";
 import { EmptyState, ErrorState, LoadingState } from "@shell/ui/feedback";
@@ -88,6 +89,10 @@ export function DossiersPage() {
   // over them (useCanonRoster); the page's own derivations follow.
   const { entityList, relationList, visible, selected, selectedRelations, entitiesPending, pending, failed, retry } =
     useCanonRoster(novelId, selectedId, { activeType, query, matches: matchesNameOrBody });
+  // The novel's series (Contract 2.6): gates the promote door in the
+  // dossier. A failed novel read leaves it undefined - the dossier then
+  // infers from the row itself, never blocking the canon browsing.
+  const novel = useNovelQuery(novelId);
 
   // The honest relation count per entity — both directions, a self-loop
   // once (the same edges the dossier's relation list shows).
@@ -326,6 +331,22 @@ export function DossiersPage() {
                         <span className={`shrink-0 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-eyebrow font-bold uppercase tracking-wider text-foreground ${theme.tint}`}>
                           {entityTypeLabel(t, entity.type)}
                         </span>
+                        {entity.scope === "series" && (
+                          <span
+                            data-testid="dossier-card-series-badge"
+                            className="shrink-0 rounded-[var(--radius-sm)] bg-secondary/15 px-1.5 py-0.5 text-eyebrow font-bold uppercase tracking-wider text-foreground"
+                          >
+                            {t("knowledge.canon.seriesBadge")}
+                          </span>
+                        )}
+                        {entity.overrides_entity_id != null && (
+                          <span
+                            data-testid="dossier-card-overlay-badge"
+                            className="shrink-0 rounded-[var(--radius-sm)] bg-surface-container-high px-1.5 py-0.5 text-eyebrow font-bold uppercase tracking-wider text-foreground"
+                          >
+                            {t("knowledge.canon.overlayBadge")}
+                          </span>
+                        )}
                       </span>
                       {excerpt !== "" && (
                         <span className={`mt-1 line-clamp-2 text-meta leading-tight text-muted ${isSelected ? "pl-1" : ""}`}>
@@ -351,6 +372,8 @@ export function DossiersPage() {
                 entity={selected}
                 relations={selectedRelations}
                 entities={entityList}
+                novelId={novelId}
+                novelSeriesId={novel.data?.series_id}
                 onClose={() => select(null)}
                 onSelectEntity={(id) => select(id)}
                 focusFallbackId="dossiers-page"

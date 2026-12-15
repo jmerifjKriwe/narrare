@@ -55,6 +55,7 @@ function entityRow(overrides: Partial<Entity> & { id: string; name: string }): E
     created_at: "2026-11-18T10:00:00Z",
     updated_at: "2026-11-18T10:00:00Z",
     ...overrides,
+    scope: overrides.scope ?? "volume",
   };
 }
 
@@ -315,6 +316,45 @@ describe("DeleteEntityDialog — the destructive confirm family", () => {
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText(catalogText(de, "knowledge.crud.deleteError"))).toBeTruthy();
     expect(screen.getByRole("alertdialog")).toBeTruthy();
+  });
+
+  it("a canon 409 names its blockers instead of the generic line (fix round 1, finding 5)", async () => {
+    const canon = entityRow({ id: "c1", name: "Alpha Kanon", novel_id: null, series_id: "s1", scope: "series" });
+    api.DELETE.mockResolvedValue(
+      reply.delete("/api/knowledge/entities/{entity_id}", 409, {
+        detail: "series canon is still referenced by other volumes",
+        canon_count: 1,
+        blockers: [{ novel_id: "22222222-2222-2222-2222-222222222222", count: 2, overlay_count: 1, relation_count: 1 }],
+      }),
+    );
+    const Harness = harness((close) => (
+      <DeleteEntityDialog entity={canon} relationCount={0} openerId="opener" onClose={close} />
+    ));
+    mount(Harness);
+    openDialog();
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.deleteConfirm") }));
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText(catalogText(de, "knowledge.canon.deleteBlocked").replace("{count}", "2"))).toBeTruthy();
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
+  });
+
+  it("a canon-canon-only 409 reads the plain referenced sentence, not an outage", async () => {
+    const canon = entityRow({ id: "c1", name: "Alpha Kanon", novel_id: null, series_id: "s1", scope: "series" });
+    api.DELETE.mockResolvedValue(
+      reply.delete("/api/knowledge/entities/{entity_id}", 409, {
+        detail: "series canon is still referenced by 1 series-canon relation(s); remove the relation(s) first",
+        canon_count: 1,
+        blockers: [],
+      }),
+    );
+    const Harness = harness((close) => (
+      <DeleteEntityDialog entity={canon} relationCount={1} openerId="opener" onClose={close} />
+    ));
+    mount(Harness);
+    openDialog();
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.deleteConfirm") }));
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText(catalogText(de, "knowledge.canon.deleteBlockedPlain"))).toBeTruthy();
   });
 
   it("the singular relation count reads the locale's own plural", () => {

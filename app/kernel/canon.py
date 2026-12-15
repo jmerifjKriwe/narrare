@@ -298,6 +298,14 @@ class EffectiveCanonRepository(ScopedRepository[Entity]):
                 continue
             far = far_by_id.get(relation.to_entity_id if from_in else relation.from_entity_id)
             if far is None or far.novel_id is None:
+                # A far canon row has no volume to name. Edges between
+                # this series' own canon rows move together and never
+                # block; an edge into ANOTHER series' canon cannot exist
+                # - the knowledge relation scope invariant (Contract 2.6
+                # Task 3, knowledge/relations.py _scope_compatible) refuses
+                # cross-series edges at creation - so this skip hides no
+                # blocker a volume could clear. Pinned by
+                # test_relation_scope_invariant_blocks_cross_series_links.
                 continue
             if far.novel_id == exclude_novel_id:
                 continue

@@ -73,6 +73,10 @@ export type Assignment = components["schemas"]["AssignmentRead"];
  *  or named why. */
 export type ModelTestResult = components["schemas"]["ModelTestResult"];
 export type Entity = components["schemas"]["EntityRead"];
+/** The knowledge canon-conflict 409 body (Contract 2.6): blockers per volume. */
+export type KnowledgeCanonConflict = components["schemas"]["KnowledgeCanonConflictRead"];
+/** Writing's series canon-conflict 409 body (Contract 2.6). */
+export type SeriesCanonConflict = components["schemas"]["SeriesCanonConflictRead"];
 /** The create-by-hand POST body (W9): the entity's fields and the relation
  *  lines to place in the same transaction. The schema's defaults type
  *  `content` as required; the dialog always sends it. */

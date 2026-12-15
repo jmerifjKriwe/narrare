@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 from app.api.main import app
 from app.capabilities.knowledge.repository import EntityRepository
 from app.kernel.auth import LOCAL_USER_ID
+from app.kernel.canon import EffectiveCanonRepository, EffectiveEntity
 from app.kernel.contracts.models import Chapter, Entity, EntitySuggestion, Novel, Scene
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
@@ -863,17 +864,18 @@ async def test_a_target_deleted_in_the_race_skips_with_its_note(
         ],
     )
 
-    original_list = EntityRepository.list_for_novel
+    # The candidate read site is the kernel effective-canon resolver
+    # since Contract 2.6 (a proposal may target series canon): the race
+    # hooks that read now, in the same window, deletions included.
+    original_list = EffectiveCanonRepository.list_for_novel
 
     async def racing_list(
-        self: EntityRepository,
+        self: EffectiveCanonRepository,
         listed_novel_id: UUID,
         *,
-        type: str | None = None,
-        tag: str | None = None,
-        q: str | None = None,
-    ) -> list[Entity]:
-        rows = await original_list(self, listed_novel_id, type=type, tag=tag, q=q)
+        include_overridden: bool = False,
+    ) -> list[EffectiveEntity]:
+        rows = await original_list(self, listed_novel_id, include_overridden=include_overridden)
         # The concurrent writer deletes Haus after this request's read —
         # the same window a merge or a delete racing the accept opens.
         async with Session() as other:
@@ -883,7 +885,7 @@ async def test_a_target_deleted_in_the_race_skips_with_its_note(
                 await other.commit()
         return list(rows)
 
-    monkeypatch.setattr(EntityRepository, "list_for_novel", racing_list)
+    monkeypatch.setattr(EffectiveCanonRepository, "list_for_novel", racing_list)
     async with _client() as client:
         accepted = await client.post(f"/api/knowledge/suggestions/{suggestion.id}/accept")
         assert accepted.status_code == 200  # not a 500: the race is an answer

@@ -1,4 +1,13 @@
 {
+  "knowledge.canon.actionFailed": "Cela n'a pas fonctionné. Le canon est resté inchangé.",
+  "knowledge.canon.customize": "Personnaliser pour ce volume",
+  "knowledge.canon.deleteBlocked": "Suppression bloquée : {count} référence(s) pointent encore vers ce canon. Retirez-les d'abord.",
+  "knowledge.canon.deleteBlockedPlain": "Ce canon de la série est encore référencé par d'autres lignes de canon. Retirez d'abord ces relations.",
+  "knowledge.canon.demote": "Rétrograder dans ce volume",
+  "knowledge.canon.demoteBlocked": "Rétrogradation bloquée : {count} référence(s) depuis d'autres volumes. Retirez-les d'abord.",
+  "knowledge.canon.overlayBadge": "Version du volume",
+  "knowledge.canon.promote": "Promouvoir au canon de la série",
+  "knowledge.canon.seriesBadge": "Canon de la série",
   "knowledge.create.addHint": "Appuie sur Entrée pour ajouter",
   "knowledge.create.addRelation": "Ajouter une relation",
   "knowledge.create.aliasPlaceholder": "Nouvel alias…",

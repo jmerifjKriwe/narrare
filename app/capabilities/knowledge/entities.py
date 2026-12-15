@@ -13,13 +13,17 @@ from sqlalchemy.exc import IntegrityError
 from app.capabilities.knowledge.base import KnowledgeServiceBase
 from app.capabilities.knowledge.errors import (
     AlreadyReviewedError,
+    CanonConflictError,
     CrossNovelMergeError,
     DuplicateRelationRowError,
+    EntityConflictError,
+    InvalidDemoteTargetError,
     InvalidRelationError,
     NotFoundError,
     NovelNotFoundError,
     RelationExistsError,
     RelationLimitError,
+    RelationScopeError,
     RelationTargetInvalidError,
     SelfMergeError,
 )
@@ -30,7 +34,12 @@ from app.capabilities.knowledge.repository import (
     entity_search_text,
     touch_novel,
 )
-from app.capabilities.knowledge.schemas import EntityCreate, EntityUpdate  # noqa: TC001
+from app.capabilities.knowledge.schemas import (  # noqa: TC001
+    EntityCreate,
+    EntityOverrideCreate,
+    EntityUpdate,
+    SeriesEntityCreate,
+)
 from app.capabilities.knowledge.validation import (
     clean_labels,
     union_labels,
@@ -60,12 +69,47 @@ class EntityMixin(KnowledgeServiceBase):
         type: str | None = None,  # pylint: disable=redefined-builtin
         tag: str | None = None,
         q: str | None = None,
+        include_overridden: bool = False,
     ) -> Sequence[Entity]:
-        """The novel's entities, filtered by type and tag or fuzzy-found by
-        q (the trigram tier over search_text); raise NotFoundError for an
-        absent or unowned novel."""
-        await self._own_novel(novel_id)
-        return await self.entities.list_for_novel(novel_id, type=type, tag=tag, q=q)
+        """The novel's effective entities, filtered by type and tag or
+        fuzzy-found by q (the trigram tier over search_text); raise
+        NotFoundError for an absent or unowned novel.
+
+        Effective means the kernel's two-tier resolution (Contract 2.6):
+        the volume's own rows plus its series' canon, minus the canon a
+        volume overlay shadows - the overlay stands in its place. A
+        standalone novel reads exactly as before (oldest first, the q
+        tier's similarity order); a series novel reads the kernel's
+        name order, with the q tier ranking each tier by similarity
+        and the volume rows first. ``include_overridden`` keeps the shadowed
+        canon rows beside their overlays for UI inspection.
+        """
+        novel = await self._own_novel(novel_id)
+        if novel.series_id is None:
+            return await self.entities.list_for_novel(novel_id, type=type, tag=tag, q=q)
+        if q:
+            volume = await self.entities.list_for_novel(novel_id, type=type, tag=tag, q=q)
+            shadowed = {
+                item.overridden_canon_id
+                for item in await self.canon.list_for_novel(novel_id)
+                if item.overridden_canon_id is not None
+            }
+            series_rows = await self.entities.list_for_series(
+                novel.series_id, type=type, tag=tag, q=q
+            )
+            kept = (
+                series_rows
+                if include_overridden
+                else [row for row in series_rows if row.id not in shadowed]
+            )
+            return [*volume, *kept]
+        effective = await self.canon.list_for_novel(novel_id, include_overridden=include_overridden)
+        rows = [item.entity for item in effective]
+        if type:
+            rows = [row for row in rows if row.type == type]
+        if tag:
+            rows = [row for row in rows if tag in row.tags]
+        return rows
 
     async def list_suggestions(
         self, novel_id: UUID, status: str = PENDING
@@ -175,7 +219,11 @@ class EntityMixin(KnowledgeServiceBase):
         race catches one anyway, the answer is add_relation's duplicate
         refusal.
         """
-        candidates = await self.entities.list_for_novel(suggestion.novel_id)
+        # The candidate pool is the novel's effective canon (Contract
+        # 2.6): a proposal may name series canon, and the overlay
+        # standing in a canon row's place is the one match that name
+        # answers to - the shadowed row itself never resolves.
+        candidates = [item.entity for item in await self.canon.list_for_novel(suggestion.novel_id)]
         by_name: dict[str, list[Entity]] = {}
         by_alias: dict[str, list[Entity]] = {}
         for candidate in candidates:
@@ -201,6 +249,14 @@ class EntityMixin(KnowledgeServiceBase):
             except NotFoundError:
                 # The target vanished before the end lock was taken: the
                 # scoped absence's own semantics — one skip, the rest go on.
+                skipped.append((index, SkippedRelation(target_name, relation_type)))
+                continue
+            except RelationScopeError:
+                # The resolved target stands outside the story world the
+                # scope invariant admits (a canon row of another series
+                # can only arrive here through a stale name match): the
+                # proposal skips like any unplaceable target, and the
+                # accept still lands its entity (Rule 6's volume scope).
                 skipped.append((index, SkippedRelation(target_name, relation_type)))
                 continue
             except RelationExistsError:
@@ -274,9 +330,9 @@ class EntityMixin(KnowledgeServiceBase):
             # moves nothing, so those are plain column writes.
             entity.search_text = entity_search_text(entity.name, entity.aliases, entity.tags)
         # the canon changed (D8): the correction is a write to the book
-        # — a series canon row (Contract 2.6) has no novel to touch.
-        if entity.novel_id is not None:
-            await touch_novel(self.session, self.user_id, entity.novel_id)
+        # — a series canon row touches every member volume instead
+        # (Contract 2.6 policy in base.py).
+        await self._touch_entity_scope(entity)
         await self.session.commit()
         return entity
 
@@ -294,11 +350,33 @@ class EntityMixin(KnowledgeServiceBase):
         entity = await self.entities.get(entity_id)
         if entity is None:
             raise NotFoundError("entity not found")
+        novel_id, series_id = entity.novel_id, entity.series_id
+        # A series canon row is the one exception to the cascade
+        # (Contract 2.6): while any overlay shadows it or any edge still
+        # references it, the delete refuses with the typed 409 - silently
+        # cascading shared canon out of every volume is the demote
+        # guard's whole point. Clear the references first, then it goes.
+        if series_id is not None:
+            (
+                blockers,
+                referenced,
+                _has_overlay,
+                canon_relations,
+            ) = await self._canon_reference_counts(entity.id)
+            if referenced:
+                # Name what to clear: volume blockers when volumes hold
+                # references, the canon-canon count when only those stand
+                # (finding 5 - an empty blockers list must not read as
+                # "other volumes" when no volume is involved).
+                message = (
+                    "series canon is still referenced by other volumes"
+                    if blockers
+                    else f"series canon is still referenced by {canon_relations} "
+                    "series-canon relation(s); remove the relation(s) first"
+                )
+                raise CanonConflictError(message, canon_count=1, blockers=blockers)
+        await self._touch_scope(novel_id, series_id)
         await self.entities.delete(entity)
-        # the canon lost a row (D8): the deletion is a write to the book
-        # — a series canon row (Contract 2.6) has no novel to touch.
-        if entity.novel_id is not None:
-            await touch_novel(self.session, self.user_id, entity.novel_id)
         await self.session.commit()
 
     async def create_entity(self, payload: EntityCreate) -> Entity:
@@ -357,6 +435,11 @@ class EntityMixin(KnowledgeServiceBase):
                 except NotFoundError:
                     # A target the end lock did not find — deleted, foreign,
                     # or folded away before the create reached it.
+                    raise RelationTargetInvalidError(index) from None
+                except RelationScopeError:
+                    # The target exists but stands outside this story
+                    # world (Contract 2.6): the line is invalid by row,
+                    # exactly like a target outside the novel.
                     raise RelationTargetInvalidError(index) from None
                 except RelationExistsError as error:
                     raise DuplicateRelationRowError(index) from error
@@ -441,8 +524,39 @@ class EntityMixin(KnowledgeServiceBase):
         source, target = (first, second) if source_id == first_id else (second, first)
         if source is None or target is None:
             raise NotFoundError("entity not found")
-        if target.novel_id != source.novel_id:
+        # The merge's owners must coincide (Contract 2.6): two rows of
+        # one novel, or two canon rows of one series. The old novel-only
+        # equality let two series' canon rows pass on None == None; a
+        # mixed pair (volume entity into canon, or the reverse) would
+        # silently promote or demote the folded content, so it refuses
+        # by the same 422.
+        same_novel = source.novel_id is not None and source.novel_id == target.novel_id
+        same_series = source.series_id is not None and source.series_id == target.series_id
+        if not (same_novel or same_series):
             raise CrossNovelMergeError
+        # Folding a row away must not silently unshadow its canon or
+        # orphan another volume's overlay (the demote guard's semantics):
+        # an overlay source refuses outright, and a canon source refuses
+        # while any overlay stands on it. Edges re-point below, so
+        # relations alone never block a merge.
+        if source.overrides_entity_id is not None:
+            raise CanonConflictError(
+                "a volume overlay cannot merge away while it shadows series canon",
+                canon_count=0,
+            )
+        if source.series_id is not None:
+            (
+                blockers,
+                _referenced,
+                has_overlay,
+                _canon_relations,
+            ) = await self._canon_reference_counts(source.id)
+            if has_overlay:
+                raise CanonConflictError(
+                    "series canon is still referenced by other volumes",
+                    canon_count=1,
+                    blockers=blockers,
+                )
 
         # Edges first: the dedupe runs inside this transaction, before the
         # re-pointed rows are written — the unique constraint stays a
@@ -491,7 +605,275 @@ class EntityMixin(KnowledgeServiceBase):
         # its fields folded (D8): the book was written in. The ends share a
         # novel by the check above, so the survivor's novel is the merge's.
         # A series canon survivor (Contract 2.6) has no novel to touch.
-        if target.novel_id is not None:
-            await touch_novel(self.session, self.user_id, target.novel_id)
+        await self._touch_entity_scope(target)
         await self.session.commit()
         return target
+
+    async def _canon_reference_counts(
+        self, canon_id: UUID, *, exclude_novel_id: UUID | None = None
+    ) -> tuple[list[dict[str, object]], bool, bool, int]:
+        """What still references one canon row, counted per volume.
+
+        Returns the blocker dicts (the kernel CanonBlockers wire shape:
+        novel id, total, overlay/relation split - in novel id order),
+        whether anything references the row at all, whether an overlay
+        stands on it, and how many canon-canon relations reference it.
+        Overlays count under their owning volume; relations count under
+        the far end's volume. Two exclusions, both from the demote
+        semantics: the excluded volume (a demote target) keeps its own
+        references valid where the row lands, and a canon-canon edge
+        names no volume in the blockers - it never blocks a demote (the
+        far end stays canon of the series) though it does make the row
+        referenced for a delete, counted in the fourth value so the
+        refusal can name what to clear (finding 5). Reads stay scoped.
+        """
+        overlay_rows = (
+            await self.session.scalars(
+                self.entities.query().where(
+                    Entity.overrides_entity_id == canon_id,
+                    Entity.novel_id.is_not(None),
+                )
+            )
+        ).all()
+        overlays: dict[UUID, int] = {}
+        has_overlay = False
+        for row in overlay_rows:
+            has_overlay = True
+            if row.novel_id is not None and row.novel_id != exclude_novel_id:
+                overlays[row.novel_id] = overlays.get(row.novel_id, 0) + 1
+        relations_count: dict[UUID, int] = {}
+        canon_relations = 0
+        referenced = has_overlay
+        for relation in await self.relations.list_for_entity(canon_id):
+            referenced = True
+            far_id = (
+                relation.to_entity_id
+                if relation.from_entity_id == canon_id
+                else relation.from_entity_id
+            )
+            if far_id == canon_id:
+                canon_relations += 1
+                continue
+            far = await self.entities.get(far_id)
+            if far is None:
+                continue
+            if far.novel_id is None:
+                canon_relations += 1
+                continue
+            if far.novel_id == exclude_novel_id:
+                continue
+            relations_count[far.novel_id] = relations_count.get(far.novel_id, 0) + 1
+        blockers: list[dict[str, object]] = [
+            {
+                "novel_id": str(novel_id),
+                "count": overlays.get(novel_id, 0) + relations_count.get(novel_id, 0),
+                "overlay_count": overlays.get(novel_id, 0),
+                "relation_count": relations_count.get(novel_id, 0),
+            }
+            for novel_id in sorted({*overlays, *relations_count}, key=str)
+        ]
+        return blockers, referenced, has_overlay, canon_relations
+
+    async def list_series_entities(self, series_id: UUID) -> Sequence[Entity]:
+        """All canon rows of one owned series, name order.
+
+        The owned-but-empty series answers ``[]``; a series the caller
+        does not own answers NotFoundError - the kernel ``get_series``
+        read tells the two apart, which a bare canon list cannot.
+        """
+        if await self.canon.get_series(series_id) is None:
+            raise NotFoundError("series not found")
+        return await self.canon.list_for_series(series_id)
+
+    async def create_series_entity(self, series_id: UUID, payload: SeriesEntityCreate) -> Entity:
+        """Create a series canon row by hand, with its relation lines.
+
+        The series-tier twin of :meth:`create_entity`: an explicit user
+        act (Rule 6), the same field contract, the same line refusals -
+        and every edge must land inside the series' scope, which the
+        shared placement check enforces. One transaction; every member
+        volume is touched, the row joins all their effective canons.
+
+        Raise NotFoundError for an absent or unowned series,
+        InvalidEntityUpdateError for an invalid field,
+        RelationLimitError past the line bound,
+        RelationTargetInvalidError for a line outside the scope, or
+        DuplicateRelationRowError for a repeated line.
+        """
+        if await self.canon.get_series(series_id) is None:
+            raise NotFoundError("series not found")
+        if len(payload.relations) > MAX_RELATIONS:
+            raise RelationLimitError(MAX_RELATIONS)
+        entity = await self.entities.create(
+            None,
+            validate_entity_name(payload.name),
+            validate_entity_type(payload.type),
+            payload.content or "",
+            aliases=clean_labels(list(payload.aliases), "alias"),
+            tags=clean_labels(list(payload.tags), "tag"),
+            series_id=series_id,
+        )
+        await self._lock_ends([entity.id, *(line.to_entity_id for line in payload.relations)])
+        try:
+            for index, line in enumerate(payload.relations):
+                try:
+                    await self._place_relation(
+                        entity, line.to_entity_id, line.relation_type, line.note
+                    )
+                except NotFoundError, RelationScopeError:
+                    raise RelationTargetInvalidError(index) from None
+                except RelationExistsError as error:
+                    raise DuplicateRelationRowError(index) from error
+                except IntegrityError as error:
+                    if getattr(error.orig, "sqlstate", None) == FOREIGN_KEY_VIOLATION:
+                        raise RelationTargetInvalidError(index) from None
+                    if getattr(error.orig, "sqlstate", None) == UNIQUE_VIOLATION:
+                        raise DuplicateRelationRowError(index) from None
+                    raise
+        except InvalidRelationError, RelationTargetInvalidError, DuplicateRelationRowError:
+            await self.session.rollback()
+            raise
+        await self._touch_series_volumes(series_id)
+        await self.session.commit()
+        return entity
+
+    async def promote_entity(self, entity_id: UUID) -> Entity:
+        """Move a volume entity into its novel's series canon, one move.
+
+        The row keeps its content, labels and edges; only the owner
+        changes - its novel loses a volume row and every member volume
+        gains the canon row, so every member is touched. Refused (409)
+        when the novel stands alone, when the row already is canon,
+        when it is an overlay (promoting the shadow would strand the
+        canon it overrides), or when another volume's overlay already
+        stands on it. Raise NotFoundError for an absent or unowned row.
+        """
+        entity = await self.entities.get(entity_id)
+        if entity is None:
+            raise NotFoundError("entity not found")
+        if entity.series_id is not None:
+            raise EntityConflictError("entity is already series canon")
+        if entity.overrides_entity_id is not None:
+            raise EntityConflictError("a volume overlay cannot be promoted to series canon")
+        if entity.novel_id is None:
+            raise EntityConflictError("the entity's novel is not part of a series")
+        try:
+            novel = await self._own_novel(entity.novel_id)
+        except NotFoundError:
+            raise EntityConflictError("the entity's novel is not part of a series") from None
+        if novel.series_id is None:
+            raise EntityConflictError("the entity's novel is not part of a series")
+        _blockers, _referenced, has_overlay, _canon_relations = await self._canon_reference_counts(
+            entity.id
+        )
+        if has_overlay:
+            raise EntityConflictError("another volume already overrides this entity")
+        series_id = novel.series_id
+        entity.novel_id = None
+        entity.series_id = series_id
+        await self._touch_series_volumes(series_id)
+        await self.session.commit()
+        return entity
+
+    async def demote_entity(self, entity_id: UUID, target_novel_id: UUID) -> Entity:
+        """Move one series canon row into a volume of its series.
+
+        Refused by name before anything moves: a target outside the
+        series is the 422 (absent, foreign, standalone and another
+        series' volumes are one answer, leaking nothing); another
+        volume's overlay on or edge into the row is the typed 409 with
+        its blockers - the target's own references stay valid where
+        the row lands, and canon-canon edges stay in the series. Every
+        member volume is touched: the canon leaves them all.
+
+        Raise NotFoundError for an absent or unowned row,
+        EntityConflictError when the row is no canon, or
+        CanonConflictError while other volumes reference it.
+        """
+        entity = await self.entities.get(entity_id)
+        if entity is None:
+            raise NotFoundError("entity not found")
+        if entity.series_id is None:
+            raise EntityConflictError("entity is not series canon")
+        try:
+            target = await self._own_novel(target_novel_id)
+        except NotFoundError:
+            raise InvalidDemoteTargetError from None
+        if target.series_id != entity.series_id:
+            raise InvalidDemoteTargetError
+        blockers, _referenced, _has_overlay, _canon_relations = await self._canon_reference_counts(
+            entity.id, exclude_novel_id=target.id
+        )
+        if blockers:
+            raise CanonConflictError(
+                "series canon is still referenced by other volumes",
+                canon_count=1,
+                blockers=blockers,
+            )
+        series_id = entity.series_id
+        entity.series_id = None
+        entity.novel_id = target.id
+        await self._touch_series_volumes(series_id)
+        await self.session.commit()
+        return entity
+
+    async def create_volume_overlay(
+        self, novel_id: UUID, canon_entity_id: UUID, payload: EntityOverrideCreate
+    ) -> Entity:
+        """Create a volume's overlay on one series canon row.
+
+        The overlay is a copy-first row: its name and type are the
+        canon's, its content, aliases and tags are the body's where
+        carried and the canon's where not - so wiring "customize" from
+        a bare call starts from the canon text. It shadows the canon
+        for this novel only; the sibling volumes keep the base row.
+        Refused (409) when the canon stands outside the novel's series
+        or an overlay already shadows it there (the partial unique
+        index is the race backstop, mapped to the same 409).
+
+        Raise NotFoundError for an absent or unowned novel or canon row.
+        """
+        novel = await self._own_novel(novel_id)
+        canon_entity = await self.entities.get(canon_entity_id)
+        if canon_entity is None:
+            raise NotFoundError("entity not found")
+        if canon_entity.series_id is None or novel.series_id != canon_entity.series_id:
+            raise EntityConflictError("canon entity is not in this novel's series")
+        existing = (
+            await self.session.scalars(
+                self.entities.query().where(
+                    Entity.novel_id == novel_id,
+                    Entity.overrides_entity_id == canon_entity_id,
+                )
+            )
+        ).first()
+        if existing is not None:
+            raise EntityConflictError("this volume already overrides that canon entity")
+        try:
+            overlay = await self.entities.create(
+                novel_id,
+                canon_entity.name,
+                canon_entity.type,
+                payload.content if payload.content is not None else canon_entity.content,
+                aliases=(
+                    clean_labels(list(payload.aliases), "alias")
+                    if payload.aliases is not None
+                    else list(canon_entity.aliases)
+                ),
+                tags=(
+                    clean_labels(list(payload.tags), "tag")
+                    if payload.tags is not None
+                    else list(canon_entity.tags)
+                ),
+                overrides_entity_id=canon_entity_id,
+            )
+        except IntegrityError as error:
+            await self.session.rollback()
+            if getattr(error.orig, "sqlstate", None) == UNIQUE_VIOLATION:
+                raise EntityConflictError(
+                    "this volume already overrides that canon entity"
+                ) from None
+            raise
+        await touch_novel(self.session, self.user_id, novel_id)
+        await self.session.commit()
+        return overlay

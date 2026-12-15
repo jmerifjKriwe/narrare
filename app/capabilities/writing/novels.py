@@ -370,6 +370,7 @@ class NovelShelfMixin(WritingServiceBase):
         request = payload or SeriesDeleteRequest()
         canon = EffectiveCanonRepository(self.session, self.user_id)
         canon_count = await canon.count_for_series(series_id)
+        canon_moved = 0
         if request.canon_action == "demote":
             target_id = request.demote_to_novel_id
             if target_id is None:
@@ -387,7 +388,7 @@ class NovelShelfMixin(WritingServiceBase):
             if blockers:
                 raise SeriesCanonConflictError(canon_count, blockers=blockers.to_dicts())
             try:
-                await canon.demote_all_series_canon(series_id, target.id)
+                canon_moved = await canon.demote_all_series_canon(series_id, target.id)
             except CanonBlockedError as blocked:
                 # A blocker landed between the check and the move: the
                 # kernel refused and moved nothing; answer the same 409.
@@ -398,7 +399,16 @@ class NovelShelfMixin(WritingServiceBase):
         elif canon_count > 0:
             if request.canon_action != "delete":
                 raise SeriesCanonConflictError(canon_count)
-            await canon.delete_all_series_canon(series_id)
+            canon_moved = await canon.delete_all_series_canon(series_id)
+        if canon_moved:
+            # The touch policy's bulk arm (Contract 2.6 Task 3): the canon
+            # leaving every member's effective canon is a write to every
+            # member book - the demote target included, first of all - so
+            # each volume's updated_at advances inside this transaction
+            # before the books ungroup below.
+            members = await self.novels.list_for_series(series_id)
+            for member in members:
+                member.updated_at = datetime.now(UTC)
         await self.series.unlink_all_volumes(series_id)
         await self.series.delete(series)
         await self.session.commit()

@@ -885,6 +885,22 @@ export function KnowledgeDock() {
                   <span className="text-eyebrow text-foreground/80">
                     {entityTypeLabel(t, entity.type)}
                   </span>
+                  {entity.scope === "series" && (
+                    <span
+                      data-testid="knowledge-chip-series-badge"
+                      className="rounded-full bg-secondary/15 px-1.5 py-0.5 text-eyebrow font-bold uppercase tracking-wider text-foreground"
+                    >
+                      {t("knowledge.canon.seriesBadge")}
+                    </span>
+                  )}
+                  {entity.overrides_entity_id != null && (
+                    <span
+                      data-testid="knowledge-chip-overlay-badge"
+                      className="rounded-full bg-surface-container-highest px-1.5 py-0.5 text-eyebrow font-bold uppercase tracking-wider text-foreground"
+                    >
+                      {t("knowledge.canon.overlayBadge")}
+                    </span>
+                  )}
                 </button>
               </li>
             ))}

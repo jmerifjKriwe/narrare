@@ -1,4 +1,13 @@
 {
+  "knowledge.canon.actionFailed": "That did not work. The canon stayed unchanged.",
+  "knowledge.canon.customize": "Customize for this volume",
+  "knowledge.canon.deleteBlocked": "Deletion blocked: {count} reference(s) still point at this canon. Remove them first.",
+  "knowledge.canon.deleteBlockedPlain": "This series canon is still referenced by other canon rows. Remove those relations first.",
+  "knowledge.canon.demote": "Demote to this volume",
+  "knowledge.canon.demoteBlocked": "Demote blocked: {count} reference(s) in other volumes. Remove them first.",
+  "knowledge.canon.overlayBadge": "Volume Overlay",
+  "knowledge.canon.promote": "Promote to series canon",
+  "knowledge.canon.seriesBadge": "Series Canon",
   "knowledge.create.addHint": "Press Enter to add",
   "knowledge.create.addRelation": "Add relation",
   "knowledge.create.aliasPlaceholder": "New alias…",

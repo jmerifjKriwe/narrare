@@ -20,7 +20,10 @@ from app.capabilities.knowledge.repository import (
     EntityRepository,
     EntitySuggestionRepository,
     RelationRepository,
+    member_novel_ids,
+    touch_novel,
 )
+from app.kernel.canon import EffectiveCanonRepository
 from app.kernel.contracts.models import Entity, EntityRelation, Novel
 from app.kernel.embeddings import AiDisabled, EmbeddingProvider  # noqa: TC001
 from app.kernel.retrieval import PassageRepository
@@ -44,6 +47,7 @@ class KnowledgeServiceBase:
         self.relations = RelationRepository(session, user_id)
         self.suggestions = EntitySuggestionRepository(session, user_id)
         self.findings = ConsistencyFindingRepository(session, user_id)
+        self.canon = EffectiveCanonRepository(session, user_id)
 
     async def _own_novel(self, novel_id: UUID, message: str = "novel not found") -> Novel:
         """The novel or NotFoundError — every list below answers per novel.
@@ -57,6 +61,32 @@ class KnowledgeServiceBase:
         if novel is None:
             raise NotFoundError(message)
         return novel
+
+    async def _touch_series_volumes(self, series_id: UUID) -> None:
+        """Touch every member volume of a series (D8, Contract 2.6).
+
+        The touch policy, decided once for every series-tier mutation:
+        a write to series canon moves the effective canon of every
+        volume in the series, so every member's ``updated_at`` advances
+        and no book's export trace reads fresher than its canon. A
+        volume-tier write (an overlay, a plain row) touches only its
+        own novel — see :meth:`_touch_scope`.
+        """
+        for novel_id in await member_novel_ids(self.session, self.user_id, series_id):
+            await touch_novel(self.session, self.user_id, novel_id)
+
+    async def _touch_scope(self, novel_id: UUID | None, series_id: UUID | None) -> None:
+        """Touch the novel(s) whose effective canon a row's write moves:
+        its own novel for a volume row, every member volume for a
+        series canon row (the policy in :meth:`_touch_series_volumes`)."""
+        if novel_id is not None:
+            await touch_novel(self.session, self.user_id, novel_id)
+        elif series_id is not None:
+            await self._touch_series_volumes(series_id)
+
+    async def _touch_entity_scope(self, entity: Entity) -> None:
+        """Touch by the row's own scope (see :meth:`_touch_scope`)."""
+        await self._touch_scope(entity.novel_id, entity.series_id)
 
     async def _lock_ends(self, entity_ids: Sequence[UUID]) -> dict[UUID, Entity]:
         raise NotImplementedError

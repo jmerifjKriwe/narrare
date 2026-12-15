@@ -4,7 +4,8 @@
  * /series/$seriesId — editable title and description, the volumes in
  * number order with their word progress, the volume-number editor and
  * unlink, the honest duplicate feedback (409 title, 409 volume), the
- * delete flow, and the canon/voice slots Task 3/5 populate. The API
+ * delete flow with its canon choice (Task 3), and the voice slot Task
+ * 5 populates. The API
  * client is mocked at its module boundary; the real stack's proof is
  * the E2E leg.
  */
@@ -27,7 +28,7 @@ vi.mock("@shell/lib/api/client", () => ({
   client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
 }));
 
-import type { Novel, SeriesDetail } from "@shell/lib/api/client";
+import type { Entity, Novel, SeriesDetail } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import { apiMock, reply } from "@shell/lib/test/api";
@@ -73,6 +74,24 @@ let detailState: SeriesDetail;
 let patchSeriesStatus = 200;
 let patchNovelStatus = 200;
 let getStatus = 200;
+let canonRows: Entity[] = [];
+let deleteStatus = 204;
+
+function canonRow(overrides: Partial<Entity> & { id: string; name: string }): Entity {
+  return {
+    novel_id: null,
+    series_id: "se1",
+    overrides_entity_id: null,
+    scope: "series",
+    type: "character",
+    aliases: [],
+    tags: [],
+    content: "",
+    created_at: "2026-11-18T10:00:00Z",
+    updated_at: "2026-11-18T10:00:00Z",
+    ...overrides,
+  };
+}
 
 function novelReply(overrides: Partial<Novel> = {}): Novel {
   return {
@@ -92,7 +111,10 @@ function novelReply(overrides: Partial<Novel> = {}): Novel {
 }
 
 function mockApi() {
-  api.GET.mockImplementation(async () => {
+  api.GET.mockImplementation(async (path: string) => {
+    if (path === "/api/knowledge/series/{series_id}/entities") {
+      return reply.get("/api/knowledge/series/{series_id}/entities", 200, canonRows);
+    }
     if (getStatus !== 200) {
       return reply.get("/api/writing/series/{series_id}", 404, { detail: "series not found" });
     }
@@ -152,6 +174,20 @@ function mockApi() {
   );
   api.DELETE.mockImplementation(async (path: string) => {
     if (path === "/api/writing/series/{series_id}") {
+      if (deleteStatus === 409) {
+        return reply.delete("/api/writing/series/{series_id}", 409, {
+          detail: "series still owns canon",
+          canon_count: 2,
+          blockers: [
+            {
+              novel_id: "22222222-2222-2222-2222-222222222222",
+              count: 2,
+              overlay_count: 1,
+              relation_count: 1,
+            },
+          ],
+        });
+      }
       return reply.delete("/api/writing/series/{series_id}", 204, undefined);
     }
     throw new Error(`unexpected DELETE: ${path}`);
@@ -203,6 +239,8 @@ beforeEach(() => {
   patchSeriesStatus = 200;
   patchNovelStatus = 200;
   getStatus = 200;
+  canonRows = [];
+  deleteStatus = 204;
 });
 
 afterEach(() => {
@@ -335,5 +373,66 @@ describe("the series canvas", () => {
     getStatus = 404;
     renderCanvas();
     expect(await screen.findByText(catalogText(de, "writing.series.loadError"))).toBeTruthy();
+  });
+
+  it("lists the shared series canon rows fetched through the client", async () => {
+    canonRows = [canonRow({ id: "c1", name: "Alpha Kanon", content: "Der Kanon." })];
+    detailState = { ...freshDetail(), canon_count: 1 };
+    renderCanvas();
+    const row = await screen.findByTestId("series-canon-row");
+    expect(within(row).getByText("Alpha Kanon")).toBeTruthy();
+    expect(screen.getByTestId("series-canon-badge").textContent).toBe(
+      catalogText(de, "writing.series.canon.badge"),
+    );
+    const link = within(row).getByRole("link", { name: "Alpha Kanon" });
+    expect(link.getAttribute("href")).toContain("/novels/n1/knowledge/dossiers");
+    expect(api.GET.mock.calls.some(([p]) => p === "/api/knowledge/series/{series_id}/entities")).toBe(true);
+  });
+
+  it("shows the honest empty canon face when the series owns none", async () => {
+    renderCanvas();
+    expect(await screen.findByTestId("series-canon-empty")).toBeTruthy();
+    expect(screen.getByTestId("series-canon-empty").textContent).toBe(
+      catalogText(de, "writing.series.canon.empty"),
+    );
+  });
+
+  it("offers the demote-or-delete canon choice and sends it", async () => {
+    detailState = { ...freshDetail(), canon_count: 2 };
+    renderCanvas();
+    await screen.findByLabelText(catalogText(de, "writing.series.titleLabel"));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.series.delete") }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(
+      within(dialog).getByText(
+        catalogText(de, "writing.series.delete.canonHeading").replace("{count}", "2"),
+      ),
+    ).toBeTruthy();
+    expect(screen.getByTestId("series-delete-canon-demote")).toBeTruthy();
+    expect(screen.getByTestId("series-delete-canon-delete")).toBeTruthy();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: catalogText(de, "writing.series.deleteConfirm") }),
+    );
+    await waitFor(() => expect(api.DELETE).toHaveBeenCalledTimes(1));
+    const call = api.DELETE.mock.calls[0]!;
+    expect(call[1].body).toEqual({ canon_action: "demote", demote_to_novel_id: "n1" });
+  });
+
+  it("names the blockers when the demote refuses with 409", async () => {
+    detailState = { ...freshDetail(), canon_count: 2 };
+    deleteStatus = 409;
+    renderCanvas();
+    await screen.findByLabelText(catalogText(de, "writing.series.titleLabel"));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.series.delete") }));
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: catalogText(de, "writing.series.deleteConfirm") }),
+    );
+    const blocked = await screen.findByTestId("series-delete-blocked");
+    expect(blocked.textContent).toBe(
+      catalogText(de, "writing.series.delete.blocked").replace("{count}", "2"),
+    );
+    // The dialog stays open on the refusal - nothing was silently deleted.
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
   });
 });

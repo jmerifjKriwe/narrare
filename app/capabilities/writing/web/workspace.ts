@@ -32,6 +32,7 @@ import {
 } from "@tanstack/react-query";
 import {
   client,
+  type Entity,
   type Novel,
   type NovelChanges,
   type Series,
@@ -109,6 +110,25 @@ export function useSeriesDetailQuery(seriesId: string): UseQueryResult<SeriesDet
 }
 
 
+/** The series' shared canon rows (Contract 2.6 Task 3): the canvas's
+ *  canon summary reads the knowledge door through the typed client -
+ *  never an import from the knowledge capability (Rule 1). The key
+ *  hangs beside the series detail; the canon moves below invalidate
+ *  through the detail's own family. */
+export function useSeriesCanonQuery(seriesId: string): UseQueryResult<Entity[]> {
+  return useQuery({
+    queryKey: ["series", seriesId, "canon"],
+    enabled: seriesId !== "",
+    queryFn: async () => {
+      const { data, response } = await client.GET("/api/knowledge/series/{series_id}/entities", {
+        params: { path: { series_id: seriesId } },
+      });
+      if (!response.ok) throw refused("series canon refused", response.status);
+      return data ?? [];
+    },
+  });
+}
+
 /** The series PATCH: only the carried fields change (a carried null
  *  description clears). The list, this series' detail and the novels
  *  family refetch — the shelf's series lines read the changed row. */
@@ -150,7 +170,7 @@ export function useDeleteSeries(): UseMutationResult<
   return useMutation({
     mutationFn: async ({ seriesId, canonAction, demoteToNovelId }) => {
       const carriesChoice = canonAction !== undefined || demoteToNovelId !== undefined;
-      const { response } = await client.DELETE("/api/writing/series/{series_id}", {
+      const { error, response } = await client.DELETE("/api/writing/series/{series_id}", {
         params: { path: { series_id: seriesId } },
         ...(carriesChoice
           ? {
@@ -161,7 +181,14 @@ export function useDeleteSeries(): UseMutationResult<
             }
           : {}),
       });
-      if (!response.ok) throw refused("series delete refused", response.status);
+      if (!response.ok) {
+        // The 409's blockers ride the throw: the canvas names the
+        // referencing volumes' count instead of a generic failure.
+        const body = error as { blockers?: { count: number }[] } | null;
+        throw Object.assign(refused("series delete refused", response.status), {
+          blockers: body?.blockers ?? [],
+        });
+      }
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["series"] });

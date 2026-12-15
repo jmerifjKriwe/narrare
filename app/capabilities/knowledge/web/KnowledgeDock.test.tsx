@@ -119,6 +119,7 @@ function entityRow(overrides: Partial<Entity> = {}): Entity {
     created_at: "2026-11-18T10:00:00Z",
     updated_at: "2026-11-18T10:00:00Z",
     ...overrides,
+    scope: overrides.scope ?? "volume",
   };
 }
 
@@ -943,6 +944,25 @@ describe("the entity chips read the novel's real rows", () => {
     await renderDock();
     const chip = await screen.findByTestId("knowledge-entity-chip");
     expect(within(chip).getByText(catalogText(de, "knowledge.type.generic"))).toBeTruthy();
+  });
+
+  it("badges series canon and volume overlays on the chips (fix round 1, finding 10)", async () => {
+    entities = [
+      entityRow({ id: "c1", name: "Alpha Kanon", novel_id: null, series_id: "s1", scope: "series" }),
+      entityRow({ id: "o1", name: "Alpha Kanon", overrides_entity_id: "c1" }),
+      entityRow({ id: "e9", name: "Plain" }),
+    ];
+    await renderDock();
+    await screen.findAllByTestId("knowledge-entity-chip");
+    expect(screen.getByTestId("knowledge-chip-series-badge").textContent).toBe(
+      catalogText(de, "knowledge.canon.seriesBadge"),
+    );
+    expect(screen.getByTestId("knowledge-chip-overlay-badge").textContent).toBe(
+      catalogText(de, "knowledge.canon.overlayBadge"),
+    );
+    // The plain volume chip carries neither badge.
+    const badges = screen.getAllByTestId(/knowledge-chip-(series|overlay)-badge/);
+    expect(badges).toHaveLength(2);
   });
 
   it("the chip is a door — it opens the lore graph with the row selected (Task 3)", async () => {

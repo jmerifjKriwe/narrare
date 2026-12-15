@@ -70,6 +70,27 @@ async def touch_novel(session: AsyncSession, user_id: UUID, novel_id: UUID) -> N
         novel.updated_at = datetime.now(UTC)
 
 
+async def novel_series_id(session: AsyncSession, user_id: UUID, novel_id: UUID) -> UUID | None:
+    """The series a novel belongs to, scoped - ``None`` for a standalone
+    novel and for one the caller does not own alike (the scope invariant
+    reads both as no shared series). Lives here with ``touch_novel``:
+    the repository file is where this capability's scoped novel reads
+    ride, never hand-written comparisons in the service seams."""
+    novel = await session.scalar(
+        select(Novel).where(Novel.id == novel_id, Novel.user_id == user_id)
+    )
+    return novel.series_id if novel is not None else None
+
+
+async def member_novel_ids(session: AsyncSession, user_id: UUID, series_id: UUID) -> list[UUID]:
+    """Every volume id of one series, scoped - the touch policy's member
+    list (Contract 2.6, base.py ``_touch_series_volumes``)."""
+    rows = await session.scalars(
+        select(Novel.id).where(Novel.series_id == series_id, Novel.user_id == user_id)
+    )
+    return list(rows.all())
+
+
 class DocumentRepository(ScopedRepository[Document]):
     model = Document
 
@@ -216,21 +237,30 @@ class EntityRepository(ScopedRepository[Entity]):
 
     async def create(
         self,
-        novel_id: UUID,
+        novel_id: UUID | None,
         name: str,
         type: str,  # pylint: disable=redefined-builtin
         content: str,
         aliases: Sequence[str],
         tags: Sequence[str],
+        *,
+        series_id: UUID | None = None,
+        overrides_entity_id: UUID | None = None,
     ) -> Entity:
         """Flush a new entity for this user without committing the transaction.
 
         ``search_text`` is computed here from the identity words — the one
         writer, so the column cannot drift from name, aliases and tags.
+        Exactly one owner rides the row (Contract 2.6): pass the novel
+        for a volume row, the series for a canon row; an overlay passes
+        its novel plus the canon it shadows. The table's CHECKs are the
+        backstop for a caller that passes neither or both.
         """
         entity = Entity(
             user_id=self.user_id,
             novel_id=novel_id,
+            series_id=series_id,
+            overrides_entity_id=overrides_entity_id,
             name=name,
             type=type,
             content=content,
@@ -241,6 +271,37 @@ class EntityRepository(ScopedRepository[Entity]):
         self.session.add(entity)
         await self.session.flush()
         return entity
+
+    async def list_for_series(
+        self,
+        series_id: UUID,
+        *,
+        type: str | None = None,  # pylint: disable=redefined-builtin
+        tag: str | None = None,
+        q: str | None = None,
+    ) -> Sequence[Entity]:
+        """This user's series canon: the series twin of
+        :meth:`list_for_novel`, same filters and trigram tier over
+        ``search_text``, so a novel's effective list can rank its volume
+        rows and its canon by one rule."""
+        statement = self.query().where(Entity.series_id == series_id)
+        if type:
+            statement = statement.where(Entity.type == type)
+        if tag:
+            statement = statement.where(Entity.tags.contains([tag]))
+        needle = (q or "").strip()
+        if needle:
+            similarity = func.word_similarity(
+                func.unaccent(func.lower(needle)),
+                func.unaccent(func.lower(Entity.search_text)),
+            )
+            statement = statement.where(similarity >= ENTITY_SEARCH_THRESHOLD).order_by(
+                similarity.desc(), Entity.created_at
+            )
+        else:
+            statement = statement.order_by(Entity.created_at)
+        result = await self.session.scalars(statement)
+        return result.all()
 
     async def delete(self, entity: Entity) -> None:
         """Mark the supplied entity for deletion; the caller commits the change."""
@@ -358,6 +419,27 @@ class RelationRepository(ScopedRepository[EntityRelation]):
             .where(
                 (EntityRelation.from_entity_id.in_(entity_ids))
                 | (EntityRelation.to_entity_id.in_(entity_ids))
+            )
+            .order_by(EntityRelation.created_at)
+        )
+        return result.all()
+
+    async def list_for_both_ends(self, entity_ids: Sequence[UUID]) -> Sequence[EntityRelation]:
+        """Every edge whose both ends stand in the given set, oldest first.
+
+        A novel's graph read (Contract 2.6): the effective canon is the
+        set, and an edge shows exactly when both its ends show — a
+        canon-canon edge with it in every member volume, a volume edge
+        only in its own volume, never a dangling half into another
+        book's row.
+        """
+        if not entity_ids:
+            return []
+        result = await self.session.scalars(
+            self.query()
+            .where(
+                EntityRelation.from_entity_id.in_(list(entity_ids)),
+                EntityRelation.to_entity_id.in_(list(entity_ids)),
             )
             .order_by(EntityRelation.created_at)
         )

@@ -3,13 +3,14 @@
  * at `/series/$seriesId`, reached from the shelf hero and cards and the
  * book settings' "Open series" door — never from the nav rail (P10).
  *
- * What stands here is the lifecycle surface the contract needs before
- * canon exists: the series' editable title and description, its
- * volumes in number order with word progress, the volume-number editor
- * and the unlink, and the safe delete (books remain standalone). The
- * shared-canon summary and the series voice/prompt sections are honest
- * slots below — Task 3 populates the canon list, Task 5 the voice
- * rules; no Wave 3.8 placeholder data is invented here.
+ * What stands here is the lifecycle surface the contract needs: the
+ * series' editable title and description, its volumes in number order
+ * with word progress, the volume-number editor and the unlink, the
+ * shared-canon summary (Task 3, read through the typed client), and
+ * the safe delete with its explicit canon choice (books remain
+ * standalone). The series voice/prompt section stays an honest slot
+ * below - Task 5 populates the voice rules; no Wave 3.8 placeholder
+ * data is invented here.
  *
  * Token utilities only, on the shell's primitives (Dialog, Button,
  * Input). Duplicate feedback is honest: a 409 title and a 409 volume
@@ -34,7 +35,13 @@ import { Input } from "@shell/ui/input";
 import { parseVolume } from "./bookSettings";
 import { progress } from "./shelf";
 import { ProgressTrack, StatusPill } from "./ShelfBookCard";
-import { useDeleteSeries, useSeriesDetailQuery, useUpdateNovel, useUpdateSeries } from "./workspace";
+import {
+  useDeleteSeries,
+  useSeriesCanonQuery,
+  useSeriesDetailQuery,
+  useUpdateNovel,
+  useUpdateSeries,
+} from "./workspace";
 
 const routeApi = getRouteApi("/series/$seriesId");
 
@@ -107,6 +114,10 @@ function SeriesCanvas({ detail }: { detail: SeriesDetail }) {
   const [saveError, setSaveError] = useState<"duplicate" | "failed" | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [deleteError, setDeleteError] = useState(false);
+  const canon = useSeriesCanonQuery(detail.id);
+  const [canonChoice, setCanonChoice] = useState<"demote" | "delete">("demote");
+  const [demoteTargetId, setDemoteTargetId] = useState(detail.volumes?.[0]?.id ?? "");
+  const [deleteBlocked, setDeleteBlocked] = useState<number | null>(null);
   const cancelRef = useRef<HTMLButtonElement | null>(null);
 
   const trimmedTitle = title.trim();
@@ -133,18 +144,46 @@ function SeriesCanvas({ detail }: { detail: SeriesDetail }) {
     });
   }
 
+  function openDelete() {
+    setDeleteError(false);
+    setDeleteBlocked(null);
+    setCanonChoice("demote");
+    setDemoteTargetId(detail.volumes?.[0]?.id ?? "");
+    setConfirmOpen(true);
+  }
+
   function confirmDelete() {
     setDeleteError(false);
-    deleteSeries.mutate(
-      { seriesId: detail.id },
-      {
-        onSuccess: () => {
-          setConfirmOpen(false);
-          void navigate({ to: "/" });
-        },
-        onError: () => setDeleteError(true),
+    setDeleteBlocked(null);
+    // With canon standing, the choice is explicit (Decision 3 = A): the
+    // demote target volume or the canon's deletion - never a bare call
+    // the server would refuse. Without canon the delete stays bare.
+    const variables: {
+      seriesId: string;
+      canonAction?: "demote" | "delete";
+      demoteToNovelId?: string;
+    } = { seriesId: detail.id };
+    if (detail.canon_count > 0) {
+      variables.canonAction = canonChoice;
+      if (canonChoice === "demote" && demoteTargetId !== "") {
+        variables.demoteToNovelId = demoteTargetId;
+      }
+    }
+    deleteSeries.mutate(variables, {
+      onSuccess: () => {
+        setConfirmOpen(false);
+        void navigate({ to: "/" });
       },
-    );
+      onError: (error) => {
+        const blockers = (error as { blockers?: { count: number }[] }).blockers;
+        const count = blockers?.reduce((sum, row) => sum + row.count, 0) ?? 0;
+        if (count > 0) {
+          setDeleteBlocked(count);
+        } else {
+          setDeleteError(true);
+        }
+      },
+    });
   }
 
   const volumes = detail.volumes ?? [];
@@ -230,13 +269,56 @@ function SeriesCanvas({ detail }: { detail: SeriesDetail }) {
         )}
       </section>
 
-      {/* Task 3's slot: the shared canon summary. Honest and empty until
-          volumes share canon through the knowledge surface. */}
+      {/* The shared canon summary (Contract 2.6 Task 3): every canon row
+          of the series, read through the knowledge door, each linking
+          into the first volume's dossiers where the row stands as
+          series canon. Honest empty and error faces, never a placeholder
+          list. */}
       <section aria-labelledby="series-canon-heading" className="space-y-3 border-t border-rule pt-6">
         <h2 id="series-canon-heading" className={`${SERIF} text-title font-semibold text-primary`}>
           {t("writing.series.canon.heading")}
         </h2>
-        <p className="text-body text-muted">{t("writing.series.canon.slot")}</p>
+        {canon.isPending ? (
+          <p role="status" className="text-meta text-muted">
+            {t("writing.series.loading")}
+          </p>
+        ) : canon.isError ? (
+          <p role="alert" className="text-meta text-danger">
+            {t("writing.series.error")}
+          </p>
+        ) : (Array.isArray(canon.data) ? canon.data : []).length === 0 ? (
+          <p data-testid="series-canon-empty" className="text-body text-muted">
+            {t("writing.series.canon.empty")}
+          </p>
+        ) : (
+          <ul className="space-y-2">
+            {(Array.isArray(canon.data) ? canon.data : []).map((row) => (
+              <li
+                key={row.id}
+                data-testid="series-canon-row"
+                className="flex flex-wrap items-center gap-2 rounded-[var(--radius-surface)] border border-border bg-surface-container-lowest p-3 shadow-card"
+              >
+                {volumes.length > 0 ? (
+                  <Link
+                    to="/novels/$novelId/knowledge/dossiers"
+                    params={{ novelId: volumes[0]!.id }}
+                    className={`text-emph font-medium text-foreground transition-colors hover:text-primary ${FOCUS} rounded-[var(--radius-sm)]`}
+                  >
+                    {row.name}
+                  </Link>
+                ) : (
+                  <span className="text-emph font-medium text-foreground">{row.name}</span>
+                )}
+                <span
+                  data-testid="series-canon-badge"
+                  className="rounded-[var(--radius-sm)] bg-secondary/15 px-1.5 py-0.5 text-eyebrow font-bold uppercase tracking-wider text-foreground"
+                >
+                  {t("writing.series.canon.badge")}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
 
       {/* Task 5's slot: the series voice and prompt rules. */}
@@ -248,7 +330,7 @@ function SeriesCanvas({ detail }: { detail: SeriesDetail }) {
       </section>
 
       <footer className="border-t border-rule pt-6">
-        <Button variant="destructive" size="md" onClick={() => setConfirmOpen(true)}>
+        <Button variant="destructive" size="md" onClick={openDelete}>
           {t("writing.series.delete")}
         </Button>
       </footer>
@@ -288,6 +370,62 @@ function SeriesCanvas({ detail }: { detail: SeriesDetail }) {
           <p className="text-body leading-relaxed text-foreground">
             {t("writing.series.delete.body", { title: detail.title })}
           </p>
+          {detail.canon_count > 0 && (
+            <fieldset className="mt-4 space-y-3">
+              <legend className="text-label font-semibold text-foreground">
+                {t("writing.series.delete.canonHeading", { count: detail.canon_count })}
+              </legend>
+              <div className="space-y-2">
+                <label className="flex items-center gap-2 text-body text-foreground">
+                  <input
+                    type="radio"
+                    name="series-canon-action"
+                    data-testid="series-delete-canon-demote"
+                    checked={canonChoice === "demote"}
+                    onChange={() => setCanonChoice("demote")}
+                  />
+                  {t("writing.series.delete.demoteOption")}
+                </label>
+                {canonChoice === "demote" && volumes.length > 0 && (
+                  <label className="block pl-6 text-body text-foreground">
+                    {t("writing.series.delete.demoteTarget")}{" "}
+                    <select
+                      data-testid="series-delete-demote-target"
+                      value={demoteTargetId}
+                      onChange={(event) => setDemoteTargetId(event.target.value)}
+                      className="rounded-[var(--radius-control)] border border-border bg-card px-2 py-1 text-body text-foreground"
+                    >
+                      {volumes.map((volume) => (
+                        <option key={volume.id} value={volume.id}>
+                          {volume.title}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                <label className="flex items-center gap-2 text-body text-foreground">
+                  <input
+                    type="radio"
+                    name="series-canon-action"
+                    data-testid="series-delete-canon-delete"
+                    checked={canonChoice === "delete"}
+                    onChange={() => setCanonChoice("delete")}
+                  />
+                  {t("writing.series.delete.deleteOption")}
+                </label>
+                {canonChoice === "delete" && (
+                  <p className="pl-6 text-meta text-muted">
+                    {t("writing.series.delete.deleteWarning")}
+                  </p>
+                )}
+              </div>
+            </fieldset>
+          )}
+          {deleteBlocked !== null && (
+            <p role="alert" data-testid="series-delete-blocked" className="mt-3 text-meta text-danger">
+              {t("writing.series.delete.blocked", { count: deleteBlocked })}
+            </p>
+          )}
           {deleteError && (
             <p role="alert" className="text-meta text-danger">
               {t("writing.series.deleteError")}
