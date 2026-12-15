@@ -24,8 +24,10 @@
  * discard restores the baseline (`resetFields`); both always replace.
  * A stale echo of the pre-save read — the query still holds the older
  * row, or the retained 404, while the post-save refetch is pending —
- * never regresses the saved answers: for the same scope it is ignored
- * until a different row id or a newer stamp lands.
+ * never regresses the saved answers: the read key in standing when a
+ * save reseeds is remembered as the echo key, and an incoming read
+ * with exactly that key is ignored; older-stamped rows are ignored
+ * too. A genuine later 404 (any other key) seeds the honest blank.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -147,6 +149,11 @@ export function useVoiceDraft<Row, F extends Record<string, string>>(
   const seedKeyRef = useRef<string | null>(null);
   const seededFor = useRef<string | null>(null);
   const seededIdentityRef = useRef<SeededIdentity | null>(null);
+  // The read key standing at save time: the pre-save read the query
+  // may still hold while the post-save refetch is pending. An incoming
+  // read with exactly this key is that stale echo — ignored until a
+  // different/newer source is accepted (which clears it).
+  const preSaveEchoRef = useRef<string | null>(null);
 
   useEffect(() => {
     fieldsRef.current = fields;
@@ -166,17 +173,18 @@ export function useVoiceDraft<Row, F extends Record<string, string>>(
     if (seededFor.current === key) return;
     // A stale echo of the pre-save read must not regress the saved
     // answers: while the post-save refetch is pending the query still
-    // holds the older row (or the retained 404). For the same scope, a
-    // missing read over a standing row, or the same row at an
-    // older/equal stamp, is ignored — the saved identity stands until
-    // a different row or a newer stamp lands (the paths below).
+    // holds the pre-save row (the resolved default row when the save
+    // created an override — a different id at an older stamp), or the
+    // retained 404. The read key remembered at reseed time identifies
+    // that entry exactly; anything older-stamped than the standing
+    // row is stale by construction too. A genuine later 404 (its key
+    // is not the echo key) falls through and seeds honestly below.
+    if (preSaveEchoRef.current !== null && preSaveEchoRef.current === key) return;
     const seeded = seededIdentityRef.current;
-    if (seeded !== null && seeded.seedKey === seedKey && seeded.kind === "row") {
-      if (source.status === "missing") return;
-      if (source.status === "ok") {
-        const incoming = parseVersion(source.version);
-        if (incoming.rowId === seeded.rowId && incoming.updatedAt <= seeded.updatedAt) return;
-      }
+    if (seeded !== null && seeded.seedKey === seedKey && seeded.kind === "row" && source.status === "ok") {
+      const incoming = parseVersion(source.version);
+      if (incoming.rowId === seeded.rowId && incoming.updatedAt <= seeded.updatedAt) return;
+      if (incoming.rowId !== seeded.rowId && incoming.updatedAt < seeded.updatedAt) return;
     }
     const serverFields = source.status === "ok" ? toFields(source.row) : empty;
     const scopeSwitch = seededFor.current === null || seedKeyRef.current !== seedKey;
@@ -186,6 +194,8 @@ export function useVoiceDraft<Row, F extends Record<string, string>>(
       source.status === "ok"
         ? { seedKey, kind: "row", ...parseVersion(version) }
         : { seedKey, kind: "missing" };
+    // A different/newer source accepted: the pre-save echo is spent.
+    preSaveEchoRef.current = null;
     if (scopeSwitch) {
       setBaseline(serverFields);
       setFields(serverFields);
@@ -214,11 +224,16 @@ export function useVoiceDraft<Row, F extends Record<string, string>>(
    *  row (the mutation response): baseline and fields both re-seed, and
    *  the version is remembered so the invalidation's re-read of the same
    *  row does not seed twice — and so a stale pre-save echo (the older
-   *  row, or the retained 404) cannot regress the saved answers while
-   *  that re-read is pending. */
+   *  row, the resolved default row behind a just-created override, or
+   *  the retained 404) cannot regress the saved answers while that
+   *  re-read is pending: the read key standing at save time is kept
+   *  as the echo key until a different/newer source is accepted. */
   const reseed = useCallback(
     (next: F, version: string) => {
       const savedSeedKey = seedKeyRef.current ?? seedKey;
+      // Remember the pre-save read entry as the echo key before the
+      // saved row's key replaces it (null when nothing had settled).
+      preSaveEchoRef.current = seededFor.current;
       seededFor.current = `${savedSeedKey}|${version}`;
       seedKeyRef.current = savedSeedKey;
       seededIdentityRef.current = {
@@ -243,6 +258,7 @@ export function useVoiceDraft<Row, F extends Record<string, string>>(
     seededFor.current = null;
     seedKeyRef.current = null;
     seededIdentityRef.current = null;
+    preSaveEchoRef.current = null;
     setFields(empty);
     setBaseline(empty);
   }, [empty]);

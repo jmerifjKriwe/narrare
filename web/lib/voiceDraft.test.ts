@@ -200,9 +200,38 @@ describe("useVoiceDraft — background refresh", () => {
     expect(hook.result.current.fields).toEqual(toFields(V2));
     expect(hook.result.current.baseline).toEqual(toFields(V2));
     expect(hook.result.current.dirty).toBe(false);
-    // A different row id is no echo: the existing paths still seed.
+    // A different row id at an older stamp is stale too: ignored.
     update({ status: "ok", row: V1, version: "row-2|2026-01-01T00:00:00Z" });
+    expect(hook.result.current.fields).toEqual(toFields(V2));
+    expect(hook.result.current.baseline).toEqual(toFields(V2));
+    // A different row id with a newer stamp seeds through the existing
+    // paths (clean form: replace).
+    update({ status: "ok", row: V1, version: "row-2|2026-01-03T00:00:00Z" });
     expect(hook.result.current.fields).toEqual(toFields(V1));
+    expect(hook.result.current.baseline).toEqual(toFields(V1));
+  });
+
+  it("the default-row echo behind a just-created override is ignored after reseed", () => {
+    // Opened on the resolved default row (row-1); the save created a
+    // per-book override row (row-2, newer stamp). While the refetch is
+    // pending the query still holds the default row — a different id
+    // at an older stamp, and exactly the pre-save read entry.
+    const { hook, update } = setup({
+      status: "ok",
+      row: V1,
+      version: "row-1|2026-01-01T00:00:00Z",
+    });
+    act(() => hook.result.current.setField("diction", "Entwurf"));
+    act(() => hook.result.current.reseed(toFields(V2), "row-2|2026-01-02T00:00:00Z"));
+    update({ status: "ok", row: V1, version: "row-1|2026-01-01T00:00:00Z" });
+    expect(hook.result.current.fields).toEqual(toFields(V2));
+    expect(hook.result.current.baseline).toEqual(toFields(V2));
+    expect(hook.result.current.dirty).toBe(false);
+    // A newer-stamp row still merges per dirty state (dirty here).
+    act(() => hook.result.current.setField("diction", "Zweitentwurf"));
+    update({ status: "ok", row: V1, version: "row-2|2026-01-03T00:00:00Z" });
+    expect(hook.result.current.fields.diction).toBe("Zweitentwurf");
+    expect(hook.result.current.fields.tense).toBe("Präsens");
     expect(hook.result.current.baseline).toEqual(toFields(V1));
   });
 
@@ -218,7 +247,7 @@ describe("useVoiceDraft — background refresh", () => {
     expect(hook.result.current.dirty).toBe(false);
   });
 
-  it("a missing echo over a standing row is ignored, then a newer row still seeds", () => {
+  it("a genuine later missing after a save seeds empty honestly, then a newer row still seeds", () => {
     const { hook, update } = setup({
       status: "ok",
       row: V1,
@@ -226,9 +255,12 @@ describe("useVoiceDraft — background refresh", () => {
     });
     act(() => hook.result.current.setField("diction", "Entwurf"));
     act(() => hook.result.current.reseed(toFields(V2), "row-1|2026-01-02T00:00:00Z"));
+    // Not the retained echo (the pre-save read was the ok row): a 404
+    // now is the row gone — the honest blank seeds.
     update({ status: "missing" });
-    expect(hook.result.current.fields).toEqual(toFields(V2));
-    expect(hook.result.current.baseline).toEqual(toFields(V2));
+    expect(hook.result.current.fields).toEqual(EMPTY);
+    expect(hook.result.current.baseline).toEqual(EMPTY);
+    expect(hook.result.current.dirty).toBe(false);
     // The refetch lands with a newer stamp of the same row: seeded.
     update({ status: "ok", row: V1, version: "row-1|2026-01-03T00:00:00Z" });
     expect(hook.result.current.fields).toEqual(toFields(V1));
