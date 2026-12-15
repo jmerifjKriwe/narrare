@@ -37,6 +37,7 @@ import { queryClient } from "@shell/lib/query";
 import { useLocalizedError } from "@shell/lib/api/errors";
 import { formatDate, formatNumber } from "@shell/lib/format";
 import { useTranslation } from "@shell/lib/i18n";
+import { Button } from "@shell/ui/button";
 import { Icon } from "@shell/ui/icons";
 import { Spinner } from "@shell/ui/spinner";
 import {
@@ -263,9 +264,13 @@ export function EmbeddingSection() {
                 </div>
               </div>
               <div className="flex shrink-0 flex-wrap items-center gap-2">
-                <button
+                <Button
                   type="button"
+                  variant="secondary"
+                  size="xs"
                   data-testid="embedding-active-test"
+                  busy={test.isPending && test.variables?.id === active.id}
+                  busyLabel={t("settings.ai.embedding.profiles.testing")}
                   disabled={test.isPending && test.variables?.id === active.id}
                   onClick={() => {
                     setTestError(null);
@@ -274,15 +279,11 @@ export function EmbeddingSection() {
                       { onError: (cause) => setTestError({ id: active.id, surface: "card", error: cause }) },
                     );
                   }}
-                  className={BUTTON}
                 >
-                  {test.isPending && test.variables?.id === active.id && <Spinner />}
-                  {test.isPending && test.variables?.id === active.id
-                    ? t("settings.ai.embedding.profiles.testing")
-                    : active.last_checked_at !== null && active.last_check_ok === false
-                      ? t("settings.ai.embedding.profiles.retest")
-                      : t("settings.ai.embedding.profiles.test")}
-                </button>
+                  {active.last_checked_at !== null && active.last_check_ok === false
+                    ? t("settings.ai.embedding.profiles.retest")
+                    : t("settings.ai.embedding.profiles.test")}
+                </Button>
                 <CheckStamp profile={active} />
               </div>
               {testError?.id === active.id && testError.surface === "card" && (
