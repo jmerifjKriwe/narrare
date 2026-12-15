@@ -628,6 +628,106 @@ describe("the foundation tokens (D7)", () => {
     }
   });
 
+  it("binds the minimum word spacing to the five small steps only (#1222)", () => {
+    // Plus Jakarta Sans's space glyph measures about 0.19em, which reads
+    // glued at 11-15px on 1x DPI. Tailwind's --text-* namespace has no
+    // word-spacing sub-token, so one unlayered rule binds the five small
+    // steps; title and hero stay untouched.
+    expect(tokens["word-space-min"]).toBe("0.06em");
+    const live = CSS.replace(/\/\*[\s\S]*?\*\//g, "");
+    // Top-level blocks only: brace depth 0 is one style rule or one at-rule.
+    // A rule wrapped in @media/@supports/@layer/@container sits inside the
+    // at-rule's block, so the scan below never treats it as top level.
+    const blocks: { selector: string; body: string }[] = [];
+    let depth = 0;
+    let selectorStart = 0;
+    let blockSelector = "";
+    let bodyStart = 0;
+    for (let i = 0; i < live.length; i += 1) {
+      const char = live[i];
+      if (char === "{") {
+        if (depth === 0) {
+          blockSelector = live.slice(selectorStart, i).trim();
+          bodyStart = i + 1;
+        }
+        depth += 1;
+      } else if (char === "}") {
+        depth -= 1;
+        if (depth === 0) {
+          blocks.push({ selector: blockSelector, body: live.slice(bodyStart, i) });
+          selectorStart = i + 1;
+        }
+      }
+    }
+    const rules: string[][] = [];
+    for (const { selector, body } of blocks) {
+      if (selector.startsWith("@") || body.includes("{")) continue;
+      if (!/word-spacing\s*:\s*var\(--word-space-min\)\s*;/.test(body)) continue;
+      rules.push(
+        selector
+          .split(",")
+          .map((part) => part.trim())
+          .filter(Boolean)
+          .sort(),
+      );
+    }
+    expect(rules).toEqual([
+      [".text-body", ".text-emph", ".text-eyebrow", ".text-label", ".text-meta"],
+    ]);
+    const bound = rules.flat();
+    for (const excluded of [".text-title", ".text-hero"]) {
+      expect(bound).not.toContain(excluded);
+    }
+    // Code spaces are alignment/content: a top-level carve-out resets
+    // pre/code beneath or carrying a small step, after the main rule.
+    const mainAt = live.indexOf("word-spacing: var(--word-space-min)");
+    const carveAt = live.indexOf("word-spacing: normal");
+    expect(mainAt).toBeGreaterThanOrEqual(0);
+    expect(carveAt).toBeGreaterThan(mainAt);
+    const carveOuts = blocks.filter(
+      ({ selector, body }) =>
+        !selector.startsWith("@") &&
+        !body.includes("{") &&
+        /word-spacing\s*:\s*normal\s*;/.test(body),
+    );
+    expect(carveOuts).toHaveLength(1);
+    const rawSelector = carveOuts[0]!.selector;
+    const carveSelectors: string[] = [];
+    let parens = 0;
+    let carveStart = 0;
+    for (let i = 0; i < rawSelector.length; i += 1) {
+      if (rawSelector[i] === "(") parens += 1;
+      else if (rawSelector[i] === ")") parens -= 1;
+      else if (rawSelector[i] === "," && parens === 0) {
+        carveSelectors.push(rawSelector.slice(carveStart, i).trim().replace(/\s+/g, " "));
+        carveStart = i + 1;
+      }
+    }
+    carveSelectors.push(rawSelector.slice(carveStart).trim().replace(/\s+/g, " "));
+    const smallSteps = ["text-eyebrow", "text-meta", "text-label", "text-body", "text-emph"];
+    const expectedClasses = smallSteps.map((name) => `.${name}`).sort();
+    const partsOf = (group: string) => group.split(",").map((part) => part.trim().replace(/\s+/g, " "));
+    let hasDescendant = false;
+    let hasSelfCarrying = false;
+    for (const selector of carveSelectors.filter(Boolean)) {
+      const descendant = /^:is\(([^)]*)\)\s+:is\(([^)]*)\)$/.exec(selector);
+      const selfCarrying = /^:is\(([^)]*)\):is\(([^)]*)\)$/.exec(selector);
+      if (descendant) {
+        expect(partsOf(descendant[1]!).sort()).toEqual(expectedClasses);
+        expect(partsOf(descendant[2]!).sort()).toEqual(["code", "pre"]);
+        hasDescendant = true;
+      } else if (selfCarrying) {
+        expect(partsOf(selfCarrying[1]!).sort()).toEqual(["code", "pre"]);
+        expect(partsOf(selfCarrying[2]!).sort()).toEqual(expectedClasses);
+        hasSelfCarrying = true;
+      } else {
+        throw new Error(`unexpected word-spacing carve-out selector: ${selector}`);
+      }
+    }
+    expect(hasDescendant).toBe(true);
+    expect(hasSelfCarrying).toBe(true);
+  });
+
   it("carries the overlay and floating shadow tiers beside the card (D7)", () => {
     expect(parts(painted(tokens, "overlay-shadow", "light"))).toEqual(SHADOW_OVERLAY);
     expect(parts(painted(tokens, "overlay-shadow", "dark"))).toEqual(SHADOW_OVERLAY);
@@ -763,6 +863,10 @@ const RATCHET_PATTERNS: Record<string, RegExp> = {
   // (`transition-colors`, `transition-[width,translate,visibility]`);
   // `transition-all` also animates whatever a later edit adds silently.
   "transition-all": /\btransition-all\b/g,
+  // Variant-prefixed small-step utilities (#1222): the word-spacing rule
+  // binds the bare .text-* classes only, so a prefix (focus:, hover:, md:,
+  // data-[...]:) compiles to a selector the rule never matches.
+  "prefixed-small-step": /(?:[^\s:"'`]+:)+text-(?:eyebrow|meta|label|body|emph)\b/g,
 };
 
 /** Per-file upper bounds, re-measured on the final tree at branch close
@@ -1173,6 +1277,17 @@ describe("the corpus call-site ratchet (D12 upper bound; transition-all zero)", 
   });
   it("bans transition-all corpus-wide (#1388, zero since Task 11)", () => {
     const pattern = RATCHET_PATTERNS["transition-all"]!;
+    const offenders: string[] = [];
+    for (const file of corpusFiles()) {
+      pattern.lastIndex = 0;
+      if (pattern.test(stringContents(readFileSync(file, "utf8")))) {
+        offenders.push(relative(REPO, file).split(sep).join("/"));
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+  it("bans variant-prefixed small-step utilities corpus-wide (#1222)", () => {
+    const pattern = RATCHET_PATTERNS["prefixed-small-step"]!;
     const offenders: string[] = [];
     for (const file of corpusFiles()) {
       pattern.lastIndex = 0;

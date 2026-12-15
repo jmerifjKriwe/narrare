@@ -137,7 +137,7 @@ export function ChromeFrame({
       <a
         href={standalone ? "#skip-destination" : "#main"}
         inert={railOpen}
-        className={`sr-only focus:not-sr-only focus:fixed focus:left-[calc(1rem+env(safe-area-inset-left))] focus:top-[calc(1rem+env(safe-area-inset-top))] focus:z-[60] focus:rounded-[var(--radius-sm)] focus:border focus:border-border focus:bg-panel focus:px-3 focus:py-2 focus:text-body focus:font-medium focus:text-foreground ${FOCUS}`}
+        className={`sr-only focus:not-sr-only focus:fixed focus:left-[calc(1rem+env(safe-area-inset-left))] focus:top-[calc(1rem+env(safe-area-inset-top))] focus:z-[60] focus:rounded-[var(--radius-sm)] focus:border focus:border-border focus:bg-panel focus:px-3 focus:py-2 text-body focus:font-medium focus:text-foreground ${FOCUS}`}
       >
         {t("shell.skipToContent")}
       </a>
