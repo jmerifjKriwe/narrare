@@ -526,15 +526,23 @@ jobs:
           fi
           body_file=$(mktemp)
           trap 'rm -f "$body_file"' EXIT
-          # A failed read fails the step here, before any edit is attempted.
-          gh release view "$TAG" --json body --jq .body > "$body_file"
+          # The footnote is cosmetic: a failed read or edit warns and
+          # leaves the draft notes untouched instead of blocking the
+          # publication the digest step already recorded.
+          if ! gh release view "$TAG" --json body --jq .body > "$body_file"; then
+            echo "::warning::could not read the draft notes; skipping the internal-commit footnote"
+            exit 0
+          fi
           if [ "$INTERNAL_COMMITS" = "1" ]; then
             sentence="1 additional internal commit is not listed above"
           else
             sentence="$INTERNAL_COMMITS additional internal commits are not listed above"
           fi
           printf '\n---\n**Internal commits:** %s — see the [full comparison](https://github.com/%s/compare/%s...%s).\n' "$sentence" "$GITHUB_REPOSITORY" "$PREVIOUS_TAG" "$TAG" >> "$body_file"
-          gh release edit "$TAG" --notes-file "$body_file"
+          if ! gh release edit "$TAG" --notes-file "$body_file"; then
+            echo "::warning::could not record the internal-commit footnote in the draft notes"
+            exit 0
+          fi
 
       - name: Say so when the promotion did not happen
         # A failure after the gates leaves the Release as a draft. The warning

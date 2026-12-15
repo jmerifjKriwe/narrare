@@ -615,6 +615,7 @@ def _fake_tools(
         "  exit 0\n"
         "fi\n"
         'if [ "${1:-}" = release ] && [ "${2:-}" = edit ]; then\n'
+        '  if [ "${FAKE_EDIT_STATUS:-0}" != 0 ]; then exit "${FAKE_EDIT_STATUS}"; fi\n'
         '  previous=""\n'
         '  for argument in "$@"; do\n'
         '    if [ "$previous" = --notes-file ]; then\n'
@@ -1220,8 +1221,65 @@ def test_internal_commit_count_is_zero_when_no_subject_matches(tmp_path: Path) -
     assert outputs == {"internal_commits": "0", "previous_tag": "v0.9.0"}
 
 
+def test_the_internal_commit_count_uses_real_git_history(tmp_path: Path) -> None:
+    repo = tmp_path / "history-repo"
+    repo.mkdir()
+    _git(repo, "init", "-b", "main")
+    _git(repo, "config", "user.name", "Test")
+    _git(repo, "config", "user.email", "test@example.com")
+    _git(repo, "config", "commit.gpgsign", "false")
+
+    def commit(name: str, message: str) -> None:
+        (repo / name).write_text(f"{name}\n", encoding="utf-8")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-m", message)
+
+    # Before the first tag: outside the counted range.
+    commit("a.txt", "chore: before the first tag")
+    _git(repo, "tag", "v0.9.0")
+    _git(repo, "checkout", "-b", "side")
+    commit("side.txt", "feat(writing): side work")
+    _git(repo, "checkout", "main")
+    commit("b.txt", "feat(writing): main work")
+    commit("c.txt", "chore(ci): tidy")
+    # The merge subject is internal-shaped: only --no-merges keeps it out.
+    _git(repo, "merge", "--no-ff", "-m", "chore: merge the side branch", "side")
+    commit("d.txt", "refactor!: reshape the plugin")
+    _git(repo, "tag", "v0.10.0")
+
+    step = _step(
+        _load_yaml(PUBLISH)["jobs"]["resolve"],
+        "Count internal commits since the previous tag",
+    )
+    run = step.get("run")
+    assert isinstance(run, str), "the internal-commit count step has no shell script"
+    output = tmp_path / "github-output"
+    output.write_text("", encoding="utf-8")
+    bash = shutil.which("bash")
+    assert bash is not None, "bash is required to run the workflow step"
+
+    completed = subprocess.run(  # noqa: S603  # nosec  # fixed argv, trusted workflow script
+        [bash, "-c", run],
+        cwd=repo,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env={**os.environ, "GITHUB_OUTPUT": str(output), "TAG": "v0.10.0"},
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    assert _outputs(output) == {"internal_commits": "2", "previous_tag": "v0.9.0"}
+
+
 def _run_internal_note(
-    tmp_path: Path, body: str, count: str, previous_tag: str
+    tmp_path: Path,
+    body: str,
+    count: str,
+    previous_tag: str,
+    *,
+    view_status: int = 0,
+    edit_status: int = 0,
 ) -> tuple[subprocess.CompletedProcess[str], Path]:
     step = _step(
         _load_yaml(PUBLISH)["jobs"]["publish"],
@@ -1247,6 +1305,8 @@ def _run_internal_note(
         "GITHUB_REPOSITORY": "Owner/Repo",
         "FAKE_BODY": str(body_path),
         "FAKE_NOTES_OUT": str(notes_out),
+        "FAKE_VIEW_STATUS": str(view_status),
+        "FAKE_EDIT_STATUS": str(edit_status),
     }
     completed = subprocess.run(  # noqa: S603  # nosec  # fixed argv, trusted workflow script
         [bash, "-c", run],
@@ -1291,6 +1351,26 @@ def test_no_internal_commit_footnote_without_a_count(tmp_path: Path, count: str)
 
     assert completed.returncode == 0, completed.stderr
     assert not notes_out.exists(), "notes were edited without internal commits"
+
+
+def test_the_internal_commit_footnote_ignores_a_failed_notes_read(tmp_path: Path) -> None:
+    body = "## What's Changed\n\n* a real change by @someone in #1\n"
+
+    completed, notes_out = _run_internal_note(tmp_path, body, "2", "v0.9.0", view_status=1)
+
+    assert completed.returncode == 0, completed.stderr
+    assert "::warning::" in completed.stdout + completed.stderr
+    assert not notes_out.exists(), "notes were edited after a failed read"
+
+
+def test_the_internal_commit_footnote_ignores_a_failed_notes_edit(tmp_path: Path) -> None:
+    body = "## What's Changed\n\n* a real change by @someone in #1\n"
+
+    completed, notes_out = _run_internal_note(tmp_path, body, "2", "v0.9.0", edit_status=1)
+
+    assert completed.returncode == 0, completed.stderr
+    assert "::warning::" in completed.stdout + completed.stderr
+    assert not notes_out.exists(), "notes were edited after a failed edit"
 
 
 def test_the_internal_commit_count_flows_from_resolve_to_the_notes() -> None:
