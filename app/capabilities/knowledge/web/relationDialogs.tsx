@@ -16,12 +16,11 @@ import {
 import { useEscapeRefusal } from "@shell/ui/modalKeys";
 
 import { relationTypeLabel, relationTypeOptions, resolveRelationType } from "./relations";
-import { Dialog } from "@shell/ui/dialog";
 import {
-  CONFIRM_PANEL,
-  FORM_PANEL,
-  FORM_HEADING_CLASS,
   RELATION_TYPE_MAX,
+  KnowledgeConfirmDialog,
+  KnowledgeDeleteConfirm,
+  KnowledgeFormDialog,
   ConfirmBadge,
   ConfirmFooter,
   EntityOptions,
@@ -67,7 +66,6 @@ export function CreateRelationDialog({
 
   const fromRef = useRef<HTMLSelectElement | null>(null);
   const toRef = useRef<HTMLSelectElement | null>(null);
-  const headingId = useId();
   const listId = useId();
   const resolvedType = resolveRelationType(t, typeInput);
 
@@ -94,22 +92,14 @@ export function CreateRelationDialog({
   }
 
   return (
-    <Dialog
+    <KnowledgeFormDialog
       title={t("knowledge.crud.addRelationTitle")}
-      headingId={headingId}
-      headingClassName={FORM_HEADING_CLASS}
-      closeLabel={t("knowledge.crud.close")}
-      closeDisabled={busy || dirty}
+      held={busy || dirty}
       crossClassName={formCrossClassName(busy || dirty)}
       openerId={openerId}
-      onClose={() => {
-        if (!busy && !dirty) onClose();
-      }}
-      {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
-      scrimDismiss
+      onClose={onClose}
+      refusal={escapeRefusal}
       initialFocusRef={from === null ? fromRef : toRef}
-      scrimTestId="modal-scrim"
-      panelClassName={`${FORM_PANEL} [overscroll-behavior:contain]`}
     >
       {from === null ? (
         <LabelledSelect
@@ -155,7 +145,7 @@ export function CreateRelationDialog({
         <ErrorLine message={duplicate ? t("knowledge.crud.relationExists") : t("knowledge.crud.error")} onRetry={save} />
       )}
       <FormFooter busy={busy} onClose={onClose} onSave={save} />
-    </Dialog>
+    </KnowledgeFormDialog>
   );
 }
 
@@ -191,7 +181,6 @@ export function EditRelationDialog({
   const escapeRefusal = useEscapeRefusal(busy, dirty);
 
   const typeRef = useRef<HTMLInputElement | null>(null);
-  const headingId = useId();
   const listId = useId();
   const resolvedType = resolveRelationType(t, typeInput, relation.relation_type);
 
@@ -217,22 +206,14 @@ export function EditRelationDialog({
   }
 
   return (
-    <Dialog
+    <KnowledgeFormDialog
       title={t("knowledge.crud.editRelationTitle")}
-      headingId={headingId}
-      headingClassName={FORM_HEADING_CLASS}
-      closeLabel={t("knowledge.crud.close")}
-      closeDisabled={busy || dirty}
+      held={busy || dirty}
       crossClassName={formCrossClassName(busy || dirty)}
       openerId={openerId}
-      onClose={() => {
-        if (!busy && !dirty) onClose();
-      }}
-      {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
-      scrimDismiss
+      onClose={onClose}
+      refusal={escapeRefusal}
       initialFocusRef={typeRef}
-      scrimTestId="modal-scrim"
-      panelClassName={`${FORM_PANEL} [overscroll-behavior:contain]`}
     >
       <p className="text-meta font-semibold text-foreground">
         {fromName} → {toName}
@@ -257,7 +238,7 @@ export function EditRelationDialog({
         <ErrorLine message={duplicate ? t("knowledge.crud.relationExists") : t("knowledge.crud.error")} onRetry={save} />
       )}
       <FormFooter busy={busy} onClose={onClose} onSave={save} />
-    </Dialog>
+    </KnowledgeFormDialog>
   );
 }
 
@@ -289,8 +270,6 @@ export function DeleteRelationDialog({
 
   const cancelRef = useRef<HTMLButtonElement | null>(null);
   const retiredRef = useRef(false);
-  const headingId = useId();
-  const bodyId = useId();
 
   function confirm() {
     setError(false);
@@ -307,50 +286,24 @@ export function DeleteRelationDialog({
   }
 
   return (
-    <Dialog
-      heading={
-        <div>
-          <h2 id={headingId} className={FORM_HEADING_CLASS}>
-            {t("knowledge.crud.deleteRelationTitle")}
-          </h2>
-          <p id={bodyId} className="mt-0.5 text-meta leading-snug text-muted">
-            {t("knowledge.crud.deleteRelationBody", {
-              from: fromName,
-              to: toName,
-              type: relationTypeLabel(t, relation.relation_type),
-            })}
-          </p>
-        </div>
-      }
-      headingId={headingId}
-      descriptionId={bodyId}
-      badge={<ConfirmBadge icon="trash" />}
-      showCloseButton={false}
-      closeLabel={t("knowledge.crud.close")}
-      role="alertdialog"
+    <KnowledgeDeleteConfirm
+      title={t("knowledge.crud.deleteRelationTitle")}
+      body={t("knowledge.crud.deleteRelationBody", {
+        from: fromName,
+        to: toName,
+        type: relationTypeLabel(t, relation.relation_type),
+      })}
+      confirmTitle={t("knowledge.crud.deleteRelationNote")}
       openerId={openerId}
-      onClose={() => {
-        if (!busy) onClose();
-      }}
-      {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
-      scrimDismiss={false}
-      initialFocusRef={cancelRef}
-      scrimTestId="modal-scrim"
-      panelClassName={`${CONFIRM_PANEL} [overscroll-behavior:contain]`}
+      busy={busy}
+      error={error}
+      onClose={onClose}
+      refusal={escapeRefusal}
+      cancelRef={cancelRef}
       survivorFocusId={fallbackFocusId}
       retiredRef={retiredRef}
-    >
-      {error && <ErrorLine message={t("knowledge.crud.deleteError")} onRetry={confirm} />}
-      <ConfirmFooter
-        busy={busy}
-        confirmTitle={t("knowledge.crud.deleteRelationNote")}
-        busyLabel={t("knowledge.crud.deleteBusy")}
-        confirmLabel={t("knowledge.crud.deleteConfirm")}
-        onCancel={onClose}
-        onConfirm={confirm}
-        cancelRef={cancelRef}
-      />
-    </Dialog>
+      onConfirm={confirm}
+    />
   );
 }
 
@@ -383,8 +336,6 @@ export function MergeDialog({
   const escapeRefusal = useEscapeRefusal(busy, false);
 
   const cancelRef = useRef<HTMLButtonElement | null>(null);
-  const headingId = useId();
-  const bodyId = useId();
 
   const sourceName = entities.find((row) => row.id === sourceId)?.name ?? "";
   const targetName = entities.find((row) => row.id === targetId)?.name ?? "";
@@ -406,36 +357,21 @@ export function MergeDialog({
   }
 
   return (
-    <Dialog
-      heading={
-        <div>
-          <h2 id={headingId} className={FORM_HEADING_CLASS}>
-            {t("knowledge.crud.mergeTitle")}
-          </h2>
-          <p id={bodyId} className="mt-0.5 text-meta leading-snug text-muted">
-            {ready
-              ? t("knowledge.crud.mergeBody", { source: sourceName, target: targetName })
-              : sourceId === ""
-                ? t("knowledge.crud.mergeSourceRequired")
-                : t("knowledge.crud.mergeTargetRequired")}
-          </p>
-        </div>
+    <KnowledgeConfirmDialog
+      title={t("knowledge.crud.mergeTitle")}
+      body={
+        ready
+          ? t("knowledge.crud.mergeBody", { source: sourceName, target: targetName })
+          : sourceId === ""
+            ? t("knowledge.crud.mergeSourceRequired")
+            : t("knowledge.crud.mergeTargetRequired")
       }
-      headingId={headingId}
-      descriptionId={bodyId}
       badge={<ConfirmBadge icon="copy" />}
-      showCloseButton={false}
-      closeLabel={t("knowledge.crud.close")}
-      role="alertdialog"
       openerId={openerId}
-      onClose={() => {
-        if (!busy) onClose();
-      }}
-      {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
-      scrimDismiss={false}
-      initialFocusRef={cancelRef}
-      scrimTestId="modal-scrim"
-      panelClassName={`${CONFIRM_PANEL} [overscroll-behavior:contain]`}
+      busy={busy}
+      onClose={onClose}
+      refusal={escapeRefusal}
+      cancelRef={cancelRef}
     >
       {source === null ? (
         <LabelledSelect label={t("knowledge.crud.mergeSourceLabel")} value={sourceId} onChange={setSourceId}>
@@ -462,6 +398,6 @@ export function MergeDialog({
         onConfirm={confirm}
         cancelRef={cancelRef}
       />
-    </Dialog>
+    </KnowledgeConfirmDialog>
   );
 }

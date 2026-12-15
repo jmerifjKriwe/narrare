@@ -5,9 +5,13 @@
  * ride it as slot content.
  */
 
-import type { RefObject } from "react";
+import type { ReactNode, RefObject } from "react";
 import { useTranslation } from "@shell/lib/i18n";
-import { FOCUS, SERIF } from "@shell/ui/card";
+import { FOCUS } from "@shell/ui/card";
+import { ErrorLine as SharedErrorLine } from "@shell/ui/feedback";
+import { ConfirmFooter as SharedConfirmFooter, FORM_HEADING_CLASS, FORM_PANEL, FormDialog as SharedFormDialog, formCrossClassName as sharedFormCrossClassName } from "@shell/ui/dialog";
+
+export { CONFIRM_PANEL, ConfirmBadge, FORM_HEADING_CLASS, FORM_PANEL } from "@shell/ui/dialog";
 import { Button } from "@shell/ui/button";
 import { Icon } from "@shell/ui/icons";
 import { Input } from "@shell/ui/input";
@@ -26,39 +30,13 @@ export const DATE_MAX = 200;
  *  shelf quick menu's gentle error, inside the panel. */
 export function ErrorLine({ message, onRetry }: { message: string; onRetry: () => void }) {
   const t = useTranslation();
-  return (
-    <div role="alert" className="rounded-[var(--radius-control)] border border-rule border-l-2 border-l-danger bg-surface-container-lowest p-2.5 text-left">
-      <div className="flex items-start gap-1.5">
-        <span className="mt-0.5 shrink-0 text-danger">
-          <Icon name="warning" size={14} />
-        </span>
-        <div className="flex-1">
-          <p className="text-meta leading-tight text-foreground">{message}</p>
-          <button
-            type="button"
-            onClick={onRetry}
-            className={`mt-1 inline-flex min-h-6 items-center gap-1 text-meta font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
-          >
-            {t("planning.crud.retry")}
-            <Icon name="refresh" size={12} />
-          </button>
-        </div>
-      </div>
-    </div>
-  );
+  return <SharedErrorLine message={message} retryLabel={t("planning.crud.retry")} onRetry={onRetry} tall />;
 }
 
 
-/** The serif heading face every timeline dialog speaks — the retired
- *  FormHeader heading string, now handed to the shared Dialog as its
- *  `headingClassName` replacement (or worn by a confirm's own <h2>). */
-export const FORM_HEADING_CLASS = `${SERIF} text-body font-semibold text-foreground`;
 
-/** The Dialog-rendered cross's class string: the bespoke FormHeader cross
- *  face verbatim, held classes included while busy or dirty stands — the
- *  Dialog's `closeDisabled` carries the same hold as a real disabled. */
 export function formCrossClassName(held: boolean): string {
-  return `flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:text-foreground ${FOCUS} ${held ? "cursor-not-allowed opacity-50" : ""}`;
+  return sharedFormCrossClassName(held, true);
 }
 
 /** The form panel's footer: Abbrechen and the busy save — the edit
@@ -161,15 +139,6 @@ export function NamesEditor({
 }
 
 
-/** The panels keep to the viewport — the writing family's NewBookDialog
- *  answer: never taller than the scrim's box (100vh minus its p-4), the
- *  overflow scrolling inside the frame on a short screen. */
-export const FORM_PANEL =
-  "max-h-[calc(100vh-2rem)] w-full max-w-sm space-y-3 overflow-y-auto rounded-[var(--radius-control)] border border-border bg-panel p-5 shadow-overlay";
-
-
-export const CONFIRM_PANEL =
-  "max-h-[calc(100vh-2rem)] w-full max-w-xs space-y-2.5 overflow-y-auto rounded-[var(--radius-control)] border border-border bg-panel p-4 text-center shadow-overlay";
 
 
 /** The confirm family's footer: the safe answer first (primary), the
@@ -197,29 +166,69 @@ export function ConfirmFooter({
 }) {
   const t = useTranslation();
   return (
-    <div className="flex items-center justify-center gap-2 pt-1">
-      <Button variant="primary" size="sm" ref={cancelRef} disabled={busy} onClick={onCancel}>
-        {t("planning.crud.cancel")}
-      </Button>
-      <Button
-        variant="destructive"
-        size="sm"
-        busy={busy}
-        busyLabel={busyLabel}
-        title={confirmTitle}
-        onClick={onConfirm}
-      >
-        {confirmLabel}
-      </Button>
-    </div>
+    <SharedConfirmFooter
+      busy={busy}
+      confirmTitle={confirmTitle}
+      busyLabel={busyLabel}
+      confirmLabel={confirmLabel}
+      cancelLabel={t("planning.crud.cancel")}
+      onCancel={onCancel}
+      onConfirm={onConfirm}
+      cancelRef={cancelRef}
+    />
   );
 }
 
-/** The confirm family's icon badge — the destructive mark in its calm ring. */
-export function ConfirmBadge({ icon }: { icon: Parameters<typeof Icon>[0]["name"] }) {
+/** The planning form dialog: the shared FormDialog at the planning
+ *  family's own measures — its serif heading, its close word and the
+ *  form panel with the overscroll gain. The scrim measure and the
+ *  suspension stay the caller's, as the event dialogs spell them. */
+export function PlanningFormDialog({
+  title,
+  held,
+  crossClassName,
+  openerId,
+  onClose,
+  refusal,
+  initialFocusRef,
+  scrimTestId,
+  suspended,
+  survivorFocusId,
+  retiredRef,
+  children,
+}: {
+  title: string;
+  held: boolean;
+  crossClassName: string;
+  openerId: string;
+  onClose: () => void;
+  refusal?: string | undefined;
+  initialFocusRef: RefObject<HTMLElement | null>;
+  scrimTestId?: string | undefined;
+  suspended?: boolean | undefined;
+  survivorFocusId?: string | undefined;
+  retiredRef?: RefObject<boolean> | undefined;
+  children: ReactNode;
+}) {
+  const t = useTranslation();
   return (
-    <div className="mx-auto flex h-8 w-8 items-center justify-center rounded-full border border-danger/30 bg-danger/10 text-danger">
-      <Icon name={icon} size={17} />
-    </div>
+    <SharedFormDialog
+      title={title}
+      headingClassName={FORM_HEADING_CLASS}
+      closeLabel={t("planning.crud.close")}
+      held={held}
+      crossClassName={crossClassName}
+      openerId={openerId}
+      onClose={onClose}
+      refusal={refusal}
+      initialFocusRef={initialFocusRef}
+      scrimTestId={scrimTestId}
+      panelClassName={`${FORM_PANEL} [overscroll-behavior:contain]`}
+      suspended={suspended}
+      survivorFocusId={survivorFocusId}
+      retiredRef={retiredRef}
+    >
+      {children}
+    </SharedFormDialog>
   );
 }

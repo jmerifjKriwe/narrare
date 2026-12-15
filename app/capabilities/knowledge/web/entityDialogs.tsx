@@ -3,20 +3,16 @@
  * over the dialog primitives.
  */
 
-import { useId, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { Entity } from "@shell/lib/api/client";
 import { useTranslation } from "@shell/lib/i18n";
 import { useDeleteEntity, useUpdateEntity } from "./knowledgeQuery";
 import { useEscapeRefusal } from "@shell/ui/modalKeys";
 import { TYPE_KEYS, entityTypeLabel } from "./entityTypes";
-import { Dialog } from "@shell/ui/dialog";
 import {
-  CONFIRM_PANEL,
-  FORM_PANEL,
-  FORM_HEADING_CLASS,
   NAME_MAX,
-  ConfirmBadge,
-  ConfirmFooter,
+  KnowledgeDeleteConfirm,
+  KnowledgeFormDialog,
   ErrorLine,
   FormFooter,
   LabelledInput,
@@ -50,7 +46,6 @@ export function EditEntityDialog({
   const escapeRefusal = useEscapeRefusal(busy, dirty);
 
   const nameRef = useRef<HTMLInputElement | null>(null);
-  const headingId = useId();
 
   function save() {
     setError(false);
@@ -67,22 +62,14 @@ export function EditEntityDialog({
   }
 
   return (
-    <Dialog
+    <KnowledgeFormDialog
       title={t("knowledge.crud.editEntityTitle")}
-      headingId={headingId}
-      headingClassName={FORM_HEADING_CLASS}
-      closeLabel={t("knowledge.crud.close")}
-      closeDisabled={busy || dirty}
+      held={busy || dirty}
       crossClassName={formCrossClassName(busy || dirty)}
       openerId={openerId}
-      onClose={() => {
-        if (!busy && !dirty) onClose();
-      }}
-      {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
-      scrimDismiss
+      onClose={onClose}
+      refusal={escapeRefusal}
       initialFocusRef={nameRef}
-      scrimTestId="modal-scrim"
-      panelClassName={`${FORM_PANEL} [overscroll-behavior:contain]`}
     >
       <LabelledInput
         label={t("knowledge.crud.nameLabel")}
@@ -102,7 +89,7 @@ export function EditEntityDialog({
       <LabelledTextarea label={t("knowledge.crud.descriptionLabel")} value={content} onChange={setContent} />
       {error && <ErrorLine message={t("knowledge.crud.error")} onRetry={save} />}
       <FormFooter busy={busy} onClose={onClose} onSave={save} />
-    </Dialog>
+    </KnowledgeFormDialog>
   );
 }
 
@@ -134,8 +121,6 @@ export function DeleteEntityDialog({
 
   const cancelRef = useRef<HTMLButtonElement | null>(null);
   const retiredRef = useRef(false);
-  const headingId = useId();
-  const bodyId = useId();
 
   function confirm() {
     setError(false);
@@ -150,45 +135,19 @@ export function DeleteEntityDialog({
   }
 
   return (
-    <Dialog
-      heading={
-        <div>
-          <h2 id={headingId} className={FORM_HEADING_CLASS}>
-            {t("knowledge.crud.deleteEntityTitle")}
-          </h2>
-          <p id={bodyId} className="mt-0.5 text-meta leading-snug text-muted">
-            {t("knowledge.crud.deleteEntityBody", { name: entity.name, count: relationCount })}
-          </p>
-        </div>
-      }
-      headingId={headingId}
-      descriptionId={bodyId}
-      badge={<ConfirmBadge icon="trash" />}
-      showCloseButton={false}
-      closeLabel={t("knowledge.crud.close")}
-      role="alertdialog"
+    <KnowledgeDeleteConfirm
+      title={t("knowledge.crud.deleteEntityTitle")}
+      body={t("knowledge.crud.deleteEntityBody", { name: entity.name, count: relationCount })}
+      confirmTitle={t("knowledge.crud.deleteEntityNote")}
       openerId={openerId}
-      onClose={() => {
-        if (!busy) onClose();
-      }}
-      {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
-      scrimDismiss={false}
-      initialFocusRef={cancelRef}
-      scrimTestId="modal-scrim"
-      panelClassName={`${CONFIRM_PANEL} [overscroll-behavior:contain]`}
+      busy={busy}
+      error={error}
+      onClose={onClose}
+      refusal={escapeRefusal}
+      cancelRef={cancelRef}
       survivorFocusId={fallbackFocusId}
       retiredRef={retiredRef}
-    >
-      {error && <ErrorLine message={t("knowledge.crud.deleteError")} onRetry={confirm} />}
-      <ConfirmFooter
-        busy={busy}
-        confirmTitle={t("knowledge.crud.deleteEntityNote")}
-        busyLabel={t("knowledge.crud.deleteBusy")}
-        confirmLabel={t("knowledge.crud.deleteConfirm")}
-        onCancel={onClose}
-        onConfirm={confirm}
-        cancelRef={cancelRef}
-      />
-    </Dialog>
+      onConfirm={confirm}
+    />
   );
 }

@@ -8,7 +8,8 @@ import {
   type RefObject,
 } from "react";
 
-import { FOCUS } from "./card";
+import { FOCUS, SERIF } from "./card";
+import { Button } from "./button";
 import { Icon } from "./icons";
 import { FOCUSABLE, useModalKeys } from "./modalKeys";
 
@@ -399,5 +400,236 @@ export function Dialog({
         {footerNode}
       </div>
     </div>
+  );
+}
+
+/** The panels' viewport law, the writing family's NewBookDialog answer:
+ *  never taller than the scrim's box (100vh minus its p-4), the overflow
+ *  scrolling inside the frame on a short screen. One spelling for every
+ *  capability family that migrated onto the shared Dialog. */
+export const FORM_PANEL =
+  "max-h-[calc(100vh-2rem)] w-full max-w-sm space-y-3 overflow-y-auto rounded-[var(--radius-control)] border border-border bg-panel p-5 shadow-overlay";
+
+/** The confirm panel's face: the form panel at the narrower measure,
+ *  centred text for the question and its two answers. */
+export const CONFIRM_PANEL =
+  "max-h-[calc(100vh-2rem)] w-full max-w-xs space-y-2.5 overflow-y-auto rounded-[var(--radius-control)] border border-border bg-panel p-4 text-center shadow-overlay";
+
+/** The serif heading face the migrated form and confirm dialogs speak —
+ *  handed to the Dialog as its `headingClassName` replacement (or worn
+ *  by a confirm's own <h2>). */
+export const FORM_HEADING_CLASS = `${SERIF} text-body font-semibold text-foreground`;
+
+/** The Dialog-rendered cross's class string: the bespoke cross face
+ *  verbatim, held classes included while busy or dirty stands — the
+ *  Dialog's `closeDisabled` carries the same hold as a real disabled.
+ *  `shrink` is the planning families' own spelling beside the heading. */
+export function formCrossClassName(held: boolean, shrink = false): string {
+  return `flex h-6 w-6 ${shrink ? "shrink-0 " : ""}items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:text-foreground ${FOCUS} ${held ? "cursor-not-allowed opacity-50" : ""}`;
+}
+
+/** The confirm family's icon badge — the destructive mark in its calm ring. */
+export function ConfirmBadge({ icon }: { icon: Parameters<typeof Icon>[0]["name"] }) {
+  return (
+    <div className="mx-auto flex h-8 w-8 items-center justify-center rounded-full border border-danger/30 bg-danger/10 text-danger">
+      <Icon name={icon} size={17} />
+    </div>
+  );
+}
+
+/** The confirm family's footer: the safe answer first (primary), the
+ *  destructive answer beside it with the consequence on its own title.
+ *  The pair rides the shared Button at the same measured rung as the
+ *  form pair (bespoke row 31.04px -> sm 32px): the safe answer keeps the
+ *  primary face it always wore, the destructive answer the destructive
+ *  variant, and the busy word swaps through `busyLabel`. */
+export function ConfirmFooter({
+  busy,
+  confirmDisabled,
+  confirmTitle,
+  busyLabel,
+  confirmLabel,
+  cancelLabel,
+  onCancel,
+  onConfirm,
+  cancelRef,
+}: {
+  busy: boolean;
+  confirmDisabled?: boolean | undefined;
+  confirmTitle: string;
+  busyLabel: string;
+  confirmLabel: string;
+  cancelLabel: string;
+  onCancel: () => void;
+  onConfirm: () => void;
+  cancelRef: RefObject<HTMLButtonElement | null>;
+}) {
+  return (
+    <div className="flex items-center justify-center gap-2 pt-1">
+      <Button variant="primary" size="sm" ref={cancelRef} disabled={busy} onClick={onCancel}>
+        {cancelLabel}
+      </Button>
+      <Button
+        variant="destructive"
+        size="sm"
+        busy={busy}
+        busyLabel={busyLabel}
+        disabled={confirmDisabled ?? false}
+        title={confirmTitle}
+        onClick={onConfirm}
+      >
+        {confirmLabel}
+      </Button>
+    </div>
+  );
+}
+
+/** The form dialog's shell: the title branch of the shared Dialog worn
+ *  by every migrated CRUD form — the held cross while `held` stands, the
+ *  guarded close (a held or suspended form does not close), the scrim
+ *  answering, focus landing on the caller's first field. The heading
+ *  id is the shell's own; the fields ride as children. */
+export function FormDialog({
+  title,
+  headingClassName,
+  closeLabel,
+  held,
+  crossClassName,
+  openerId,
+  onClose,
+  refusal,
+  initialFocusRef,
+  scrimTestId,
+  panelClassName,
+  survivorFocusId,
+  retiredRef,
+  suspended,
+  children,
+}: {
+  title: string;
+  headingClassName: string;
+  closeLabel: string;
+  held: boolean;
+  crossClassName: string;
+  openerId: string;
+  onClose: () => void;
+  refusal?: string | undefined;
+  initialFocusRef: RefObject<HTMLElement | null>;
+  scrimTestId?: string | undefined;
+  panelClassName: string;
+  survivorFocusId?: string | undefined;
+  retiredRef?: RefObject<boolean> | undefined;
+  suspended?: boolean | undefined;
+  children: ReactNode;
+}) {
+  const headingId = useId();
+  return (
+    <Dialog
+      title={title}
+      headingId={headingId}
+      headingClassName={headingClassName}
+      closeLabel={closeLabel}
+      closeDisabled={held}
+      crossClassName={crossClassName}
+      openerId={openerId}
+      onClose={() => {
+        if (!held && !suspended) onClose();
+      }}
+      {...(refusal !== undefined ? { refusal } : {})}
+      scrimDismiss
+      initialFocusRef={initialFocusRef}
+      {...(scrimTestId !== undefined ? { scrimTestId } : {})}
+      panelClassName={panelClassName}
+      {...(survivorFocusId !== undefined ? { survivorFocusId } : {})}
+      {...(retiredRef !== undefined ? { retiredRef } : {})}
+      {...(suspended !== undefined ? { suspended } : {})}
+    >
+      {children}
+    </Dialog>
+  );
+}
+
+/** The confirm dialog's shell: the alertdialog branch every migrated
+ *  destructive confirm wears — its own <h2> and body under the badge,
+ *  no cross, the scrim holding no answer, focus on the safe answer;
+ *  `guardBusy` holds the Dialog's own close while the write runs, as
+ *  the knowledge and planning confirms always did. The answers ride
+ *  as children; `cancelRef` is the safe answer's landing ref. */
+export function ConfirmDialog({
+  title,
+  body,
+  headingExtra,
+  headingClassName,
+  badge,
+  closeLabel,
+  openerId,
+  busy,
+  guardBusy = false,
+  onClose,
+  refusal,
+  cancelRef,
+  scrimTestId,
+  panelClassName,
+  survivorFocusId,
+  retiredRef,
+  children,
+}: {
+  title: ReactNode;
+  body: ReactNode;
+  headingExtra?: ReactNode | undefined;
+  headingClassName: string;
+  badge: ReactNode;
+  closeLabel: string;
+  openerId: string;
+  busy: boolean;
+  guardBusy?: boolean;
+  onClose: () => void;
+  refusal?: string | undefined;
+  cancelRef: RefObject<HTMLButtonElement | null>;
+  scrimTestId?: string | undefined;
+  panelClassName: string;
+  survivorFocusId?: string | undefined;
+  retiredRef?: RefObject<boolean> | undefined;
+  children: ReactNode;
+}) {
+  const headingId = useId();
+  const bodyId = useId();
+  return (
+    <Dialog
+      heading={
+        <div>
+          <h2 id={headingId} className={headingClassName}>
+            {title}
+          </h2>
+          <p id={bodyId} className="mt-0.5 text-meta leading-snug text-muted">
+            {body}
+          </p>
+          {headingExtra}
+        </div>
+      }
+      headingId={headingId}
+      descriptionId={bodyId}
+      badge={badge}
+      showCloseButton={false}
+      closeLabel={closeLabel}
+      role="alertdialog"
+      openerId={openerId}
+      onClose={
+        guardBusy
+          ? () => {
+              if (!busy) onClose();
+            }
+          : onClose
+      }
+      {...(refusal !== undefined ? { refusal } : {})}
+      scrimDismiss={false}
+      initialFocusRef={cancelRef}
+      {...(scrimTestId !== undefined ? { scrimTestId } : {})}
+      panelClassName={panelClassName}
+      {...(survivorFocusId !== undefined ? { survivorFocusId } : {})}
+      {...(retiredRef !== undefined ? { retiredRef } : {})}
+    >
+      {children}
+    </Dialog>
   );
 }

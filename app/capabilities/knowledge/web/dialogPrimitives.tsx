@@ -9,9 +9,12 @@
 import type { ReactNode, RefObject } from "react";
 import type { Entity } from "@shell/lib/api/client";
 import { useTranslation } from "@shell/lib/i18n";
-import { FOCUS, SERIF } from "@shell/ui/card";
+import { FOCUS } from "@shell/ui/card";
+import { ErrorLine as SharedErrorLine } from "@shell/ui/feedback";
+import { CONFIRM_PANEL, ConfirmBadge, ConfirmDialog as SharedConfirmDialog, ConfirmFooter as SharedConfirmFooter, FORM_HEADING_CLASS, FORM_PANEL, FormDialog as SharedFormDialog } from "@shell/ui/dialog";
+
+export { CONFIRM_PANEL, ConfirmBadge, FORM_HEADING_CLASS, FORM_PANEL, formCrossClassName } from "@shell/ui/dialog";
 import { Button } from "@shell/ui/button";
-import { Icon } from "@shell/ui/icons";
 import { FieldShell, Input, inputFace } from "@shell/ui/input";
 
 /** The schema's bounds, mirrored on the inputs so the writer meets them
@@ -24,44 +27,15 @@ export const RELATION_TYPE_MAX = 80;
  *  shelf quick menu's gentle error, inside the panel. */
 export function ErrorLine({ message, onRetry }: { message: string; onRetry: () => void }) {
   const t = useTranslation();
-  return (
-    <div role="alert" className="rounded-[var(--radius-control)] border border-rule border-l-2 border-l-danger bg-surface-container-lowest p-2.5 text-left">
-      <div className="flex items-start gap-1.5">
-        <span className="mt-0.5 shrink-0 text-danger">
-          <Icon name="warning" size={14} />
-        </span>
-        <div className="flex-1">
-          <p className="text-meta leading-tight text-foreground">{message}</p>
-          <button
-            type="button"
-            onClick={onRetry}
-            className={`mt-1 inline-flex min-h-6 items-center gap-1 text-meta font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
-          >
-            {t("knowledge.crud.retry")}
-            <Icon name="refresh" size={12} />
-          </button>
-        </div>
-      </div>
-    </div>
-  );
+  return <SharedErrorLine message={message} retryLabel={t("knowledge.crud.retry")} onRetry={onRetry} tall />;
 }
 
-/** The serif heading face every knowledge dialog speaks — the FormHeader
- *  heading string, now handed to the shared Dialog as its
- *  `headingClassName` replacement (or worn by a confirm's own <h2>). */
-export const FORM_HEADING_CLASS = `${SERIF} text-body font-semibold text-foreground`;
 
 /** The source badge beside a form heading (the create dialog's manual /
  *  interview mark), handed to the Dialog as its `badge` node. */
 export const FORM_BADGE_CLASS =
   "shrink-0 rounded-[var(--radius-sm)] bg-surface-container-high px-2 py-0.5 text-meta font-medium text-foreground";
 
-/** The Dialog-rendered cross's class string: the bespoke FormHeader cross
- *  face verbatim, held classes included while busy or dirty stands — the
- *  Dialog's `closeDisabled` carries the same hold as a real disabled. */
-export function formCrossClassName(held: boolean): string {
-  return `flex h-6 w-6 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:text-foreground ${FOCUS} ${held ? "cursor-not-allowed opacity-50" : ""}`;
-}
 
 /** The form panel's footer: Abbrechen and the busy Speichern, now the
  *  shared Button pair at one rung. Measured bespoke height (tokens):
@@ -209,15 +183,6 @@ export function EntityOptions({ entities, exclude }: { entities: readonly Entity
   );
 }
 
-/** The panels' viewport law, the writing family's NewBookDialog answer:
- *  never taller than the scrim's box (100vh minus its p-4), the overflow
- *  scrolling inside the frame on a short screen (#926 — the planning
- *  timeline family's own fix, the identical unconstrained strings). */
-export const FORM_PANEL =
-  "max-h-[calc(100vh-2rem)] w-full max-w-sm space-y-3 overflow-y-auto rounded-[var(--radius-control)] border border-border bg-panel p-5 shadow-overlay";
-
-export const CONFIRM_PANEL =
-  "max-h-[calc(100vh-2rem)] w-full max-w-xs space-y-2.5 overflow-y-auto rounded-[var(--radius-control)] border border-border bg-panel p-4 text-center shadow-overlay";
 
 /** The confirm family's footer: the safe answer first (primary), the
  *  destructive answer beside it with the consequence on its own title.
@@ -246,30 +211,170 @@ export function ConfirmFooter({
 }) {
   const t = useTranslation();
   return (
-    <div className="flex items-center justify-center gap-2 pt-1">
-      <Button variant="primary" size="sm" ref={cancelRef} disabled={busy} onClick={onCancel}>
-        {t("knowledge.crud.cancel")}
-      </Button>
-      <Button
-        variant="destructive"
-        size="sm"
-        busy={busy}
-        busyLabel={busyLabel}
-        disabled={confirmDisabled ?? false}
-        title={confirmTitle}
-        onClick={onConfirm}
-      >
-        {confirmLabel}
-      </Button>
-    </div>
+    <SharedConfirmFooter
+      busy={busy}
+      confirmDisabled={confirmDisabled}
+      confirmTitle={confirmTitle}
+      busyLabel={busyLabel}
+      confirmLabel={confirmLabel}
+      cancelLabel={t("knowledge.crud.cancel")}
+      onCancel={onCancel}
+      onConfirm={onConfirm}
+      cancelRef={cancelRef}
+    />
   );
 }
 
-/** The confirm family's icon badge — the destructive mark in its calm ring. */
-export function ConfirmBadge({ icon }: { icon: Parameters<typeof Icon>[0]["name"] }) {
+/** The knowledge form dialog: the shared FormDialog at the knowledge
+ *  family's own measures — its serif heading, its close word, the
+ *  modal-scrim measure and the form panel with the overscroll gain. */
+export function KnowledgeFormDialog({
+  title,
+  held,
+  crossClassName,
+  openerId,
+  onClose,
+  refusal,
+  initialFocusRef,
+  children,
+}: {
+  title: string;
+  held: boolean;
+  crossClassName: string;
+  openerId: string;
+  onClose: () => void;
+  refusal?: string | undefined;
+  initialFocusRef: RefObject<HTMLElement | null>;
+  children: ReactNode;
+}) {
+  const t = useTranslation();
   return (
-    <div className="mx-auto flex h-8 w-8 items-center justify-center rounded-full border border-danger/30 bg-danger/10 text-danger">
-      <Icon name={icon} size={17} />
-    </div>
+    <SharedFormDialog
+      title={title}
+      headingClassName={FORM_HEADING_CLASS}
+      closeLabel={t("knowledge.crud.close")}
+      held={held}
+      crossClassName={crossClassName}
+      openerId={openerId}
+      onClose={onClose}
+      refusal={refusal}
+      initialFocusRef={initialFocusRef}
+      scrimTestId="modal-scrim"
+      panelClassName={`${FORM_PANEL} [overscroll-behavior:contain]`}
+    >
+      {children}
+    </SharedFormDialog>
+  );
+}
+
+/** The knowledge confirm dialog: the shared ConfirmDialog at the
+ *  knowledge family's own measures — its serif heading, its close word,
+ *  the held close while the write runs, the modal-scrim measure and the
+ *  confirm panel with the overscroll gain. */
+export function KnowledgeConfirmDialog({
+  title,
+  body,
+  badge,
+  openerId,
+  busy,
+  onClose,
+  refusal,
+  cancelRef,
+  survivorFocusId,
+  retiredRef,
+  children,
+}: {
+  title: ReactNode;
+  body: ReactNode;
+  badge: ReactNode;
+  openerId: string;
+  busy: boolean;
+  onClose: () => void;
+  refusal?: string | undefined;
+  cancelRef: RefObject<HTMLButtonElement | null>;
+  survivorFocusId?: string | undefined;
+  retiredRef?: RefObject<boolean> | undefined;
+  children: ReactNode;
+}) {
+  const t = useTranslation();
+  return (
+    <SharedConfirmDialog
+      title={title}
+      body={body}
+      headingClassName={FORM_HEADING_CLASS}
+      badge={badge}
+      closeLabel={t("knowledge.crud.close")}
+      openerId={openerId}
+      busy={busy}
+      guardBusy
+      onClose={onClose}
+      refusal={refusal}
+      cancelRef={cancelRef}
+      scrimTestId="modal-scrim"
+      panelClassName={`${CONFIRM_PANEL} [overscroll-behavior:contain]`}
+      survivorFocusId={survivorFocusId}
+      retiredRef={retiredRef}
+    >
+      {children}
+    </SharedConfirmDialog>
+  );
+}
+
+/** The knowledge delete confirm: the destructive calm every knowledge
+ *  delete speaks — the trash roundel, the loss-free error line against
+ *  the shared delete words, and the confirm footer at the delete
+ *  labels. The title, body and consequence title stay the caller's. */
+export function KnowledgeDeleteConfirm({
+  title,
+  body,
+  confirmTitle,
+  openerId,
+  busy,
+  error,
+  onClose,
+  refusal,
+  cancelRef,
+  survivorFocusId,
+  retiredRef,
+  onConfirm,
+}: {
+  title: ReactNode;
+  body: ReactNode;
+  confirmTitle: string;
+  openerId: string;
+  busy: boolean;
+  error: boolean;
+  onClose: () => void;
+  refusal?: string | undefined;
+  cancelRef: RefObject<HTMLButtonElement | null>;
+  survivorFocusId?: string | undefined;
+  retiredRef?: RefObject<boolean> | undefined;
+  onConfirm: () => void;
+}) {
+  const t = useTranslation();
+  return (
+    <KnowledgeConfirmDialog
+      title={title}
+      body={body}
+      badge={<ConfirmBadge icon="trash" />}
+      openerId={openerId}
+      busy={busy}
+      onClose={onClose}
+      refusal={refusal}
+      cancelRef={cancelRef}
+      survivorFocusId={survivorFocusId}
+      retiredRef={retiredRef}
+    >
+      {error && <ErrorLine message={t("knowledge.crud.deleteError")} onRetry={onConfirm} />}
+      <ConfirmFooter
+        busy={busy}
+        confirmTitle={confirmTitle}
+        busyLabel={t("knowledge.crud.deleteBusy")}
+        confirmLabel={t("knowledge.crud.deleteConfirm")}
+        onCancel={onClose}
+        onConfirm={onConfirm}
+        cancelRef={cancelRef}
+      />
+    </KnowledgeConfirmDialog>
   );
 }

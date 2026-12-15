@@ -3,18 +3,13 @@
  * over the dialog primitives.
  */
 
-import { useId, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { KnowledgeDocument } from "@shell/lib/api/client";
 import { useTranslation } from "@shell/lib/i18n";
 import { useDeleteDocument } from "./knowledgeQuery";
 import { useEscapeRefusal } from "@shell/ui/modalKeys";
-import { Dialog } from "@shell/ui/dialog";
 import {
-  CONFIRM_PANEL,
-  FORM_HEADING_CLASS,
-  ConfirmBadge,
-  ConfirmFooter,
-  ErrorLine,
+  KnowledgeDeleteConfirm,
 } from "./dialogPrimitives";
 
 // --- The document delete (W5 Task 6 — the sources archive) ------------------
@@ -48,8 +43,6 @@ export function DeleteDocumentDialog({
 
   const cancelRef = useRef<HTMLButtonElement | null>(null);
   const retiredRef = useRef(false);
-  const headingId = useId();
-  const bodyId = useId();
 
   function confirm() {
     setError(false);
@@ -63,45 +56,19 @@ export function DeleteDocumentDialog({
   }
 
   return (
-    <Dialog
-      heading={
-        <div>
-          <h2 id={headingId} className={FORM_HEADING_CLASS}>
-            {t("knowledge.sources.deleteTitle")}
-          </h2>
-          <p id={bodyId} className="mt-0.5 text-meta leading-snug text-muted">
-            {t("knowledge.sources.deleteBody", { title: document.title, count: document.chunk_count })}
-          </p>
-        </div>
-      }
-      headingId={headingId}
-      descriptionId={bodyId}
-      badge={<ConfirmBadge icon="trash" />}
-      showCloseButton={false}
-      closeLabel={t("knowledge.crud.close")}
-      role="alertdialog"
+    <KnowledgeDeleteConfirm
+      title={t("knowledge.sources.deleteTitle")}
+      body={t("knowledge.sources.deleteBody", { title: document.title, count: document.chunk_count })}
+      confirmTitle={t("knowledge.sources.deleteNote")}
       openerId={openerId}
-      onClose={() => {
-        if (!busy) onClose();
-      }}
-      {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
-      scrimDismiss={false}
-      initialFocusRef={cancelRef}
-      scrimTestId="modal-scrim"
-      panelClassName={`${CONFIRM_PANEL} [overscroll-behavior:contain]`}
+      busy={busy}
+      error={error}
+      onClose={onClose}
+      refusal={escapeRefusal}
+      cancelRef={cancelRef}
       survivorFocusId={fallbackFocusId}
       retiredRef={retiredRef}
-    >
-      {error && <ErrorLine message={t("knowledge.crud.deleteError")} onRetry={confirm} />}
-      <ConfirmFooter
-        busy={busy}
-        confirmTitle={t("knowledge.sources.deleteNote")}
-        busyLabel={t("knowledge.crud.deleteBusy")}
-        confirmLabel={t("knowledge.crud.deleteConfirm")}
-        onCancel={onClose}
-        onConfirm={confirm}
-        cancelRef={cancelRef}
-      />
-    </Dialog>
+      onConfirm={confirm}
+    />
   );
 }

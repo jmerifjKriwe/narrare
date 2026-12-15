@@ -41,9 +41,9 @@ import { useEffect, useId, useRef, useState, type Ref } from "react";
 
 import type { Chapter } from "@shell/lib/api/client";
 import { useTranslation } from "@shell/lib/i18n";
-import { Icon } from "@shell/ui/icons";
 import { useEscapeRefusal } from "@shell/ui/modalKeys";
-import { Dialog } from "@shell/ui/dialog";
+import { ConfirmBadge, ConfirmDialog, ConfirmFooter, Dialog, FORM_HEADING_CLASS } from "@shell/ui/dialog";
+import { ErrorLine as SharedErrorLine } from "@shell/ui/feedback";
 import { Button } from "@shell/ui/button";
 
 import {
@@ -79,29 +79,7 @@ export function Spinner({ tone = "primary" }: { tone?: "primary" | "danger" | "m
  *  goal setters and the book settings speak the same family. */
 export function ErrorLine({ message, onRetry }: { message: string; onRetry: () => void }) {
   const t = useTranslation();
-  return (
-    <div
-      role="alert"
-      className="rounded-[var(--radius-control)] border border-rule border-l-2 border-l-danger bg-surface-container-lowest p-2.5 text-left"
-    >
-      <div className="flex items-start gap-1.5">
-        <span className="mt-0.5 shrink-0 text-danger">
-          <Icon name="warning" size={14} />
-        </span>
-        <div className="flex-1">
-          <p className="text-meta leading-tight text-foreground">{message}</p>
-          <button
-            type="button"
-            onClick={onRetry}
-            className={`mt-1 inline-flex items-center gap-1 text-meta font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
-          >
-            {t("writing.shelf.error.retry")}
-            <Icon name="refresh" size={12} />
-          </button>
-        </div>
-      </div>
-    </div>
-  );
+  return <SharedErrorLine message={message} retryLabel={t("writing.shelf.error.retry")} onRetry={onRetry} />;
 }
 
 /** One labelled field — the dialog's input geometry. */
@@ -291,8 +269,6 @@ export function DeleteTreeDialog({
   const busy = deleteChapter.isPending || deleteScene.isPending;
 
   const cancelRef = useRef<HTMLButtonElement | null>(null);
-  const headingId = useId();
-  const bodyId = useId();
 
   const name =
     scene === null
@@ -323,52 +299,34 @@ export function DeleteTreeDialog({
   // primary face it always wore, the destructive answer goes destructive
   // with its busy word through busyLabel.
   return (
-    <Dialog
-      heading={
-        <div>
-          <h2 id={headingId} className={`${SERIF} text-body font-semibold text-foreground`}>
-            {t(scene === null ? "writing.workspace.crud.deleteChapterTitle" : "writing.workspace.crud.deleteSceneTitle")}
-          </h2>
-          <p id={bodyId} className="mt-0.5 text-meta leading-snug text-muted">
-            {scene === null
-              ? t("writing.workspace.crud.deleteChapterBody", { title: name, count: chapter.scene_count })
-              : t("writing.workspace.crud.deleteSceneBody", { title: name })}
-          </p>
-        </div>
+    <ConfirmDialog
+      title={t(scene === null ? "writing.workspace.crud.deleteChapterTitle" : "writing.workspace.crud.deleteSceneTitle")}
+      body={
+        scene === null
+          ? t("writing.workspace.crud.deleteChapterBody", { title: name, count: chapter.scene_count })
+          : t("writing.workspace.crud.deleteSceneBody", { title: name })
       }
-      headingId={headingId}
-      descriptionId={bodyId}
-      badge={
-        <div className="mx-auto flex h-8 w-8 items-center justify-center rounded-full border border-danger/30 bg-danger/10 text-danger">
-          <Icon name="trash" size={17} />
-        </div>
-      }
+      headingClassName={FORM_HEADING_CLASS}
+      badge={<ConfirmBadge icon="trash" />}
       closeLabel={t("writing.workspace.crud.close")}
-      showCloseButton={false}
-      panelClassName="w-full max-w-xs space-y-2.5 rounded-[var(--radius-control)] border border-border bg-panel p-4 text-center shadow-overlay [overscroll-behavior:contain]"
-      role="alertdialog"
-      scrimDismiss={false}
-      {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
       openerId={openerId}
+      busy={busy}
       onClose={onClose}
-      initialFocusRef={cancelRef}
+      refusal={escapeRefusal}
+      cancelRef={cancelRef}
+      panelClassName="w-full max-w-xs space-y-2.5 rounded-[var(--radius-control)] border border-border bg-panel p-4 text-center shadow-overlay [overscroll-behavior:contain]"
     >
         {error && <ErrorLine message={t("writing.workspace.crud.deleteError")} onRetry={confirm} />}
-        <div className="flex items-center justify-center gap-2 pt-1">
-          <Button variant="primary" size="sm" ref={cancelRef} disabled={busy} onClick={onClose}>
-            {t("writing.workspace.crud.cancel")}
-          </Button>
-          <Button
-            variant="destructive"
-            size="sm"
-            busy={busy}
-            busyLabel={t("writing.workspace.crud.deleteBusy")}
-            title={t(scene === null ? "writing.workspace.crud.deleteChapterNote" : "writing.workspace.crud.deleteSceneNote")}
-            onClick={confirm}
-          >
-            {t("writing.workspace.crud.deleteConfirm")}
-          </Button>
-        </div>
-    </Dialog>
+        <ConfirmFooter
+          busy={busy}
+          confirmTitle={t(scene === null ? "writing.workspace.crud.deleteChapterNote" : "writing.workspace.crud.deleteSceneNote")}
+          busyLabel={t("writing.workspace.crud.deleteBusy")}
+          confirmLabel={t("writing.workspace.crud.deleteConfirm")}
+          cancelLabel={t("writing.workspace.crud.cancel")}
+          onCancel={onClose}
+          onConfirm={confirm}
+          cancelRef={cancelRef}
+        />
+    </ConfirmDialog>
   );
 }

@@ -11,9 +11,9 @@
  * discipline rides the shell's one home (@shell/ui/modalKeys, #895).
  *
  * The shell rides the shared Dialog (Issue #1397 Task 8); this module
- * owns its Spinner and ErrorLine locally (the crudDialogs re-owning
- * rule: a capability never imports another capability's dialogs) on the
- * shell's tokens, in the writing family's geometry. Every mutation fires through the shell's query seam; a 409
+ * rides the TreeDialogs Spinner (the writing family's one busy face,
+ * re-owned there, never across a capability line) and the shell's
+ * ErrorLine, on the shell's tokens, in the writing family's geometry. Every mutation fires through the shell's query seam; a 409
  * on attach names the duplicate it is (the mutation carries the status)
  * and marks the row already-attached instead of crying outage. Every
  * close returns focus to the opener; a trigger the write retired (the
@@ -39,9 +39,10 @@ import {
 } from "./writingQuery";
 import { useDocumentsQuery } from "@shell/lib/query";
 import { FOCUS, SERIF } from "@shell/ui/card";
-import { Icon } from "@shell/ui/icons";
 import { useEscapeRefusal } from "@shell/ui/modalKeys";
-import { Dialog } from "@shell/ui/dialog";
+import { ConfirmBadge, ConfirmDialog, Dialog, FORM_HEADING_CLASS } from "@shell/ui/dialog";
+import { ErrorLine as SharedErrorLine } from "@shell/ui/feedback";
+import { Spinner } from "./TreeDialogs";
 
 /** The chip and row excerpt budget: past 80 characters the visible text
  *  truncates with an ellipsis; the full passage stays on the chip's
@@ -52,47 +53,11 @@ export function passageExcerpt(text: string): string {
 
 /** The shell's busy face (the quick menu's spinner): a ring with one
  *  transparent quarter, turning. No glyph — the motion is the mark. */
-function Spinner({ tone = "primary" }: { tone?: "primary" | "danger" | "muted" }) {
-  const ring =
-    tone === "danger"
-      ? "border-danger"
-      : tone === "muted"
-        ? "border-muted"
-        : "border-primary-foreground";
-  return (
-    <span
-      aria-hidden="true"
-      className={`h-3.5 w-3.5 shrink-0 animate-spin rounded-full border border-t-transparent ${ring}`}
-    />
-  );
-}
 
 /** The loss-free error line with the retry that re-runs the very ask. */
 function ErrorLine({ message, onRetry }: { message: string; onRetry: () => void }) {
   const t = useTranslation();
-  return (
-    <div
-      role="alert"
-      className="rounded-[var(--radius-control)] border border-rule border-l-2 border-l-danger bg-surface-container-lowest p-2.5 text-left"
-    >
-      <div className="flex items-start gap-1.5">
-        <span className="mt-0.5 shrink-0 text-danger">
-          <Icon name="warning" size={14} />
-        </span>
-        <div className="flex-1">
-          <p className="text-meta leading-tight text-foreground">{message}</p>
-          <button
-            type="button"
-            onClick={onRetry}
-            className={`mt-1 inline-flex items-center gap-1 text-meta font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
-          >
-            {t("writing.shelf.error.retry")}
-            <Icon name="refresh" size={12} />
-          </button>
-        </div>
-      </div>
-    </div>
-  );
+  return <SharedErrorLine message={message} retryLabel={t("writing.shelf.error.retry")} onRetry={onRetry} />;
 }
 
 /** One picker row: the document title and the passage excerpt, with the
@@ -352,8 +317,6 @@ export function DetachPassageDialog({
   const busy = detach.isPending;
   const escapeRefusal = useEscapeRefusal(busy, false);
   const cancelRef = useRef<HTMLButtonElement | null>(null);
-  const headingId = useId();
-  const bodyId = useId();
 
   function confirm() {
     setError(false);
@@ -370,39 +333,22 @@ export function DetachPassageDialog({
   // swap at BASE (its word never changes; only the spinner joins), so
   // the Task 4 I-1 ruling keeps them off the shared Button.
   return (
-    <Dialog
-      heading={
-        <div>
-          <h2 id={headingId} className={`${SERIF} text-body font-semibold text-foreground`}>
-            {t("writing.loreDock.passageDetachTitle")}
-          </h2>
-          <p id={bodyId} className="mt-0.5 text-meta leading-snug text-muted">
-            {t("writing.loreDock.passageDetachBody", {
-              title: passage.document_title,
-              scene: sceneLabel,
-            })}
-          </p>
-          <p className="mt-1 text-meta leading-snug text-foreground">
-            {passageExcerpt(passage.text)}
-          </p>
-        </div>
-      }
-      headingId={headingId}
-      descriptionId={bodyId}
-      badge={
-        <div className="mx-auto flex h-8 w-8 items-center justify-center rounded-full border border-danger/30 bg-danger/10 text-danger">
-          <Icon name="trash" size={17} />
-        </div>
-      }
+    <ConfirmDialog
+      title={t("writing.loreDock.passageDetachTitle")}
+      body={t("writing.loreDock.passageDetachBody", {
+        title: passage.document_title,
+        scene: sceneLabel,
+      })}
+      headingExtra={<p className="mt-1 text-meta leading-snug text-foreground">{passageExcerpt(passage.text)}</p>}
+      headingClassName={FORM_HEADING_CLASS}
+      badge={<ConfirmBadge icon="trash" />}
       closeLabel={t("writing.workspace.crud.close")}
-      showCloseButton={false}
-      panelClassName="w-full max-w-xs space-y-2.5 rounded-[var(--radius-control)] border border-border bg-panel p-4 text-center shadow-overlay [overscroll-behavior:contain]"
-      role="alertdialog"
-      scrimDismiss={false}
-      {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
       openerId={openerId}
+      busy={busy}
       onClose={onClose}
-      initialFocusRef={cancelRef}
+      refusal={escapeRefusal}
+      cancelRef={cancelRef}
+      panelClassName="w-full max-w-xs space-y-2.5 rounded-[var(--radius-control)] border border-border bg-panel p-4 text-center shadow-overlay [overscroll-behavior:contain]"
     >
       {error && (
         <ErrorLine message={t("writing.loreDock.passageFailed")} onRetry={confirm} />
@@ -427,6 +373,6 @@ export function DetachPassageDialog({
           {t("writing.loreDock.passageDetachConfirm")}
         </button>
       </div>
-    </Dialog>
+    </ConfirmDialog>
   );
 }

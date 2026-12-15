@@ -3,7 +3,7 @@
  * edit and delete over the primitives and the shared form state.
  */
 
-import { useId, useRef, useState, type RefObject } from "react";
+import { useRef, useState, type RefObject } from "react";
 import type { Chapter, TimelineEvent } from "@shell/lib/api/client";
 import { useTranslation } from "@shell/lib/i18n";
 import {
@@ -15,18 +15,18 @@ import { FOCUS } from "@shell/ui/card";
 import { Input } from "@shell/ui/input";
 import { Select } from "@shell/ui/select";
 import { useEscapeRefusal } from "@shell/ui/modalKeys";
-import { Dialog } from "@shell/ui/dialog";
+import { ConfirmDialog } from "@shell/ui/dialog";
 import {
   CONFIRM_PANEL,
   DATE_MAX,
   FORM_HEADING_CLASS,
-  FORM_PANEL,
   TITLE_MAX,
   ConfirmBadge,
   ConfirmFooter,
   ErrorLine,
   FormFooter,
   NamesEditor,
+  PlanningFormDialog,
   formCrossClassName,
 } from "./timelinePrimitives";
 import type { EventFormState } from "./eventForm";
@@ -67,7 +67,6 @@ export function CreateEventDialog({
   const escapeRefusal = useEscapeRefusal(busy, dirty);
 
   const titleRef = useRef<HTMLInputElement | null>(null);
-  const headingId = useId();
 
   const positionText = form.positionInput.trim();
   const positionInvalid = positionText !== "" && parsePosition(positionText) === null;
@@ -92,24 +91,17 @@ export function CreateEventDialog({
   }
 
   return (
-    <Dialog
+    <PlanningFormDialog
       title={t("planning.crud.createTitle")}
-      headingId={headingId}
-      headingClassName={FORM_HEADING_CLASS}
-      closeLabel={t("planning.crud.close")}
-      closeDisabled={busy || dirty}
+      held={busy || dirty}
       crossClassName={formCrossClassName(busy || dirty)}
       openerId={openerId}
-      onClose={() => {
-        if (!busy && !dirty) onClose();
-      }}
-      {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
-      scrimDismiss
+      onClose={onClose}
+      refusal={escapeRefusal}
       initialFocusRef={titleRef}
       scrimTestId="modal-scrim-create-event"
-      panelClassName={`${FORM_PANEL} [overscroll-behavior:contain]`}
-      {...(survivorFocusId !== undefined ? { survivorFocusId } : {})}
-      {...(retiredRef !== undefined ? { retiredRef } : {})}
+      survivorFocusId={survivorFocusId}
+      retiredRef={retiredRef}
     >
       <EventFields
         form={form}
@@ -121,7 +113,7 @@ export function CreateEventDialog({
       />
       {error && <ErrorLine message={t("planning.crud.error")} onRetry={save} />}
       <FormFooter busy={busy} saveLabel={t("planning.crud.save")} onClose={onClose} onSave={save} />
-    </Dialog>
+    </PlanningFormDialog>
   );
 }
 
@@ -165,7 +157,6 @@ export function EditEventDialog({
   const escapeRefusal = useEscapeRefusal(busy, dirty);
 
   const titleRef = useRef<HTMLInputElement | null>(null);
-  const headingId = useId();
 
   const positionText = form.positionInput.trim();
   const positionInvalid = positionText !== "" && parsePosition(positionText) === null;
@@ -183,25 +174,18 @@ export function EditEventDialog({
   }
 
   return (
-    <Dialog
+    <PlanningFormDialog
       title={t("planning.crud.editTitle")}
-      headingId={headingId}
-      headingClassName={FORM_HEADING_CLASS}
-      closeLabel={t("planning.crud.close")}
-      closeDisabled={busy || dirty}
+      held={busy || dirty}
       crossClassName={formCrossClassName(busy || dirty)}
       openerId={openerId}
-      onClose={() => {
-        if (!busy && !dirty && !suspended) onClose();
-      }}
-      {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
-      scrimDismiss
+      onClose={onClose}
+      refusal={escapeRefusal}
       initialFocusRef={titleRef}
       scrimTestId="modal-scrim-edit-event"
-      panelClassName={`${FORM_PANEL} [overscroll-behavior:contain]`}
       suspended={suspended}
-      {...(survivorFocusId !== undefined ? { survivorFocusId } : {})}
-      {...(retiredRef !== undefined ? { retiredRef } : {})}
+      survivorFocusId={survivorFocusId}
+      retiredRef={retiredRef}
     >
       <EventFields
         form={form}
@@ -224,7 +208,7 @@ export function EditEventDialog({
       >
         {t("planning.crud.remove")}
       </button>
-    </Dialog>
+    </PlanningFormDialog>
   );
 }
 
@@ -356,8 +340,6 @@ export function DeleteEventDialog({
   const escapeRefusal = useEscapeRefusal(busy, false);
 
   const cancelRef = useRef<HTMLButtonElement | null>(null);
-  const headingId = useId();
-  const bodyId = useId();
 
   function confirm() {
     setError(false);
@@ -368,34 +350,22 @@ export function DeleteEventDialog({
   }
 
   return (
-    <Dialog
-      heading={
-        <div>
-          <h2 id={headingId} className={FORM_HEADING_CLASS}>
-            {t("planning.crud.deleteTitle")}
-          </h2>
-          <p id={bodyId} className="mt-0.5 text-meta leading-snug text-muted">
-            {t("planning.crud.deleteBody", { title: event.title })}
-          </p>
-        </div>
-      }
-      headingId={headingId}
-      descriptionId={bodyId}
+    <ConfirmDialog
+      title={t("planning.crud.deleteTitle")}
+      body={t("planning.crud.deleteBody", { title: event.title })}
+      headingClassName={FORM_HEADING_CLASS}
       badge={<ConfirmBadge icon="trash" />}
-      showCloseButton={false}
       closeLabel={t("planning.crud.close")}
-      role="alertdialog"
       openerId={openerId}
-      onClose={() => {
-        if (!busy) onCancel();
-      }}
-      {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
-      scrimDismiss={false}
-      initialFocusRef={cancelRef}
+      busy={busy}
+      guardBusy
+      onClose={onCancel}
+      refusal={escapeRefusal}
+      cancelRef={cancelRef}
       scrimTestId="modal-scrim-delete-event"
       panelClassName={`${CONFIRM_PANEL} [overscroll-behavior:contain]`}
       survivorFocusId={fallbackFocusId}
-      {...(retiredRef !== undefined ? { retiredRef } : {})}
+      retiredRef={retiredRef}
     >
       {error && <ErrorLine message={t("planning.crud.deleteError")} onRetry={confirm} />}
       <ConfirmFooter
@@ -407,6 +377,6 @@ export function DeleteEventDialog({
         onConfirm={confirm}
         cancelRef={cancelRef}
       />
-    </Dialog>
+    </ConfirmDialog>
   );
 }

@@ -186,6 +186,16 @@ export function EmbeddingFace({
   }
 
   const catalogMode = state.embedMode === "catalog";
+  /** The probe doors' busy face: the spark leads, the probing word
+   *  follows — both doors (catalogue entry and endpoint) spell it once. */
+  const probingBusyLabel = (
+    <>
+      <span className="text-primary">
+        <Icon name="spark" size={16} />
+      </span>
+      <span>{t("setup.connection.embed.probing")}</span>
+    </>
+  );
   const gated = selected !== null && selected.license_requires_acceptance && selected.license_accepted_at === null;
   const downloadBlocked = gated && !licence;
   // One download at a time: every download button closes behind any ask or
@@ -633,14 +643,7 @@ export function EmbeddingFace({
                           variant="secondary"
                           size="md"
                           busy={probe.status === "probing"}
-                          busyLabel={
-                            <>
-                              <span className="text-primary">
-                                <Icon name="spark" size={16} />
-                              </span>
-                              <span>{t("setup.connection.embed.probing")}</span>
-                            </>
-                          }
+                          busyLabel={probingBusyLabel}
                           data-testid={`embed-probe-${entry.id}`}
                           onClick={(event) => {
                             event.stopPropagation();
@@ -752,14 +755,7 @@ export function EmbeddingFace({
                 variant="secondary"
                 size="md"
                 busy={probe.status === "probing"}
-                busyLabel={
-                  <>
-                    <span className="text-primary">
-                      <Icon name="spark" size={16} />
-                    </span>
-                    <span>{t("setup.connection.embed.probing")}</span>
-                  </>
-                }
+                busyLabel={probingBusyLabel}
                 data-testid="embed-endpoint-probe"
                 onClick={() => void runProbe()}
                 disabled={
