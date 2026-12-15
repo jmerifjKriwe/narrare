@@ -55,8 +55,8 @@ BASE = WEB_URL
 # 49604234583): its stages sum well past the module's 240s func timeout
 # under CI stall load, so the worker was killed mid-mount-wait instead
 # of failing the heading assertion. 480s covers the honest stage sum
-# (door 30 + held 15 + face 30 + axe + release 90 + mount 240 + hidden
-# 30 + slack), and the release/mount waits derive from the deadline
+# (goto 30 + door 30 + held 15 + face 30 + axe + release 90 + mount 240
+# + hidden 30 + slack), and the release/mount waits derive from the deadline
 # below so a genuine stall still fails as an assertion first.
 _ROUTE_LOADING_TIMEOUT_S = 480
 
@@ -208,10 +208,12 @@ def test_the_route_loading_face_stands_while_the_chunk_pends(
     # pending 90s after its last input). 240s is ~2.6x the largest stall
     # quantum observed; the face-hidden check after the heading is then a
     # consistency assert, not a stage. The cap is additionally bounded
-    # by the deadline-derived remainder above (reserving the hidden
-    # check's 30s), so the 480s func budget is never the thing that fires.
+    # by the deadline-derived remainder above (reserving 40s: the
+    # hidden check's 30s plus a 10s tail, so it never races the
+    # deadline kill by milliseconds), so the 480s func budget is never
+    # the thing that fires.
     expect(page.get_by_role("heading", name=t("writing.statistics.title"))).to_be_visible(
-        timeout=min(240_000, remaining_ms(30))
+        timeout=min(240_000, remaining_ms(40))
     )
     expect(page.get_by_test_id("shell-route-loading")).to_be_hidden(timeout=30_000)
 
