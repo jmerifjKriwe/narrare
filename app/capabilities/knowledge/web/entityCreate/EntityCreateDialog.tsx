@@ -16,7 +16,9 @@ import { FieldShell, Input, inputFace } from "@shell/ui/input";
 import { Icon } from "@shell/ui/icons";
 import { useEscapeRefusal } from "@shell/ui/modalKeys";
 
-import { FormHeader, Modal, NAME_MAX, Spinner } from "../crudDialogs";
+import { Button } from "@shell/ui/button";
+import { Dialog } from "@shell/ui/dialog";
+import { FORM_BADGE_CLASS, FORM_HEADING_CLASS, NAME_MAX, formCrossClassName } from "../dialogPrimitives";
 import {
   MAX_RELATIONS,
   buildEntityCreateBody,
@@ -261,31 +263,30 @@ export function EntityCreateDialog({
   }
 
   return (
-    <Modal
-      openerId={openerId}
-      role="dialog"
+    <Dialog
+      title={t("knowledge.create.title")}
       headingId={headingId}
-      onDismiss={() => {
+      headingClassName={FORM_HEADING_CLASS}
+      badgePlacement="beside"
+      badge={
+        <span className={FORM_BADGE_CLASS}>
+          {source === "interview" ? t("knowledge.create.sourceInterview") : t("knowledge.create.manualBadge")}
+        </span>
+      }
+      closeLabel={t("knowledge.crud.close")}
+      closeDisabled={busy || dirty}
+      crossClassName={formCrossClassName(busy || dirty)}
+      openerId={openerId}
+      onClose={() => {
         if (!busy && !dirty) onClose();
       }}
       {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
       scrimDismiss
-      focusRef={nameRef}
-      panelClassName={CREATE_PANEL}
+      initialFocusRef={nameRef}
+      scrimTestId="modal-scrim"
+      panelClassName={`${CREATE_PANEL} [overscroll-behavior:contain]`}
       panelTestId="entity-create-dialog"
     >
-      <FormHeader
-        headingId={headingId}
-        title={t("knowledge.create.title")}
-        badge={
-          source === "interview"
-            ? t("knowledge.create.sourceInterview")
-            : t("knowledge.create.manualBadge")
-        }
-        busy={busy}
-        dirty={dirty}
-        onClose={onClose}
-      />
       <div className="space-y-3">
         <fieldset disabled={busy} className="m-0 min-w-0 space-y-3 border-0 p-0">
           <Input
@@ -500,28 +501,29 @@ export function EntityCreateDialog({
         <div className="flex items-center justify-between gap-2 border-t border-rule pt-3">
           <span className="text-meta text-muted">{t("knowledge.create.footerHint")}</span>
           <div className="flex items-center gap-2">
-            <button
-              type="button"
+            <Button
+              variant="secondary"
+              size="sm"
               data-testid="entity-create-cancel"
               disabled={busy}
               onClick={onClose}
-              className={`rounded-[var(--radius-sm)] border border-border px-2.5 py-1.5 text-meta text-muted transition-colors hover:bg-surface-container-low ${FOCUS} ${busy ? "cursor-not-allowed opacity-50" : ""}`}
             >
               {t("knowledge.crud.cancel")}
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
               data-testid="entity-create-save"
-              disabled={!ready || busy}
+              disabled={!ready}
+              busy={busy}
+              busyLabel={t("knowledge.crud.busy")}
               onClick={save}
-              className={`inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-card transition-[opacity,background-color] hover:opacity-95 ${FOCUS} ${!ready || busy ? "cursor-not-allowed opacity-60" : ""}`}
             >
-              {busy && <Spinner />}
-              {busy ? t("knowledge.crud.busy") : t("knowledge.create.save")}
-            </button>
+              {t("knowledge.create.save")}
+            </Button>
           </div>
         </div>
       </div>
-    </Modal>
+    </Dialog>
   );
 }

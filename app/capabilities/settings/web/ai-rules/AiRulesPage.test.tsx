@@ -2050,3 +2050,139 @@ describe("Task 9 — D2 heading, shared fields, D3 doors, D8 custom wiring", () 
     expect(document.getElementById("ai-rules-task-custom-error-writing.continuation")).toBeNull();
   });
 });
+
+describe("Task 6 delta pins — the ai-rules busy doors on the shared Button", () => {
+  it("provider create door rides primary at xs (29.94px -> 28px), busy word + spinner swap, gated on createBusy", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === "/api/settings/providers") {
+        await gate;
+        return reply.post("/api/settings/providers", 201, provider({ id: "prov-2", name: "Neu" }));
+      }
+      throw new Error(`unexpected POST: ${path}`);
+    });
+    renderPage();
+    await screen.findAllByTestId("task-row");
+    const door = screen.getByRole("button", { name: catalogText(de, "settings.ai.create.submit") }) as HTMLButtonElement;
+    expect(door.className).toContain("h-7 px-2.5 text-meta");
+    expect(door.className).toContain("bg-primary");
+    expect(door.className).toContain("hover:bg-primary/90");
+    expect(door.disabled).toBe(false);
+    expect(door.querySelector(".animate-spin")).toBeNull();
+    fireEvent.change(screen.getByLabelText(catalogText(de, "settings.ai.create.name") + " *"), { target: { value: "Neu" } });
+    fireEvent.click(door);
+    const busy = await screen.findByRole("button", { name: catalogText(de, "settings.saving") });
+    expect((busy as HTMLButtonElement).disabled).toBe(true);
+    expect(busy.getAttribute("aria-busy")).toBe("true");
+    expect(busy.querySelector(".animate-spin")).not.toBeNull();
+    release();
+    await screen.findByTestId("key-once-face");
+  });
+
+  it("models register pair rides xs (row 29.94px -> 28px; cancel 25.94px -> 28px), busy word + spinner swap, cancel never gated", async () => {
+    providers = [provider()];
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === "/api/settings/models") {
+        await gate;
+        return reply.post("/api/settings/models", 201, model({ id: "m-9", name: "Neu" }));
+      }
+      throw new Error(`unexpected POST: ${path}`);
+    });
+    renderPage();
+    await screen.findAllByTestId("task-row");
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.models.register") }));
+    const form = registerForm();
+    const cancel = within(form).getByRole("button", { name: catalogText(de, "settings.ai.cancel") }) as HTMLButtonElement;
+    expect(cancel.className).toContain("border-border bg-card");
+    expect(cancel.className).toContain("h-7 px-2.5 text-meta");
+    expect(cancel.disabled).toBe(false);
+    const submit = within(form).getByRole("button", {
+      name: catalogText(de, "settings.ai.models.registerSubmit"),
+    }) as HTMLButtonElement;
+    expect(submit.className).toContain("bg-primary");
+    expect(submit.className).toContain("h-7 px-2.5 text-meta");
+    expect(submit.disabled).toBe(false);
+    fireEvent.change(screen.getByLabelText(catalogText(de, "settings.ai.models.registerName") + " *"), { target: { value: "Neu" } });
+    fireEvent.change(within(form).getByLabelText(catalogText(de, "settings.ai.models.registerModel") + " *"), { target: { value: "gpt-5.4" } });
+    fireEvent.click(submit);
+    const busy = await screen.findByRole("button", { name: catalogText(de, "settings.saving") });
+    expect((busy as HTMLButtonElement).disabled).toBe(true);
+    expect(busy.querySelector(".animate-spin")).not.toBeNull();
+    expect(cancel.disabled).toBe(false);
+    release();
+    await waitFor(() => expect(screen.queryByText(catalogText(de, "settings.ai.models.registerSub"))).toBeNull());
+  });
+
+  it("model test door rides secondary at dense (25.94px -> 24px), busy word + spinner swap, gated on running", async () => {
+    providers = [provider()];
+    models = [model()];
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === "/api/settings/models/{model_id}/test") {
+        await gate;
+        return reply.post("/api/settings/models/{model_id}/test", 200, { ok: true, error: null, latency_ms: 234 });
+      }
+      throw new Error(`unexpected POST: ${path}`);
+    });
+    renderPage();
+    await screen.findAllByTestId("task-row");
+    const door = screen.getAllByRole("button", { name: catalogText(de, "settings.ai.models.test") })[0]! as HTMLButtonElement;
+    expect(door.className).toContain("border-border bg-card");
+    expect(door.className).toContain("h-6 min-w-6 px-2 text-meta");
+    expect(door.disabled).toBe(false);
+    fireEvent.click(door);
+    const busy = await screen.findByRole("button", { name: catalogText(de, "settings.ai.models.testing") });
+    expect((busy as HTMLButtonElement).disabled).toBe(true);
+    expect(busy.querySelector(".animate-spin")).not.toBeNull();
+    release();
+    expect(await screen.findByText(t("settings.ai.models.testOk", { ms: "234" }))).toBeTruthy();
+  });
+
+  it("discovery door rides secondary at dense (25.94px -> 24px), busy word + spinner swap, gated on discover", async () => {
+    providers = [provider()];
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    api.GET.mockImplementation(async (path: string) => {
+      if (path === "/api/settings/providers/{provider_id}/models") {
+        await gate;
+        return reply.get("/api/settings/providers/{provider_id}/models", 200, ["gpt-5.4"]);
+      }
+      if (path === "/api/settings/providers") return reply.get("/api/settings/providers", 200, providers);
+      if (path === "/api/settings/presets") return reply.get("/api/settings/presets", 200, presets);
+      if (path === "/api/settings/models") return reply.get("/api/settings/models", 200, models);
+      if (path === "/api/settings/assignments") return reply.get("/api/settings/assignments", 200, assignments);
+      if (path === "/api/settings/tasks") return reply.get("/api/settings/tasks", 200, tasks);
+      if (path === "/api/settings/driver") return reply.get("/api/settings/driver", 200, { kind: "fake", fakeAllowed: true });
+      if (path === "/api/writing/novels") return reply.get("/api/writing/novels", 200, novels);
+      if (path === "/api/settings/embedding-catalog") return reply.get("/api/settings/embedding-catalog", 200, embeddingCatalog);
+      if (path === "/api/settings/embedding-profiles") return reply.get("/api/settings/embedding-profiles", 200, embeddingProfiles);
+      if (path === "/api/knowledge/embedding") return reply.get("/api/knowledge/embedding", 200, embeddingState);
+      throw new Error(`unexpected GET: ${path}`);
+    });
+    renderPage();
+    await screen.findAllByTestId("task-row");
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.ai.models.register") }));
+    const door = screen.getByRole("button", { name: catalogText(de, "settings.ai.models.discover") }) as HTMLButtonElement;
+    expect(door.className).toContain("border-border bg-card");
+    expect(door.className).toContain("h-6 min-w-6 px-2 text-meta");
+    expect(door.disabled).toBe(false);
+    fireEvent.click(door);
+    const busy = await screen.findByRole("button", { name: catalogText(de, "settings.ai.models.discovering") });
+    expect((busy as HTMLButtonElement).disabled).toBe(true);
+    expect(busy.querySelector(".animate-spin")).not.toBeNull();
+    release();
+    expect(await screen.findByText(catalogText(de, "settings.ai.models.discoverNote"))).toBeTruthy();
+  });
+});

@@ -52,13 +52,16 @@ export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: ButtonVariant;
   size?: ButtonSize;
   /** The request is running: disabled, `aria-busy`, spinner in front of
-   *  the label, label unmoved. */
+   *  the label. While busy the label swaps to `busyLabel` when given;
+   *  otherwise it stays unmoved. */
   busy?: boolean;
+  /** The label shown while `busy`; ignored while not busy. */
+  busyLabel?: ReactNode;
   children: ReactNode;
 };
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
-  { variant = "primary", size = "md", busy = false, className, disabled, type = "button", children, ...props },
+  { variant = "primary", size = "md", busy = false, busyLabel, className, disabled, type = "button", children, ...props },
   ref,
 ) {
   return (
@@ -71,7 +74,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       {...props}
     >
       {busy && <Spinner />}
-      {children}
+      {busy ? (busyLabel ?? children) : children}
     </button>
   );
 });
