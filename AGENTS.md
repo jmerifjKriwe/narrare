@@ -30,7 +30,8 @@ paths and line numbers plus a direct answer, never a plan or a code change.
 A gate counts only when its output was read.
 
 `just --list` is the whole command surface, no hidden gates.
-- Heavy gates (`just check`, `just test-frontend`, full typecheck tallies, E2E runs, builds) run only via `heavy-slot run "<label>" -- <command>`; `heavy-slot status` shows the holder. If the slot wait times out (exit 75), report blocked — never run the heavy gate directly. `heavy-slot` is machine-local (`~/.local/bin/heavy-slot`); upstream `openchamber-heavy` was removed in OpenChamber 2.10.1.
+- Heavy gates run only via `heavy-slot run "<label>" -- <command>`; `heavy-slot status` shows holder and queue. Gated: `just verify` (every scope), full `just test-e2e`, `just check`, `just test-frontend`, full `just test`/`test-cov`/`test-package-cov`, standalone `just typecheck`, `build`. If the slot wait times out (exit 75), report blocked — never run a gated command directly.
+- Not slot-gated: single-file/single-node `just test-e2e-file ...` and attached E2E runs (the E2E guard already serializes E2E machine-wide; a passthrough that amounts to a suite stays gated); inner-loop scoped runs (`just test-file`, `just test-frontend-changed`, `just test-docs`, standalone `just lint` and token/brand checks); Git operations themselves (commit/push hooks are file-scoped by design — wrap the gate, not the Git operation); long-lived dev servers and advisory/generation commands (`dev*`, `screenshots`, `demo-video`, `embed-eval`, `fuzz`, `generate`, `db-*`). `heavy-slot` is machine-local (`~/.local/bin/heavy-slot`); upstream `openchamber-heavy` was removed in OpenChamber 2.10.1.
 
 ## Issues
 
