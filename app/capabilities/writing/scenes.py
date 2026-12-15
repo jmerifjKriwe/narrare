@@ -5,13 +5,14 @@ base.py.
 """
 
 import re
-from collections.abc import Sequence  # noqa: TC003
+from collections.abc import Awaitable, Callable, Sequence  # noqa: TC003
 from datetime import UTC, datetime
 from difflib import SequenceMatcher
 from itertools import zip_longest
 from uuid import UUID
 
 from sqlalchemy import delete
+from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
 from app.capabilities.writing.base import WritingServiceBase
 from app.capabilities.writing.errors import (
@@ -54,9 +55,17 @@ from app.kernel.content import (
 )
 from app.kernel.content.ast import Document
 from app.kernel.content.profiles import SCENE_PROFILE_ID
-from app.kernel.contracts.models import Scene
+from app.kernel.contracts.models import Chapter, Scene
 from app.kernel.contracts.positions import lock_novel
-from app.kernel.evidence import CONTEXT_CHARACTERS, Ambiguous, NotFound, content_hash, resolve_quote
+from app.kernel.evidence import (
+    CONTEXT_CHARACTERS,
+    Ambiguous,
+    NotFound,
+    Resolved,
+    content_hash,
+    resolve_quote,
+)
+from app.kernel.interchange.report import ImportReport  # noqa: TC001  the hooks' annotations
 
 
 def body_version(body: str) -> str:
@@ -67,6 +76,23 @@ def body_version(body: str) -> str:
     kernel's ``content_hash`` is the one hash over stored text; the check's
     materialised versions cite the same stamp this read carries."""
     return content_hash(body)
+
+
+def effective_anchor_state(
+    quote: str | None, anchor_state: str | None, *, scene_live: bool
+) -> str | None:
+    """The anchor verdict a read answers (evidence 6.5's derived stale).
+
+    A passage comment whose scene is gone reads ``stale`` whatever the
+    stored column says -- derived, never written, so no delete path can
+    forget to mark it. A scene-level comment (no quote) never reads
+    stale: its only binding is the cited version.
+    """
+    if quote is None:
+        return None
+    if not scene_live:
+        return "stale"
+    return anchor_state
 
 
 DIFF_MAX_PARAGRAPHS = 1000
@@ -239,6 +265,11 @@ class SceneMixin(WritingServiceBase):
         scene = await self.scenes.save(scene, updates, novel_id)
         if delta:
             await self.daily_words.add_words(novel_id, datetime.now(UTC).date(), delta)
+        if new_body is not None and new_body != old_body:
+            # The landed autosave re-resolves passage anchors (design
+            # 6.3): existence-guarded, so a comment-free scene pays one
+            # check and no resolver scan.
+            await self._reresolve_scene(scene)
         await self.session.commit()
         (words,) = await self.scenes.count_words(scene.body)
         return self._scene_with_words(scene, words)
@@ -390,6 +421,7 @@ class SceneMixin(WritingServiceBase):
         if delta:
             await self.daily_words.add_words(novel_id, datetime.now(UTC).date(), delta)
         await self.append_scene_version(scene, kind="restore", restored_from_version_id=target.id)
+        await self._reresolve_scene(scene)
         await self.session.commit()
         return self._scene_with_words(scene, new_words)
 
@@ -632,20 +664,35 @@ class SceneMixin(WritingServiceBase):
         scene-level note is not stale because the scene was edited, it
         merely moved since its note. Passage comments always read
         ``scene_moved`` false here; their anchor verdict is the other
-        axis (re-resolution is Task 5's writer, not this read).
+        axis, written by the body-write re-resolution hooks and read
+        here through the derived-stale rule (a passage on a dead scene
+        reads stale whatever the stored column says). The cited lookup
+        is by version id alone: a comment parked on a survivor cites a
+        version of the scene it stranded on.
         """
+        # Liveness is asked, not assumed (evidence 6.5): the scene row
+        # is re-read scoped, so a scene deleted under this read answers
+        # derived stale instead of the stored verdict.
+        scene_live = await self.scenes.get(scene.id) is not None
         live_hash = body_version(scene.body)
         cited_hashes: dict[UUID, str | None] = {}
         for row in rows:
             if row.scene_version_id not in cited_hashes:
-                cited = await self.scene_versions.get(scene.id, row.scene_version_id)
+                cited = await self.scene_versions.get_by_id(row.scene_version_id)
                 cited_hashes[row.scene_version_id] = cited.content_hash if cited else None
         reads: list[SceneCommentRead] = []
         for row in rows:
             cited_hash = cited_hashes.get(row.scene_version_id)
             moved = row.quote is None and cited_hash is not None and cited_hash != live_hash
             reads.append(
-                SceneCommentRead.model_validate(row).model_copy(update={"scene_moved": moved})
+                SceneCommentRead.model_validate(row).model_copy(
+                    update={
+                        "scene_moved": moved,
+                        "anchor_state": effective_anchor_state(
+                            row.quote, row.anchor_state, scene_live=scene_live
+                        ),
+                    }
+                )
             )
         return reads
 
@@ -764,6 +811,237 @@ class SceneMixin(WritingServiceBase):
         await self.scene_comments.delete(row)
         await self.session.commit()
 
+    async def _apply_anchor_verdict(
+        self, row: SceneComment, verdict: Resolved | Ambiguous | NotFound
+    ) -> None:
+        """Write one stay verdict: the checked half answers for the live
+        text, the cited half (version, quote, context, offsets) never
+        moves. A hit at the cited offsets is ``current``, a hit elsewhere
+        ``shifted``; ambiguous and not-found clear the checked offsets
+        (no position exists -- the panel badge is their face)."""
+        if isinstance(verdict, Resolved):
+            state = (
+                "current"
+                if (verdict.start_n, verdict.end_n) == (row.start_n, row.end_n)
+                else "shifted"
+            )
+            await self.scene_comments.save(
+                row,
+                {
+                    "anchor_state": state,
+                    "checked_start_n": verdict.start_n,
+                    "checked_end_n": verdict.end_n,
+                },
+            )
+        elif isinstance(verdict, Ambiguous):
+            await self.scene_comments.save(
+                row,
+                {"anchor_state": "ambiguous", "checked_start_n": None, "checked_end_n": None},
+            )
+        else:
+            await self.scene_comments.save(
+                row,
+                {"anchor_state": "stale", "checked_start_n": None, "checked_end_n": None},
+            )
+
+    async def _reresolve_scene(self, scene: Scene) -> None:
+        """Re-resolve the scene's passage anchors against its live body.
+
+        The one hook every landed body write shares (autosave, restore;
+        split and undo layer their own order on top): existence-guarded
+        -- a scene without passage comments pays one list read and no
+        resolver scan (design 6.3's stated cost). Scene-level comments
+        carry no anchor to move and are left alone.
+        """
+        rows = await self.scene_comments.list_for_scene(scene.id)
+        passages = [row for row in rows if row.quote is not None]
+        if not passages:
+            return
+        normal = project_text(scene.body, SCENE_PROFILE_ID)
+        for row in passages:
+            quote = row.quote
+            if quote is None:
+                continue
+            verdict = resolve_quote(normal, quote, row.prefix, row.suffix)
+            await self._apply_anchor_verdict(row, verdict)
+
+    async def _rehome_passage_comment(
+        self,
+        row: SceneComment,
+        target: Scene,
+        snapshot: SceneVersion,
+        normal: str,
+        verdict: Resolved,
+    ) -> None:
+        """Move a passage comment to its new scene, citing its snapshot.
+
+        The one sanctioned move of the cited half (design 6.6): beside
+        ``scene_id``/``scene_version_id`` the cited offsets and server
+        context rebaseline onto the snapshot the hit resolved in -- the
+        words are the same, so checked and cited agree (``current``).
+        """
+        start, end = verdict.start_n, verdict.end_n
+        await self.scene_comments.save(
+            row,
+            {
+                "scene_id": target.id,
+                "scene_version_id": snapshot.id,
+                "quote": normal[start:end],
+                "prefix": normal[max(0, start - CONTEXT_CHARACTERS) : start],
+                "suffix": normal[end : end + CONTEXT_CHARACTERS],
+                "start_n": start,
+                "end_n": end,
+                "anchor_state": "current",
+                "checked_start_n": start,
+                "checked_end_n": end,
+            },
+        )
+
+    async def _split_reanchor(
+        self, old_scene: Scene, new_scene: Scene, before: str, after: str
+    ) -> None:
+        """Split anchors (design 6.6), after the cut, never before it.
+
+        Per passage comment on the old scene: first half found -- stays
+        with the first-half verdict; not found there and unique in the
+        second half -- re-homes to the new scene citing its split
+        snapshot (appended here, once, in the split transaction);
+        found in both or neither -- stays on the old scene with the
+        first-half verdict (ambiguous or stale).
+        """
+        rows = await self.scene_comments.list_for_scene(old_scene.id)
+        passages = [row for row in rows if row.quote is not None]
+        if not passages:
+            return
+        first_normal = project_text(before, SCENE_PROFILE_ID)
+        second_normal = project_text(after, SCENE_PROFILE_ID)
+        second_snapshot: SceneVersion | None = None
+        for row in passages:
+            quote = row.quote
+            if quote is None:
+                continue
+            verdict = resolve_quote(first_normal, quote, row.prefix, row.suffix)
+            if isinstance(verdict, (Resolved, Ambiguous)):
+                await self._apply_anchor_verdict(row, verdict)
+                continue
+            second = resolve_quote(second_normal, quote, row.prefix, row.suffix)
+            if isinstance(second, Resolved):
+                if second_snapshot is None:
+                    second_snapshot = await self.append_scene_version(new_scene, kind="split")
+                await self._rehome_passage_comment(
+                    row, new_scene, second_snapshot, second_normal, second
+                )
+            else:
+                await self._apply_anchor_verdict(row, verdict)
+
+    async def _undo_reanchor(
+        self,
+        survivor: Scene,
+        stranded: Sequence[SceneComment],
+        snapshot: SceneVersion,
+        merged_text: str,
+    ) -> None:
+        """Undo-split anchors (design 6.6), when the undo proceeded.
+
+        The survivor's own passage comments re-resolve against the
+        merged text as stays; a comment stranded on the deleted scene
+        re-homes to the survivor on a unique hit (citing the merged
+        snapshot) or parks stale there -- visible in its panel, never
+        cascade-deleted with the scene row. A stranded scene-level
+        note moves to the survivor keeping its cited version (its
+        anchor axis stays NULL; only its scene binding follows).
+        """
+        await self._reresolve_scene(survivor)
+        merged_normal = project_text(merged_text, SCENE_PROFILE_ID)
+        for row in stranded:
+            quote = row.quote
+            if quote is None:
+                await self.scene_comments.save(row, {"scene_id": survivor.id})
+                continue
+            verdict = resolve_quote(merged_normal, quote, row.prefix, row.suffix)
+            if isinstance(verdict, Resolved):
+                await self._rehome_passage_comment(row, survivor, snapshot, merged_normal, verdict)
+            else:
+                await self.scene_comments.save(
+                    row,
+                    {
+                        "scene_id": survivor.id,
+                        "anchor_state": "stale",
+                        "checked_start_n": None,
+                        "checked_end_n": None,
+                    },
+                )
+
+    def _import_lifecycle_hooks(
+        self,
+    ) -> tuple[
+        Callable[[AsyncSession, UUID, Chapter], Awaitable[None]],
+        Callable[[AsyncSession, UUID, Chapter, ImportReport], Awaitable[None]],
+    ]:
+        """The import-revision anchor hooks (design 6.6), handed to the
+        kernel engine: snapshot each replaced scene before its chapter's
+        scenes are deleted, then answer for every comment of the
+        replaced scenes against the chapter's new scenes in position
+        order. A passage comment with a unique hit re-homes citing a
+        new-scene import-replace snapshot; every comment that does not
+        re-home -- a passage with zero or several hits, and every
+        scene-level note, which has no quote to resolve -- stays on its
+        dead scene id -- passage comments reading derived stale,
+        scene-level notes reading scene_moved only -- and tallies
+        ``unanchored_comments`` on the report: reported, never dropped
+        (OD-11 A).
+        """
+        replaced: dict[UUID, list[UUID]] = {}
+        snapshots: dict[UUID, SceneVersion] = {}
+
+        async def before_replace(_session: AsyncSession, _user_id: UUID, chapter: Chapter) -> None:
+            old_scenes = await self.scenes.list_for_chapter(chapter.id)
+            replaced[chapter.id] = [old.id for old in old_scenes]
+            for old in old_scenes:
+                await self.append_scene_version(old, kind="import-replace")
+
+        async def after_replace(
+            _session: AsyncSession, _user_id: UUID, chapter: Chapter, report: ImportReport
+        ) -> None:
+            old_ids = replaced.get(chapter.id, [])
+            if not old_ids:
+                return
+            new_scenes = await self.scenes.list_for_chapter(chapter.id)
+            normals = {new.id: project_text(new.body, SCENE_PROFILE_ID) for new in new_scenes}
+            for old_id in old_ids:
+                rows = await self.scene_comments.list_for_scene(old_id)
+                for row in rows:
+                    quote = row.quote
+                    if quote is None:
+                        # Scene-level: no quote to resolve, so it cannot
+                        # re-home -- dead id, tallied like any unresolved
+                        # comment (reported, never dropped silently).
+                        report.unanchored_comments += 1
+                        continue
+                    hits: list[tuple[Scene, Resolved]] = []
+                    ambiguous = False
+                    for new in new_scenes:
+                        verdict = resolve_quote(normals[new.id], quote, row.prefix, row.suffix)
+                        if isinstance(verdict, Resolved):
+                            hits.append((new, verdict))
+                        elif isinstance(verdict, Ambiguous):
+                            ambiguous = True
+                    if len(hits) == 1 and not ambiguous:
+                        target, verdict = hits[0]
+                        snapshot = snapshots.get(target.id)
+                        if snapshot is None:
+                            snapshot = await self.append_scene_version(
+                                target, kind="import-replace"
+                            )
+                            snapshots[target.id] = snapshot
+                        await self._rehome_passage_comment(
+                            row, target, snapshot, normals[target.id], verdict
+                        )
+                    else:
+                        report.unanchored_comments += 1
+
+        return before_replace, after_replace
+
     async def split_scene(
         self, scene_id: UUID, payload: SceneSplitCreate
     ) -> tuple[SceneRead, SceneRead]:
@@ -812,6 +1090,11 @@ class SceneMixin(WritingServiceBase):
         if scene_id not in current:
             raise NotFoundError("scene not found")
         index = current.index(scene_id)
+        # The pre-split snapshot (design 6.6): the whole body as one
+        # split row on the old scene, before the cut -- refreshed so
+        # the writer hashes the committed text read under the lock.
+        await self.session.refresh(scene)
+        await self.append_scene_version(scene, kind="split")
         created = await self.scenes.create(
             chapter.id,
             novel_id,
@@ -833,6 +1116,7 @@ class SceneMixin(WritingServiceBase):
         delta = before_words + after_words - old_words
         if delta:
             await self.daily_words.add_words(novel_id, datetime.now(UTC).date(), delta)
+        await self._split_reanchor(scene, created, before, after)
         # Read the rows back under the lock: the refreshed positions are the
         # renumber's, and the response is what the client caches.
         await self.session.refresh(scene)
@@ -931,6 +1215,9 @@ class SceneMixin(WritingServiceBase):
             old_body, next_body, restored
         )
         scene = await self.scenes.save(scene, {"body": restored}, novel_id)
+        # The successor's comments strand on its dead id once the row
+        # goes (design 6.6): read them before the delete.
+        stranded = await self.scene_comments.list_for_scene(payload.next_scene_id)
         await self.session.delete(next_scene)
         # The flush makes the delete visible to the survivor read below, or
         # the renumber would count the row it just removed (delete_chapter's
@@ -949,6 +1236,8 @@ class SceneMixin(WritingServiceBase):
         delta = restored_words - old_words - next_words
         if delta:
             await self.daily_words.add_words(novel_id, datetime.now(UTC).date(), delta)
+        merged_snapshot = await self.append_scene_version(scene, kind="split")
+        await self._undo_reanchor(scene, stranded, merged_snapshot, restored)
         await self.session.refresh(scene)
         await self.session.commit()
         return self._scene_with_words(scene, restored_words)

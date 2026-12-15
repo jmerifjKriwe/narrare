@@ -83,6 +83,7 @@ from app.kernel.interchange.repositories import Chapters, Edges, Entities, Novel
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from app.kernel.interchange.merging import AfterChapterReplace, BeforeChapterReplace
     from app.kernel.interchange.tree import ArchiveTree
 
 __all__ = [
@@ -171,7 +172,13 @@ async def export_novel(
 
 
 async def import_archive(
-    session: AsyncSession, user_id: UUID, tree: ArchiveTree, novel_id: UUID | None
+    session: AsyncSession,
+    user_id: UUID,
+    tree: ArchiveTree,
+    novel_id: UUID | None,
+    *,
+    before_chapter_replace: BeforeChapterReplace | None = None,
+    after_chapter_replace: AfterChapterReplace | None = None,
 ) -> ImportReport:
     """Import one archive: as a new novel when `novel_id` is None (title
     required, author/genre/blurb/language applied), otherwise merged into the
@@ -214,7 +221,15 @@ async def import_archive(
         report = ImportReport(novel_id=novel.id)
         report_metadata_conflicts(novel, _metadata(tree), report)
 
-    await merge_chapters(session, user_id, novel, archive, report)
+    await merge_chapters(
+        session,
+        user_id,
+        novel,
+        archive,
+        report,
+        before_chapter_replace=before_chapter_replace,
+        after_chapter_replace=after_chapter_replace,
+    )
     names = await merge_entities(session, user_id, novel, archive, report)
     await merge_relations(session, user_id, novel, archive, report, names)
     # The shelf's hero is the last-touched novel, and the chapter write path

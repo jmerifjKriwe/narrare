@@ -878,3 +878,52 @@ async def test_diff_word_pairs_preserve_hard_break_separator() -> None:
         rebuilt_new = "".join(p["new_sep_before"] + p["new"] for p in pairs if p["new"])
         assert rebuilt_old == hunk["old_texts"][0]
         assert rebuilt_new == hunk["new_texts"][0]
+
+
+async def _comment(client: AsyncClient, scene_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+    response = await client.post(f"/api/writing/scenes/{scene_id}/comments", json=payload)
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+async def _comments(client: AsyncClient, scene_id: str) -> list[dict[str, Any]]:
+    response = await client.get(f"/api/writing/scenes/{scene_id}/comments")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+async def test_restore_reresolves_anchor_to_current() -> None:
+    """Design 6.3/6.6: a landed restore re-resolves anchors in its own
+    transaction -- a passage the edit shifted answers current again at
+    the cited offsets once its text is back, beside the restore row."""
+    async with _client() as client:
+        scene = await _create_scene(client, ALPHA)
+        created = await _comment(
+            client,
+            scene["id"],
+            {
+                "body": "note",
+                "quote": "scene text",
+                "context_before": "Alpha ",
+                "context_after": ".",
+            },
+        )
+        cited_id = created["scene_version_id"]
+        edited = await _edit(client, scene["id"], "Zero. " + ALPHA)
+        shifted = (await _comments(client, scene["id"]))[0]
+        assert shifted["anchor_state"] == "shifted", shifted
+
+        restored = await client.post(
+            f"/api/writing/scenes/{scene['id']}/versions/{cited_id}/restore",
+            json={"expected_version": edited["body_version"]},
+        )
+        assert restored.status_code == 200, restored.text
+        row = (await _comments(client, scene["id"]))[0]
+        history = await _history(client, scene["id"])
+
+    assert row["anchor_state"] == "current"
+    assert row["checked_start_n"] == created["start_n"]
+    assert row["checked_end_n"] == created["end_n"]
+    assert row["scene_version_id"] == cited_id
+    assert history[0]["kind"] == "restore"
+    assert history[0]["restored_from_version_id"] == cited_id

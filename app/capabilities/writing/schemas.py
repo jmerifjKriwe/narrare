@@ -662,6 +662,7 @@ class ImportReportRead(BaseModel):
     entities_already_current: int
     relations_created: int
     relations_already_current: int
+    unanchored_comments: int
     conflicts: list[ConflictRead]
     metadata_conflicts: list[str]
     normalizations: list[NormalizationRead]

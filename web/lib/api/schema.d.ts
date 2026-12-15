@@ -3789,6 +3789,8 @@ export interface components {
             relations_already_current: number;
             /** Relations Created */
             relations_created: number;
+            /** Unanchored Comments */
+            unanchored_comments: number;
         };
         /**
          * InterviewNotConfiguredBody

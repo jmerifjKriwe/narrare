@@ -7,10 +7,14 @@ the checked offsets; resolve persists across reloads while the
 decoration remains. The zen room, the ghost continuation and the chat
 sink are regression witnesses in the same browser: the decoration
 survives all three, and no comment door floats over a standing sink
-ghost.
+ghost. Task 5 adds the drift leg: an edit above the passage shifts the
+anchor through the landed autosave, deleting the passage stales it
+with no decoration, and restoring the pre-edit version answers
+``current`` again through the restore-appended row.
 """
 
 import re
+import time
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
@@ -211,3 +215,83 @@ def test_zen_ghost_and_sink_witnesses_keep_decorations(installed: Stack, page: P
     page.get_by_test_id("sink-reject").click()
     expect(prose.get_by_test_id("sink-ghost")).to_have_count(0)
     expect(page.get_by_test_id("comment-decoration")).to_have_text("bravo")
+
+
+def _await_body_without(scene_id: str, needle: str) -> None:
+    """Poll the stored scene until ``needle`` leaves it (the helpers'
+    own bounded-poll shape, for the deletion half of the drift leg)."""
+    deadline = time.monotonic() + 20.0
+    body = ""
+    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+        while time.monotonic() < deadline:
+            body = client.get(f"/api/writing/scenes/{scene_id}").json()["body"]
+            if needle not in body:
+                return
+            time.sleep(0.25)
+    raise AssertionError(f"scene {scene_id} body still carries {needle!r}: {body!r}")
+
+
+def _version_rows(scene_id: str) -> list[dict[str, Any]]:
+    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+        response = client.get(f"/api/writing/scenes/{scene_id}/versions")
+    response.raise_for_status()
+    return response.json()
+
+
+def test_anchor_drift_shift_stale_restore_roundtrip(installed: Stack, page: Page) -> None:
+    novel_id, scene_id = _seed_scene()
+    created = _create_comment_api(scene_id)
+    cited_id = created["scene_version_id"]
+    _open(page, novel_id)
+    expect(page.get_by_test_id("comment-decoration")).to_have_text("bravo")
+
+    # Edit above the passage in the editor and let the autosave land:
+    # the anchor shifts with its words, decoration on the same word.
+    box = page.get_by_role("textbox", name=PROSE)
+    box.click()
+    page.keyboard.press("Control+Home")
+    page.keyboard.type("Zero ")
+    await_stored_body_containing(scene_id, "Zero Alpha bravo")
+    _open(page, novel_id)
+    _open_comments(page)
+    expect(page.get_by_test_id("comment-anchor-badge")).to_contain_text(t("writing.anchor.shifted"))
+    expect(page.get_by_test_id("comment-decoration")).to_have_text("bravo")
+    stored = _comments(scene_id)
+    assert stored[0]["anchor_state"] == "shifted"
+    assert stored[0]["checked_start_n"] == "Zero Alpha bravo charlie delta.".index("bravo")
+
+    # Delete the passage in the editor; the landed save stales the
+    # anchor and draws nothing.
+    box.click()
+    page.keyboard.press("Control+Home")
+    for _ in range(11):
+        page.keyboard.press("ArrowRight")
+    for _ in range(5):
+        page.keyboard.press("Shift+ArrowRight")
+    page.keyboard.press("Backspace")
+    _await_body_without(scene_id, "bravo")
+    _open(page, novel_id)
+    _open_comments(page)
+    expect(page.get_by_test_id("comment-anchor-badge")).to_contain_text(t("writing.anchor.stale"))
+    expect(page.get_by_test_id("comment-decoration")).to_have_count(0)
+    assert _comments(scene_id)[0]["anchor_state"] == "stale"
+
+    # Restoring the pre-edit version answers current again, through
+    # the restore-appended row.
+    page.get_by_test_id("version-history-door").click()
+    expect(page.get_by_test_id("version-history")).to_be_visible()
+    rows = page.get_by_test_id("version-row")
+    expect(rows).to_have_count(1)
+    rows.nth(0).get_by_test_id("version-restore-door").click()
+    expect(page.get_by_test_id("version-restore-confirm")).to_be_visible()
+    page.get_by_test_id("version-restore-confirm-button").click()
+    _open(page, novel_id)
+    expect(page.get_by_test_id("comment-decoration")).to_have_text("bravo")
+    _open_comments(page)
+    expect(page.get_by_test_id("comment-anchor-badge")).to_contain_text(t("writing.anchor.current"))
+    row = _comments(scene_id)[0]
+    assert row["anchor_state"] == "current"
+    assert row["checked_start_n"] == row["start_n"] == 6
+    history = _version_rows(scene_id)
+    assert history[0]["kind"] == "restore"
+    assert history[0]["restored_from_version_id"] == cited_id

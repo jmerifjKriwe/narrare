@@ -22,7 +22,9 @@ import { client } from "@shell/lib/api/client";
 import { applyLocale } from "@shell/lib/locale";
 import { catalogText, de } from "@shell/lib/test/catalogs";
 
+import { anchorIndexFromStoredText } from "./anchorMap";
 import { CommentPanel } from "./CommentPanel";
+import { commentDecorations } from "./commentDecorations";
 import type { SceneComment } from "./structure";
 
 const get = vi.mocked(client.GET);
@@ -237,5 +239,85 @@ describe("the comments face", () => {
     const alert = await screen.findByTestId("comment-ambiguous");
     expect(alert.textContent).toContain("2-mal");
     expect(alert.textContent).toContain("mehr Text");
+  });
+
+  it("test_shifted_badge_and_decoration_target", async () => {
+    rows = [
+      commentRow({
+        anchor_state: "shifted",
+        checked_start_n: 12,
+        checked_end_n: 17,
+      }),
+    ];
+    renderPanel({ onJumpToPassage: vi.fn() });
+
+    const row = await screen.findByTestId("comment-row");
+    expect(within(row).getByTestId("comment-anchor-badge").textContent).toContain(
+      catalogText(de, "writing.anchor.shifted"),
+    );
+    // A shifted anchor still jumps: its checked place exists.
+    expect(within(row).getByTestId("comment-jump")).toBeTruthy();
+
+    const index = anchorIndexFromStoredText("Zero. Alpha bravo charlie delta.");
+    const start = index.normalText.indexOf("bravo");
+    expect(start).toBeGreaterThanOrEqual(0);
+    const decos = commentDecorations(
+      [{ id: "c1", anchorState: "shifted", checkedStartN: start, checkedEndN: start + 5 }],
+      index,
+    );
+    expect(decos).toHaveLength(1);
+    const deco = decos[0];
+    if (deco === undefined) throw new Error("expected exactly one decoration");
+    expect(deco.from).toBe(index.editorPosOfChar[start]);
+    expect(deco.to).toBe(
+      (index.editorPosOfChar[start + 4] ?? 0) + (index.editorLengthOfChar[start + 4] ?? 1),
+    );
+  });
+
+  it("test_stale_and_ambiguous_draw_no_decoration", async () => {
+    rows = [
+      commentRow({
+        id: "c-stale",
+        anchor_state: "stale",
+        checked_start_n: null,
+        checked_end_n: null,
+      }),
+      commentRow({
+        id: "c-amb",
+        anchor_state: "ambiguous",
+        checked_start_n: null,
+        checked_end_n: null,
+      }),
+    ];
+    renderPanel();
+
+    const panelRows = await screen.findAllByTestId("comment-row");
+    expect(panelRows).toHaveLength(2);
+    const staleRow = panelRows[0];
+    const ambRow = panelRows[1];
+    if (staleRow === undefined || ambRow === undefined) {
+      throw new Error("expected two comment rows");
+    }
+    expect(within(staleRow).getByTestId("comment-anchor-badge").textContent).toContain(
+      catalogText(de, "writing.anchor.stale"),
+    );
+    expect(within(ambRow).getByTestId("comment-anchor-badge").textContent).toContain(
+      catalogText(de, "writing.anchor.ambiguous"),
+    );
+    // No checked place exists, so no jump door either.
+    expect(within(staleRow).queryByTestId("comment-jump")).toBeNull();
+    expect(within(ambRow).queryByTestId("comment-jump")).toBeNull();
+
+    const index = anchorIndexFromStoredText("Alpha bravo charlie delta.");
+    expect(
+      commentDecorations(
+        [
+          { id: "c-stale", anchorState: "stale", checkedStartN: null, checkedEndN: null },
+          { id: "c-amb", anchorState: "ambiguous", checkedStartN: null, checkedEndN: null },
+          { id: "c-lvl", anchorState: null, checkedStartN: null, checkedEndN: null },
+        ],
+        index,
+      ),
+    ).toEqual([]);
   });
 });

@@ -2790,6 +2790,10 @@
           "relations_created": {
             "title": "Relations Created",
             "type": "integer"
+          },
+          "unanchored_comments": {
+            "title": "Unanchored Comments",
+            "type": "integer"
           }
         },
         "required": [
@@ -2803,6 +2807,7 @@
           "entities_already_current",
           "relations_created",
           "relations_already_current",
+          "unanchored_comments",
           "conflicts",
           "metadata_conflicts",
           "normalizations"

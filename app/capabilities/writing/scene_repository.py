@@ -256,6 +256,16 @@ class SceneVersionRepository(ScopedRepository[SceneVersion]):
             self.query().where(SceneVersion.id == version_id, SceneVersion.scene_id == scene_id)
         )
 
+    async def get_by_id(self, version_id: UUID) -> SceneVersion | None:
+        """One version by id alone, scoped to the user.
+
+        The comment read model looks its cited version up this way: a
+        comment parked on a surviving scene (undo-split, design 6.6)
+        keeps citing a version of the scene it stranded on, and the
+        derived facts (scene_moved) still need that row's hash.
+        """
+        return await self.session.scalar(self.query().where(SceneVersion.id == version_id))
+
     async def create(
         self,
         novel_id: UUID,
