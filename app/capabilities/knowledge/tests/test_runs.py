@@ -192,7 +192,8 @@ async def test_detail_reads_one_run_with_its_usage_record() -> None:
         detail = await client.get(f"/api/knowledge/runs/{run_id}")
     assert listed.status_code == 200, listed.text
     assert [row["id"] for row in listed.json()] == [str(run_id)]
-    assert listed.json()[0]["status"] == "done" or listed.json()[0]["status"] == "queued"
+    # The seeded job never ran through the lane, so it stands queued.
+    assert listed.json()[0]["status"] == "queued"
     assert detail.status_code == 200, detail.text
     body = detail.json()
     assert body["analysis"] == CONSISTENCY_KEY
