@@ -373,6 +373,83 @@ describe("the dirty-state rule — typed changes hold the silent paths", () => {
   });
 });
 
+describe("Task 8 pins: the tree dialogs' faces (written pre-swap)", () => {
+  it("edit: exact panel/scrim/serif heading/cross strings; dirty adds the held suffix", () => {
+    renderWithOpener((openerId, onClose) => (
+      <TreeEditDialog novelId="n1" target={{ kind: "chapter", chapter: CHAPTER }} openerId={openerId} onClose={onClose} />
+    ));
+    const dialog = screen.getByRole("dialog");
+    // Task 8 sanctioned deltas: §3(e) overscroll on panel/scrim and the
+    // §3(a) shared-Button footer pair at sm (below); all else identical.
+    expect(dialog.className).toBe(
+      "w-full max-w-sm space-y-3 rounded-lg border border-border bg-panel p-5 shadow-overlay [overscroll-behavior:contain]",
+    );
+    const scrim = dialog.parentElement as HTMLElement;
+    expect(scrim.className).toBe(
+      "fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[1px] [overscroll-behavior:contain]",
+    );
+    const heading = screen.getByRole("heading", { name: catalogText(de, "writing.workspace.crud.editChapterTitle") });
+    expect(heading.className).toBe("[font-family:var(--font-serif)] text-body font-semibold text-foreground");
+    expect(dialog.getAttribute("aria-labelledby")).toBe(heading.id);
+
+    const cross = screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.close") });
+    expect(cross.className.trim()).toBe(
+      "rounded p-0.5 text-muted transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus",
+    );
+    // The footer pair at the shared Button sm rung (measured bespoke row
+    // 31.04px -> h-8 32px, §3(a)): labels and gating unchanged.
+    expect(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.cancel") }).className.trim()).toBe(
+      "inline-flex items-center justify-center gap-1.5 rounded-[var(--radius-control)] transition-colors disabled:cursor-not-allowed disabled:opacity-60 border border-border bg-card text-foreground hover:bg-soft h-8 px-3 text-meta focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus",
+    );
+    expect(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }).className.trim()).toBe(
+      "inline-flex items-center justify-center gap-1.5 rounded-[var(--radius-control)] transition-colors disabled:cursor-not-allowed disabled:opacity-60 bg-primary font-semibold text-primary-foreground hover:bg-primary/90 h-8 px-3 text-meta focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus",
+    );
+
+    fireEvent.change(screen.getByRole("textbox", { name: catalogText(de, "writing.workspace.crud.titleLabel") }), {
+      target: { value: "Anders" },
+    });
+    const held = screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.close") }) as HTMLButtonElement;
+    expect(held.disabled).toBe(true);
+    expect(held.className.trim()).toBe(
+      "rounded p-0.5 text-muted transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus cursor-not-allowed opacity-50",
+    );
+  });
+
+  it("delete: exact panel, roundel, heading/body wiring; bespoke doors verbatim", () => {
+    renderWithOpener((openerId, onClose) => (
+      <DeleteTreeDialog
+        novelId="n1"
+        target={{ kind: "chapter", chapter: CHAPTER }}
+        openerId={openerId}
+        onClose={onClose}
+        onDeleted={() => {}}
+      />
+    ));
+    const dialog = screen.getByRole("alertdialog");
+    expect(dialog.className).toBe(
+      "w-full max-w-xs space-y-2.5 rounded-lg border border-border bg-panel p-4 text-center shadow-overlay [overscroll-behavior:contain]",
+    );
+    expect((dialog.parentElement as HTMLElement).className).toBe(
+      "fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[1px] [overscroll-behavior:contain]",
+    );
+    const heading = screen.getByRole("heading", { name: catalogText(de, "writing.workspace.crud.deleteChapterTitle") });
+    expect(heading.className).toBe("[font-family:var(--font-serif)] text-body font-semibold text-foreground");
+    expect(dialog.getAttribute("aria-labelledby")).toBe(heading.id);
+    const body = document.getElementById(dialog.getAttribute("aria-describedby") as string);
+    expect(body?.className).toBe("mt-0.5 text-meta leading-snug text-muted");
+
+    // Footer pair at sm (§3(a)): the safe answer keeps its primary face,
+    // the destructive answer the destructive variant (bespoke border and
+    // weight follow the variant).
+    expect(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.cancel") }).className.trim()).toBe(
+      "inline-flex items-center justify-center gap-1.5 rounded-[var(--radius-control)] transition-colors disabled:cursor-not-allowed disabled:opacity-60 bg-primary font-semibold text-primary-foreground hover:bg-primary/90 h-8 px-3 text-meta focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus",
+    );
+    expect(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.deleteConfirm") }).className.trim()).toBe(
+      "inline-flex items-center justify-center gap-1.5 rounded-[var(--radius-control)] transition-colors disabled:cursor-not-allowed disabled:opacity-60 border border-danger text-danger hover:bg-danger/10 h-8 px-3 text-meta focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus",
+    );
+  });
+});
+
 describe("the delete confirm — the loss named before it happens", () => {
   function renderChapterDialog(chapter: Chapter = CHAPTER, onDeleted = vi.fn()) {
     const onClose = vi.fn();

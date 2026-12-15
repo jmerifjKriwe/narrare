@@ -52,7 +52,8 @@ import { queryClient } from "@shell/lib/query";
 import { Button } from "@shell/ui/button";
 import { Icon, type IconName } from "@shell/ui/icons";
 import { FieldShell, Input, inputFace } from "@shell/ui/input";
-import { useEscapeRefusal, useModalKeys } from "@shell/ui/modalKeys";
+import { useEscapeRefusal } from "@shell/ui/modalKeys";
+import { Dialog } from "@shell/ui/dialog";
 import { Select } from "@shell/ui/select";
 
 import {
@@ -385,28 +386,25 @@ function SettingsForm({
     setVolumeRaw(arriving.series_volume != null ? String(arriving.series_volume) : "");
   }
 
-  const panelRef = useRef<HTMLDivElement | null>(null);
   const titleRef = useRef<HTMLInputElement | null>(null);
   const headingId = useId();
   const typologyRefs = useRef<Partial<Record<string, HTMLElement | null>>>({});
   const roleRefs = useRef<Partial<Record<string, HTMLElement | null>>>({});
 
-  // Focus lands on the title field; every close returns it to the opener
-  // (the identity card's door). The page behind the scrim holds still.
+  // The shared Dialog lands focus on the title field and returns it to
+  // the opener (the identity card's door); the form only holds the page
+  // behind the scrim still, leaving with the dialog.
   useEffect(() => {
-    titleRef.current?.focus();
     const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
       document.body.style.overflow = previous;
-      document.getElementById(openerId)?.focus();
     };
-  }, [openerId]);
+  }, []);
 
   // The settings' Escape hold (#1024): a running write or standing answers
   // speak the reason instead of holding the key silently.
   const escapeRefusal = useEscapeRefusal(busy, dirty);
-  const escapeNotice = useModalKeys(panelRef, onClose, { ...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {}) });
 
   /** The one save: validate, build the diff, ride the novel PATCH, close
    *  on success. A refusal keeps every answer and stands the family's
@@ -508,66 +506,102 @@ function SettingsForm({
       : []),
   ];
 
-  return (
-    <div
-      role="presentation"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[1px]"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget && !busy && !dirty) onClose();
-      }}
-    >
-      <div
-        ref={panelRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={headingId}
-        className="flex max-h-[calc(100vh-2rem)] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-border bg-surface-container-low shadow-overlay"
-      >
-        {/* The pinned header — the tune chip, the title, the book's own
-            chip, the Fertig cross (the dirty rule holds it). */}
-        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-panel px-7 py-4">
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded border border-border bg-surface-container text-primary">
-              <Icon name="tune" size={16} />
-            </div>
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <h2 id={headingId} className="text-title font-semibold text-foreground">
-                  {t("writing.settings.title")}
-                </h2>
-                <span className={`${SERIF} inline-flex max-w-[220px] items-center gap-1.5 rounded-full border border-border bg-surface-container px-2.5 py-0.5 text-meta italic text-primary`}>
-                  <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />
-                  <span className="truncate" title={novel.title}>{novel.title}</span>
-                </span>
-              </div>
-              <p className="mt-0.5 truncate text-meta text-muted">{t("writing.settings.subtitle")}</p>
-            </div>
-          </div>
-          <button
-            type="button"
-            disabled={busy || dirty}
-            // Label in Name (WCAG 2.5.3): the visible „Fertig" rides the
-            // accessible name — the draft's aria-label alone would not
-            // contain it (the axe gate measures the live DOM).
-            aria-label={`${t("writing.settings.close")} (${t("writing.workspace.crud.close")})`}
-            onClick={onClose}
-            className={`flex shrink-0 items-center gap-2 rounded border border-border bg-surface-container-lowest px-3 py-1.5 text-label text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS} ${busy || dirty ? "cursor-not-allowed opacity-50" : ""}`}
+  // The pinned footer (the Dialog footer slot) — the inheritance note
+  // (these answers are this book's overrides), the error line above the
+  // actions, Abbrechen and Speichern. The pair already rides the shared
+  // Button at md; only the save's busy swap becomes busyLabel (the
+  // check icon drops while busy).
+  const footerNode = (
+    <div className="shrink-0 border-t border-border bg-panel">
+      {error && (
+        <div className="px-7 pt-3">
+          <ErrorLine message={t("writing.settings.error")} onRetry={() => void save()} />
+        </div>
+      )}
+      <footer className="flex flex-col items-center justify-between gap-3 px-7 py-4 sm:flex-row">
+        <div className="flex items-center gap-2 text-meta text-muted">
+          <span className="text-primary">
+            <Icon name="spark" size={15} />
+          </span>
+          <span>{t("writing.settings.inheritance")}</span>
+        </div>
+        <div className="flex w-full items-center justify-end gap-3 sm:w-auto">
+          <Button variant="secondary" size="md" disabled={busy} onClick={onClose}>
+            {t("writing.workspace.crud.cancel")}
+          </Button>
+          <Button
+            variant="primary"
+            size="md"
+            busy={busy}
+            busyLabel={t("writing.settings.busy")}
+            onClick={() => void save()}
           >
-            {t("writing.settings.close")}
-            <Icon name="cross" size={13} />
-          </button>
-        </header>
+            <Icon name="check" size={14} />
+            {t("writing.workspace.crud.save")}
+          </Button>
+        </div>
+      </footer>
+    </div>
+  );
 
-        {/* The Escape hold sits on the panel's fixed axis, between the
-            header and the scrolling body: a writer deep in the five sections
-            still sees why the key did not close (#1024). The bar pads only
-            horizontally; the sentence carries its own top margin once it is
-            visible, so the empty live region mounted while the form is dirty
-            takes no height and nothing shifts before the press. */}
-        <div className="shrink-0 px-7">{escapeNotice}</div>
-
+  // The shared Dialog shell (Issue #1397 Task 8), pinned layout and
+  // loaded face only — the loading variant renders its bespoke
+  // LoadingPanel above without mounting a Dialog (spec §4: it binds no
+  // keys). Panel/header strings verbatim plus the sanctioned overscroll
+  // gain; the header block (tune chip, title, book chip, subtitle)
+  // rides as the caller's heading node so the face stays byte-identical,
+  // and the Fertig cross is the Dialog cross wearing the bespoke door
+  // string and composite node, held while busy or dirty. The Escape
+  // hold sits on the panel's fixed axis between header and scrolling
+  // body (the pinned children wrapper pads only horizontally, so the
+  // notice never lives inside the scroll region, #1024); the scrolling
+  // body cancels that padding with -mx-7 so its own p-7 geometry and
+  // edge scrollbar stay byte-identical.
+  return (
+    <Dialog
+      layout="pinned"
+      heading={
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded border border-border bg-surface-container text-primary">
+            <Icon name="tune" size={16} />
+          </div>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h2 id={headingId} className="text-title font-semibold text-foreground">
+                {t("writing.settings.title")}
+              </h2>
+              <span className={`${SERIF} inline-flex max-w-[220px] items-center gap-1.5 rounded-full border border-border bg-surface-container px-2.5 py-0.5 text-meta italic text-primary`}>
+                <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />
+                <span className="truncate" title={novel.title}>{novel.title}</span>
+              </span>
+            </div>
+            <p className="mt-0.5 truncate text-meta text-muted">{t("writing.settings.subtitle")}</p>
+          </div>
+        </div>
+      }
+      headingId={headingId}
+      closeLabel={`${t("writing.settings.close")} (${t("writing.workspace.crud.close")})`}
+      closeDisabled={busy || dirty}
+      closeContent={
+        <>
+          {t("writing.settings.close")}
+          <Icon name="cross" size={13} />
+        </>
+      }
+      crossClassName={`flex shrink-0 items-center gap-2 rounded border border-border bg-surface-container-lowest px-3 py-1.5 text-label text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS} ${busy || dirty ? "cursor-not-allowed opacity-50" : ""}`}
+      headerClassName="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-panel px-7 py-4"
+      panelClassName="flex max-h-[calc(100vh-2rem)] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-border bg-surface-container-low shadow-overlay [overscroll-behavior:contain]"
+      childrenClassName="flex min-h-0 flex-1 flex-col px-7"
+      footerClassName=""
+      footer={footerNode}
+      scrimDismiss={!busy && !dirty}
+      {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
+      openerId={openerId}
+      onClose={onClose}
+      initialFocusRef={titleRef}
+    >
         {/* The scrolling body — the five sections, the draft's divide. */}
-        <div className="flex-1 space-y-7 overflow-y-auto p-7 [scrollbar-color:var(--color-outline-variant)_transparent] [scrollbar-width:thin]">
+        <div className="flex-1 space-y-7 overflow-y-auto p-7 [scrollbar-color:var(--color-outline-variant)_transparent] [scrollbar-width:thin] -mx-7">
           {/* 1. Buch & Metadaten */}
           <section className="space-y-4">
             <SectionHead icon="menuBook" title={t("writing.settings.book.heading")} eyebrow={t("writing.settings.book.eyebrow")} />
@@ -1033,34 +1067,6 @@ function SettingsForm({
           </section>
         </div>
 
-        {/* The pinned footer — the inheritance note (these answers are this
-            book's overrides), the error line above the actions, Abbrechen
-            and Speichern. */}
-        <div className="shrink-0 border-t border-border bg-panel">
-          {error && (
-            <div className="px-7 pt-3">
-              <ErrorLine message={t("writing.settings.error")} onRetry={() => void save()} />
-            </div>
-          )}
-          <footer className="flex flex-col items-center justify-between gap-3 px-7 py-4 sm:flex-row">
-            <div className="flex items-center gap-2 text-meta text-muted">
-              <span className="text-primary">
-                <Icon name="spark" size={15} />
-              </span>
-              <span>{t("writing.settings.inheritance")}</span>
-            </div>
-            <div className="flex w-full items-center justify-end gap-3 sm:w-auto">
-              <Button variant="secondary" size="md" disabled={busy} onClick={onClose}>
-                {t("writing.workspace.crud.cancel")}
-              </Button>
-              <Button variant="primary" size="md" busy={busy} onClick={() => void save()}>
-                {busy ? null : <Icon name="check" size={14} />}
-                {busy ? t("writing.settings.busy") : t("writing.workspace.crud.save")}
-              </Button>
-            </div>
-          </footer>
-        </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }

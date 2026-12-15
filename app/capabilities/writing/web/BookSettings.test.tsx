@@ -781,6 +781,89 @@ describe("the profile's door (W7)", () => {
   });
 });
 
+describe("Task 8 pins: the loaded face and the loading exception (written pre-swap)", () => {
+  it("loaded panel, scrim, header, heading and Fertig cross carry their exact bespoke strings", async () => {
+    await openDialog();
+    const dialog = screen.getByRole("dialog");
+    // Task 8 sanctioned delta (§3(e)): panel and scrim gain
+    // overscroll-behavior: contain; every other string is byte-identical.
+    expect(dialog.className).toBe(
+      "flex max-h-[calc(100vh-2rem)] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-border bg-surface-container-low shadow-overlay [overscroll-behavior:contain]",
+    );
+    const scrim = dialog.parentElement as HTMLElement;
+    expect(scrim.className).toBe(
+      "fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[1px] [overscroll-behavior:contain]",
+    );
+
+    // The pinned header: tune chip, title and book chip left; the Fertig
+    // cross right, its composite name carrying the visible word.
+    const heading = screen.getByRole("heading", { name: catalogText(de, "writing.settings.title") });
+    expect(heading.className).toBe("text-title font-semibold text-foreground");
+    expect(dialog.getAttribute("aria-labelledby")).toBe(heading.id);
+    // The header row is the panel's first element child (the shared
+    // Dialog renders the row as a div in the bespoke header string).
+    const header = dialog.firstElementChild as HTMLElement;
+    expect(header.className).toBe(
+      "flex shrink-0 items-center justify-between gap-3 border-b border-border bg-panel px-7 py-4",
+    );
+    expect(header.contains(heading)).toBe(true);
+    const cross = screen.getByRole("button", {
+      name: `${catalogText(de, "writing.settings.close")} (${catalogText(de, "writing.workspace.crud.close")})`,
+    });
+    expect(cross.className.trim()).toBe(
+      "flex shrink-0 items-center gap-2 rounded border border-border bg-surface-container-lowest px-3 py-1.5 text-label text-muted transition-colors hover:bg-surface-container hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus",
+    );
+    expect(cross.textContent).toContain(catalogText(de, "writing.settings.close"));
+    expect(cross.querySelector("svg")).toBeTruthy();
+
+    // Footer doors: the shared Button pair at md, the save carrying its
+    // check icon while pristine.
+    const save = screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") });
+    expect(save.className.trim()).toBe(
+      "inline-flex items-center justify-center gap-1.5 rounded-[var(--radius-control)] transition-colors disabled:cursor-not-allowed disabled:opacity-60 bg-primary font-semibold text-primary-foreground hover:bg-primary/90 h-9 px-3.5 text-label focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus",
+    );
+    expect(save.querySelector("svg")).toBeTruthy();
+    const cancel = screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.cancel") });
+    expect(cancel.className.trim()).toBe(
+      "inline-flex items-center justify-center gap-1.5 rounded-[var(--radius-control)] transition-colors disabled:cursor-not-allowed disabled:opacity-60 border border-border bg-card text-foreground hover:bg-soft h-9 px-3.5 text-label focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus",
+    );
+  });
+
+  it("dirty holds the Fertig cross with its held classes", async () => {
+    await openDialog();
+    fireEvent.change(screen.getByLabelText(catalogText(de, "writing.settings.titleLabel")), { target: { value: "Anders" } });
+    const cross = screen.getByRole("button", {
+      name: `${catalogText(de, "writing.settings.close")} (${catalogText(de, "writing.workspace.crud.close")})`,
+    }) as HTMLButtonElement;
+    expect(cross.disabled).toBe(true);
+    expect(cross.className.trim()).toBe(
+      "flex shrink-0 items-center gap-2 rounded border border-border bg-surface-container-lowest px-3 py-1.5 text-label text-muted transition-colors hover:bg-surface-container hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus cursor-not-allowed opacity-50",
+    );
+  });
+
+  it("the loading face binds no keys — no trap, no Escape, no scrim answer (the §4 exception)", async () => {
+    // The series read never settles: the bespoke LoadingPanel stands.
+    api.GET.mockImplementation(() => new Promise(() => {}));
+    const onClose = vi.fn();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <BookSettings novel={novelRow()} openerId="opener" onClose={onClose} />
+      </QueryClientProvider>,
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.getAttribute("aria-busy")).toBe("true");
+    expect(dialog.className).toBe(
+      "w-full max-w-sm rounded-lg border border-border bg-panel p-6 text-center shadow-overlay",
+    );
+    expect(screen.queryByTestId("modal-hold")).toBeNull();
+    fireEvent.keyDown(document, { key: "Escape" });
+    fireEvent.keyDown(document, { key: "Tab" });
+    fireEvent.mouseDown(dialog.parentElement as HTMLElement);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+});
+
 describe("a refetch landing while the dialog stands (#1360)", () => {
   it("adopts the arriving row — the untouched form reads clean and the door answers", async () => {
     const live = renderLive(novelRow());

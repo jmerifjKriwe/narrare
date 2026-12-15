@@ -56,7 +56,9 @@ import { useTranslation, type MessageKey } from "@shell/lib/i18n";
 import { useCreateNovel } from "./writingQuery";
 import { formatWordCount } from "@shell/lib/words";
 import { Icon } from "@shell/ui/icons";
-import { useEscapeRefusal, useModalKeys } from "@shell/ui/modalKeys";
+import { useEscapeRefusal } from "@shell/ui/modalKeys";
+import { Dialog } from "@shell/ui/dialog";
+import { Button } from "@shell/ui/button";
 
 import {
   DEFAULT_TARGET_WORDS,
@@ -94,18 +96,6 @@ const SCALES: readonly { band: Band; key: MessageKey }[] = [
   { band: "epic", key: "writing.shelf.dialog.scale.epic" },
 ];
 
-/** The shell's busy face (the quick menu's spinner), on the primary CTA:
- *  a ring with one transparent quarter, turning. No glyph — the motion is
- *  the mark. */
-function Spinner() {
-  return (
-    <span
-      aria-hidden="true"
-      className="h-3.5 w-3.5 shrink-0 animate-spin rounded-full border border-primary-foreground border-t-transparent"
-    />
-  );
-}
-
 export function NewBookDialog({ onClose }: { onClose: (created: boolean) => void }) {
   const t = useTranslation();
   const localized = useLocalizedError();
@@ -116,7 +106,7 @@ export function NewBookDialog({ onClose }: { onClose: (created: boolean) => void
   const [words, setWords] = useState(DEFAULT_TARGET_WORDS);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const panelRef = useRef<HTMLDivElement | null>(null);
+  const createdRef = useRef(false);
   const titleRef = useRef<HTMLInputElement | null>(null);
   const headingId = useId();
   const titleInputId = useId();
@@ -133,10 +123,13 @@ export function NewBookDialog({ onClose }: { onClose: (created: boolean) => void
     (pill) => !pills.includes(pill.value) && wouldOverflow(pills, pill.value),
   );
 
-  // Opening lands focus on the title field (the wizard's own first move)
-  // and holds the page behind the scrim still; both leave with the dialog.
+  // The shared Dialog lands focus on the title field (the wizard's own
+  // first move) and holds the page behind the scrim still; the dialog
+  // only keeps the page still here, leaving with the dialog. The return
+  // stays the page's own (ShelfPage closeDialog): the Dialog's captured
+  // opener reproduces the cancel paths, and the created path names the
+  // surviving top-bar door through returnFocusId below.
   useEffect(() => {
-    titleRef.current?.focus();
     const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
@@ -144,13 +137,8 @@ export function NewBookDialog({ onClose }: { onClose: (created: boolean) => void
     };
   }, []);
 
-  // Escape closes — never mid-flight — and Tab wraps inside the panel at
-  // both ends: the shell's one modal discipline (@shell/ui/modalKeys,
-  // #895), the busy hold the dialog's own Escape rule.
+  // Escape closes — never mid-flight: the busy refusal sentence.
   const escapeRefusal = useEscapeRefusal(busy, false);
-  const escapeNotice = useModalKeys(panelRef, () => onClose(false), {
-    ...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {}),
-  });
 
   function togglePill(value: string) {
     setPills((previous) =>
@@ -174,6 +162,7 @@ export function NewBookDialog({ onClose }: { onClose: (created: boolean) => void
       },
       {
         onSuccess: () => {
+          createdRef.current = true;
           setBusy(false);
           onClose(true);
         },
@@ -185,54 +174,118 @@ export function NewBookDialog({ onClose }: { onClose: (created: boolean) => void
     );
   }
 
-  return (
-    // The scrim: the token's own 40% pair over the shelf, the draft's soft
-    // blur. A press on the scrim itself closes; a press inside does not.
-    <div
-      role="presentation"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[4px]"
-      onClick={(event) => {
-        if (!busy && event.target === event.currentTarget) onClose(false);
-      }}
-    >
-      <div
-        ref={panelRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={headingId}
-        className="flex max-h-[calc(100vh-2rem)] w-full max-w-[860px] flex-col rounded-lg border border-border bg-surface shadow-overlay"
-      >
-        {/* The bookbinder's accent strip, the draft's own gradient. */}
-        <div aria-hidden="true" className="h-1 shrink-0 bg-gradient-to-r from-primary via-focus to-primary" />
-        {escapeNotice}
-
-        <header className="flex shrink-0 items-start justify-between gap-4 border-b border-rule px-6 pb-4 pt-5 md:px-8">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-eyebrow font-semibold uppercase tracking-wider text-focus">
-                {t("writing.shelf.dialog.eyebrow")}
-              </span>
-              <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-focus/60" />
-              <span className="text-meta text-muted">{t("writing.shelf.dialog.mode")}</span>
+  // The pinned foot (the Dialog footer slot): the family's error line
+  // stands above the actions, outside the scroll region — on a short
+  // viewport the reader hears it and sees it at once, no scroll owed.
+  // The drafted card geometry stays; only its place is the slot's. The
+  // door pair rides the shared Button at md (Issue #1397 Task 8):
+  // measured bespoke heights (tokens) — text-label line 0.8125rem x
+  // 1.38 = 17.94px; Abbrechen py-2 + its border = 35.94px, the CTA
+  // py-2.5 borderless = 37.94px, footer row 37.94px; nearest rung md
+  // (h-9 = 36px: cancel +0.06px, CTA -1.94px per door, §3(a)). Labels,
+  // gating and the busy word are unchanged; the CTA's busy swap rides
+  // busyLabel with the shared spinner leading.
+  const footerNode = (
+    <div className="shrink-0 border-t border-rule">
+      {error !== null && (
+        <div
+          role="alert"
+          className="mx-6 mt-3 rounded-lg border border-rule border-l-2 border-l-danger bg-surface-container-lowest p-3 md:mx-8"
+        >
+          <div className="flex items-start gap-2">
+            <span className="mt-0.5 shrink-0 text-danger">
+              <Icon name="warning" size={16} />
+            </span>
+            <div className="flex-1">
+              <p className="text-meta leading-tight text-foreground">
+                {t("writing.shelf.dialog.error")}
+              </p>
+              <p className="mt-0.5 font-mono text-meta text-danger">{localized(error)}</p>
+              {/* The retry obeys the CTA's own completeness guard: with
+                  no standing title it is disabled, never an idle promise
+                  the submit guard would silently eat. */}
+              <button
+                type="button"
+                disabled={!complete}
+                onClick={submit}
+                className={`mt-1 inline-flex min-h-6 items-center gap-1 text-meta font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS} ${!complete ? "cursor-not-allowed opacity-50" : ""}`}
+              >
+                {t("writing.shelf.error.retry")}
+                <Icon name="refresh" size={12} />
+              </button>
             </div>
-            <h2
-              id={headingId}
-              className={`${SERIF} mt-1 text-3xl font-semibold leading-tight tracking-tight text-primary`}
-            >
-              {t("writing.shelf.dialog.title")}
-            </h2>
-            <p className="mt-1 text-body text-muted">{t("writing.shelf.dialog.subtitle")}</p>
           </div>
-          <button
-            type="button"
-            aria-label={t("writing.shelf.dialog.close")}
-            disabled={busy}
-            onClick={() => onClose(false)}
-            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded border border-border text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS} ${busy ? "cursor-not-allowed opacity-50" : ""}`}
+        </div>
+      )}
+      <footer className="flex items-center justify-end gap-3 px-6 py-4 md:px-8">
+        <Button variant="secondary" size="md" disabled={busy} onClick={() => onClose(false)}>
+          {t("writing.shelf.dialog.cancel")}
+        </Button>
+        <Button
+          type="submit"
+          form={formId}
+          variant="primary"
+          size="md"
+          busy={busy}
+          busyLabel={t("writing.shelf.dialog.busy")}
+          disabled={!complete}
+        >
+          <Icon name="plus" size={16} />
+          <span>{t("writing.shelf.dialog.create")}</span>
+          <Icon name="arrowRight" size={16} />
+        </Button>
+      </footer>
+    </div>
+  );
+
+  // The shared Dialog shell (Issue #1397 Task 8), pinned layout: the
+  // bespoke panel/scrim/header/body/footer strings verbatim plus the
+  // sanctioned overscroll gain, the accent strip in the top slot, the
+  // Dialog cross in the bespoke h-8 bordered string at 16px held while
+  // busy, and the busy refusal on Escape. The heading block rides as
+  // the caller's heading node (eyebrow row, serif h2, subtitle) so the
+  // header face stays byte-identical.
+  return (
+    <Dialog
+      layout="pinned"
+      heading={
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-eyebrow font-semibold uppercase tracking-wider text-focus">
+              {t("writing.shelf.dialog.eyebrow")}
+            </span>
+            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-focus/60" />
+            <span className="text-meta text-muted">{t("writing.shelf.dialog.mode")}</span>
+          </div>
+          <h2
+            id={headingId}
+            className={`${SERIF} mt-1 text-3xl font-semibold leading-tight tracking-tight text-primary`}
           >
-            <Icon name="cross" size={16} />
-          </button>
-        </header>
+            {t("writing.shelf.dialog.title")}
+          </h2>
+          <p className="mt-1 text-body text-muted">{t("writing.shelf.dialog.subtitle")}</p>
+        </div>
+      }
+      headingId={headingId}
+      closeLabel={t("writing.shelf.dialog.close")}
+      closeDisabled={busy}
+      closeContent={<Icon name="cross" size={16} />}
+      crossClassName={`flex h-8 w-8 shrink-0 items-center justify-center rounded border border-border text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS} ${busy ? "cursor-not-allowed opacity-50" : ""}`}
+      headerClassName="flex shrink-0 items-start justify-between gap-4 border-b border-rule px-6 pb-4 pt-5 md:px-8"
+      panelClassName="flex max-h-[calc(100vh-2rem)] w-full max-w-[860px] flex-col rounded-lg border border-border bg-surface shadow-overlay [overscroll-behavior:contain]"
+      scrimClassName="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[4px] [overscroll-behavior:contain]"
+      childrenClassName="flex min-h-0 flex-1 flex-col"
+      footerClassName=""
+      footer={footerNode}
+      topSlot={
+        <div aria-hidden="true" className="h-1 shrink-0 bg-gradient-to-r from-primary via-focus to-primary" />
+      }
+      scrimDismiss={!busy}
+      {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
+      onClose={() => onClose(false)}
+      initialFocusRef={titleRef}
+      returnFocusId={() => (createdRef.current ? "shelf-new-book-door" : null)}
+    >
 
         {/* The body is the scroll region on short viewports; header and
             footer stay pinned, so the actions never fall below the fold.
@@ -427,71 +480,6 @@ export function NewBookDialog({ onClose }: { onClose: (created: boolean) => void
   
         </div>
 
-        {/* The pinned foot: the family's error line stands above the actions,
-            outside the scroll region — on a short viewport the reader hears
-            it and sees it at once, no scroll owed. The drafted card geometry
-            stays; only its place moves. */}
-        <div className="shrink-0 border-t border-rule">
-          {error !== null && (
-            <div
-              role="alert"
-              className="mx-6 mt-3 rounded-lg border border-rule border-l-2 border-l-danger bg-surface-container-lowest p-3 md:mx-8"
-            >
-              <div className="flex items-start gap-2">
-                <span className="mt-0.5 shrink-0 text-danger">
-                  <Icon name="warning" size={16} />
-                </span>
-                <div className="flex-1">
-                  <p className="text-meta leading-tight text-foreground">
-                    {t("writing.shelf.dialog.error")}
-                  </p>
-                  <p className="mt-0.5 font-mono text-meta text-danger">{localized(error)}</p>
-                  {/* The retry obeys the CTA's own completeness guard: with
-                      no standing title it is disabled, never an idle promise
-                      the submit guard would silently eat. */}
-                  <button
-                    type="button"
-                    disabled={!complete}
-                    onClick={submit}
-                    className={`mt-1 inline-flex min-h-6 items-center gap-1 text-meta font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS} ${!complete ? "cursor-not-allowed opacity-50" : ""}`}
-                  >
-                    {t("writing.shelf.error.retry")}
-                    <Icon name="refresh" size={12} />
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-          <footer className="flex items-center justify-end gap-3 px-6 py-4 md:px-8">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => onClose(false)}
-              className={`rounded border border-transparent px-4 py-2 text-label text-muted transition-colors hover:border-border hover:bg-surface-container hover:text-foreground ${FOCUS} ${busy ? "cursor-not-allowed opacity-50" : ""}`}
-            >
-              {t("writing.shelf.dialog.cancel")}
-            </button>
-            {/* The state flip (disabled ↔ ready) switches colour instantly:
-                only hover opacity and shadow animate. A colour transition
-                here would spend 150 ms in a blend that clears no AA bar —
-                the contrast gate measures the face mid-flight. */}
-            <button
-              type="submit"
-              form={formId}
-              disabled={!complete || busy}
-              className={`flex items-center gap-2 rounded px-5 py-2.5 text-label font-semibold shadow-sm transition-[opacity,box-shadow] ${FOCUS} ${
-                complete && !busy
-                  ? "cursor-pointer bg-primary text-primary-foreground hover:opacity-95 hover:shadow-md"
-                  : "cursor-not-allowed bg-surface-container-high text-muted shadow-none"
-              }`}
-            >
-              {busy ? <Spinner /> : <Icon name="plus" size={16} />}
-              <span>{busy ? t("writing.shelf.dialog.busy") : t("writing.shelf.dialog.create")}</span>
-              {!busy && <Icon name="arrowRight" size={16} />}
-            </button>
-          </footer>
-        </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }

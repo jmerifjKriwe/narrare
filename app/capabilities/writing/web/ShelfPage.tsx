@@ -285,6 +285,7 @@ export function ShelfPage() {
                 </button>
                 <button
                   type="button"
+                  id="shelf-new-book-door"
                   ref={topNewBookRef}
                   onClick={openDialog}
                   className={`flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-label font-semibold text-primary-foreground shadow-sm transition-opacity hover:opacity-95 ${FOCUS}`}

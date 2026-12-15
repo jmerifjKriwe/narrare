@@ -26,7 +26,7 @@ import { useEffect, useId, useRef } from "react";
 import { useLocalizedError } from "@shell/lib/api/errors";
 import { useTranslation } from "@shell/lib/i18n";
 import { Icon } from "@shell/ui/icons";
-import { useModalKeys } from "@shell/ui/modalKeys";
+import { Dialog } from "@shell/ui/dialog";
 
 import { Bone } from "./ShelfStates";
 import { FOCUS, SERIF } from "@shell/ui/card";
@@ -152,49 +152,33 @@ export function LeaveGuardDialog({
   onDiscard: () => void;
 }) {
   const t = useTranslation();
-  const panelRef = useRef<HTMLDivElement | null>(null);
   const stayRef = useRef<HTMLButtonElement | null>(null);
   const headingId = useId();
   const bodyId = useId();
 
-  // Opening lands focus on the safe answer and holds the page still; both
-  // leave with the dialog — and closing returns focus to the control that
-  // raised the guard (the TreeDialogs' focus-return discipline): a keyboard
-  // writer is never stranded on <body> mid-crisis. A control the leave
-  // itself retired is simply not focused — focus() on a detached node is a
+  // The shared Dialog lands focus on the safe answer, returns it to the
+  // control that raised the guard, and answers Escape with the safe
+  // answer (onClose = onStay below); the guard only holds the page still
+  // behind the scrim, leaving with the dialog. A control the leave itself
+  // retired is simply not focused — focus() on a detached node is a
   // no-op, the shelf's own rule.
   useEffect(() => {
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    stayRef.current?.focus();
     const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
       document.body.style.overflow = previous;
-      opener?.focus();
     };
   }, []);
 
-  // Escape stays — never discards by accident — and Tab wraps inside the
-  // panel at both ends: the shell's one modal discipline (@shell/ui/
-  // modalKeys, #895), the Escape answer the guard's own.
-  useModalKeys(panelRef, onStay);
-
+  // The shared Dialog shell (Issue #1397 Task 8): the bespoke panel
+  // face verbatim plus the sanctioned overscroll gain, the warning
+  // roundel above the heading/body group, no cross, and no scrim answer
+  // as bespoke — a press on the scrim does NOT discard; only the two
+  // named answers leave (the draft's calm, no accidental loss). Escape
+  // stays: onClose is the safe answer.
   return (
-    // The scrim: the token's own 40% pair over the editor, the draft's soft
-    // blur. The guard is deliberate — a press on the scrim does NOT discard;
-    // only the two named answers leave (the draft's calm, no accidental loss).
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[1px]">
-      <div
-        ref={panelRef}
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby={headingId}
-        aria-describedby={bodyId}
-        className="w-full max-w-xs space-y-2.5 rounded-lg border border-border bg-panel p-4 text-center shadow-overlay"
-      >
-        <div className="mx-auto flex h-8 w-8 items-center justify-center rounded-full border border-warning/30 bg-warning/10 text-warning">
-          <Icon name="warning" size={17} />
-        </div>
+    <Dialog
+      heading={
         <div>
           <h2 id={headingId} className={`${SERIF} text-body font-semibold text-foreground`}>
             {t("writing.workspace.guard.title")}
@@ -203,6 +187,22 @@ export function LeaveGuardDialog({
             {t("writing.workspace.guard.body")}
           </p>
         </div>
+      }
+      headingId={headingId}
+      descriptionId={bodyId}
+      badge={
+        <div className="mx-auto flex h-8 w-8 items-center justify-center rounded-full border border-warning/30 bg-warning/10 text-warning">
+          <Icon name="warning" size={17} />
+        </div>
+      }
+      closeLabel={t("writing.workspace.guard.stay")}
+      showCloseButton={false}
+      panelClassName="w-full max-w-xs space-y-2.5 rounded-lg border border-border bg-panel p-4 text-center shadow-overlay [overscroll-behavior:contain]"
+      role="alertdialog"
+      scrimDismiss={false}
+      onClose={onStay}
+      initialFocusRef={stayRef}
+    >
         <div className="flex items-center justify-center gap-2 pt-1">
           <button
             type="button"
@@ -221,7 +221,6 @@ export function LeaveGuardDialog({
             {t("writing.workspace.guard.discard")}
           </button>
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }

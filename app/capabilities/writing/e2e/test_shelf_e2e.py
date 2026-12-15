@@ -812,6 +812,13 @@ def test_the_new_book_dialog_creates_the_hero_end_to_end(
     expect(dialog).to_be_visible()
     expect(dialog).to_have_attribute("aria-modal", "true")
 
+    # Issue #1397 Task 8 (§3(e)): the migrated panel and its scrim carry
+    # overscroll-behavior: contain in their computed styles.
+    assert dialog.evaluate("el => getComputedStyle(el).overscrollBehavior") == "contain"
+    assert (
+        dialog.evaluate("el => getComputedStyle(el.parentElement).overscrollBehavior") == "contain"
+    )
+
     # No title, no create: the drafted message and the disabled CTA.
     title = dialog.get_by_label(TITLE_LABEL)
     expect(title).to_have_attribute("aria-invalid", "true")

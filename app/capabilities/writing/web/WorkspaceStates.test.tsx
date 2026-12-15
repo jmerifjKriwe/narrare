@@ -8,7 +8,7 @@
  * dialog only ever appears after a write actually failed (the page flushes a
  * healthy pending body first); here it is driven directly.
  */
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -148,6 +148,56 @@ describe("the focus return — neither path strands the writer", () => {
     const { opener } = mountOverOpener();
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.guard.discard") }));
     expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  });
+});
+
+describe("Task 8 pins: the leave guard's face (written pre-swap)", () => {
+  it("exact panel/scrim/roundel/heading/body/door strings with the ids wired", () => {
+    mount();
+    const dialog = screen.getByRole("alertdialog");
+    // Task 8 sanctioned delta (§3(e)): panel and scrim gain
+    // overscroll-behavior: contain; every other string is byte-identical.
+    expect(dialog.className).toBe(
+      "w-full max-w-xs space-y-2.5 rounded-lg border border-border bg-panel p-4 text-center shadow-overlay [overscroll-behavior:contain]",
+    );
+    expect((dialog.parentElement as HTMLElement).className).toBe(
+      "fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[1px] [overscroll-behavior:contain]",
+    );
+    const roundel = dialog.firstElementChild as HTMLElement;
+    expect(roundel.className).toBe(
+      "mx-auto flex h-8 w-8 items-center justify-center rounded-full border border-warning/30 bg-warning/10 text-warning",
+    );
+    const heading = screen.getByRole("heading", { name: catalogText(de, "writing.workspace.guard.title") });
+    expect(heading.className).toBe("[font-family:var(--font-serif)] text-body font-semibold text-foreground");
+    expect(dialog.getAttribute("aria-labelledby")).toBe(heading.id);
+    const body = document.getElementById(dialog.getAttribute("aria-describedby") as string);
+    expect(body?.textContent).toBe(catalogText(de, "writing.workspace.guard.body"));
+    expect(body?.className).toBe("mt-0.5 text-meta leading-snug text-muted");
+
+    const stay = screen.getByRole("button", { name: catalogText(de, "writing.workspace.guard.stay") });
+    expect(stay.className.trim()).toBe(
+      "rounded bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-opacity hover:opacity-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus",
+    );
+    const discard = screen.getByRole("button", { name: catalogText(de, "writing.workspace.guard.discard") });
+    expect(discard.className.trim()).toBe(
+      "rounded border border-danger/40 px-2.5 py-1.5 text-meta font-medium text-danger transition-colors hover:bg-danger/10 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus",
+    );
+    // No cross stands beside the two answers.
+    expect(within(dialog).getAllByRole("button")).toHaveLength(2);
+  });
+
+  it("a scrim press is no answer, and the page behind holds still until it leaves", () => {
+    const { onStay, onDiscard, opener } = mountOverOpener();
+    const dialog = screen.getByRole("alertdialog");
+    expect(document.body.style.overflow).toBe("hidden");
+    fireEvent.mouseDown(dialog.parentElement as HTMLElement);
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
+    expect(onStay).not.toHaveBeenCalled();
+    expect(onDiscard).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.guard.stay") }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(document.body.style.overflow).toBe("");
     expect(document.activeElement).toBe(opener);
   });
 });

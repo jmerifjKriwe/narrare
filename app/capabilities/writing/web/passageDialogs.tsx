@@ -10,10 +10,10 @@
  * NOT dismiss, the consequence named before it happens). The keyboard
  * discipline rides the shell's one home (@shell/ui/modalKeys, #895).
  *
- * This module owns its Modal, Spinner and ErrorLine locally (the
- * crudDialogs re-owning rule: a capability never imports another
- * capability's dialogs) on the shell's tokens, in the writing family's
- * geometry. Every mutation fires through the shell's query seam; a 409
+ * The shell rides the shared Dialog (Issue #1397 Task 8); this module
+ * owns its Spinner and ErrorLine locally (the crudDialogs re-owning
+ * rule: a capability never imports another capability's dialogs) on the
+ * shell's tokens, in the writing family's geometry. Every mutation fires through the shell's query seam; a 409
  * on attach names the duplicate it is (the mutation carries the status)
  * and marks the row already-attached instead of crying outage. Every
  * close returns focus to the opener; a trigger the write retired (the
@@ -27,7 +27,7 @@
  * answered in this open.
  */
 
-import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useId, useRef, useState } from "react";
 
 import type { ScenePassage } from "@shell/lib/api/client";
 import { useTranslation } from "@shell/lib/i18n";
@@ -40,7 +40,8 @@ import {
 import { useDocumentsQuery } from "@shell/lib/query";
 import { FOCUS, SERIF } from "@shell/ui/card";
 import { Icon } from "@shell/ui/icons";
-import { useEscapeRefusal, useModalKeys } from "@shell/ui/modalKeys";
+import { useEscapeRefusal } from "@shell/ui/modalKeys";
+import { Dialog } from "@shell/ui/dialog";
 
 /** The chip and row excerpt budget: past 80 characters the visible text
  *  truncates with an ellipsis; the full passage stays on the chip's
@@ -89,65 +90,6 @@ function ErrorLine({ message, onRetry }: { message: string; onRetry: () => void 
             <Icon name="refresh" size={12} />
           </button>
         </div>
-      </div>
-    </div>
-  );
-}
-
-/** The modal frame: the scrim, the panel, the shared keyboard discipline
- *  and the focus contract. `onDismiss` is the dialog's own guarded close
- *  (Escape and, when `scrimDismiss`, a press outside); focus lands on
- *  `focusRef` and returns to the opener on unmount. `refusal` is the
- *  dialog's own hold sentence while a write runs (#1024). */
-function Modal({
-  openerId,
-  role,
-  headingId,
-  bodyId,
-  onDismiss,
-  refusal,
-  scrimDismiss,
-  focusRef,
-  panelClassName,
-  children,
-}: {
-  openerId: string;
-  role: "dialog" | "alertdialog";
-  headingId: string;
-  bodyId?: string;
-  onDismiss: () => void;
-  refusal?: string;
-  scrimDismiss: boolean;
-  focusRef: RefObject<HTMLElement | null>;
-  panelClassName: string;
-  children: ReactNode;
-}) {
-  const panelRef = useRef<HTMLDivElement | null>(null);
-  const escapeNotice = useModalKeys(panelRef, onDismiss, { ...(refusal !== undefined ? { refusal } : {}) });
-  useEffect(() => {
-    focusRef.current?.focus();
-    return () => {
-      document.getElementById(openerId)?.focus();
-    };
-  }, [openerId, focusRef]);
-  return (
-    <div
-      role="presentation"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[1px]"
-      onMouseDown={(event) => {
-        if (scrimDismiss && event.target === event.currentTarget) onDismiss();
-      }}
-    >
-      <div
-        ref={panelRef}
-        role={role}
-        aria-modal="true"
-        aria-labelledby={headingId}
-        aria-describedby={bodyId}
-        className={panelClassName}
-      >
-        {escapeNotice}
-        {children}
       </div>
     </div>
   );
@@ -252,33 +194,26 @@ export function PassagePickerDialog({
 
   const selectedDocument = documents.data?.find((doc) => doc.id === selectedDocumentId);
 
+  // The shared Dialog shell (Issue #1397 Task 8): the bespoke panel
+  // face verbatim plus the explicit sanctioned overscroll gain (§3(e) —
+  // the picker panel string carries it spelled out, pinned beside); the
+  // Dialog cross wears the bespoke h-6 string held while busy, the
+  // scrim waits while busy, and Escape speaks the busy refusal.
   return (
-    <Modal
-      openerId={openerId}
-      role="dialog"
+    <Dialog
+      title={t("writing.loreDock.pickPassageTitle")}
       headingId={headingId}
-      onDismiss={() => {
-        if (!busy) onClose();
-      }}
+      headingClassName={`${SERIF} text-body font-semibold text-foreground`}
+      closeLabel={t("writing.workspace.crud.close")}
+      closeDisabled={busy}
+      crossClassName={`flex h-6 w-6 items-center justify-center rounded text-muted transition-colors hover:text-foreground ${FOCUS} ${busy ? "cursor-not-allowed opacity-50" : ""}`}
+      panelClassName="max-h-[85vh] w-full max-w-lg space-y-3 overflow-y-auto rounded-lg border border-border bg-panel p-5 shadow-overlay [overscroll-behavior:contain]"
+      scrimDismiss={!busy}
       {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
-      scrimDismiss
-      focusRef={searchRef}
-      panelClassName="max-h-[85vh] w-full max-w-lg space-y-3 overflow-y-auto rounded-lg border border-border bg-panel p-5 shadow-overlay"
+      openerId={openerId}
+      onClose={onClose}
+      initialFocusRef={searchRef}
     >
-      <div className="flex items-start justify-between gap-2">
-        <h2 id={headingId} className={`${SERIF} text-body font-semibold text-foreground`}>
-          {t("writing.loreDock.pickPassageTitle")}
-        </h2>
-        <button
-          type="button"
-          disabled={busy}
-          aria-label={t("writing.workspace.crud.close")}
-          onClick={onClose}
-          className={`flex h-6 w-6 items-center justify-center rounded text-muted transition-colors hover:text-foreground ${FOCUS} ${busy ? "cursor-not-allowed opacity-50" : ""}`}
-        >
-          <Icon name="cross" size={14} />
-        </button>
-      </div>
 
       <div>
         <label htmlFor={searchId} className="mb-1 block text-meta font-medium text-foreground">
@@ -388,7 +323,7 @@ export function PassagePickerDialog({
           }}
         />
       )}
-    </Modal>
+    </Dialog>
   );
 }
 
@@ -428,37 +363,47 @@ export function DetachPassageDialog({
     );
   }
 
+  // The shared Dialog shell (Issue #1397 Task 8): the bespoke panel
+  // face verbatim plus the sanctioned overscroll gain, the danger
+  // roundel above the heading/body group, no cross, no scrim answer.
+  // The doors stay bespoke verbatim — the confirm carries no busy-label
+  // swap at BASE (its word never changes; only the spinner joins), so
+  // the Task 4 I-1 ruling keeps them off the shared Button.
   return (
-    <Modal
-      openerId={openerId}
-      role="alertdialog"
+    <Dialog
+      heading={
+        <div>
+          <h2 id={headingId} className={`${SERIF} text-body font-semibold text-foreground`}>
+            {t("writing.loreDock.passageDetachTitle")}
+          </h2>
+          <p id={bodyId} className="mt-0.5 text-meta leading-snug text-muted">
+            {t("writing.loreDock.passageDetachBody", {
+              title: passage.document_title,
+              scene: sceneLabel,
+            })}
+          </p>
+          <p className="mt-1 text-meta leading-snug text-foreground">
+            {passageExcerpt(passage.text)}
+          </p>
+        </div>
+      }
       headingId={headingId}
-      bodyId={bodyId}
-      onDismiss={() => {
-        if (!busy) onClose();
-      }}
-      {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
+      descriptionId={bodyId}
+      badge={
+        <div className="mx-auto flex h-8 w-8 items-center justify-center rounded-full border border-danger/30 bg-danger/10 text-danger">
+          <Icon name="trash" size={17} />
+        </div>
+      }
+      closeLabel={t("writing.workspace.crud.close")}
+      showCloseButton={false}
+      panelClassName="w-full max-w-xs space-y-2.5 rounded-lg border border-border bg-panel p-4 text-center shadow-overlay [overscroll-behavior:contain]"
+      role="alertdialog"
       scrimDismiss={false}
-      focusRef={cancelRef}
-      panelClassName="w-full max-w-xs space-y-2.5 rounded-lg border border-border bg-panel p-4 text-center shadow-overlay"
+      {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
+      openerId={openerId}
+      onClose={onClose}
+      initialFocusRef={cancelRef}
     >
-      <div className="mx-auto flex h-8 w-8 items-center justify-center rounded-full border border-danger/30 bg-danger/10 text-danger">
-        <Icon name="trash" size={17} />
-      </div>
-      <div>
-        <h2 id={headingId} className={`${SERIF} text-body font-semibold text-foreground`}>
-          {t("writing.loreDock.passageDetachTitle")}
-        </h2>
-        <p id={bodyId} className="mt-0.5 text-meta leading-snug text-muted">
-          {t("writing.loreDock.passageDetachBody", {
-            title: passage.document_title,
-            scene: sceneLabel,
-          })}
-        </p>
-        <p className="mt-1 text-meta leading-snug text-foreground">
-          {passageExcerpt(passage.text)}
-        </p>
-      </div>
       {error && (
         <ErrorLine message={t("writing.loreDock.passageFailed")} onRetry={confirm} />
       )}
@@ -482,6 +427,6 @@ export function DetachPassageDialog({
           {t("writing.loreDock.passageDetachConfirm")}
         </button>
       </div>
-    </Modal>
+    </Dialog>
   );
 }

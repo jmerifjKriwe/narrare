@@ -2464,7 +2464,7 @@ describe("the shelf — the dialog creates for real and closes honestly", () => 
 
     // Nothing closes mid-flight: Escape, the scrim and Abbrechen all wait.
     fireEvent.keyDown(document, { key: "Escape" });
-    fireEvent.click(dialog.parentElement as HTMLElement);
+    fireEvent.mouseDown(dialog.parentElement as HTMLElement);
     expect(screen.getByRole("dialog")).toBeTruthy();
 
     resolveCreate(reply.post("/api/writing/novels", 201, CREATED));
@@ -2569,7 +2569,7 @@ describe("the shelf — the dialog creates for real and closes honestly", () => 
     expect(document.activeElement).toBe(opener);
 
     dialog = openNewBook(opener);
-    fireEvent.click(dialog.parentElement as HTMLElement);
+    fireEvent.mouseDown(dialog.parentElement as HTMLElement);
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(opener);
 
@@ -2646,6 +2646,86 @@ describe("the shelf — the dialog creates for real and closes honestly", () => 
     expect(await screen.findByRole("heading", { level: 2, name: CREATED.title })).toBeTruthy();
     expect(screen.queryByText("Dein erstes Buch wartet.")).toBeNull();
     expect(document.activeElement).toBe(topNewBook());
+  });
+});
+
+describe("Task 8 pins: the new-book dialog face (written pre-swap)", () => {
+  it("panel, scrim, accent strip, serif heading and cross carry their exact bespoke strings", async () => {
+    renderShelf();
+    await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
+    const dialog = openNewBook();
+
+    // Task 8 sanctioned deltas: §3(e) overscroll on panel and the 4px
+    // scrim, and the §3(a) shared-Button footer pair at md (below).
+    // Every other string is byte-identical to the bespoke face.
+    expect(dialog.className).toBe(
+      "flex max-h-[calc(100vh-2rem)] w-full max-w-[860px] flex-col rounded-lg border border-border bg-surface shadow-overlay [overscroll-behavior:contain]",
+    );
+    const scrim = dialog.parentElement as HTMLElement;
+    expect(scrim.className).toBe(
+      "fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[4px] [overscroll-behavior:contain]",
+    );
+
+    // The accent strip stands first inside the panel.
+    const strip = dialog.firstElementChild as HTMLElement;
+    expect(strip.getAttribute("aria-hidden")).toBe("true");
+    expect(strip.className).toBe("h-1 shrink-0 bg-gradient-to-r from-primary via-focus to-primary");
+
+    const heading = within(dialog).getByRole("heading", { level: 2, name: catalogText(de, "writing.shelf.dialog.title") });
+    expect(heading.className).toBe(
+      "[font-family:var(--font-serif)] mt-1 text-3xl font-semibold leading-tight tracking-tight text-primary",
+    );
+    expect(dialog.getAttribute("aria-labelledby")).toBe(heading.id);
+
+    const cross = within(dialog).getByRole("button", { name: catalogText(de, "writing.shelf.dialog.close") });
+    expect(cross.className.trim()).toBe(
+      "flex h-8 w-8 shrink-0 items-center justify-center rounded border border-border text-muted transition-colors hover:bg-surface-container hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus",
+    );
+    expect(cross.querySelector("svg")).toBeTruthy();
+
+    // The footer pair at the shared Button md rung (measured bespoke
+    // row 37.94px -> h-9 36px, §3(a)): the variant face arrives whole,
+    // so the waiting CTA wears the primary face at disabled opacity
+    // instead of the bespoke muted container; labels/gating unchanged.
+    const cancel = within(dialog).getByRole("button", { name: catalogText(de, "writing.shelf.dialog.cancel") });
+    expect(cancel.className.trim()).toBe(
+      "inline-flex items-center justify-center gap-1.5 rounded-[var(--radius-control)] transition-colors disabled:cursor-not-allowed disabled:opacity-60 border border-border bg-card text-foreground hover:bg-soft h-9 px-3.5 text-label focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus",
+    );
+    expect(createButton(dialog).className.trim()).toBe(
+      "inline-flex items-center justify-center gap-1.5 rounded-[var(--radius-control)] transition-colors disabled:cursor-not-allowed disabled:opacity-60 bg-primary font-semibold text-primary-foreground hover:bg-primary/90 h-9 px-3.5 text-label focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus",
+    );
+    fireEvent.change(titleField(dialog), { target: { value: "Die Winterchronik" } });
+    expect(createButton(dialog).className.trim()).toBe(
+      "inline-flex items-center justify-center gap-1.5 rounded-[var(--radius-control)] transition-colors disabled:cursor-not-allowed disabled:opacity-60 bg-primary font-semibold text-primary-foreground hover:bg-primary/90 h-9 px-3.5 text-label focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus",
+    );
+  });
+
+  it("busy holds the cross with its held classes and swaps the CTA to its busy word", async () => {
+    let resolveCreate!: (answer: ReturnType<typeof reply.post<"/api/writing/novels", 201>>) => void;
+    createAnswer = () =>
+      new Promise((resolve) => {
+        resolveCreate = resolve;
+      });
+    renderShelf();
+    await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
+    const dialog = openNewBook();
+    fireEvent.change(titleField(dialog), { target: { value: "Die Winterchronik" } });
+    fireEvent.click(createButton(dialog));
+
+    const busy = await within(dialog).findByRole("button", { name: catalogText(de, "writing.shelf.dialog.busy") });
+    expect(busy.className.trim()).toBe(
+      "inline-flex items-center justify-center gap-1.5 rounded-[var(--radius-control)] transition-colors disabled:cursor-not-allowed disabled:opacity-60 bg-primary font-semibold text-primary-foreground hover:bg-primary/90 h-9 px-3.5 text-label focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus",
+    );
+    expect(busy.getAttribute("aria-busy")).toBe("true");
+    expect(busy.querySelector(".animate-spin")).not.toBeNull();
+    const cross = within(dialog).getByRole("button", { name: catalogText(de, "writing.shelf.dialog.close") }) as HTMLButtonElement;
+    expect(cross.disabled).toBe(true);
+    expect(cross.className.trim()).toBe(
+      "flex h-8 w-8 shrink-0 items-center justify-center rounded border border-border text-muted transition-colors hover:bg-surface-container hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus cursor-not-allowed opacity-50",
+    );
+
+    resolveCreate(reply.post("/api/writing/novels", 201, CREATED));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 });
 
