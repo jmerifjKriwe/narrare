@@ -609,7 +609,7 @@ export function StructureStep() {
               onClick={() => void navigate({ to: "/setup/ai-rules", search: true })}
               className={`group flex w-full items-center justify-center gap-2 rounded-[var(--radius-control)] px-5 py-2.5 text-label font-semibold tracking-wide transition-[opacity,background-color,box-shadow] sm:w-auto ${FOCUS} ${
                 complete
-                  ? "cursor-pointer bg-primary text-primary-foreground hover:opacity-95 shadow-card hover:shadow"
+                  ? "cursor-pointer bg-primary text-primary-foreground hover:opacity-95 shadow-card"
                   : "cursor-not-allowed bg-surface-container-high text-muted"
               }`}
             >
