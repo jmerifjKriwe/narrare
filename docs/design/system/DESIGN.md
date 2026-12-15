@@ -397,6 +397,36 @@ one spinner and one empty/error family. Capability
 surfaces consume them; a new hand-rolled scrim, menu walk or pulse-loader
 spelling is drift against this norm, caught at seam review.
 
+Migration record (#1397): the Dialog gained per-string replacement class
+slots (panel, scrim, heading, cross, header, footer, children, beside-group
+and leading column), width-by-panel-string, a disableable cross, badge
+placements (`above`/`beside`/`leading`), a discriminated heading contract
+(custom heading = `ReactElement` + required `headingId`; explicit
+`descriptionId` honoured for caller-rendered bodies), pinned layout, a
+`suspended`/inert contract, pick-dependent `returnFocusId`, and
+`closeContent`; the Menu gained portal placement (`below`/`right` with
+viewport clamps), busy and checked rows, staged confirm (door walk, busy
+phase, controlled stage), selection semantics (`keepOpenOnSelect`,
+focus-loss to trigger) and `role="menu" | "dialog"`; Button gained opt-in
+`busyLabel`. Every bespoke scrim dialog and trigger-opened menu in
+knowledge, planning, settings, writing and the shell now rides these
+primitives, faces preserved class-for-class via the replacement slots
+(sanctioned deltas are recorded in the migration spec, section 3).
+
+Retained bespoke surfaces, by name — these are not drift, and each reopens
+only on its trigger: the knowledge graph edge popover (anchored non-modal
+dialog card, focus own to the edge; revisit if the graph gains a modal edge
+editor); SceneSplit's in-editor panel and ShelfSearch's filter popover
+(non-modal, no scrim exists to own; revisit if either becomes modal);
+ZenMode (full-screen room swap, no scrim or panel; revisit if it gains a
+scrim); the prompts inline reset span (not a dialog surface; revisit if
+reset becomes modal); the rail drawer and the workspace mobile drawer
+(edge-anchored side drawers with caller-owned trap composition; revisit if
+either becomes a centered modal); the setup continue doors
+(validation-gated faces, no busy swap; revisit if a continue door gains a
+busy state); and BookSettings' LoadingPanel (loading face binds no keys
+today, so no Dialog is mounted while loading).
+
 ### Contrast bound (D10)
 
 Muted text on the soft wash (4.46:1 light, 3.99:1 dark) and the outline
