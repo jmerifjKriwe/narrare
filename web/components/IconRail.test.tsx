@@ -44,6 +44,7 @@ import { applyTheme } from "@shell/lib/theme";
 import { apiMock, reply } from "@shell/lib/test/api";
 import { catalogText, de } from "@shell/lib/test/catalogs";
 import { settings } from "@shell/lib/test/fixtures";
+import { FOCUS, SERIF } from "@shell/ui/card";
 import { IconRail } from "./IconRail";
 
 const api = apiMock();
@@ -695,3 +696,185 @@ describe("the rail — foot: sync, theme, user", () => {
     expect(screen.queryByText("HC")).toBeNull();
   });
 });
+
+describe("the book switcher menu — the migrated faces (Task 11 pins)", () => {
+  const TRIGGER_FACE =
+    `flex w-full flex-col items-center justify-center gap-0.5 rounded border border-border bg-surface-container-low p-1 transition-colors hover:border-primary group-hover/rail:flex-row group-hover/rail:justify-between group-hover/rail:gap-1.5 group-hover/rail:p-1.5 pointer-coarse:flex-row pointer-coarse:justify-between pointer-coarse:gap-1.5 pointer-coarse:p-1.5 max-lg:flex-row max-lg:justify-between max-lg:gap-1.5 max-lg:p-1.5 ${FOCUS}`;
+  const PANEL_FACE =
+    "z-50 w-60 space-y-1.5 rounded-lg border border-border bg-surface-container-lowest p-2.5 shadow-overlay";
+  const bookFace = (activeBook: boolean) =>
+    `flex w-full items-center gap-2.5 rounded-md border p-2 text-left transition-colors ${
+      activeBook ? "border-primary/30 bg-primary/10" : "border-transparent hover:bg-surface-container-low"
+    } ${FOCUS}`;
+  const NEW_BOOK_FACE =
+    `flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-meta font-semibold text-primary transition-colors hover:bg-primary/10 ${FOCUS}`;
+
+  function rectOf(r: { top: number; bottom: number; left: number; right: number; width: number; height: number }): DOMRect {
+    return { x: r.left, y: r.top, toJSON: () => ({}), ...r } as DOMRect;
+  }
+
+  it("the trigger, panel, title row and rows wear the drafted faces in both states", async () => {
+    renderRail();
+    const trigger = await screen.findByRole("button", { name: /Aktives Buch/ });
+    expect(trigger.className).toBe(TRIGGER_FACE);
+    expect(trigger.getAttribute("aria-haspopup")).toBe("menu");
+    // The bespoke glyph rides the trigger content — no shared indicator chevron.
+    expect(trigger.querySelector("svg")?.getAttribute("width")).toBe("14");
+
+    fireEvent.click(trigger);
+    const menu = await screen.findByRole("menu", { name: catalogText(de, "shell.rail.menu.title") });
+    expect(menu.className).toBe(PANEL_FACE);
+    expect(trigger.getAttribute("aria-controls")).toBe(menu.id);
+    expect(trigger.className).toBe(TRIGGER_FACE);
+    // The title row and its count.
+    const titleRow = menu.firstElementChild;
+    expect(titleRow?.className).toBe(
+      "flex items-center justify-between px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-muted",
+    );
+    expect(titleRow?.lastElementChild?.className).toBe("font-mono text-foreground");
+    expect(titleRow?.lastElementChild?.textContent).toBe(t("shell.rail.menu.count", { count: 2 }));
+    // The book rows: active first (spot + active face), then the inactive.
+    const rows = within(menu).getAllByRole("menuitem");
+    expect(rows.map((row) => row.className)).toEqual([bookFace(true), bookFace(false), NEW_BOOK_FACE]);
+    // The row's inner faces: the serif title line, the meta line.
+    expect(
+      [...rows[0]!.querySelectorAll("span")].some(
+        (span) => span.className === `${SERIF} flex items-center justify-between gap-1 truncate text-meta font-bold text-foreground`,
+      ),
+    ).toBe(true);
+    expect(
+      [...rows[0]!.querySelectorAll("span")].some(
+        (span) => span.className === "block truncate text-[10px] text-muted",
+      ),
+    ).toBe(true);
+    // The hairline above the new-book door.
+    expect(
+      [...menu.querySelectorAll("div")].some((div) => div.className === "h-px bg-border"),
+    ).toBe(true);
+  });
+
+  it("the book row's text container is a direct row child (min-w-0 flex-1 can shrink and grow)", async () => {
+    renderRail();
+    const trigger = await screen.findByRole("button", { name: /Aktives Buch/ });
+    fireEvent.click(trigger);
+    const menu = await screen.findByRole("menu", { name: catalogText(de, "shell.rail.menu.title") });
+    const rows = within(menu).getAllByRole("menuitem");
+    for (const row of [rows[0]!, rows[1]!]) {
+      const container = [...row.querySelectorAll("span")].find(
+        (span) => span.className === "min-w-0 flex-1",
+      );
+      expect(container, "the row text container").toBeDefined();
+      // BASE carried min-w-0 flex-1 as a direct row child — the fix renders
+      // it through the Menu's meta slot, which lands there too. Nested
+      // inside the Menu's plain label wrapper it can neither shrink (long
+      // titles spill past the panel) nor grow (the active dot leaves the
+      // row's right edge).
+      expect(container?.parentElement).toBe(row);
+    }
+  });
+
+  it("the portal docks 4px right of the trigger, clamped into the viewport, re-measured on resize", async () => {
+    renderRail();
+    const trigger = await screen.findByRole("button", { name: /Aktives Buch/ });
+    let triggerRect = { top: 50, bottom: 90, left: 60, right: 100, width: 40, height: 40 };
+    const viewport = { width: 1000, height: 600 };
+    const prevWidth = Object.getOwnPropertyDescriptor(window, "innerWidth");
+    const prevHeight = Object.getOwnPropertyDescriptor(window, "innerHeight");
+    const prevOffsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight");
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: viewport.width });
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: viewport.height });
+    // The panel measures 240x120 however the surface reads it (the bespoke
+    // menu reads offsetHeight with a hardcoded 240 width; the shared Menu
+    // reads the panel rect) — one stubbed size, one geometry.
+    Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.getAttribute?.("role") === "menu" ? 120 : 0;
+      },
+    });
+    const rectSpy = vi
+      .spyOn(Element.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: Element) {
+        if (this === trigger) return rectOf(triggerRect);
+        if (this.getAttribute?.("role") === "menu")
+          return rectOf({ top: 0, bottom: 120, left: 0, right: 240, width: 240, height: 120 });
+        return rectOf({ top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0 });
+      });
+    try {
+      fireEvent.click(trigger);
+      const menu = await screen.findByRole("menu", { name: catalogText(de, "shell.rail.menu.title") });
+      // Docked beside the chip: left = trigger.right + 4, top = trigger.top.
+      expect(menu.style.position).toBe("fixed");
+      expect(menu.style.left).toBe("104px");
+      expect(menu.style.top).toBe("50px");
+
+      // The right-edge clamp: left stops at viewport - 8 - panelWidth.
+      triggerRect = { ...triggerRect, left: 860, right: 900 };
+      window.dispatchEvent(new Event("resize"));
+      await waitFor(() => expect(menu.style.left).toBe("752px"));
+
+      // The bottom clamp: top stops at viewport - 8 - panelHeight.
+      triggerRect = { top: 550, bottom: 590, left: 60, right: 100, width: 40, height: 40 };
+      window.dispatchEvent(new Event("resize"));
+      await waitFor(() => expect(menu.style.top).toBe("472px"));
+      expect(menu.style.left).toBe("104px");
+    } finally {
+      rectSpy.mockRestore();
+      if (prevOffsetHeight) Object.defineProperty(HTMLElement.prototype, "offsetHeight", prevOffsetHeight);
+      else delete (HTMLElement.prototype as { offsetHeight?: unknown }).offsetHeight;
+      if (prevWidth) Object.defineProperty(window, "innerWidth", prevWidth);
+      if (prevHeight) Object.defineProperty(window, "innerHeight", prevHeight);
+    }
+  });
+
+  it("a pending list answers the pulse body between the title row and the new-book door — items never empty", async () => {
+    novelsAnswer = () => new Promise(() => {});
+    renderRail();
+    const trigger = await screen.findByRole("button", { name: catalogText(de, "shell.rail.switcher") });
+    fireEvent.click(trigger);
+    const menu = await screen.findByRole("menu", { name: catalogText(de, "shell.rail.menu.title") });
+    // The title row's count pulse and the body's pulse hold their places.
+    expect(menu.querySelector("span.block.h-3.w-12.animate-pulse")?.className).toBe(
+      "block h-3 w-12 animate-pulse rounded bg-soft",
+    );
+    expect(menu.querySelector("span.block.h-8.animate-pulse")?.className).toBe(
+      "block h-8 animate-pulse rounded bg-soft",
+    );
+    // The new-book door stands alone as the one walkable row, and opening
+    // lands on it (the bespoke menu's itemRefs[0] in this state).
+    const items = within(menu).getAllByRole("menuitem");
+    expect(items).toHaveLength(1);
+    expect(items[0]?.textContent).toContain(catalogText(de, "shell.rail.newBook"));
+    expect(document.activeElement).toBe(items[0]);
+  });
+
+  it("the error and empty bodies keep the new-book door walkable and focused on open", async () => {
+    novelsAnswer = async () =>
+      reply.get("/api/writing/novels", 422, {
+        detail: [{ loc: ["query", "include_archived"], msg: "down", type: "value_error" }],
+      });
+    renderRail();
+    fireEvent.click(
+      await screen.findByRole("button", { name: catalogText(de, "shell.rail.switcher") }),
+    );
+    const failedMenu = await screen.findByRole("menu");
+    expect(within(failedMenu).getByText(catalogText(de, "shell.rail.menu.unavailable"))).toBeTruthy();
+    const failedItems = within(failedMenu).getAllByRole("menuitem");
+    expect(failedItems).toHaveLength(1);
+    expect(document.activeElement).toBe(failedItems[0]);
+
+    cleanup();
+    queryClient.clear();
+    novelsAnswer = async () => reply.get("/api/writing/novels", 200, []);
+    renderRail();
+    fireEvent.click(
+      await screen.findByRole("button", { name: catalogText(de, "shell.rail.switcher") }),
+    );
+    const emptyMenu = await screen.findByRole("menu");
+    expect(within(emptyMenu).getByText(catalogText(de, "shell.rail.menu.empty"))).toBeTruthy();
+    const emptyItems = within(emptyMenu).getAllByRole("menuitem");
+    expect(emptyItems).toHaveLength(1);
+    expect(document.activeElement).toBe(emptyItems[0]);
+  });
+});
+

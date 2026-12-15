@@ -41,6 +41,8 @@ import { apiMock, reply } from "@shell/lib/test/api";
 import { catalogText, de } from "@shell/lib/test/catalogs";
 import { settings } from "@shell/lib/test/fixtures";
 import { PageTitleProvider, usePageTitle } from "@shell/lib/pageTitle";
+import { ShellOverlayProvider, useShellOverlaysOpen } from "@shell/lib/shellOverlays";
+import { FOCUS } from "@shell/ui/card";
 import { TopBar } from "./TopBar";
 
 const api = apiMock();
@@ -207,7 +209,15 @@ const publishedSettingsRoute = createRoute({
   ),
 });
 
-function renderTopBar(path = "/") {
+/** The shell's overlay flag, read beside the bar when a case asks for the
+ * provider (Task 11's innermost-Escape pin) — the seam outer traps consume. */
+function OverlayState() {
+  return (
+    <output data-testid="overlay-state">{useShellOverlaysOpen() ? "open" : "closed"}</output>
+  );
+}
+
+function renderTopBar(path = "/", { overlay = false }: { overlay?: boolean } = {}) {
   const router = createRouter({
     routeTree: testRoot.addChildren([
       homeRoute,
@@ -223,7 +233,14 @@ function renderTopBar(path = "/") {
   });
   render(
     <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
+      {overlay ? (
+        <ShellOverlayProvider>
+          <RouterProvider router={router} />
+          <OverlayState />
+        </ShellOverlayProvider>
+      ) : (
+        <RouterProvider router={router} />
+      )}
     </QueryClientProvider>,
   );
   return router;
@@ -606,3 +623,116 @@ describe("the user block menu — the drafted tile, wired", () => {
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
   });
 });
+
+describe("the user block menu — the migrated faces (Task 11 pins)", () => {
+  const TRIGGER_FACE =
+    `flex items-center gap-2 rounded border border-border bg-surface-container-low py-1 pl-1.5 pr-2 text-left transition-colors hover:border-outline-variant ${FOCUS}`;
+  const PANEL_FACE =
+    "absolute right-0 top-full z-50 mt-1.5 w-80 rounded-lg border border-border bg-surface-container-lowest py-2 shadow-overlay";
+  const rowFace = (active: boolean) =>
+    `flex w-full items-center justify-between gap-2 rounded px-4 py-2 text-left text-meta transition-colors ${FOCUS} ${
+      active ? "bg-surface-container font-semibold text-primary" : "text-foreground hover:bg-surface-container"
+    }`;
+
+  async function openMenu() {
+    const trigger = await screen.findByRole("button", { name: /H\. Calder/ });
+    fireEvent.click(trigger);
+    const menu = await screen.findByRole("menu", { name: catalogText(de, "shell.rail.user") });
+    return { trigger, menu };
+  }
+
+  it("the trigger and panel wear the drafted faces, the title names the author, controls resolves", async () => {
+    renderTopBar("/");
+    const trigger = await screen.findByRole("button", { name: /H\. Calder/ });
+    expect(trigger.className).toBe(TRIGGER_FACE);
+    expect(trigger.getAttribute("title")).toBe(
+      t("shell.rail.user.named", { name: "HC H. Calder" }),
+    );
+    expect(trigger.getAttribute("aria-label")).toBe(
+      t("shell.rail.user.named", { name: "HC H. Calder" }),
+    );
+    fireEvent.click(trigger);
+    const menu = await screen.findByRole("menu", { name: catalogText(de, "shell.rail.user") });
+    expect(menu.className).toBe(PANEL_FACE);
+    expect(trigger.className).toBe(TRIGGER_FACE);
+    expect(trigger.getAttribute("aria-controls")).toBe(menu.id);
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("the open menu's header, rows, metas, separator and sign-out block wear the drafted faces", async () => {
+    renderTopBar("/");
+    const { menu } = await openMenu();
+    // The user info header: outer block, name line, mono email.
+    const header = menu.firstElementChild;
+    expect(header?.className).toBe("mb-1 border-b border-rule px-4 py-2.5");
+    expect(header?.children[0]?.className).toBe(
+      "truncate text-label font-semibold leading-tight text-foreground",
+    );
+    expect(header?.children[1]?.className).toBe("mt-0.5 truncate font-mono text-[11px] text-muted");
+    // The three rows wear the inactive face on the shelf, metas exact.
+    const rows = within(menu).getAllByRole("menuitem");
+    expect(rows.map((row) => row.className)).toEqual([rowFace(false), rowFace(false), rowFace(false)]);
+    // Each row's meta span wears its own drafted face (the shared Menu
+    // wraps the caller's meta node in one span — the exact class rides the
+    // caller's span either way, so the pin finds the span by its class).
+    const metaOf = (row: HTMLElement, face: string) =>
+      [...row.querySelectorAll("span")].find((span) => span.className === face);
+    expect(metaOf(rows[0]!, "text-[10px] text-muted")?.textContent).toBe(
+      catalogText(de, "shell.menu.profileMeta"),
+    );
+    expect(metaOf(rows[1]!, "font-mono text-[10px] text-muted")?.textContent).toBe(
+      t("shell.menu.goalMeta", { count: 500 }),
+    );
+    // No Aktiv meta stands off the settings surface.
+    expect(within(rows[2]!).queryByText(catalogText(de, "shell.menu.settingsActive"))).toBeNull();
+    // The hairline under the rows.
+    const separator = [...menu.querySelectorAll("div")].find(
+      (div) => div.className === "mx-0 my-1 border-t border-rule",
+    );
+    expect(separator).toBeDefined();
+    // The honest sign-out block: wrapper, struck label row, badge, note box.
+    const signOut = menu.lastElementChild;
+    expect(signOut?.className).toBe("px-4 py-2");
+    expect(signOut?.firstElementChild?.className).toBe(
+      "flex cursor-not-allowed items-center justify-between text-muted",
+    );
+    expect(screen.getByText(catalogText(de, "shell.menu.signOut")).className).toBe(
+      "font-normal line-through",
+    );
+    expect(screen.getByText(catalogText(de, "shell.menu.localBadge")).className).toBe(
+      "rounded bg-card px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-muted",
+    );
+    expect(screen.getByText(catalogText(de, "shell.menu.localNote")).className).toBe(
+      "mt-2 rounded border border-rule bg-panel p-2.5 text-[11px] leading-relaxed text-muted",
+    );
+  });
+
+  it("the settings row wears the active face, dot and Aktiv meta on a settings route — and only there", async () => {
+    renderTopBar("/settings");
+    const { menu } = await openMenu();
+    const rows = within(menu).getAllByRole("menuitem");
+    expect(rows.map((row) => row.className)).toEqual([rowFace(false), rowFace(false), rowFace(true)]);
+    expect(rows[2]?.getAttribute("aria-current")).toBe("true");
+    // The active mark: the dot in the label and the primary Aktiv meta.
+    expect(rows[2]?.querySelector("span.rounded-full")?.className).toBe(
+      "h-1.5 w-1.5 rounded-full bg-primary",
+    );
+    const meta = [...rows[2]!.querySelectorAll("span")].find(
+      (span) => span.className === "text-[10px] text-primary",
+    );
+    expect(meta?.textContent).toBe(catalogText(de, "shell.menu.settingsActive"));
+  });
+
+  it("Escape is innermost: the shell overlay stands while the menu does, and the menu answers first", async () => {
+    renderTopBar("/", { overlay: true });
+    const { trigger } = await openMenu();
+    // The overlay flag is the mechanism: outer traps (the page ghost) stand
+    // down while the menu stands, so the menu's own Escape closes it first.
+    expect(screen.getByTestId("overlay-state").textContent).toBe("open");
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("menu", { name: catalogText(de, "shell.rail.user") })).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    await waitFor(() => expect(screen.getByTestId("overlay-state").textContent).toBe("closed"));
+  });
+});
+
