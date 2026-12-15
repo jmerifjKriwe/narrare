@@ -895,7 +895,13 @@ export function WorkspacePage() {
     // Belt to the editor lock's braces: any draft typed in the window
     // before the lock took effect is dropped with its debounce timer,
     // so it can never land over the restored text under the new stamp.
-    autosave.discard();
+    // Only when the restored scene is still the active one: the shared
+    // autosave may already hold another scene's pending draft (the
+    // writer switched scenes while the restore flew), and discarding
+    // that would silently lose its words (PR #1435 G2).
+    if (restored.id === (activeEntryRef.current?.scene.id ?? null)) {
+      autosave.discard();
+    }
     await queryClient.cancelQueries({ queryKey: ["scenes", restored.chapter_id] });
     queryClient.setQueryData<Scene[]>(["scenes", restored.chapter_id], (rows) =>
       rows === undefined ? rows : rows.map((row) => (row.id === restored.id ? restored : row)),
