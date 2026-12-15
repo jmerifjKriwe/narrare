@@ -74,7 +74,7 @@ export function DiscardDraftDialog({
           type="button"
           ref={cancelRef}
           onClick={onCancel}
-          className={`rounded-[var(--radius-control)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 ${FOCUS}`}
+          className={`rounded-[var(--radius-control)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-card transition-[opacity,background-color] hover:opacity-95 ${FOCUS}`}
         >
           {t("planning.crud.cancel")}
         </button>
@@ -82,7 +82,7 @@ export function DiscardDraftDialog({
           type="button"
           onClick={onDiscard}
           title={t("planning.storyboard.discardDraftTitle")}
-          className={`rounded border border-danger/40 px-2.5 py-1.5 text-meta font-medium text-danger transition-colors hover:bg-danger/10 ${FOCUS}`}
+          className={`rounded-[var(--radius-sm)] border border-danger/40 px-2.5 py-1.5 text-meta font-medium text-danger transition-colors hover:bg-danger/10 ${FOCUS}`}
         >
           {t("planning.storyboard.discardDraftConfirm")}
         </button>
@@ -178,7 +178,7 @@ export function RemoveSceneDialog({
           type="button"
           ref={cancelRef}
           onClick={onCancel}
-          className={`rounded-[var(--radius-control)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 ${FOCUS}`}
+          className={`rounded-[var(--radius-control)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-card transition-[opacity,background-color] hover:opacity-95 ${FOCUS}`}
         >
           {t("planning.crud.cancel")}
         </button>
@@ -186,7 +186,7 @@ export function RemoveSceneDialog({
           type="button"
           onClick={onRemoved}
           title={t(titleKey)}
-          className={`rounded border border-danger/40 px-2.5 py-1.5 text-meta font-medium text-danger transition-colors hover:bg-danger/10 ${FOCUS}`}
+          className={`rounded-[var(--radius-sm)] border border-danger/40 px-2.5 py-1.5 text-meta font-medium text-danger transition-colors hover:bg-danger/10 ${FOCUS}`}
         >
           {t("planning.storyboard.deleteSceneConfirm")}
         </button>

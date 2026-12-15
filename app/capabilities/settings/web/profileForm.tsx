@@ -155,7 +155,7 @@ export function ProfileForm({ row }: { row: ProfileRow }) {
           <p className="mt-0.5 text-meta text-muted">{t("settings.profile.sub")}</p>
         </div>
         {dirty && (
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium text-primary">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-0.5 text-eyebrow font-medium text-primary">
             <span aria-hidden="true" className="h-1.5 w-1.5 animate-pulse rounded-full bg-primary" />
             {t("settings.profile.dirty")}
           </span>
@@ -168,7 +168,7 @@ export function ProfileForm({ row }: { row: ProfileRow }) {
           event.preventDefault();
           save();
         }}
-        className="space-y-6 rounded-lg border border-border bg-card p-6 shadow-sm"
+        className="space-y-6 rounded-[var(--radius-control)] border border-border bg-card p-6 shadow-card"
       >
         {/* Feld: Autorenname — the email answers as the label when the
             field is left empty; the hint names the real address. */}
@@ -177,7 +177,7 @@ export function ProfileForm({ row }: { row: ProfileRow }) {
             <label htmlFor="settings-author-name" className="block text-eyebrow font-semibold uppercase tracking-wider text-foreground">
               {t("settings.author.label")}
             </label>
-            <span className="text-[11px] text-muted">{t("settings.author.meta")}</span>
+            <span className="text-eyebrow text-muted">{t("settings.author.meta")}</span>
           </div>
           <Input
             id="settings-author-name"
@@ -202,7 +202,7 @@ export function ProfileForm({ row }: { row: ProfileRow }) {
             <label htmlFor="settings-daily-goal" className="block text-eyebrow font-semibold uppercase tracking-wider text-foreground">
               {t("settings.goal.label")}
             </label>
-            <span className="text-[11px] text-muted">{t("settings.goal.meta")}</span>
+            <span className="text-eyebrow text-muted">{t("settings.goal.meta")}</span>
           </div>
           <FieldShell
             id="settings-daily-goal"
@@ -235,7 +235,7 @@ export function ProfileForm({ row }: { row: ProfileRow }) {
 
         {/* The refusal faces: answers stay, the retry re-runs the ask. */}
         {error !== null && (
-          <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded border border-danger/40 bg-panel px-3 py-2">
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-danger/40 bg-panel px-3 py-2">
             <p className="text-meta text-danger">
               {error.status === 422 ? t("settings.refused") : t("settings.error")}
             </p>
@@ -243,7 +243,7 @@ export function ProfileForm({ row }: { row: ProfileRow }) {
               type="button"
               disabled={busy}
               onClick={save}
-              className={`rounded border border-border bg-surface-container-low px-3 py-1.5 text-meta font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS} ${busy ? "cursor-not-allowed opacity-50" : ""}`}
+              className={`rounded-[var(--radius-sm)] border border-border bg-surface-container-low px-3 py-1.5 text-meta font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS} ${busy ? "cursor-not-allowed opacity-50" : ""}`}
             >
               {t("settings.retry")}
             </button>
@@ -291,7 +291,7 @@ export function OfflineNote() {
   const driver = useDriver();
   if (!(driver.isSuccess && driver.data.kind === "fake")) return null;
   return (
-    <div className="flex items-start gap-3 rounded-lg border border-border bg-panel p-4 text-meta">
+    <div className="flex items-start gap-3 rounded-[var(--radius-control)] border border-border bg-panel p-4 text-meta">
       <span className="mt-0.5 shrink-0 text-primary">
         <Icon name="info" size={16} />
       </span>

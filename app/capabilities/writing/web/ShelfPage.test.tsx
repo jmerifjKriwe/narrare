@@ -1493,13 +1493,13 @@ describe("the shelf — the quick menu opens with the draft's dialog discipline"
     expect(trigger.className).not.toContain("border-primary");
     // Task 9 pin (pre-swap): the closed face, field by field.
     expect(trigger.className).toBe(
-      `flex h-7 w-7 items-center justify-center rounded-md border border-border bg-surface text-muted shadow-sm transition-colors hover:text-foreground ${FOCUS}`,
+      `flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] border border-border bg-surface text-muted shadow-card transition-colors hover:text-foreground ${FOCUS}`,
     );
     openMenu("Winterhaus");
     expect(menuTriggerOf("Winterhaus").className).toContain("border-primary");
     // Task 9 pin (pre-swap): the open face, field by field.
     expect(menuTriggerOf("Winterhaus").className).toBe(
-      `flex h-7 w-7 items-center justify-center rounded-md border border-primary bg-surface text-primary shadow-sm transition-colors ${FOCUS}`,
+      `flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] border border-primary bg-surface text-primary shadow-card transition-colors ${FOCUS}`,
     );
   });
 
@@ -1509,7 +1509,7 @@ describe("the shelf — the quick menu opens with the draft's dialog discipline"
 
     const dialog = openMenu("Winterhaus");
     expect(dialog.className).toBe(
-      "absolute right-0 top-full z-50 mt-1 w-64 rounded-xl border border-outline-variant bg-surface-container-lowest p-1.5 shadow-lg",
+      "absolute right-0 top-full z-50 mt-1 w-64 rounded-[var(--radius-surface)] border border-outline-variant bg-surface-container-lowest p-1.5 shadow-overlay",
     );
     const duplicate = within(dialog).getByRole("button", { name: catalogText(de, "writing.shelf.menu.duplicate") });
     expect(duplicate.className).toContain("text-foreground");
@@ -1763,7 +1763,7 @@ describe("the shelf — archive confirms in the draft's own words, then moves th
     const confirm = screen.getByRole("dialog");
     // Task 9 pin (pre-swap): the confirm panel's exact face (p-4 stage).
     expect(confirm.className).toBe(
-      "absolute right-0 top-full z-50 mt-1 w-64 rounded-xl border border-outline-variant bg-surface-container-lowest p-4 shadow-lg",
+      "absolute right-0 top-full z-50 mt-1 w-64 rounded-[var(--radius-surface)] border border-outline-variant bg-surface-container-lowest p-4 shadow-overlay",
     );
     fireEvent.click(within(confirm).getByRole("button", { name: catalogText(de, "writing.shelf.menu.archive") }));
     // Busy on the confirm action while the ask is outstanding.
@@ -1964,7 +1964,7 @@ describe("the shelf — the quick menu's review fixes", () => {
     const article = cardOf("Winterhaus");
     expect(article.className).not.toMatch(/overflow-(hidden|clip)/);
     const pedestal = article.firstElementChild as HTMLElement;
-    expect(pedestal.className).toContain("rounded-t-xl");
+    expect(pedestal.className).toContain("rounded-t-[var(--radius-surface)]");
     expect(pedestal.className).toContain("overflow-hidden");
   });
 
@@ -2753,7 +2753,7 @@ describe("Task 8 pins: the new-book dialog face (written pre-swap)", () => {
     // scrim, and the §3(a) shared-Button footer pair at md (below).
     // Every other string is byte-identical to the bespoke face.
     expect(dialog.className).toBe(
-      "flex max-h-[calc(100vh-2rem)] w-full max-w-[860px] flex-col rounded-lg border border-border bg-surface shadow-overlay [overscroll-behavior:contain]",
+      "flex max-h-[calc(100vh-2rem)] w-full max-w-[860px] flex-col rounded-[var(--radius-control)] border border-border bg-surface shadow-overlay [overscroll-behavior:contain]",
     );
     const scrim = dialog.parentElement as HTMLElement;
     expect(scrim.className).toBe(
@@ -2773,7 +2773,7 @@ describe("Task 8 pins: the new-book dialog face (written pre-swap)", () => {
 
     const cross = within(dialog).getByRole("button", { name: catalogText(de, "writing.shelf.dialog.close") });
     expect(cross.className.trim()).toBe(
-      "flex h-8 w-8 shrink-0 items-center justify-center rounded border border-border text-muted transition-colors hover:bg-surface-container hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus",
+      "flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] border border-border text-muted transition-colors hover:bg-surface-container hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus",
     );
     expect(cross.querySelector("svg")).toBeTruthy();
 
@@ -2815,7 +2815,7 @@ describe("Task 8 pins: the new-book dialog face (written pre-swap)", () => {
     const cross = within(dialog).getByRole("button", { name: catalogText(de, "writing.shelf.dialog.close") }) as HTMLButtonElement;
     expect(cross.disabled).toBe(true);
     expect(cross.className.trim()).toBe(
-      "flex h-8 w-8 shrink-0 items-center justify-center rounded border border-border text-muted transition-colors hover:bg-surface-container hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus cursor-not-allowed opacity-50",
+      "flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] border border-border text-muted transition-colors hover:bg-surface-container hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus cursor-not-allowed opacity-50",
     );
 
     resolveCreate(reply.post("/api/writing/novels", 201, CREATED));

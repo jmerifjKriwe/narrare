@@ -125,7 +125,7 @@ describe("the delete confirmation", () => {
       "fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[1px] [overscroll-behavior:contain]",
     );
     expect(dialog.className).toBe(
-      "w-full max-w-sm space-y-3 rounded-lg border border-border bg-panel p-4 shadow-overlay [overscroll-behavior:contain]",
+      "w-full max-w-sm space-y-3 rounded-[var(--radius-control)] border border-border bg-panel p-4 shadow-overlay [overscroll-behavior:contain]",
     );
 
     // The roundel row: badge left of one bare column holding heading over body.
@@ -153,7 +153,7 @@ describe("the delete confirmation", () => {
     expect(footer.className).toBe("flex items-center justify-end gap-2 pt-1");
     expect(footer.parentElement).toBe(dialog);
     expect(cancel.className).toBe(
-      "rounded-[var(--radius-control)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus",
+      "rounded-[var(--radius-control)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-card transition-[opacity,background-color] hover:opacity-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus",
     );
     const confirm = within(dialog).getByRole("button", { name: CONFIRM });
     expect(confirm.className).toBe(

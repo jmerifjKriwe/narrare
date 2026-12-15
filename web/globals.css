@@ -254,6 +254,14 @@
     0 1px 3px 0 light-dark(rgba(44, 24, 16, 0.05), rgba(0, 0, 0, 0.35)),
     0 1px 2px -1px light-dark(rgba(44, 24, 16, 0.03), transparent);
 
+  /* The explorer's drag-insertion edges (zero-assertions follow-up,
+     2026-12-14): inset 2px primary rules that paint inside the
+     target row's own box, so the drop indicator never shifts
+     layout — tokenised from the arbitrary shadows in
+     explorerRows.tsx, gated in tokens.test.ts. */
+  --drop-edge-top: inset 0 2px 0 0 var(--primary);
+  --drop-edge-bottom: inset 0 -2px 0 0 var(--primary);
+
   /* The sync badge pastille: a soft container + ink pair. Light keeps the
    * drafted pistachio/sage values; dark gets a dimmed green container with
    * light ink so it stays AA on the midnight card. */
@@ -501,6 +509,12 @@ body {
   --color-scrim: var(--scrim);
   --shadow-overlay: var(--overlay-shadow);
   --shadow-floating: var(--floating-shadow);
+  /* The card tier's utility registration (HeyDeer G on PR #1418): the
+     :root token alone generates NO shadow-card utility — unregistered,
+     Tailwind reads the class as a shadow-COLOR utility (var(--card))
+     and paints no elevation at all. The self-alias registers the
+     box-shadow utility against the :root token's own name. */
+  --shadow-card: var(--shadow-card);
   /* The theme's sans IS the UI voice: every `text-*` step and every element
    * without a family of its own speaks in Plus Jakarta Sans. */
   --font-sans: var(--font-ui);

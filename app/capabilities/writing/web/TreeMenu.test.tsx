@@ -198,11 +198,11 @@ describe("Task 9 pins — the trigger, panel and rows wear their exact faces (pr
     renderMenu();
     const trigger = screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.chapterOptions") });
     expect(trigger.className).toBe(
-      `flex h-6 min-w-6 shrink-0 items-center justify-center rounded text-muted transition-colors hover:text-foreground ${FOCUS} opacity-0 group-hover:opacity-100 group-focus-within:opacity-100`,
+      `flex h-6 min-w-6 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:text-foreground ${FOCUS} opacity-0 group-hover:opacity-100 group-focus-within:opacity-100`,
     );
     fireEvent.click(trigger);
     expect(trigger.className).toBe(
-      `flex h-6 min-w-6 shrink-0 items-center justify-center rounded text-muted transition-colors hover:text-foreground ${FOCUS} opacity-100`,
+      `flex h-6 min-w-6 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:text-foreground ${FOCUS} opacity-100`,
     );
   });
 
@@ -212,7 +212,7 @@ describe("Task 9 pins — the trigger, panel and rows wear their exact faces (pr
     const dialog = screen.getByRole("dialog");
     expect(dialog.parentElement).toBe(document.body);
     expect(dialog.className).toBe(
-      "z-50 rounded-xl border border-outline-variant bg-surface-container-lowest p-1.5 shadow-lg",
+      "z-50 rounded-[var(--radius-surface)] border border-outline-variant bg-surface-container-lowest p-1.5 shadow-overlay",
     );
     expect((dialog as HTMLElement).style.width).toBe("192px");
     expect((dialog as HTMLElement).style.position).toBe("fixed");
@@ -221,11 +221,11 @@ describe("Task 9 pins — the trigger, panel and rows wear their exact faces (pr
       "mb-1 border-b border-rule px-2.5 py-1 text-eyebrow font-semibold uppercase tracking-wider text-muted",
     );
     const rowFace =
-      `flex w-full items-center gap-2.5 rounded px-2.5 py-1.5 text-left text-label text-foreground transition-colors hover:bg-surface-container ${FOCUS}`;
+      `flex w-full items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-left text-label text-foreground transition-colors hover:bg-surface-container ${FOCUS}`;
     expect(screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.rename") }).className).toBe(rowFace);
     expect(screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.splitScene") }).className).toBe(rowFace);
     expect(screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.delete") }).className).toBe(
-      `flex w-full items-center gap-2.5 rounded px-2.5 py-1.5 text-left text-label text-danger transition-colors hover:bg-danger/10 ${FOCUS}`,
+      `flex w-full items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-left text-label text-danger transition-colors hover:bg-danger/10 ${FOCUS}`,
     );
   });
 });

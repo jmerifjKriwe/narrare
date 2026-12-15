@@ -892,13 +892,13 @@ describe("Task 3 pins: the create dialog's shared-Dialog face (the filmed face)"
   // the entity-interview film shows this dialog, so its panel, heading,
   // badge and cross must come through the shared Dialog class-identical.
   const CREATE_PANEL_PIN =
-    "max-h-[calc(100vh-2rem)] w-full max-w-xl space-y-3 overflow-y-auto rounded-lg border border-border bg-panel p-5 shadow-overlay [overscroll-behavior:contain]";
+    "max-h-[calc(100vh-2rem)] w-full max-w-xl space-y-3 overflow-y-auto rounded-[var(--radius-control)] border border-border bg-panel p-5 shadow-overlay [overscroll-behavior:contain]";
   const SCRIM_PIN =
     "fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[1px] [overscroll-behavior:contain]";
   const BADGE_PIN =
-    "shrink-0 rounded bg-surface-container-high px-2 py-0.5 text-meta font-medium text-foreground";
+    "shrink-0 rounded-[var(--radius-sm)] bg-surface-container-high px-2 py-0.5 text-meta font-medium text-foreground";
   const CROSS_PIN =
-    "flex h-6 w-6 items-center justify-center rounded text-muted transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
+    "flex h-6 w-6 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
 
   it("manual face: exact panel/scrim, serif heading, source badge beside it, one cross held while dirty, landing on the name", () => {
     const Harness = harness((close) => (

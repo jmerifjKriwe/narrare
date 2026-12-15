@@ -52,7 +52,7 @@ import { FOCUS } from "@shell/ui/card";
  *  faces are retired; the field hints move into the hint slots, so
  *  describedby names them (D8) instead of standing outside the label. */
 
-const CHIP = "inline-flex items-center gap-1 rounded px-2 py-0.5 text-meta font-medium";
+const CHIP = "inline-flex items-center gap-1 rounded-[var(--radius-sm)] px-2 py-0.5 text-meta font-medium";
 
 /** The catalogue card's row, the wire's own shape. */
 type CatalogEntry = components["schemas"]["CatalogEntryRead"];
@@ -320,12 +320,12 @@ export function EmbeddingFace({
           buttons; the draft's tablist had no panels to own, and the repo
           keeps no tabs precedent). D4 names the own entry
           „Benutzerdefiniert" in both halves of this step. */}
-      <div className="inline-flex self-start rounded-lg border border-border bg-surface-container-low p-0.5">
+      <div className="inline-flex self-start rounded-[var(--radius-control)] border border-border bg-surface-container-low p-0.5">
         <button
           type="button"
           aria-pressed={catalogMode}
           onClick={() => chooseMode("catalog")}
-          className={`rounded px-3 py-1 text-label transition-colors ${
+          className={`rounded-[var(--radius-sm)] px-3 py-1 text-label transition-colors ${
             catalogMode
               ? "border border-border bg-card text-foreground"
               : `text-muted hover:text-foreground ${FOCUS}`
@@ -337,7 +337,7 @@ export function EmbeddingFace({
           type="button"
           aria-pressed={!catalogMode}
           onClick={() => chooseMode("endpoint")}
-          className={`rounded px-3 py-1 text-label transition-colors ${
+          className={`rounded-[var(--radius-sm)] px-3 py-1 text-label transition-colors ${
             !catalogMode
               ? "border border-border bg-card text-foreground"
               : `text-muted hover:text-foreground ${FOCUS}`
@@ -351,7 +351,7 @@ export function EmbeddingFace({
         // The catalogue read failed: the app's usual notice, not silence —
         // in catalogue mode. The own endpoint form below stays usable
         // regardless of the read's outcome.
-        <div role="alert" className="rounded border border-danger/40 bg-panel px-3 py-2">
+        <div role="alert" className="rounded-[var(--radius-sm)] border border-danger/40 bg-panel px-3 py-2">
           <p className="text-meta text-danger">{t("setup.connection.embed.readFailed")}</p>
         </div>
       ) : catalogMode ? (
@@ -376,7 +376,7 @@ export function EmbeddingFace({
                 key={entry.id}
                 data-testid={`embed-card-${entry.id}`}
                 onClick={() => choose(entry.id)}
-                className={`flex cursor-pointer flex-col justify-between gap-3 rounded-xl border bg-card p-4 shadow-sm transition-colors ${
+                className={`flex cursor-pointer flex-col justify-between gap-3 rounded-[var(--radius-surface)] border bg-card p-4 shadow-card transition-colors ${
                   isSelected
                     ? "border-primary ring-1 ring-primary/15"
                     : "border-border hover:bg-panel"

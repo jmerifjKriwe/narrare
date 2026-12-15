@@ -237,11 +237,11 @@ describe("Task 4 pins: the shared-Dialog face and focus contract (written pre-sw
   // [overscroll-behavior:contain] at render; the consts alone lack it).
   const FOCUS_RING = "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
   const FORM_PANEL_PIN =
-    "max-h-[calc(100vh-2rem)] w-full max-w-sm space-y-3 overflow-y-auto rounded-lg border border-border bg-panel p-5 shadow-overlay [overscroll-behavior:contain]";
+    "max-h-[calc(100vh-2rem)] w-full max-w-sm space-y-3 overflow-y-auto rounded-[var(--radius-control)] border border-border bg-panel p-5 shadow-overlay [overscroll-behavior:contain]";
   const CONFIRM_PANEL_PIN =
-    "max-h-[calc(100vh-2rem)] w-full max-w-xs space-y-2.5 overflow-y-auto rounded-lg border border-border bg-panel p-4 text-center shadow-overlay [overscroll-behavior:contain]";
+    "max-h-[calc(100vh-2rem)] w-full max-w-xs space-y-2.5 overflow-y-auto rounded-[var(--radius-control)] border border-border bg-panel p-4 text-center shadow-overlay [overscroll-behavior:contain]";
   const REMAP_PANEL_PIN =
-    "max-h-[calc(100vh-2rem)] w-full max-w-md space-y-3 overflow-y-auto rounded-lg border border-border bg-panel p-5 shadow-overlay [overscroll-behavior:contain]";
+    "max-h-[calc(100vh-2rem)] w-full max-w-md space-y-3 overflow-y-auto rounded-[var(--radius-control)] border border-border bg-panel p-5 shadow-overlay [overscroll-behavior:contain]";
   const SCRIM_PIN =
     "fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[1px] [overscroll-behavior:contain]";
   const SERIF_HEADING_PIN = "[font-family:var(--font-serif)] text-body font-semibold text-foreground";
@@ -451,16 +451,16 @@ describe("Task 4 fix round: only busy-labelled doors ride the shared Button at s
   // their exact BASE bespoke class strings instead.
   const FOCUS_RING_PIN = "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
   const CANCEL_BASE_PIN =
-    "rounded border border-border px-2.5 py-1.5 text-meta text-muted transition-colors hover:bg-surface-container-low " +
+    "rounded-[var(--radius-sm)] border border-border px-2.5 py-1.5 text-meta text-muted transition-colors hover:bg-surface-container-low " +
     FOCUS_RING_PIN;
   const PRIMARY_BASE_PIN =
-    "rounded-[var(--radius-control)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 " +
+    "rounded-[var(--radius-control)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-card transition-[opacity,background-color] hover:opacity-95 " +
     FOCUS_RING_PIN;
   const SCENE_SAVE_BASE_PIN =
-    "inline-flex items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 " +
+    "inline-flex items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-card transition-[opacity,background-color] hover:opacity-95 " +
     FOCUS_RING_PIN;
   const DESTRUCTIVE_BASE_PIN =
-    "rounded border border-danger/40 px-2.5 py-1.5 text-meta font-medium text-danger transition-colors hover:bg-danger/10 " +
+    "rounded-[var(--radius-sm)] border border-danger/40 px-2.5 py-1.5 text-meta font-medium text-danger transition-colors hover:bg-danger/10 " +
     FOCUS_RING_PIN;
   const BUTTON_BASE =
     "inline-flex items-center justify-center gap-1.5 rounded-[var(--radius-control)] transition-colors disabled:cursor-not-allowed disabled:opacity-60 ";

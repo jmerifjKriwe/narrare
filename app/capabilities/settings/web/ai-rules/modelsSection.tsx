@@ -61,13 +61,13 @@ function discoverFamily(status: number | undefined): MessageKey {
 }
 
 const PRIMARY_BUTTON =
-  `inline-flex items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-4 py-1.5 text-label font-semibold text-primary-foreground shadow-sm transition-colors hover:opacity-95 ${FOCUS}`;
+  `inline-flex items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-4 py-1.5 text-label font-semibold text-primary-foreground shadow-card transition-colors hover:opacity-95 ${FOCUS}`;
 
 /** One tile of the draft's four-cell grid: the eyebrow label over the
  *  stored value, the honest unset where the row answers none. */
 function Stat({ label, value, tone }: { label: string; value: string; tone?: "ok" }) {
   return (
-    <div className="rounded bg-surface p-2">
+    <div className="rounded-[var(--radius-sm)] bg-surface p-2">
       <span className="block text-eyebrow uppercase tracking-wider text-muted">{label}</span>
       <span className={`font-semibold ${tone === "ok" ? "text-success" : "text-foreground"}`}>{value}</span>
     </div>
@@ -228,7 +228,7 @@ export function ModelsSection({
       </div>
 
       {models.length === 0 ? (
-        <p className="rounded-lg border border-border bg-card p-4 text-meta text-muted">
+        <p className="rounded-[var(--radius-control)] border border-border bg-card p-4 text-meta text-muted">
           {t("settings.ai.models.empty")}
         </p>
       ) : (
@@ -246,7 +246,7 @@ export function ModelsSection({
               <article
                 key={model.id}
                 data-testid="model-card"
-                className="flex flex-col justify-between space-y-4 rounded-lg border border-border bg-card p-5 shadow-sm"
+                className="flex flex-col justify-between space-y-4 rounded-[var(--radius-control)] border border-border bg-card p-5 shadow-card"
               >
                 <div className="space-y-3">
                   <div className="flex items-start justify-between gap-2">
@@ -264,7 +264,7 @@ export function ModelsSection({
                       </p>
                     </div>
                     {isDefault ? (
-                      <span className="rounded bg-primary px-2 py-0.5 text-eyebrow uppercase tracking-wider text-primary-foreground">
+                      <span className="rounded-[var(--radius-sm)] bg-primary px-2 py-0.5 text-eyebrow uppercase tracking-wider text-primary-foreground">
                         {t("settings.ai.models.default")}
                       </span>
                     ) : (
@@ -282,7 +282,7 @@ export function ModelsSection({
                   </div>
 
                   <div
-                    className="truncate rounded bg-background px-2 py-1 font-mono text-meta text-muted"
+                    className="truncate rounded-[var(--radius-sm)] bg-background px-2 py-1 font-mono text-meta text-muted"
                     title={model.model}
                   >
                     {model.model}
@@ -374,7 +374,7 @@ export function ModelsSection({
                           id={`model-remove-${model.id}`}
                           title={t("settings.ai.models.removeNote")}
                           onClick={() => setDeleteTarget(model)}
-                          className={`rounded px-2.5 py-1 text-label text-danger transition-colors hover:bg-danger/10 ${FOCUS}`}
+                          className={`rounded-[var(--radius-sm)] px-2.5 py-1 text-label text-danger transition-colors hover:bg-danger/10 ${FOCUS}`}
                         >
                           {t("settings.ai.models.remove")}
                         </button>
@@ -394,7 +394,7 @@ export function ModelsSection({
           door and the catalog datalist beside the provider select. */}
       {open && (
         <form
-          className="space-y-4 rounded-lg border border-border bg-panel p-5 shadow-sm"
+          className="space-y-4 rounded-[var(--radius-control)] border border-border bg-panel p-5 shadow-card"
           onSubmit={submitRegister}
         >
           <div className="space-y-0.5">

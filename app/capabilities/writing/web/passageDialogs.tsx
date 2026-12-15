@@ -73,7 +73,7 @@ function ErrorLine({ message, onRetry }: { message: string; onRetry: () => void 
   return (
     <div
       role="alert"
-      className="rounded-lg border border-rule border-l-2 border-l-danger bg-surface-container-lowest p-2.5 text-left"
+      className="rounded-[var(--radius-control)] border border-rule border-l-2 border-l-danger bg-surface-container-lowest p-2.5 text-left"
     >
       <div className="flex items-start gap-1.5">
         <span className="mt-0.5 shrink-0 text-danger">
@@ -117,14 +117,14 @@ function PassageRow({
   return (
     <li
       data-testid={testId}
-      className="flex items-start justify-between gap-2 rounded border border-border bg-surface-container-low px-2.5 py-2"
+      className="flex items-start justify-between gap-2 rounded-[var(--radius-sm)] border border-border bg-surface-container-low px-2.5 py-2"
     >
       <div className="min-w-0">
         <p className="truncate text-meta font-semibold text-foreground">{title}</p>
-        <p className="text-[11px] leading-snug text-muted">{passageExcerpt(text)}</p>
+        <p className="text-eyebrow leading-snug text-muted">{passageExcerpt(text)}</p>
       </div>
       {attached ? (
-        <span className="shrink-0 rounded bg-surface-container-high px-1.5 py-0.5 text-[10px] font-medium text-muted">
+        <span className="shrink-0 rounded-[var(--radius-sm)] bg-surface-container-high px-1.5 py-0.5 text-eyebrow font-medium text-muted">
           {t("writing.loreDock.passageAlreadyAttached")}
         </span>
       ) : null}
@@ -132,7 +132,7 @@ function PassageRow({
         type="button"
         disabled={busy || attached}
         onClick={onAttach}
-        className={`shrink-0 rounded border border-border bg-surface-container-low px-2 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-surface-container disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
+        className={`shrink-0 rounded-[var(--radius-sm)] border border-border bg-surface-container-low px-2 py-1 text-eyebrow font-medium text-foreground transition-colors hover:bg-surface-container disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
       >
         {t("writing.loreDock.attachSource")}
       </button>
@@ -206,8 +206,8 @@ export function PassagePickerDialog({
       headingClassName={`${SERIF} text-body font-semibold text-foreground`}
       closeLabel={t("writing.workspace.crud.close")}
       closeDisabled={busy}
-      crossClassName={`flex h-6 w-6 items-center justify-center rounded text-muted transition-colors hover:text-foreground ${FOCUS} ${busy ? "cursor-not-allowed opacity-50" : ""}`}
-      panelClassName="max-h-[85vh] w-full max-w-lg space-y-3 overflow-y-auto rounded-lg border border-border bg-panel p-5 shadow-overlay [overscroll-behavior:contain]"
+      crossClassName={`flex h-6 w-6 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:text-foreground ${FOCUS} ${busy ? "cursor-not-allowed opacity-50" : ""}`}
+      panelClassName="max-h-[85vh] w-full max-w-lg space-y-3 overflow-y-auto rounded-[var(--radius-control)] border border-border bg-panel p-5 shadow-overlay [overscroll-behavior:contain]"
       scrimDismiss={!busy}
       {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
       openerId={openerId}
@@ -225,7 +225,7 @@ export function PassagePickerDialog({
           type="text"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          className={`w-full rounded border border-border bg-surface-container-low px-2.5 py-1.5 text-body text-foreground ${FOCUS}`}
+          className={`w-full rounded-[var(--radius-sm)] border border-border bg-surface-container-low px-2.5 py-1.5 text-body text-foreground ${FOCUS}`}
         />
       </div>
 
@@ -274,7 +274,7 @@ export function PassagePickerDialog({
                 type="button"
                 aria-pressed={selectedDocumentId === doc.id}
                 onClick={() => setSelectedDocumentId(doc.id)}
-                className={`max-w-full truncate rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${FOCUS} ${
+                className={`max-w-full truncate rounded-full px-2.5 py-1 text-eyebrow font-medium transition-colors ${FOCUS} ${
                   selectedDocumentId === doc.id
                     ? "bg-primary text-primary-foreground"
                     : "bg-surface-container-high text-foreground hover:bg-surface-container-highest"
@@ -396,7 +396,7 @@ export function DetachPassageDialog({
       }
       closeLabel={t("writing.workspace.crud.close")}
       showCloseButton={false}
-      panelClassName="w-full max-w-xs space-y-2.5 rounded-lg border border-border bg-panel p-4 text-center shadow-overlay [overscroll-behavior:contain]"
+      panelClassName="w-full max-w-xs space-y-2.5 rounded-[var(--radius-control)] border border-border bg-panel p-4 text-center shadow-overlay [overscroll-behavior:contain]"
       role="alertdialog"
       scrimDismiss={false}
       {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
@@ -413,7 +413,7 @@ export function DetachPassageDialog({
           ref={cancelRef}
           disabled={busy}
           onClick={onClose}
-          className={`rounded bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity] hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
+          className={`rounded-[var(--radius-sm)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-card transition-[opacity] hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
         >
           {t("writing.workspace.crud.cancel")}
         </button>
@@ -421,7 +421,7 @@ export function DetachPassageDialog({
           type="button"
           disabled={busy}
           onClick={confirm}
-          className={`inline-flex items-center gap-1.5 rounded border border-danger/40 px-2.5 py-1.5 text-meta font-medium text-danger transition-colors hover:bg-danger/10 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
+          className={`inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-danger/40 px-2.5 py-1.5 text-meta font-medium text-danger transition-colors hover:bg-danger/10 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
         >
           {busy && <Spinner tone="danger" />}
           {t("writing.loreDock.passageDetachConfirm")}

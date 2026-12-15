@@ -293,7 +293,7 @@ describe("Task 8 pins: the goal setter's face (written pre-swap)", () => {
     // Task 8 sanctioned delta (§3(e)): the panel and scrim gain
     // overscroll-behavior: contain; every other string is byte-identical.
     expect(dialog.className).toBe(
-      "w-full max-w-sm space-y-3 rounded-lg border border-border bg-panel p-5 shadow-overlay [overscroll-behavior:contain]",
+      "w-full max-w-sm space-y-3 rounded-[var(--radius-control)] border border-border bg-panel p-5 shadow-overlay [overscroll-behavior:contain]",
     );
     expect((dialog.parentElement as HTMLElement).className).toBe(
       "fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[1px] [overscroll-behavior:contain]",

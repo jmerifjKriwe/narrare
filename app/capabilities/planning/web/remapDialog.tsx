@@ -127,7 +127,7 @@ export function RemapDialog({
         </p>
       )}
       {preview !== null && (
-        <ul className="max-h-64 space-y-1 overflow-y-auto rounded-lg border border-rule bg-surface-container-low p-2.5">
+        <ul className="max-h-64 space-y-1 overflow-y-auto rounded-[var(--radius-control)] border border-rule bg-surface-container-low p-2.5">
           {preview.mapping.map((entry) => {
             // A chapter the board cannot name (its row raced away between
             // the read and the preview) keeps its move — the stages are
@@ -155,7 +155,7 @@ export function RemapDialog({
         </ul>
       )}
       {unknownStructure && (
-        <p role="alert" className="rounded-lg border border-rule border-l-2 border-l-danger bg-surface-container-lowest p-2.5 text-meta leading-snug text-foreground">
+        <p role="alert" className="rounded-[var(--radius-control)] border border-rule border-l-2 border-l-danger bg-surface-container-lowest p-2.5 text-meta leading-snug text-foreground">
           {t("planning.storyboard.remapUnknownStructure")}
         </p>
       )}

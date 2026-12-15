@@ -82,7 +82,7 @@ export function ErrorLine({ message, onRetry }: { message: string; onRetry: () =
   return (
     <div
       role="alert"
-      className="rounded-lg border border-rule border-l-2 border-l-danger bg-surface-container-lowest p-2.5 text-left"
+      className="rounded-[var(--radius-control)] border border-rule border-l-2 border-l-danger bg-surface-container-lowest p-2.5 text-left"
     >
       <div className="flex items-start gap-1.5">
         <span className="mt-0.5 shrink-0 text-danger">
@@ -129,7 +129,7 @@ function Field({
         value={value}
         maxLength={TITLE_MAX}
         onChange={(event) => onChange(event.target.value)}
-        className={`w-full rounded border border-border bg-surface-container-low px-2.5 py-1.5 text-body text-foreground ${FOCUS}`}
+        className={`w-full rounded-[var(--radius-sm)] border border-border bg-surface-container-low px-2.5 py-1.5 text-body text-foreground ${FOCUS}`}
       />
     </div>
   );
@@ -227,8 +227,8 @@ export function TreeEditDialog({
       headingClassName={`${SERIF} text-body font-semibold text-foreground`}
       closeLabel={t("writing.workspace.crud.close")}
       closeDisabled={busy || dirty}
-      crossClassName={`rounded p-0.5 text-muted transition-colors hover:text-foreground ${FOCUS} ${busy || dirty ? "cursor-not-allowed opacity-50" : ""}`}
-      panelClassName="w-full max-w-sm space-y-3 rounded-lg border border-border bg-panel p-5 shadow-overlay [overscroll-behavior:contain]"
+      crossClassName={`rounded-[var(--radius-sm)] p-0.5 text-muted transition-colors hover:text-foreground ${FOCUS} ${busy || dirty ? "cursor-not-allowed opacity-50" : ""}`}
+      panelClassName="w-full max-w-sm space-y-3 rounded-[var(--radius-control)] border border-border bg-panel p-5 shadow-overlay [overscroll-behavior:contain]"
       scrimDismiss={!busy && !dirty}
       {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
       openerId={openerId}
@@ -245,7 +245,7 @@ export function TreeEditDialog({
           <>
             <Field label={t("writing.workspace.crud.settingLabel")} value={setting} onChange={setSetting} />
             <Field label={t("writing.workspace.crud.storyTimeLabel")} value={storyTime} onChange={setStoryTime} />
-            <p className="text-[11px] leading-snug text-muted">{t("writing.workspace.crud.labelsHint")}</p>
+            <p className="text-eyebrow leading-snug text-muted">{t("writing.workspace.crud.labelsHint")}</p>
           </>
         )}
         {error && <ErrorLine message={t("writing.workspace.crud.error")} onRetry={save} />}
@@ -345,7 +345,7 @@ export function DeleteTreeDialog({
       }
       closeLabel={t("writing.workspace.crud.close")}
       showCloseButton={false}
-      panelClassName="w-full max-w-xs space-y-2.5 rounded-lg border border-border bg-panel p-4 text-center shadow-overlay [overscroll-behavior:contain]"
+      panelClassName="w-full max-w-xs space-y-2.5 rounded-[var(--radius-control)] border border-border bg-panel p-4 text-center shadow-overlay [overscroll-behavior:contain]"
       role="alertdialog"
       scrimDismiss={false}
       {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}

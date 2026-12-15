@@ -535,13 +535,13 @@ describe("the chrome chip — variante A, the real switcher (D17)", () => {
 
 describe("the chrome chip — the migrated faces (Task 11 pins)", () => {
   const TRIGGER_CLOSED =
-    `flex items-center gap-1.5 rounded px-2.5 py-1 font-mono text-meta border border-border bg-surface-container-lowest text-foreground transition-colors hover:border-outline-variant ${FOCUS}`;
+    `flex items-center gap-1.5 rounded-[var(--radius-sm)] px-2.5 py-1 font-mono text-meta border border-border bg-surface-container-lowest text-foreground transition-colors hover:border-outline-variant ${FOCUS}`;
   const TRIGGER_OPEN =
-    `flex items-center gap-1.5 rounded px-2.5 py-1 font-mono text-meta border-2 border-primary bg-surface-container-lowest text-primary ${FOCUS}`;
+    `flex items-center gap-1.5 rounded-[var(--radius-sm)] px-2.5 py-1 font-mono text-meta border-2 border-primary bg-surface-container-lowest text-primary ${FOCUS}`;
   const PANEL_FACE =
-    "absolute right-0 top-full z-50 mt-1 w-[190px] space-y-1 rounded-lg border border-border bg-surface-container-lowest p-1.5 shadow-overlay";
+    "absolute right-0 top-full z-50 mt-1 w-[190px] space-y-1 rounded-[var(--radius-control)] border border-border bg-surface-container-lowest p-1.5 shadow-overlay";
   const rowFace = (checked: boolean) =>
-    `flex w-full items-center justify-between rounded px-2 py-1.5 text-left text-label ${
+    `flex w-full items-center justify-between rounded-[var(--radius-sm)] px-2 py-1.5 text-left text-label ${
       checked
         ? "bg-primary/10 font-semibold text-primary"
         : "text-foreground transition-colors hover:bg-surface-container-low"

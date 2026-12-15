@@ -405,8 +405,8 @@ describe("ReleaseNotesDialog — the markdown and the two answers", () => {
 
 describe("ReleaseNotesDialog — the migration pins (Issue #1397 Task 10)", () => {
   const PANEL_CLASS =
-    "relative flex max-h-[80vh] w-full max-w-xl flex-col rounded-lg border border-border bg-surface-container-lowest shadow-overlay [overscroll-behavior:contain]";
-  const CROSS_CLASS = `shrink-0 rounded p-1 text-muted transition-colors hover:bg-surface-container-low hover:text-foreground ${FOCUS}`;
+    "relative flex max-h-[80vh] w-full max-w-xl flex-col rounded-[var(--radius-control)] border border-border bg-surface-container-lowest shadow-overlay [overscroll-behavior:contain]";
+  const CROSS_CLASS = `shrink-0 rounded-[var(--radius-sm)] p-1 text-muted transition-colors hover:bg-surface-container-low hover:text-foreground ${FOCUS}`;
 
   it("focus lands on the close cross when the dialog opens", async () => {
     renderBanner(AVAILABLE);

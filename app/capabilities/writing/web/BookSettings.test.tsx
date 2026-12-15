@@ -788,7 +788,7 @@ describe("Task 8 pins: the loaded face and the loading exception (written pre-sw
     // Task 8 sanctioned delta (§3(e)): panel and scrim gain
     // overscroll-behavior: contain; every other string is byte-identical.
     expect(dialog.className).toBe(
-      "flex max-h-[calc(100vh-2rem)] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-border bg-surface-container-low shadow-overlay [overscroll-behavior:contain]",
+      "flex max-h-[calc(100vh-2rem)] w-full max-w-5xl flex-col overflow-hidden rounded-[var(--radius-surface)] border border-border bg-surface-container-low shadow-overlay [overscroll-behavior:contain]",
     );
     const scrim = dialog.parentElement as HTMLElement;
     expect(scrim.className).toBe(
@@ -811,7 +811,7 @@ describe("Task 8 pins: the loaded face and the loading exception (written pre-sw
       name: `${catalogText(de, "writing.settings.close")} (${catalogText(de, "writing.workspace.crud.close")})`,
     });
     expect(cross.className.trim()).toBe(
-      "flex shrink-0 items-center gap-2 rounded border border-border bg-surface-container-lowest px-3 py-1.5 text-label text-muted transition-colors hover:bg-surface-container hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus",
+      "flex shrink-0 items-center gap-2 rounded-[var(--radius-sm)] border border-border bg-surface-container-lowest px-3 py-1.5 text-label text-muted transition-colors hover:bg-surface-container hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus",
     );
     expect(cross.textContent).toContain(catalogText(de, "writing.settings.close"));
     expect(cross.querySelector("svg")).toBeTruthy();
@@ -837,7 +837,7 @@ describe("Task 8 pins: the loaded face and the loading exception (written pre-sw
     }) as HTMLButtonElement;
     expect(cross.disabled).toBe(true);
     expect(cross.className.trim()).toBe(
-      "flex shrink-0 items-center gap-2 rounded border border-border bg-surface-container-lowest px-3 py-1.5 text-label text-muted transition-colors hover:bg-surface-container hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus cursor-not-allowed opacity-50",
+      "flex shrink-0 items-center gap-2 rounded-[var(--radius-sm)] border border-border bg-surface-container-lowest px-3 py-1.5 text-label text-muted transition-colors hover:bg-surface-container hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus cursor-not-allowed opacity-50",
     );
   });
 
@@ -853,7 +853,7 @@ describe("Task 8 pins: the loaded face and the loading exception (written pre-sw
     const dialog = await screen.findByRole("dialog");
     expect(dialog.getAttribute("aria-busy")).toBe("true");
     expect(dialog.className).toBe(
-      "w-full max-w-sm rounded-lg border border-border bg-panel p-6 text-center shadow-overlay",
+      "w-full max-w-sm rounded-[var(--radius-control)] border border-border bg-panel p-6 text-center shadow-overlay",
     );
     expect(screen.queryByTestId("modal-hold")).toBeNull();
     fireEvent.keyDown(document, { key: "Escape" });

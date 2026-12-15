@@ -82,8 +82,8 @@ function MetricChip({
   label: string;
 }) {
   return (
-    <div className="flex items-center gap-3 rounded-xl border border-border bg-surface-container-low px-4 py-2.5 shadow-sm">
-      <div className={`flex h-8 w-8 items-center justify-center rounded-lg ${iconClass}`}>
+    <div className="flex items-center gap-3 rounded-[var(--radius-surface)] border border-border bg-surface-container-low px-4 py-2.5 shadow-card">
+      <div className={`flex h-8 w-8 items-center justify-center rounded-[var(--radius-control)] ${iconClass}`}>
         <Icon name={icon} size={18} />
       </div>
       <div>
@@ -213,7 +213,7 @@ export function ShelfPage() {
     setQuery("");
     resetFilters();
   }
-  const pendingValue = <span aria-hidden="true" className="block h-4 w-16 animate-pulse rounded bg-soft" />;
+  const pendingValue = <span aria-hidden="true" className="block h-4 w-16 animate-pulse rounded-[var(--radius-sm)] bg-soft" />;
   const booksValue = novels.isPending
     ? pendingValue
     : novels.isSuccess
@@ -278,7 +278,7 @@ export function ShelfPage() {
                   type="button"
                   disabled
                   aria-describedby={doorsNoteId}
-                  className="flex h-9 cursor-not-allowed items-center gap-1.5 rounded-lg border border-border bg-surface-container px-3 text-label text-foreground opacity-50 shadow-sm"
+                  className="flex h-9 cursor-not-allowed items-center gap-1.5 rounded-[var(--radius-control)] border border-border bg-surface-container px-3 text-label text-foreground opacity-50 shadow-card"
                 >
                   <Icon name="uploadFile" size={17} />
                   <span>{t("writing.shelf.import")}</span>
@@ -288,7 +288,7 @@ export function ShelfPage() {
                   id="shelf-new-book-door"
                   ref={topNewBookRef}
                   onClick={openDialog}
-                  className={`flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-label font-semibold text-primary-foreground shadow-sm transition-opacity hover:opacity-95 ${FOCUS}`}
+                  className={`flex h-9 items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-3.5 text-label font-semibold text-primary-foreground shadow-card transition-opacity hover:opacity-95 ${FOCUS}`}
                 >
                   <Icon name="plus" size={17} />
                   <span>{t("writing.shelf.newBook")}</span>
@@ -303,7 +303,7 @@ export function ShelfPage() {
 
         {/* The deleted-elsewhere note — the workspace's 404 degrade, once. */}
         {deletedElsewhere && (
-          <p role="status" className="rounded-lg border border-border bg-surface-container-low px-4 py-3 text-body text-muted">
+          <p role="status" className="rounded-[var(--radius-control)] border border-border bg-surface-container-low px-4 py-3 text-body text-muted">
             {t("writing.shelf.deletedElsewhere")}
           </p>
         )}

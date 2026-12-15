@@ -416,16 +416,16 @@ function settleLocaleLayer(layer: LocaleLayer): void {
 /** The radio face's drafted geometries — each door's port, kept verbatim. */
 const RADIO_FACES = {
   welcome: {
-    group: "flex items-center gap-1 rounded border border-border/60 bg-surface-container px-2 py-1",
+    group: "flex items-center gap-1 rounded-[var(--radius-sm)] border border-border/60 bg-surface-container px-2 py-1",
     separators: true,
-    active: "rounded bg-surface px-1.5 py-0.5 font-bold text-primary shadow-xs",
+    active: "rounded-[var(--radius-sm)] bg-surface px-1.5 py-0.5 font-bold text-primary shadow-card",
     inactive: "px-1.5 py-0.5 text-muted transition-colors hover:text-foreground",
   },
   wizard: {
-    group: "inline-flex rounded-lg border border-border bg-surface-container-lowest p-0.5 text-meta",
+    group: "inline-flex rounded-[var(--radius-control)] border border-border bg-surface-container-lowest p-0.5 text-meta",
     separators: false,
-    active: "rounded bg-surface-container-high px-2 py-0.5 font-semibold text-primary",
-    inactive: "rounded px-2 py-0.5 text-muted transition-colors hover:text-foreground",
+    active: "rounded-[var(--radius-sm)] bg-surface-container-high px-2 py-0.5 font-semibold text-primary",
+    inactive: "rounded-[var(--radius-sm)] px-2 py-0.5 text-muted transition-colors hover:text-foreground",
   },
 } as const;
 
@@ -547,7 +547,7 @@ export function LanguageChip() {
       triggerLabel={`${t("shell.language")}: ${locale.toUpperCase()} (${endonyms[locale]})`}
       showTriggerIndicator={false}
       triggerClassName={({ open: menuOpen }) =>
-        `flex items-center gap-1.5 rounded px-2.5 py-1 font-mono text-meta ${
+        `flex items-center gap-1.5 rounded-[var(--radius-sm)] px-2.5 py-1 font-mono text-meta ${
           menuOpen
             ? "border-2 border-primary bg-surface-container-lowest text-primary"
             : "border border-border bg-surface-container-lowest text-foreground transition-colors hover:border-outline-variant"
@@ -566,9 +566,9 @@ export function LanguageChip() {
           <Icon name={open ? "expandLess" : "chevronDown"} size={16} />
         </>
       }
-      panelClassName="absolute right-0 top-full z-50 mt-1 w-[190px] space-y-1 rounded-lg border border-border bg-surface-container-lowest p-1.5 shadow-overlay"
+      panelClassName="absolute right-0 top-full z-50 mt-1 w-[190px] space-y-1 rounded-[var(--radius-control)] border border-border bg-surface-container-lowest p-1.5 shadow-overlay"
       itemClassName={({ checked }) =>
-        `flex w-full items-center justify-between rounded px-2 py-1.5 text-left text-label ${
+        `flex w-full items-center justify-between rounded-[var(--radius-sm)] px-2 py-1.5 text-left text-label ${
           checked
             ? "bg-primary/10 font-semibold text-primary"
             : "text-foreground transition-colors hover:bg-surface-container-low"

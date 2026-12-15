@@ -107,7 +107,7 @@ export function ConnectionStep() {
             with its progress, the by-value probe). */}
         <section
           aria-labelledby="connection-embed-title"
-          className="min-w-0 rounded-xl border border-border bg-card p-6 shadow-sm"
+          className="min-w-0 rounded-[var(--radius-surface)] border border-border bg-card p-6 shadow-card"
         >
           <div className="mb-4 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
             <div>
@@ -140,10 +140,10 @@ export function ConnectionStep() {
               type="button"
               disabled={!complete}
               onClick={proceed}
-              className={`group flex w-full items-center justify-center gap-2 rounded-[var(--radius-control)] px-5 py-2.5 text-label font-semibold tracking-wide shadow-sm transition-[opacity,background-color,box-shadow] sm:w-auto ${FOCUS} ${
+              className={`group flex w-full items-center justify-center gap-2 rounded-[var(--radius-control)] px-5 py-2.5 text-label font-semibold tracking-wide transition-[opacity,background-color,box-shadow] sm:w-auto ${FOCUS} ${
                 complete
-                  ? "cursor-pointer bg-primary text-primary-foreground hover:opacity-95 hover:shadow"
-                  : "cursor-not-allowed bg-surface-container-high text-muted shadow-none"
+                  ? "cursor-pointer bg-primary text-primary-foreground hover:opacity-95 shadow-card hover:shadow"
+                  : "cursor-not-allowed bg-surface-container-high text-muted"
               }`}
             >
               <span>{t("setup.connection.continue")}</span>

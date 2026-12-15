@@ -118,7 +118,7 @@ function UserBlock() {
         <>
           <div className="truncate text-label font-semibold leading-tight text-foreground">{userName}</div>
           {email !== null && (
-            <div className="mt-0.5 truncate font-mono text-[11px] text-muted">{email}</div>
+            <div className="mt-0.5 truncate font-mono text-eyebrow text-muted">{email}</div>
           )}
         </>
       ),
@@ -127,14 +127,14 @@ function UserBlock() {
     {
       key: "author",
       label: t("shell.menu.authorName"),
-      meta: <span className="text-[10px] text-muted">{t("shell.menu.profileMeta")}</span>,
+      meta: <span className="text-eyebrow text-muted">{t("shell.menu.profileMeta")}</span>,
       onSelect: () => go("profil-sektion"),
     },
     {
       key: "goal",
       label: t("shell.menu.goal"),
       meta: (
-        <span className="font-mono text-[10px] text-muted">
+        <span className="font-mono text-eyebrow text-muted">
           {goal !== null ? t("shell.menu.goalMeta", { count: goal }) : "—"}
         </span>
       ),
@@ -152,7 +152,7 @@ function UserBlock() {
       ),
       active: onSettings,
       meta: onSettings ? (
-        <span className="text-[10px] text-primary">{t("shell.menu.settingsActive")}</span>
+        <span className="text-eyebrow text-primary">{t("shell.menu.settingsActive")}</span>
       ) : undefined,
       onSelect: () => go(),
     },
@@ -165,11 +165,11 @@ function UserBlock() {
         <div className="px-4 py-2">
           <div className="flex cursor-not-allowed items-center justify-between text-muted">
             <span className="font-normal line-through">{t("shell.menu.signOut")}</span>
-            <span className="rounded bg-card px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-muted">
+            <span className="rounded-[var(--radius-sm)] bg-card px-1.5 py-0.5 text-eyebrow font-bold uppercase tracking-wider text-muted">
               {t("shell.menu.localBadge")}
             </span>
           </div>
-          <div className="mt-2 rounded border border-rule bg-panel p-2.5 text-[11px] leading-relaxed text-muted">
+          <div className="mt-2 rounded-[var(--radius-sm)] border border-rule bg-panel p-2.5 text-eyebrow leading-relaxed text-muted">
             {t("shell.menu.localNote")}
           </div>
         </div>
@@ -182,14 +182,14 @@ function UserBlock() {
       label={t("shell.rail.user")}
       triggerLabel={t("shell.rail.user.named", { name: userNameLabel })}
       triggerTitle={t("shell.rail.user.named", { name: userNameLabel })}
-      triggerClassName={`flex items-center gap-2 rounded border border-border bg-surface-container-low py-1 pl-1.5 pr-2 text-left transition-colors hover:border-outline-variant ${FOCUS}`}
+      triggerClassName={`flex items-center gap-2 rounded-[var(--radius-sm)] border border-border bg-surface-container-low py-1 pl-1.5 pr-2 text-left transition-colors hover:border-outline-variant ${FOCUS}`}
       triggerContent={
         <>
           {/* The initials chip: a presentational duplicate of the name beside
               it — the label below carries the same glyphs (the switcher's
               contract, „Aktives Buch: {monogram} {title}"), so what the tile
               shows is what the name says (WCAG 2.5.3). */}
-          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded bg-soft text-[10px] font-bold text-primary">
+          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-soft text-eyebrow font-bold text-primary">
             {initials ?? <Icon name="person" size={14} />}
           </span>
           {/* The space keeps the initials and the name separate words in the
@@ -201,9 +201,9 @@ function UserBlock() {
           <span className="hidden max-w-[10rem] truncate text-meta font-medium text-foreground sm:inline">{userName}</span>
         </>
       }
-      panelClassName="absolute right-0 top-full z-50 mt-1.5 w-80 rounded-lg border border-border bg-surface-container-lowest py-2 shadow-overlay"
+      panelClassName="absolute right-0 top-full z-50 mt-1.5 w-80 rounded-[var(--radius-control)] border border-border bg-surface-container-lowest py-2 shadow-overlay"
       itemClassName={({ active }) =>
-        `flex w-full items-center justify-between gap-2 rounded px-4 py-2 text-left text-meta transition-colors ${FOCUS} ${
+        `flex w-full items-center justify-between gap-2 rounded-[var(--radius-sm)] px-4 py-2 text-left text-meta transition-colors ${FOCUS} ${
           active ? "bg-surface-container font-semibold text-primary" : "text-foreground hover:bg-surface-container"
         }`
       }
@@ -291,7 +291,7 @@ export function TopBar({
   // total on the shelf — the rows' own figures while the ask stands, the
   // family's dash on a failure, a quiet placeholder while it runs.
   const wordsValue = novels.isPending ? (
-    <span aria-hidden="true" className="block h-4 w-16 animate-pulse rounded bg-soft" />
+    <span aria-hidden="true" className="block h-4 w-16 animate-pulse rounded-[var(--radius-sm)] bg-soft" />
   ) : novels.isSuccess ? (
     bookFace ? (
       active !== null ? (
@@ -337,7 +337,7 @@ export function TopBar({
               {place}
             </span>
             {active?.series_volume != null && (
-              <span className="ml-2 shrink-0 rounded border border-border bg-surface-container-low px-1.5 py-0.5 font-mono text-[10px] text-muted">
+              <span className="ml-2 shrink-0 rounded-[var(--radius-sm)] border border-border bg-surface-container-low px-1.5 py-0.5 font-mono text-eyebrow text-muted">
                 {t("shell.topbar.volume", { volume: active.series_volume })}
               </span>
             )}
@@ -360,7 +360,7 @@ export function TopBar({
         <span
           data-testid="topbar-save"
           title={t(saveFace.note)}
-          className={`ml-3 hidden shrink-0 items-center gap-1.5 rounded border border-border bg-surface-container-low px-2 py-0.5 text-meta font-medium md:flex ${saveTone.text}`}
+          className={`ml-3 hidden shrink-0 items-center gap-1.5 rounded-[var(--radius-sm)] border border-border bg-surface-container-low px-2 py-0.5 text-meta font-medium md:flex ${saveTone.text}`}
         >
           <span
             aria-hidden="true"
@@ -395,7 +395,7 @@ export function TopBar({
             // reason the shortcut does not work yet.
             aria-label={searchLabel}
             aria-describedby={searchNoteId}
-            className="flex cursor-not-allowed items-center gap-2 rounded border border-border/80 bg-surface-container-low px-2.5 py-1 text-meta text-muted opacity-75"
+            className="flex cursor-not-allowed items-center gap-2 rounded-[var(--radius-sm)] border border-border/80 bg-surface-container-low px-2.5 py-1 text-meta text-muted opacity-75"
           >
             <Icon name="search" size={17} />
             <span>{t("shell.topbar.search")}</span>
@@ -413,7 +413,7 @@ export function TopBar({
                 Off Apple platforms the cap names the Ctrl key it means. */}
             <kbd
               aria-hidden="true"
-              className="inline-flex items-center gap-px rounded border border-border bg-surface-container-lowest px-1.5 py-0.5 font-mono text-[10px] text-muted"
+              className="inline-flex items-center gap-px rounded-[var(--radius-sm)] border border-border bg-surface-container-lowest px-1.5 py-0.5 font-mono text-eyebrow text-muted"
             >
               {mac ? <Icon name="command" size={10} /> : "Ctrl+"}
               K
@@ -422,7 +422,7 @@ export function TopBar({
           <div
             id={searchNoteId}
             role="tooltip"
-            className="absolute right-0 top-full z-50 mt-1.5 hidden whitespace-nowrap rounded bg-inverse-surface px-2.5 py-1 text-[11px] text-inverse-foreground shadow-overlay group-hover:block"
+            className="absolute right-0 top-full z-50 mt-1.5 hidden whitespace-nowrap rounded-[var(--radius-sm)] bg-inverse-surface px-2.5 py-1 text-eyebrow text-inverse-foreground shadow-overlay group-hover:block"
           >
             {t("shell.topbar.search.note")}
           </div>
@@ -432,7 +432,7 @@ export function TopBar({
             md it folds away — the editor's own foot and the shelf's metrics
             carry the same number, and the narrower bar keeps its controls
             reachable instead (#1011). */}
-        <div data-testid="topbar-words" className="hidden items-center gap-1.5 rounded border border-border bg-surface-container-low px-2.5 py-1 text-meta font-medium text-foreground md:flex">
+        <div data-testid="topbar-words" className="hidden items-center gap-1.5 rounded-[var(--radius-sm)] border border-border bg-surface-container-low px-2.5 py-1 text-meta font-medium text-foreground md:flex">
           <span className="text-primary">
             <Icon name="write" size={16} />
           </span>
@@ -448,7 +448,7 @@ export function TopBar({
           aria-haspopup="dialog"
           aria-expanded={helpOpen}
           onClick={() => setHelpOpen(true)}
-          className={`flex shrink-0 items-center gap-1.5 rounded border border-border bg-surface-container-low px-2.5 py-1 text-meta font-medium text-foreground transition-colors hover:border-outline-variant ${FOCUS}`}
+          className={`flex shrink-0 items-center gap-1.5 rounded-[var(--radius-sm)] border border-border bg-surface-container-low px-2.5 py-1 text-meta font-medium text-foreground transition-colors hover:border-outline-variant ${FOCUS}`}
         >
           <span className="text-primary">
             <Icon name="menuBook" size={16} />

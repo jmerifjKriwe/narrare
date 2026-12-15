@@ -124,7 +124,7 @@ export function CreateRelationDialog({
       ) : (
         <div>
           <span className="mb-1 block text-meta font-medium text-foreground">{t("knowledge.crud.fromLabel")}</span>
-          <p className="rounded border border-rule bg-surface-container-low px-2.5 py-1.5 text-body text-foreground">{from.name}</p>
+          <p className="rounded-[var(--radius-sm)] border border-rule bg-surface-container-low px-2.5 py-1.5 text-body text-foreground">{from.name}</p>
         </div>
       )}
       <LabelledSelect
@@ -444,13 +444,13 @@ export function MergeDialog({
       ) : (
         <div className="text-left">
           <span className="mb-1 block text-meta font-medium text-foreground">{t("knowledge.crud.mergeSourceLabel")}</span>
-          <p className="rounded border border-rule bg-surface-container-low px-2.5 py-1.5 text-body text-foreground">{source.name}</p>
+          <p className="rounded-[var(--radius-sm)] border border-rule bg-surface-container-low px-2.5 py-1.5 text-body text-foreground">{source.name}</p>
         </div>
       )}
       <LabelledSelect label={t("knowledge.crud.mergeTargetLabel")} value={targetId} onChange={setTargetId}>
         <EntityOptions entities={entities} exclude={sourceId} />
       </LabelledSelect>
-      <p className="text-[11px] leading-snug text-danger">{t("knowledge.crud.mergeNote")}</p>
+      <p className="text-eyebrow leading-snug text-danger">{t("knowledge.crud.mergeNote")}</p>
       {error && <ErrorLine message={t("knowledge.crud.mergeError")} onRetry={confirm} />}
       <ConfirmFooter
         busy={busy}

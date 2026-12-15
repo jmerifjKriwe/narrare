@@ -626,11 +626,11 @@ describe("the user block menu — the drafted tile, wired", () => {
 
 describe("the user block menu — the migrated faces (Task 11 pins)", () => {
   const TRIGGER_FACE =
-    `flex items-center gap-2 rounded border border-border bg-surface-container-low py-1 pl-1.5 pr-2 text-left transition-colors hover:border-outline-variant ${FOCUS}`;
+    `flex items-center gap-2 rounded-[var(--radius-sm)] border border-border bg-surface-container-low py-1 pl-1.5 pr-2 text-left transition-colors hover:border-outline-variant ${FOCUS}`;
   const PANEL_FACE =
-    "absolute right-0 top-full z-50 mt-1.5 w-80 rounded-lg border border-border bg-surface-container-lowest py-2 shadow-overlay";
+    "absolute right-0 top-full z-50 mt-1.5 w-80 rounded-[var(--radius-control)] border border-border bg-surface-container-lowest py-2 shadow-overlay";
   const rowFace = (active: boolean) =>
-    `flex w-full items-center justify-between gap-2 rounded px-4 py-2 text-left text-meta transition-colors ${FOCUS} ${
+    `flex w-full items-center justify-between gap-2 rounded-[var(--radius-sm)] px-4 py-2 text-left text-meta transition-colors ${FOCUS} ${
       active ? "bg-surface-container font-semibold text-primary" : "text-foreground hover:bg-surface-container"
     }`;
 
@@ -668,7 +668,7 @@ describe("the user block menu — the migrated faces (Task 11 pins)", () => {
     expect(header?.children[0]?.className).toBe(
       "truncate text-label font-semibold leading-tight text-foreground",
     );
-    expect(header?.children[1]?.className).toBe("mt-0.5 truncate font-mono text-[11px] text-muted");
+    expect(header?.children[1]?.className).toBe("mt-0.5 truncate font-mono text-eyebrow text-muted");
     // The three rows wear the inactive face on the shelf, metas exact.
     const rows = within(menu).getAllByRole("menuitem");
     expect(rows.map((row) => row.className)).toEqual([rowFace(false), rowFace(false), rowFace(false)]);
@@ -677,10 +677,10 @@ describe("the user block menu — the migrated faces (Task 11 pins)", () => {
     // caller's span either way, so the pin finds the span by its class).
     const metaOf = (row: HTMLElement, face: string) =>
       [...row.querySelectorAll("span")].find((span) => span.className === face);
-    expect(metaOf(rows[0]!, "text-[10px] text-muted")?.textContent).toBe(
+    expect(metaOf(rows[0]!, "text-eyebrow text-muted")?.textContent).toBe(
       catalogText(de, "shell.menu.profileMeta"),
     );
-    expect(metaOf(rows[1]!, "font-mono text-[10px] text-muted")?.textContent).toBe(
+    expect(metaOf(rows[1]!, "font-mono text-eyebrow text-muted")?.textContent).toBe(
       t("shell.menu.goalMeta", { count: 500 }),
     );
     // No Aktiv meta stands off the settings surface.
@@ -700,10 +700,10 @@ describe("the user block menu — the migrated faces (Task 11 pins)", () => {
       "font-normal line-through",
     );
     expect(screen.getByText(catalogText(de, "shell.menu.localBadge")).className).toBe(
-      "rounded bg-card px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-muted",
+      "rounded-[var(--radius-sm)] bg-card px-1.5 py-0.5 text-eyebrow font-bold uppercase tracking-wider text-muted",
     );
     expect(screen.getByText(catalogText(de, "shell.menu.localNote")).className).toBe(
-      "mt-2 rounded border border-rule bg-panel p-2.5 text-[11px] leading-relaxed text-muted",
+      "mt-2 rounded-[var(--radius-sm)] border border-rule bg-panel p-2.5 text-eyebrow leading-relaxed text-muted",
     );
   });
 
@@ -718,7 +718,7 @@ describe("the user block menu — the migrated faces (Task 11 pins)", () => {
       "h-1.5 w-1.5 rounded-full bg-primary",
     );
     const meta = [...rows[2]!.querySelectorAll("span")].find(
-      (span) => span.className === "text-[10px] text-primary",
+      (span) => span.className === "text-eyebrow text-primary",
     );
     expect(meta?.textContent).toBe(catalogText(de, "shell.menu.settingsActive"));
   });

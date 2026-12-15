@@ -25,7 +25,7 @@ export const RELATION_TYPE_MAX = 80;
 export function ErrorLine({ message, onRetry }: { message: string; onRetry: () => void }) {
   const t = useTranslation();
   return (
-    <div role="alert" className="rounded-lg border border-rule border-l-2 border-l-danger bg-surface-container-lowest p-2.5 text-left">
+    <div role="alert" className="rounded-[var(--radius-control)] border border-rule border-l-2 border-l-danger bg-surface-container-lowest p-2.5 text-left">
       <div className="flex items-start gap-1.5">
         <span className="mt-0.5 shrink-0 text-danger">
           <Icon name="warning" size={14} />
@@ -54,13 +54,13 @@ export const FORM_HEADING_CLASS = `${SERIF} text-body font-semibold text-foregro
 /** The source badge beside a form heading (the create dialog's manual /
  *  interview mark), handed to the Dialog as its `badge` node. */
 export const FORM_BADGE_CLASS =
-  "shrink-0 rounded bg-surface-container-high px-2 py-0.5 text-meta font-medium text-foreground";
+  "shrink-0 rounded-[var(--radius-sm)] bg-surface-container-high px-2 py-0.5 text-meta font-medium text-foreground";
 
 /** The Dialog-rendered cross's class string: the bespoke FormHeader cross
  *  face verbatim, held classes included while busy or dirty stands — the
  *  Dialog's `closeDisabled` carries the same hold as a real disabled. */
 export function formCrossClassName(held: boolean): string {
-  return `flex h-6 w-6 items-center justify-center rounded text-muted transition-colors hover:text-foreground ${FOCUS} ${held ? "cursor-not-allowed opacity-50" : ""}`;
+  return `flex h-6 w-6 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:text-foreground ${FOCUS} ${held ? "cursor-not-allowed opacity-50" : ""}`;
 }
 
 /** The form panel's footer: Abbrechen and the busy Speichern, now the
@@ -214,10 +214,10 @@ export function EntityOptions({ entities, exclude }: { entities: readonly Entity
  *  scrolling inside the frame on a short screen (#926 — the planning
  *  timeline family's own fix, the identical unconstrained strings). */
 export const FORM_PANEL =
-  "max-h-[calc(100vh-2rem)] w-full max-w-sm space-y-3 overflow-y-auto rounded-lg border border-border bg-panel p-5 shadow-overlay";
+  "max-h-[calc(100vh-2rem)] w-full max-w-sm space-y-3 overflow-y-auto rounded-[var(--radius-control)] border border-border bg-panel p-5 shadow-overlay";
 
 export const CONFIRM_PANEL =
-  "max-h-[calc(100vh-2rem)] w-full max-w-xs space-y-2.5 overflow-y-auto rounded-lg border border-border bg-panel p-4 text-center shadow-overlay";
+  "max-h-[calc(100vh-2rem)] w-full max-w-xs space-y-2.5 overflow-y-auto rounded-[var(--radius-control)] border border-border bg-panel p-4 text-center shadow-overlay";
 
 /** The confirm family's footer: the safe answer first (primary), the
  *  destructive answer beside it with the consequence on its own title.

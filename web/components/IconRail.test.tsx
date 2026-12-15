@@ -699,15 +699,15 @@ describe("the rail — foot: sync, theme, user", () => {
 
 describe("the book switcher menu — the migrated faces (Task 11 pins)", () => {
   const TRIGGER_FACE =
-    `flex w-full flex-col items-center justify-center gap-0.5 rounded border border-border bg-surface-container-low p-1 transition-colors hover:border-primary group-hover/rail:flex-row group-hover/rail:justify-between group-hover/rail:gap-1.5 group-hover/rail:p-1.5 pointer-coarse:flex-row pointer-coarse:justify-between pointer-coarse:gap-1.5 pointer-coarse:p-1.5 max-lg:flex-row max-lg:justify-between max-lg:gap-1.5 max-lg:p-1.5 ${FOCUS}`;
+    `flex w-full flex-col items-center justify-center gap-0.5 rounded-[var(--radius-sm)] border border-border bg-surface-container-low p-1 transition-colors hover:border-primary group-hover/rail:flex-row group-hover/rail:justify-between group-hover/rail:gap-1.5 group-hover/rail:p-1.5 pointer-coarse:flex-row pointer-coarse:justify-between pointer-coarse:gap-1.5 pointer-coarse:p-1.5 max-lg:flex-row max-lg:justify-between max-lg:gap-1.5 max-lg:p-1.5 ${FOCUS}`;
   const PANEL_FACE =
-    "z-50 w-60 space-y-1.5 rounded-lg border border-border bg-surface-container-lowest p-2.5 shadow-overlay";
+    "z-50 w-60 space-y-1.5 rounded-[var(--radius-control)] border border-border bg-surface-container-lowest p-2.5 shadow-overlay";
   const bookFace = (activeBook: boolean) =>
-    `flex w-full items-center gap-2.5 rounded-md border p-2 text-left transition-colors ${
+    `flex w-full items-center gap-2.5 rounded-[var(--radius-sm)] border p-2 text-left transition-colors ${
       activeBook ? "border-primary/30 bg-primary/10" : "border-transparent hover:bg-surface-container-low"
     } ${FOCUS}`;
   const NEW_BOOK_FACE =
-    `flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-meta font-semibold text-primary transition-colors hover:bg-primary/10 ${FOCUS}`;
+    `flex w-full items-center gap-2 rounded-[var(--radius-control)] px-2 py-1.5 text-meta font-semibold text-primary transition-colors hover:bg-primary/10 ${FOCUS}`;
 
   function rectOf(r: { top: number; bottom: number; left: number; right: number; width: number; height: number }): DOMRect {
     return { x: r.left, y: r.top, toJSON: () => ({}), ...r } as DOMRect;
@@ -729,7 +729,7 @@ describe("the book switcher menu — the migrated faces (Task 11 pins)", () => {
     // The title row and its count.
     const titleRow = menu.firstElementChild;
     expect(titleRow?.className).toBe(
-      "flex items-center justify-between px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-muted",
+      "flex items-center justify-between px-2 py-1 text-eyebrow font-bold uppercase tracking-wider text-muted",
     );
     expect(titleRow?.lastElementChild?.className).toBe("font-mono text-foreground");
     expect(titleRow?.lastElementChild?.textContent).toBe(t("shell.rail.menu.count", { count: 2 }));
@@ -744,7 +744,7 @@ describe("the book switcher menu — the migrated faces (Task 11 pins)", () => {
     ).toBe(true);
     expect(
       [...rows[0]!.querySelectorAll("span")].some(
-        (span) => span.className === "block truncate text-[10px] text-muted",
+        (span) => span.className === "block truncate text-eyebrow text-muted",
       ),
     ).toBe(true);
     // The hairline above the new-book door.
@@ -835,10 +835,10 @@ describe("the book switcher menu — the migrated faces (Task 11 pins)", () => {
     const menu = await screen.findByRole("menu", { name: catalogText(de, "shell.rail.menu.title") });
     // The title row's count pulse and the body's pulse hold their places.
     expect(menu.querySelector("span.block.h-3.w-12.animate-pulse")?.className).toBe(
-      "block h-3 w-12 animate-pulse rounded bg-soft",
+      "block h-3 w-12 animate-pulse rounded-[var(--radius-sm)] bg-soft",
     );
     expect(menu.querySelector("span.block.h-8.animate-pulse")?.className).toBe(
-      "block h-8 animate-pulse rounded bg-soft",
+      "block h-8 animate-pulse rounded-[var(--radius-sm)] bg-soft",
     );
     // The new-book door stands alone as the one walkable row, and opening
     // lands on it (the bespoke menu's itemRefs[0] in this state).

@@ -112,10 +112,10 @@ export function ReleaseNotesDialog({
       returnFocusId={returnFocus}
       onClose={onClose}
       panelTestId="release-notes-dialog"
-      panelClassName="relative flex max-h-[80vh] w-full max-w-xl flex-col rounded-lg border border-border bg-surface-container-lowest shadow-overlay [overscroll-behavior:contain]"
+      panelClassName="relative flex max-h-[80vh] w-full max-w-xl flex-col rounded-[var(--radius-control)] border border-border bg-surface-container-lowest shadow-overlay [overscroll-behavior:contain]"
       headerClassName="flex items-start justify-between gap-4 border-b border-rule px-6 py-4"
       childrenClassName="flex min-h-0 flex-1 flex-col"
-      crossClassName={`shrink-0 rounded p-1 text-muted transition-colors hover:bg-surface-container-low hover:text-foreground ${FOCUS}`}
+      crossClassName={`shrink-0 rounded-[var(--radius-sm)] p-1 text-muted transition-colors hover:bg-surface-container-low hover:text-foreground ${FOCUS}`}
       closeContent={<Icon name="cross" size={16} />}
       footerClassName="flex flex-wrap items-center justify-between gap-3 border-t border-rule px-6 py-4"
       footer={
@@ -137,14 +137,14 @@ export function ReleaseNotesDialog({
             <button
               type="button"
               onClick={onDismiss}
-              className={`rounded border border-border px-3 py-1.5 text-meta font-medium text-muted transition-colors hover:bg-surface-container-low hover:text-foreground ${FOCUS}`}
+              className={`rounded-[var(--radius-sm)] border border-border px-3 py-1.5 text-meta font-medium text-muted transition-colors hover:bg-surface-container-low hover:text-foreground ${FOCUS}`}
             >
               {t("shell.update.ignore")}
             </button>
             <button
               type="button"
               onClick={onClose}
-              className={`rounded bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground transition-colors hover:opacity-90 ${FOCUS}`}
+              className={`rounded-[var(--radius-sm)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground transition-colors hover:opacity-90 ${FOCUS}`}
             >
               {t("shell.update.close")}
             </button>

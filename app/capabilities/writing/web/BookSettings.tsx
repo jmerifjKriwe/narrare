@@ -192,7 +192,7 @@ function Segment({
       <div
         role="radiogroup"
         aria-labelledby={labelId}
-        className="grid w-full grid-cols-3 gap-0.5 rounded border border-border bg-surface-container p-0.5"
+        className="grid w-full grid-cols-3 gap-0.5 rounded-[var(--radius-sm)] border border-border bg-surface-container p-0.5"
       >
         {options.map((option, at) => {
           const selected = value === option.id;
@@ -209,9 +209,9 @@ function Segment({
               }}
               onClick={() => onChange(option.id)}
               onKeyDown={(event) => radioKey(event, order, at, onChange, refs)}
-              className={`min-w-0 truncate rounded py-1.5 text-label transition-colors ${FOCUS} ${
+              className={`min-w-0 truncate rounded-[var(--radius-sm)] py-1.5 text-label transition-colors ${FOCUS} ${
                 selected
-                  ? "bg-primary font-semibold text-primary-foreground shadow-sm"
+                  ? "bg-primary font-semibold text-primary-foreground shadow-card"
                   : "text-muted hover:text-foreground"
               }`}
             >
@@ -237,7 +237,7 @@ function LoadingPanel() {
         aria-modal="true"
         aria-busy="true"
         aria-labelledby={headingId}
-        className="w-full max-w-sm rounded-lg border border-border bg-panel p-6 text-center shadow-overlay"
+        className="w-full max-w-sm rounded-[var(--radius-control)] border border-border bg-panel p-6 text-center shadow-overlay"
       >
         <h2 id={headingId} className={`${SERIF} text-body font-semibold text-foreground`}>
           {t("writing.settings.title")}
@@ -562,7 +562,7 @@ function SettingsForm({
       layout="pinned"
       heading={
         <div className="flex min-w-0 items-center gap-3">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded border border-border bg-surface-container text-primary">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] border border-border bg-surface-container text-primary">
             <Icon name="tune" size={16} />
           </div>
           <div className="min-w-0">
@@ -588,9 +588,9 @@ function SettingsForm({
           <Icon name="cross" size={13} />
         </>
       }
-      crossClassName={`flex shrink-0 items-center gap-2 rounded border border-border bg-surface-container-lowest px-3 py-1.5 text-label text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS} ${busy || dirty ? "cursor-not-allowed opacity-50" : ""}`}
+      crossClassName={`flex shrink-0 items-center gap-2 rounded-[var(--radius-sm)] border border-border bg-surface-container-lowest px-3 py-1.5 text-label text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS} ${busy || dirty ? "cursor-not-allowed opacity-50" : ""}`}
       headerClassName="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-panel px-7 py-4"
-      panelClassName="flex max-h-[calc(100vh-2rem)] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-border bg-surface-container-low shadow-overlay [overscroll-behavior:contain]"
+      panelClassName="flex max-h-[calc(100vh-2rem)] w-full max-w-5xl flex-col overflow-hidden rounded-[var(--radius-surface)] border border-border bg-surface-container-low shadow-overlay [overscroll-behavior:contain]"
       childrenClassName="flex min-h-0 flex-1 flex-col px-7"
       footerClassName=""
       footer={footerNode}
@@ -655,10 +655,10 @@ function SettingsForm({
                         }
                         className={
                           selected
-                            ? `inline-flex items-center gap-1.5 rounded border border-primary bg-primary px-3 py-1 text-label font-medium text-primary-foreground shadow-sm ${FOCUS}`
+                            ? `inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-primary bg-primary px-3 py-1 text-label font-medium text-primary-foreground shadow-card ${FOCUS}`
                             : blocked
-                              ? "cursor-not-allowed rounded border border-border bg-surface-container-lowest px-3 py-1 text-label text-muted opacity-50"
-                              : `rounded border border-border bg-surface-container-lowest px-3 py-1 text-label text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`
+                              ? "cursor-not-allowed rounded-[var(--radius-sm)] border border-border bg-surface-container-lowest px-3 py-1 text-label text-muted opacity-50"
+                              : `rounded-[var(--radius-sm)] border border-border bg-surface-container-lowest px-3 py-1 text-label text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`
                         }
                       >
                         {selected && <Icon name="check" size={13} />}
@@ -734,7 +734,7 @@ function SettingsForm({
                         </span>
                       </div>
                       {band !== null && (
-                        <span className="inline-flex items-center gap-2 rounded border border-border bg-surface-container-lowest px-3 py-1.5">
+                        <span className="inline-flex items-center gap-2 rounded-[var(--radius-sm)] border border-border bg-surface-container-lowest px-3 py-1.5">
                           <span className="text-primary">
                             <Icon name="autoStories" size={15} />
                           </span>
@@ -797,7 +797,7 @@ function SettingsForm({
                       onKeyDown={(event) =>
                         radioKey(event, TYPOLOGIES.map((row) => row.id), at, setTypology, typologyRefs)
                       }
-                      className={`cursor-pointer space-y-1 rounded border p-3 transition-colors ${FOCUS} ${
+                      className={`cursor-pointer space-y-1 rounded-[var(--radius-sm)] border p-3 transition-colors ${FOCUS} ${
                         selected
                           ? "border-2 border-primary bg-surface-container"
                           : "border-border bg-surface-container-lowest hover:bg-surface-container"
@@ -864,7 +864,7 @@ function SettingsForm({
                       }}
                       onClick={() => setRole(entry.id)}
                       onKeyDown={(event) => radioKey(event, ROLES.map((row) => row.id), at, setRole, roleRefs)}
-                      className={`cursor-pointer rounded border p-2.5 transition-colors ${FOCUS} ${
+                      className={`cursor-pointer rounded-[var(--radius-sm)] border p-2.5 transition-colors ${FOCUS} ${
                         selected
                           ? "border-2 border-primary bg-surface-container"
                           : "border-border bg-surface-container-lowest hover:bg-surface-container"
@@ -891,7 +891,7 @@ function SettingsForm({
                 })}
               </div>
             </div>
-            <div className="space-y-3 rounded border border-border bg-surface-container-lowest p-4">
+            <div className="space-y-3 rounded-[var(--radius-sm)] border border-border bg-surface-container-lowest p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <label htmlFor={`${headingId}-canon`} className="block text-label font-semibold text-foreground">
@@ -899,7 +899,7 @@ function SettingsForm({
                   </label>
                   <p className="text-meta text-muted">{t("writing.settings.canonQuestion")}</p>
                 </div>
-                <span className="inline-flex items-center rounded border border-border bg-surface-container px-2.5 py-0.5 text-meta font-semibold text-primary">
+                <span className="inline-flex items-center rounded-[var(--radius-sm)] border border-border bg-surface-container px-2.5 py-0.5 text-meta font-semibold text-primary">
                   {canon === null
                     ? t("writing.settings.canonUnset")
                     : canonName !== undefined
@@ -1017,7 +1017,7 @@ function SettingsForm({
                   <button
                     type="button"
                     onClick={() => setCreating(true)}
-                    className={`flex h-9 w-full items-center justify-center gap-1.5 rounded border border-dashed border-border bg-surface-container-lowest text-label text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
+                    className={`flex h-9 w-full items-center justify-center gap-1.5 rounded-[var(--radius-sm)] border border-dashed border-border bg-surface-container-lowest text-label text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
                   >
                     <Icon name="plus" size={14} />
                     {t("writing.settings.seriesCreate")}
@@ -1042,7 +1042,7 @@ function SettingsForm({
               ruling forbids. The door routes at the profile section's
               address, held while edits stand like every close path. */}
           <section aria-label={t("writing.settings.profileDoor.label")} className="border-t border-rule pt-6">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded border border-border bg-surface-container p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-sm)] border border-border bg-surface-container p-4">
               <div className="flex min-w-0 items-center gap-2.5">
                 <span className="shrink-0 text-primary">
                   <Icon name="person" size={17} />
@@ -1058,7 +1058,7 @@ function SettingsForm({
                   onClose();
                   void navigate({ to: "/settings", hash: "profil-sektion" });
                 }}
-                className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded border border-border bg-surface-container-lowest px-3 text-label font-medium text-primary transition-colors hover:bg-surface-container ${FOCUS} ${busy || dirty ? "cursor-not-allowed opacity-50" : ""}`}
+                className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[var(--radius-sm)] border border-border bg-surface-container-lowest px-3 text-label font-medium text-primary transition-colors hover:bg-surface-container ${FOCUS} ${busy || dirty ? "cursor-not-allowed opacity-50" : ""}`}
               >
                 {t("writing.settings.profileDoor.action")}
                 <Icon name="arrowRight" size={14} />

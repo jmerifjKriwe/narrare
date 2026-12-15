@@ -159,7 +159,7 @@ describe("Task 8 pins: the leave guard's face (written pre-swap)", () => {
     // Task 8 sanctioned delta (§3(e)): panel and scrim gain
     // overscroll-behavior: contain; every other string is byte-identical.
     expect(dialog.className).toBe(
-      "w-full max-w-xs space-y-2.5 rounded-lg border border-border bg-panel p-4 text-center shadow-overlay [overscroll-behavior:contain]",
+      "w-full max-w-xs space-y-2.5 rounded-[var(--radius-control)] border border-border bg-panel p-4 text-center shadow-overlay [overscroll-behavior:contain]",
     );
     expect((dialog.parentElement as HTMLElement).className).toBe(
       "fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[1px] [overscroll-behavior:contain]",
@@ -177,11 +177,11 @@ describe("Task 8 pins: the leave guard's face (written pre-swap)", () => {
 
     const stay = screen.getByRole("button", { name: catalogText(de, "writing.workspace.guard.stay") });
     expect(stay.className.trim()).toBe(
-      "rounded bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-opacity hover:opacity-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus",
+      "rounded-[var(--radius-sm)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-card transition-opacity hover:opacity-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus",
     );
     const discard = screen.getByRole("button", { name: catalogText(de, "writing.workspace.guard.discard") });
     expect(discard.className.trim()).toBe(
-      "rounded border border-danger/40 px-2.5 py-1.5 text-meta font-medium text-danger transition-colors hover:bg-danger/10 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus",
+      "rounded-[var(--radius-sm)] border border-danger/40 px-2.5 py-1.5 text-meta font-medium text-danger transition-colors hover:bg-danger/10 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus",
     );
     // No cross stands beside the two answers.
     expect(within(dialog).getAllByRole("button")).toHaveLength(2);

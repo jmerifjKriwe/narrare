@@ -382,7 +382,7 @@ describe("Task 8 pins: the tree dialogs' faces (written pre-swap)", () => {
     // Task 8 sanctioned deltas: §3(e) overscroll on panel/scrim and the
     // §3(a) shared-Button footer pair at sm (below); all else identical.
     expect(dialog.className).toBe(
-      "w-full max-w-sm space-y-3 rounded-lg border border-border bg-panel p-5 shadow-overlay [overscroll-behavior:contain]",
+      "w-full max-w-sm space-y-3 rounded-[var(--radius-control)] border border-border bg-panel p-5 shadow-overlay [overscroll-behavior:contain]",
     );
     const scrim = dialog.parentElement as HTMLElement;
     expect(scrim.className).toBe(
@@ -394,7 +394,7 @@ describe("Task 8 pins: the tree dialogs' faces (written pre-swap)", () => {
 
     const cross = screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.close") });
     expect(cross.className.trim()).toBe(
-      "rounded p-0.5 text-muted transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus",
+      "rounded-[var(--radius-sm)] p-0.5 text-muted transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus",
     );
     // The footer pair at the shared Button sm rung (measured bespoke row
     // 31.04px -> h-8 32px, §3(a)): labels and gating unchanged.
@@ -411,7 +411,7 @@ describe("Task 8 pins: the tree dialogs' faces (written pre-swap)", () => {
     const held = screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.close") }) as HTMLButtonElement;
     expect(held.disabled).toBe(true);
     expect(held.className.trim()).toBe(
-      "rounded p-0.5 text-muted transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus cursor-not-allowed opacity-50",
+      "rounded-[var(--radius-sm)] p-0.5 text-muted transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus cursor-not-allowed opacity-50",
     );
   });
 
@@ -427,7 +427,7 @@ describe("Task 8 pins: the tree dialogs' faces (written pre-swap)", () => {
     ));
     const dialog = screen.getByRole("alertdialog");
     expect(dialog.className).toBe(
-      "w-full max-w-xs space-y-2.5 rounded-lg border border-border bg-panel p-4 text-center shadow-overlay [overscroll-behavior:contain]",
+      "w-full max-w-xs space-y-2.5 rounded-[var(--radius-control)] border border-border bg-panel p-4 text-center shadow-overlay [overscroll-behavior:contain]",
     );
     expect((dialog.parentElement as HTMLElement).className).toBe(
       "fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[1px] [overscroll-behavior:contain]",

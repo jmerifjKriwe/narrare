@@ -833,14 +833,14 @@ describe("Task 3 pins: the shared-Dialog face contract (panel, heading, cross, b
   // [overscroll-behavior:contain] at render; the consts alone lack it).
   const FOCUS_RING = "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
   const FORM_PANEL_PIN =
-    "max-h-[calc(100vh-2rem)] w-full max-w-sm space-y-3 overflow-y-auto rounded-lg border border-border bg-panel p-5 shadow-overlay [overscroll-behavior:contain]";
+    "max-h-[calc(100vh-2rem)] w-full max-w-sm space-y-3 overflow-y-auto rounded-[var(--radius-control)] border border-border bg-panel p-5 shadow-overlay [overscroll-behavior:contain]";
   const CONFIRM_PANEL_PIN =
-    "max-h-[calc(100vh-2rem)] w-full max-w-xs space-y-2.5 overflow-y-auto rounded-lg border border-border bg-panel p-4 text-center shadow-overlay [overscroll-behavior:contain]";
+    "max-h-[calc(100vh-2rem)] w-full max-w-xs space-y-2.5 overflow-y-auto rounded-[var(--radius-control)] border border-border bg-panel p-4 text-center shadow-overlay [overscroll-behavior:contain]";
   const SCRIM_PIN =
     "fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[1px] [overscroll-behavior:contain]";
   const SERIF_HEADING_PIN = "[font-family:var(--font-serif)] text-body font-semibold text-foreground";
   const CROSS_PIN =
-    "flex h-6 w-6 items-center justify-center rounded text-muted transition-colors hover:text-foreground " +
+    "flex h-6 w-6 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:text-foreground " +
     FOCUS_RING;
 
   it("form face: exact panel/scrim strings, serif heading wired by id, one cross — enabled pristine, held while dirty", () => {

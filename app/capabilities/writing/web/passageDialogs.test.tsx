@@ -141,7 +141,7 @@ describe("the passage picker", () => {
     // overscroll-behavior: contain — the picker panel string carries it
     // spelled out; every other string is byte-identical.
     expect(dialog.className).toBe(
-      "max-h-[85vh] w-full max-w-lg space-y-3 overflow-y-auto rounded-lg border border-border bg-panel p-5 shadow-overlay [overscroll-behavior:contain]",
+      "max-h-[85vh] w-full max-w-lg space-y-3 overflow-y-auto rounded-[var(--radius-control)] border border-border bg-panel p-5 shadow-overlay [overscroll-behavior:contain]",
     );
     const scrim = dialog.parentElement as HTMLElement;
     expect(scrim.className).toBe(
@@ -157,7 +157,7 @@ describe("the passage picker", () => {
     // Pristine cross: the bespoke h-6 face, enabled.
     const cross = within(dialog).getByRole("button", { name: catalogText(de, "writing.workspace.crud.close") });
     expect(cross.className.trim()).toBe(
-      "flex h-6 w-6 items-center justify-center rounded text-muted transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus",
+      "flex h-6 w-6 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus",
     );
     expect((cross as HTMLButtonElement).disabled).toBe(false);
 
@@ -214,7 +214,7 @@ describe("the passage picker", () => {
 
     const cross = screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.close") });
     expect(cross.className.trim()).toBe(
-      "flex h-6 w-6 items-center justify-center rounded text-muted transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus cursor-not-allowed opacity-50",
+      "flex h-6 w-6 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus cursor-not-allowed opacity-50",
     );
 
     settleAttach(reply.post("/api/writing/scenes/{scene_id}/passages", 201, PASSAGE));
@@ -229,7 +229,7 @@ describe("the detach confirm", () => {
     const dialog = screen.getByRole("alertdialog");
     expect(dialog.getAttribute("aria-modal")).toBe("true");
     expect(dialog.className).toBe(
-      "w-full max-w-xs space-y-2.5 rounded-lg border border-border bg-panel p-4 text-center shadow-overlay [overscroll-behavior:contain]",
+      "w-full max-w-xs space-y-2.5 rounded-[var(--radius-control)] border border-border bg-panel p-4 text-center shadow-overlay [overscroll-behavior:contain]",
     );
     const scrim = dialog.parentElement as HTMLElement;
     expect(scrim.className).toBe(
@@ -257,10 +257,10 @@ describe("the detach confirm", () => {
     // The bespoke door faces verbatim (no busy-label swap exists here).
     // Trimmed: the bespoke template leaves a trailing space while enabled.
     expect(buttons[0]!.className.trim()).toBe(
-      "rounded bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity] hover:opacity-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus",
+      "rounded-[var(--radius-sm)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-card transition-[opacity] hover:opacity-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus",
     );
     expect(buttons[1]!.className.trim()).toBe(
-      "inline-flex items-center gap-1.5 rounded border border-danger/40 px-2.5 py-1.5 text-meta font-medium text-danger transition-colors hover:bg-danger/10 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus",
+      "inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-danger/40 px-2.5 py-1.5 text-meta font-medium text-danger transition-colors hover:bg-danger/10 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus",
     );
   });
 

@@ -137,7 +137,7 @@ export function GoalSetterDialog({
       headingId={headingId}
       closeLabel={t("writing.workspace.crud.close")}
       showCloseButton={false}
-      panelClassName="w-full max-w-sm space-y-3 rounded-lg border border-border bg-panel p-5 shadow-overlay [overscroll-behavior:contain]"
+      panelClassName="w-full max-w-sm space-y-3 rounded-[var(--radius-control)] border border-border bg-panel p-5 shadow-overlay [overscroll-behavior:contain]"
       scrimDismiss={!busy && !dirty}
       {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
       openerId={openerId}

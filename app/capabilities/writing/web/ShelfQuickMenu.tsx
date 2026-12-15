@@ -287,7 +287,7 @@ export function ShelfQuickMenu({
           disabled: busyAny,
           confirm: {
             icon: (
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded border border-border bg-surface-container-low text-primary">
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--radius-sm)] border border-border bg-surface-container-low text-primary">
                 <Icon name="archive" size={16} />
               </div>
             ),
@@ -345,13 +345,13 @@ export function ShelfQuickMenu({
         showTriggerIndicator={false}
         triggerClassName={({ open }) =>
           open
-            ? `flex h-7 w-7 items-center justify-center rounded-md border border-primary bg-surface text-primary shadow-sm transition-colors ${FOCUS}`
-            : `flex h-7 w-7 items-center justify-center rounded-md border border-border bg-surface text-muted shadow-sm transition-colors hover:text-foreground ${FOCUS}`
+            ? `flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] border border-primary bg-surface text-primary shadow-card transition-colors ${FOCUS}`
+            : `flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] border border-border bg-surface text-muted shadow-card transition-colors hover:text-foreground ${FOCUS}`
         }
         panelClassName={
           staged
-            ? "absolute right-0 top-full z-50 mt-1 w-64 rounded-xl border border-outline-variant bg-surface-container-lowest p-4 shadow-lg"
-            : "absolute right-0 top-full z-50 mt-1 w-64 rounded-xl border border-outline-variant bg-surface-container-lowest p-1.5 shadow-lg"
+            ? "absolute right-0 top-full z-50 mt-1 w-64 rounded-[var(--radius-surface)] border border-outline-variant bg-surface-container-lowest p-4 shadow-overlay"
+            : "absolute right-0 top-full z-50 mt-1 w-64 rounded-[var(--radius-surface)] border border-outline-variant bg-surface-container-lowest p-1.5 shadow-overlay"
         }
         panelStyle={surfaceStyle !== undefined ? { ...surfaceStyle, width: 256 } : { width: 256 }}
         wrapperClassName="contents"
@@ -366,15 +366,15 @@ export function ShelfQuickMenu({
                 ? "text-secondary hover:bg-surface-container"
                 : "text-foreground hover:bg-surface-container";
           const stateClass = rowBusy ? "bg-surface-container opacity-60" : disabled ? "opacity-40" : "";
-          return `flex w-full items-center gap-2.5 rounded px-2.5 py-1.5 text-left text-label transition-colors ${toneClass} ${stateClass} ${disabled ? "cursor-not-allowed" : ""} ${FOCUS}`;
+          return `flex w-full items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-left text-label transition-colors ${toneClass} ${stateClass} ${disabled ? "cursor-not-allowed" : ""} ${FOCUS}`;
         }}
         stageClassName="flex items-start gap-2.5"
         stageDoorsClassName="mt-3 flex items-center justify-end gap-2 border-t border-rule pt-2"
         cancelClassName={({ busy: stageBusy }) =>
-          `rounded border border-border px-2.5 py-1.5 text-meta text-muted transition-colors hover:bg-surface-container-low ${FOCUS} ${stageBusy ? "cursor-not-allowed opacity-50" : ""}`
+          `rounded-[var(--radius-sm)] border border-border px-2.5 py-1.5 text-meta text-muted transition-colors hover:bg-surface-container-low ${FOCUS} ${stageBusy ? "cursor-not-allowed opacity-50" : ""}`
         }
         confirmClassName={({ busy: stageBusy }) =>
-          `inline-flex items-center gap-1.5 rounded border border-primary/20 bg-surface-container-low px-3 py-1.5 text-meta font-semibold text-primary transition-colors hover:bg-secondary-container ${FOCUS} ${stageBusy ? "cursor-not-allowed opacity-60" : ""}`
+          `inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-primary/20 bg-surface-container-low px-3 py-1.5 text-meta font-semibold text-primary transition-colors hover:bg-secondary-container ${FOCUS} ${stageBusy ? "cursor-not-allowed opacity-60" : ""}`
         }
         closeDisabled={busyAny}
         triggerDisabled={busyAny}
@@ -405,7 +405,7 @@ export function ShelfQuickMenu({
         <div
           role="alert"
           style={surfaceStyle}
-          className="absolute right-0 top-full z-40 mt-1 w-64 rounded-lg border border-rule border-l-2 border-l-danger bg-surface-container-lowest p-2.5 shadow-lg"
+          className="absolute right-0 top-full z-40 mt-1 w-64 rounded-[var(--radius-control)] border border-rule border-l-2 border-l-danger bg-surface-container-lowest p-2.5 shadow-overlay"
         >
           <div className="flex items-start gap-1.5">
             <span className="mt-0.5 shrink-0 text-danger">

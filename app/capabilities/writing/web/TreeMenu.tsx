@@ -81,7 +81,7 @@ export function TreeMenu({
     return () => onOpenChangeRef.current?.(false);
   }, []);
 
-  const rowFace = `flex w-full items-center gap-2.5 rounded px-2.5 py-1.5 text-left text-label text-foreground transition-colors hover:bg-surface-container ${FOCUS}`;
+  const rowFace = `flex w-full items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-left text-label text-foreground transition-colors hover:bg-surface-container ${FOCUS}`;
 
   const items: MenuEntry[] = [
     { type: "header", key: "eyebrow", content: label },
@@ -138,17 +138,17 @@ export function TreeMenu({
       triggerContent={<Icon name="moreVert" size={14} />}
       showTriggerIndicator={false}
       triggerClassName={({ open: menuOpen }) =>
-        `flex h-6 min-w-6 shrink-0 items-center justify-center rounded text-muted transition-colors hover:text-foreground ${FOCUS} ${
+        `flex h-6 min-w-6 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:text-foreground ${FOCUS} ${
           menuOpen ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
         }`
       }
-      panelClassName="z-50 rounded-xl border border-outline-variant bg-surface-container-lowest p-1.5 shadow-lg"
+      panelClassName="z-50 rounded-[var(--radius-surface)] border border-outline-variant bg-surface-container-lowest p-1.5 shadow-overlay"
       panelStyle={{ width: PANEL_WIDTH }}
       wrapperClassName="contents"
       headerEntryClassName="mb-1 border-b border-rule px-2.5 py-1 text-eyebrow font-semibold uppercase tracking-wider text-muted"
       itemClassName={({ key }) =>
         key === "delete"
-          ? `flex w-full items-center gap-2.5 rounded px-2.5 py-1.5 text-left text-label text-danger transition-colors hover:bg-danger/10 ${FOCUS}`
+          ? `flex w-full items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-left text-label text-danger transition-colors hover:bg-danger/10 ${FOCUS}`
           : rowFace
       }
       open={open}

@@ -231,10 +231,10 @@ export function HelpCentreDialog({
       returnFocusId={returnFocus}
       onClose={onClose}
       panelTestId="help-centre-dialog"
-      panelClassName="relative flex max-h-[85vh] w-full max-w-4xl flex-col rounded-lg border border-border bg-surface-container-lowest shadow-overlay [overscroll-behavior:contain]"
+      panelClassName="relative flex max-h-[85vh] w-full max-w-4xl flex-col rounded-[var(--radius-control)] border border-border bg-surface-container-lowest shadow-overlay [overscroll-behavior:contain]"
       headerClassName="flex items-start justify-between gap-4 border-b border-rule px-6 py-4"
       childrenClassName="flex min-h-0 flex-1 flex-col"
-      crossClassName={`shrink-0 rounded p-1 text-muted transition-colors hover:bg-surface-container-low hover:text-foreground ${FOCUS}`}
+      crossClassName={`shrink-0 rounded-[var(--radius-sm)] p-1 text-muted transition-colors hover:bg-surface-container-low hover:text-foreground ${FOCUS}`}
       closeContent={<Icon name="cross" size={16} />}
     >
       {topics.length === 0 ? (
@@ -268,7 +268,7 @@ export function HelpCentreDialog({
                                 setPickedId(topic.id);
                               }
                             }}
-                            className={`w-full rounded px-2.5 py-1.5 text-left text-label transition-colors ${FOCUS} ${
+                            className={`w-full rounded-[var(--radius-sm)] px-2.5 py-1.5 text-left text-label transition-colors ${FOCUS} ${
                               active
                                 ? "bg-surface-container font-semibold text-primary"
                                 : "text-foreground hover:bg-surface-container-low"
@@ -294,7 +294,7 @@ export function HelpCentreDialog({
                 </h3>
               )}
               {selected?.fallback === true && (
-                <p className="mb-3 rounded border border-rule bg-panel px-2.5 py-1.5 text-meta text-muted">
+                <p className="mb-3 rounded-[var(--radius-sm)] border border-rule bg-panel px-2.5 py-1.5 text-meta text-muted">
                   {t("shell.help.fallback")}
                 </p>
               )}

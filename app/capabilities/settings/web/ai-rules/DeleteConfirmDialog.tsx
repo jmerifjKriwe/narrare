@@ -77,7 +77,7 @@ export function DeleteConfirmDialog({
       badgePlacement="leading"
       leadingColumnClassName=""
       headerClassName="flex items-start gap-3"
-      panelClassName="w-full max-w-sm space-y-3 rounded-lg border border-border bg-panel p-4 shadow-overlay [overscroll-behavior:contain]"
+      panelClassName="w-full max-w-sm space-y-3 rounded-[var(--radius-control)] border border-border bg-panel p-4 shadow-overlay [overscroll-behavior:contain]"
       showCloseButton={false}
       closeLabel={t("settings.ai.cancel")}
       role="alertdialog"
@@ -91,7 +91,7 @@ export function DeleteConfirmDialog({
           type="button"
           ref={cancelRef}
           onClick={onClose}
-          className={`rounded-[var(--radius-control)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 ${FOCUS}`}
+          className={`rounded-[var(--radius-control)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-card transition-[opacity,background-color] hover:opacity-95 ${FOCUS}`}
         >
           {t("settings.ai.cancel")}
         </button>
