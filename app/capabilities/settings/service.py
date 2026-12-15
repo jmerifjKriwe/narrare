@@ -11,20 +11,38 @@ explicit source a new book inherits from.
 from typing import TYPE_CHECKING
 from uuid import UUID  # noqa: TC003
 
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
+from app.capabilities.settings.voice_errors import (
+    AuthorVoiceProfileNotFoundError,
+    InvalidAuthorVoiceProfileError,
+)
 from app.kernel.auth import SetupRequiredError
-from app.kernel.contracts.models import User
+from app.kernel.contracts.models import Novel, User
+from app.kernel.contracts.voice_profile import (
+    LIST_FIELDS,
+    VOICE_PROFILE_SHAPE_VERSION,
+    VoiceProfile,
+    VoiceProfileRepository,
+    normalize_voice_list,
+    validate_subject_fields,
+)
 from app.kernel.updates.constants import UPDATE_CHECK_INTERVAL_DEFAULT
 
 if TYPE_CHECKING:
-    from app.capabilities.settings.schemas import SettingsUpdate
+    from app.capabilities.settings.schemas import AuthorVoiceProfileUpdate, SettingsUpdate
 
 
 class SettingsService:
     def __init__(self, session: AsyncSession, user_id: UUID) -> None:
         self.session = session
         self.user_id = user_id
+        # The author subject rides the kernel voice-profile repository
+        # (contract 2.3 D1): settings owns no repository of its own, and
+        # every read through it is narrowed to this user (rule 4).
+        self.voice_profiles = VoiceProfileRepository(session, user_id)
 
     async def read(self) -> User | None:
         # No row yet: an uninstalled instance has no preferences, and a read
@@ -88,3 +106,94 @@ class SettingsService:
         user.theme = theme
         await self.session.commit()
         return user.theme
+
+    async def _owned_novel(self, novel_id: UUID) -> Novel:
+        """The novel or the seam's 404: an absent or another user's book is
+        one answer (rule 4) — a foreign scope is never resolved or written."""
+        novel = await self.session.scalar(
+            select(Novel).where(Novel.id == novel_id, Novel.user_id == self.user_id)
+        )
+        if novel is None:
+            raise AuthorVoiceProfileNotFoundError("novel not found")
+        return novel
+
+    async def read_author_voice_profile(self, novel_id: UUID | None) -> VoiceProfile:
+        """The resolved author row for a scope (spec A1): the novel's own
+        override row wins, else the user-wide default row, else the 404 the
+        UI renders blank (G5). A named novel must be the user's — an absent
+        or foreign novel answers the same 404, before any resolution."""
+        if novel_id is not None:
+            await self._owned_novel(novel_id)
+            row = await self.voice_profiles.by_author_scope(novel_id)
+            if row is not None:
+                return row
+        row = await self.voice_profiles.by_author_scope(None)
+        if row is None:
+            raise AuthorVoiceProfileNotFoundError("voice profile not found")
+        return row
+
+    async def write_author_voice_profile(
+        self, novel_id: UUID | None, changes: AuthorVoiceProfileUpdate
+    ) -> VoiceProfile:
+        """Create or update the author row at the addressed scope only.
+
+        Absent novel_id is the user-wide default; a novel_id addresses that
+        book's override row and never moves between rows. entity_id stays
+        NULL (the kernel CHECK), origin records "user" on every user PATCH,
+        and meta is read-only — the update schema carries editable fields
+        only, so a meta fact in the body changes nothing. List fields
+        normalise (trim, drop blanks, dedupe keep-first) and blank text
+        clears to NULL, exactly like the character seam. The psychological
+        block is refused through the kernel validate_subject_fields rule
+        (400). Commit and return the row.
+        """
+        user = await self.session.get(User, self.user_id)
+        if user is None:
+            raise SetupRequiredError
+        if novel_id is not None:
+            await self._owned_novel(novel_id)
+        provided = changes.model_fields_set
+        try:
+            validate_subject_fields("author", provided)
+        except ValueError as error:
+            raise InvalidAuthorVoiceProfileError(str(error)) from None
+        row = await self.voice_profiles.by_author_scope(novel_id)
+        if row is None:
+            candidate = VoiceProfile(
+                user_id=self.user_id,
+                subject_kind="author",
+                entity_id=None,
+                novel_id=novel_id,
+                origin="user",
+                shape_version=VOICE_PROFILE_SHAPE_VERSION,
+            )
+            self.session.add(candidate)
+            try:
+                async with self.session.begin_nested():
+                    await self.session.flush()
+            except IntegrityError:
+                # A concurrent first PATCH created the scope's row between
+                # the read above and this insert (the author partial
+                # uniques): roll the failed flush back, and the winner —
+                # committed, hence visible to the re-read — takes the
+                # update below instead of a 500. The character seam's
+                # recovery, on the author scope.
+                await self.session.rollback()
+                row = await self.voice_profiles.by_author_scope(novel_id)
+                if row is None:
+                    raise
+            else:
+                row = candidate
+        for field in provided:
+            value = getattr(changes, field)
+            if field in LIST_FIELDS:
+                setattr(row, field, normalize_voice_list(value))
+            elif value is None or (isinstance(value, str) and value.strip() == ""):
+                setattr(row, field, None)
+            elif isinstance(value, str):
+                setattr(row, field, value.strip())
+            else:
+                setattr(row, field, value)
+        row.origin = "user"
+        await self.session.commit()
+        return row

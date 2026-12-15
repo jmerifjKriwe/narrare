@@ -5,9 +5,9 @@
  * (top bar, icon rail) also reads.
  */
 
-import { useMutation, type UseMutationResult } from "@tanstack/react-query";
+import { useMutation, useQuery, type UseMutationResult, type UseQueryResult } from "@tanstack/react-query";
 
-import { client } from "@shell/lib/api/client";
+import { client, type AuthorVoiceProfile } from "@shell/lib/api/client";
 import { queryClient, refused } from "@shell/lib/query";
 
 /** The fields a settings save may carry: the profile's two, the update
@@ -84,6 +84,81 @@ export function useUpdateSettings(): UseMutationResult<
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["settings"] });
       void queryClient.invalidateQueries({ queryKey: ["activity"] });
+    },
+  });
+}
+
+/** The author voice profile's editable fields (contract 2.3): exactly the
+ *  PATCH body's shape — the shared core, the one-per-line lists as arrays,
+ *  and the narrative extension. The psychological block never rides: the
+ *  server refuses it for an author subject. */
+export type AuthorVoiceProfileChanges = {
+  diction?: string | null;
+  syntax_habits?: string | null;
+  rhythm_cadence?: string | null;
+  speech_habits?: string | null;
+  address_forms?: string | null;
+  catchphrases?: string[];
+  taboo_words?: string[];
+  example_lines?: string[];
+  narrative_person?: string | null;
+  tense?: string | null;
+  pov_habits?: string | null;
+  narrator_distance?: string | null;
+};
+
+/** The resolved author voice profile for one scope (contract 2.3): a novel
+ *  scope resolves override -> user-wide default server-side; 404 is the
+ *  honest empty at both scopes, so the query carries the status and the
+ *  form renders the blank fields on it — never a fabricated row. */
+export function useAuthorVoiceProfileQuery(
+  novelId: string | null,
+): UseQueryResult<AuthorVoiceProfile> {
+  return useQuery({
+    queryKey: ["settings", "author-voice-profile", novelId ?? "default"],
+    queryFn: async () => {
+      const { data, error, response } =
+        novelId === null
+          ? await client.GET("/api/settings/voice-profile")
+          : await client.GET("/api/settings/voice-profile", {
+              params: { query: { novel_id: novelId } },
+            });
+      if (!response.ok || !data) {
+        throw refused("author voice profile unavailable", response, error);
+      }
+      return data;
+    },
+  });
+}
+
+/** Upsert the author voice profile at the addressed scope: absent novel is
+ *  the user-wide default, a novel id is that book's override row. On
+ *  settling the scope's read re-asks, so the form re-renders from the
+ *  server's row (normalised lists included), never from a guess. */
+export function useUpdateAuthorVoiceProfile(): UseMutationResult<
+  AuthorVoiceProfile,
+  Error,
+  { novelId: string | null; changes: AuthorVoiceProfileChanges }
+> {
+  return useMutation({
+    mutationFn: async (input: {
+      novelId: string | null;
+      changes: AuthorVoiceProfileChanges;
+    }) => {
+      const { data, error, response } =
+        input.novelId === null
+          ? await client.PATCH("/api/settings/voice-profile", { body: input.changes })
+          : await client.PATCH("/api/settings/voice-profile", {
+              params: { query: { novel_id: input.novelId } },
+              body: input.changes,
+            });
+      if (!response.ok || !data) throw refused("author voice profile update refused", response, error);
+      return data;
+    },
+    onSettled: (_data, _error, input) => {
+      void queryClient.invalidateQueries({
+        queryKey: ["settings", "author-voice-profile", input.novelId ?? "default"],
+      });
     },
   });
 }

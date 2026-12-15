@@ -1563,6 +1563,40 @@ export interface paths {
         patch: operations["update_theme_api_settings_theme_patch"];
         trace?: never;
     };
+    "/api/settings/voice-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Author Voice Profile
+         * @description The resolved author voice profile.
+         *
+         *     Resolution (spec A1): the novel's override row wins, else the user-wide
+         *     default row. Raise HTTP 404 when neither stands yet (the UI renders the
+         *     blank form), or when the named novel is absent or another user's.
+         */
+        get: operations["get_author_voice_profile_api_settings_voice_profile_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Author Voice Profile
+         * @description Upsert the author voice profile at the addressed scope.
+         *
+         *     Absent novel_id writes the user-wide default; a novel_id writes that
+         *     book's override row. Meta is read-only and a user PATCH records
+         *     origin="user". Raise HTTP 404 for an absent or foreign novel, HTTP 400
+         *     for a psychological field on the author subject, and HTTP 409 before
+         *     setup.
+         */
+        patch: operations["update_author_voice_profile_api_settings_voice_profile_patch"];
+        trace?: never;
+    };
     "/api/setup": {
         parameters: {
             query?: never;
@@ -2372,6 +2406,129 @@ export interface components {
             output_profile?: string | number | null;
             /** Profile Id */
             profile_id: string | null;
+        };
+        /**
+         * AuthorVoiceProfileRead
+         * @description The author subject's row (contract 2.3): the shared core plus the
+         *     narrative extension, with the provenance block every row carries. The
+         *     psychological fields ride as their stored NULLs — the shape is the
+         *     kernel's one row shape, identical to the character read's. novel_id
+         *     NULL is the user-wide default; a resolved per-novel read may answer
+         *     the default row, so the row's own scope is the honest answer here.
+         */
+        AuthorVoiceProfileRead: {
+            /** Address Forms */
+            address_forms: string | null;
+            /** Analysis Run Id */
+            analysis_run_id: string | null;
+            /** Catchphrases */
+            catchphrases: string[];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Diction */
+            diction: string | null;
+            /** Entity Id */
+            entity_id: string | null;
+            /** Evidence Span Ids */
+            evidence_span_ids: string[];
+            /** Example Lines */
+            example_lines: string[];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Lie */
+            lie: string | null;
+            /** Narrative Person */
+            narrative_person: string | null;
+            /** Narrator Distance */
+            narrator_distance: string | null;
+            /** Need */
+            need: string | null;
+            /** Novel Id */
+            novel_id: string | null;
+            /** Origin */
+            origin: string;
+            /** Pov Habits */
+            pov_habits: string | null;
+            /** Prompt Key */
+            prompt_key: string | null;
+            /** Prompt Version */
+            prompt_version: string | null;
+            /** Rhythm Cadence */
+            rhythm_cadence: string | null;
+            /** Shape Version */
+            shape_version: string;
+            /** Speech Habits */
+            speech_habits: string | null;
+            /** Subject Kind */
+            subject_kind: string;
+            /** Syntax Habits */
+            syntax_habits: string | null;
+            /** Taboo Words */
+            taboo_words: string[];
+            /** Tense */
+            tense: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+            /** Want */
+            want: string | null;
+        };
+        /**
+         * AuthorVoiceProfileUpdate
+         * @description The author PATCH body: editable fields only, meta read-only.
+         *
+         *     Origin, prompt, shape, evidence and run facts are not carried here:
+         *     a client sending them changes nothing, and a user PATCH records
+         *     origin="user" (spec 5.4). The psychological fields (want/need/lie)
+         *     ARE carried — deliberately, mirroring the character seam's choice —
+         *     so the service can refuse them for an author subject through the
+         *     kernel validate_subject_fields rule (400), never silently ignore
+         *     them. model_fields_set tells a carried change from a missing one.
+         */
+        AuthorVoiceProfileUpdate: {
+            /** Address Forms */
+            address_forms?: string | null;
+            /** Catchphrases */
+            catchphrases?: string[] | null;
+            /** Diction */
+            diction?: string | null;
+            /** Example Lines */
+            example_lines?: string[] | null;
+            /** Lie */
+            lie?: string | null;
+            /** Narrative Person */
+            narrative_person?: string | null;
+            /** Narrator Distance */
+            narrator_distance?: string | null;
+            /** Need */
+            need?: string | null;
+            /** Pov Habits */
+            pov_habits?: string | null;
+            /** Rhythm Cadence */
+            rhythm_cadence?: string | null;
+            /** Speech Habits */
+            speech_habits?: string | null;
+            /** Syntax Habits */
+            syntax_habits?: string | null;
+            /** Taboo Words */
+            taboo_words?: string[] | null;
+            /** Tense */
+            tense?: string | null;
+            /** Want */
+            want?: string | null;
         };
         /** Body_import_novel_api_writing_novels_import_post */
         Body_import_novel_api_writing_novels_import_post: {
@@ -9945,6 +10102,122 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    get_author_voice_profile_api_settings_voice_profile_get: {
+        parameters: {
+            query?: {
+                novel_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorVoiceProfileRead"];
+                };
+            };
+            /** @description No voice profile at the resolved scope, or the novel is absent or another user's */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
+                };
+            };
+            /** @description A framework field list */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsValidationBody"];
+                };
+            };
+            /** @description A server fault answers 500, with no body the client reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    update_author_voice_profile_api_settings_voice_profile_patch: {
+        parameters: {
+            query?: {
+                novel_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AuthorVoiceProfileUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorVoiceProfileRead"];
+                };
+            };
+            /** @description A field the author subject may not carry */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
+                };
+            };
+            /** @description The novel is absent or another user's */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
+                };
+            };
+            /** @description Setup required */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
+                };
+            };
+            /** @description A framework field list */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsValidationBody"];
+                };
+            };
+            /** @description A server fault answers 500, with no body the client reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

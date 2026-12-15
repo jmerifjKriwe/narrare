@@ -1,0 +1,274 @@
+// @vitest-environment jsdom
+/**
+ * The Stimmprofil section (contract 2.3, Task 3) — the settings surface's
+ * third dirty form. The pins: a 404 opens the honest blank form (no row, no
+ * invented content); a stored row renders its answers per scope; the scope
+ * picker addresses the row being edited (a book without an override opens
+ * on the resolved default, its badge naming the book); the save is
+ * diff-only at the addressed scope; discard restores the baseline.
+ *
+ * The API client is mocked at its module boundary; the query client and the
+ * locale catalog are the real ones, so the assertions read the words a
+ * writer would see.
+ */
+import { QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, configure, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@shell/lib/api/client", () => ({
+  client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
+}));
+
+import type { AuthorVoiceProfile } from "@shell/lib/api/client";
+import type { MessageKey } from "@shell/lib/i18n";
+import { applyLocale } from "@shell/lib/locale";
+import { queryClient } from "@shell/lib/query";
+import { apiMock, reply } from "@shell/lib/test/api";
+import { catalogText, de } from "@shell/lib/test/catalogs";
+import { novel } from "@shell/lib/test/fixtures";
+
+import { AuthorVoiceProfileForm } from "./AuthorVoiceProfileForm";
+
+const api = apiMock();
+
+configure({ asyncUtilTimeout: 5000 });
+
+const BOOK_ID = "22222222-2222-4222-8222-222222222222";
+
+let defaultRow: AuthorVoiceProfile | null;
+let novelRow: AuthorVoiceProfile | null;
+let novelsList: ReturnType<typeof novel>[];
+
+function voiceRow(overrides: Partial<AuthorVoiceProfile> = {}): AuthorVoiceProfile {
+  return {
+    id: "33333333-3333-4333-8333-333333333333",
+    user_id: "11111111-1111-4111-8111-111111111111",
+    subject_kind: "author",
+    entity_id: null,
+    novel_id: null,
+    diction: null,
+    syntax_habits: null,
+    rhythm_cadence: null,
+    speech_habits: null,
+    address_forms: null,
+    catchphrases: [],
+    taboo_words: [],
+    example_lines: [],
+    want: null,
+    need: null,
+    lie: null,
+    narrative_person: null,
+    tense: null,
+    pov_habits: null,
+    narrator_distance: null,
+    origin: "user",
+    prompt_key: null,
+    prompt_version: null,
+    shape_version: "voice-profile/1",
+    evidence_span_ids: [],
+    analysis_run_id: null,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+    ...overrides,
+  };
+}
+
+type WireInit = {
+  params?: { query?: { novel_id?: string } };
+  body?: Record<string, unknown>;
+};
+
+function scriptApi() {
+  api.GET.mockImplementation(async (path: string, init?: WireInit) => {
+    if (path === "/api/writing/novels") return reply.get("/api/writing/novels", 200, novelsList);
+    if (path === "/api/settings/voice-profile") {
+      const novelId = init?.params?.query?.novel_id;
+      const row = novelId !== undefined ? (novelRow ?? defaultRow) : defaultRow;
+      if (row === null) {
+        return reply.get("/api/settings/voice-profile", 404, { detail: "voice profile not found" });
+      }
+      return reply.get("/api/settings/voice-profile", 200, row);
+    }
+    throw new Error(`unexpected request: ${path}`);
+  });
+  api.PATCH.mockImplementation(async (path: string, init?: WireInit) => {
+    if (path !== "/api/settings/voice-profile") throw new Error(`unexpected request: ${path}`);
+    const novelId = init?.params?.query?.novel_id ?? null;
+    const current =
+      novelId !== null ? (novelRow ?? voiceRow({ novel_id: novelId })) : (defaultRow ?? voiceRow());
+    const merged: AuthorVoiceProfile = {
+      ...current,
+      ...(init?.body as Partial<AuthorVoiceProfile>),
+      novel_id: novelId,
+      updated_at: "2026-01-02T00:00:00Z",
+    };
+    if (novelId !== null) novelRow = merged;
+    else defaultRow = merged;
+    return reply.patch("/api/settings/voice-profile", 200, merged);
+  });
+}
+
+function renderForm() {
+  render(
+    <QueryClientProvider client={queryClient}>
+      <AuthorVoiceProfileForm />
+    </QueryClientProvider>,
+  );
+}
+
+const voicePatches = () => api.PATCH.mock.calls.filter(([path]) => path === "/api/settings/voice-profile");
+
+function field(labelKey: MessageKey): HTMLInputElement | HTMLTextAreaElement {
+  return screen.getByLabelText(catalogText(de, labelKey)) as HTMLInputElement;
+}
+
+function scopeSelect(): HTMLSelectElement {
+  return screen.getByLabelText(catalogText(de, "settings.voice.scope.label")) as HTMLSelectElement;
+}
+
+function saveButton(): HTMLButtonElement {
+  return screen.getByRole("button", { name: catalogText(de, "settings.voice.save") }) as HTMLButtonElement;
+}
+
+beforeEach(() => {
+  api.GET.mockReset();
+  api.PATCH.mockReset();
+  defaultRow = null;
+  novelRow = null;
+  novelsList = [novel({ id: BOOK_ID, title: "Dead Signal" })];
+  scriptApi();
+  queryClient.clear();
+  applyLocale("de");
+});
+
+afterEach(() => {
+  cleanup();
+  queryClient.clear();
+  vi.clearAllMocks();
+  applyLocale(null);
+});
+
+describe("the Stimmprofil section", () => {
+  it("renders the blank form on a 404 — empty means empty, no invented content", async () => {
+    renderForm();
+    expect(
+      await screen.findByRole("heading", { name: catalogText(de, "settings.voice.heading") }),
+    ).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "settings.voice.sub"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "settings.voice.core.heading"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "settings.voice.narrative.heading"))).toBeTruthy();
+    expect(screen.getByText(catalogText(de, "settings.voice.scope.helper"))).toBeTruthy();
+    for (const key of [
+      "settings.voice.core.diction",
+      "settings.voice.core.syntaxHabits",
+      "settings.voice.core.rhythmCadence",
+      "settings.voice.core.speechHabits",
+      "settings.voice.core.addressForms",
+      "settings.voice.core.catchphrases",
+      "settings.voice.core.tabooWords",
+      "settings.voice.core.exampleLines",
+      "settings.voice.narrative.narrativePerson",
+      "settings.voice.narrative.tense",
+      "settings.voice.narrative.povHabits",
+      "settings.voice.narrative.narratorDistance",
+    ] as const) {
+      expect(field(key).value).toBe("");
+    }
+    expect(screen.getAllByText(catalogText(de, "settings.voice.core.onePerLine"))).toHaveLength(3);
+    expect(screen.queryByText(catalogText(de, "settings.voice.dirty"))).toBeNull();
+    expect(saveButton().disabled).toBe(true);
+    expect(scopeSelect().value).toBe("");
+  });
+
+  it("renders the stored default row's answers", async () => {
+    defaultRow = voiceRow({
+      diction: "knapp und klar",
+      tense: "Präsens",
+      catchphrases: ["Hör zu.", "Komm her."],
+    });
+    renderForm();
+    await waitFor(() => expect(field("settings.voice.core.diction").value).toBe("knapp und klar"));
+    expect(field("settings.voice.narrative.tense").value).toBe("Präsens");
+    expect(field("settings.voice.core.catchphrases").value).toBe("Hör zu.\nKomm her.");
+    expect(saveButton().disabled).toBe(true);
+  });
+
+  it("the scope picker addresses the edited row: override for its book, default elsewhere", async () => {
+    defaultRow = voiceRow({ diction: "Standard" });
+    novelRow = voiceRow({ id: "44444444-4444-4444-8444-444444444444", novel_id: BOOK_ID, diction: "Nur dieses Buch" });
+    renderForm();
+    await waitFor(() => expect(field("settings.voice.core.diction").value).toBe("Standard"));
+
+    fireEvent.change(scopeSelect(), { target: { value: BOOK_ID } });
+    await waitFor(() => expect(field("settings.voice.core.diction").value).toBe("Nur dieses Buch"));
+    // The second "Dead Signal" is the scope badge naming the edited book
+    // (the first is the picker's option).
+    expect(screen.getAllByText("Dead Signal").length).toBeGreaterThanOrEqual(2);
+
+    fireEvent.change(scopeSelect(), { target: { value: "" } });
+    await waitFor(() => expect(field("settings.voice.core.diction").value).toBe("Standard"));
+  });
+
+  it("a book without an override opens on the resolved default row", async () => {
+    defaultRow = voiceRow({ diction: "Standard", tense: "Präteritum" });
+    renderForm();
+    await waitFor(() => expect(field("settings.voice.core.diction").value).toBe("Standard"));
+    fireEvent.change(scopeSelect(), { target: { value: BOOK_ID } });
+    await waitFor(() => expect(field("settings.voice.core.diction").value).toBe("Standard"));
+    expect(screen.getAllByText("Dead Signal").length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("the save carries only the dirtied fields at the default scope", async () => {
+    defaultRow = voiceRow({ diction: "Standard", tense: "Präsens" });
+    renderForm();
+    await waitFor(() => expect(field("settings.voice.core.diction").value).toBe("Standard"));
+
+    fireEvent.change(field("settings.voice.core.diction"), { target: { value: "Nuanciert" } });
+    fireEvent.change(field("settings.voice.core.catchphrases"), {
+      target: { value: "Hör zu.\n\nHör zu.\nKomm her." },
+    });
+    expect(screen.getByText(catalogText(de, "settings.voice.dirty"))).toBeTruthy();
+    // While dirty the scope picker rests: discard first, explicitly.
+    expect(scopeSelect().disabled).toBe(true);
+
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(voicePatches().length).toBe(1));
+    const [, init] = voicePatches()[0] as [string, WireInit];
+    expect(init.params).toBeUndefined();
+    expect(init.body).toEqual({ diction: "Nuanciert", catchphrases: ["Hör zu.", "Komm her."] });
+    expect(screen.queryByText(catalogText(de, "settings.voice.dirty"))).toBeNull();
+    expect(field("settings.voice.core.catchphrases").value).toBe("Hör zu.\nKomm her.");
+  });
+
+  it("a per-book save addresses that book's scope with only its dirtied field", async () => {
+    defaultRow = voiceRow({ diction: "Standard", tense: "Präteritum" });
+    renderForm();
+    await waitFor(() => expect(field("settings.voice.core.diction").value).toBe("Standard"));
+    fireEvent.change(scopeSelect(), { target: { value: BOOK_ID } });
+    await waitFor(() => expect(field("settings.voice.narrative.tense").value).toBe("Präteritum"));
+
+    fireEvent.change(field("settings.voice.narrative.tense"), { target: { value: "Präsens" } });
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(voicePatches().length).toBe(1));
+    const [, init] = voicePatches()[0] as [string, WireInit];
+    expect(init.params).toEqual({ query: { novel_id: BOOK_ID } });
+    expect(init.body).toEqual({ tense: "Präsens" });
+  });
+
+  it("discard restores the baseline and frees the scope picker; a pristine save asks nothing", async () => {
+    defaultRow = voiceRow({ diction: "Standard" });
+    renderForm();
+    await waitFor(() => expect(field("settings.voice.core.diction").value).toBe("Standard"));
+
+    fireEvent.submit(screen.getByRole("form", { name: catalogText(de, "settings.voice.heading") }));
+    expect(voicePatches().length).toBe(0);
+
+    fireEvent.change(field("settings.voice.core.diction"), { target: { value: "Entwurf" } });
+    expect(screen.getByText(catalogText(de, "settings.voice.dirty"))).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.voice.discard") }));
+    expect(field("settings.voice.core.diction").value).toBe("Standard");
+    expect(screen.queryByText(catalogText(de, "settings.voice.dirty"))).toBeNull();
+    expect(scopeSelect().disabled).toBe(false);
+    expect(saveButton().disabled).toBe(true);
+  });
+});
