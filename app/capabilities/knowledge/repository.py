@@ -622,6 +622,14 @@ class UsageFacts(NamedTuple):
     latency_ms: int | None
 
 
+class FindingRefFacts(NamedTuple):
+    """One filed finding as the runs detail references it."""
+
+    id: UUID
+    summary: str
+    status: str
+
+
 class RunRepository(ScopedRepository[AnalysisRun]):
     model = AnalysisRun
 
@@ -690,17 +698,24 @@ class RunRepository(ScopedRepository[AnalysisRun]):
         ).all()
         return [(scene_id, content_hash, char_count) for scene_id, content_hash, char_count in rows]
 
-    async def findings_for_run(self, run_id: UUID) -> Sequence[ConsistencyFinding]:
-        """The findings the run filed, oldest first."""
-        result = await self.session.scalars(
-            select(ConsistencyFinding)
-            .where(
-                ConsistencyFinding.user_id == self.user_id,
-                ConsistencyFinding.run_id == run_id,
+    async def findings_for_run(self, run_id: UUID) -> Sequence[FindingRefFacts]:
+        """The findings the run filed, oldest first — reference fields only
+        (id, summary, status); the unbounded detail text never loads here."""
+        rows = (
+            await self.session.execute(
+                select(
+                    ConsistencyFinding.id,
+                    ConsistencyFinding.summary,
+                    ConsistencyFinding.status,
+                )
+                .where(
+                    ConsistencyFinding.user_id == self.user_id,
+                    ConsistencyFinding.run_id == run_id,
+                )
+                .order_by(ConsistencyFinding.created_at, ConsistencyFinding.id)
             )
-            .order_by(ConsistencyFinding.created_at, ConsistencyFinding.id)
-        )
-        return result.all()
+        ).all()
+        return [FindingRefFacts(*row) for row in rows]
 
 
 def _run_calls_predicate(
