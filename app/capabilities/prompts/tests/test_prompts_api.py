@@ -688,3 +688,41 @@ async def test_restore_of_current_content_is_a_noop() -> None:
         restored = await client.post(f"/api/prompts/{CONTINUATION}/revisions/{revision_id}/restore")
         assert restored.status_code == 200, restored.text
         assert len(await _list_revisions(client)) == 1
+
+
+async def test_restore_and_compare_under_another_key_read_as_not_found() -> None:
+    """A revision of one key addressed under another key is a 404, never a write.
+
+    The cross-key ruling (spec §6: addressed under a different key reads
+    as not found) guards the restore path in particular: without it, one
+    key's text would validate under another key's rules and land as that
+    key's override.
+    """
+    async with _client() as client:
+        await _put(client, "First: {{ tail }}")
+        revision_id = (await _list_revisions(client))[0]["id"]
+
+        restored = await client.post(f"/api/prompts/{CHAT}/revisions/{revision_id}/restore")
+        assert restored.status_code == 404
+
+        compared = await client.get(
+            f"/api/prompts/{CHAT}/revisions/compare",
+            params={"from": revision_id, "to": revision_id},
+        )
+        assert compared.status_code == 404
+
+        chat = await client.get(f"/api/prompts/{CHAT}")
+        assert chat.json()["override"] is None
+
+
+async def test_compare_a_revision_against_itself_is_refused() -> None:
+    """Comparing a revision with itself is the named revision-scope 422."""
+    async with _client() as client:
+        await _put(client, "Only: {{ tail }}")
+        revision_id = (await _list_revisions(client))[0]["id"]
+        compared = await client.get(
+            f"/api/prompts/{CONTINUATION}/revisions/compare",
+            params={"from": revision_id, "to": revision_id},
+        )
+        assert compared.status_code == 422
+        assert compared.json()["detail"]["reason"] == "revision-scope"
