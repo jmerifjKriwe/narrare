@@ -148,6 +148,7 @@ import {
   useStoryboardQuery,
   useUndoSplit,
   invalidateSceneReads,
+  invalidateSceneVersionReads,
   sceneTitle,
   type SceneEntry,
   type SinkController,
@@ -900,6 +901,9 @@ export function WorkspacePage() {
       setSceneEpoch((epoch) => epoch + 1);
     }
     invalidateSceneReads(scene.chapter_id, novelId);
+    // The accept re-resolves passage anchors server-side (2.4): the
+    // version/comment reads refetch like the autosave's landing does.
+    invalidateSceneVersionReads(scene.id);
   }
   /** The editor's confirm — one atomic split. The source body is FLUSHED
    *  first (the leave guard's own rule): the split's compare-and-swap stamp

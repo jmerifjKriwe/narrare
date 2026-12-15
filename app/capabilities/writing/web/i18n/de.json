@@ -570,6 +570,7 @@
   "writing.workspace.proposals.errorAlreadyDecided": "Dieser Abschnitt wurde bereits entschieden. Das Panel wurde aktualisiert.",
   "writing.workspace.proposals.errorFlush": "Zuerst speichern — die Szene konnte nicht gesichert werden, daher wurde nichts gesendet.",
   "writing.workspace.proposals.errorGeneric": "Die Anfrage ist fehlgeschlagen. Dein Text bleibt unverändert.",
+  "writing.workspace.proposals.errorMarkCut": "Die Auswahl schneidet fett/kursiv formatierten Text. Wähle die formatierte Passage vollständig aus.",
   "writing.workspace.proposals.errorNotConfigured": "Kein Modell ist für Umschreibungen konfiguriert. Füge in den KI-Regeln einen Anbieter hinzu.",
   "writing.workspace.proposals.errorProvider": "Die Umschreibung konnte nicht erzeugt werden. Dein Text bleibt unverändert.",
   "writing.workspace.proposals.errorSceneConflict": "Die Szene wurde inzwischen verändert. Dein Text im Editor ist unverändert — prüfe den Konflikt im Editor.",

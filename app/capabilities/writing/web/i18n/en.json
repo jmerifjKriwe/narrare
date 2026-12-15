@@ -570,6 +570,7 @@
   "writing.workspace.proposals.errorAlreadyDecided": "That hunk was already decided. The panel was refreshed.",
   "writing.workspace.proposals.errorFlush": "Save first — the scene could not be saved, so nothing was sent.",
   "writing.workspace.proposals.errorGeneric": "The request failed. Your text remains unchanged.",
+  "writing.workspace.proposals.errorMarkCut": "The selection cuts through bold or italic text. Select the formatted passage in full.",
   "writing.workspace.proposals.errorNotConfigured": "No model is configured for rewrites. Add a provider in the AI rules.",
   "writing.workspace.proposals.errorProvider": "The rewrite could not be generated. Your text remains unchanged.",
   "writing.workspace.proposals.errorSceneConflict": "The scene changed since the last save. Your editor text is unchanged — review the conflict in the editor.",

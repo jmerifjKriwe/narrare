@@ -904,3 +904,49 @@ async def test_the_fake_reads_the_passage_behind_its_own_first_marker() -> None:
         "SOURCE: quoted, not a marker (überarbeitet)\n\n"
         "Beta. (überarbeitet)"
     )
+
+
+async def test_accept_shifting_text_before_a_passage_comment_reresolves_its_anchor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The accept shares the autosave's anchor hook (2.4): a passage
+    comment before which accepted text lands re-resolves its checked
+    offsets in the accept's own transaction — the test_comments.py
+    autosave mirror, driven through the proposal door instead."""
+    _install_stub(monkeypatch, "Alpha one, somewhat longer now.")
+    async with _client() as client:
+        novel_id, _chapter, scene_id, read = await _setup_scene(client)
+        created_response = await client.post(
+            f"/api/writing/scenes/{scene_id}/comments",
+            json={
+                "body": "note",
+                "quote": "Gamma",
+                "context_before": "Beta two.\n\n",
+                "context_after": " three.",
+            },
+        )
+        assert created_response.status_code == 201, created_response.text
+        created = created_response.json()
+        proposal = await _create(
+            client,
+            novel_id,
+            scene_id,
+            read,
+            passage="Alpha one.",
+            instruction=None,
+        )
+        accepted = await client.post(
+            _hunk_path(novel_id, scene_id, proposal["id"], proposal["hunks"][0]["id"], "accept")
+        )
+        assert accepted.status_code == 200, accepted.text
+        new_body = accepted.json()["body"]
+        listed_response = await client.get(f"/api/writing/scenes/{scene_id}/comments")
+        assert listed_response.status_code == 200, listed_response.text
+        listed = listed_response.json()
+
+    row = listed[0]
+    assert row["id"] == created["id"]
+    assert row["anchor_state"] == "shifted"
+    assert row["start_n"] == created["start_n"]
+    assert row["checked_start_n"] == new_body.index("Gamma")
+    assert row["checked_end_n"] == new_body.index("Gamma") + len("Gamma")

@@ -65,6 +65,9 @@ class WritingServiceBase:
     def _scene_with_words(self, scene: Scene, word_count: int) -> SceneRead:
         raise NotImplementedError
 
+    async def _reresolve_scene(self, scene: Scene) -> None:
+        raise NotImplementedError
+
     def _import_lifecycle_hooks(
         self,
     ) -> tuple[

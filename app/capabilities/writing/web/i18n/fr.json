@@ -570,6 +570,7 @@
   "writing.workspace.proposals.errorAlreadyDecided": "Ce segment a déjà été tranché. Le panneau a été actualisé.",
   "writing.workspace.proposals.errorFlush": "Enregistrez d'abord — la scène n'a pas pu être enregistrée, rien n'a été envoyé.",
   "writing.workspace.proposals.errorGeneric": "La requête a échoué. Votre texte reste inchangé.",
+  "writing.workspace.proposals.errorMarkCut": "La sélection coupe un texte en gras ou en italique. Sélectionnez le passage formaté en entier.",
   "writing.workspace.proposals.errorNotConfigured": "Aucun modèle n'est configuré pour les réécritures. Ajoutez un fournisseur dans les règles IA.",
   "writing.workspace.proposals.errorProvider": "La réécriture n'a pas pu être générée. Votre texte reste inchangé.",
   "writing.workspace.proposals.errorSceneConflict": "La scène a changé entre-temps. Votre texte dans l'éditeur est inchangé — vérifiez le conflit dans l'éditeur.",

@@ -4213,7 +4213,7 @@ describe("the rewrite door — selection-bar entry and instruction popover (2.2)
     await user.click(screen.getByTestId("rewrite-door"));
     const popover = await screen.findByTestId("rewrite-popover");
     expect(
-      within(popover).getByText(catalogText(de, "writing.workspace.proposals.errorSelection")),
+      within(popover).getByText(catalogText(de, "writing.workspace.proposals.errorMarkCut")),
     ).toBeTruthy();
     expect(
       within(popover).queryByRole("button", {
@@ -4236,7 +4236,7 @@ describe("the rewrite door — selection-bar entry and instruction popover (2.2)
     await user.click(screen.getByTestId("rewrite-door"));
     const popoverA = await screen.findByTestId("rewrite-popover");
     expect(
-      within(popoverA).getByText(catalogText(de, "writing.workspace.proposals.errorSelection")),
+      within(popoverA).getByText(catalogText(de, "writing.workspace.proposals.errorMarkCut")),
     ).toBeTruthy();
     expect(onRewrite).not.toHaveBeenCalled();
     cleanup();
@@ -4249,7 +4249,7 @@ describe("the rewrite door — selection-bar entry and instruction popover (2.2)
     await user.click(screen.getByTestId("rewrite-door"));
     const popoverB = await screen.findByTestId("rewrite-popover");
     expect(
-      within(popoverB).getByText(catalogText(de, "writing.workspace.proposals.errorSelection")),
+      within(popoverB).getByText(catalogText(de, "writing.workspace.proposals.errorMarkCut")),
     ).toBeTruthy();
     expect(onRewrite).not.toHaveBeenCalled();
   });

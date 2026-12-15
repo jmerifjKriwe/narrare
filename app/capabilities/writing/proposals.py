@@ -531,6 +531,10 @@ class ProposalMixin(WritingServiceBase):
         new_body = committed[: proposal.base_start] + derived + committed[span_end:]
         old_words, new_words = await self.scenes.count_words(committed, new_body)
         scene = await self.scenes.save(scene, {"body": new_body}, novel_id)
+        # The landed write shares the one anchor hook (autosave/restore):
+        # passage comments re-resolve against the accepted body in this
+        # same transaction (existence-guarded inside the hook).
+        await self._reresolve_scene(scene)
         delta = new_words - old_words
         if delta:
             await self.daily_words.add_words(novel_id, datetime.now(UTC).date(), delta)

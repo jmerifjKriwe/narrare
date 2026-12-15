@@ -525,7 +525,7 @@ export function SceneEditor({
   const rewriteRangeRef = useRef<{ from: number; to: number } | null>(null);
   const rewritePopoverRef = useRef<HTMLDivElement | null>(null);
   const rewriteDoorRef = useRef<HTMLButtonElement | null>(null);
-  const [rewriteUnresolvable, setRewriteUnresolvable] = useState(false);
+  const [rewriteRefusalKey, setRewriteRefusalKey] = useState<MessageKey | null>(null);
   const [rewriteHeight, setRewriteHeight] = useState(0);
   const onRewriteRef = useRef(onRewrite);
   onRewriteRef.current = onRewrite;
@@ -539,7 +539,7 @@ export function SceneEditor({
     setRewriteInstruction("");
     setRewriteError(null);
     setRewriteNoChange(false);
-    setRewriteUnresolvable(false);
+    setRewriteRefusalKey(null);
     rewritePassageRef.current = "";
     rewriteRangeRef.current = null;
   }, []);
@@ -552,11 +552,11 @@ export function SceneEditor({
     if (instance === null || onRewriteRef.current === undefined || splitOpenRef.current) {
       return false;
     }
-    const passage = canonicalSelectionText(instance);
-    rewriteRangeRef.current = {
-      from: instance.state.selection.from,
-      to: instance.state.selection.to,
-    };
+    const { from, to } = instance.state.selection;
+    const cutsMark =
+      cutsMarkedText(instance.state.doc, from) || cutsMarkedText(instance.state.doc, to);
+    const passage = cutsMark ? "" : canonicalSelectionText(instance);
+    rewriteRangeRef.current = { from, to };
     setRewriteTone("neutral");
     setRewriteInstruction("");
     setRewriteError(null);
@@ -564,16 +564,22 @@ export function SceneEditor({
     setRewriteBusy(false);
     if (passage.trim() === "") {
       // A selection the serializer cannot spell as a passage (unknown
-      // blocks, a cut inside one list item) opens the honest refusal face
-      // instead of a silent door: the popover stands with the selection
-      // sentence and no Generate — never a wrong passage sent quietly.
+      // blocks, a cut inside one list item) — or one cutting through a
+      // mark — opens the honest refusal face instead of a silent door:
+      // its own sentence per cause (a mark cut cannot be fixed by
+      // re-selecting the same words elsewhere) and no Generate — never
+      // a wrong passage sent quietly.
       rewritePassageRef.current = "";
-      setRewriteUnresolvable(true);
+      setRewriteRefusalKey(
+        cutsMark
+          ? "writing.workspace.proposals.errorMarkCut"
+          : "writing.workspace.proposals.errorSelection",
+      );
       setRewriteOpen(true);
       return true;
     }
     rewritePassageRef.current = passage;
-    setRewriteUnresolvable(false);
+    setRewriteRefusalKey(null);
     setRewriteOpen(true);
     return true;
   }, []);
@@ -1583,10 +1589,10 @@ export function SceneEditor({
           <h4 className="mb-2.5 text-meta font-semibold text-foreground">
             {t("writing.workspace.proposals.rewriteSelection")}
           </h4>
-          {rewriteUnresolvable ? (
+          {rewriteRefusalKey !== null ? (
             <div className="space-y-2.5">
               <p role="alert" className="text-meta leading-relaxed text-danger">
-                {t("writing.workspace.proposals.errorSelection")}
+                {t(rewriteRefusalKey)}
               </p>
               <div className="flex items-center justify-end pt-1">
                 <button
