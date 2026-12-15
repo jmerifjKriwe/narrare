@@ -72,7 +72,7 @@ export function ProposalCard({
       >
         <span className={CARD_EYEBROW}>{t("knowledge.interview.proposalTitle")}</span>
         <span className="flex items-center gap-2">
-          <span className="text-[10px] text-primary">{typeLabel}</span>
+          <span className="text-eyebrow text-primary">{typeLabel}</span>
           <span className="text-muted">
             <Icon name={expanded ? "expandLess" : "chevronDown"} size={16} />
           </span>
@@ -111,7 +111,7 @@ export function ProposalCard({
                   <span className="italic text-muted">{t("knowledge.interview.openValue")}</span>
                 ) : (
                   aliases.map((alias) => (
-                    <span key={alias} className="inline-flex items-center gap-1 rounded bg-surface-container-low px-1.5 py-0.5 text-[10px] text-foreground">
+                    <span key={alias} className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] bg-surface-container-low px-1.5 py-0.5 text-eyebrow text-foreground">
                       {alias}
                       {suggestedAliases.includes(alias) && <SuggestedMark />}
                     </span>
@@ -126,7 +126,7 @@ export function ProposalCard({
                   <span className="italic text-muted">{t("knowledge.interview.openValue")}</span>
                 ) : (
                   tags.map((tag) => (
-                    <span key={tag} className="inline-flex items-center gap-1 rounded bg-surface-container-low px-1.5 py-0.5 text-[10px] text-foreground">
+                    <span key={tag} className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] bg-surface-container-low px-1.5 py-0.5 text-eyebrow text-foreground">
                       {tag}
                       {suggestedTags.includes(tag) && <SuggestedMark />}
                     </span>
@@ -154,7 +154,7 @@ export function ProposalCard({
                   relations.map((relation, index) => (
                     <span
                       key={`${relation.target}\u0000${relation.type}\u0000${index}`}
-                      className="flex items-start justify-between gap-1 rounded border border-rule bg-surface-container-low/60 px-2 py-1 text-[11px] text-foreground"
+                      className="flex items-start justify-between gap-1 rounded-[var(--radius-sm)] border border-rule bg-surface-container-low/60 px-2 py-1 text-eyebrow text-foreground"
                     >
                       <span>
                         {relation.target} — {relationTypeLabel(t, relation.type)}
@@ -174,7 +174,7 @@ export function ProposalCard({
                 data-testid="entity-interview-drop-suggestions"
                 disabled={dropping}
                 onClick={onDropSuggestions}
-                className={`inline-flex min-h-[max(24px,1.5rem)] items-center text-[10px] text-muted underline decoration-rule transition-colors hover:text-danger disabled:cursor-not-allowed ${FOCUS}`}
+                className={`inline-flex min-h-[max(24px,1.5rem)] items-center text-eyebrow text-muted underline decoration-rule transition-colors hover:text-danger disabled:cursor-not-allowed ${FOCUS}`}
               >
                 {t("knowledge.interview.dropSuggestions")}
               </button>

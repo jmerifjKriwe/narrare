@@ -12,7 +12,7 @@
  */
 
 /** The draft's card eyebrow — the micro-label above each card's content. */
-export const CARD_EYEBROW = "text-[10px] font-bold uppercase tracking-wider text-muted";
+export const CARD_EYEBROW = "text-eyebrow font-bold uppercase tracking-wider text-muted";
 
 /** The shell's focus ring on every control a face offers. */
 export const FOCUS = "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";

@@ -1870,7 +1870,7 @@ describe("the shelf — the quick menu's review fixes", () => {
     const article = cardOf("Winterhaus");
     expect(article.className).not.toMatch(/overflow-(hidden|clip)/);
     const pedestal = article.firstElementChild as HTMLElement;
-    expect(pedestal.className).toContain("rounded-t-xl");
+    expect(pedestal.className).toContain("rounded-t-[var(--radius-surface)]");
     expect(pedestal.className).toContain("overflow-hidden");
   });
 

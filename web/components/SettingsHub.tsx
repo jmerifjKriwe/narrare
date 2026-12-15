@@ -43,7 +43,7 @@ export function SettingsHub() {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
 
   return (
-    <header className="flex flex-wrap items-center justify-between gap-4 rounded-[var(--radius-surface)] border border-border bg-panel p-2 shadow-sm">
+    <header className="flex flex-wrap items-center justify-between gap-4 rounded-[var(--radius-surface)] border border-border bg-panel p-2 shadow-card">
       <nav aria-label={t("shell.hub.label")} className="flex flex-wrap items-center gap-1.5">
         {ITEMS.map((item) => {
           const active = pathname === item.to;
@@ -58,7 +58,7 @@ export function SettingsHub() {
               activeOptions={{ exact: true }}
               className={`inline-flex items-center gap-2 rounded-[var(--radius-control)] px-3 py-1.5 text-label transition-colors ${FOCUS} ${
                 active
-                  ? "bg-primary font-semibold text-primary-foreground shadow-sm"
+                  ? "bg-primary font-semibold text-primary-foreground shadow-card"
                   : "text-muted hover:bg-soft hover:text-foreground"
               }`}
             >

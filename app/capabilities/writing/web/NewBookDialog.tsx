@@ -200,7 +200,7 @@ export function NewBookDialog({ onClose }: { onClose: (created: boolean) => void
         role="dialog"
         aria-modal="true"
         aria-labelledby={headingId}
-        className="flex max-h-[calc(100vh-2rem)] w-full max-w-[860px] flex-col rounded-lg border border-border bg-surface shadow-overlay"
+        className="flex max-h-[calc(100vh-2rem)] w-full max-w-[860px] flex-col rounded-[var(--radius-control)] border border-border bg-surface shadow-overlay"
       >
         {/* The bookbinder's accent strip, the draft's own gradient. */}
         <div aria-hidden="true" className="h-1 shrink-0 bg-gradient-to-r from-primary via-focus to-primary" />
@@ -228,7 +228,7 @@ export function NewBookDialog({ onClose }: { onClose: (created: boolean) => void
             aria-label={t("writing.shelf.dialog.close")}
             disabled={busy}
             onClick={() => onClose(false)}
-            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded border border-border text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS} ${busy ? "cursor-not-allowed opacity-50" : ""}`}
+            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] border border-border text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS} ${busy ? "cursor-not-allowed opacity-50" : ""}`}
           >
             <Icon name="cross" size={16} />
           </button>
@@ -273,7 +273,7 @@ export function NewBookDialog({ onClose }: { onClose: (created: boolean) => void
                     value={title}
                     onChange={(event) => setTitle(event.target.value)}
                     placeholder={t("writing.shelf.dialog.titlePlaceholder")}
-                    className={`h-10 w-full rounded border bg-surface-container-lowest px-3 text-body text-foreground outline-none transition-shadow focus:border-focus focus:ring-1 focus:ring-focus ${
+                    className={`h-10 w-full rounded-[var(--radius-sm)] border bg-surface-container-lowest px-3 text-body text-foreground outline-none transition-shadow focus:border-focus focus:ring-1 focus:ring-focus ${
                       complete ? "border-border" : "border-danger pr-9"
                     }`}
                   />
@@ -320,10 +320,10 @@ export function NewBookDialog({ onClose }: { onClose: (created: boolean) => void
                         onClick={() => togglePill(pill.value)}
                         className={
                           selected
-                            ? `flex items-center gap-1.5 rounded border border-primary bg-primary px-3 py-1.5 text-label font-medium text-primary-foreground shadow-sm ${FOCUS}`
+                            ? `flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-primary bg-primary px-3 py-1.5 text-label font-medium text-primary-foreground shadow-card ${FOCUS}`
                             : blocked
-                              ? "cursor-not-allowed rounded border border-border bg-surface-container-lowest px-3 py-1.5 text-label text-muted opacity-50"
-                              : `rounded border border-border bg-surface-container-lowest px-3 py-1.5 text-label text-foreground hover:bg-surface-container ${FOCUS}`
+                              ? "cursor-not-allowed rounded-[var(--radius-sm)] border border-border bg-surface-container-lowest px-3 py-1.5 text-label text-muted opacity-50"
+                              : `rounded-[var(--radius-sm)] border border-border bg-surface-container-lowest px-3 py-1.5 text-label text-foreground hover:bg-surface-container ${FOCUS}`
                         }
                       >
                         {selected && <Icon name="check" size={14} />}
@@ -340,12 +340,12 @@ export function NewBookDialog({ onClose }: { onClose: (created: boolean) => void
               </div>
   
               {/* 3. Ziel-Umfang — the draft's slider, value chip and category. */}
-              <div className="flex flex-col gap-2 rounded border border-rule bg-surface-container-low p-3.5">
+              <div className="flex flex-col gap-2 rounded-[var(--radius-sm)] border border-rule bg-surface-container-low p-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label htmlFor={wordsId} className="text-label font-semibold text-foreground">
                     {t("writing.shelf.dialog.wordsLabel")}
                   </label>
-                  <span className="flex items-center gap-1 rounded border border-border bg-surface-container-lowest px-2.5 py-1">
+                  <span className="flex items-center gap-1 rounded-[var(--radius-sm)] border border-border bg-surface-container-lowest px-2.5 py-1">
                     <span className="font-mono text-label font-bold tabular-nums text-primary">
                       {formatWordCount(words)}
                     </span>
@@ -366,7 +366,7 @@ export function NewBookDialog({ onClose }: { onClose: (created: boolean) => void
                     onChange={(event) => setWords(Number(event.target.value))}
                     className={`w-full cursor-pointer accent-primary ${FOCUS}`}
                   />
-                  <div className="mt-1 flex justify-between gap-2 font-mono text-[10px] text-muted">
+                  <div className="mt-1 flex justify-between gap-2 font-mono text-eyebrow text-muted">
                     {SCALES.map((scale) => (
                       <span
                         key={scale.band}
@@ -393,7 +393,7 @@ export function NewBookDialog({ onClose }: { onClose: (created: boolean) => void
               </div>
   
               {/* The inheritance note, verbatim — the atelier keeps its settings. */}
-              <div className="flex items-start gap-2.5 rounded border border-rule bg-surface-container/60 p-3 text-muted">
+              <div className="flex items-start gap-2.5 rounded-[var(--radius-sm)] border border-rule bg-surface-container/60 p-3 text-muted">
                 <span className="mt-0.5 shrink-0 text-focus">
                   <Icon name="menuBook" size={18} />
                 </span>
@@ -435,7 +435,7 @@ export function NewBookDialog({ onClose }: { onClose: (created: boolean) => void
           {error !== null && (
             <div
               role="alert"
-              className="mx-6 mt-3 rounded-lg border border-rule border-l-2 border-l-danger bg-surface-container-lowest p-3 md:mx-8"
+              className="mx-6 mt-3 rounded-[var(--radius-control)] border border-rule border-l-2 border-l-danger bg-surface-container-lowest p-3 md:mx-8"
             >
               <div className="flex items-start gap-2">
                 <span className="mt-0.5 shrink-0 text-danger">
@@ -467,7 +467,7 @@ export function NewBookDialog({ onClose }: { onClose: (created: boolean) => void
               type="button"
               disabled={busy}
               onClick={() => onClose(false)}
-              className={`rounded border border-transparent px-4 py-2 text-label text-muted transition-colors hover:border-border hover:bg-surface-container hover:text-foreground ${FOCUS} ${busy ? "cursor-not-allowed opacity-50" : ""}`}
+              className={`rounded-[var(--radius-sm)] border border-transparent px-4 py-2 text-label text-muted transition-colors hover:border-border hover:bg-surface-container hover:text-foreground ${FOCUS} ${busy ? "cursor-not-allowed opacity-50" : ""}`}
             >
               {t("writing.shelf.dialog.cancel")}
             </button>
@@ -479,10 +479,10 @@ export function NewBookDialog({ onClose }: { onClose: (created: boolean) => void
               type="submit"
               form={formId}
               disabled={!complete || busy}
-              className={`flex items-center gap-2 rounded px-5 py-2.5 text-label font-semibold shadow-sm transition-[opacity,box-shadow] ${FOCUS} ${
+              className={`flex items-center gap-2 rounded-[var(--radius-sm)] px-5 py-2.5 text-label font-semibold transition-[opacity,box-shadow] ${FOCUS} ${
                 complete && !busy
-                  ? "cursor-pointer bg-primary text-primary-foreground hover:opacity-95 hover:shadow-md"
-                  : "cursor-not-allowed bg-surface-container-high text-muted shadow-none"
+                  ? "cursor-pointer bg-primary text-primary-foreground hover:opacity-95 shadow-card"
+                  : "cursor-not-allowed bg-surface-container-high text-muted"
               }`}
             >
               {busy ? <Spinner /> : <Icon name="plus" size={16} />}
