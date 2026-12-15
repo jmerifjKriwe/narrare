@@ -1973,6 +1973,111 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/writing/novels/{novel_id}/scenes/{scene_id}/proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Proposals
+         * @description One scene's proposals in the requested state (default ``pending``), hunks included.
+         */
+        get: operations["list_proposals_api_writing_novels__novel_id__scenes__scene_id__proposals_get"];
+        put?: never;
+        /**
+         * Create Proposal
+         * @description Generate a rewrite proposal over a passage and store its hunks.
+         *
+         *     The body carries the canonical selection text, the optional instruction
+         *     and the flush-first ``expected_version`` stamp. Responds 201 with the
+         *     stored proposal — or ``proposal: null`` when the generation returned
+         *     the passage unchanged (no hunks, nothing stored). HTTP 404 when the
+         *     novel or scene is absent or unowned (or the scene is not the novel's),
+         *     HTTP 409 when the stamp moved or the passage does not resolve to
+         *     exactly one occurrence, and the coded 409 when no provider serves.
+         */
+        post: operations["create_proposal_api_writing_novels__novel_id__scenes__scene_id__proposals_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/writing/novels/{novel_id}/scenes/{scene_id}/proposals/{proposal_id}/discard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Discard Proposal
+         * @description Discard the whole proposal: every pending hunk discarded at once.
+         *
+         *     Housekeeping only — no scene text moves. The proposal lands ``applied``
+         *     when at least one hunk was accepted, else ``discarded``.
+         */
+        post: operations["discard_proposal_api_writing_novels__novel_id__scenes__scene_id__proposals__proposal_id__discard_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/writing/novels/{novel_id}/scenes/{scene_id}/proposals/{proposal_id}/hunks/{hunk_id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept Proposal Hunk
+         * @description Accept one pending hunk: apply it to the scene under the proposal's stamp.
+         *
+         *     The request carries no client stamp — the server compares the
+         *     proposal's stored stamp and writes through the scene's own
+         *     compare-and-swap. Responds with the updated scene read (new body and
+         *     stamp). A decided hunk refuses 409 ``hunk_already_decided``; a stale
+         *     proposal refuses 409 ``proposal-stale`` and changes no prose.
+         */
+        post: operations["accept_proposal_hunk_api_writing_novels__novel_id__scenes__scene_id__proposals__proposal_id__hunks__hunk_id__accept_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/writing/novels/{novel_id}/scenes/{scene_id}/proposals/{proposal_id}/hunks/{hunk_id}/discard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Discard Proposal Hunk
+         * @description Discard one pending hunk and return the proposal with its recomputed status.
+         *
+         *     A decided hunk refuses 409 ``hunk_already_decided``, the same rule as
+         *     accept. Discard writes no scene text, so it stays allowed on a stale
+         *     proposal.
+         */
+        post: operations["discard_proposal_hunk_api_writing_novels__novel_id__scenes__scene_id__proposals__proposal_id__hunks__hunk_id__discard_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/writing/scenes/{scene_id}": {
         parameters: {
             query?: never;
@@ -2522,6 +2627,27 @@ export interface components {
             position: number;
             /** Text */
             text: string;
+        };
+        /**
+         * CodedErrorDetailRead
+         * @description One coded refusal detail: the closed code, and its sentence when it has one.
+         */
+        CodedErrorDetailRead: {
+            code: components["schemas"]["ErrorCode"];
+            /** Detail */
+            detail?: string | null;
+        };
+        /**
+         * CodedErrorRead
+         * @description The 409/502 body of the coded refusals create inherits from the kernel.
+         *
+         *     ``NotConfiguredError`` (409 ``llm-not-configured``/``ai-disabled``, no
+         *     provider call ran) and ``ProposalProviderError`` (502 ``provider-error``)
+         *     ride this shape; the proposal-specific 409s carry their own detail
+         *     models above.
+         */
+        CodedErrorRead: {
+            detail: components["schemas"]["CodedErrorDetailRead"];
         };
         /**
          * CodedSentenceDetail
@@ -3327,7 +3453,7 @@ export interface components {
          *     serializes as itself.
          * @enum {string}
          */
-        ErrorCode: "ai-disabled" | "archive_invalid" | "budget-refused" | "default-profile" | "document-empty" | "embedding-mismatch" | "embedding-not-configured" | "entity-invalid" | "entity-type-required" | "entity-type-unknown" | "extraction-failed" | "job-lane-busy" | "key-unavailable" | "llm-not-configured" | "mode-unknown" | "model-not-found" | "no-context" | "not-found" | "order_mismatch" | "output-profile" | "prompt-refused" | "provider-auth" | "provider-error" | "provider-has-models" | "provider-unavailable" | "rate-limited" | "relation-duplicate" | "relation-limit" | "relation-target-invalid" | "scene_conflict" | "session-closed" | "suggestion-mismatch" | "target_not_empty" | "unknown";
+        ErrorCode: "ai-disabled" | "archive_invalid" | "budget-refused" | "default-profile" | "document-empty" | "embedding-mismatch" | "embedding-not-configured" | "entity-invalid" | "entity-type-required" | "entity-type-unknown" | "extraction-failed" | "hunk_already_decided" | "job-lane-busy" | "key-unavailable" | "llm-not-configured" | "mode-unknown" | "model-not-found" | "no-context" | "not-found" | "order_mismatch" | "output-profile" | "prompt-refused" | "proposal-stale" | "provider-auth" | "provider-error" | "provider-has-models" | "provider-unavailable" | "rate-limited" | "relation-duplicate" | "relation-limit" | "relation-target-invalid" | "scene_conflict" | "session-closed" | "suggestion-mismatch" | "target_not_empty" | "unknown";
         /**
          * EvidenceRead
          * @description One finding's quote, as the read model answers it: the reading and its
@@ -3473,6 +3599,28 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** HunkAlreadyDecidedDetail */
+        HunkAlreadyDecidedDetail: {
+            /** @default hunk_already_decided */
+            code: components["schemas"]["ErrorCode"];
+            /**
+             * Hunk Id
+             * Format: uuid
+             */
+            hunk_id: string;
+            /**
+             * Proposal Id
+             * Format: uuid
+             */
+            proposal_id: string;
+        };
+        /**
+         * HunkAlreadyDecidedRead
+         * @description The 409 body for a second decision on a decided hunk (exactly-once).
+         */
+        HunkAlreadyDecidedRead: {
+            detail: components["schemas"]["HunkAlreadyDecidedDetail"];
         };
         /**
          * ImportRefusalsRead
@@ -4314,6 +4462,176 @@ export interface components {
             suggested?: components["schemas"]["SuggestedParts"];
             /** Tags */
             tags?: string[];
+        };
+        /**
+         * ProposalCreate
+         * @description The rewrite-creation body: the selection, the instruction, the stamp.
+         *
+         *     ``passage`` is the canonical selection text exactly as it stands in the
+         *     scene body — the server resolves it to its unique occurrence and stores
+         *     that occurrence as the proposal's base, so a passage that moved or now
+         *     occurs twice refuses (409) instead of generating over a guess.
+         *     ``instruction`` is the writer's optional rewrite instruction (the chat
+         *     question's 1-2000 bound, ``SceneContinue``'s own) — the explicit user
+         *     origin the proposal records. ``expected_version`` is the flush-first
+         *     scene stamp (the read's ``body_version``): creation is a
+         *     compare-and-swap at generation time. Accept, by contrast, carries no
+         *     client stamp — the proposal's stored stamp is the compare value there.
+         */
+        ProposalCreate: {
+            /** Expected Version */
+            expected_version: string;
+            /** Instruction */
+            instruction?: string | null;
+            /** Passage */
+            passage: string;
+        };
+        /**
+         * ProposalCreateResult
+         * @description The creation answer: the stored proposal, or ``None`` for no change.
+         *
+         *     A generation that returns the base passage unchanged diffs to zero
+         *     hunks, and a proposal with no hunks is never stored (design section
+         *     6): ``proposal`` is then null and the surface says so honestly instead
+         *     of opening an empty panel.
+         */
+        ProposalCreateResult: {
+            proposal: components["schemas"]["ProposalRead"] | null;
+        };
+        /**
+         * ProposalHunkRead
+         * @description One hunk as the panel reads it: its region, replacement and decision.
+         *
+         *     ``base_start``/``base_end`` offset into the proposal's ``base_passage``;
+         *     ``quote`` is that exact base segment (empty for a pure insertion), so
+         *     the base face needs no second derivation. ``replacement`` is the
+         *     proposed canonical text, markers included, applied opaque on accept.
+         */
+        ProposalHunkRead: {
+            /** Base End */
+            base_end: number;
+            /** Base Start */
+            base_start: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Decided At */
+            decided_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Ordinal */
+            ordinal: number;
+            /** Prefix */
+            prefix: string;
+            /**
+             * Proposal Id
+             * Format: uuid
+             */
+            proposal_id: string;
+            /** Quote */
+            quote: string;
+            /** Replacement */
+            replacement: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "accepted" | "discarded";
+            /** Suffix */
+            suffix: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * ProposalRead
+         * @description One proposal with its hunks: the panel's read model (contract 2.2).
+         *
+         *     ``body_version`` is the proposal's running compare-and-swap stamp — the
+         *     scene stamp at generation, advanced by every accept this proposal
+         *     made. ``job_id``/``run_id``/``source_version_id`` ride as values (the
+         *     2.1/2.4 seams) and are null until those contracts cover writing runs.
+         */
+        ProposalRead: {
+            /** Base Passage */
+            base_passage: string;
+            /** Base Start */
+            base_start: number;
+            /** Body Version */
+            body_version: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Hunks */
+            hunks?: components["schemas"]["ProposalHunkRead"][];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Instruction */
+            instruction: string | null;
+            /** Job Id */
+            job_id: string | null;
+            /** Kind */
+            kind: string;
+            /** Model Config Hash */
+            model_config_hash: string | null;
+            /**
+             * Novel Id
+             * Format: uuid
+             */
+            novel_id: string;
+            /** Prompt Version */
+            prompt_version: string | null;
+            /** Run Id */
+            run_id: string | null;
+            /**
+             * Scene Id
+             * Format: uuid
+             */
+            scene_id: string;
+            /** Schema Version */
+            schema_version: string | null;
+            /** Source Version Id */
+            source_version_id: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "partially_applied" | "applied" | "discarded" | "stale";
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** ProposalStaleDetail */
+        ProposalStaleDetail: {
+            /** @default proposal-stale */
+            code: components["schemas"]["ErrorCode"];
+            /**
+             * Proposal Id
+             * Format: uuid
+             */
+            proposal_id: string;
+            scene: components["schemas"]["app__capabilities__writing__schemas__SceneRead"];
+        };
+        /**
+         * ProposalStaleRead
+         * @description The 409 body for a stale accept: the stored scene the proposal raced.
+         */
+        ProposalStaleRead: {
+            detail: components["schemas"]["ProposalStaleDetail"];
         };
         /**
          * ProposedRelation
@@ -10774,6 +11092,258 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FieldRefusalsRead"];
+                };
+            };
+        };
+    };
+    list_proposals_api_writing_novels__novel_id__scenes__scene_id__proposals_get: {
+        parameters: {
+            query?: {
+                status?: "pending" | "partially_applied" | "applied" | "discarded" | "stale";
+            };
+            header?: never;
+            path: {
+                novel_id: string;
+                scene_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalRead"][];
+                };
+            };
+            /** @description Novel, scene, proposal or hunk not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_proposal_api_writing_novels__novel_id__scenes__scene_id__proposals_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                novel_id: string;
+                scene_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposalCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalCreateResult"];
+                };
+            };
+            /** @description Novel, scene, proposal or hunk not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Three coded/plain refusals share this status: a moved stamp (scene_conflict, detail.scene carries the stored copy); a passage that does not resolve to exactly one place in the scene body (plain detail sentence, no generation run); and no provider serving or AI switched off (coded llm-not-configured / ai-disabled). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneConflictRead"] | components["schemas"]["WritingErrorRead"] | components["schemas"]["CodedErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The rewrite provider died or refused mid-answer (provider-error) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodedErrorRead"];
+                };
+            };
+        };
+    };
+    discard_proposal_api_writing_novels__novel_id__scenes__scene_id__proposals__proposal_id__discard_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                novel_id: string;
+                scene_id: string;
+                proposal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalRead"];
+                };
+            };
+            /** @description Novel, scene, proposal or hunk not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    accept_proposal_hunk_api_writing_novels__novel_id__scenes__scene_id__proposals__proposal_id__hunks__hunk_id__accept_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                novel_id: string;
+                scene_id: string;
+                proposal_id: string;
+                hunk_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["app__capabilities__writing__schemas__SceneRead"];
+                };
+            };
+            /** @description Novel, scene, proposal or hunk not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Two coded refusals share this status: the proposal is stale (proposal-stale — recorded stale, no scene text written, detail.scene carries the stored scene), or the hunk was already decided (hunk_already_decided — exactly-once). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalStaleRead"] | components["schemas"]["HunkAlreadyDecidedRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    discard_proposal_hunk_api_writing_novels__novel_id__scenes__scene_id__proposals__proposal_id__hunks__hunk_id__discard_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                novel_id: string;
+                scene_id: string;
+                proposal_id: string;
+                hunk_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalRead"];
+                };
+            };
+            /** @description Novel, scene, proposal or hunk not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description This hunk was already accepted or discarded — review is exactly-once */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HunkAlreadyDecidedRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
