@@ -22,6 +22,10 @@
  * refetch never eats a draft. A clean form simply re-seeds both. An
  * explicit save re-seeds from the mutation response (`reseed`) and
  * discard restores the baseline (`resetFields`); both always replace.
+ * A stale echo of the pre-save read — the query still holds the older
+ * row, or the retained 404, while the post-save refetch is pending —
+ * never regresses the saved answers: for the same scope it is ignored
+ * until a different row id or a newer stamp lands.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -108,6 +112,21 @@ export function voiceChangesFor<F extends Record<string, string>>(
   return changes;
 }
 
+/** The seeded row's identity per scope: the row id and stamp the
+ *  standing answers were seeded from, or the honest missing. */
+type SeededIdentity =
+  | { seedKey: string; kind: "row"; rowId: string; updatedAt: string }
+  | { seedKey: string; kind: "missing" };
+
+/** The row version's `${id}|${updated_at}` split (an opaque no-pipe
+ *  version is its own row id at no stamp). */
+function parseVersion(version: string): { rowId: string; updatedAt: string } {
+  const cut = version.lastIndexOf("|");
+  return cut < 0
+    ? { rowId: version, updatedAt: "" }
+    : { rowId: version.slice(0, cut), updatedAt: version.slice(cut + 1) };
+}
+
 /**
  * The draft state both voice forms mount: baseline/fields seeded from
  * the addressed scope's server row, diff-only changes, dirty-merge on
@@ -127,6 +146,7 @@ export function useVoiceDraft<Row, F extends Record<string, string>>(
   const baselineRef = useRef(baseline);
   const seedKeyRef = useRef<string | null>(null);
   const seededFor = useRef<string | null>(null);
+  const seededIdentityRef = useRef<SeededIdentity | null>(null);
 
   useEffect(() => {
     fieldsRef.current = fields;
@@ -144,10 +164,28 @@ export function useVoiceDraft<Row, F extends Record<string, string>>(
     const version = source.status === "ok" ? source.version : "none";
     const key = `${seedKey}|${version}`;
     if (seededFor.current === key) return;
+    // A stale echo of the pre-save read must not regress the saved
+    // answers: while the post-save refetch is pending the query still
+    // holds the older row (or the retained 404). For the same scope, a
+    // missing read over a standing row, or the same row at an
+    // older/equal stamp, is ignored — the saved identity stands until
+    // a different row or a newer stamp lands (the paths below).
+    const seeded = seededIdentityRef.current;
+    if (seeded !== null && seeded.seedKey === seedKey && seeded.kind === "row") {
+      if (source.status === "missing") return;
+      if (source.status === "ok") {
+        const incoming = parseVersion(source.version);
+        if (incoming.rowId === seeded.rowId && incoming.updatedAt <= seeded.updatedAt) return;
+      }
+    }
     const serverFields = source.status === "ok" ? toFields(source.row) : empty;
     const scopeSwitch = seededFor.current === null || seedKeyRef.current !== seedKey;
     seededFor.current = key;
     seedKeyRef.current = seedKey;
+    seededIdentityRef.current =
+      source.status === "ok"
+        ? { seedKey, kind: "row", ...parseVersion(version) }
+        : { seedKey, kind: "missing" };
     if (scopeSwitch) {
       setBaseline(serverFields);
       setFields(serverFields);
@@ -175,11 +213,19 @@ export function useVoiceDraft<Row, F extends Record<string, string>>(
   /** The saved truth stands in the fields at once, from the server's own
    *  row (the mutation response): baseline and fields both re-seed, and
    *  the version is remembered so the invalidation's re-read of the same
-   *  row does not seed twice. */
+   *  row does not seed twice — and so a stale pre-save echo (the older
+   *  row, or the retained 404) cannot regress the saved answers while
+   *  that re-read is pending. */
   const reseed = useCallback(
     (next: F, version: string) => {
-      seededFor.current = `${seedKeyRef.current ?? seedKey}|${version}`;
-      seedKeyRef.current = seedKeyRef.current ?? seedKey;
+      const savedSeedKey = seedKeyRef.current ?? seedKey;
+      seededFor.current = `${savedSeedKey}|${version}`;
+      seedKeyRef.current = savedSeedKey;
+      seededIdentityRef.current = {
+        seedKey: savedSeedKey,
+        kind: "row",
+        ...parseVersion(version),
+      };
       setBaseline(next);
       setFields(next);
     },
@@ -196,6 +242,7 @@ export function useVoiceDraft<Row, F extends Record<string, string>>(
   const beginScope = useCallback(() => {
     seededFor.current = null;
     seedKeyRef.current = null;
+    seededIdentityRef.current = null;
     setFields(empty);
     setBaseline(empty);
   }, [empty]);

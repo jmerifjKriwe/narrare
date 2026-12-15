@@ -185,4 +185,72 @@ describe("useVoiceDraft — background refresh", () => {
     expect(hook.result.current.fields).toEqual(toFields(V1));
     expect(hook.result.current.dirty).toBe(false);
   });
+
+  it("a stale ok echo after reseed is ignored: the saved answers stand", () => {
+    const { hook, update } = setup({
+      status: "ok",
+      row: V1,
+      version: "row-1|2026-01-01T00:00:00Z",
+    });
+    act(() => hook.result.current.setField("diction", "Entwurf"));
+    act(() => hook.result.current.reseed(toFields(V2), "row-1|2026-01-02T00:00:00Z"));
+    // While the post-save refetch is pending the query still holds the
+    // pre-save row: same row id, older stamp — a stale echo.
+    update({ status: "ok", row: V1, version: "row-1|2026-01-01T00:00:00Z" });
+    expect(hook.result.current.fields).toEqual(toFields(V2));
+    expect(hook.result.current.baseline).toEqual(toFields(V2));
+    expect(hook.result.current.dirty).toBe(false);
+    // A different row id is no echo: the existing paths still seed.
+    update({ status: "ok", row: V1, version: "row-2|2026-01-01T00:00:00Z" });
+    expect(hook.result.current.fields).toEqual(toFields(V1));
+    expect(hook.result.current.baseline).toEqual(toFields(V1));
+  });
+
+  it("a missing echo after reseed is ignored: the saved answers stand", () => {
+    // The retained 404: the form opened on missing, the save created the
+    // row and reseeded from it, the query still answers 404.
+    const { hook, update } = setup({ status: "missing" });
+    act(() => hook.result.current.setField("diction", "Entwurf"));
+    act(() => hook.result.current.reseed(toFields(V2), "row-1|2026-01-02T00:00:00Z"));
+    update({ status: "missing" });
+    expect(hook.result.current.fields).toEqual(toFields(V2));
+    expect(hook.result.current.baseline).toEqual(toFields(V2));
+    expect(hook.result.current.dirty).toBe(false);
+  });
+
+  it("a missing echo over a standing row is ignored, then a newer row still seeds", () => {
+    const { hook, update } = setup({
+      status: "ok",
+      row: V1,
+      version: "row-1|2026-01-01T00:00:00Z",
+    });
+    act(() => hook.result.current.setField("diction", "Entwurf"));
+    act(() => hook.result.current.reseed(toFields(V2), "row-1|2026-01-02T00:00:00Z"));
+    update({ status: "missing" });
+    expect(hook.result.current.fields).toEqual(toFields(V2));
+    expect(hook.result.current.baseline).toEqual(toFields(V2));
+    // The refetch lands with a newer stamp of the same row: seeded.
+    update({ status: "ok", row: V1, version: "row-1|2026-01-03T00:00:00Z" });
+    expect(hook.result.current.fields).toEqual(toFields(V1));
+    expect(hook.result.current.baseline).toEqual(toFields(V1));
+    expect(hook.result.current.dirty).toBe(false);
+  });
+
+  it("a newer stamp of the same row still merges when dirty, then replaces when clean", () => {
+    const { hook, update } = setup({
+      status: "ok",
+      row: V1,
+      version: "row-1|2026-01-01T00:00:00Z",
+    });
+    act(() => hook.result.current.setField("diction", "Entwurf"));
+    update({ status: "ok", row: V2, version: "row-1|2026-01-02T00:00:00Z" });
+    expect(hook.result.current.fields.diction).toBe("Entwurf");
+    expect(hook.result.current.fields.tense).toBe("Präteritum");
+    expect(hook.result.current.baseline).toEqual(toFields(V2));
+    act(() => hook.result.current.resetFields());
+    update({ status: "ok", row: V1, version: "row-1|2026-01-03T00:00:00Z" });
+    expect(hook.result.current.fields).toEqual(toFields(V1));
+    expect(hook.result.current.baseline).toEqual(toFields(V1));
+    expect(hook.result.current.dirty).toBe(false);
+  });
 });
