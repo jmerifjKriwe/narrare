@@ -107,12 +107,13 @@ describe("BookCover anatomy", () => {
     // white/8 in the dark half, transparent in the light one — the app's
     // color-scheme mechanism, not a media query that a forced theme outruns.
     expect(cls).toContain("[border-color:var(--cover-rim)]");
-    // Both tactile shadows ported verbatim, switched by light-dark(). The
+    // The tactile shadow rides --cover-shadow (D11, standard --shadow-card
+    // shape with transparent halves): the token carries both themes'
+    // spec geometry as light-dark() colour layers, no literal colours
+    // ride the class. The
     // arbitrary-property form is deliberate: a shadow utility with an
     // arbitrary light-dark() value would misread it as a shadow *color*,
     // since light-dark() is a color function.
-    // The tactile shadows ride --cover-shadow (D11): the token carries the
-    // light-dark() layers, no literal colours ride the class.
     expect(cls).toContain("[box-shadow:var(--cover-shadow)]");
     expect(cls).not.toContain("rgba(");
   });
