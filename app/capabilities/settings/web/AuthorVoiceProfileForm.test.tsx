@@ -38,6 +38,8 @@ const BOOK_ID = "22222222-2222-4222-8222-222222222222";
 let defaultRow: AuthorVoiceProfile | null;
 let novelRow: AuthorVoiceProfile | null;
 let novelsList: ReturnType<typeof novel>[];
+let profileStatus = 200;
+let novelsStatus = 200;
 
 function voiceRow(overrides: Partial<AuthorVoiceProfile> = {}): AuthorVoiceProfile {
   return {
@@ -80,8 +82,18 @@ type WireInit = {
 
 function scriptApi() {
   api.GET.mockImplementation(async (path: string, init?: WireInit) => {
-    if (path === "/api/writing/novels") return reply.get("/api/writing/novels", 200, novelsList);
+    if (path === "/api/writing/novels") {
+      if (novelsStatus !== 200) {
+        return reply.get("/api/writing/novels", 422, {
+          detail: [{ loc: ["query"], msg: "boom", type: "value_error" }],
+        });
+      }
+      return reply.get("/api/writing/novels", 200, novelsList);
+    }
     if (path === "/api/settings/voice-profile") {
+      if (profileStatus !== 200) {
+        return reply.get("/api/settings/voice-profile", 500, undefined);
+      }
       const novelId = init?.params?.query?.novel_id;
       const row = novelId !== undefined ? (novelRow ?? defaultRow) : defaultRow;
       if (row === null) {
@@ -143,6 +155,8 @@ beforeEach(() => {
   defaultRow = null;
   novelRow = null;
   novelsList = [novel({ id: BOOK_ID, title: "Dead Signal" })];
+  profileStatus = 200;
+  novelsStatus = 200;
   scriptApi();
   queryClient.clear();
   applyLocale("de");
@@ -282,5 +296,77 @@ describe("the Stimmprofil section", () => {
     expect(screen.queryByText(catalogText(de, "settings.voice.dirty"))).toBeNull();
     expect(scopeSelect().disabled).toBe(false);
     expect(saveButton().disabled).toBe(true);
+  });
+  it("a dirty draft survives a background refetch with a newer row; untouched fields follow, the baseline advances", async () => {
+    defaultRow = voiceRow({ diction: "Standard", tense: "Präsens" });
+    renderForm();
+    await waitFor(() => expect(field("settings.voice.core.diction").value).toBe("Standard"));
+
+    fireEvent.change(field("settings.voice.core.diction"), { target: { value: "Entwurf" } });
+    expect(screen.getByText(catalogText(de, "settings.voice.dirty"))).toBeTruthy();
+
+    // Another tab saved meanwhile: the refetch brings a newer row whose
+    // diction differs from both the old baseline and the draft.
+    defaultRow = voiceRow({
+      diction: "Server neu",
+      tense: "Präteritum",
+      updated_at: "2026-01-03T00:00:00Z",
+    });
+    await queryClient.invalidateQueries({ queryKey: ["author-voice-profile", "default"] });
+
+    // The draft stands; the untouched tense followed the server.
+    await waitFor(() => expect(field("settings.voice.narrative.tense").value).toBe("Präteritum"));
+    expect(field("settings.voice.core.diction").value).toBe("Entwurf");
+
+    // The baseline advanced to the new row: the save carries only the draft.
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(voicePatches().length).toBe(1));
+    const [, init] = voicePatches()[0] as [string, WireInit];
+    expect(init.body).toEqual({ diction: "Entwurf" });
+  });
+
+  it("a clean form re-seeds on a background refetch", async () => {
+    defaultRow = voiceRow({ diction: "Standard" });
+    renderForm();
+    await waitFor(() => expect(field("settings.voice.core.diction").value).toBe("Standard"));
+
+    defaultRow = voiceRow({
+      diction: "Aktualisiert",
+      updated_at: "2026-01-03T00:00:00Z",
+    });
+    await queryClient.invalidateQueries({ queryKey: ["author-voice-profile", "default"] });
+
+    await waitFor(() => expect(field("settings.voice.core.diction").value).toBe("Aktualisiert"));
+    expect(saveButton().disabled).toBe(true);
+  });
+
+  it("a failed profile read keeps the scope picker enabled while the inputs rest", async () => {
+    profileStatus = 500;
+    defaultRow = voiceRow({ diction: "Standard" });
+    renderForm();
+    expect(
+      await screen.findByText(catalogText(de, "settings.voice.loadFailed")),
+    ).toBeTruthy();
+    // Walking away to another scope is the writer's door out of a failed
+    // read: the picker stays usable, the inputs rest.
+    expect(scopeSelect().disabled).toBe(false);
+    expect(field("settings.voice.core.diction").disabled).toBe(true);
+  });
+
+  it("a failed novels read names the error at the picker and retries; the addressed option stands", async () => {
+    novelsStatus = 500;
+    renderForm();
+    expect(
+      await screen.findByText(catalogText(de, "settings.voice.scope.novelsFailed")),
+    ).toBeTruthy();
+    // The picker silently emptied would strand the writer: the default
+    // (addressed) option stands and the retry re-asks the list.
+    expect(scopeSelect().value).toBe("");
+    expect(Array.from(scopeSelect().options).map((option) => option.value)).toContain("");
+    const novelsAsks = () =>
+      api.GET.mock.calls.filter(([path]) => path === "/api/writing/novels").length;
+    const before = novelsAsks();
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "settings.retry") }));
+    await waitFor(() => expect(novelsAsks()).toBeGreaterThan(before));
   });
 });

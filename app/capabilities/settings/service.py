@@ -11,7 +11,6 @@ explicit source a new book inherits from.
 from typing import TYPE_CHECKING
 from uuid import UUID  # noqa: TC003
 
-from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
@@ -21,6 +20,7 @@ from app.capabilities.settings.voice_errors import (
 )
 from app.kernel.auth import SetupRequiredError
 from app.kernel.contracts.models import Novel, User
+from app.kernel.contracts.novel import NovelRepository
 from app.kernel.contracts.voice_profile import (
     AUTHOR_FIELDS,
     CORE_FIELDS,
@@ -28,7 +28,7 @@ from app.kernel.contracts.voice_profile import (
     VOICE_PROFILE_SHAPE_VERSION,
     VoiceProfile,
     VoiceProfileRepository,
-    normalize_voice_list,
+    apply_voice_changes,
     validate_subject_fields,
 )
 from app.kernel.updates.constants import UPDATE_CHECK_INTERVAL_DEFAULT
@@ -50,6 +50,9 @@ class SettingsService:
         # (contract 2.3 D1): settings owns no repository of its own, and
         # every read through it is narrowed to this user (rule 4).
         self.voice_profiles = VoiceProfileRepository(session, user_id)
+        # The novel scope check rides the kernel's scoped novel
+        # repository (rule 4): a foreign book answers as absent.
+        self.novels = NovelRepository(session, user_id)
 
     async def read(self) -> User | None:
         # No row yet: an uninstalled instance has no preferences, and a read
@@ -116,10 +119,9 @@ class SettingsService:
 
     async def _owned_novel(self, novel_id: UUID) -> Novel:
         """The novel or the seam's 404: an absent or another user's book is
-        one answer (rule 4) — a foreign scope is never resolved or written."""
-        novel = await self.session.scalar(
-            select(Novel).where(Novel.id == novel_id, Novel.user_id == self.user_id)
-        )
+        one answer (rule 4) — a foreign scope is never resolved or written.
+        The read rides the kernel's scoped novel repository."""
+        novel = await self.novels.get(novel_id)
         if novel is None:
             raise AuthorVoiceProfileNotFoundError("novel not found")
         return novel
@@ -211,16 +213,7 @@ class SettingsService:
                     raise
             else:
                 row = candidate
-        for field in provided:
-            value = getattr(changes, field)
-            if field in LIST_FIELDS:
-                setattr(row, field, normalize_voice_list(value))
-            elif value is None or (isinstance(value, str) and value.strip() == ""):
-                setattr(row, field, None)
-            elif isinstance(value, str):
-                setattr(row, field, value.strip())
-            else:
-                setattr(row, field, value)
+        apply_voice_changes(row, provided, changes)
         row.origin = "user"
         await self.session.commit()
         return row

@@ -47,10 +47,9 @@ from app.kernel.contracts.models import MAX_RELATIONS, Entity, EntitySuggestion
 from app.kernel.contracts.voice_profile import (
     CHARACTER_FIELDS,
     CORE_FIELDS,
-    LIST_FIELDS,
     VOICE_PROFILE_SHAPE_VERSION,
     VoiceProfile,
-    normalize_voice_list,
+    apply_voice_changes,
     validate_subject_fields,
 )
 from app.kernel.db.sqlstate import FOREIGN_KEY_VIOLATION, UNIQUE_VIOLATION
@@ -266,16 +265,28 @@ class EntityMixin(KnowledgeServiceBase):
         explicit loss on a deliberate retype, which the edit dialog
         names beforehand when the selected type is no longer character
         (the delete dialog is not the warning for a retype: the entity
-        itself survives the retype, only its voice profile goes).
+        itself survives the retype, only its voice profile goes). The
+        type change takes the entity row lock first, so it serialises
+        against a concurrent voice-profile PATCH on the same row (see
+        upsert_voice_profile) — never a profile on a non-character.
 
         Commit and return the entity. Raise NotFoundError if it is absent or
         unowned, or InvalidEntityUpdateError for an invalid name, type, alias
         or tag.
         """
-        entity = await self.entities.get(entity_id)
+        provided = changes.model_fields_set
+        # A type change takes the entity row lock first (the merge's
+        # SELECT ... FOR UPDATE, EntityRepository.locked): it serialises
+        # against a concurrent voice-profile PATCH, which takes the same
+        # lock, so the profile delete below can never race a PATCH that
+        # resurrects the row on a non-character entity. The locked read
+        # is also the fresh type the delete decision reads.
+        if "type" in provided:
+            entity = await self.entities.locked(entity_id)
+        else:
+            entity = await self.entities.get(entity_id)
         if entity is None:
             raise NotFoundError("entity not found")
-        provided = changes.model_fields_set
         # One field at a time, validate and carry together: the
         # assignments are in-memory until the single commit below, so a
         # refusal on any field leaves the row exactly as it was.
@@ -593,7 +604,18 @@ class EntityMixin(KnowledgeServiceBase):
         validate_subject_fields rule (400), for a character subject as
         for the entity type itself. Commit and return the row.
         """
-        entity = await self._character_entity(entity_id)
+        # The character check reads the entity under its row lock (the
+        # merge's FOR UPDATE), held through the commit below: a
+        # concurrent retype away from character takes the same lock
+        # (see update_entity), so this write either lands first — and
+        # the retype's profile delete then takes the row just written —
+        # or waits here and refuses 400 on the retyped entity. A
+        # character profile never stands on a non-character entity.
+        entity = await self.entities.locked(entity_id)
+        if entity is None:
+            raise NotFoundError("entity not found")
+        if entity.type != "character":
+            raise InvalidVoiceProfileError("voice profiles exist only for character entities")
         # Captured now: the race recovery below rolls the session back,
         # which expires the entity instance.
         entity_pk = entity.id
@@ -623,23 +645,28 @@ class EntityMixin(KnowledgeServiceBase):
                 # the failed flush back, and the winner — committed,
                 # hence visible to the re-read — takes the update below
                 # instead of a 500. One row, both PATCHes' fields,
-                # origin user either way.
+                # origin user either way. Under the entity lock above a
+                # competing first PATCH waits before it can insert at
+                # all, so this is the backstop — kept with the author
+                # seam's twin, which has no entity lock to serialise on.
                 await self.session.rollback()
                 row = await self.voice_profiles.by_entity(entity_pk)
                 if row is None:
                     raise
+                # The rollback released the entity lock: re-take it and
+                # re-read the type fresh, so a retype that landed in the
+                # window refuses here (400) instead of this apply writing
+                # onto a row the retype already deleted.
+                fresh = await self.entities.locked(entity_pk)
+                if fresh is None:
+                    raise NotFoundError("entity not found") from None
+                if fresh.type != "character":
+                    raise InvalidVoiceProfileError(
+                        "voice profiles exist only for character entities"
+                    ) from None
             else:
                 row = candidate
-        for field in provided:
-            value = getattr(changes, field)
-            if field in LIST_FIELDS:
-                setattr(row, field, normalize_voice_list(value))
-            elif value is None or (isinstance(value, str) and value.strip() == ""):
-                setattr(row, field, None)
-            elif isinstance(value, str):
-                setattr(row, field, value.strip())
-            else:
-                setattr(row, field, value)
+        apply_voice_changes(row, provided, changes)
         row.origin = "user"
         # the canon gained a voice statement (D8): the book was written in
         await touch_novel(self.session, self.user_id, novel_pk)

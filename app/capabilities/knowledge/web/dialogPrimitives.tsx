@@ -57,6 +57,20 @@ export function ErrorLine({ message, onRetry }: { message: string; onRetry: () =
   );
 }
 
+/** The voice-loss note both loss doors name when a character's profile
+ *  will not carry: the retype dialog (the profile goes with the
+ *  speakerhood) and the merge dialog (a non-character survivor takes no
+ *  profile). One danger line, two messages — the words stay each
+ *  dialog's own catalog key. */
+export function VoiceLossNote({
+  messageKey,
+}: {
+  messageKey: "knowledge.crud.editRetypeVoiceNote" | "knowledge.crud.mergeVoiceNote";
+}) {
+  const t = useTranslation();
+  return <p className="text-meta leading-snug text-danger">{t(messageKey)}</p>;
+}
+
 /** The modal frame: the scrim, the panel, the shared keyboard discipline and
  *  the focus contract. `onDismiss` is the dialog's own guarded close (Escape
  *  and, when `scrimDismiss`, a press outside); focus lands on `focusRef` and

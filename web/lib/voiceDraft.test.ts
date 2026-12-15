@@ -1,0 +1,188 @@
+// @vitest-environment jsdom
+/**
+ * The shared voice-draft hook (shell): baseline/fields seeding, the
+ * diff-only save body, and the background-refresh merge both voice
+ * forms ride. The form-level pins (the character card, the author
+ * form) prove the same behaviours through the real surfaces; here the
+ * mechanics are pinned once, at the seam both forms share.
+ */
+import { act, cleanup, renderHook } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+
+import { listOf, useVoiceDraft, type VoiceDraftSource } from "./voiceDraft";
+
+type Row = { diction: string | null; catchphrases: string[]; tense: string | null };
+type F = { diction: string; catchphrases: string; tense: string };
+
+const EMPTY: F = { diction: "", catchphrases: "", tense: "" };
+
+function toFields(row: Row): F {
+  return {
+    diction: row.diction ?? "",
+    catchphrases: row.catchphrases.join("\n"),
+    tense: row.tense ?? "",
+  };
+}
+
+const V1: Row = { diction: "Alt", catchphrases: ["a", "b"], tense: "Präsens" };
+const V2: Row = { diction: "Server neu", catchphrases: ["c"], tense: "Präteritum" };
+
+const TEXT_KEYS = ["diction", "tense"] as const;
+const LIST_KEYS = ["catchphrases"] as const;
+
+function setup(initial: VoiceDraftSource<Row>, seedKey = "scope-1") {
+  let source = initial;
+  let key = seedKey;
+  const hook = renderHook(() =>
+    useVoiceDraft<Row, F>({
+      seedKey: key,
+      source,
+      empty: EMPTY,
+      textKeys: TEXT_KEYS,
+      listKeys: LIST_KEYS,
+      toFields,
+    }),
+  );
+  return {
+    hook,
+    update(next: VoiceDraftSource<Row>) {
+      source = next;
+      hook.rerender();
+    },
+    switchScope(nextKey: string, next: VoiceDraftSource<Row>) {
+      key = nextKey;
+      source = next;
+      hook.rerender();
+    },
+  };
+}
+
+afterEach(() => {
+  cleanup();
+});
+
+describe("listOf — the server's list normalisation, mirrored", () => {
+  it("trims, drops blanks and duplicates keep-first", () => {
+    expect(listOf(" a \n\n a\nb \n")).toEqual(["a", "b"]);
+    expect(listOf("")).toEqual([]);
+  });
+});
+
+describe("useVoiceDraft — seeding", () => {
+  it("seeds baseline and fields from the ok row, clean", () => {
+    const { hook } = setup({ status: "ok", row: V1, version: "v1" });
+    expect(hook.result.current.fields).toEqual(toFields(V1));
+    expect(hook.result.current.baseline).toEqual(toFields(V1));
+    expect(hook.result.current.dirty).toBe(false);
+    expect(hook.result.current.changes).toEqual({});
+  });
+
+  it("seeds the honest blank on missing (404)", () => {
+    const { hook } = setup({ status: "missing" });
+    expect(hook.result.current.fields).toEqual(EMPTY);
+    expect(hook.result.current.dirty).toBe(false);
+  });
+
+  it("keeps the blank while pending, then seeds when the row lands", () => {
+    const { hook, update } = setup({ status: "pending" });
+    expect(hook.result.current.fields).toEqual(EMPTY);
+    update({ status: "ok", row: V1, version: "v1" });
+    expect(hook.result.current.fields).toEqual(toFields(V1));
+  });
+
+  it("a scope switch replaces both, never merges across scopes", () => {
+    const { hook, switchScope } = setup({ status: "ok", row: V1, version: "v1" });
+    act(() => hook.result.current.setField("diction", "Entwurf"));
+    expect(hook.result.current.dirty).toBe(true);
+    switchScope("scope-2", { status: "ok", row: V2, version: "v1" });
+    expect(hook.result.current.fields).toEqual(toFields(V2));
+    expect(hook.result.current.dirty).toBe(false);
+  });
+});
+
+describe("useVoiceDraft — the diff-only save body", () => {
+  it("carries only the changed fields: trimmed text, null clear, normalised lists", () => {
+    const { hook } = setup({ status: "ok", row: V1, version: "v1" });
+    act(() => hook.result.current.setField("diction", "  Neu  "));
+    expect(hook.result.current.changes).toEqual({ diction: "Neu" });
+    // A reformat-only list edit normalises to the baseline: no change rides.
+    act(() => hook.result.current.setField("catchphrases", " a \n\na\nb "));
+    expect(hook.result.current.changes).toEqual({ diction: "Neu" });
+    act(() => hook.result.current.setField("catchphrases", "a\nc"));
+    expect(hook.result.current.changes).toEqual({ diction: "Neu", catchphrases: ["a", "c"] });
+    // Blanking a stored text field is the explicit clear.
+    act(() => hook.result.current.setField("tense", "   "));
+    expect(hook.result.current.changes).toEqual({
+      diction: "Neu",
+      catchphrases: ["a", "c"],
+      tense: null,
+    });
+  });
+
+  it("a value reverted to the stored one is no change", () => {
+    const { hook } = setup({ status: "ok", row: V1, version: "v1" });
+    act(() => hook.result.current.setField("diction", "Entwurf"));
+    expect(hook.result.current.dirty).toBe(true);
+    act(() => hook.result.current.setField("diction", "Alt"));
+    expect(hook.result.current.dirty).toBe(false);
+  });
+});
+
+describe("useVoiceDraft — background refresh", () => {
+  it("a dirty draft survives a newer row: dirty fields keep, untouched follow, baseline advances", () => {
+    const { hook, update } = setup({ status: "ok", row: V1, version: "v1" });
+    act(() => hook.result.current.setField("diction", "Entwurf"));
+    update({ status: "ok", row: V2, version: "v2" });
+    expect(hook.result.current.fields.diction).toBe("Entwurf");
+    expect(hook.result.current.fields.tense).toBe("Präteritum");
+    expect(hook.result.current.fields.catchphrases).toBe("c");
+    expect(hook.result.current.baseline).toEqual(toFields(V2));
+    expect(hook.result.current.dirty).toBe(true);
+    expect(hook.result.current.changes).toEqual({ diction: "Entwurf" });
+  });
+
+  it("a clean form re-seeds from the newer row", () => {
+    const { hook, update } = setup({ status: "ok", row: V1, version: "v1" });
+    update({ status: "ok", row: V2, version: "v2" });
+    expect(hook.result.current.fields).toEqual(toFields(V2));
+    expect(hook.result.current.baseline).toEqual(toFields(V2));
+    expect(hook.result.current.dirty).toBe(false);
+  });
+
+  it("a failed read keeps the standing answers and the draft", () => {
+    const { hook, update } = setup({ status: "ok", row: V1, version: "v1" });
+    act(() => hook.result.current.setField("diction", "Entwurf"));
+    update({ status: "failed" });
+    expect(hook.result.current.fields.diction).toBe("Entwurf");
+    expect(hook.result.current.baseline).toEqual(toFields(V1));
+  });
+
+  it("reseed (the saved row) replaces and remembers its version", () => {
+    const { hook, update } = setup({ status: "ok", row: V1, version: "v1" });
+    act(() => hook.result.current.setField("diction", "Entwurf"));
+    act(() => hook.result.current.reseed(toFields(V2), "v2"));
+    expect(hook.result.current.fields).toEqual(toFields(V2));
+    expect(hook.result.current.dirty).toBe(false);
+    // The invalidation's re-read of the same version does not seed again.
+    update({ status: "ok", row: { ...V2, diction: "Nachzügler" }, version: "v2" });
+    expect(hook.result.current.fields.diction).toBe("Server neu");
+  });
+
+  it("beginScope blanks at once and the next settled row replaces", () => {
+    const { hook, update } = setup({ status: "ok", row: V1, version: "v1" });
+    act(() => hook.result.current.setField("diction", "Entwurf"));
+    act(() => hook.result.current.beginScope());
+    expect(hook.result.current.fields).toEqual(EMPTY);
+    expect(hook.result.current.baseline).toEqual(EMPTY);
+    update({ status: "ok", row: V2, version: "v2" });
+    expect(hook.result.current.fields).toEqual(toFields(V2));
+  });
+
+  it("resetFields restores the baseline (discard)", () => {
+    const { hook } = setup({ status: "ok", row: V1, version: "v1" });
+    act(() => hook.result.current.setField("diction", "Entwurf"));
+    act(() => hook.result.current.resetFields());
+    expect(hook.result.current.fields).toEqual(toFields(V1));
+    expect(hook.result.current.dirty).toBe(false);
+  });
+});

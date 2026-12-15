@@ -29,12 +29,13 @@
  * reads „lokales Atelier" (the profile form's own correction) — the row
  * lives on the instance, not in a browser store.
  */
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 
 import type { AuthorVoiceProfile } from "@shell/lib/api/client";
 import { statusOf } from "@shell/lib/api/errors";
 import { useTranslation, type MessageKey } from "@shell/lib/i18n";
 import { useNovelsQuery } from "@shell/lib/query";
+import { useVoiceDraft, type VoiceDraftSource } from "@shell/lib/voiceDraft";
 import { FOCUS, SERIF } from "@shell/ui/card";
 import { Icon } from "@shell/ui/icons";
 import { Input } from "@shell/ui/input";
@@ -64,6 +65,9 @@ const NARRATIVE_FIELDS = [
 ] as const;
 
 type Fields = Record<(typeof TEXT_FIELDS)[number] | (typeof LIST_FIELDS)[number] | (typeof NARRATIVE_FIELDS)[number], string>;
+
+/** Every text key the draft compares trimmed (core + narrative). */
+const ALL_TEXT_FIELDS = [...TEXT_FIELDS, ...NARRATIVE_FIELDS] as const;
 
 const EMPTY: Fields = {
   diction: "",
@@ -101,21 +105,6 @@ const NARRATIVE_LABELS: Record<(typeof NARRATIVE_FIELDS)[number], MessageKey> = 
   narrator_distance: "settings.voice.narrative.narratorDistance",
 };
 
-/** One entry per line, normalised server-side on save (trim, drop blanks,
- *  dedupe keep-first) — mirrored here so the dirty comparison and the
- *  carried body already speak the server's shape. */
-function listOf(value: string): string[] {
-  const seen = new Set<string>();
-  const entries: string[] = [];
-  for (const line of value.split("\n")) {
-    const entry = line.trim();
-    if (entry === "" || seen.has(entry)) continue;
-    seen.add(entry);
-    entries.push(entry);
-  }
-  return entries;
-}
-
 function fieldsFromRow(row: AuthorVoiceProfile): Fields {
   return {
     diction: row.diction ?? "",
@@ -133,25 +122,6 @@ function fieldsFromRow(row: AuthorVoiceProfile): Fields {
   };
 }
 
-/** The diff-only PATCH body: only the fields whose normalised answer differs
- *  from the stored baseline ride; a blanked text field carries its null. */
-function changesFor(fields: Fields, baseline: Fields): AuthorVoiceProfileChanges {
-  const changes: AuthorVoiceProfileChanges = {};
-  for (const key of TEXT_FIELDS) {
-    const value = fields[key].trim();
-    if (value !== baseline[key].trim()) changes[key] = value === "" ? null : value;
-  }
-  for (const key of NARRATIVE_FIELDS) {
-    const value = fields[key].trim();
-    if (value !== baseline[key].trim()) changes[key] = value === "" ? null : value;
-  }
-  for (const key of LIST_FIELDS) {
-    const value = listOf(fields[key]);
-    if (value.join("\n") !== listOf(baseline[key]).join("\n")) changes[key] = value;
-  }
-  return changes;
-}
-
 export function AuthorVoiceProfileForm() {
   const t = useTranslation();
   const novels = useNovelsQuery();
@@ -163,54 +133,54 @@ export function AuthorVoiceProfileForm() {
   const novelId = scope === "" ? null : scope;
   const profile = useAuthorVoiceProfileQuery(novelId);
   const update = useUpdateAuthorVoiceProfile();
-
-  // The answers, transient against the stored baseline the server resolved
-  // for this scope. A 404 leaves the blank the seam seeded — no invented
-  // content stands in for the author's voice.
-  const [fields, setFields] = useState<Fields>(EMPTY);
-  const [baseline, setBaseline] = useState<Fields>(EMPTY);
   const [error, setError] = useState<(Error & { status?: number }) | null>(null);
-  const seededFor = useRef<string | null>(null);
 
   const readFailed = profile.isError && statusOf(profile.error) !== 404;
   const loading = profile.isPending;
 
-  // The server's row seeds the form once per scope and row version: a scope
-  // switch re-reads, a save's invalidation re-reads the normalised row, and
-  // a 404 seeds the honest blank. A failed read keeps the last standing
-  // answers and names its retry instead of blanking them.
-  useEffect(() => {
-    if (profile.isPending) return;
-    if (profile.isError && statusOf(profile.error) !== 404) return;
-    const row = profile.data;
-    const key = `${scope}|${row?.id ?? "none"}|${row?.updated_at ?? "none"}`;
-    if (seededFor.current === key) return;
-    seededFor.current = key;
-    const seeded = row !== undefined ? fieldsFromRow(row) : EMPTY;
-    setBaseline(seeded);
-    setFields(seeded);
-    setError(null);
-  }, [profile.data, profile.error, profile.isError, profile.isPending, scope]);
+  // The answers, transient against the stored baseline the server resolved
+  // for this scope — the shared voice-draft hook owns the seeding (first
+  // read, scope switch, background merge) and the diff-only save body. A
+  // 404 seeds the honest blank; a failed read keeps the standing answers.
+  const source: VoiceDraftSource<AuthorVoiceProfile> = profile.isPending
+    ? { status: "pending" }
+    : profile.isError
+      ? statusOf(profile.error) === 404
+        ? { status: "missing" }
+        : { status: "failed" }
+      : profile.data !== undefined
+        ? {
+            status: "ok",
+            row: profile.data,
+            version: `${profile.data.id}|${profile.data.updated_at}`,
+          }
+        : { status: "pending" };
+  const draft = useVoiceDraft<AuthorVoiceProfile, Fields>({
+    seedKey: scope,
+    source,
+    empty: EMPTY,
+    textKeys: ALL_TEXT_FIELDS,
+    listKeys: LIST_FIELDS,
+    toFields: fieldsFromRow,
+  });
+  const { fields, dirty, changes } = draft;
 
   const busy = update.isPending;
+  // The inputs rest on a failed read; the scope picker does not — picking
+  // another scope is how the writer walks away from a failed read.
   const disabled = busy || loading || readFailed;
-  const changes = changesFor(fields, baseline);
-  const dirty = Object.keys(changes).length > 0;
 
   /** The one save: diff against the baseline and ride the mutation with only
    *  the dirtied fields, at the addressed scope. The saved truth stands in
    *  the fields at once, from the server's own row. */
   function save() {
-    if (busy || loading || Object.keys(changes).length === 0) return;
+    if (busy || loading || !dirty) return;
     setError(null);
     update.mutate(
-      { novelId, changes },
+      { novelId, changes: changes as AuthorVoiceProfileChanges },
       {
         onSuccess: (data) => {
-          const seeded = fieldsFromRow(data);
-          seededFor.current = `${scope}|${data.id}|${data.updated_at}`;
-          setBaseline(seeded);
-          setFields(seeded);
+          draft.reseed(fieldsFromRow(data), `${data.id}|${data.updated_at}`);
         },
         onError: (cause) => setError(cause),
       },
@@ -220,7 +190,7 @@ export function AuthorVoiceProfileForm() {
   /** Verwerfen: back to the resolved scope's stored answers, every face
    *  retired. */
   function discard() {
-    setFields(baseline);
+    draft.resetFields();
     setError(null);
   }
 
@@ -228,19 +198,15 @@ export function AuthorVoiceProfileForm() {
    *  new scope's resolved row seeds when its read lands. The picker rests
    *  disabled while dirty (below), so no unsaved answer is lost here. */
   function switchScope(value: string) {
-    seededFor.current = null;
     setScope(value);
-    setFields(EMPTY);
-    setBaseline(EMPTY);
+    draft.beginScope();
     setError(null);
   }
-
   const scopeNovel = (novels.data ?? []).find((novel) => novel.id === scope);
   const scopeName =
     scope === "" ? t("settings.voice.scope.default") : (scopeNovel?.title ?? t("settings.voice.scope.default"));
 
-  const set = (key: keyof Fields) => (value: string) =>
-    setFields((current) => ({ ...current, [key]: value }));
+  const set = (key: keyof Fields) => (value: string) => draft.setField(key, value);
 
   const textAreaField = (key: (typeof TEXT_FIELDS)[number]) => (
     <div key={key} className="space-y-1.5">
@@ -344,14 +310,32 @@ export function AuthorVoiceProfileForm() {
             id="settings-author-voice-scope"
             name="voice_scope"
             value={scope}
-            disabled={disabled || dirty}
+            disabled={busy || loading || dirty}
             options={[
               { value: "", label: t("settings.voice.scope.default") },
               ...(novels.data ?? []).map((novel) => ({ value: novel.id, label: novel.title })),
+              // A failed novels read keeps at least the addressed scope's
+              // option standing (the error line below names the retry).
+              ...(scope !== "" && !(novels.data ?? []).some((novel) => novel.id === scope)
+                ? [{ value: scope, label: scopeName }]
+                : []),
             ]}
             onChange={switchScope}
             wrapperClassName="w-full sm:w-64"
           />
+{novels.isError && (
+            <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-control)] border border-danger/40 bg-panel px-3 py-2">
+              <p className="text-meta text-danger">{t("settings.voice.scope.novelsFailed")}</p>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void novels.refetch()}
+                className={`rounded-[var(--radius-control)] border border-border bg-surface-container-low px-3 py-1.5 text-meta font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS} ${busy ? "cursor-not-allowed opacity-50" : ""}`}
+              >
+                {t("settings.retry")}
+              </button>
+            </div>
+          )}
           <p className="text-meta leading-relaxed text-muted">{t("settings.voice.scope.helper")}</p>
         </div>
 

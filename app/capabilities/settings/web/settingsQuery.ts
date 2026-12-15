@@ -156,9 +156,15 @@ export function useUpdateAuthorVoiceProfile(): UseMutationResult<
       return data;
     },
     onSettled: (_data, _error, input) => {
-      void queryClient.invalidateQueries({
-        queryKey: ["author-voice-profile", input.novelId ?? "default"],
-      });
+      if (input.novelId === null) {
+        // The default tier resolves into every book scope's read:
+        // the whole family re-asks, not only the default key.
+        void queryClient.invalidateQueries({ queryKey: ["author-voice-profile"] });
+      } else {
+        void queryClient.invalidateQueries({
+          queryKey: ["author-voice-profile", input.novelId],
+        });
+      }
     },
   });
 }

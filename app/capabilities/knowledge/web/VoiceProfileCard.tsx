@@ -6,14 +6,18 @@
  * no Want/Need/Lie and no speech habits, so the cards stand absent there,
  * never disabled. No row yet answers 404 and the form stands blank —
  * empty means empty, never example content (G5). One save upserts the
- * whole profile; the server normalises the one-per-line lists and stamps
- * origin="user", and the read re-asks so the form re-renders from the
- * server's row. A refused save keeps every answer and names the loss-free
- * retry, the dossier dialogs' own discipline.
+ * profile diff-only: only the fields changed against the stored
+ * baseline ride (an absent field keeps the server's value, a blanked
+ * field carries its clear), the server normalises the one-per-line
+ * lists and stamps origin="user", and the saved row re-seeds the form.
+ * A refused save keeps every answer and names the loss-free retry, the
+ * dossier dialogs' own discipline. A background refetch merges against
+ * a dirty draft instead of eating it (the shared voice-draft hook).
  */
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
-import type { Entity } from "@shell/lib/api/client";
+import type { Entity, VoiceProfile } from "@shell/lib/api/client";
+import { useVoiceDraft, type VoiceDraftSource } from "@shell/lib/voiceDraft";
 import { statusOf } from "@shell/lib/api/errors";
 import { useTranslation, type MessageKey } from "@shell/lib/i18n";
 import { CARD_EYEBROW, FOCUS } from "@shell/ui/card";
@@ -65,6 +69,9 @@ const TEXT_FIELDS = [
 
 const LIST_FIELDS = ["catchphrases", "taboo_words", "example_lines"] as const;
 
+/** Every text key the draft compares trimmed (psychological + core). */
+const ALL_TEXT_FIELDS = ["want", "need", "lie", ...TEXT_FIELDS] as const;
+
 const TEXT_LABELS: Record<(typeof TEXT_FIELDS)[number], MessageKey> = {
   diction: "knowledge.voiceProfile.diction",
   syntax_habits: "knowledge.voiceProfile.syntaxHabits",
@@ -79,8 +86,20 @@ const LIST_LABELS: Record<(typeof LIST_FIELDS)[number], MessageKey> = {
   example_lines: "knowledge.voiceProfile.exampleLines",
 };
 
-function lines(value: string): string[] {
-  return value.split("\n");
+function fieldsFromRow(row: VoiceProfile): Fields {
+  return {
+    want: row.want ?? "",
+    need: row.need ?? "",
+    lie: row.lie ?? "",
+    diction: row.diction ?? "",
+    syntax_habits: row.syntax_habits ?? "",
+    rhythm_cadence: row.rhythm_cadence ?? "",
+    speech_habits: row.speech_habits ?? "",
+    address_forms: row.address_forms ?? "",
+    catchphrases: row.catchphrases.join("\n"),
+    taboo_words: row.taboo_words.join("\n"),
+    example_lines: row.example_lines.join("\n"),
+  };
 }
 
 export function VoiceProfileCard({ entity }: { entity: Entity }) {
@@ -88,54 +107,60 @@ export function VoiceProfileCard({ entity }: { entity: Entity }) {
   const isCharacter = entity.type === "character";
   const profile = useVoiceProfileQuery(isCharacter ? entity.id : null);
   const update = useUpdateVoiceProfile();
-  const [fields, setFields] = useState<Fields>(EMPTY);
   const [failed, setFailed] = useState(false);
 
-  // The server's row seeds the form once it lands; a 404 leaves the blank
-  // form standing exactly as initialised.
-  useEffect(() => {
-    const row = profile.data;
-    if (row === undefined) return;
-    setFields({
-      want: row.want ?? "",
-      need: row.need ?? "",
-      lie: row.lie ?? "",
-      diction: row.diction ?? "",
-      syntax_habits: row.syntax_habits ?? "",
-      rhythm_cadence: row.rhythm_cadence ?? "",
-      speech_habits: row.speech_habits ?? "",
-      address_forms: row.address_forms ?? "",
-      catchphrases: row.catchphrases.join("\n"),
-      taboo_words: row.taboo_words.join("\n"),
-      example_lines: row.example_lines.join("\n"),
-    });
-  }, [profile.data]);
+  // The answers, transient against the stored baseline — the shared
+  // voice-draft hook owns the seeding (first read, entity switch,
+  // background merge) and the diff-only save body. A 404 leaves the
+  // blank form standing (empty means empty, G5); a failed read keeps
+  // the standing answers.
+  const source: VoiceDraftSource<VoiceProfile> = profile.isPending
+    ? { status: "pending" }
+    : profile.isError
+      ? statusOf(profile.error) === 404
+        ? { status: "missing" }
+        : { status: "failed" }
+      : profile.data !== undefined
+        ? {
+            status: "ok",
+            row: profile.data,
+            version: `${profile.data.id}|${profile.data.updated_at}`,
+          }
+        : { status: "pending" };
+  const draft = useVoiceDraft<VoiceProfile, Fields>({
+    seedKey: entity.id,
+    source,
+    empty: EMPTY,
+    textKeys: ALL_TEXT_FIELDS,
+    listKeys: LIST_FIELDS,
+    toFields: fieldsFromRow,
+  });
 
   if (!isCharacter) return null;
 
   const busy = update.isPending;
   const readFailed = profile.isError && statusOf(profile.error) !== 404;
   const disabled = busy || profile.isPending || readFailed;
+  // A pristine save asks nothing (the author form's rule): the button
+  // rests until an answer differs from the stored baseline.
+  const saveDisabled = disabled || !draft.dirty;
 
-  const set = (key: keyof Fields) => (value: string) =>
-    setFields((current) => ({ ...current, [key]: value }));
+  const set = (key: keyof Fields) => (value: string) => draft.setField(key, value);
 
   function save() {
+    if (busy || !draft.dirty) return;
     setFailed(false);
-    const changes: VoiceProfileChanges = {
-      want: fields.want.trim() === "" ? null : fields.want,
-      need: fields.need.trim() === "" ? null : fields.need,
-      lie: fields.lie.trim() === "" ? null : fields.lie,
-      catchphrases: lines(fields.catchphrases),
-      taboo_words: lines(fields.taboo_words),
-      example_lines: lines(fields.example_lines),
-    };
-    for (const key of TEXT_FIELDS) {
-      changes[key] = fields[key].trim() === "" ? null : fields[key];
-    }
     update.mutate(
-      { entityId: entity.id, changes },
-      { onError: () => setFailed(true) },
+      {
+        entityId: entity.id,
+        changes: draft.changes as VoiceProfileChanges,
+      },
+      {
+        onSuccess: (data) => {
+          draft.reseed(fieldsFromRow(data), `${data.id}|${data.updated_at}`);
+        },
+        onError: () => setFailed(true),
+      },
     );
   }
 
@@ -150,7 +175,7 @@ export function VoiceProfileCard({ entity }: { entity: Entity }) {
       multiline
       rows={rows}
       label={label}
-      value={fields[key]}
+      value={draft.fields[key]}
       disabled={disabled}
       {...(hint !== undefined ? { hint } : {})}
       onChange={(event) => set(key)(event.target.value)}
@@ -192,12 +217,12 @@ export function VoiceProfileCard({ entity }: { entity: Entity }) {
         <button
           type="button"
           data-testid="dossier-voice-profile-save"
-          disabled={disabled}
+          disabled={saveDisabled}
           onClick={save}
           className={
             "inline-flex items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground transition-[opacity,background-color] hover:opacity-95 " +
             FOCUS +
-            (disabled ? " cursor-not-allowed opacity-60" : "")
+            (saveDisabled ? " cursor-not-allowed opacity-60" : "")
           }
         >
           {busy && <Spinner />}

@@ -2415,6 +2415,8 @@ export interface components {
          *     kernel's one row shape, identical to the character read's. novel_id
          *     NULL is the user-wide default; a resolved per-novel read may answer
          *     the default row, so the row's own scope is the honest answer here.
+         *     The field block lives once in the kernel contract
+         *     (``voice_profile_schemas``); this seam keeps its own name.
          */
         AuthorVoiceProfileRead: {
             /** Address Forms */
@@ -2497,6 +2499,8 @@ export interface components {
          *     so the service can refuse them for an author subject through the
          *     kernel validate_subject_fields rule (400), never silently ignore
          *     them. model_fields_set tells a carried change from a missing one.
+         *     The field block is the kernel contract's
+         *     (``voice_profile_schemas``); this seam keeps its own name.
          */
         AuthorVoiceProfileUpdate: {
             /** Address Forms */
@@ -6162,7 +6166,14 @@ export interface components {
             /** Type */
             type: string;
         };
-        /** VoiceProfileRead */
+        /**
+         * VoiceProfileRead
+         * @description The character subject's row (contract 2.3): the kernel's one row
+         *     shape — the shared core, the psychological block and the provenance
+         *     — with the entity/novel scope fields. The field block lives once in
+         *     the kernel contract (``voice_profile_schemas``); this seam keeps its
+         *     own component name on the wire.
+         */
         VoiceProfileRead: {
             /** Address Forms */
             address_forms: string | null;
@@ -6243,6 +6254,8 @@ export interface components {
          *     so the service can refuse them for a character subject through the
          *     kernel validate_subject_fields rule (400), never silently ignore
          *     them. model_fields_set tells a carried change from a missing one.
+         *     The field block is the kernel contract's
+         *     (``voice_profile_schemas``); this seam keeps its own name.
          */
         VoiceProfileUpdate: {
             /** Address Forms */

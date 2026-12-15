@@ -6,6 +6,11 @@ from uuid import UUID  # noqa: TC003
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
+from app.kernel.contracts.voice_profile_schemas import (
+    VoiceProfileReadBase,
+    VoiceProfileUpdateBase,
+)
+
 
 class KnowledgeErrorRead(BaseModel):
     """The knowledge refusals' wire body: ``HTTPException`` nests its
@@ -344,40 +349,15 @@ class EntityUpdate(BaseModel):
     content: str | None = None
 
 
-class VoiceProfileRead(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: UUID
-    user_id: UUID
-    subject_kind: str
-    entity_id: UUID | None
-    novel_id: UUID | None
-    diction: str | None
-    syntax_habits: str | None
-    rhythm_cadence: str | None
-    speech_habits: str | None
-    address_forms: str | None
-    catchphrases: list[str]
-    taboo_words: list[str]
-    example_lines: list[str]
-    want: str | None
-    need: str | None
-    lie: str | None
-    narrative_person: str | None
-    tense: str | None
-    pov_habits: str | None
-    narrator_distance: str | None
-    origin: str
-    prompt_key: str | None
-    prompt_version: str | None
-    shape_version: str
-    evidence_span_ids: list[str]
-    analysis_run_id: UUID | None
-    created_at: datetime
-    updated_at: datetime
+class VoiceProfileRead(VoiceProfileReadBase):
+    """The character subject's row (contract 2.3): the kernel's one row
+    shape — the shared core, the psychological block and the provenance
+    — with the entity/novel scope fields. The field block lives once in
+    the kernel contract (``voice_profile_schemas``); this seam keeps its
+    own component name on the wire."""
 
 
-class VoiceProfileUpdate(BaseModel):
+class VoiceProfileUpdate(VoiceProfileUpdateBase):
     """The character PATCH body: editable fields only, meta read-only.
 
     Origin, prompt, shape, evidence and run facts are not carried here:
@@ -386,23 +366,9 @@ class VoiceProfileUpdate(BaseModel):
     so the service can refuse them for a character subject through the
     kernel validate_subject_fields rule (400), never silently ignore
     them. model_fields_set tells a carried change from a missing one.
+    The field block is the kernel contract's
+    (``voice_profile_schemas``); this seam keeps its own name.
     """
-
-    diction: str | None = None
-    syntax_habits: str | None = None
-    rhythm_cadence: str | None = None
-    speech_habits: str | None = None
-    address_forms: str | None = None
-    catchphrases: list[str] | None = None
-    taboo_words: list[str] | None = None
-    example_lines: list[str] | None = None
-    want: str | None = None
-    need: str | None = None
-    lie: str | None = None
-    narrative_person: str | None = None
-    tense: str | None = None
-    pov_habits: str | None = None
-    narrator_distance: str | None = None
 
 
 class RelationCreate(BaseModel):

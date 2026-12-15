@@ -289,7 +289,7 @@
         "type": "object"
       },
       "AuthorVoiceProfileRead": {
-        "description": "The author subject's row (contract 2.3): the shared core plus the\nnarrative extension, with the provenance block every row carries. The\npsychological fields ride as their stored NULLs — the shape is the\nkernel's one row shape, identical to the character read's. novel_id\nNULL is the user-wide default; a resolved per-novel read may answer\nthe default row, so the row's own scope is the honest answer here.",
+        "description": "The author subject's row (contract 2.3): the shared core plus the\nnarrative extension, with the provenance block every row carries. The\npsychological fields ride as their stored NULLs — the shape is the\nkernel's one row shape, identical to the character read's. novel_id\nNULL is the user-wide default; a resolved per-novel read may answer\nthe default row, so the row's own scope is the honest answer here.\nThe field block lives once in the kernel contract\n(``voice_profile_schemas``); this seam keeps its own name.",
         "properties": {
           "address_forms": {
             "anyOf": [
@@ -576,7 +576,7 @@
         "type": "object"
       },
       "AuthorVoiceProfileUpdate": {
-        "description": "The author PATCH body: editable fields only, meta read-only.\n\nOrigin, prompt, shape, evidence and run facts are not carried here:\na client sending them changes nothing, and a user PATCH records\norigin=\"user\" (spec 5.4). The psychological fields (want/need/lie)\nARE carried — deliberately, mirroring the character seam's choice —\nso the service can refuse them for an author subject through the\nkernel validate_subject_fields rule (400), never silently ignore\nthem. model_fields_set tells a carried change from a missing one.",
+        "description": "The author PATCH body: editable fields only, meta read-only.\n\nOrigin, prompt, shape, evidence and run facts are not carried here:\na client sending them changes nothing, and a user PATCH records\norigin=\"user\" (spec 5.4). The psychological fields (want/need/lie)\nARE carried — deliberately, mirroring the character seam's choice —\nso the service can refuse them for an author subject through the\nkernel validate_subject_fields rule (400), never silently ignore\nthem. model_fields_set tells a carried change from a missing one.\nThe field block is the kernel contract's\n(``voice_profile_schemas``); this seam keeps its own name.",
         "properties": {
           "address_forms": {
             "anyOf": [
@@ -8589,6 +8589,7 @@
         "type": "object"
       },
       "VoiceProfileRead": {
+        "description": "The character subject's row (contract 2.3): the kernel's one row\nshape — the shared core, the psychological block and the provenance\n— with the entity/novel scope fields. The field block lives once in\nthe kernel contract (``voice_profile_schemas``); this seam keeps its\nown component name on the wire.",
         "properties": {
           "address_forms": {
             "anyOf": [
@@ -8875,7 +8876,7 @@
         "type": "object"
       },
       "VoiceProfileUpdate": {
-        "description": "The character PATCH body: editable fields only, meta read-only.\n\nOrigin, prompt, shape, evidence and run facts are not carried here:\na client sending them changes nothing, and a user PATCH records\norigin=\"user\" (spec 5.4). The narrative-extension fields ARE carried\nso the service can refuse them for a character subject through the\nkernel validate_subject_fields rule (400), never silently ignore\nthem. model_fields_set tells a carried change from a missing one.",
+        "description": "The character PATCH body: editable fields only, meta read-only.\n\nOrigin, prompt, shape, evidence and run facts are not carried here:\na client sending them changes nothing, and a user PATCH records\norigin=\"user\" (spec 5.4). The narrative-extension fields ARE carried\nso the service can refuse them for a character subject through the\nkernel validate_subject_fields rule (400), never silently ignore\nthem. model_fields_set tells a carried change from a missing one.\nThe field block is the kernel contract's\n(``voice_profile_schemas``); this seam keeps its own name.",
         "properties": {
           "address_forms": {
             "anyOf": [

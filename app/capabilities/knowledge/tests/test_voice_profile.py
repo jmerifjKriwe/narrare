@@ -10,16 +10,22 @@ second novel's character never cross-reads, and list fields normalise
 (trim, drop blanks, dedupe keep-first).
 """
 
+import asyncio
 from uuid import UUID, uuid4
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import func, select, text
+from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
 from app.api.main import app
+from app.capabilities.knowledge.schemas import EntityUpdate, VoiceProfileUpdate
+from app.capabilities.knowledge.service import KnowledgeService
 from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.contracts.models import Entity, Novel
 from app.kernel.contracts.voice_profile import VoiceProfile, VoiceProfileRepository
 from app.kernel.db.session import Session
+from app.kernel.embeddings import FakeEmbeddingProvider
 
 pytestmark = pytest.mark.timeout(60)
 
@@ -286,41 +292,144 @@ async def test_retyping_a_character_to_non_character_deletes_its_profile() -> No
 async def test_concurrent_first_patches_answer_200_with_one_row(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Two first PATCHes on one entity serialise on the entity lock:
+    the second waits for the first's commit, then folds its fields
+    into the winner's row — one row, both PATCHes' fields, origin
+    user either way. Driven at the service seam: the first PATCH is
+    paused after its lock while the second runs on a fresh session —
+    the deterministic stand-in for the race the UNIQUE collision used
+    to answer (a competitor inserting inside the lock now waits on
+    the lock itself, FK check included).
+    """
     mira = await _character()
-    original = VoiceProfileRepository.by_entity
-    raced = {"done": False}
+    async with Session() as session_a, Session() as session_b:
+        service_a = KnowledgeService(session_a, LOCAL_USER_ID, FakeEmbeddingProvider())
+        service_b = KnowledgeService(session_b, LOCAL_USER_ID, FakeEmbeddingProvider())
+        entered, release = await _pause_first_profile_read(monkeypatch, session_a)
+        first_task: asyncio.Task[VoiceProfile] = asyncio.create_task(
+            service_a.upsert_voice_profile(mira.id, VoiceProfileUpdate(want="Konkurrent"))
+        )
+        await entered.wait()
+        pid = await session_b.scalar(text("SELECT pg_backend_pid()"))
+        second_task: asyncio.Task[VoiceProfile] = asyncio.create_task(
+            service_b.upsert_voice_profile(mira.id, VoiceProfileUpdate(need="Mein Bedarf"))
+        )
+        assert await _backend_is_waiting_on_a_lock(pid, second_task), (
+            "the second first-PATCH never waited on the entity lock"
+        )
+        release.set()
+        first = await first_task
+        assert first.want == "Konkurrent"
+        second = await second_task
+        # The winning row stands; the second PATCH's fields fold into it.
+        assert second.want == "Konkurrent"
+        assert second.need == "Mein Bedarf"
 
-    async def racing_by_entity(
+    async with Session() as session:
+        count = await session.scalar(
+            select(func.count()).select_from(VoiceProfile).where(VoiceProfile.entity_id == mira.id)
+        )
+        assert count == 1
+
+
+async def _backend_is_waiting_on_a_lock(pid: int, task: asyncio.Task[object] | None = None) -> bool:
+    """Whether the competing session reached a row-lock wait.
+
+    Polling the live backend state is the deterministic seam (the merge
+    race in test_relations.py): a fixed sleep would guess at scheduling.
+    A task that finishes first ends the wait too — that is the
+    unserialized path this test exists to catch.
+    """
+    async with Session() as probe:
+        for _ in range(300):
+            if task is not None and task.done():
+                return False
+            waiting = await probe.scalar(
+                text("SELECT wait_event_type FROM pg_stat_activity WHERE pid = :pid"),
+                {"pid": pid},
+            )
+            if waiting == "Lock":
+                return True
+            await asyncio.sleep(0.01)
+    return False
+
+
+async def _pause_first_profile_read(
+    monkeypatch: pytest.MonkeyPatch, session: AsyncSession
+) -> tuple[asyncio.Event, asyncio.Event]:
+    """Pause the first voice-profile read on ``session`` until released.
+
+    The pause sits after the caller's entity lock and before its
+    profile read resolves — the window in which a competing write on
+    a second session must wait on that lock. Returns ``(entered,
+    release)``: entered sets when the pause starts, release lets the
+    paused read continue to the real repository read.
+    """
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    original = VoiceProfileRepository.by_entity
+
+    async def pausing_by_entity(
         self: VoiceProfileRepository, entity_id: UUID
     ) -> VoiceProfile | None:
-        if not raced["done"]:
-            raced["done"] = True
-            # A competing first PATCH commits between the service's read
-            # and its insert — the deterministic stand-in for the race.
-            async with Session() as session:
-                session.add(
-                    VoiceProfile(
-                        user_id=LOCAL_USER_ID,
-                        subject_kind="character",
-                        entity_id=entity_id,
-                        novel_id=mira.novel_id,
-                        origin="user",
-                        shape_version="voice-profile/1",
-                        want="Konkurrent",
-                    )
-                )
-                await session.commit()
-            return None
+        if self.session is session and not entered.is_set():
+            entered.set()
+            await release.wait()
         return await original(self, entity_id)
 
-    monkeypatch.setattr(VoiceProfileRepository, "by_entity", racing_by_entity)
-    async with _client() as client:
-        patched = await client.patch(_path(mira.id), json={"need": "Mein Bedarf"})
-        assert patched.status_code == 200, patched.text
-        body = patched.json()
-        # The winning row stands; this PATCH's fields fold into it.
-        assert body["want"] == "Konkurrent"
-        assert body["need"] == "Mein Bedarf"
+    monkeypatch.setattr(VoiceProfileRepository, "by_entity", pausing_by_entity)
+    return entered, release
+
+
+async def test_a_voice_patch_and_a_retype_serialise_on_the_entity_lock(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A voice PATCH racing a retype never leaves a profile on a
+    non-character entity.
+
+    Both writes take the entity's row lock (``SELECT ... FOR UPDATE``,
+    the merge's lock): the PATCH holds it from its character check
+    through its commit; the retype takes it before it mutates the type.
+    So the retype waits for the PATCH, then deletes the row the PATCH
+    just wrote in its own transaction. The final state is the
+    invariant: retyped entity, no voice-profile row standing on it.
+    Driven at the service seam like the merge race: the PATCH is
+    paused inside its profile read — after the lock, before the
+    apply — while the retype runs on a second session.
+    """
+    mira = await _character()
+    async with Session() as session_a, Session() as session_b:
+        service_a = KnowledgeService(session_a, LOCAL_USER_ID, FakeEmbeddingProvider())
+        service_b = KnowledgeService(session_b, LOCAL_USER_ID, FakeEmbeddingProvider())
+        entered, release = await _pause_first_profile_read(monkeypatch, session_a)
+        patch_task: asyncio.Task[VoiceProfile] = asyncio.create_task(
+            service_a.upsert_voice_profile(mira.id, VoiceProfileUpdate(want="Heim"))
+        )
+        await entered.wait()
+        # The PATCH holds the entity lock, paused after it: the retype
+        # must reach that lock and wait there — not finish inside it.
+        pid = await session_b.scalar(text("SELECT pg_backend_pid()"))
+        retype_task: asyncio.Task[Entity] = asyncio.create_task(
+            service_b.update_entity(mira.id, EntityUpdate(type="location"))
+        )
+        assert await _backend_is_waiting_on_a_lock(pid, retype_task), (
+            "the retype never waited on the voice write's entity lock"
+        )
+        assert not retype_task.done(), "the retype completed inside the PATCH's lock"
+        release.set()
+        patched = await patch_task
+        assert patched.want == "Heim"
+        retyped = await retype_task
+        assert retyped.type == "location"
+
+    async with Session() as session:
+        entity = await session.get(Entity, mira.id)
+        assert entity is not None
+        assert entity.type == "location"
+        count = await session.scalar(
+            select(func.count()).select_from(VoiceProfile).where(VoiceProfile.entity_id == mira.id)
+        )
+        assert count == 0
 
 
 async def test_subject_kind_and_entity_must_agree_at_the_database() -> None:

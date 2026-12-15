@@ -18,6 +18,7 @@ novel (review B1).
 
 from collections.abc import Iterable, Sequence  # noqa: TC003
 from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
@@ -83,6 +84,29 @@ def validate_subject_fields(subject_kind: str, fields: Iterable[str]) -> None:
         raise ValueError(
             f"field(s) {', '.join(refused)} are not allowed on a {subject_kind} voice profile"
         )
+
+
+def apply_voice_changes(row: VoiceProfile, provided: Iterable[str], changes: Any) -> None:
+    """Carry the PATCH body's fields onto the row: the one apply loop.
+
+    Blank text clears to NULL; carried text is trimmed; list fields
+    normalise (trim, drop blanks, dedupe keep-first). Only ``provided``
+    carries — the caller's ``model_fields_set`` decides what the body
+    named, so an absent field keeps the stored value while a carried
+    blank clears it. Both capability seams call this loop (character
+    in knowledge, author in settings); ``origin`` stays the caller's
+    stamp, set after the carry.
+    """
+    for field in provided:
+        value = getattr(changes, field)
+        if field in LIST_FIELDS:
+            setattr(row, field, normalize_voice_list(value))
+        elif value is None or (isinstance(value, str) and value.strip() == ""):
+            setattr(row, field, None)
+        elif isinstance(value, str):
+            setattr(row, field, value.strip())
+        else:
+            setattr(row, field, value)
 
 
 def normalize_voice_list(values: Sequence[str] | None) -> list[str]:

@@ -23,6 +23,7 @@ import {
   LabelledSelect,
   LabelledTextarea,
   Modal,
+  VoiceLossNote,
 } from "./dialogPrimitives";
 
 // --- The entity edit -------------------------------------------------------
@@ -96,7 +97,7 @@ export function EditEntityDialog({
         ))}
       </LabelledSelect>
       {entity.type === "character" && type !== "character" && (
-        <p className="text-meta leading-snug text-danger">{t("knowledge.crud.editRetypeVoiceNote")}</p>
+        <VoiceLossNote messageKey="knowledge.crud.editRetypeVoiceNote" />
       )}
       <LabelledTextarea label={t("knowledge.crud.descriptionLabel")} value={content} onChange={setContent} />
       {error && <ErrorLine message={t("knowledge.crud.error")} onRetry={save} />}

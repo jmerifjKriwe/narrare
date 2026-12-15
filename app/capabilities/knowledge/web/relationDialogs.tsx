@@ -31,6 +31,7 @@ import {
   LabelledSelect,
   LabelledTextarea,
   Modal,
+  VoiceLossNote,
 } from "./dialogPrimitives";
 
 // --- The relation create ---------------------------------------------------
@@ -438,7 +439,7 @@ export function MergeDialog({
       </LabelledSelect>
       <p className="text-eyebrow leading-snug text-danger">{t("knowledge.crud.mergeNote")}</p>
       {voiceNotCarried && (
-        <p className="text-meta leading-snug text-danger">{t("knowledge.crud.mergeVoiceNote")}</p>
+        <VoiceLossNote messageKey="knowledge.crud.mergeVoiceNote" />
       )}
       {error && <ErrorLine message={t("knowledge.crud.mergeError")} onRetry={confirm} />}
       <ConfirmFooter

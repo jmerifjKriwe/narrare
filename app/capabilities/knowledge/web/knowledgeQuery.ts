@@ -469,8 +469,12 @@ export function useUpdateEntity(
       if (!response.ok || !data) throw refused("update refused", response, error);
       return data;
     },
-    onSettled: () => {
+    onSettled: (_data, _error, input) => {
       void invalidateEntities(novelId);
+      // A retype may have deleted the profile: its read must re-ask.
+      void queryClient.invalidateQueries({
+        queryKey: ["knowledge", "voice-profile", input.entityId],
+      });
       void invalidateNovelShelf();
     },
   });
@@ -508,11 +512,19 @@ export function useMergeEntities(
       if (!response.ok || !data) throw refused("merge refused", response, error);
       return data;
     },
-    onSettled: () => {
+    onSettled: (_data, _error, input) => {
       void invalidateEntities(novelId);
       // The merge re-points the source's edges to the target: cards on
       // either end of a moved edge must ask again.
       void queryClient.invalidateQueries({ queryKey: ["knowledge", "relations"] });
+      // The source's profile folds onto the target (or drops with a
+      // non-character survivor): both ends' reads must re-ask.
+      void queryClient.invalidateQueries({
+        queryKey: ["knowledge", "voice-profile", input.sourceId],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["knowledge", "voice-profile", input.targetId],
+      });
       void invalidateNovelShelf();
     },
   });
@@ -630,6 +642,9 @@ export function useUpdateVoiceProfile(): UseMutationResult<
       void queryClient.invalidateQueries({
         queryKey: ["knowledge", "voice-profile", input.entityId],
       });
+      // touch_novel advanced the book's updated_at (D8): the shelf
+      // follows, as beside every neighbour mutation.
+      void invalidateNovelShelf();
     },
   });
 }
