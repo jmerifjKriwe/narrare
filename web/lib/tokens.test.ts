@@ -415,13 +415,83 @@ describe("the shell's tokens", () => {
     // light-dark() takes colours only (CSS Color 5). Geometry spelled inside
     // both arguments resolves to the same painted value and slips past a
     // resolved-layer check, while browsers reject the whole declaration.
+    // Function names are ASCII case-insensitive and only a call (not a
+    // longer identifier ending in light-dark) counts. var() references are
+    // expanded first: custom properties substitute before light-dark()
+    // parses, so lengths hidden behind var(--x) are geometry too. A missing
+    // token with a fallback uses it; one without, or a cycle, is a
+    // violation (both drop the declaration at computed-value time).
     const violations: string[] = [];
     const geometry = /^[+-]?(\d|\.\d)/;
+    const expandVars = (input: string, tokenName: string, raw: string, stack: string[]): string => {
+      let out = "";
+      let rest = input;
+      const varCall = /(?<![\w-])var\(/gi;
+      for (;;) {
+        varCall.lastIndex = 0;
+        const match = varCall.exec(rest);
+        if (!match) return out + rest;
+        const at = match.index;
+        out += rest.slice(0, at);
+        const open = at + match[0].length;
+        let depth = 1;
+        let close = open;
+        while (close < rest.length && depth > 0) {
+          if (rest[close] === "(") depth += 1;
+          else if (rest[close] === ")") depth -= 1;
+          close += 1;
+        }
+        if (depth > 0) {
+          violations.push(`--${tokenName}: ${raw} has unbalanced var(${rest.slice(open)}`);
+          return out + rest.slice(at);
+        }
+        const rawVar = rest.slice(at, close);
+        const inner = rest.slice(open, close - 1);
+        let comma = -1;
+        let commaDepth = 0;
+        for (let i = 0; i < inner.length; i += 1) {
+          if (inner[i] === "(") commaDepth += 1;
+          else if (inner[i] === ")") commaDepth -= 1;
+          else if (inner[i] === "," && commaDepth === 0) {
+            comma = i;
+            break;
+          }
+        }
+        const property = (comma < 0 ? inner : inner.slice(0, comma)).trim();
+        const fallback = comma < 0 ? undefined : inner.slice(comma + 1).trim();
+        let replacement = rawVar;
+        if (/^--[\w-]+$/.test(property)) {
+          const referenced = property.slice(2);
+          if (stack.includes(referenced)) {
+            violations.push(`--${tokenName}: ${raw} has a cyclic var() reference to ${property}`);
+          } else {
+            const target = tokens[referenced];
+            if (target === undefined) {
+              if (fallback !== undefined) {
+                replacement = expandVars(fallback, tokenName, raw, [...stack, referenced]);
+              } else {
+                violations.push(
+                  `--${tokenName}: ${raw} references missing ${property} with no fallback`,
+                );
+              }
+            } else {
+              replacement = expandVars(target, tokenName, raw, [...stack, referenced]);
+            }
+          }
+        }
+        out += replacement;
+        rest = rest.slice(close);
+      }
+    };
+    const callPattern = /(?<![\w-])light-dark\(/gi;
+    const nestedCall = /(?<![\w-])light-dark\(/i;
     for (const [name, value] of Object.entries(tokens)) {
       if (typeof value !== "string") continue;
-      let at = value.indexOf("light-dark(");
-      while (at >= 0) {
-        const open = at + "light-dark(".length;
+      callPattern.lastIndex = 0;
+      let match = callPattern.exec(value);
+      while (match) {
+        const at = match.index;
+        const open = at + match[0].length;
         let depth = 1;
         let close = open;
         while (close < value.length && depth > 0) {
@@ -439,10 +509,11 @@ describe("the shell's tokens", () => {
           violations.push(`--${name}: ${raw} must take exactly two non-empty arguments`);
         } else {
           for (const arg of args) {
-            if (arg.includes("light-dark(")) {
+            const expanded = expandVars(arg, name, raw, []);
+            if (nestedCall.test(expanded)) {
               violations.push(`--${name}: ${raw} nests light-dark()`);
             }
-            let bare = arg;
+            let bare = expanded;
             let previous = "";
             while (bare !== previous) {
               previous = bare;
@@ -457,7 +528,8 @@ describe("the shell's tokens", () => {
             }
           }
         }
-        at = value.indexOf("light-dark(", close);
+        callPattern.lastIndex = close;
+        match = callPattern.exec(value);
       }
     }
     expect(violations).toEqual([]);
