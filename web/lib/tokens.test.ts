@@ -1191,6 +1191,44 @@ describe("the ratchet lexer", () => {
     expect(stringContents(source).match(/rounded/g)).toHaveLength(1);
   });
 });
+
+describe("the banned-shadow pattern (#1414)", () => {
+  // The corpus-zero test above cannot pin this pattern: a clean corpus
+  // also passes with the bare alternative deleted. These cases pin the
+  // saved pattern itself. A fresh RegExp per case — the pattern is
+  // global, so a stateful .test loop would carry lastIndex across cases.
+  const counts = (cls: string): number => {
+    const saved = RATCHET_PATTERNS["banned-shadow"]!;
+    const fresh = new RegExp(saved.source, saved.flags);
+    return stringContents(`const cls = "${cls}";`).match(fresh)?.length ?? 0;
+  };
+
+  it("catches the bare utility, alone or variant-prefixed, beside the suffixed scale", () => {
+    for (const cls of ["shadow", "hover:shadow", "focus:shadow", "shadow-sm"]) {
+      expect(counts(cls), `"${cls}" must be caught by banned-shadow`).toBeGreaterThanOrEqual(1);
+    }
+  });
+
+  it("spares the tier utilities, transitions, CSS variables and arbitrary values", () => {
+    for (const cls of [
+      "shadow-card",
+      "shadow-overlay",
+      "box-shadow",
+      "transition-shadow",
+      "transition-[opacity,box-shadow]",
+      "--shadow-card",
+      "shadow-[inset_0_0_var(--x)]",
+    ]) {
+      expect(counts(cls), `"${cls}" must not be caught by banned-shadow`).toBe(0);
+    }
+  });
+
+  it("counts a suffixed hit exactly once (no double counting between alternatives)", () => {
+    expect(counts("shadow-sm")).toBe(1);
+    expect(counts("shadow-sm hover:shadow")).toBe(2);
+  });
+});
+
 describe("the corpus call-site bans (zero corpus-wide)", () => {
   it("occurs nowhere: micro-type, shadows, radii, rgba, transition-all", () => {
     const offenders: string[] = [];
