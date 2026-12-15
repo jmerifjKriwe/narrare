@@ -130,7 +130,7 @@ export function RemapDialog({
         </p>
       )}
       {preview !== null && (
-        <ul className="max-h-64 space-y-1 overflow-y-auto rounded-lg border border-rule bg-surface-container-low p-2.5">
+        <ul className="max-h-64 space-y-1 overflow-y-auto rounded-[var(--radius-control)] border border-rule bg-surface-container-low p-2.5">
           {preview.mapping.map((entry) => {
             // A chapter the board cannot name (its row raced away between
             // the read and the preview) keeps its move — the stages are
@@ -158,7 +158,7 @@ export function RemapDialog({
         </ul>
       )}
       {unknownStructure && (
-        <p role="alert" className="rounded-lg border border-rule border-l-2 border-l-danger bg-surface-container-lowest p-2.5 text-meta leading-snug text-foreground">
+        <p role="alert" className="rounded-[var(--radius-control)] border border-rule border-l-2 border-l-danger bg-surface-container-lowest p-2.5 text-meta leading-snug text-foreground">
           {t("planning.storyboard.remapUnknownStructure")}
         </p>
       )}
@@ -171,7 +171,7 @@ export function RemapDialog({
           ref={closeRef}
           disabled={busy}
           onClick={onClose}
-          className={`rounded border border-border px-2.5 py-1.5 text-meta text-muted transition-colors hover:bg-surface-container-low ${FOCUS} ${busy ? "cursor-not-allowed opacity-50" : ""}`}
+          className={`rounded-[var(--radius-sm)] border border-border px-2.5 py-1.5 text-meta text-muted transition-colors hover:bg-surface-container-low ${FOCUS} ${busy ? "cursor-not-allowed opacity-50" : ""}`}
         >
           {t("planning.crud.cancel")}
         </button>
@@ -182,7 +182,7 @@ export function RemapDialog({
             setConfirming(true);
             run(true);
           }}
-          className={`inline-flex items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 ${FOCUS} ${
+          className={`inline-flex items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-card transition-[opacity,background-color] hover:opacity-95 ${FOCUS} ${
             busy || preview === null ? "cursor-not-allowed opacity-60" : ""
           }`}
         >

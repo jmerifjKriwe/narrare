@@ -228,16 +228,16 @@ export function ExplorerColumn({
              face, the canonical first-scene invitation). */
           <div
             data-testid="explorer-empty-book"
-            className="flex flex-col justify-between rounded-lg border border-dashed border-primary/40 bg-panel p-3.5"
+            className="flex flex-col justify-between rounded-[var(--radius-control)] border border-dashed border-primary/40 bg-panel p-3.5"
           >
             <div>
-              <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-primary">
+              <span className="font-mono text-eyebrow font-semibold uppercase tracking-wider text-primary">
                 {t("writing.workspace.emptyBook.eyebrow")}
               </span>
               <p className="mt-1.5 text-meta font-medium text-foreground">
                 {t("writing.workspace.emptyBook.title")}
               </p>
-              <p className="mt-1 text-[11px] leading-snug text-muted">
+              <p className="mt-1 text-eyebrow leading-snug text-muted">
                 {t("writing.workspace.emptyBook.body")}
               </p>
             </div>
@@ -245,7 +245,7 @@ export function ExplorerColumn({
               type="button"
               disabled={createBusy}
               onClick={onCreateChapter}
-              className={`mt-3 flex w-full items-center justify-center gap-1 rounded bg-primary px-2 py-1.5 text-[11px] font-medium text-primary-foreground shadow-sm transition-[opacity] hover:opacity-95 ${FOCUS} ${createBusy ? "cursor-not-allowed opacity-50" : ""}`}
+              className={`mt-3 flex w-full items-center justify-center gap-1 rounded-[var(--radius-sm)] bg-primary px-2 py-1.5 text-eyebrow font-medium text-primary-foreground shadow-card transition-[opacity] hover:opacity-95 ${FOCUS} ${createBusy ? "cursor-not-allowed opacity-50" : ""}`}
             >
               <Icon name="plus" size={13} />
               <span>{t("writing.workspace.emptyBook.action")}</span>
@@ -254,10 +254,10 @@ export function ExplorerColumn({
         ) : (
           <div data-testid="explorer-tree" className="space-y-2 pt-1">
             <div className="flex items-center justify-between px-1">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-muted">
+              <span className="text-eyebrow font-bold uppercase tracking-wider text-muted">
                 {t("writing.workspace.tree.title")}
               </span>
-              <span className="font-mono text-[10px] tabular-nums text-muted">
+              <span className="font-mono text-eyebrow tabular-nums text-muted">
                 {t("writing.workspace.tree.total", { count: novel.word_count })}
               </span>
             </div>
@@ -288,7 +288,7 @@ export function ExplorerColumn({
                 type="button"
                 disabled={createBusy}
                 onClick={onCreateChapter}
-                className={`flex items-center justify-center gap-1 rounded border border-border bg-panel px-2 py-1.5 text-[11px] text-muted transition-colors hover:bg-surface-container-low hover:text-foreground ${FOCUS} ${createBusy ? "cursor-not-allowed opacity-60" : ""}`}
+                className={`flex items-center justify-center gap-1 rounded-[var(--radius-sm)] border border-border bg-panel px-2 py-1.5 text-eyebrow text-muted transition-colors hover:bg-surface-container-low hover:text-foreground ${FOCUS} ${createBusy ? "cursor-not-allowed opacity-60" : ""}`}
               >
                 <Icon name="plus" size={12} />
                 <span>{t("writing.workspace.tree.newChapter")}</span>
@@ -299,7 +299,7 @@ export function ExplorerColumn({
                 onClick={() => {
                   if (sceneTarget !== null) onCreateScene(sceneTarget);
                 }}
-                className={`flex items-center justify-center gap-1 rounded border border-border bg-panel px-2 py-1.5 text-[11px] text-muted transition-colors hover:bg-surface-container-low hover:text-foreground ${FOCUS} ${createBusy || sceneTarget === null ? "cursor-not-allowed opacity-60" : ""}`}
+                className={`flex items-center justify-center gap-1 rounded-[var(--radius-sm)] border border-border bg-panel px-2 py-1.5 text-eyebrow text-muted transition-colors hover:bg-surface-container-low hover:text-foreground ${FOCUS} ${createBusy || sceneTarget === null ? "cursor-not-allowed opacity-60" : ""}`}
               >
                 <Icon name="plus" size={12} />
                 <span>{t("writing.workspace.tree.newScene")}</span>
@@ -315,12 +315,12 @@ export function ExplorerColumn({
       <div className="shrink-0 border-t border-border bg-panel/70 p-3">
         <Link
           to="/"
-          className={`group flex items-center gap-2.5 rounded-md p-2 transition-colors hover:bg-surface-container-low ${FOCUS}`}
+          className={`group flex items-center gap-2.5 rounded-[var(--radius-sm)] p-2 transition-colors hover:bg-surface-container-low ${FOCUS}`}
         >
           <span
-            className={`flex h-8 w-6 shrink-0 items-center justify-center rounded-sm shadow-sm ${palette.ground} ${palette.ink}`}
+            className={`flex h-8 w-6 shrink-0 items-center justify-center rounded-[var(--radius-sm)] shadow-card ${palette.ground} ${palette.ink}`}
           >
-            <span className={`${SERIF} text-[7px] font-bold leading-none`}>{monogram.monogramText}</span>
+            <span className={`${SERIF} [font-size:var(--cover-font-7)] font-bold leading-none`}>{monogram.monogramText}</span>
           </span>
           <span className="min-w-0 flex-1">
             <span className="flex items-center gap-1 text-foreground transition-colors group-hover:text-primary">
@@ -329,7 +329,7 @@ export function ExplorerColumn({
               </span>
               <span className="truncate text-meta font-medium">{t("writing.workspace.mini.back")}</span>
             </span>
-            <span className="block truncate text-[10px] text-muted">{t("writing.workspace.mini.sub")}</span>
+            <span className="block truncate text-eyebrow text-muted">{t("writing.workspace.mini.sub")}</span>
           </span>
         </Link>
       </div>

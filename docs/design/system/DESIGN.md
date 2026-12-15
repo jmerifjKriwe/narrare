@@ -208,7 +208,7 @@ The typography operates on a deliberate dual-engine architecture:
 2. **The Shell & Chrome Engine (`Plus Jakarta Sans`):** High-precision, modern humanist sans delivering razor-sharp clarity across dense data cards, chapter trees, docks, and command interfaces.
 
 ### Hierarchy Rules
-- **Type floor (D7):** the smallest step is `eyebrow-tracked` at 11px — nothing renders below it in the UI. Arbitrary px text sizes (`text-[10px]` and kin) are banned by the corpus ratchet; the steps are eyebrow 11 / meta 12 / label 13 / body 14 / emph 15 / title 20 / hero 30. The one below-floor surface is the printed cover object, whose micro-type rides the `--cover-font-*` tokens (D11), never an arbitrary size.
+- **Type floor (D7):** the smallest step is `eyebrow-tracked` at 11px — nothing renders below it in the UI. Arbitrary px text sizes (`text-[10px]` and kin) are banned by the corpus ratchet (asserted at zero corpus-wide since 2026-12-14); the steps are eyebrow 11 / meta 12 / label 13 / body 14 / emph 15 / title 20 / hero 30. The one below-floor surface is the printed cover object, whose micro-type rides the `--cover-font-*` tokens (D11), never an arbitrary size.
 - **Word spacing (D7's ladder):** the small ladder (eyebrow 11px through emph 15px) carries a minimum `word-spacing` of `0.06em` via `--word-space-min` in `web/globals.css`, because Plus Jakarta Sans's space glyph measures ≈0.19em and reads glued at 1x DPI; title and hero are unchanged; `pre`/`code` keep normal word spacing, because alignment spaces in code are content (e.g. fenced blocks via `markdownComponents`). Tailwind has no word-spacing sub-token, so one unlayered rule binds the five small steps, gated by `web/lib/tokens.test.ts`.
 - Every typographic step binds its leading directly to eliminate unwanted vertical shifts.
 - Micro-labels, book spine genres, and panel section indicators use `eyebrow-tracked` with forced uppercase styling and expanded tracking.
@@ -245,7 +245,7 @@ Visual hierarchy is constructed through subtle tonal transitions, refined border
   `box-shadow: 0 20px 25px -5px rgba(36, 33, 28, 0.12), 0 8px 10px -6px rgba(36, 33, 28, 0.08)`.
 
 ### Border Discipline
-The tiers spell their tokens: Tier 2 is `--shadow-card`, Tier 3 is `--shadow-overlay`, and `--shadow-floating` sits above the overlay for floating bars and the command palette. The rest of the shadow vocabulary (`shadow-sm`, `shadow-md`, `shadow-lg`, `shadow-2xl`, `shadow-inner`, `shadow-xs`, `shadow-none`, arbitrary shadows) is banned by the corpus ratchet — a new elevation enters as a tier token with a gate case, never as a utility at the call site.
+The tiers spell their tokens: Tier 2 is `--shadow-card`, Tier 3 is `--shadow-overlay`, and `--shadow-floating` sits above the overlay for floating bars and the command palette. The rest of the shadow vocabulary (`shadow-sm`, `shadow-md`, `shadow-lg`, `shadow-2xl`, `shadow-inner`, `shadow-xs`, `shadow-none`, arbitrary shadows) is banned by the corpus ratchet (asserted at zero corpus-wide since 2026-12-14) — a new elevation enters as a tier token with a gate case, never as a utility at the call site. The explorer's drag-insertion edges are inset rules, not elevation: `--drop-edge-top` / `--drop-edge-bottom` paint 2 px of primary inside the target row's own box so drop math never shifts, gated beside the tiers in `tokens.test.ts`.
 
 Decorative box-shadows are strictly forbidden on standard list items and form elements. Structural definition is always asserted via hairline 1px borders and selective background washes (`bg-soft`).
 
@@ -256,7 +256,7 @@ The design system employs a disciplined, slightly rounded shape geometry (Level 
 - **Small controls:** 4px (`--radius-sm`, aliased `--radius`) — the ladder's bottom rung.
 - **Controls (Buttons, Inputs, Selects):** 8px (`--radius-control`, aliased `--radius-lg`). Delivers clean, purposeful corners that harmonize with dense UI layouts.
 - **Surfaces & Cards:** 12px (`--radius-surface`) for book cards, dialog frames, and dock panels — the `xl` rung; `--radius-xl` is the same 12px tier under its Tailwind scale name, so the scale utility and the surface token agree.
-- **Radius rule (D7):** call sites spell the role token (`rounded-[var(--radius-...)]`) or `rounded-full` for pills; bare `rounded`, the Tailwind radius scale (`rounded-lg` and kin) and arbitrary px radii are banned by the corpus ratchet in `web/lib/tokens.test.ts` (upper-bound baseline retained at Task 11; transition-all and rgba-literal asserted at zero, see Motion). **Radii reconciliation D7 vs D15 (settled 2026-12-14, owner-approved):** D7's decision parenthetical (control 4 / surface 8) carried the pre-D15 prose; D15 of 2026-12-13 rules the radii drift prose-to-code with no code-to-prose reversal, so the ladder stays the gated code's sm/control/surface 4/8/12 px with `xl` aliasing the surface tier, and no token definition moves. The micro-type, shadow and radii patterns still carry their upper-bound baselines while `transition-all` and `rgba-literal` are asserted at zero (BookCover at zero on every pattern); a separate follow-up (#1406) will move the other patterns to zero later — this record does not claim that yet. Cover edge radii ride `--cover-radius-*`.
+- **Radius rule (D7):** call sites spell the role token (`rounded-[var(--radius-...)]`) or `rounded-full` for pills; bare `rounded`, the Tailwind radius scale (`rounded-lg` and kin) and arbitrary px radii are banned by the corpus ratchet in `web/lib/tokens.test.ts` (asserted at zero corpus-wide since 2026-12-14, STOP item 5; no baseline retained, see Motion). **Radii reconciliation D7 vs D15 (settled 2026-12-14, owner-approved):** D7's decision parenthetical (control 4 / surface 8) carried the pre-D15 prose; D15 of 2026-12-13 rules the radii drift prose-to-code with no code-to-prose reversal, so the ladder stays the gated code's sm/control/surface 4/8/12 px with `xl` aliasing the surface tier, and no token definition moves. The micro-type, shadow and radii patterns reached corpus-wide zero with the follow-up (#1406, STOP item 5 on #1403) burned down on 2026-12-14 — every pattern is asserted at zero (BookCover at zero on every pattern). Cover edge radii ride `--cover-radius-*`.
 - **Chips, Badges & Avatars:** Fully rounded pill shapes (`9999px`) to create clear differentiation between interactive containers and contextual metadata pills.
 - **Book Cover Geometry:** Hard-edged physical proportion adhering to an authentic `3:4` vertical aspect ratio with an embossed 5px left spine treatment and 1px inset margin.
 
@@ -334,8 +334,8 @@ properties it animates — `transition-colors`, `transition-shadow`,
 `transition-[width,translate,visibility]` — never `transition-all`,
 which would also animate whatever a later edit adds to the same class
 list, silently and usually at layout cost. The corpus ratchet in
-`web/lib/tokens.test.ts` holds the existing sites at their Task 4
-baseline (upper-bound: cleaning a site never fails, adding one does),
+`web/lib/tokens.test.ts` held the existing sites at their Task 4
+baseline (upper-bound: cleaning a site never failed, adding one did),
 and each seam burns its own sites down in Tasks 5-10 — 16 sites in
 13 files remained after the Task 10 setup seam on 2026-12-14 (34 sites in
 19 files after the Task 9 settings seam, 38 sites in
@@ -345,10 +345,11 @@ sites in 38 files after the Task 6 writing seam, 71 sites in 43 files
 after the Task 5 shell seam); Task 11 (2026-12-14) burned the remaining 16 sites in 13 writing
 files to zero, deleted the transition-all baseline entries and
 asserts zero corpus-wide — any new transition-all fails the
-ratchet. The other ratchet patterns (micro-type, shadows, radii)
-keep their upper-bound baselines: the seams migrated the files they
-touched and corpus-wide zero was not reached for them (recorded at
-branch close). There is no standing exception. The two IconRail
+ratchet. The other ratchet patterns (micro-type, shadows, radii, rgba-literals)
+reached corpus-wide zero in the 2026-12-14 follow-up ordered at this
+wave's merge STOP gate (item 5): the retained upper-bound baseline
+was burned down and deleted, and every pattern is now asserted at
+zero in `web/lib/tokens.test.ts` — any new occurrence fails. There is no standing exception. The two IconRail
 layout-morph sites (the brand tile and the initials chip, whose width,
 height and colour morph together on rail state) were baselined until
 the Task 5 shell seam replaced `transition-all` with the enumerated

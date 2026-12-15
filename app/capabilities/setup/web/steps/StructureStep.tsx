@@ -197,7 +197,7 @@ export function StructureStep() {
       {/* 2. The basis strip, the editorial intro, the two-column workspace */}
       <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-8 px-6 pb-12 pt-8">
         {/* The chosen basis — the archive's facts, or the honest blank line */}
-        <div className="flex flex-col justify-between gap-3 rounded-xl border border-border bg-surface-container-low p-3.5 shadow-sm sm:flex-row sm:items-center sm:p-4">
+        <div className="flex flex-col justify-between gap-3 rounded-[var(--radius-surface)] border border-border bg-surface-container-low p-3.5 shadow-card sm:flex-row sm:items-center sm:p-4">
           <div className="flex items-center gap-3">
             <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-success/40 bg-success/15 text-success">
               <Icon name="check" size={16} />
@@ -226,7 +226,7 @@ export function StructureStep() {
               </div>
             </div>
           </div>
-          <div className="inline-flex items-center gap-1.5 self-start rounded-md border border-border bg-surface px-2.5 py-1 text-meta text-muted sm:self-auto">
+          <div className="inline-flex items-center gap-1.5 self-start rounded-[var(--radius-sm)] border border-border bg-surface px-2.5 py-1 text-meta text-muted sm:self-auto">
             <span className="text-primary">
               <Icon name="shield" size={14} />
             </span>
@@ -258,7 +258,7 @@ export function StructureStep() {
           {/* LEFT: the mental model and the paradigm catalog (7 cols) */}
           <div className="flex flex-col gap-8 lg:col-span-7">
             {/* Section 1 — Autoren-Typologie */}
-            <section className="flex flex-col gap-4 rounded-xl border border-border bg-surface-container-low p-5 shadow-sm sm:p-6">
+            <section className="flex flex-col gap-4 rounded-[var(--radius-surface)] border border-border bg-surface-container-low p-5 shadow-card sm:p-6">
               <div className="flex items-center justify-between gap-2 border-b border-rule pb-3">
                 <div className="flex items-center gap-2">
                   <span className="text-primary">
@@ -271,7 +271,7 @@ export function StructureStep() {
                     {t("setup.structure.typology.title")}
                   </h2>
                 </div>
-                <span className="rounded bg-primary/10 px-2 py-0.5 text-eyebrow uppercase tracking-wider text-primary">
+                <span className="rounded-[var(--radius-sm)] bg-primary/10 px-2 py-0.5 text-eyebrow uppercase tracking-wider text-primary">
                   {t("setup.structure.typology.badge")}
                 </span>
               </div>
@@ -299,7 +299,7 @@ export function StructureStep() {
                       }
                       className={
                         selected
-                          ? `flex cursor-pointer items-start gap-4 rounded-[var(--radius-surface)] border-2 border-primary bg-surface p-4 shadow-sm transition-[border-color,box-shadow] ${FOCUS}`
+                          ? `flex cursor-pointer items-start gap-4 rounded-[var(--radius-surface)] border-2 border-primary bg-surface p-4 shadow-card transition-[border-color,box-shadow] ${FOCUS}`
                           : `flex cursor-pointer items-start gap-4 rounded-[var(--radius-surface)] border border-border bg-surface-container-low p-4 transition-[border-color,box-shadow] hover:border-outline-variant ${FOCUS}`
                       }
                     >
@@ -322,7 +322,7 @@ export function StructureStep() {
                               {t(def.label)}
                             </span>
                             {def.id === "plotter" && deadSignal && (
-                              <span className="rounded bg-secondary-container px-2 py-0.5 text-[10px] font-medium text-secondary-container-foreground">
+                              <span className="rounded-[var(--radius-sm)] bg-secondary-container px-2 py-0.5 text-eyebrow font-medium text-secondary-container-foreground">
                                 {t("setup.structure.typology.plotter.badge")}
                               </span>
                             )}
@@ -340,7 +340,7 @@ export function StructureStep() {
             </section>
 
             {/* Section 2 — Dramaturgische Form, the five paradigms */}
-            <section className="flex flex-col gap-4 rounded-xl border border-border bg-surface-container-low p-5 shadow-sm sm:p-6">
+            <section className="flex flex-col gap-4 rounded-[var(--radius-surface)] border border-border bg-surface-container-low p-5 shadow-card sm:p-6">
               <div className="flex items-center justify-between gap-2 border-b border-rule pb-3">
                 <div className="flex items-center gap-2">
                   <span className="text-primary">
@@ -353,7 +353,7 @@ export function StructureStep() {
                     {t("setup.structure.form.title")}
                   </h2>
                 </div>
-                <span className="rounded border border-border bg-surface-container px-2 py-0.5 text-meta font-medium text-muted">
+                <span className="rounded-[var(--radius-sm)] border border-border bg-surface-container px-2 py-0.5 text-meta font-medium text-muted">
                   {t("setup.structure.form.badge", { count: DRAMATIC_FORMS.length })}
                 </span>
               </div>
@@ -381,15 +381,15 @@ export function StructureStep() {
                       }
                       className={
                         (selected
-                          ? `flex cursor-pointer flex-col justify-between gap-3 rounded-[var(--radius-surface)] border-2 border-primary bg-surface p-4 shadow-sm transition-[border-color,box-shadow] ${FOCUS}`
-                          : `flex cursor-pointer flex-col justify-between gap-3 rounded-[var(--radius-surface)] border border-border bg-surface-container-low p-4 shadow-sm transition-[border-color,box-shadow] hover:border-outline-variant ${FOCUS}`) +
+                          ? `flex cursor-pointer flex-col justify-between gap-3 rounded-[var(--radius-surface)] border-2 border-primary bg-surface p-4 shadow-card transition-[border-color,box-shadow] ${FOCUS}`
+                          : `flex cursor-pointer flex-col justify-between gap-3 rounded-[var(--radius-surface)] border border-border bg-surface-container-low p-4 shadow-card transition-[border-color,box-shadow] hover:border-outline-variant ${FOCUS}`) +
                         (def.id === "save-the-cat" ? " sm:col-span-2 md:col-span-1" : "")
                       }
                     >
                       <span className="flex items-start justify-between">
                         <span className="flex items-center gap-2">
                           <span
-                            className={`flex h-8 w-8 items-center justify-center rounded border ${
+                            className={`flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] border ${
                               selected
                                 ? "border-primary/20 bg-primary/10 text-primary"
                                 : "border-outline-variant bg-surface-container text-muted"
@@ -451,7 +451,7 @@ export function StructureStep() {
 
           {/* RIGHT: the live preview — curve, target, the honest status (5 cols) */}
           <div className="flex flex-col gap-6 lg:col-span-5">
-            <div className="relative flex flex-col gap-6 overflow-hidden rounded-xl border border-outline-variant bg-surface-container-low p-6 shadow-md">
+            <div className="relative flex flex-col gap-6 overflow-hidden rounded-[var(--radius-surface)] border border-outline-variant bg-surface-container-low p-6 shadow-card">
               {/* Card header — the basis it previews */}
               <div className="flex items-start justify-between gap-2 border-b border-rule pb-4">
                 <div>
@@ -477,14 +477,14 @@ export function StructureStep() {
                   </h3>
                 </div>
                 {demo !== null && (
-                  <span className="rounded border border-secondary-container bg-secondary-container/60 px-2.5 py-1 text-meta font-semibold text-secondary-container-foreground">
+                  <span className="rounded-[var(--radius-sm)] border border-secondary-container bg-secondary-container/60 px-2.5 py-1 text-meta font-semibold text-secondary-container-foreground">
                     {demo.genre}
                   </span>
                 )}
               </div>
 
               {/* The tension curve — the draft's generic illustration, in tokens */}
-              <div className="flex flex-col gap-2 rounded-lg border border-border bg-surface p-4 shadow-sm">
+              <div className="flex flex-col gap-2 rounded-[var(--radius-control)] border border-border bg-surface p-4 shadow-card">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-eyebrow uppercase tracking-wider text-muted">
                     {t("setup.structure.preview.curveLabel")}
@@ -522,7 +522,7 @@ export function StructureStep() {
                     <circle cx="350" cy="52" r="3.5" fill="currentColor" />
                   </svg>
                 </div>
-                <div className="grid grid-cols-5 border-t border-rule/60 pt-1 text-center text-[9px] font-semibold uppercase tracking-wide text-muted sm:text-[10px] sm:tracking-wider">
+                <div className="grid grid-cols-5 border-t border-rule/60 pt-1 text-center text-eyebrow font-semibold uppercase tracking-wide text-muted sm:tracking-wider">
                   <span className="text-left">{t("setup.structure.preview.beatExpos")}</span>
                   <span>{t("setup.structure.preview.beatInciting")}</span>
                   <span>{t("setup.structure.preview.beatMidpoint")}</span>
@@ -533,7 +533,7 @@ export function StructureStep() {
 
               {/* The word target — live slider on the blank path, the committed
                   value read-only when a demo binds the step */}
-              <div className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-4 shadow-sm">
+              <div className="flex flex-col gap-3 rounded-[var(--radius-control)] border border-border bg-surface p-4 shadow-card">
                 <div className="flex items-center justify-between gap-2">
                   <span className="flex items-center gap-1.5 text-label font-semibold text-foreground">
                     <span className="text-primary">
@@ -563,7 +563,7 @@ export function StructureStep() {
                       key={key}
                       className={
                         key === band
-                          ? "rounded bg-surface-container px-2 py-0.5 font-semibold text-primary"
+                          ? "rounded-[var(--radius-sm)] bg-surface-container px-2 py-0.5 font-semibold text-primary"
                           : undefined
                       }
                     >
@@ -576,7 +576,7 @@ export function StructureStep() {
                   <span>{t("setup.structure.preview.sync")}</span>
                 </div>
                 {/* The corrected draft's honest status — no entity counts */}
-                <div className="flex items-center gap-2 rounded border border-primary/20 bg-primary/5 px-2.5 py-1.5 text-meta text-primary">
+                <div className="flex items-center gap-2 rounded-[var(--radius-sm)] border border-primary/20 bg-primary/5 px-2.5 py-1.5 text-meta text-primary">
                   <Icon name="historyEdu" size={15} />
                   <span className="font-medium">{t("setup.structure.preview.timeline")}</span>
                 </div>
@@ -586,11 +586,11 @@ export function StructureStep() {
         </div>
 
         {/* 3. Wizard navigation — back keeps the state, continue needs both */}
-        <div className="mt-4 flex w-full flex-col items-center justify-between gap-4 rounded-xl border border-border bg-surface-container-low p-4 shadow-sm sm:flex-row sm:p-5">
+        <div className="mt-4 flex w-full flex-col items-center justify-between gap-4 rounded-[var(--radius-surface)] border border-border bg-surface-container-low p-4 shadow-card sm:flex-row sm:p-5">
           <Link
             to="/setup/basis"
             search={true}
-            className={`inline-flex items-center gap-2 rounded-lg px-3 py-2 text-label font-medium text-foreground transition-colors hover:bg-surface-container hover:text-primary ${FOCUS}`}
+            className={`inline-flex items-center gap-2 rounded-[var(--radius-control)] px-3 py-2 text-label font-medium text-foreground transition-colors hover:bg-surface-container hover:text-primary ${FOCUS}`}
           >
             <span className="rotate-180">
               <Icon name="arrowRight" size={18} />
@@ -607,10 +607,10 @@ export function StructureStep() {
               type="button"
               disabled={!complete}
               onClick={() => void navigate({ to: "/setup/ai-rules", search: true })}
-              className={`group flex w-full items-center justify-center gap-2 rounded-[var(--radius-control)] px-5 py-2.5 text-label font-semibold tracking-wide shadow-sm transition-[opacity,background-color,box-shadow] sm:w-auto ${FOCUS} ${
+              className={`group flex w-full items-center justify-center gap-2 rounded-[var(--radius-control)] px-5 py-2.5 text-label font-semibold tracking-wide transition-[opacity,background-color,box-shadow] sm:w-auto ${FOCUS} ${
                 complete
-                  ? "cursor-pointer bg-primary text-primary-foreground hover:opacity-95 hover:shadow"
-                  : "cursor-not-allowed bg-surface-container-high text-muted shadow-none"
+                  ? "cursor-pointer bg-primary text-primary-foreground hover:opacity-95 shadow-card hover:shadow"
+                  : "cursor-not-allowed bg-surface-container-high text-muted"
               }`}
             >
               <span>{t("setup.structure.continue")}</span>

@@ -228,7 +228,7 @@ function EntityInterviewView({
             {t("knowledge.interview.title")}
           </h2>
           {session !== null && (
-            <span className="inline-flex shrink-0 items-center gap-1 rounded bg-surface-container px-1.5 py-0.5 text-[11px] text-primary">
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-[var(--radius-sm)] bg-surface-container px-1.5 py-0.5 text-eyebrow text-primary">
               <Icon name="archive" size={13} />
               {typeLabel}
             </span>
@@ -242,7 +242,7 @@ function EntityInterviewView({
             aria-pressed={listOpen}
             title={t("knowledge.interview.listAria")}
             onClick={() => setListOpen((open) => !open)}
-            className={`flex h-6 w-6 items-center justify-center rounded transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
+            className={`flex h-6 w-6 items-center justify-center rounded-[var(--radius-sm)] transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
           >
             <Icon name="viewList" size={16} />
           </button>
@@ -252,7 +252,7 @@ function EntityInterviewView({
             aria-label={t("knowledge.interview.close")}
             title={t("knowledge.interview.close")}
             onClick={onClose}
-            className={`flex h-6 w-6 items-center justify-center rounded transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
+            className={`flex h-6 w-6 items-center justify-center rounded-[var(--radius-sm)] transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
           >
             <Icon name="cross" size={16} />
           </button>
@@ -293,12 +293,12 @@ function EntityInterviewView({
         </div>
       ) : controller.readFailed || session === null ? (
         <div className="flex min-h-0 flex-1 items-center justify-center p-4">
-          <div role="alert" className="space-y-2 rounded border border-danger/40 bg-panel p-4 text-center">
+          <div role="alert" className="space-y-2 rounded-[var(--radius-sm)] border border-danger/40 bg-panel p-4 text-center">
             <p className="text-meta text-danger">{t("knowledge.interview.readFailed")}</p>
             <button
               type="button"
               onClick={controller.retryRead}
-              className={`rounded border border-border bg-surface-container-low px-3 py-1.5 text-meta font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS}`}
+              className={`rounded-[var(--radius-sm)] border border-border bg-surface-container-low px-3 py-1.5 text-meta font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS}`}
             >
               {t("knowledge.interview.retry")}
             </button>
@@ -307,11 +307,11 @@ function EntityInterviewView({
       ) : (
         <div className="flex min-h-0 flex-1 flex-col">
           {controller.face === "ended" && (
-            <div className="mx-3 mt-3 flex shrink-0 items-center gap-2 rounded border border-rule bg-surface-container-low px-2.5 py-1.5">
+            <div className="mx-3 mt-3 flex shrink-0 items-center gap-2 rounded-[var(--radius-sm)] border border-rule bg-surface-container-low px-2.5 py-1.5">
               <span className="text-muted">
                 <Icon name="lock" size={15} />
               </span>
-              <span className="text-[11px] text-muted">{t("knowledge.interview.endedBanner")}</span>
+              <span className="text-eyebrow text-muted">{t("knowledge.interview.endedBanner")}</span>
             </div>
           )}
 
@@ -367,7 +367,7 @@ function EntityInterviewView({
                 onClick={() =>
                   onSave(entityPrefillFromProposal(session.proposal, session.entity_type))
                 }
-                className={`h-7 flex-1 rounded-[var(--radius-control)] bg-primary text-label font-medium text-primary-foreground shadow-sm transition-colors hover:opacity-95 disabled:cursor-not-allowed disabled:bg-surface-container disabled:text-muted ${FOCUS}`}
+                className={`h-7 flex-1 rounded-[var(--radius-control)] bg-primary text-label font-medium text-primary-foreground shadow-card transition-colors hover:opacity-95 disabled:cursor-not-allowed disabled:bg-surface-container disabled:text-muted ${FOCUS}`}
               >
                 {t("knowledge.interview.saveAsEntity")}
               </button>

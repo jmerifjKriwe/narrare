@@ -177,7 +177,7 @@ export function TreeMenu({
         aria-controls={open ? panelId : undefined}
         aria-label={label}
         onClick={() => setOpen((previous) => !previous)}
-        className={`flex h-6 min-w-6 shrink-0 items-center justify-center rounded text-muted transition-colors hover:text-foreground ${FOCUS} ${
+        className={`flex h-6 min-w-6 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:text-foreground ${FOCUS} ${
           open ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
         }`}
       >
@@ -191,7 +191,7 @@ export function TreeMenu({
             role="dialog"
             aria-label={label}
             style={{ position: "fixed", top: pos?.top ?? 0, left: pos?.left ?? 0, width: PANEL_WIDTH }}
-            className="z-50 rounded-xl border border-outline-variant bg-surface-container-lowest p-1.5 shadow-lg"
+            className="z-50 rounded-[var(--radius-surface)] border border-outline-variant bg-surface-container-lowest p-1.5 shadow-overlay"
           >
             <div className="mb-1 border-b border-rule px-2.5 py-1 text-eyebrow font-semibold uppercase tracking-wider text-muted">
               {label}
@@ -200,7 +200,7 @@ export function TreeMenu({
               type="button"
               ref={firstRowRef}
               onClick={() => handoff(onEdit)}
-              className={`flex w-full items-center gap-2.5 rounded px-2.5 py-1.5 text-left text-label text-foreground transition-colors hover:bg-surface-container ${FOCUS}`}
+              className={`flex w-full items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-left text-label text-foreground transition-colors hover:bg-surface-container ${FOCUS}`}
             >
               <span className="text-muted">
                 <Icon name="write" size={16} />
@@ -214,7 +214,7 @@ export function TreeMenu({
                   setOpen(false);
                   onSplit();
                 }}
-                className={`flex w-full items-center gap-2.5 rounded px-2.5 py-1.5 text-left text-label text-foreground transition-colors hover:bg-surface-container ${FOCUS}`}
+                className={`flex w-full items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-left text-label text-foreground transition-colors hover:bg-surface-container ${FOCUS}`}
               >
                 <span className="text-muted">
                   <Icon name="arrowRight" size={16} />
@@ -225,7 +225,7 @@ export function TreeMenu({
             <button
               type="button"
               onClick={() => handoff(onDelete)}
-              className={`flex w-full items-center gap-2.5 rounded px-2.5 py-1.5 text-left text-label text-danger transition-colors hover:bg-danger/10 ${FOCUS}`}
+              className={`flex w-full items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-left text-label text-danger transition-colors hover:bg-danger/10 ${FOCUS}`}
             >
               <span>
                 <Icon name="trash" size={16} />

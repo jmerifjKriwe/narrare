@@ -80,7 +80,7 @@ export function ErrorLine({ message, onRetry }: { message: string; onRetry: () =
   return (
     <div
       role="alert"
-      className="rounded-lg border border-rule border-l-2 border-l-danger bg-surface-container-lowest p-2.5 text-left"
+      className="rounded-[var(--radius-control)] border border-rule border-l-2 border-l-danger bg-surface-container-lowest p-2.5 text-left"
     >
       <div className="flex items-start gap-1.5">
         <span className="mt-0.5 shrink-0 text-danger">
@@ -127,7 +127,7 @@ function Field({
         value={value}
         maxLength={TITLE_MAX}
         onChange={(event) => onChange(event.target.value)}
-        className={`w-full rounded border border-border bg-surface-container-low px-2.5 py-1.5 text-body text-foreground ${FOCUS}`}
+        className={`w-full rounded-[var(--radius-sm)] border border-border bg-surface-container-low px-2.5 py-1.5 text-body text-foreground ${FOCUS}`}
       />
     </div>
   );
@@ -232,7 +232,7 @@ export function TreeEditDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby={headingId}
-        className="w-full max-w-sm space-y-3 rounded-lg border border-border bg-panel p-5 shadow-overlay"
+        className="w-full max-w-sm space-y-3 rounded-[var(--radius-control)] border border-border bg-panel p-5 shadow-overlay"
       >
         <div className="flex items-start justify-between gap-2">
           <h2 id={headingId} className={`${SERIF} text-body font-semibold text-foreground`}>
@@ -243,7 +243,7 @@ export function TreeEditDialog({
             disabled={busy || dirty}
             aria-label={t("writing.workspace.crud.close")}
             onClick={onClose}
-            className={`rounded p-0.5 text-muted transition-colors hover:text-foreground ${FOCUS} ${busy || dirty ? "cursor-not-allowed opacity-50" : ""}`}
+            className={`rounded-[var(--radius-sm)] p-0.5 text-muted transition-colors hover:text-foreground ${FOCUS} ${busy || dirty ? "cursor-not-allowed opacity-50" : ""}`}
           >
             <Icon name="cross" size={14} />
           </button>
@@ -259,7 +259,7 @@ export function TreeEditDialog({
           <>
             <Field label={t("writing.workspace.crud.settingLabel")} value={setting} onChange={setSetting} />
             <Field label={t("writing.workspace.crud.storyTimeLabel")} value={storyTime} onChange={setStoryTime} />
-            <p className="text-[11px] leading-snug text-muted">{t("writing.workspace.crud.labelsHint")}</p>
+            <p className="text-eyebrow leading-snug text-muted">{t("writing.workspace.crud.labelsHint")}</p>
           </>
         )}
         {error && <ErrorLine message={t("writing.workspace.crud.error")} onRetry={save} />}
@@ -268,7 +268,7 @@ export function TreeEditDialog({
             type="button"
             disabled={busy}
             onClick={onClose}
-            className={`rounded border border-border px-2.5 py-1.5 text-meta text-muted transition-colors hover:bg-surface-container-low ${FOCUS} ${busy ? "cursor-not-allowed opacity-50" : ""}`}
+            className={`rounded-[var(--radius-sm)] border border-border px-2.5 py-1.5 text-meta text-muted transition-colors hover:bg-surface-container-low ${FOCUS} ${busy ? "cursor-not-allowed opacity-50" : ""}`}
           >
             {t("writing.workspace.crud.cancel")}
           </button>
@@ -276,7 +276,7 @@ export function TreeEditDialog({
             type="button"
             disabled={busy}
             onClick={save}
-            className={`inline-flex items-center gap-1.5 rounded bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity] hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
+            className={`inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-card transition-[opacity] hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
           >
             {busy && <Spinner />}
             {busy ? t("writing.workspace.crud.busy") : t("writing.workspace.crud.save")}
@@ -361,7 +361,7 @@ export function DeleteTreeDialog({
         aria-modal="true"
         aria-labelledby={headingId}
         aria-describedby={bodyId}
-        className="w-full max-w-xs space-y-2.5 rounded-lg border border-border bg-panel p-4 text-center shadow-overlay"
+        className="w-full max-w-xs space-y-2.5 rounded-[var(--radius-control)] border border-border bg-panel p-4 text-center shadow-overlay"
       >
         <div className="mx-auto flex h-8 w-8 items-center justify-center rounded-full border border-danger/30 bg-danger/10 text-danger">
           <Icon name="trash" size={17} />
@@ -384,7 +384,7 @@ export function DeleteTreeDialog({
             ref={cancelRef}
             disabled={busy}
             onClick={onClose}
-            className={`rounded bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity] hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
+            className={`rounded-[var(--radius-sm)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-card transition-[opacity] hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
           >
             {t("writing.workspace.crud.cancel")}
           </button>
@@ -393,7 +393,7 @@ export function DeleteTreeDialog({
             disabled={busy}
             onClick={confirm}
             title={t(scene === null ? "writing.workspace.crud.deleteChapterNote" : "writing.workspace.crud.deleteSceneNote")}
-            className={`inline-flex items-center gap-1.5 rounded border border-danger/40 px-2.5 py-1.5 text-meta font-medium text-danger transition-colors hover:bg-danger/10 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
+            className={`inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-danger/40 px-2.5 py-1.5 text-meta font-medium text-danger transition-colors hover:bg-danger/10 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
           >
             {busy && <Spinner tone="danger" />}
             {busy ? t("writing.workspace.crud.deleteBusy") : t("writing.workspace.crud.deleteConfirm")}

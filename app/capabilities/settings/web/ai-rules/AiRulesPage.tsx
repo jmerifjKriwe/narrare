@@ -122,9 +122,9 @@ export function AiRulesPage() {
               params={{ novelId: activeNovel.id }}
               hash="buch-einstellungen"
               data-testid="pointer-door"
-              className={`group flex max-w-md items-center gap-3 rounded-lg border border-border bg-surface p-3.5 shadow-sm transition-colors hover:bg-surface-container ${FOCUS}`}
+              className={`group flex max-w-md items-center gap-3 rounded-[var(--radius-control)] border border-border bg-surface p-3.5 shadow-card transition-colors hover:bg-surface-container ${FOCUS}`}
             >
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded bg-cover-sepia/10 text-primary">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-cover-sepia/10 text-primary">
                 <Icon name="autoStories" size={20} />
               </span>
               <span className="flex min-w-0 flex-col pr-2">
@@ -140,7 +140,7 @@ export function AiRulesPage() {
           ) : novels.data !== undefined ? (
             <div
               data-testid="pointer-door-none"
-              className="max-w-md rounded-lg border border-border bg-panel p-3.5 text-meta text-muted"
+              className="max-w-md rounded-[var(--radius-control)] border border-border bg-panel p-3.5 text-meta text-muted"
             >
               {t("settings.ai.pointer.none")}
             </div>
@@ -153,12 +153,12 @@ export function AiRulesPage() {
              background refetch keeps the standing sections and their typed
              answers. */
           <div className="flex justify-center p-6">
-            <div role="alert" className="space-y-2 rounded-lg border border-danger/40 bg-panel p-5 text-center">
+            <div role="alert" className="space-y-2 rounded-[var(--radius-control)] border border-danger/40 bg-panel p-5 text-center">
               <p className="text-body text-danger">{t("settings.loadFailed")}</p>
               <button
                 type="button"
                 onClick={retry}
-                className={`rounded border border-border bg-surface-container-low px-3 py-1.5 text-meta font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS}`}
+                className={`rounded-[var(--radius-sm)] border border-border bg-surface-container-low px-3 py-1.5 text-meta font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS}`}
               >
                 {t("settings.retry")}
               </button>
@@ -169,12 +169,12 @@ export function AiRulesPage() {
           <div className="space-y-6" role="status">
             <p className="text-body text-muted">{t("settings.loading")}</p>
             <div aria-hidden="true" className="space-y-3">
-              <div className="h-10 w-72 animate-pulse rounded bg-soft" />
+              <div className="h-10 w-72 animate-pulse rounded-[var(--radius-sm)] bg-soft" />
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                <div className="h-44 animate-pulse rounded bg-soft" />
-                <div className="h-44 animate-pulse rounded bg-soft" />
+                <div className="h-44 animate-pulse rounded-[var(--radius-sm)] bg-soft" />
+                <div className="h-44 animate-pulse rounded-[var(--radius-sm)] bg-soft" />
               </div>
-              <div className="h-64 animate-pulse rounded bg-soft" />
+              <div className="h-64 animate-pulse rounded-[var(--radius-sm)] bg-soft" />
             </div>
           </div>
         ) : data !== null ? (
@@ -183,31 +183,31 @@ export function AiRulesPage() {
             <nav aria-label={t("settings.ai.nav.label")} className="flex flex-wrap items-center gap-2 pt-2">
               <a
                 href="#sektion-provider"
-                className={`inline-flex items-center gap-1.5 rounded bg-panel px-3 py-1.5 text-label text-muted shadow-sm transition-colors hover:bg-soft hover:text-foreground ${FOCUS}`}
+                className={`inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] bg-panel px-3 py-1.5 text-label text-muted shadow-card transition-colors hover:bg-soft hover:text-foreground ${FOCUS}`}
               >
                 <span>{t("settings.ai.nav.providers", { count: data.providers.length })}</span>
               </a>
               <a
                 href="#sektion-modelle"
-                className={`inline-flex items-center gap-1.5 rounded bg-panel px-3 py-1.5 text-label text-muted shadow-sm transition-colors hover:bg-soft hover:text-foreground ${FOCUS}`}
+                className={`inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] bg-panel px-3 py-1.5 text-label text-muted shadow-card transition-colors hover:bg-soft hover:text-foreground ${FOCUS}`}
               >
                 <span>{t("settings.ai.nav.models", { count: data.models.length })}</span>
               </a>
               <a
                 href="#sektion-einbettung"
-                className={`inline-flex items-center gap-1.5 rounded bg-panel px-3 py-1.5 text-label text-muted shadow-sm transition-colors hover:bg-soft hover:text-foreground ${FOCUS}`}
+                className={`inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] bg-panel px-3 py-1.5 text-label text-muted shadow-card transition-colors hover:bg-soft hover:text-foreground ${FOCUS}`}
               >
                 <span>{t("settings.ai.nav.embedding")}</span>
               </a>
               <a
                 href="#sektion-aufgaben"
-                className={`inline-flex items-center gap-1.5 rounded bg-panel px-3 py-1.5 text-label text-muted shadow-sm transition-colors hover:bg-soft hover:text-foreground ${FOCUS}`}
+                className={`inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] bg-panel px-3 py-1.5 text-label text-muted shadow-card transition-colors hover:bg-soft hover:text-foreground ${FOCUS}`}
               >
                 <span>{t("settings.ai.nav.assignments", { count: data.assignments.length })}</span>
               </a>
               <a
                 href="#sektion-diagnose"
-                className={`inline-flex items-center gap-1.5 rounded bg-panel px-3 py-1.5 text-label text-muted shadow-sm transition-colors hover:bg-soft hover:text-foreground ${FOCUS}`}
+                className={`inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] bg-panel px-3 py-1.5 text-label text-muted shadow-card transition-colors hover:bg-soft hover:text-foreground ${FOCUS}`}
               >
                 <span>{t("settings.ai.nav.diagnose")}</span>
               </a>

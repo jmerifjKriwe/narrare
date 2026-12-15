@@ -55,8 +55,8 @@ export interface DragContract {
 function edgeClass(drop: { id: string; before: boolean } | null, id: string): string {
   if (drop?.id !== id) return "";
   return drop.before
-    ? "shadow-[inset_0_2px_0_0_var(--color-primary)]"
-    : "shadow-[inset_0_-2px_0_0_var(--color-primary)]";
+    ? "[box-shadow:var(--drop-edge-top)]"
+    : "[box-shadow:var(--drop-edge-bottom)]";
 }
 
 
@@ -105,7 +105,7 @@ function DragGrip({
           contract.move(level, id, chapterId, ids, 1);
         }
       }}
-      className={`flex h-6 w-6 shrink-0 cursor-grab items-center justify-center rounded transition-opacity active:cursor-grabbing ${FOCUS} ${
+      className={`flex h-6 w-6 shrink-0 cursor-grab items-center justify-center rounded-[var(--radius-sm)] transition-opacity active:cursor-grabbing ${FOCUS} ${
         active ? "text-primary/70" : "text-muted"
       } ${visible ? "" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"}`}
     >
@@ -150,9 +150,9 @@ function SceneRow({
       data-testid={`tree-scene-${scene.id}`}
       onDragOver={(event) => contract.over(event, "scene", scene.id, chapter.id)}
       onDrop={(event) => contract.finish(event, "scene", scene.id, chapter.id, sceneIds)}
-      className={`group flex items-center gap-1 rounded border px-2 py-1.5 transition-colors ${
+      className={`group flex items-center gap-1 rounded-[var(--radius-sm)] border px-2 py-1.5 transition-colors ${
         active
-          ? "border-primary/30 bg-primary/10 shadow-sm"
+          ? "border-primary/30 bg-primary/10 shadow-card"
           : "border-transparent hover:bg-surface-container-low"
       } ${edgeClass(contract.drop, scene.id)} ${contract.drag?.id === scene.id ? "opacity-50" : ""}`}
     >
@@ -170,7 +170,7 @@ function SceneRow({
         type="button"
         onClick={() => onSelect(scene.id)}
         aria-current={active ? "true" : undefined}
-        className={`flex min-w-0 flex-1 items-center justify-between rounded text-left ${FOCUS} ${
+        className={`flex min-w-0 flex-1 items-center justify-between rounded-[var(--radius-sm)] text-left ${FOCUS} ${
           active ? "font-medium text-primary" : "text-muted hover:text-foreground"
         }`}
       >
@@ -184,7 +184,7 @@ function SceneRow({
           </span>
         </span>
         <span
-          className={`shrink-0 pl-1 font-mono text-[10px] tabular-nums ${active ? "font-semibold text-primary" : "text-muted"}`}
+          className={`shrink-0 pl-1 font-mono text-eyebrow tabular-nums ${active ? "font-semibold text-primary" : "text-muted"}`}
         >
           {t("writing.workspace.tree.words", { count: scene.word_count })}
         </span>
@@ -257,7 +257,7 @@ export function ChapterCard({
       data-testid={`tree-chapter-${chapter.id}`}
       onDragOver={(event) => contract.over(event, "chapter", chapter.id, null)}
       onDrop={(event) => contract.finish(event, "chapter", chapter.id, null, chapterIds)}
-      className={`overflow-hidden rounded-lg border border-border bg-panel ${edgeClass(contract.drop, chapter.id)} ${
+      className={`overflow-hidden rounded-[var(--radius-control)] border border-border bg-panel ${edgeClass(contract.drop, chapter.id)} ${
         contract.drag?.id === chapter.id ? "opacity-50" : ""
       }`}
     >
@@ -268,14 +268,14 @@ export function ChapterCard({
             onClick={() => onToggle(chapter.id)}
             aria-label={t(collapsed ? "writing.workspace.tree.expand" : "writing.workspace.tree.collapse", { number })}
             aria-expanded={!collapsed}
-            className={`flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted transition-colors hover:text-foreground ${FOCUS}`}
+            className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:text-foreground ${FOCUS}`}
           >
             <Icon name={collapsed ? "expandLess" : "chevronDown"} size={14} />
           </button>
           <button
             type="button"
             onClick={() => onSelect(chapter.id)}
-            className={`min-w-0 flex-1 rounded text-left ${FOCUS}`}
+            className={`min-w-0 flex-1 rounded-[var(--radius-sm)] text-left ${FOCUS}`}
           >
             <span className={`${SERIF} block truncate text-meta font-semibold text-foreground`} title={name}>
               {name}
@@ -283,7 +283,7 @@ export function ChapterCard({
           </button>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          <span className="font-mono text-[10px] tabular-nums text-muted">
+          <span className="font-mono text-eyebrow tabular-nums text-muted">
             {t("writing.workspace.tree.words", { count: chapter.word_count })}
           </span>
           <DragGrip
@@ -313,10 +313,10 @@ export function ChapterCard({
               <Bone className="h-6 w-4/5" />
             </>
           ) : scenesError ? (
-            <p className="px-2 py-1.5 font-mono text-[10px] text-muted">—</p>
+            <p className="px-2 py-1.5 font-mono text-eyebrow text-muted">—</p>
           ) : ordered.length === 0 ? (
             /* D16's real state — the chapter stands, no scene invented. */
-            <p className="px-2 py-1.5 pl-5 text-[10px] italic text-muted">
+            <p className="px-2 py-1.5 pl-5 text-eyebrow italic text-muted">
               {t("writing.workspace.tree.emptyChapter")}
             </p>
           ) : (
@@ -365,7 +365,7 @@ export function NoticeLine({
     <div
       data-testid="explorer-notice"
       role="alert"
-      className="rounded-lg border border-rule border-l-2 border-l-danger bg-surface-container-lowest p-2.5 shadow-sm"
+      className="rounded-[var(--radius-control)] border border-rule border-l-2 border-l-danger bg-surface-container-lowest p-2.5 shadow-card"
     >
       <div className="flex items-start gap-1.5">
         <span className="mt-0.5 shrink-0 text-danger">
@@ -386,7 +386,7 @@ export function NoticeLine({
           type="button"
           aria-label={t("writing.workspace.crud.noticeClose")}
           onClick={onDismiss}
-          className={`flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted transition-colors hover:text-foreground ${FOCUS}`}
+          className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:text-foreground ${FOCUS}`}
         >
           <Icon name="cross" size={12} />
         </button>

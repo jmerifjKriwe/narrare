@@ -240,6 +240,14 @@
     0 1px 3px 0 light-dark(rgba(44, 24, 16, 0.05), rgba(0, 0, 0, 0.35)),
     0 1px 2px -1px light-dark(rgba(44, 24, 16, 0.03), transparent);
 
+  /* The explorer's drag-insertion edges (zero-assertions follow-up,
+     2026-12-14): inset 2px primary rules that paint inside the
+     target row's own box, so the drop indicator never shifts
+     layout — tokenised from the arbitrary shadows in
+     explorerRows.tsx, gated in tokens.test.ts. */
+  --drop-edge-top: inset 0 2px 0 0 var(--primary);
+  --drop-edge-bottom: inset 0 -2px 0 0 var(--primary);
+
   /* The sync badge pastille: a soft container + ink pair. Light keeps the
    * drafted pistachio/sage values; dark gets a dimmed green container with
    * light ink so it stays AA on the midnight card. */
