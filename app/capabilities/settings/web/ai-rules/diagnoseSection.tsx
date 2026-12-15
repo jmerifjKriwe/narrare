@@ -84,12 +84,12 @@ function MasterSwitchRow({
           aria-checked={on}
           disabled={busy}
           onClick={onToggle}
-          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border border-border shadow-sm transition-colors duration-200 ease-in-out ${on ? "bg-primary" : "bg-surface-variant"} ${busy ? "cursor-wait opacity-60" : ""} ${FOCUS}`}
+          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border border-border shadow-card transition-colors duration-200 ease-in-out ${on ? "bg-primary" : "bg-surface-variant"} ${busy ? "cursor-wait opacity-60" : ""} ${FOCUS}`}
         >
           <span className="sr-only">{t(labelKey)}</span>
           <span
             aria-hidden="true"
-            className={`pointer-events-none inline-block h-5 w-5 translate-x-0 rounded-full border border-border bg-card shadow-sm transition-transform duration-200 ease-in-out ${on ? "translate-x-5" : "translate-x-0"}`}
+            className={`pointer-events-none inline-block h-5 w-5 translate-x-0 rounded-full border border-border bg-card shadow-card transition-transform duration-200 ease-in-out ${on ? "translate-x-5" : "translate-x-0"}`}
           />
         </button>
       </div>
@@ -161,10 +161,10 @@ export function DiagnoseSection({ models }: { models: Model[] }) {
           <article
             data-testid="driver-card"
             data-driver-kind="disabled"
-            className="rounded-xl border border-border border-t-2 border-t-warning bg-surface-container-low p-6 shadow-sm"
+            className="rounded-[var(--radius-surface)] border border-border border-t-2 border-t-warning bg-surface-container-low p-6 shadow-card"
           >
             <div className="flex items-start gap-3">
-              <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-secondary-container text-warning">
+              <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-control)] bg-secondary-container text-warning">
                 <Icon name="warning" size={20} />
               </div>
               <div className="min-w-0 flex-1">
@@ -192,7 +192,7 @@ export function DiagnoseSection({ models }: { models: Model[] }) {
           <article
             data-testid="driver-card"
             data-driver-kind={kind}
-            className="flex flex-col justify-between space-y-3 rounded-lg border border-border bg-card p-4 shadow-sm"
+            className="flex flex-col justify-between space-y-3 rounded-[var(--radius-control)] border border-border bg-card p-4 shadow-card"
           >
             <div className="space-y-2">
               <div className="flex items-center justify-between">
@@ -224,12 +224,12 @@ export function DiagnoseSection({ models }: { models: Model[] }) {
             {unconfigured ? (
               <a
                 href="#sektion-provider"
-                className={`rounded bg-surface px-3 py-1.5 text-center text-meta font-medium text-warning hover:underline ${FOCUS}`}
+                className={`rounded-[var(--radius-sm)] bg-surface px-3 py-1.5 text-center text-meta font-medium text-warning hover:underline ${FOCUS}`}
               >
                 {t("settings.ai.section.providers")}
               </a>
             ) : (
-              <div className="rounded bg-surface px-3 py-1.5 text-center text-meta font-medium text-success">
+              <div className="rounded-[var(--radius-sm)] bg-surface px-3 py-1.5 text-center text-meta font-medium text-success">
                 {t("settings.ai.diag.noAction")}
               </div>
             )}
@@ -251,7 +251,7 @@ export function DiagnoseSection({ models }: { models: Model[] }) {
           <article
             key={model.id}
             data-testid="diagnose-error-card"
-            className="flex flex-col justify-between space-y-3 rounded-lg border border-border bg-card p-4 shadow-sm"
+            className="flex flex-col justify-between space-y-3 rounded-[var(--radius-control)] border border-border bg-card p-4 shadow-card"
           >
             <div className="space-y-2">
               <div className="flex items-center gap-2 text-danger">
@@ -261,7 +261,7 @@ export function DiagnoseSection({ models }: { models: Model[] }) {
                 </span>
               </div>
               <p className="text-meta leading-relaxed text-muted">{t("settings.ai.diag.errorBody")}</p>
-              <p className="font-mono text-[11px] text-muted">
+              <p className="font-mono text-eyebrow text-muted">
                 {model.name} · {t("settings.ai.models.via", { provider: model.provider_name })}
               </p>
             </div>
@@ -269,7 +269,7 @@ export function DiagnoseSection({ models }: { models: Model[] }) {
               type="button"
               disabled={testModel.isPending}
               onClick={() => testModel.mutate({ id: model.id })}
-              className={`w-full rounded bg-soft py-1.5 text-label text-foreground transition-colors hover:bg-surface-container-high ${FOCUS} ${testModel.isPending ? "cursor-wait opacity-60" : ""}`}
+              className={`w-full rounded-[var(--radius-sm)] bg-soft py-1.5 text-label text-foreground transition-colors hover:bg-surface-container-high ${FOCUS} ${testModel.isPending ? "cursor-wait opacity-60" : ""}`}
             >
               {t("settings.ai.diag.retest")}
             </button>

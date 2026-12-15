@@ -120,7 +120,7 @@ const MenuRow = forwardRef<
       ref={ref}
       disabled={disabled}
       onClick={onClick}
-      className={`flex w-full items-center gap-2.5 rounded px-2.5 py-1.5 text-left text-label transition-colors ${toneClass} ${stateClass} ${disabled ? "cursor-not-allowed" : ""} ${FOCUS}`}
+      className={`flex w-full items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-left text-label transition-colors ${toneClass} ${stateClass} ${disabled ? "cursor-not-allowed" : ""} ${FOCUS}`}
     >
       {busy ? (
         <Spinner />
@@ -369,8 +369,8 @@ export function ShelfQuickMenu({
         }}
         className={
           open
-            ? `flex h-7 w-7 items-center justify-center rounded-md border border-primary bg-surface text-primary shadow-sm transition-colors ${FOCUS}`
-            : `flex h-7 w-7 items-center justify-center rounded-md border border-border bg-surface text-muted shadow-sm transition-colors hover:text-foreground ${FOCUS}`
+            ? `flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] border border-primary bg-surface text-primary shadow-card transition-colors ${FOCUS}`
+            : `flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] border border-border bg-surface text-muted shadow-card transition-colors hover:text-foreground ${FOCUS}`
         }
       >
         <Icon name="moreVert" size={18} />
@@ -382,7 +382,7 @@ export function ShelfQuickMenu({
           role="dialog"
           aria-label={archived ? t("writing.shelf.menu.titleArchived") : t("writing.shelf.menu.title")}
           style={surfaceStyle}
-          className="absolute right-0 top-full z-50 mt-1 w-64 rounded-xl border border-outline-variant bg-surface-container-lowest p-1.5 shadow-lg"
+          className="absolute right-0 top-full z-50 mt-1 w-64 rounded-[var(--radius-surface)] border border-outline-variant bg-surface-container-lowest p-1.5 shadow-overlay"
         >
           <div className="mb-1 border-b border-rule px-2.5 py-1 text-eyebrow font-semibold uppercase tracking-wider text-muted">
             {archived ? t("writing.shelf.menu.titleArchived") : t("writing.shelf.menu.title")}
@@ -444,10 +444,10 @@ export function ShelfQuickMenu({
           role="dialog"
           aria-label={t("writing.shelf.menu.confirm.title")}
           style={surfaceStyle}
-          className="absolute right-0 top-full z-50 mt-1 w-64 rounded-xl border border-outline-variant bg-surface-container-lowest p-4 shadow-lg"
+          className="absolute right-0 top-full z-50 mt-1 w-64 rounded-[var(--radius-surface)] border border-outline-variant bg-surface-container-lowest p-4 shadow-overlay"
         >
           <div className="flex items-start gap-2.5">
-            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded border border-border bg-surface-container-low text-primary">
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--radius-sm)] border border-border bg-surface-container-low text-primary">
               <Icon name="archive" size={16} />
             </div>
             <div>
@@ -467,7 +467,7 @@ export function ShelfQuickMenu({
                 returnToArchiveRef.current = true;
                 setView("menu");
               }}
-              className={`rounded border border-border px-2.5 py-1.5 text-meta text-muted transition-colors hover:bg-surface-container-low ${FOCUS} ${busy !== null ? "cursor-not-allowed opacity-50" : ""}`}
+              className={`rounded-[var(--radius-sm)] border border-border px-2.5 py-1.5 text-meta text-muted transition-colors hover:bg-surface-container-low ${FOCUS} ${busy !== null ? "cursor-not-allowed opacity-50" : ""}`}
             >
               {t("writing.shelf.menu.confirm.cancel")}
             </button>
@@ -476,7 +476,7 @@ export function ShelfQuickMenu({
               ref={confirmActionRef}
               disabled={busy !== null}
               onClick={() => run("archive")}
-              className={`inline-flex items-center gap-1.5 rounded border border-primary/20 bg-surface-container-low px-3 py-1.5 text-meta font-semibold text-primary transition-colors hover:bg-secondary-container ${FOCUS} ${busy !== null ? "cursor-not-allowed opacity-60" : ""}`}
+              className={`inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-primary/20 bg-surface-container-low px-3 py-1.5 text-meta font-semibold text-primary transition-colors hover:bg-secondary-container ${FOCUS} ${busy !== null ? "cursor-not-allowed opacity-60" : ""}`}
             >
               {busy === "archive" && <Spinner />}
               {t("writing.shelf.menu.archive")}
@@ -499,7 +499,7 @@ export function ShelfQuickMenu({
         <div
           role="alert"
           style={surfaceStyle}
-          className="absolute right-0 top-full z-40 mt-1 w-64 rounded-lg border border-rule border-l-2 border-l-danger bg-surface-container-lowest p-2.5 shadow-lg"
+          className="absolute right-0 top-full z-40 mt-1 w-64 rounded-[var(--radius-control)] border border-rule border-l-2 border-l-danger bg-surface-container-lowest p-2.5 shadow-overlay"
         >
           <div className="flex items-start gap-1.5">
             <span className="mt-0.5 shrink-0 text-danger">

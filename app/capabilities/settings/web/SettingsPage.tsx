@@ -110,13 +110,13 @@ export function SettingsPage() {
           <div className="space-y-6" role="status">
             <p className="text-body text-muted">{t("settings.loading")}</p>
             <div aria-hidden="true" className="space-y-3">
-              <div className="h-8 w-56 animate-pulse rounded bg-soft" />
+              <div className="h-8 w-56 animate-pulse rounded-[var(--radius-sm)] bg-soft" />
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <div className="h-14 animate-pulse rounded bg-soft" />
-                <div className="h-14 animate-pulse rounded bg-soft" />
-                <div className="h-14 animate-pulse rounded bg-soft" />
+                <div className="h-14 animate-pulse rounded-[var(--radius-sm)] bg-soft" />
+                <div className="h-14 animate-pulse rounded-[var(--radius-sm)] bg-soft" />
+                <div className="h-14 animate-pulse rounded-[var(--radius-sm)] bg-soft" />
               </div>
-              <div className="h-40 animate-pulse rounded bg-soft" />
+              <div className="h-40 animate-pulse rounded-[var(--radius-sm)] bg-soft" />
             </div>
           </div>
         ) : settings.isError && settings.data === undefined ? (
@@ -125,12 +125,12 @@ export function SettingsPage() {
              background refetch keeps the row and the forms standing, the
              typed answers with them. */
           <div className="flex justify-center p-6">
-            <div role="alert" className="space-y-2 rounded-lg border border-danger/40 bg-panel p-5 text-center">
+            <div role="alert" className="space-y-2 rounded-[var(--radius-control)] border border-danger/40 bg-panel p-5 text-center">
               <p className="text-body text-danger">{t("settings.loadFailed")}</p>
               <button
                 type="button"
                 onClick={() => void settings.refetch()}
-                className={`rounded border border-border bg-surface-container-low px-3 py-1.5 text-meta font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS}`}
+                className={`rounded-[var(--radius-sm)] border border-border bg-surface-container-low px-3 py-1.5 text-meta font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS}`}
               >
                 {t("settings.retry")}
               </button>
@@ -163,9 +163,9 @@ export function SettingsPage() {
                       return (
                         <label
                           key={code}
-                          className={`relative flex cursor-pointer items-center justify-between rounded-lg border bg-card p-3.5 transition-colors has-[:focus-visible]:outline-hidden has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus ${
+                          className={`relative flex cursor-pointer items-center justify-between rounded-[var(--radius-control)] border bg-card p-3.5 transition-colors has-[:focus-visible]:outline-hidden has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus ${
                             active
-                              ? "border-primary shadow-sm"
+                              ? "border-primary shadow-card"
                               : "border-border hover:border-border hover:bg-panel"
                           }`}
                         >
@@ -191,11 +191,11 @@ export function SettingsPage() {
                             </span>
                           </span>
                           {active ? (
-                            <span className="text-[11px] font-medium text-primary">
+                            <span className="text-eyebrow font-medium text-primary">
                               {t("settings.language.active")}
                             </span>
                           ) : (
-                            <span className="text-[11px] text-muted">{code.toUpperCase()}</span>
+                            <span className="text-eyebrow text-muted">{code.toUpperCase()}</span>
                           )}
                         </label>
                       );
@@ -213,7 +213,7 @@ export function SettingsPage() {
                       />
                       <span className="text-foreground">{t("settings.language.followBrowser")}</span>
                     </label>
-                    <span className="text-[11px] italic text-muted">{t("settings.language.instant")}</span>
+                    <span className="text-eyebrow italic text-muted">{t("settings.language.instant")}</span>
                   </div>
                 </div>
 
@@ -233,8 +233,8 @@ export function SettingsPage() {
                           sub: t("settings.theme.lightSub"),
                           swatch: (
                             <span className="flex items-center gap-1.5">
-                              <span aria-hidden="true" className="inline-block h-3.5 w-5 rounded-sm border border-border bg-background [color-scheme:light]" />
-                              <span aria-hidden="true" className="inline-block h-3.5 w-3.5 rounded-sm bg-primary [color-scheme:light]" />
+                              <span aria-hidden="true" className="inline-block h-3.5 w-5 rounded-[var(--radius-sm)] border border-border bg-background [color-scheme:light]" />
+                              <span aria-hidden="true" className="inline-block h-3.5 w-3.5 rounded-[var(--radius-sm)] bg-primary [color-scheme:light]" />
                             </span>
                           ),
                         },
@@ -244,8 +244,8 @@ export function SettingsPage() {
                           sub: t("settings.theme.darkSub"),
                           swatch: (
                             <span className="flex items-center gap-1.5">
-                              <span aria-hidden="true" className="inline-block h-3.5 w-5 rounded-sm border border-border bg-background [color-scheme:dark]" />
-                              <span aria-hidden="true" className="inline-block h-3.5 w-3.5 rounded-sm bg-primary [color-scheme:dark]" />
+                              <span aria-hidden="true" className="inline-block h-3.5 w-5 rounded-[var(--radius-sm)] border border-border bg-background [color-scheme:dark]" />
+                              <span aria-hidden="true" className="inline-block h-3.5 w-3.5 rounded-[var(--radius-sm)] bg-primary [color-scheme:dark]" />
                             </span>
                           ),
                         },
@@ -254,7 +254,7 @@ export function SettingsPage() {
                           label: t("settings.theme.system"),
                           sub: t("settings.theme.systemSub"),
                           swatch: (
-                            <span aria-hidden="true" className="inline-flex h-3.5 w-5 overflow-hidden rounded-sm border border-border">
+                            <span aria-hidden="true" className="inline-flex h-3.5 w-5 overflow-hidden rounded-[var(--radius-sm)] border border-border">
                               <span className="h-full w-1/2 bg-background [color-scheme:light]" />
                               <span className="h-full w-1/2 bg-background [color-scheme:dark]" />
                             </span>
@@ -269,8 +269,8 @@ export function SettingsPage() {
                       return (
                         <label
                           key={card.label}
-                          className={`relative flex h-24 cursor-pointer flex-col justify-between rounded-lg border bg-card p-3.5 transition-colors has-[:focus-visible]:outline-hidden has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus ${
-                            active ? "border-primary shadow-sm" : "border-border hover:bg-panel"
+                          className={`relative flex h-24 cursor-pointer flex-col justify-between rounded-[var(--radius-control)] border bg-card p-3.5 transition-colors has-[:focus-visible]:outline-hidden has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus ${
+                            active ? "border-primary shadow-card" : "border-border hover:bg-panel"
                           }`}
                         >
                           <input
@@ -296,7 +296,7 @@ export function SettingsPage() {
                           </span>
                           <span className="flex items-center justify-between pt-2">
                             {card.swatch}
-                            <span className="text-[11px] italic text-muted" style={{ fontFamily: "var(--font-serif)" }}>
+                            <span className="text-eyebrow italic text-muted" style={{ fontFamily: "var(--font-serif)" }}>
                               {card.sub}
                             </span>
                           </span>

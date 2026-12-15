@@ -193,8 +193,8 @@ export function AiRulesStep() {
             </p>
           </div>
           {/* The guarantee seal — a standing assurance, not a control */}
-          <div className="flex items-center gap-3 rounded-xl border border-border bg-panel p-3.5 shadow-sm">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-success/10 text-success">
+          <div className="flex items-center gap-3 rounded-[var(--radius-surface)] border border-border bg-panel p-3.5 shadow-card">
+            <div className="flex h-9 w-9 items-center justify-center rounded-[var(--radius-control)] bg-success/10 text-success">
               <Icon name="shield" size={20} />
             </div>
             <div>
@@ -249,18 +249,18 @@ export function AiRulesStep() {
                     }
                     className={
                       selected
-                        ? `relative flex cursor-pointer flex-col justify-between rounded-[var(--radius-surface)] border-2 border-primary bg-surface-container-lowest p-4 shadow-sm ring-1 ring-primary/20 transition-[border-color,box-shadow] ${FOCUS}`
+                        ? `relative flex cursor-pointer flex-col justify-between rounded-[var(--radius-surface)] border-2 border-primary bg-surface-container-lowest p-4 shadow-card ring-1 ring-primary/20 transition-[border-color,box-shadow] ${FOCUS}`
                         : `relative flex cursor-pointer flex-col justify-between rounded-[var(--radius-surface)] border border-border bg-panel p-4 transition-[border-color,box-shadow] hover:border-outline-variant ${FOCUS}`
                     }
                   >
                     {def.recommended && (
-                      <span className="absolute -top-2.5 right-3 rounded-full bg-primary px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-primary-foreground shadow-sm">
+                      <span className="absolute -top-2.5 right-3 rounded-full bg-primary px-2 py-0.5 text-eyebrow font-bold uppercase tracking-wider text-primary-foreground shadow-card">
                         {t("setup.aiRules.role.recommended")}
                       </span>
                     )}
                     <span className="flex items-start justify-between gap-3">
                       <span
-                        className={`flex h-8 w-8 items-center justify-center rounded-lg ${
+                        className={`flex h-8 w-8 items-center justify-center rounded-[var(--radius-control)] ${
                           selected ? "bg-secondary-container text-primary" : "bg-surface-container text-muted"
                         }`}
                       >
@@ -303,7 +303,7 @@ export function AiRulesStep() {
 
           {/* RIGHT: canon strictness & the honest audit (5 cols) */}
           <div className="flex flex-col gap-6 lg:col-span-5">
-            <section className="flex flex-col gap-5 rounded-2xl border border-border bg-panel p-5 shadow-sm">
+            <section className="flex flex-col gap-5 rounded-[var(--radius-surface)] border border-border bg-panel p-5 shadow-card">
               <div className="flex items-center justify-between border-b border-border pb-3">
                 <div className="flex items-center gap-2">
                   <span className="text-primary">
@@ -316,7 +316,7 @@ export function AiRulesStep() {
                     {t("setup.aiRules.canon.title")}
                   </h2>
                 </div>
-                <span className="rounded bg-secondary-container px-2 py-0.5 text-label font-semibold text-primary">
+                <span className="rounded-[var(--radius-sm)] bg-secondary-container px-2 py-0.5 text-label font-semibold text-primary">
                   {t("setup.aiRules.canon.badge", { n: canon })}
                 </span>
               </div>
@@ -324,7 +324,7 @@ export function AiRulesStep() {
               {/* The five-stop slider: the draft's dot track, driven by a real
                   native range so pointer and keyboard both own it. */}
               <div className="flex flex-col gap-3">
-                <div className="relative rounded-lg focus-within:ring-2 focus-within:ring-focus">
+                <div className="relative rounded-[var(--radius-control)] focus-within:ring-2 focus-within:ring-focus">
                   <div aria-hidden="true" className="relative flex h-8 items-center">
                     <div className="absolute left-3 right-3 h-1.5 rounded-full bg-surface-container-high" />
                     <div
@@ -380,8 +380,8 @@ export function AiRulesStep() {
               </div>
 
               {/* The honest audit card — neutral wording, no invented metric */}
-              <div className="flex items-start gap-3.5 rounded-xl border border-border bg-surface-container-low p-4">
-                <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-success/15 text-success">
+              <div className="flex items-start gap-3.5 rounded-[var(--radius-surface)] border border-border bg-surface-container-low p-4">
+                <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-control)] bg-success/15 text-success">
                   <Icon name="balance" size={20} />
                 </div>
                 <div className="flex flex-col gap-1">
@@ -394,11 +394,11 @@ export function AiRulesStep() {
         </div>
 
         {/* 3. Wizard navigation — back keeps the state, continue needs a role */}
-        <div className="mt-4 flex w-full flex-col items-center justify-between gap-4 rounded-xl border border-border bg-surface-container-low p-4 shadow-sm sm:flex-row sm:p-5">
+        <div className="mt-4 flex w-full flex-col items-center justify-between gap-4 rounded-[var(--radius-surface)] border border-border bg-surface-container-low p-4 shadow-card sm:flex-row sm:p-5">
           <Link
             to="/setup/structure"
             search={true}
-            className={`inline-flex items-center gap-2 rounded-lg px-3 py-2 text-label font-medium text-foreground transition-colors hover:bg-surface-container hover:text-primary ${FOCUS}`}
+            className={`inline-flex items-center gap-2 rounded-[var(--radius-control)] px-3 py-2 text-label font-medium text-foreground transition-colors hover:bg-surface-container hover:text-primary ${FOCUS}`}
           >
             <span className="rotate-180">
               <Icon name="arrowRight" size={18} />
@@ -415,10 +415,10 @@ export function AiRulesStep() {
               type="button"
               disabled={!complete}
               onClick={() => void navigate({ to: "/setup/connection", search: true })}
-              className={`group flex w-full items-center justify-center gap-2 rounded-[var(--radius-control)] px-5 py-2.5 text-label font-semibold tracking-wide shadow-sm transition-[opacity,background-color,box-shadow] sm:w-auto ${FOCUS} ${
+              className={`group flex w-full items-center justify-center gap-2 rounded-[var(--radius-control)] px-5 py-2.5 text-label font-semibold tracking-wide transition-[opacity,background-color,box-shadow] sm:w-auto ${FOCUS} ${
                 complete
-                  ? "cursor-pointer bg-primary text-primary-foreground hover:opacity-95 hover:shadow"
-                  : "cursor-not-allowed bg-surface-container-high text-muted shadow-none"
+                  ? "cursor-pointer bg-primary text-primary-foreground hover:opacity-95 shadow-card"
+                  : "cursor-not-allowed bg-surface-container-high text-muted"
               }`}
             >
               <span>{t("setup.aiRules.continue")}</span>

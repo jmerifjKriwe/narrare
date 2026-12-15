@@ -20,7 +20,7 @@ import { FOCUS } from "./card";
 
 const SECONDARY = `inline-flex items-center justify-center rounded-[var(--radius-control)] border border-border bg-card px-3 py-1.5 text-label font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS}`;
 
-const PRIMARY = `inline-flex items-center justify-center rounded-[var(--radius-control)] bg-primary px-4 py-1.5 text-label font-semibold text-primary-foreground shadow-sm transition-colors hover:opacity-95 ${FOCUS}`;
+const PRIMARY = `inline-flex items-center justify-center rounded-[var(--radius-control)] bg-primary px-4 py-1.5 text-label font-semibold text-primary-foreground shadow-card transition-colors hover:opacity-95 ${FOCUS}`;
 
 export function AiOffDialog({
   openerId,

@@ -30,7 +30,7 @@ export function StatisticsStrip({ activity }: { activity: Activity }) {
   return (
     <section
       aria-label={t("writing.statistics.strip.label")}
-      className="rounded-xl border border-border bg-surface-container-lowest"
+      className="rounded-[var(--radius-surface)] border border-border bg-surface-container-lowest"
     >
       <dl
         data-atelier-strip

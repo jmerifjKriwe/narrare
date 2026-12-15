@@ -168,7 +168,7 @@ function RouteError({ error }: ErrorComponentProps) {
         <button
           type="button"
           onClick={reloadDocument}
-          className="rounded border border-border bg-panel px-3 py-1.5 text-body font-medium text-foreground transition-colors hover:bg-surface-container-low focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus"
+          className="rounded-[var(--radius-sm)] border border-border bg-panel px-3 py-1.5 text-body font-medium text-foreground transition-colors hover:bg-surface-container-low focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus"
         >
           {t("shell.retry")}
         </button>

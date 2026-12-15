@@ -199,7 +199,7 @@ export function DossiersPage() {
           >
             <Icon name="gridView" size={14} />
             {t("knowledge.graph.allTypes")}
-            <span className={`rounded-full px-1.5 text-[11px] ${activeType === null ? "bg-primary/10" : "bg-surface-container-high"}`}>
+            <span className={`rounded-full px-1.5 text-eyebrow ${activeType === null ? "bg-primary/10" : "bg-surface-container-high"}`}>
               {entityList.length}
             </span>
           </button>
@@ -220,7 +220,7 @@ export function DossiersPage() {
                   <Icon name={entityTypeIcon(type)} size={14} />
                 </span>
                 {entityTypeLabel(t, type)}
-                <span className={`rounded-full px-1.5 text-[11px] ${active ? "bg-primary/10" : "bg-surface-container-high"}`}>
+                <span className={`rounded-full px-1.5 text-eyebrow ${active ? "bg-primary/10" : "bg-surface-container-high"}`}>
                   {count}
                 </span>
               </button>
@@ -284,7 +284,7 @@ export function DossiersPage() {
                     setActiveType(null);
                     setQuery("");
                   }}
-                  className={`rounded border border-border bg-surface-container-low px-3 py-1.5 text-meta font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS}`}
+                  className={`rounded-[var(--radius-sm)] border border-border bg-surface-container-low px-3 py-1.5 text-meta font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS}`}
                 >
                   {t("knowledge.graph.clearFilters")}
                 </button>
@@ -324,7 +324,7 @@ export function DossiersPage() {
                           <Icon name={entityTypeIcon(entity.type)} size={13} />
                         </span>
                         <span className="min-w-0 flex-1 truncate text-label font-semibold text-foreground">{entity.name}</span>
-                        <span className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-foreground ${theme.tint}`}>
+                        <span className={`shrink-0 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-eyebrow font-bold uppercase tracking-wider text-foreground ${theme.tint}`}>
                           {entityTypeLabel(t, entity.type)}
                         </span>
                       </span>
@@ -381,7 +381,7 @@ export function DossiersPage() {
                 <div data-testid="dossier-overview" className="flex flex-col gap-2 rounded-[var(--radius-surface)] border border-rule bg-card p-3.5 shadow-card">
                   <div className="flex items-center justify-between gap-2">
                     <h4 className="text-label font-semibold text-foreground">{t("knowledge.dossiers.overview")}</h4>
-                    <span className="shrink-0 rounded bg-secondary/15 px-1.5 py-0.5 text-[10px] font-semibold text-foreground">
+                    <span className="shrink-0 rounded-[var(--radius-sm)] bg-secondary/15 px-1.5 py-0.5 text-eyebrow font-semibold text-foreground">
                       {t("knowledge.dossiers.overviewBadge")}
                     </span>
                   </div>

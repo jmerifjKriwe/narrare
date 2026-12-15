@@ -28,7 +28,7 @@ export const SCENE_STATUSES = ["planned", "in_progress", "complete"] as const;
 export function ErrorLine({ message, onRetry }: { message: string; onRetry: () => void }) {
   const t = useTranslation();
   return (
-    <div role="alert" className="rounded-lg border border-rule border-l-2 border-l-danger bg-surface-container-lowest p-2.5 text-left">
+    <div role="alert" className="rounded-[var(--radius-control)] border border-rule border-l-2 border-l-danger bg-surface-container-lowest p-2.5 text-left">
       <div className="flex items-start gap-1.5">
         <span className="mt-0.5 shrink-0 text-danger">
           <Icon name="warning" size={14} />
@@ -168,12 +168,12 @@ export function FormHeader({
  *  never taller than the scrim's box (100vh minus its p-4), the overflow
  *  scrolling inside the frame on a short screen. */
 export const FORM_PANEL =
-  "max-h-[calc(100vh-2rem)] w-full max-w-sm space-y-3 overflow-y-auto rounded-lg border border-border bg-panel p-5 shadow-overlay";
+  "max-h-[calc(100vh-2rem)] w-full max-w-sm space-y-3 overflow-y-auto rounded-[var(--radius-control)] border border-border bg-panel p-5 shadow-overlay";
 
 
 export const CONFIRM_PANEL =
-  "max-h-[calc(100vh-2rem)] w-full max-w-xs space-y-2.5 overflow-y-auto rounded-lg border border-border bg-panel p-4 text-center shadow-overlay";
+  "max-h-[calc(100vh-2rem)] w-full max-w-xs space-y-2.5 overflow-y-auto rounded-[var(--radius-control)] border border-border bg-panel p-4 text-center shadow-overlay";
 
 
 export const REMAP_PANEL =
-  "max-h-[calc(100vh-2rem)] w-full max-w-md space-y-3 overflow-y-auto rounded-lg border border-border bg-panel p-5 shadow-overlay";
+  "max-h-[calc(100vh-2rem)] w-full max-w-md space-y-3 overflow-y-auto rounded-[var(--radius-control)] border border-border bg-panel p-5 shadow-overlay";

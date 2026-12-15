@@ -87,8 +87,20 @@ def test_the_dossiers_browse_the_real_cast(page: Page, installed: Stack) -> None
             break
     else:
         pytest.fail("the Kavic card button never took keyboard focus")
-    ring_after = kavic_card.evaluate("el => getComputedStyle(el).boxShadow")
+    # The card's box-shadow transitions (150ms): poll until the ring has
+    # painted, then read the settled value — an instant read can still
+    # catch the transition's start frame, byte-identical to the rest
+    # state now that the resting card shadow itself paints (shadow-card
+    # utility registration, PR #1418 HeyDeer G).
+    ring_after = ring_before
+    for _ in range(40):
+        ring_after = kavic_card.evaluate("el => getComputedStyle(el).boxShadow")
+        if ring_after != ring_before:
+            break
+        page.wait_for_timeout(25)
     assert ring_after != ring_before, (ring_before, ring_after)
+    # The settled ring slot carries the focus token's light colour.
+    assert "143, 70, 34" in ring_after, ring_after
 
     # The draft's invented „Aktiv" status is not rendered.
     expect(cards.filter(has_text="Kavic")).not_to_contain_text("Aktiv")

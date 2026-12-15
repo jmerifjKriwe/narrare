@@ -238,7 +238,7 @@ export function LlmFace({
     // strip below the rule.
     <section
       aria-labelledby="connection-llm-title"
-      className="rounded-xl border border-border bg-card p-6 shadow-sm"
+      className="rounded-[var(--radius-surface)] border border-border bg-card p-6 shadow-card"
     >
       <div className="mb-4">
         <h2
@@ -286,7 +286,7 @@ export function LlmFace({
           {presetsFailed && (
             <span
               role="alert"
-              className="block rounded border border-danger/40 bg-panel px-3 py-2 text-meta text-danger"
+              className="block rounded-[var(--radius-sm)] border border-danger/40 bg-panel px-3 py-2 text-meta text-danger"
             >
               {t("setup.connection.llm.presetsUnavailable")}
             </span>

@@ -127,9 +127,9 @@ function CoverChip({ novel, className }: { novel: Novel; className: string }) {
   const palette = PALETTE[model.channel];
   return (
     <span
-      className={`flex shrink-0 items-center justify-center rounded-sm ${palette.ground} ${palette.ink} ${className}`}
+      className={`flex shrink-0 items-center justify-center rounded-[var(--radius-sm)] ${palette.ground} ${palette.ink} ${className}`}
     >
-      <span className={`${SERIF} text-[7px] font-bold leading-none`}>{model.monogramText}</span>
+      <span className={`${SERIF} [font-size:var(--cover-font-7)] font-bold leading-none`}>{model.monogramText}</span>
     </span>
   );
 }
@@ -423,7 +423,7 @@ export function IconRail({
             data-drawer-close
             onClick={closeDrawer}
             aria-label={t("shell.rail.close")}
-            className={`flex h-8 w-8 items-center justify-center rounded text-muted transition-colors hover:bg-surface-container-low hover:text-foreground ${FOCUS}`}
+            className={`flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:bg-surface-container-low hover:text-foreground ${FOCUS}`}
           >
             <Icon name="railHide" size={18} />
           </button>
@@ -436,13 +436,13 @@ export function IconRail({
             onClick={onNavigate}
             aria-label={t("app.title")}
             title={`${t("app.title")} / ${t("shell.brand.tagline")}`}
-            className={`${SERIF} flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary text-base font-bold text-primary-foreground shadow-sm transition-[height,width,opacity] duration-150 hover:opacity-95 group-hover/rail:h-8 group-hover/rail:w-8 pointer-coarse:h-8 pointer-coarse:w-8 max-lg:h-8 max-lg:w-8 ${FOCUS}`}
+            className={`${SERIF} flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--radius-control)] bg-primary text-base font-bold text-primary-foreground shadow-card transition-[height,width,opacity] duration-150 hover:opacity-95 group-hover/rail:h-8 group-hover/rail:w-8 pointer-coarse:h-8 pointer-coarse:w-8 max-lg:h-8 max-lg:w-8 ${FOCUS}`}
           >
             N
           </Link>
           <span className={`${LABEL} flex flex-col leading-tight`}>
             <span className="text-meta font-bold text-foreground">{t("app.title")}</span>
-            <span className="text-[10px] text-muted">{t("shell.brand.tagline")}</span>
+            <span className="text-eyebrow text-muted">{t("shell.brand.tagline")}</span>
           </span>
         </div>
 
@@ -462,7 +462,7 @@ export function IconRail({
             }
             onClick={() => setMenuOpen((previous) => !previous)}
             onKeyDown={triggerKey}
-            className={`flex w-full flex-col items-center justify-center gap-0.5 rounded border border-border bg-surface-container-low p-1 transition-colors hover:border-primary group-hover/rail:flex-row group-hover/rail:justify-between group-hover/rail:gap-1.5 group-hover/rail:p-1.5 pointer-coarse:flex-row pointer-coarse:justify-between pointer-coarse:gap-1.5 pointer-coarse:p-1.5 max-lg:flex-row max-lg:justify-between max-lg:gap-1.5 max-lg:p-1.5 ${FOCUS}`}
+            className={`flex w-full flex-col items-center justify-center gap-0.5 rounded-[var(--radius-sm)] border border-border bg-surface-container-low p-1 transition-colors hover:border-primary group-hover/rail:flex-row group-hover/rail:justify-between group-hover/rail:gap-1.5 group-hover/rail:p-1.5 pointer-coarse:flex-row pointer-coarse:justify-between pointer-coarse:gap-1.5 pointer-coarse:p-1.5 max-lg:flex-row max-lg:justify-between max-lg:gap-1.5 max-lg:p-1.5 ${FOCUS}`}
           >
             {active !== null ? (
               <CoverChip novel={active} className="h-6 w-7 group-hover/rail:w-5 pointer-coarse:w-5 max-lg:w-5" />
@@ -492,12 +492,12 @@ export function IconRail({
                 role="menu"
                 aria-label={t("shell.rail.menu.title")}
                 style={{ position: "fixed", left: menuPos?.left ?? 0, top: menuPos?.top ?? 0 }}
-                className="z-50 w-60 space-y-1.5 rounded-lg border border-border bg-surface-container-lowest p-2.5 shadow-overlay"
+                className="z-50 w-60 space-y-1.5 rounded-[var(--radius-control)] border border-border bg-surface-container-lowest p-2.5 shadow-overlay"
               >
-              <div className="flex items-center justify-between px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-muted">
+              <div className="flex items-center justify-between px-2 py-1 text-eyebrow font-bold uppercase tracking-wider text-muted">
                 <span>{t("shell.rail.menu.title")}</span>
                 {novels.isPending ? (
-                  <span aria-hidden="true" className="block h-3 w-12 animate-pulse rounded bg-soft" />
+                  <span aria-hidden="true" className="block h-3 w-12 animate-pulse rounded-[var(--radius-sm)] bg-soft" />
                 ) : (
                   <span className="font-mono text-foreground">
                     {novels.isSuccess
@@ -526,13 +526,13 @@ export function IconRail({
                       void navigate({ to: "/novels/$novelId", params: { novelId: novel.id } });
                       onDrawerClose?.();
                     }}
-                    className={`flex w-full items-center gap-2.5 rounded-md border p-2 text-left transition-colors ${
+                    className={`flex w-full items-center gap-2.5 rounded-[var(--radius-sm)] border p-2 text-left transition-colors ${
                       novel.id === active?.id
                         ? "border-primary/30 bg-primary/10"
                         : "border-transparent hover:bg-surface-container-low"
                     } ${FOCUS}`}
                   >
-                    <CoverChip novel={novel} className="h-8 w-6 rounded" />
+                    <CoverChip novel={novel} className="h-8 w-6 rounded-[var(--radius-sm)]" />
                     {/* The space keeps monogram and title separate words —
                         the row's name-from-content and its visible text
                         agree (WCAG 2.5.3). */}
@@ -544,7 +544,7 @@ export function IconRail({
                           <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />
                         )}
                       </span>
-                      <span className="block truncate text-[10px] text-muted">{bookMeta(novel)}</span>
+                      <span className="block truncate text-eyebrow text-muted">{bookMeta(novel)}</span>
                     </span>
                   </button>
                 ))
@@ -553,7 +553,7 @@ export function IconRail({
                   {t("shell.rail.menu.unavailable")}
                 </p>
               ) : novels.isPending ? (
-                <span aria-hidden="true" className="block h-8 animate-pulse rounded bg-soft" />
+                <span aria-hidden="true" className="block h-8 animate-pulse rounded-[var(--radius-sm)] bg-soft" />
               ) : (
                 <p className="px-2 py-1.5 text-meta text-muted">{t("shell.rail.menu.empty")}</p>
               )}
@@ -570,7 +570,7 @@ export function IconRail({
                   void navigate({ to: "/" });
                   onDrawerClose?.();
                 }}
-                className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-meta font-semibold text-primary transition-colors hover:bg-primary/10 ${FOCUS}`}
+                className={`flex w-full items-center gap-2 rounded-[var(--radius-control)] px-2 py-1.5 text-meta font-semibold text-primary transition-colors hover:bg-primary/10 ${FOCUS}`}
               >
                 <Icon name="plus" size={16} />
                 <span>{t("shell.rail.newBook")}</span>
@@ -589,7 +589,7 @@ export function IconRail({
         <nav aria-label={t("shell.nav.label")} className="flex w-full flex-col items-center gap-1.5">
           {NAV.map((entry) => {
             const face = (isCurrent: boolean) =>
-              `flex w-full items-center justify-center gap-0 rounded-lg border px-2 py-1.5 transition-colors group-hover/rail:justify-start group-hover/rail:gap-2.5 pointer-coarse:justify-start pointer-coarse:gap-2.5 max-lg:justify-start max-lg:gap-2.5 ${
+              `flex w-full items-center justify-center gap-0 rounded-[var(--radius-control)] border px-2 py-1.5 transition-colors group-hover/rail:justify-start group-hover/rail:gap-2.5 pointer-coarse:justify-start pointer-coarse:gap-2.5 max-lg:justify-start max-lg:gap-2.5 ${
                 isCurrent
                   ? "border-primary/20 bg-primary/10 font-semibold text-primary"
                   : "border-transparent text-muted hover:bg-surface-container-low hover:text-foreground"
@@ -625,7 +625,7 @@ export function IconRail({
                   disabled
                   aria-label={t(entry.label)}
                   title={entry.note !== undefined ? t(entry.note) : undefined}
-                  className="flex w-full cursor-not-allowed items-center justify-center gap-0 rounded-lg border border-transparent px-2 py-1.5 text-muted opacity-50 group-hover/rail:justify-start group-hover/rail:gap-2.5 pointer-coarse:justify-start pointer-coarse:gap-2.5 max-lg:justify-start max-lg:gap-2.5"
+                  className="flex w-full cursor-not-allowed items-center justify-center gap-0 rounded-[var(--radius-control)] border border-transparent px-2 py-1.5 text-muted opacity-50 group-hover/rail:justify-start group-hover/rail:gap-2.5 pointer-coarse:justify-start pointer-coarse:gap-2.5 max-lg:justify-start max-lg:gap-2.5"
                 >
                   {children}
                 </button>
@@ -656,7 +656,7 @@ export function IconRail({
                   disabled
                   aria-label={t(entry.label)}
                   title={entry.note !== undefined ? t(entry.note) : undefined}
-                  className="flex w-full cursor-not-allowed items-center justify-center gap-0 rounded-lg border border-transparent px-2 py-1.5 text-muted opacity-50 group-hover/rail:justify-start group-hover/rail:gap-2.5 pointer-coarse:justify-start pointer-coarse:gap-2.5 max-lg:justify-start max-lg:gap-2.5"
+                  className="flex w-full cursor-not-allowed items-center justify-center gap-0 rounded-[var(--radius-control)] border border-transparent px-2 py-1.5 text-muted opacity-50 group-hover/rail:justify-start group-hover/rail:gap-2.5 pointer-coarse:justify-start pointer-coarse:gap-2.5 max-lg:justify-start max-lg:gap-2.5"
                 >
                   {children}
                 </button>
@@ -688,7 +688,7 @@ export function IconRail({
                   disabled
                   aria-label={t(entry.label)}
                   title={entry.note !== undefined ? t(entry.note) : undefined}
-                  className="flex w-full cursor-not-allowed items-center justify-center gap-0 rounded-lg border border-transparent px-2 py-1.5 text-muted opacity-50 group-hover/rail:justify-start group-hover/rail:gap-2.5 pointer-coarse:justify-start pointer-coarse:gap-2.5 max-lg:justify-start max-lg:gap-2.5"
+                  className="flex w-full cursor-not-allowed items-center justify-center gap-0 rounded-[var(--radius-control)] border border-transparent px-2 py-1.5 text-muted opacity-50 group-hover/rail:justify-start group-hover/rail:gap-2.5 pointer-coarse:justify-start pointer-coarse:gap-2.5 max-lg:justify-start max-lg:gap-2.5"
                 >
                   {children}
                 </button>
@@ -722,7 +722,7 @@ export function IconRail({
                 disabled
                 aria-label={t(entry.label)}
                 title={entry.note !== undefined ? t(entry.note) : undefined}
-                className="flex w-full cursor-not-allowed items-center justify-center gap-0 rounded-lg border border-transparent px-2 py-1.5 text-muted opacity-50 group-hover/rail:justify-start group-hover/rail:gap-2.5 pointer-coarse:justify-start pointer-coarse:gap-2.5 max-lg:justify-start max-lg:gap-2.5"
+                className="flex w-full cursor-not-allowed items-center justify-center gap-0 rounded-[var(--radius-control)] border border-transparent px-2 py-1.5 text-muted opacity-50 group-hover/rail:justify-start group-hover/rail:gap-2.5 pointer-coarse:justify-start pointer-coarse:gap-2.5 max-lg:justify-start max-lg:gap-2.5"
               >
                 {children}
               </button>
@@ -756,7 +756,7 @@ export function IconRail({
           aria-label={themeLabel}
           title={themeLabel}
           onClick={() => void setTheme(cycle.next)}
-          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded text-muted transition-colors hover:bg-surface-container-low hover:text-foreground ${FOCUS}`}
+          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:bg-surface-container-low hover:text-foreground ${FOCUS}`}
         >
           <Icon name="theme" size={19} />
         </button>
@@ -766,10 +766,10 @@ export function IconRail({
             drafted user menu (W7 Task 3) lives on the topbar, where the
             settings-allgemein draft draws the tile. */}
         <div
-          className="flex w-full items-center justify-center gap-2 rounded border border-transparent p-0 transition-colors group-hover/rail:justify-start group-hover/rail:border-border/40 group-hover/rail:bg-surface-container-low/60 group-hover/rail:p-1.5 pointer-coarse:justify-start pointer-coarse:border-border/40 pointer-coarse:bg-surface-container-low/60 pointer-coarse:p-1.5 max-lg:justify-start max-lg:border-border/40 max-lg:bg-surface-container-low/60 max-lg:p-1.5"
+          className="flex w-full items-center justify-center gap-2 rounded-[var(--radius-sm)] border border-transparent p-0 transition-colors group-hover/rail:justify-start group-hover/rail:border-border/40 group-hover/rail:bg-surface-container-low/60 group-hover/rail:p-1.5 pointer-coarse:justify-start pointer-coarse:border-border/40 pointer-coarse:bg-surface-container-low/60 pointer-coarse:p-1.5 max-lg:justify-start max-lg:border-border/40 max-lg:bg-surface-container-low/60 max-lg:p-1.5"
           title={userTitle}
         >
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border bg-surface-container-low text-meta font-semibold text-foreground transition-[height,width,background-color,color,font-size,font-weight] duration-150 group-hover/rail:h-6 group-hover/rail:w-6 group-hover/rail:bg-surface-container-lowest group-hover/rail:text-[10px] group-hover/rail:font-bold pointer-coarse:h-6 pointer-coarse:w-6 pointer-coarse:bg-surface-container-lowest pointer-coarse:text-[10px] pointer-coarse:font-bold max-lg:h-6 max-lg:w-6 max-lg:bg-surface-container-lowest max-lg:text-[10px] max-lg:font-bold">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border bg-surface-container-low text-meta font-semibold text-foreground transition-[height,width,background-color,color,font-size,font-weight] duration-150 group-hover/rail:h-6 group-hover/rail:w-6 group-hover/rail:bg-surface-container-lowest group-hover/rail:font-bold pointer-coarse:h-6 pointer-coarse:w-6 pointer-coarse:bg-surface-container-lowest pointer-coarse:font-bold max-lg:h-6 max-lg:w-6 max-lg:bg-surface-container-lowest max-lg:font-bold">
             {initials ?? <Icon name="person" size={16} />}
           </span>
           <span className={`${LABEL} text-meta font-medium text-foreground`}>{userName}</span>

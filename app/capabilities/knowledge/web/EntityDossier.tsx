@@ -136,7 +136,7 @@ export function EntityDossier({
               disabled
               title={`${t("knowledge.dossier.bookmark")} (${t("knowledge.dossier.bookmarkNote")})`}
               aria-label={`${t("knowledge.dossier.bookmark")} (${t("knowledge.dossier.bookmarkNote")})`}
-              className="flex h-7 w-7 cursor-not-allowed items-center justify-center rounded text-muted opacity-60"
+              className="flex h-7 w-7 cursor-not-allowed items-center justify-center rounded-[var(--radius-sm)] text-muted opacity-60"
             >
               <Icon name="bookmarkCollection" size={15} />
             </button>
@@ -145,7 +145,7 @@ export function EntityDossier({
               disabled
               title={`${t("knowledge.dossier.export")} (${t("knowledge.dossier.exportNote")})`}
               aria-label={`${t("knowledge.dossier.export")} (${t("knowledge.dossier.exportNote")})`}
-              className="flex h-7 w-7 cursor-not-allowed items-center justify-center rounded text-muted opacity-60"
+              className="flex h-7 w-7 cursor-not-allowed items-center justify-center rounded-[var(--radius-sm)] text-muted opacity-60"
             >
               <Icon name="export" size={15} />
             </button>
@@ -153,7 +153,7 @@ export function EntityDossier({
               type="button"
               onClick={onClose}
               aria-label={t("knowledge.dossier.close")}
-              className={`flex h-7 w-7 items-center justify-center rounded text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
+              className={`flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
             >
               <Icon name="cross" size={15} />
             </button>
@@ -174,7 +174,7 @@ export function EntityDossier({
           <div className="min-w-0 flex-1">
             <h2 className={`${SERIF} truncate text-title font-bold text-foreground`}>{entity.name}</h2>
             <div className="mt-1 flex items-center gap-2">
-              <span className={`inline-flex items-center gap-1.5 rounded px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-foreground ${theme.tint}`}>
+              <span className={`inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] px-2 py-0.5 text-eyebrow font-bold uppercase tracking-wider text-foreground ${theme.tint}`}>
                 <span aria-hidden="true" className={`h-2 w-2 rounded-full ${theme.dot}`} />
                 {entityTypeLabel(t, entity.type)}
               </span>
@@ -237,7 +237,7 @@ export function EntityDossier({
               type="button"
               id="dossier-add-relation"
               onClick={() => setDialog({ kind: "addRelation" })}
-              className={`flex min-h-6 items-center gap-0.5 rounded text-meta text-primary transition-colors hover:text-foreground ${FOCUS}`}
+              className={`flex min-h-6 items-center gap-0.5 rounded-[var(--radius-sm)] text-meta text-primary transition-colors hover:text-foreground ${FOCUS}`}
             >
               <Icon name="plus" size={13} /> {t("knowledge.dossier.addRelation")}
             </button>
@@ -265,7 +265,7 @@ export function EntityDossier({
                       <button
                         type="button"
                         onClick={() => onSelectEntity(otherId)}
-                        className={`min-h-6 min-w-0 flex-1 rounded text-left ${FOCUS}`}
+                        className={`min-h-6 min-w-0 flex-1 rounded-[var(--radius-sm)] text-left ${FOCUS}`}
                       >
                         <span className="flex items-center justify-between gap-2">
                           <span className="flex min-w-0 items-center gap-1.5">
@@ -277,7 +277,7 @@ export function EntityDossier({
                               {outgoing ? "→" : "←"}
                             </span>
                           </span>
-                          <span className="shrink-0 text-[11px] text-primary">
+                          <span className="shrink-0 text-eyebrow text-primary">
                             {relationTypeLabel(t, relation.relation_type)}
                           </span>
                         </span>
@@ -294,7 +294,7 @@ export function EntityDossier({
                           onClick={() => setDialog({ kind: "editRelation", relation })}
                           aria-label={`${t("knowledge.crud.editRelationTitle")}: ${other?.name ?? otherId}`}
                           title={`${t("knowledge.crud.editRelationTitle")}: ${other?.name ?? otherId}`}
-                          className={`flex h-6 w-6 items-center justify-center rounded text-muted transition-colors hover:bg-surface-container-high hover:text-foreground ${FOCUS}`}
+                          className={`flex h-6 w-6 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:bg-surface-container-high hover:text-foreground ${FOCUS}`}
                         >
                           <Icon name="editNote" size={13} />
                         </button>
@@ -304,7 +304,7 @@ export function EntityDossier({
                           onClick={() => setDialog({ kind: "deleteRelation", relation })}
                           aria-label={`${t("knowledge.crud.deleteRelationTitle")}: ${other?.name ?? otherId}`}
                           title={`${t("knowledge.crud.deleteRelationTitle")}: ${other?.name ?? otherId}`}
-                          className={`flex h-6 w-6 items-center justify-center rounded text-muted transition-colors hover:bg-danger/10 hover:text-danger ${FOCUS}`}
+                          className={`flex h-6 w-6 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:bg-danger/10 hover:text-danger ${FOCUS}`}
                         >
                           <Icon name="trash" size={13} />
                         </button>
@@ -340,7 +340,7 @@ export function EntityDossier({
           type="button"
           id="dossier-edit"
           onClick={() => setDialog({ kind: "edit" })}
-          className={`flex w-full items-center justify-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 ${FOCUS}`}
+          className={`flex w-full items-center justify-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-card transition-[opacity,background-color] hover:opacity-95 ${FOCUS}`}
         >
           <Icon name="editNote" size={14} />
           <span>{t("knowledge.dossier.edit")}</span>

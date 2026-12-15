@@ -36,7 +36,7 @@ export function Spinner({ tone = "primary" }: { tone?: "primary" | "danger" }) {
 export function ErrorLine({ message, onRetry }: { message: string; onRetry: () => void }) {
   const t = useTranslation();
   return (
-    <div role="alert" className="rounded-lg border border-rule border-l-2 border-l-danger bg-surface-container-lowest p-2.5 text-left">
+    <div role="alert" className="rounded-[var(--radius-control)] border border-rule border-l-2 border-l-danger bg-surface-container-lowest p-2.5 text-left">
       <div className="flex items-start gap-1.5">
         <span className="mt-0.5 shrink-0 text-danger">
           <Icon name="warning" size={14} />
@@ -158,7 +158,7 @@ export function FormHeader({
           {title}
         </h2>
         {badge !== undefined && (
-          <span className="shrink-0 rounded bg-surface-container-high px-2 py-0.5 text-meta font-medium text-foreground">
+          <span className="shrink-0 rounded-[var(--radius-sm)] bg-surface-container-high px-2 py-0.5 text-meta font-medium text-foreground">
             {badge}
           </span>
         )}
@@ -168,7 +168,7 @@ export function FormHeader({
         disabled={held}
         aria-label={t("knowledge.crud.close")}
         onClick={onClose}
-        className={`flex h-6 w-6 items-center justify-center rounded text-muted transition-colors hover:text-foreground ${FOCUS} ${held ? "cursor-not-allowed opacity-50" : ""}`}
+        className={`flex h-6 w-6 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:text-foreground ${FOCUS} ${held ? "cursor-not-allowed opacity-50" : ""}`}
       >
         <Icon name="cross" size={14} />
       </button>
@@ -185,7 +185,7 @@ export function FormFooter({ busy, onClose, onSave }: { busy: boolean; onClose: 
         type="button"
         disabled={busy}
         onClick={onClose}
-        className={`rounded border border-border px-2.5 py-1.5 text-meta text-muted transition-colors hover:bg-surface-container-low ${FOCUS} ${busy ? "cursor-not-allowed opacity-50" : ""}`}
+        className={`rounded-[var(--radius-sm)] border border-border px-2.5 py-1.5 text-meta text-muted transition-colors hover:bg-surface-container-low ${FOCUS} ${busy ? "cursor-not-allowed opacity-50" : ""}`}
       >
         {t("knowledge.crud.cancel")}
       </button>
@@ -193,7 +193,7 @@ export function FormFooter({ busy, onClose, onSave }: { busy: boolean; onClose: 
         type="button"
         disabled={busy}
         onClick={onSave}
-        className={`inline-flex items-center gap-1.5 rounded bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
+        className={`inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-card transition-[opacity,background-color] hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
       >
         {busy && <Spinner />}
         {busy ? t("knowledge.crud.busy") : t("knowledge.crud.save")}
@@ -333,10 +333,10 @@ export function EntityOptions({ entities, exclude }: { entities: readonly Entity
  *  scrolling inside the frame on a short screen (#926 — the planning
  *  timeline family's own fix, the identical unconstrained strings). */
 export const FORM_PANEL =
-  "max-h-[calc(100vh-2rem)] w-full max-w-sm space-y-3 overflow-y-auto rounded-lg border border-border bg-panel p-5 shadow-overlay";
+  "max-h-[calc(100vh-2rem)] w-full max-w-sm space-y-3 overflow-y-auto rounded-[var(--radius-control)] border border-border bg-panel p-5 shadow-overlay";
 
 export const CONFIRM_PANEL =
-  "max-h-[calc(100vh-2rem)] w-full max-w-xs space-y-2.5 overflow-y-auto rounded-lg border border-border bg-panel p-4 text-center shadow-overlay";
+  "max-h-[calc(100vh-2rem)] w-full max-w-xs space-y-2.5 overflow-y-auto rounded-[var(--radius-control)] border border-border bg-panel p-4 text-center shadow-overlay";
 
 /** The confirm family's footer: the safe answer first (primary), the
  *  destructive answer beside it with the consequence on its own title. */
@@ -368,7 +368,7 @@ export function ConfirmFooter({
         ref={cancelRef}
         disabled={busy}
         onClick={onCancel}
-        className={`rounded bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
+        className={`rounded-[var(--radius-sm)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-card transition-[opacity,background-color] hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
       >
         {t("knowledge.crud.cancel")}
       </button>
@@ -377,7 +377,7 @@ export function ConfirmFooter({
         disabled={held}
         onClick={onConfirm}
         title={confirmTitle}
-        className={`inline-flex items-center gap-1.5 rounded border border-danger/40 px-2.5 py-1.5 text-meta font-medium text-danger transition-colors hover:bg-danger/10 ${FOCUS} ${held ? "cursor-not-allowed opacity-60" : ""}`}
+        className={`inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-danger/40 px-2.5 py-1.5 text-meta font-medium text-danger transition-colors hover:bg-danger/10 ${FOCUS} ${held ? "cursor-not-allowed opacity-60" : ""}`}
       >
         {busy && <Spinner tone="danger" />}
         {busy ? busyLabel : confirmLabel}

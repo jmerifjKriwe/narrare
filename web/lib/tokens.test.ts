@@ -506,11 +506,12 @@ describe("the cover's dimmed text (R15)", () => {
 // ---------------------------------------------------------------------------
 // Task 3 foundations (D3/D4/D7/D10/D11/D12, owner decisions 2026-12-13):
 // token-definition gates for the foundations the norm needs, kept separate
-// from the corpus call-site ratchet below. Definitions fail before the
-// globals.css values land and pass after; the ratchet is upper-bound against its per-file baseline (a count
-// above baseline fails; cleaning a site never does) — except
-// transition-all and BookCover, which sit at zero with no baseline
-// entries and fail on any occurrence (Task 11).
+// from the corpus call-site bans below. Definitions fail before the
+// globals.css values land and pass after; the corpus bans assert zero
+// for every pattern (Task 11 for transition-all and BookCover; the
+// 2026-12-14 follow-up — owner STOP item 5 on PR #1403 — burned the
+// remaining micro-type, shadow and radii sites to zero and deleted
+// the upper-bound baseline).
 // ---------------------------------------------------------------------------
 
 /** The spacing tokens the layouts actually use (D7): DESIGN.md's frontmatter
@@ -547,12 +548,16 @@ const SHADOW_FLOATING = [
 
 /** The procedural cover's tactile tokens (D11 full tokenisation): the spine
  * creases, the dark rim and the cover shadow, formerly rgba() literals in
- * BookCover.tsx. Values are the spec's (Sektion 01, 147-178) — colours
- * verbatim; the shadow's offsets are theme-constant because light-dark()
- * carries colours only (CSS Color 5): the spec's per-theme offsets inside
- * light-dark() are invalid CSS browsers reject wholesale (the pre-token
- * component's bug, fixed here rather than tokenised verbatim, matching
- * --shadow-card's shape). */
+ * BookCover.tsx. Values are the spec's (Sektion 01, 147-178) — colours and
+ * per-theme geometry verbatim. The shadow follows the standard
+ * --shadow-card shape (aligned 2026-12-14, owner-approved): light-dark()
+ * carries colours only (CSS Color 5), and the transparent-half trick
+ * --shadow-card uses for its second layer is generalised — each theme's
+ * geometry rides its own layers, transparent in the other half — so no
+ * deviation remains. Per-theme offsets inside light-dark() are invalid CSS
+ * browsers reject wholesale; the gate below pins both painted layer lists
+ * exact and the offset sequences equal across themes, so that spelling
+ * cannot return. */
 const COVER_CREASE =
   "linear-gradient(90deg, rgba(0, 0, 0, 0.28) 0%, rgba(0, 0, 0, 0.12) 3%, rgba(255, 255, 255, 0.25) 5%, rgba(0, 0, 0, 0.08) 8%, transparent 14%)";
 const COVER_CREASE_PALE =
@@ -560,12 +565,16 @@ const COVER_CREASE_PALE =
 const COVER_SHADOW_LIGHT = [
   "0 1px 2px rgba(44, 24, 16, 0.06)",
   "0 4px 12px rgba(44, 24, 16, 0.08)",
+  "0 2px 4px transparent",
+  "0 8px 24px transparent",
   "inset 1px 0 0 rgba(255, 255, 255, 0.15)",
   "inset -1px 0 0 rgba(0, 0, 0, 0.1)",
 ];
 const COVER_SHADOW_DARK = [
-  "0 1px 2px rgba(0, 0, 0, 0.6)",
-  "0 4px 12px rgba(0, 0, 0, 0.45)",
+  "0 1px 2px transparent",
+  "0 4px 12px transparent",
+  "0 2px 4px rgba(0, 0, 0, 0.6)",
+  "0 8px 24px rgba(0, 0, 0, 0.45)",
   "inset 1px 0 0 rgba(255, 255, 255, 0.08)",
   "inset -1px 0 0 rgba(0, 0, 0, 0.4)",
 ];
@@ -736,10 +745,24 @@ describe("the foundation tokens (D7)", () => {
     // The utility aliases: shadow-overlay (existing) and shadow-floating (D7)
     // point at their :root tokens, never at a second spelling of the value.
     expect(theme["shadow-overlay"]).toBe("var(--overlay-shadow)");
+    // The card tier registers the same way (self-alias on the :root
+    // token): without it Tailwind reads `shadow-card` as a shadow-color
+    // utility and paints no resting elevation (HeyDeer G, PR #1418).
+    expect(theme["shadow-card"]).toBe("var(--shadow-card)");
     expect(theme["shadow-floating"]).toBe("var(--floating-shadow)");
     expect(painted(tokens, "shadow-floating", "light")).toBe(
       painted(tokens, "floating-shadow", "light"),
     );
+  });
+
+  it("carries the explorer's drag-insertion edges as tokens (D7 path)", () => {
+    // Inset 2px primary rules that paint inside the target row's own
+    // box, tokenised from explorerRows' arbitrary shadows so the
+    // indicator never shifts layout (the row heights are drag math).
+    expect(painted(tokens, "drop-edge-top", "light")).toBe("inset 0 2px 0 0 #743B1F");
+    expect(painted(tokens, "drop-edge-top", "dark")).toBe("inset 0 2px 0 0 #D39562");
+    expect(painted(tokens, "drop-edge-bottom", "light")).toBe("inset 0 -2px 0 0 #743B1F");
+    expect(painted(tokens, "drop-edge-bottom", "dark")).toBe("inset 0 -2px 0 0 #D39562");
   });
 
   it("guards all motion behind prefers-reduced-motion (D4)", () => {
@@ -775,6 +798,26 @@ describe("the foundation tokens (D7)", () => {
     expect(painted(tokens, "cover-rim", "dark")).toBe("rgba(255, 255, 255, 0.08)");
     expect(parts(painted(tokens, "cover-shadow", "light"))).toEqual(COVER_SHADOW_LIGHT);
     expect(parts(painted(tokens, "cover-shadow", "dark"))).toEqual(COVER_SHADOW_DARK);
+    // The aligned standard shape (2026-12-14): both geometries ride in
+    // both halves with transparent colours in the other half (the
+    // --shadow-card trick generalised), so the offset sequences match
+    // across themes while the visible layers differ. Colour-agnostic:
+    // strip the trailing rgba() or transparent from each layer.
+    const offsets = (theme: "light" | "dark") =>
+      parts(painted(tokens, "cover-shadow", theme)).map((layer) =>
+        layer.replace(/\s*(rgba\([^)]*\)|transparent)$/, "").trim(),
+      );
+    expect(offsets("dark")).toEqual(offsets("light"));
+    // The raw token's boundary: resolving erases the light-dark()
+    // function boundary, so geometry spelled inside both arguments would
+    // resolve to the same painted lists above while the browser rejects
+    // the whole shadow (light-dark() takes colours only). Check each raw
+    // layer ends in light-dark(<color>, <color>) before resolving.
+    const layerColor =
+      /^[^()]*light-dark\(\s*(?:rgba\([^()]*\)|transparent)\s*,\s*(?:rgba\([^()]*\)|transparent)\s*\)$/;
+    for (const layer of parts(tokens["cover-shadow"]!)) {
+      expect(layer).toMatch(layerColor);
+    }
   });
 
   it("carries the cover micro-type and radius scales as tokens (D11)", () => {
@@ -828,27 +871,30 @@ describe("the foundation tokens (D7)", () => {
 });
 
 // ---------------------------------------------------------------------------
-// The corpus call-site ratchet (D12, Task 3; transition-all from #1388,
-// Task 4): upper-bound against the per-file baseline below, re-measured
-// on the final tree at branch close. A file may drop below its baseline
-// freely (cleaning a site never fails); a count above the baseline — or any
-// occurrence in a file the baseline does not name — fails. Two patterns
-// sit at zero with no baseline entries, so any occurrence fails:
-// transition-all (Task 11 burned the last 16 writing sites to zero and
-// closed #1388 — see the Motion norm in DESIGN.md) and every pattern in
-// BookCover.tsx (fully tokenised under D11). The remaining patterns
-// keep their upper-bound baselines: seams migrated call sites in the
-// files they touched, but corpus-wide zero was not reached for
-// micro-type, shadows or radii — the baseline stands as the standing
-// upper bound (recorded at branch close, Task 11).
+// ---------------------------------------------------------------------------
+// The corpus call-site bans (D12 ratchet, zero end-state): every pattern
+// below is asserted at zero corpus-wide — any occurrence in any corpus
+// file fails the named test. transition-all reached zero in Task 11
+// (#1388 closed; its Task 4 baseline was 73 sites in 44 files); the
+// remaining patterns (micro-type, shadows, radii, rgba-literals)
+// followed on 2026-12-14 under the owner's STOP item 5 on PR #1403,
+// which ordered the retained upper-bound baseline burned to zero
+// rather than kept. The baseline map is gone; there is no per-file
+// allowance and no standing exception. BookCover.tsx is inside the
+// same zero (fully tokenised under D11).
 // Patterns are quoted here so a failure names the rule it broke.
 // ---------------------------------------------------------------------------
 
 const RATCHET_PATTERNS: Record<string, RegExp> = {
   // Arbitrary px text sizes: DESIGN steps + cover tokens only (D7/D11).
   "micro-type": /text-\[\d+(?:\.\d+)?px\]/g,
-  // Shadow vocabulary outside the card/overlay/floating tiers (D7).
-  "banned-shadow": /\bshadow-(?:sm|md|lg|xl|2xl|inner|xs|none)\b/g,
+  // Shadow vocabulary outside the card/overlay/floating tiers (D7), bare
+  // `shadow` included (#1414): the bare utility paints Tailwind's
+  // non-token default (the deprecated shadow-sm alias), not a tier. The
+  // bare alternative's anchors are load-bearing — shadow-card and the
+  // suffixed scale, box-shadow and --shadow-* must not match — and the
+  // suffixed alternative keeps their hits single-counted.
+  "banned-shadow": /\bshadow-(?:sm|md|lg|xl|2xl|inner|xs|none)\b|(?:^|[^A-Za-z0-9-])shadow(?![A-Za-z0-9-])/g,
   "arbitrary-shadow": /shadow-\[|\[box-shadow:(?!var\()/g,
   // Bare `rounded` and the Tailwind radius scale: radii spell their role
   // token -- rounded-[var(--radius-*)] / rounded-[var(--cover-radius-*)] --
@@ -857,7 +903,7 @@ const RATCHET_PATTERNS: Record<string, RegExp> = {
   "scale-rounded": /\brounded(?:-(?:tr|tl|br|bl|ss|se|es|ee|t|r|b|l|s|e))?-(?:sm|md|lg|xl|2xl|3xl)\b/g,
   "arbitrary-rounded": /rounded(?:-(?:tr|tl|br|bl|ss|se|es|ee|t|r|b|l|s|e))?-\[(?!var\()/g,
   // Raw rgba() literals in sources: colours ride tokens (D11 for covers;
-  // the remaining sites migrate in their seams, Tasks 6 and 10).
+  // zero corpus-wide since the follow-up above).
   "rgba-literal": /rgba\(/g,
   // transition-all (#1388, Task 4): a transition names its properties
   // (`transition-colors`, `transition-[width,translate,visibility]`);
@@ -867,121 +913,6 @@ const RATCHET_PATTERNS: Record<string, RegExp> = {
   // binds the bare .text-* classes only, so a prefix (focus:, hover:, md:,
   // data-[...]:) compiles to a selector the rule never matches.
   "prefixed-small-step": /(?:[^\s:"'`]+:)+text-(?:eyebrow|meta|label|body|emph)\b/g,
-};
-
-/** Per-file upper bounds, re-measured on the final tree at branch close
- * (Task 11): every allowance equals the count the migration seams left
- * in that file, so cleaning a site buys no resurrection headroom.
- * Paths are relative to the repo root, POSIX separators. Renaming a
- * baselined file moves its entry to the new path — allowances are
- * path-keyed and a new path starts at zero (the existence test below
- * fails on entries whose file no longer exists). transition-all
- * carries no entries: at zero since Task 11 it fails on any occurrence
- * (its Task 4 baseline was 73 sites in 44 files, #1388). */
-const RATCHET_BASELINE: Record<string, Partial<Record<string, number>>> = {
-  "app/capabilities/knowledge/web/DossiersPage.tsx": { "micro-type": 4, "bare-rounded": 3 },
-  "app/capabilities/knowledge/web/EntityDossier.tsx": { "micro-type": 2, "banned-shadow": 1, "bare-rounded": 8 },
-  "app/capabilities/knowledge/web/KnowledgeDock.tsx": { "micro-type": 19, "banned-shadow": 2, "bare-rounded": 9, "scale-rounded": 5 },
-  "app/capabilities/knowledge/web/LoreGraphPage.tsx": { "micro-type": 5, "bare-rounded": 3 },
-  "app/capabilities/knowledge/web/SourcesPage.tsx": { "micro-type": 1, "banned-shadow": 3, "bare-rounded": 6 },
-  "app/capabilities/knowledge/web/SuggestedMark.tsx": { "micro-type": 1, "bare-rounded": 1 },
-  "app/capabilities/knowledge/web/dialogPrimitives.tsx": { "banned-shadow": 2, "bare-rounded": 6, "scale-rounded": 3 },
-  "app/capabilities/knowledge/web/entityCreate/ChipInput.tsx": { "micro-type": 2, "bare-rounded": 2 },
-  "app/capabilities/knowledge/web/entityCreate/EntityCreateDialog.tsx": { "micro-type": 3, "banned-shadow": 1, "bare-rounded": 6, "scale-rounded": 1 },
-  "app/capabilities/knowledge/web/entityCreate/RelationRows.tsx": { "micro-type": 7, "bare-rounded": 4 },
-  "app/capabilities/knowledge/web/interview/Composer.tsx": { "micro-type": 3, "bare-rounded": 2 },
-  "app/capabilities/knowledge/web/interview/EntityInterview.tsx": { "micro-type": 2, "banned-shadow": 1, "bare-rounded": 6 },
-  "app/capabilities/knowledge/web/interview/ProposalCard.tsx": { "micro-type": 5, "bare-rounded": 3 },
-  "app/capabilities/knowledge/web/interview/SessionList.tsx": { "micro-type": 6, "bare-rounded": 4 },
-  "app/capabilities/knowledge/web/interview/Transcript.tsx": { "micro-type": 17, "bare-rounded": 12 },
-  "app/capabilities/knowledge/web/interview/TypeChooser.tsx": { "micro-type": 1, "bare-rounded": 2 },
-  "app/capabilities/knowledge/web/relationDialogs.tsx": { "micro-type": 1, "bare-rounded": 2 },
-  "app/capabilities/planning/web/CausalityPage.tsx": { "micro-type": 14, "banned-shadow": 6 },
-  "app/capabilities/planning/web/StoryboardPage.tsx": { "micro-type": 9, "banned-shadow": 3, "bare-rounded": 3 },
-  "app/capabilities/planning/web/TimelinePage.tsx": { "micro-type": 4, "banned-shadow": 1, "bare-rounded": 1, "arbitrary-rounded": 1 },
-  "app/capabilities/planning/web/confirmDialogs.tsx": { "banned-shadow": 2, "bare-rounded": 2 },
-  "app/capabilities/planning/web/linkDialog.tsx": { "bare-rounded": 1 },
-  "app/capabilities/planning/web/remapDialog.tsx": { "banned-shadow": 1, "bare-rounded": 1, "scale-rounded": 2 },
-  "app/capabilities/planning/web/sceneDrillIn.tsx": { "micro-type": 10, "banned-shadow": 7, "bare-rounded": 2, "scale-rounded": 2 },
-  "app/capabilities/planning/web/sceneEditDialog.tsx": { "banned-shadow": 1, "bare-rounded": 2 },
-  "app/capabilities/planning/web/storyboardPrimitives.tsx": { "scale-rounded": 4 },
-  "app/capabilities/planning/web/timelinePrimitives.tsx": { "banned-shadow": 2, "bare-rounded": 2, "scale-rounded": 3 },
-  "app/capabilities/prompts/web/PromptEditor.tsx": { "micro-type": 3, "banned-shadow": 6, "bare-rounded": 19, "scale-rounded": 3 },
-  "app/capabilities/prompts/web/PromptsPage.tsx": { "banned-shadow": 4, "bare-rounded": 8, "scale-rounded": 4 },
-  "app/capabilities/prompts/web/liveTest.tsx": { "banned-shadow": 3, "bare-rounded": 2, "scale-rounded": 1 },
-  "app/capabilities/settings/web/AtelierDefaultsForm.tsx": { "micro-type": 1, "banned-shadow": 4, "bare-rounded": 5, "scale-rounded": 4 },
-  "app/capabilities/settings/web/SettingsPage.tsx": { "micro-type": 4, "banned-shadow": 2, "bare-rounded": 6, "scale-rounded": 8 },
-  "app/capabilities/settings/web/UpdatesSection.tsx": { "micro-type": 1, "banned-shadow": 2, "bare-rounded": 2, "scale-rounded": 1 },
-  "app/capabilities/settings/web/ai-rules/AiRulesPage.tsx": { "banned-shadow": 6, "bare-rounded": 11, "scale-rounded": 3 },
-  "app/capabilities/settings/web/ai-rules/DeleteConfirmDialog.tsx": { "banned-shadow": 1, "scale-rounded": 1 },
-  "app/capabilities/settings/web/ai-rules/catalogCard.tsx": { "banned-shadow": 1, "bare-rounded": 2 },
-  "app/capabilities/settings/web/ai-rules/diagnoseSection.tsx": { "micro-type": 1, "banned-shadow": 5, "bare-rounded": 3, "scale-rounded": 4 },
-  "app/capabilities/settings/web/ai-rules/embeddingSection.tsx": { "banned-shadow": 5, "bare-rounded": 1, "scale-rounded": 1 },
-  "app/capabilities/settings/web/ai-rules/embeddingShared.tsx": { "banned-shadow": 1, "bare-rounded": 2 },
-  "app/capabilities/settings/web/ai-rules/endpointFormCard.tsx": { "banned-shadow": 1, "bare-rounded": 1 },
-  "app/capabilities/settings/web/ai-rules/modelsSection.tsx": { "banned-shadow": 3, "bare-rounded": 4, "scale-rounded": 3 },
-  "app/capabilities/settings/web/ai-rules/providerShared.tsx": { "bare-rounded": 1 },
-  "app/capabilities/settings/web/ai-rules/providersSection.tsx": { "banned-shadow": 5, "bare-rounded": 9, "scale-rounded": 4 },
-  "app/capabilities/settings/web/ai-rules/tasksSection.tsx": { "micro-type": 3, "bare-rounded": 5, "scale-rounded": 2 },
-  "app/capabilities/settings/web/profileForm.tsx": { "micro-type": 3, "banned-shadow": 2, "bare-rounded": 3, "scale-rounded": 2 },
-  "app/capabilities/setup/web/WelcomePage.tsx": { "micro-type": 2, "banned-shadow": 12, "bare-rounded": 9, "scale-rounded": 2 },
-  "app/capabilities/setup/web/WizardHeader.tsx": { "micro-type": 2, "banned-shadow": 5, "bare-rounded": 5, "scale-rounded": 2 },
-  "app/capabilities/setup/web/steps/AiRulesStep.tsx": { "micro-type": 1, "banned-shadow": 7, "bare-rounded": 1, "scale-rounded": 9 },
-  "app/capabilities/setup/web/steps/BasisStep.tsx": { "micro-type": 7, "banned-shadow": 9, "bare-rounded": 13, "scale-rounded": 3 },
-  "app/capabilities/setup/web/steps/ConnectionStep.tsx": { "banned-shadow": 3, "scale-rounded": 1 },
-  "app/capabilities/setup/web/steps/ProvisioningStep.tsx": { "micro-type": 2, "banned-shadow": 4, "scale-rounded": 8 },
-  "app/capabilities/setup/web/steps/StructureStep.tsx": { "micro-type": 3, "banned-shadow": 12, "bare-rounded": 7, "scale-rounded": 9 },
-  "app/capabilities/setup/web/steps/connection/EmbeddingFace.tsx": { "banned-shadow": 1, "bare-rounded": 4, "scale-rounded": 2 },
-  "app/capabilities/setup/web/steps/connection/LlmFace.tsx": { "banned-shadow": 1, "bare-rounded": 1, "scale-rounded": 1 },
-  "app/capabilities/writing/web/BookSettings.tsx": { "banned-shadow": 2, "bare-rounded": 15, "scale-rounded": 2 },
-  "app/capabilities/writing/web/EditorColumn.tsx": { "micro-type": 8, "banned-shadow": 2, "bare-rounded": 5, "scale-rounded": 3 },
-  "app/capabilities/writing/web/ExplorerColumn.tsx": { "micro-type": 9, "banned-shadow": 2, "bare-rounded": 3, "scale-rounded": 3 },
-  "app/capabilities/writing/web/GoalSetter.tsx": { "scale-rounded": 1 },
-  "app/capabilities/writing/web/InspectorDock.tsx": { "micro-type": 9, "banned-shadow": 1, "bare-rounded": 5, "scale-rounded": 3 },
-  "app/capabilities/writing/web/LoreGraphDock.tsx": { "micro-type": 5, "bare-rounded": 6, "scale-rounded": 4 },
-  "app/capabilities/writing/web/NewBookDialog.tsx": { "micro-type": 1, "banned-shadow": 4, "bare-rounded": 10, "scale-rounded": 2 },
-  "app/capabilities/writing/web/PromptBar.tsx": { "micro-type": 1, "banned-shadow": 1, "bare-rounded": 1, "scale-rounded": 4 },
-  "app/capabilities/writing/web/SceneEditor.tsx": { "micro-type": 4, "banned-shadow": 2, "bare-rounded": 8 },
-  "app/capabilities/writing/web/SceneSplit.tsx": { "micro-type": 4, "banned-shadow": 1, "bare-rounded": 6, "scale-rounded": 1 },
-  "app/capabilities/writing/web/ShelfBanner.tsx": { "banned-shadow": 2, "scale-rounded": 4 },
-  "app/capabilities/writing/web/ShelfBookCard.tsx": { "banned-shadow": 2, "scale-rounded": 2 },
-  "app/capabilities/writing/web/ShelfEmpty.tsx": { "micro-type": 1, "banned-shadow": 5, "bare-rounded": 1, "scale-rounded": 6 },
-  "app/capabilities/writing/web/ShelfHero.tsx": { "banned-shadow": 3, "scale-rounded": 3 },
-  "app/capabilities/writing/web/ShelfPage.tsx": { "banned-shadow": 3, "bare-rounded": 1, "scale-rounded": 5 },
-  "app/capabilities/writing/web/ShelfQuickMenu.tsx": { "banned-shadow": 5, "bare-rounded": 4, "scale-rounded": 5 },
-  "app/capabilities/writing/web/ShelfSearch.tsx": { "micro-type": 1, "banned-shadow": 5, "bare-rounded": 3, "scale-rounded": 8 },
-  "app/capabilities/writing/web/ShelfSearchEmpty.tsx": { "banned-shadow": 2, "scale-rounded": 2 },
-  "app/capabilities/writing/web/ShelfStates.tsx": { "banned-shadow": 2, "bare-rounded": 1, "scale-rounded": 7, "arbitrary-rounded": 2 },
-  "app/capabilities/writing/web/StatisticsBooks.tsx": { "scale-rounded": 3 },
-  "app/capabilities/writing/web/StatisticsChart.tsx": { "banned-shadow": 1, "scale-rounded": 3 },
-  "app/capabilities/writing/web/StatisticsPage.tsx": { "banned-shadow": 1, "scale-rounded": 5 },
-  "app/capabilities/writing/web/StatisticsStrip.tsx": { "scale-rounded": 1 },
-  "app/capabilities/writing/web/StatisticsWindowSwitch.tsx": { "scale-rounded": 2 },
-  "app/capabilities/writing/web/TreeDialogs.tsx": { "micro-type": 1, "banned-shadow": 2, "bare-rounded": 6, "scale-rounded": 3 },
-  "app/capabilities/writing/web/TreeMenu.tsx": { "banned-shadow": 1, "bare-rounded": 4, "scale-rounded": 1 },
-  "app/capabilities/writing/web/WorkspacePage.tsx": { "micro-type": 3, "bare-rounded": 7, "scale-rounded": 2 },
-  "app/capabilities/writing/web/WorkspaceStates.tsx": { "micro-type": 2, "banned-shadow": 2, "bare-rounded": 6, "scale-rounded": 2 },
-  "app/capabilities/writing/web/ZenMode.tsx": { "micro-type": 3, "banned-shadow": 5, "bare-rounded": 1, "scale-rounded": 4 },
-  "app/capabilities/writing/web/chat/ChatDock.tsx": { "micro-type": 20, "bare-rounded": 18 },
-  "app/capabilities/writing/web/explorerCards.tsx": { "micro-type": 7, "bare-rounded": 2, "scale-rounded": 3 },
-  "app/capabilities/writing/web/explorerRows.tsx": { "micro-type": 4, "banned-shadow": 2, "arbitrary-shadow": 2, "bare-rounded": 6, "scale-rounded": 2 },
-  "app/capabilities/writing/web/ghostFaces.tsx": { "micro-type": 6, "banned-shadow": 2, "bare-rounded": 4, "scale-rounded": 2 },
-  "app/capabilities/writing/web/passageDialogs.tsx": { "micro-type": 4, "banned-shadow": 1, "bare-rounded": 7, "scale-rounded": 3 },
-  "app/capabilities/writing/web/sinkPlugin.ts": { "bare-rounded": 2 },
-  "web/components/ChromeFrame.tsx": { "bare-rounded": 1 },
-  "web/components/HelpCentreDialog.tsx": { "bare-rounded": 3, "scale-rounded": 1 },
-  "web/components/IconRail.tsx": { "micro-type": 7, "banned-shadow": 1, "bare-rounded": 7, "scale-rounded": 10 },
-  "web/components/ReleaseNotesDialog.tsx": { "bare-rounded": 3, "scale-rounded": 1 },
-  "web/components/SettingsHub.tsx": { "banned-shadow": 2 },
-  "web/components/TopBar.tsx": { "micro-type": 10, "bare-rounded": 13, "scale-rounded": 1 },
-  "web/components/UpdateBanner.tsx": { "bare-rounded": 2, "scale-rounded": 1 },
-  "web/components/markdownComponents.tsx": { "bare-rounded": 2 },
-  "web/lib/language.tsx": { "banned-shadow": 1, "bare-rounded": 6, "scale-rounded": 2 },
-  "web/routes/__root.tsx": { "bare-rounded": 1 },
-  "web/ui/aiOffDialog.tsx": { "banned-shadow": 1 },
-  "web/ui/card.tsx": { "micro-type": 1 },
-  "web/ui/modalKeys.tsx": { "bare-rounded": 1 },
-  "web/ui/toast.tsx": { "bare-rounded": 1, "scale-rounded": 1 },
 };
 
 const REPO = join(WEB, "..");
@@ -1260,20 +1191,54 @@ describe("the ratchet lexer", () => {
     expect(stringContents(source).match(/rounded/g)).toHaveLength(1);
   });
 });
-describe("the corpus call-site ratchet (D12 upper bound; transition-all zero)", () => {
-  it("never exceeds the per-file baseline; transition-all and BookCover are at zero", () => {
-    const wrong: string[] = [];
+
+describe("the banned-shadow pattern (#1414)", () => {
+  // The corpus-zero test above cannot pin this pattern: a clean corpus
+  // also passes with the bare alternative deleted. These cases pin the
+  // saved pattern itself. A fresh RegExp per case — the pattern is
+  // global, so a stateful .test loop would carry lastIndex across cases.
+  const counts = (cls: string): number => {
+    const saved = RATCHET_PATTERNS["banned-shadow"]!;
+    const fresh = new RegExp(saved.source, saved.flags);
+    return stringContents(`const cls = "${cls}";`).match(fresh)?.length ?? 0;
+  };
+
+  it("catches the bare utility, alone or variant-prefixed, beside the suffixed scale", () => {
+    for (const cls of ["shadow", "hover:shadow", "focus:shadow", "shadow-sm"]) {
+      expect(counts(cls), `"${cls}" must be caught by banned-shadow`).toBeGreaterThanOrEqual(1);
+    }
+  });
+
+  it("spares the tier utilities, transitions, CSS variables and arbitrary values", () => {
+    for (const cls of [
+      "shadow-card",
+      "shadow-overlay",
+      "box-shadow",
+      "transition-shadow",
+      "transition-[opacity,box-shadow]",
+      "--shadow-card",
+      "shadow-[inset_0_0_var(--x)]",
+    ]) {
+      expect(counts(cls), `"${cls}" must not be caught by banned-shadow`).toBe(0);
+    }
+  });
+
+  it("counts a suffixed hit exactly once (no double counting between alternatives)", () => {
+    expect(counts("shadow-sm")).toBe(1);
+    expect(counts("shadow-sm hover:shadow")).toBe(2);
+  });
+});
+
+describe("the corpus call-site bans (zero corpus-wide)", () => {
+  it("occurs nowhere: micro-type, shadows, radii, rgba, transition-all", () => {
+    const offenders: string[] = [];
     for (const file of corpusFiles()) {
       const rel = relative(REPO, file).split(sep).join("/");
-      const baseline = RATCHET_BASELINE[rel] ?? {};
       for (const [name, count] of Object.entries(ratchetCounts(file))) {
-        const allowed = baseline[name] ?? 0;
-        if (count > allowed) {
-          wrong.push(`${rel}: ${name} ×${count} exceeds baseline ×${allowed}`);
-        }
+        offenders.push(`${rel}: ${name} \u00d7${count}`);
       }
     }
-    expect(wrong).toEqual([]);
+    expect(offenders).toEqual([]);
   });
   it("bans transition-all corpus-wide (#1388, zero since Task 11)", () => {
     const pattern = RATCHET_PATTERNS["transition-all"]!;
@@ -1296,11 +1261,5 @@ describe("the corpus call-site ratchet (D12 upper bound; transition-all zero)", 
       }
     }
     expect(offenders).toEqual([]);
-  });
-  it("keeps every baseline entry on a corpus file", () => {
-    const corpus = new Set(
-      corpusFiles().map((file) => relative(REPO, file).split(sep).join("/")),
-    );
-    expect(Object.keys(RATCHET_BASELINE).filter((rel) => !corpus.has(rel))).toEqual([]);
   });
 });

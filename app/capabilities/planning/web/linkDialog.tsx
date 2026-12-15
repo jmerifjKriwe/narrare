@@ -95,7 +95,7 @@ export function LinkDialog({
           type="button"
           ref={closeRef}
           onClick={onClose}
-          className={`rounded border border-border px-2.5 py-1.5 text-meta text-muted transition-colors hover:bg-surface-container-low ${FOCUS}`}
+          className={`rounded-[var(--radius-sm)] border border-border px-2.5 py-1.5 text-meta text-muted transition-colors hover:bg-surface-container-low ${FOCUS}`}
         >
           {t("planning.crud.cancel")}
         </button>

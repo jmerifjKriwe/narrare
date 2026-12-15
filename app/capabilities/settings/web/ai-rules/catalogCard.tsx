@@ -92,7 +92,7 @@ export function CatalogCard({
   return (
     <article
       data-testid={`embedding-catalog-${entry.id}`}
-      className={`flex flex-col justify-between gap-3 rounded-[var(--radius-surface)] border bg-card p-5 shadow-sm ${
+      className={`flex flex-col justify-between gap-3 rounded-[var(--radius-surface)] border bg-card p-5 shadow-card ${
         position === 0 ? "border-primary" : "border-border"
       }`}
     >
@@ -208,7 +208,7 @@ export function CatalogCard({
               <span className={`${CHIP} bg-surface-container text-muted`}>{t("settings.ai.embedding.catalog.notDownloaded")}</span>
             )}
             {isActive ? (
-              <button type="button" disabled className={`cursor-not-allowed rounded bg-surface-container px-3.5 py-1 text-label text-muted opacity-70 ${FOCUS}`}>
+              <button type="button" disabled className={`cursor-not-allowed rounded-[var(--radius-sm)] bg-surface-container px-3.5 py-1 text-label text-muted opacity-70 ${FOCUS}`}>
                 {t("settings.ai.embedding.catalog.active")}
               </button>
             ) : entry.state === "ready" ? (
@@ -260,7 +260,7 @@ export function CatalogCard({
         <div
           role="alert"
           data-testid={`embedding-download-refusal-${entry.id}`}
-          className="rounded border border-danger/40 bg-panel px-3 py-2"
+          className="rounded-[var(--radius-sm)] border border-danger/40 bg-panel px-3 py-2"
         >
           <p className="text-meta text-danger">{nameRefusal(download.error)}</p>
         </div>

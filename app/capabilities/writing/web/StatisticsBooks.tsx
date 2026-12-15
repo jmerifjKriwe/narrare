@@ -23,7 +23,7 @@ export function StatisticsBooks({
   const t = useTranslation();
   if (novels.length === 0) {
     return (
-      <p className="rounded-xl border border-border bg-surface-container-lowest px-4 py-6 text-body text-muted">
+      <p className="rounded-[var(--radius-surface)] border border-border bg-surface-container-lowest px-4 py-6 text-body text-muted">
         {t("writing.statistics.books.empty")}
       </p>
     );
@@ -36,7 +36,7 @@ export function StatisticsBooks({
         <select
           value={novelId ?? ""}
           onChange={(event) => onSelect(event.target.value === "" ? null : event.target.value)}
-          className={`min-w-0 max-w-full flex-1 rounded-lg border border-border bg-surface-container-lowest px-3 py-2 text-label sm:flex-none ${FOCUS}`}
+          className={`min-w-0 max-w-full flex-1 rounded-[var(--radius-control)] border border-border bg-surface-container-lowest px-3 py-2 text-label sm:flex-none ${FOCUS}`}
         >
           <option value="">{t("writing.statistics.books.all")}</option>
           {novels.map((novel) => (
@@ -48,7 +48,7 @@ export function StatisticsBooks({
       </label>
       <div
         tabIndex={0}
-        className="overflow-x-auto rounded-xl border border-border bg-surface-container-lowest"
+        className="overflow-x-auto rounded-[var(--radius-surface)] border border-border bg-surface-container-lowest"
       >
         <table className="w-full border-collapse text-body">
           <caption className="sr-only">{t("writing.statistics.books.label")}</caption>
