@@ -150,8 +150,8 @@ roadmap's design-debt section.
 
 | Feature | What it is | State | Phase |
 |---|---|---|---|
-| Revision history | The time machine: old versions of a scene, side by side | `designed` | `3` |
-| Editorial comments | Comments anchored to a passage, with a resolution state | `designed` | `3` |
+| Revision history | The time machine: old versions of a scene, side by side | `live` | `3` |
+| Editorial comments | Comments anchored to a passage, with a resolution state | `live` | `3` |
 
 ## Import and export
 

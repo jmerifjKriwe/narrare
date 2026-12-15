@@ -2054,6 +2054,108 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/writing/scenes/{scene_id}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Scene Comments
+         * @description List an owned scene's comments in creation order, each with both
+         *     state axes and its derived ``scene_moved``; respond with HTTP 404
+         *     when the scene is not found.
+         */
+        get: operations["list_scene_comments_api_writing_scenes__scene_id__comments_get"];
+        put?: never;
+        /**
+         * Create Scene Comment
+         * @description Create a comment on an owned scene, citing its latest snapshot.
+         *
+         *     A passage comment resolves its quote in the cited normal form with
+         *     the sent context as disambiguation inputs; an absent quote is a
+         *     scene-level comment. Respond with HTTP 404 when the scene is absent
+         *     or unowned, or HTTP 422 when the passage is not in the saved text or
+         *     stays ambiguous -- nothing is written then.
+         */
+        post: operations["create_scene_comment_api_writing_scenes__scene_id__comments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/writing/scenes/{scene_id}/comments/{comment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Scene Comment
+         * @description Delete an owned comment of an owned scene; its cited version
+         *     stands. Respond with HTTP 404 when the scene or comment is absent,
+         *     unowned, or the comment belongs to another scene.
+         */
+        delete: operations["delete_scene_comment_api_writing_scenes__scene_id__comments__comment_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Scene Comment
+         * @description Rewrite a comment's body; its cited anchor never moves. Respond
+         *     with HTTP 404 when the scene or comment is absent, unowned, or the
+         *     comment belongs to another scene.
+         */
+        patch: operations["update_scene_comment_api_writing_scenes__scene_id__comments__comment_id__patch"];
+        trace?: never;
+    };
+    "/api/writing/scenes/{scene_id}/comments/{comment_id}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reopen Scene Comment
+         * @description Reopen a resolved comment -- only ``state`` flips back to open.
+         *     Respond with HTTP 404 as the patch door.
+         */
+        post: operations["reopen_scene_comment_api_writing_scenes__scene_id__comments__comment_id__reopen_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/writing/scenes/{scene_id}/comments/{comment_id}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resolve Scene Comment
+         * @description Mark a comment editorially resolved -- only ``state`` flips;
+         *     the anchor verdict stands. Respond with HTTP 404 as the patch door.
+         */
+        post: operations["resolve_scene_comment_api_writing_scenes__scene_id__comments__comment_id__resolve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/writing/scenes/{scene_id}/continue": {
         parameters: {
             query?: never;
@@ -2186,6 +2288,108 @@ export interface paths {
          *     stamp moved or the next scene is no longer adjacent — nothing is written.
          */
         post: operations["undo_scene_split_api_writing_scenes__scene_id__split_undo_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/writing/scenes/{scene_id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Scene Versions
+         * @description List an owned scene's version history, newest first, metadata only
+         *     (kind, label, char_count, time, the hash-derived live flag); respond
+         *     with HTTP 404 when the scene is not found.
+         */
+        get: operations["list_scene_versions_api_writing_scenes__scene_id__versions_get"];
+        put?: never;
+        /**
+         * Create Scene Version
+         * @description Snapshot the live body as a manual version, with an optional label.
+         *
+         *     Unchanged text answers the latest row instead of duplicating it.
+         *     Respond with HTTP 404 when the scene is absent or unowned.
+         */
+        post: operations["create_scene_version_api_writing_scenes__scene_id__versions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/writing/scenes/{scene_id}/versions/{version_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Scene Version
+         * @description Return one version's stored text under its scene; respond with
+         *     HTTP 404 when the scene is absent or unowned, or the version is not
+         *     this scene's.
+         */
+        get: operations["get_scene_version_api_writing_scenes__scene_id__versions__version_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/writing/scenes/{scene_id}/versions/{version_id}/diff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Diff Scene Version
+         * @description Return the derived paragraph diff of one version against another
+         *     version of the same scene or against the saved live body
+         *     (``against=live``; the read never flushes). Respond with HTTP 404
+         *     when the scene is absent or unowned, or either version is not this
+         *     scene's. Over the paragraph cap the answer is the too-large shape
+         *     (no hunks, null counts), never a truncated diff.
+         */
+        get: operations["diff_scene_version_api_writing_scenes__scene_id__versions__version_id__diff_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/writing/scenes/{scene_id}/versions/{version_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore Scene Version
+         * @description Restore one version whole as one edit, answering the live scene.
+         *
+         *     A carried ``expected_version`` that moved answers HTTP 409 with the
+         *     stored scene and writes nothing; a version that is not this scene's
+         *     (or another user's) answers HTTP 404. A successful restore writes
+         *     the body, appends a ``restore`` row naming its source, and touches
+         *     no existing row.
+         */
+        post: operations["restore_scene_version_api_writing_scenes__scene_id__versions__version_id__restore_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2678,6 +2882,72 @@ export interface components {
             code: "default-profile";
             /** Detail */
             detail: string;
+        };
+        /**
+         * DiffHunkRead
+         * @description One derived paragraph hunk between two texts (design 5.3A).
+         *
+         *     ``kind`` is one of equal/delete/insert/replace, over the normal
+         *     forms; ``old_texts``/``new_texts`` are the stored block texts the
+         *     hunk covers. ``word_pairs`` carries the token highlight only for a
+         *     replace hunk: one list per paired paragraph (paired by position
+         *     inside the hunk), each a list of token pairs. It is null for every
+         *     other kind, over the per-paragraph token cap, over the total
+         *     word-diff budget, on a replace run that is not cleanly 1:1, on a
+         *     dissimilar pair (below the similarity threshold), and where
+         *     stored and normal token counts cannot be mapped by position (a
+         *     list block's markers) -- the hunk then reads as an honest
+         *     paragraph-level replace, never a partial token diff.
+         */
+        DiffHunkRead: {
+            /** Kind */
+            kind: string;
+            /** New End */
+            new_end: number;
+            /** New Start */
+            new_start: number;
+            /** New Texts */
+            new_texts: string[];
+            /** Old End */
+            old_end: number;
+            /** Old Start */
+            old_start: number;
+            /** Old Texts */
+            old_texts: string[];
+            /** Word Pairs */
+            word_pairs?: components["schemas"]["DiffWordPairRead"][][] | null;
+        };
+        /**
+         * DiffWordPairRead
+         * @description One token pair inside a changed paragraph pair (design 5.3A).
+         *
+         *     ``kind`` is the token opcode the NORMAL-form diff decided
+         *     (equal/replace/insert/delete) -- the face marks from it, never from
+         *     stored-token equality, so a marker change on an unchanged word
+         *     (``goodbye*`` -> ``goodbye`` inside an equal span) stays unmarked.
+         *     The tokens are the stored ones, markers included; an empty side is
+         *     a pure insertion/deletion token. ``*_sep_before`` is the stored
+         *     whitespace immediately before the token on that side, so the face
+         *     renders the paragraph's own line breaks instead of rejoining
+         *     tokens with single spaces.
+         */
+        DiffWordPairRead: {
+            /** Kind */
+            kind: string;
+            /** New */
+            new: string;
+            /**
+             * New Sep Before
+             * @default
+             */
+            new_sep_before: string;
+            /** Old */
+            old: string;
+            /**
+             * Old Sep Before
+             * @default
+             */
+            old_sep_before: string;
         };
         /**
          * DocumentEmptyBody
@@ -3576,6 +3846,8 @@ export interface components {
             relations_already_current: number;
             /** Relations Created */
             relations_created: number;
+            /** Unanchored Comments */
+            unanchored_comments: number;
         };
         /**
          * InterviewNotConfiguredBody
@@ -4972,6 +5244,111 @@ export interface components {
             /** Scenes */
             scenes?: components["schemas"]["SceneUpsert"][];
         };
+        /**
+         * SceneCommentCreate
+         * @description The comment-create body: the remark, and for a passage comment the
+         *     selected plain text plus its surrounding context.
+         *
+         *     ``quote`` absent (or blank) is a scene-level comment: only the cited
+         *     version binds it. ``context_before``/``context_after`` are
+         *     disambiguation inputs only -- the resolver folds them against the
+         *     cited text, and the server cuts and stores its own 32-char context;
+         *     the client's words are never stored truth. The caps are the schema's:
+         *     ``quote`` at the kernel's ``MAX_QUOTE_LENGTH`` (2000), ``body`` at
+         *     10000 chars, an empty body refused. The context fields cap at 64
+         *     chars: exactly the shipped client's selection window
+         *     (``SELECTION_CONTEXT_CHARACTERS`` in the writing web anchor map),
+         *     twice the 32-char context the server cuts and stores -- anything
+         *     longer has no legitimate producer and only costs resolver fold work.
+         */
+        SceneCommentCreate: {
+            /** Body */
+            body: string;
+            /** Context After */
+            context_after?: string | null;
+            /** Context Before */
+            context_before?: string | null;
+            /** Quote */
+            quote?: string | null;
+        };
+        /**
+         * SceneCommentRead
+         * @description One scene comment as the panel reads it: both state axes, the
+         *     cited anchor, and the derived ``scene_moved``.
+         *
+         *     ``anchor_state``/``checked_*`` are NULL for a scene-level comment.
+         *     ``scene_moved`` is derived on read for scene-level comments (live
+         *     hash beside the cited hash) -- never a stored verdict, and always
+         *     false for a passage comment, whose anchor verdict is its own axis.
+         */
+        SceneCommentRead: {
+            /** Anchor State */
+            anchor_state: string | null;
+            /** Body */
+            body: string;
+            /** Checked End N */
+            checked_end_n: number | null;
+            /** Checked Start N */
+            checked_start_n: number | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** End N */
+            end_n: number | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Novel Id
+             * Format: uuid
+             */
+            novel_id: string;
+            /** Prefix */
+            prefix: string | null;
+            /** Quote */
+            quote: string | null;
+            /**
+             * Scene Id
+             * Format: uuid
+             */
+            scene_id: string;
+            /**
+             * Scene Moved
+             * @default false
+             */
+            scene_moved: boolean;
+            /**
+             * Scene Version Id
+             * Format: uuid
+             */
+            scene_version_id: string;
+            /** Start N */
+            start_n: number | null;
+            /** State */
+            state: string;
+            /** Suffix */
+            suffix: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * SceneCommentUpdate
+         * @description The comment-edit body: the remark's new wording, nothing else.
+         *
+         *     The cited half (version, quote, context, offsets) never moves on a
+         *     patch -- only ``body`` rides here.
+         */
+        SceneCommentUpdate: {
+            /** Body */
+            body: string;
+        };
         /** SceneConflictDetail */
         SceneConflictDetail: {
             /** @default scene_conflict */
@@ -5038,6 +5415,30 @@ export interface components {
              * @default
              */
             title: string;
+        };
+        /**
+         * SceneDiffRead
+         * @description The derived diff between one version and another text (design 6.2).
+         *
+         *     Nothing here is stored: the hunks are computed on read from the two
+         *     texts. Over the paragraph cap the answer refuses honestly --
+         *     ``too_large`` with no hunks and null counts, never a truncated
+         *     diff dressed as a whole one; the counts are null then because they
+         *     were not measured, not because they measured zero. A replace hunk
+         *     counts its old paragraphs removed and its new ones added.
+         */
+        SceneDiffRead: {
+            /** Hunks */
+            hunks: components["schemas"]["DiffHunkRead"][];
+            /** Paragraphs Added */
+            paragraphs_added: number | null;
+            /** Paragraphs Removed */
+            paragraphs_removed: number | null;
+            /**
+             * Too Large
+             * @default false
+             */
+            too_large: boolean;
         };
         /** SceneOrderMismatchDetail */
         SceneOrderMismatchDetail: {
@@ -5116,6 +5517,19 @@ export interface components {
             scene_id: string;
             /** Text */
             text: string;
+        };
+        /**
+         * SceneRestore
+         * @description The restore body: the flushed live prose stamp as the CAS guard.
+         *
+         *     ``expected_version`` is the live scene's ``body_version`` the caller
+         *     flushed its document to (design 6.2): carried, a moved stamp refuses
+         *     the restore as a 409 carrying the stored scene; absent is the
+         *     explicit overwrite, the update door's own rule.
+         */
+        SceneRestore: {
+            /** Expected Version */
+            expected_version?: string | null;
         };
         /**
          * SceneSplitCreate
@@ -5248,6 +5662,102 @@ export interface components {
             status: string;
             /** Title */
             title: string;
+        };
+        /**
+         * SceneVersionCreate
+         * @description The manual-snapshot body: the author's optional word on the moment.
+         */
+        SceneVersionCreate: {
+            /** Label */
+            label?: string | null;
+        };
+        /**
+         * SceneVersionDetailRead
+         * @description One version whole: its metadata plus the stored text it keeps.
+         */
+        SceneVersionDetailRead: {
+            /** Char Count */
+            char_count: number;
+            /** Content Hash */
+            content_hash: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Is Live
+             * @default false
+             */
+            is_live: boolean;
+            /** Kind */
+            kind: string;
+            /** Label */
+            label: string | null;
+            /**
+             * Novel Id
+             * Format: uuid
+             */
+            novel_id: string;
+            /** Restored From Version Id */
+            restored_from_version_id: string | null;
+            /**
+             * Scene Id
+             * Format: uuid
+             */
+            scene_id: string;
+            /** Text */
+            text: string;
+        };
+        /**
+         * SceneVersionRead
+         * @description One version's history metadata -- the list shape, without its text.
+         *
+         *     ``is_live`` is derived by hash equality against the live scene,
+         *     never by list position: several rows may carry the live text
+         *     (A-B-A), and only the hash says which text the scene holds now.
+         */
+        SceneVersionRead: {
+            /** Char Count */
+            char_count: number;
+            /** Content Hash */
+            content_hash: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Is Live
+             * @default false
+             */
+            is_live: boolean;
+            /** Kind */
+            kind: string;
+            /** Label */
+            label: string | null;
+            /**
+             * Novel Id
+             * Format: uuid
+             */
+            novel_id: string;
+            /** Restored From Version Id */
+            restored_from_version_id: string | null;
+            /**
+             * Scene Id
+             * Format: uuid
+             */
+            scene_id: string;
         };
         /** SearchHit */
         SearchHit: {
@@ -11239,6 +11749,254 @@ export interface operations {
             };
         };
     };
+    list_scene_comments_api_writing_scenes__scene_id__comments_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneCommentRead"][];
+                };
+            };
+            /** @description Scene not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_scene_comment_api_writing_scenes__scene_id__comments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SceneCommentCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneCommentRead"];
+                };
+            };
+            /** @description Scene not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description The passage is not in the saved text, or it is ambiguous even with the sent context (detail names the candidate count) -- select more text around the passage */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    delete_scene_comment_api_writing_scenes__scene_id__comments__comment_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+                comment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Scene or comment not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_scene_comment_api_writing_scenes__scene_id__comments__comment_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+                comment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SceneCommentUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneCommentRead"];
+                };
+            };
+            /** @description Scene or comment not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reopen_scene_comment_api_writing_scenes__scene_id__comments__comment_id__reopen_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+                comment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneCommentRead"];
+                };
+            };
+            /** @description Scene or comment not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resolve_scene_comment_api_writing_scenes__scene_id__comments__comment_id__resolve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+                comment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneCommentRead"];
+                };
+            };
+            /** @description Scene or comment not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     continue_scene_api_writing_scenes__scene_id__continue_post: {
         parameters: {
             query?: never;
@@ -11524,6 +12282,228 @@ export interface operations {
                 };
             };
             /** @description A carried version moved, or the next scene is no longer the immediate successor; detail.scene carries the stored copy */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneConflictRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_scene_versions_api_writing_scenes__scene_id__versions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneVersionRead"][];
+                };
+            };
+            /** @description Scene not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_scene_version_api_writing_scenes__scene_id__versions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SceneVersionCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneVersionRead"];
+                };
+            };
+            /** @description Scene not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_scene_version_api_writing_scenes__scene_id__versions__version_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneVersionDetailRead"];
+                };
+            };
+            /** @description Scene or version not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    diff_scene_version_api_writing_scenes__scene_id__versions__version_id__diff_get: {
+        parameters: {
+            query: {
+                against: string;
+            };
+            header?: never;
+            path: {
+                scene_id: string;
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneDiffRead"];
+                };
+            };
+            /** @description Scene or version not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_scene_version_api_writing_scenes__scene_id__versions__version_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SceneRestore"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["app__capabilities__writing__schemas__SceneRead"];
+                };
+            };
+            /** @description Scene or version not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description A carried expected_version moved -- another writer saved the prose first; detail.scene carries the stored copy */
             409: {
                 headers: {
                     [name: string]: unknown;
