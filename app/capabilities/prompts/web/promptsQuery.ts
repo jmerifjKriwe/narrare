@@ -31,6 +31,8 @@ import {
   type PromptDetail,
   type PromptDiff,
   type PromptPreview,
+  type PromptRevisionCompare,
+  type PromptRevisionSummary,
   type PromptSummary,
 } from "@shell/lib/api/client";
 import { readAnswer } from "@shell/lib/api/sse";
@@ -171,6 +173,76 @@ export function usePromptDiff(
   });
 }
 
+
+/** The scope's revision history, newest first. Asked only while the
+ *  panel stands open; a reset scope still answers its saved revisions. */
+export function usePromptRevisions(
+  key: string | null,
+  novelId: string | null,
+  open: boolean,
+): UseQueryResult<PromptRevisionSummary[]> {
+  return useQuery({
+    queryKey: ["prompts", "revisions", key, novelId],
+    refetchOnWindowFocus: false,
+    enabled: key !== null && open,
+    queryFn: async () => {
+      const { data, response } = await client.GET("/api/prompts/{key}/revisions", {
+        params: { path: { key: key as string }, query: novelId ? { novel_id: novelId } : {} },
+      });
+      if (!response.ok || !data) throw new Error(`prompt revisions unavailable: ${response.status}`);
+      return data;
+    },
+  });
+}
+
+/** Two revisions of one scope with their texts, in asking order. Asked
+ *  only while a pair stands selected. */
+export function usePromptRevisionCompare(
+  key: string | null,
+  fromId: string | null,
+  toId: string | null,
+  open: boolean,
+): UseQueryResult<PromptRevisionCompare> {
+  return useQuery({
+    queryKey: ["prompts", "revisions-compare", key, fromId, toId],
+    refetchOnWindowFocus: false,
+    enabled: key !== null && fromId !== null && toId !== null && open,
+    queryFn: async () => {
+      const { data, response } = await client.GET("/api/prompts/{key}/revisions/compare", {
+        params: {
+          path: { key: key as string },
+          query: { from: fromId as string, to: toId as string },
+        },
+      });
+      if (!response.ok || !data) throw new Error(`prompt revision compare unavailable: ${response.status}`);
+      return data;
+    },
+  });
+}
+
+/** One revision restored as the scope's override. The fresh detail lands
+ *  in the detail cache before the whole family re-asks — the restore
+ *  appended its own revision, so the history moves with the write. */
+export function useRestorePrompt(): UseMutationResult<
+  PromptDetail,
+  WireError,
+  { key: string; revisionId: string; novelId: string | null }
+> {
+  return useMutation({
+    mutationFn: async ({ key, revisionId }) => {
+      const { data, response, error } = await client.POST(
+        "/api/prompts/{key}/revisions/{revision_id}/restore",
+        { params: { path: { key, revision_id: revisionId } } },
+      );
+      if (!response.ok || !data) throw enrich({ response, error }, "prompt restore");
+      return data;
+    },
+    onSuccess: (detail, { key, novelId }) => {
+      queryClient.setQueryData(promptDetailQueryKey(key, novelId), detail);
+      invalidate();
+    },
+  });
+}
 /** One override write. `novelId` null saves the global tier; the PUT's fresh
  *  detail lands in the detail cache before the whole `["prompts"]` family
  *  re-asks (the catalog's mark moves with the landed write). A background
@@ -237,6 +309,11 @@ export function useResetPrompt(
           (current) => (current ?? 0) + 1,
         );
         invalidateCatalog();
+        // The history's active marker moves with the reset: the newest
+        // revision stops being the text in force, and a stale list would
+        // keep wearing the badge the override no longer carries.
+        void queryClient.invalidateQueries({ queryKey: ["prompts", "revisions"] });
+        void queryClient.invalidateQueries({ queryKey: ["prompts", "revisions-compare"] });
       }
     },
   });

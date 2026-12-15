@@ -104,6 +104,9 @@ export type PromptSummary = components["schemas"]["PromptSummary"];
 export type PromptDetail = components["schemas"]["PromptDetail"];
 export type PromptDiff = components["schemas"]["PromptDiff"];
 export type PromptPreview = components["schemas"]["PromptPreview"];
+export type PromptRevisionSummary = components["schemas"]["PromptRevisionSummary"];
+export type PromptRevisionText = components["schemas"]["PromptRevisionText"];
+export type PromptRevisionCompare = components["schemas"]["PromptRevisionCompare"];
 
 /**
  * The one failure the UI can name a fix for: the corpus was embedded by a

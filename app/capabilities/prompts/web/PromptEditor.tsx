@@ -24,12 +24,15 @@
  *   kind.
  */
 
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useTranslation } from "@shell/lib/i18n";
+import { formatDate } from "@shell/lib/format";
+import type { PromptRevisionSummary } from "@shell/lib/api/client";
 import { FOCUS } from "@shell/ui/card";
+import { Dialog } from "@shell/ui/dialog";
 import { FieldShell, inputFace } from "@shell/ui/input";
 import { Icon, type IconName } from "@shell/ui/icons";
-import { usePreviewPrompt, usePromptDiff, useSavePrompt, type WireError } from "./promptsQuery";
+import { usePreviewPrompt, usePromptDiff, usePromptRevisionCompare, usePromptRevisions, useRestorePrompt, useSavePrompt, type WireError } from "./promptsQuery";
 import { RefusalFace } from "./refusal";
 import { LiveTest, PRIMARY_BUTTON, SERIF, TOOLBAR_BUTTON } from "./liveTest";
 
@@ -100,16 +103,31 @@ export function PromptEditor(props: {
   const [saveFailure, setSaveFailure] = useState<WireError | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [diffOpen, setDiffOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [compareSelection, setCompareSelection] = useState<string[]>([]);
+  const [pendingRestore, setPendingRestore] = useState<PromptRevisionSummary | null>(null);
+  const [restoreFailure, setRestoreFailure] = useState<WireError | null>(null);
+  const restoreCancelRef = useRef<HTMLButtonElement | null>(null);
+  const restoreTitleId = useId();
+  const restoreBodyId = useId();
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   const novelId = scope.tier === "novel" ? scope.novelId : null;
   const diff = usePromptDiff(promptKey, novelId, diffOpen);
   const save = useSavePrompt();
   const preview = usePreviewPrompt();
+  const revisions = usePromptRevisions(promptKey, novelId, historyOpen);
+  const compare = usePromptRevisionCompare(
+    promptKey,
+    compareSelection[0] ?? null,
+    compareSelection[1] ?? null,
+    compareSelection.length === 2,
+  );
+  const restore = useRestorePrompt();
   const { resetPending, resetFailure, onReset, onSaveStart, onSaveSuccess } = props;
 
   const dirty = draft !== baseline;
-  const failure = saveFailure ?? resetFailure;
+  const failure = saveFailure ?? resetFailure ?? restoreFailure;
 
   function insertVariable(name: string): void {
     if (resetPending) return;
@@ -160,6 +178,45 @@ export function PromptEditor(props: {
     preview.mutate({ key: promptKey, novelId, draft: dirty ? draft : null });
   }
 
+  function toggleCompareSelection(id: string): void {
+    setCompareSelection((current) =>
+      current.includes(id)
+        ? current.filter((selected) => selected !== id)
+        : current.length < 2
+          ? [...current, id]
+          : [current[1]!, id],
+    );
+  }
+
+  function sourceLabel(row: PromptRevisionSummary): string {
+    if (row.source === "restore") {
+      const origin = revisions.data?.find((candidate) => candidate.id === row.restored_from);
+      if (origin !== undefined) {
+        return t("prompts.history.source.restoredFrom", {
+          date: formatDate(origin.created_at, { dateStyle: "medium", timeStyle: "short" }),
+        });
+      }
+    }
+    return t(`prompts.history.source.${row.source}` as Parameters<typeof t>[0]);
+  }
+
+  function runRestore(): void {
+    if (pendingRestore === null) return;
+    const target = pendingRestore;
+    setPendingRestore(null);
+    setRestoreFailure(null);
+    setSavedFace(false);
+    restore.mutate(
+      { key: promptKey, revisionId: target.id, novelId: target.novel_id },
+      {
+        onSuccess: (fresh) => {
+          setDraft(fresh.effective_content);
+          setSavedFace(true);
+        },
+        onError: (cause) => setRestoreFailure(cause),
+      },
+    );
+  }
   const lineCount = draft === "" ? 0 : draft.split("\n").length;
 
   return (
@@ -477,7 +534,210 @@ export function PromptEditor(props: {
           </div>
         </div>
       )}
-    </section>
+
+      {/* The revision history: every save of this scope, append-only. The
+          panel stands below the diff; selecting two entries opens their
+          comparison inline, and restoring asks before it writes. */}
+      <div
+        className="rounded-[var(--radius-control)] border border-border bg-panel p-5 shadow-card"
+        data-testid="history-panel"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-2">
+          <h3 className="flex items-baseline gap-2 text-label font-semibold text-foreground">
+            {t("prompts.history.title")}
+            {revisions.data !== undefined && (
+              <span className="text-meta font-normal text-muted">
+                {t("prompts.history.entries", { count: revisions.data.length })}
+              </span>
+            )}
+          </h3>
+          <button
+            type="button"
+            data-testid="history-toggle"
+            aria-expanded={historyOpen}
+            onClick={() => setHistoryOpen((open) => !open)}
+            disabled={resetPending}
+            aria-label={t("prompts.history.title")}
+            className={TOOLBAR_BUTTON}
+          >
+            <Icon name="unfoldMore" size={15} />
+          </button>
+        </div>
+
+        {historyOpen && revisions.isPending && (
+          <p className="mt-3 text-meta text-muted">{t("prompts.loading")}</p>
+        )}
+        {historyOpen && revisions.isError && (
+          <div className="mt-3">
+            <RefusalFace failure={revisions.error as WireError} />
+          </div>
+        )}
+        {historyOpen && revisions.data !== undefined && revisions.data.length === 0 && (
+          <p className="mt-3 text-meta text-muted" data-testid="history-empty">
+            {t("prompts.history.empty")}
+          </p>
+        )}
+        {historyOpen && revisions.data !== undefined && revisions.data.length > 0 && (
+          <ul className="mt-1 divide-y divide-border/60">
+            {revisions.data.map((row) => (
+              <li
+                key={row.id}
+                data-testid="history-entry"
+                className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5"
+              >
+                <span className="text-meta font-medium text-foreground">
+                  {formatDate(row.created_at, { dateStyle: "medium", timeStyle: "short" })}
+                </span>
+                <span className="text-meta text-muted">{sourceLabel(row)}</span>
+                {row.is_active && (
+                  <span
+                    data-testid="history-active-badge"
+                    className="rounded-full border border-success/40 bg-panel px-2 py-0.5 text-eyebrow font-semibold text-success"
+                  >
+                    {t("prompts.history.active")}
+                  </span>
+                )}
+                <span
+                  className={`${MONO} rounded-[var(--radius-sm)] border border-border bg-surface px-1.5 py-0.5 text-xs text-muted`}
+                >
+                  #{row.content_hash.slice(0, 8)}
+                </span>
+                <span className="ms-auto flex items-center gap-2">
+                  <button
+                    type="button"
+                    data-testid="history-compare-button"
+                    aria-pressed={compareSelection.includes(row.id)}
+                    onClick={() => toggleCompareSelection(row.id)}
+                    disabled={resetPending}
+                    className={`${TOOLBAR_BUTTON} ${compareSelection.includes(row.id) ? "border-primary bg-soft text-primary" : ""}`}
+                  >
+                    {t("prompts.history.compare")}
+                  </button>
+                  <button
+                    type="button"
+                    id={`history-restore-${row.id}`}
+                    data-testid="history-restore-button"
+                    onClick={() => {
+                      setRestoreFailure(null);
+                      setPendingRestore(row);
+                    }}
+                    disabled={resetPending || restore.isPending || row.is_active}
+                    className={TOOLBAR_BUTTON}
+                  >
+                    {t("prompts.history.restore")}
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {historyOpen && compareSelection.length === 2 && (
+          <div className="mt-3 border-t border-border/60 pt-3" data-testid="revision-compare-panel">
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="text-meta font-semibold text-foreground">
+                {t("prompts.history.compare.title")}
+              </h4>
+              <button
+                type="button"
+                data-testid="revision-compare-close"
+                onClick={() => setCompareSelection([])}
+                className={TOOLBAR_BUTTON}
+              >
+                {t("prompts.history.compare.close")}
+              </button>
+            </div>
+            {compare.isPending && <p className="mt-3 text-meta text-muted">{t("prompts.loading")}</p>}
+            {compare.data !== undefined && (
+              <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
+                <div className="rounded-[var(--radius-sm)] border border-border bg-surface">
+                  <div className="border-b border-border bg-soft px-3 py-2 text-meta font-semibold text-foreground">
+                    {formatDate(compare.data.first.created_at, { dateStyle: "medium", timeStyle: "short" })}
+                    {" · "}
+                    {sourceLabel(compare.data.first)}
+                  </div>
+                  <pre
+                    data-testid="revision-compare-first"
+                    className={`${MONO} whitespace-pre-wrap p-3 text-xs leading-relaxed text-foreground`}
+                  >
+                    {compare.data.first.content}
+                  </pre>
+                </div>
+                <div className="rounded-[var(--radius-sm)] border border-border bg-surface">
+                  <div className="border-b border-border bg-soft px-3 py-2 text-meta font-semibold text-foreground">
+                    {formatDate(compare.data.second.created_at, { dateStyle: "medium", timeStyle: "short" })}
+                    {" · "}
+                    {sourceLabel(compare.data.second)}
+                  </div>
+                  <pre
+                    data-testid="revision-compare-second"
+                    className={`${MONO} whitespace-pre-wrap p-3 text-xs leading-relaxed text-foreground`}
+                  >
+                    {compare.data.second.content}
+                  </pre>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {pendingRestore !== null && (
+        <Dialog
+          heading={
+            <>
+              <h2 id={restoreTitleId} className="text-body font-semibold text-foreground">
+                {t("prompts.history.restore.title")}
+              </h2>
+              <p id={restoreBodyId} className="mt-1 text-meta leading-snug text-muted">
+                {t("prompts.history.restore.body", {
+                  date: formatDate(pendingRestore.created_at, { dateStyle: "medium", timeStyle: "short" }),
+                })}
+              </p>
+            </>
+          }
+          headingId={restoreTitleId}
+          descriptionId={restoreBodyId}
+          badge={
+            <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-primary/30 bg-soft text-primary">
+              <Icon name="historyEdu" size={17} />
+            </span>
+          }
+          badgePlacement="leading"
+          leadingColumnClassName=""
+          headerClassName="flex items-start gap-3"
+          panelClassName="w-full max-w-sm space-y-3 rounded-[var(--radius-control)] border border-border bg-panel p-4 shadow-overlay [overscroll-behavior:contain]"
+          panelTestId="history-restore-confirm"
+          showCloseButton={false}
+          closeLabel={t("prompts.live.cancel")}
+          role="alertdialog"
+          scrimDismiss={false}
+          openerId={`history-restore-${pendingRestore.id}`}
+          onClose={() => setPendingRestore(null)}
+          initialFocusRef={restoreCancelRef}
+        >
+          <div className="flex items-center justify-end gap-2 pt-1">
+            <button
+              type="button"
+              ref={restoreCancelRef}
+              data-testid="history-restore-cancel"
+              onClick={() => setPendingRestore(null)}
+              className={`${TOOLBAR_BUTTON}`}
+            >
+              {t("prompts.live.cancel")}
+            </button>
+            <button
+              type="button"
+              data-testid="history-restore-go"
+              onClick={runRestore}
+              disabled={restore.isPending}
+              className={`${PRIMARY_BUTTON} disabled:cursor-not-allowed disabled:opacity-50`}
+            >
+              {t("prompts.history.restore")}
+            </button>
+          </div>
+        </Dialog>
+      )}    </section>
   );
 }
 

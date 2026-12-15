@@ -288,6 +288,59 @@ def test_the_save_gate_refuses_by_name_and_the_honest_save_lands(
     assert_accessible(page)
 
 
+def test_prompt_history_compare_and_restore(page: Page, installed: Stack) -> None:
+    """The revision history end to end: two saves list, two selections
+    compare, a restore lands its text and appends its own entry, and the
+    history survives the reset it outlives."""
+    assert save_override("writing.continuation", "# Fassung A\n{{tail}}").status_code == 200
+    goto_prompts(page)
+    editor = _editor(page)
+
+    # The second save through the editor: the history now holds A and B.
+    textarea = editor.get_by_test_id("draft-textarea")
+    textarea.fill("# Fassung B\n{{tail}}")
+    editor.get_by_test_id("save-button").click()
+    expect(page.get_by_test_id("saved-face")).to_contain_text(SAVED)
+
+    panel = page.get_by_test_id("history-panel")
+    editor.get_by_test_id("history-toggle").click()
+    entries = panel.get_by_test_id("history-entry")
+    expect(entries).to_have_count(2)
+
+    # Compare A against B: select the older entry first, then the newer —
+    # the panes answer in the order the reader asked.
+    entries.nth(1).get_by_test_id("history-compare-button").click()
+    entries.nth(0).get_by_test_id("history-compare-button").click()
+    compare = page.get_by_test_id("revision-compare-panel")
+    expect(compare.get_by_test_id("revision-compare-first")).to_contain_text("# Fassung A")
+    expect(compare.get_by_test_id("revision-compare-second")).to_contain_text("# Fassung B")
+    compare.get_by_test_id("revision-compare-close").click()
+    expect(page.get_by_test_id("revision-compare-panel")).to_have_count(0)
+
+    # Restore A through the confirmation: the draft takes the older text
+    # and the history gains the restore's own entry, now the active one.
+    entries.nth(1).get_by_test_id("history-restore-button").click()
+    dialog = page.get_by_test_id("history-restore-confirm")
+    expect(dialog).to_be_visible()
+    dialog.get_by_test_id("history-restore-go").click()
+    expect(editor.get_by_test_id("draft-textarea")).to_have_value("# Fassung A\n{{tail}}")
+    expect(panel.get_by_test_id("history-entry")).to_have_count(3)
+    expect(panel.get_by_test_id("history-active-badge")).to_have_count(1)
+
+    # The reset removes the override, not the history: no entry is active
+    # any more, and the newest revision still restores A.
+    editor.get_by_test_id("reset-button").click()
+    editor.get_by_test_id("reset-go").click()
+    editor = _editor(page)
+    editor.get_by_test_id("history-toggle").click()
+    expect(panel.get_by_test_id("history-entry")).to_have_count(3)
+    expect(panel.get_by_test_id("history-active-badge")).to_have_count(0)
+    panel.get_by_test_id("history-entry").nth(0).get_by_test_id("history-restore-button").click()
+    page.get_by_test_id("history-restore-go").click()
+    expect(editor.get_by_test_id("draft-textarea")).to_have_value("# Fassung A\n{{tail}}")
+    assert_accessible(page)
+
+
 def test_the_preview_is_providerfree_and_names_the_contract(page: Page, installed: Stack) -> None:
     """Task 11's POST on the wire: the diagnostics face, the no-contract
     fact, the violated contract beside the rendered text — and the dark
