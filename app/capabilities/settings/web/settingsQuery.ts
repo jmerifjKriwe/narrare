@@ -115,7 +115,7 @@ export function useAuthorVoiceProfileQuery(
   novelId: string | null,
 ): UseQueryResult<AuthorVoiceProfile> {
   return useQuery({
-    queryKey: ["settings", "author-voice-profile", novelId ?? "default"],
+    queryKey: ["author-voice-profile", novelId ?? "default"],
     queryFn: async () => {
       const { data, error, response } =
         novelId === null
@@ -157,7 +157,7 @@ export function useUpdateAuthorVoiceProfile(): UseMutationResult<
     },
     onSettled: (_data, _error, input) => {
       void queryClient.invalidateQueries({
-        queryKey: ["settings", "author-voice-profile", input.novelId ?? "default"],
+        queryKey: ["author-voice-profile", input.novelId ?? "default"],
       });
     },
   });

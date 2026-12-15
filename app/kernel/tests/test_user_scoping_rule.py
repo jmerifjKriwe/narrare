@@ -58,6 +58,7 @@ ADMITTED_COMPARISONS: dict[tuple[str, str], int] = {
     ("app/capabilities/settings/embedding_base.py", "EmbeddingServiceBase._owned"): 1,
     ("app/capabilities/settings/profiles.py", "EmbeddingProfileMixin.list"): 2,
     ("app/capabilities/settings/models_crud.py", "ModelCrudMixin._last_failure"): 1,
+    ("app/capabilities/settings/service.py", "SettingsService._owned_novel"): 1,
     ("app/capabilities/writing/continuation_routes.py", "continue_scene"): 1,
     ("app/capabilities/writing/chapters.py", "ChapterMixin.delete_chapter"): 1,
     ("app/capabilities/writing/continuation.py", "ContinuationMixin.latest_scene"): 2,

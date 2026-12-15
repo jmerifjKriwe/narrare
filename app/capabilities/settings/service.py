@@ -22,6 +22,8 @@ from app.capabilities.settings.voice_errors import (
 from app.kernel.auth import SetupRequiredError
 from app.kernel.contracts.models import Novel, User
 from app.kernel.contracts.voice_profile import (
+    AUTHOR_FIELDS,
+    CORE_FIELDS,
     LIST_FIELDS,
     VOICE_PROFILE_SHAPE_VERSION,
     VoiceProfile,
@@ -33,6 +35,11 @@ from app.kernel.updates.constants import UPDATE_CHECK_INTERVAL_DEFAULT
 
 if TYPE_CHECKING:
     from app.capabilities.settings.schemas import AuthorVoiceProfileUpdate, SettingsUpdate
+
+# The author row's editable fields: the shared core plus the narrative
+# extension. The first per-book write seeds exactly these from the
+# user-wide default (copy-on-first-write, F2).
+EDITABLE_FIELDS = (*CORE_FIELDS, *AUTHOR_FIELDS)
 
 
 class SettingsService:
@@ -138,7 +145,12 @@ class SettingsService:
         """Create or update the author row at the addressed scope only.
 
         Absent novel_id is the user-wide default; a novel_id addresses that
-        book's override row and never moves between rows. entity_id stays
+        book's override row and never moves between rows. The first write
+        at a novel scope with no override row yet seeds the new row's
+        editable fields from the user-wide default (copy-on-first-write),
+        so a sparse per-book PATCH inherits instead of blanking; carried
+        fields then apply over the seed, an explicit null/blank clearing
+        at this scope. entity_id stays
         NULL (the kernel CHECK), origin records "user" on every user PATCH,
         and meta is read-only — the update schema carries editable fields
         only, so a meta fact in the body changes nothing. List fields
@@ -167,6 +179,21 @@ class SettingsService:
                 origin="user",
                 shape_version=VOICE_PROFILE_SHAPE_VERSION,
             )
+            if novel_id is not None:
+                # Copy-on-first-write (F2): the first sparse per-book PATCH
+                # seeds the new override row from the user-wide default, so
+                # a diction-only book edit never blanks the inherited
+                # tense/catchphrases/siblings. Carried fields apply below
+                # and win — a carried explicit null/blank still clears at
+                # this scope. Row-wholesale resolution is unchanged: once
+                # this row exists it is the novel's row, whole.
+                default_row = await self.voice_profiles.by_author_scope(None)
+                if default_row is not None:
+                    for field in EDITABLE_FIELDS:
+                        value = getattr(default_row, field)
+                        setattr(
+                            candidate, field, list(value or []) if field in LIST_FIELDS else value
+                        )
             self.session.add(candidate)
             try:
                 async with self.session.begin_nested():

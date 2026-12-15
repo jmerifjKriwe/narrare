@@ -133,7 +133,12 @@ def test_the_author_voice_profile_round_trips_per_scope(page: Page, installed: S
     expect(page.get_by_label(DICTION_LABEL)).to_have_value("Knapp und klar")
     page.get_by_label(DICTION_LABEL).fill("Nur für Dead Signal")
     _save_voice(page)
-    override = _await_profile(dead_signal, diction="Nur für Dead Signal")
+    override = _await_profile(
+        dead_signal,
+        diction="Nur für Dead Signal",
+        tense="Präsens",
+        catchphrases=["Hör zu.", "Komm her."],
+    )
     assert override["novel_id"] == dead_signal
     assert _read_byline(dead_signal) == BYLINE
 
@@ -142,6 +147,10 @@ def test_the_author_voice_profile_round_trips_per_scope(page: Page, installed: S
     goto_settings(page)
     _scope(page).select_option(value=dead_signal)
     expect(page.get_by_label(DICTION_LABEL)).to_have_value("Nur für Dead Signal")
+    # The diction-only book edit inherited tense and catchphrases from the
+    # default (copy-on-first-write): they survive the reload, not blanked.
+    expect(page.get_by_label(TENSE_LABEL)).to_have_value("Präsens")
+    expect(page.get_by_label(CATCH_LABEL)).to_have_value("Hör zu.\nKomm her.")
 
     _scope(page).select_option(value=other_book)
     expect(page.get_by_label(DICTION_LABEL)).to_have_value("Knapp und klar")

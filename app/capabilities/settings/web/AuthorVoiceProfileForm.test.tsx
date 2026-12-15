@@ -94,8 +94,15 @@ function scriptApi() {
   api.PATCH.mockImplementation(async (path: string, init?: WireInit) => {
     if (path !== "/api/settings/voice-profile") throw new Error(`unexpected request: ${path}`);
     const novelId = init?.params?.query?.novel_id ?? null;
+    // Copy-on-first-write (F2): a novel row created when none stands seeds
+    // from the default row; the carried body merges over the seed below.
     const current =
-      novelId !== null ? (novelRow ?? voiceRow({ novel_id: novelId })) : (defaultRow ?? voiceRow());
+      novelId !== null
+        ? (novelRow ??
+          (defaultRow !== null
+            ? { ...defaultRow, novel_id: novelId }
+            : voiceRow({ novel_id: novelId })))
+        : (defaultRow ?? voiceRow());
     const merged: AuthorVoiceProfile = {
       ...current,
       ...(init?.body as Partial<AuthorVoiceProfile>),
@@ -241,7 +248,7 @@ describe("the Stimmprofil section", () => {
   });
 
   it("a per-book save addresses that book's scope with only its dirtied field", async () => {
-    defaultRow = voiceRow({ diction: "Standard", tense: "Präteritum" });
+    defaultRow = voiceRow({ diction: "Standard", tense: "Präteritum", catchphrases: ["Hör zu."] });
     renderForm();
     await waitFor(() => expect(field("settings.voice.core.diction").value).toBe("Standard"));
     fireEvent.change(scopeSelect(), { target: { value: BOOK_ID } });
@@ -253,6 +260,11 @@ describe("the Stimmprofil section", () => {
     const [, init] = voicePatches()[0] as [string, WireInit];
     expect(init.params).toEqual({ query: { novel_id: BOOK_ID } });
     expect(init.body).toEqual({ tense: "Präsens" });
+    // Post-save reload (onSettled re-asks the scope): the fields seeded
+    // from the default survive the tense-only book save, never blanked.
+    await waitFor(() => expect(field("settings.voice.core.diction").value).toBe("Standard"));
+    expect(field("settings.voice.core.catchphrases").value).toBe("Hör zu.");
+    expect(field("settings.voice.narrative.tense").value).toBe("Präsens");
   });
 
   it("discard restores the baseline and frees the scope picker; a pristine save asks nothing", async () => {

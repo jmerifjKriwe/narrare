@@ -235,3 +235,83 @@ async def test_lists_normalise_and_blank_text_clears_like_the_character_seam() -
         assert cleared.json()["diction"] is None
         assert cleared.json()["catchphrases"] == []
         assert cleared.json()["taboo_words"] == ["vielleicht"]
+
+
+async def test_first_novel_patch_seeds_from_the_default_instead_of_blanking() -> None:
+    """Copy-on-first-write (F2): a sparse per-book PATCH {diction} inherits
+    every uncarried editable field from the user-wide default; the default
+    row itself is unchanged and another book still falls back to it."""
+    book_a = await _novel("Buch A")
+    book_b = await _novel("Buch B")
+    full_default = {
+        "diction": "Standard",
+        "syntax_habits": "kurze Sätze",
+        "rhythm_cadence": "stakkato",
+        "speech_habits": "trocken",
+        "address_forms": "Sie",
+        "catchphrases": ["Hör zu."],
+        "taboo_words": ["vielleicht"],
+        "example_lines": ["Komm her."],
+        "narrative_person": "Ich-Erzähler",
+        "tense": "Präteritum",
+        "pov_habits": "nah, eng geführt",
+        "narrator_distance": "nah",
+    }
+    async with _client() as client:
+        created_default = await client.patch(PATH, json=full_default)
+        assert created_default.status_code == 200, created_default.text
+
+        sparse = await client.patch(f"{PATH}?novel_id={book_a.id}", json={"diction": "Nur A"})
+        assert sparse.status_code == 200, sparse.text
+        body = sparse.json()
+        assert body["novel_id"] == str(book_a.id)
+        assert body["diction"] == "Nur A"
+        # Every uncarried sibling was seeded from the default, not blanked.
+        for field, expected in full_default.items():
+            if field == "diction":
+                continue
+            assert body[field] == expected, field
+
+        got_a = await client.get(PATH, params={"novel_id": str(book_a.id)})
+        assert got_a.status_code == 200
+        assert got_a.json()["diction"] == "Nur A"
+        assert got_a.json()["tense"] == "Präteritum"
+        assert got_a.json()["catchphrases"] == ["Hör zu."]
+
+        # Another book has no override row: it still resolves the default.
+        got_b = await client.get(PATH, params={"novel_id": str(book_b.id)})
+        assert got_b.status_code == 200
+        assert got_b.json()["novel_id"] is None
+        assert got_b.json()["diction"] == "Standard"
+        assert got_b.json()["tense"] == "Präteritum"
+
+        # The default row is unchanged by the per-book write.
+        got_default = await client.get(PATH)
+        assert got_default.status_code == 200
+        for field, expected in full_default.items():
+            assert got_default.json()[field] == expected, field
+
+
+async def test_a_carried_blank_clears_at_novel_scope_over_the_seed() -> None:
+    """The seed never swallows an explicit clear: a carried null/blank at
+    the novel scope clears that field there (and only there)."""
+    book = await _novel()
+    async with _client() as client:
+        created = await client.patch(
+            PATH, json={"diction": "Standard", "tense": "Präteritum", "catchphrases": ["Hör zu."]}
+        )
+        assert created.status_code == 200, created.text
+        seeded = await client.patch(
+            f"{PATH}?novel_id={book.id}",
+            json={"diction": "Nur dieses Buch", "tense": None, "catchphrases": ["  "]},
+        )
+        assert seeded.status_code == 200, seeded.text
+        body = seeded.json()
+        assert body["diction"] == "Nur dieses Buch"
+        assert body["tense"] is None
+        assert body["catchphrases"] == []
+
+        got_default = await client.get(PATH)
+        assert got_default.json()["tense"] == "Präteritum"
+        assert got_default.json()["catchphrases"] == ["Hör zu."]
+        assert got_default.json()["diction"] == "Standard"
