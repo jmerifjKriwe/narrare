@@ -18,6 +18,7 @@ from httpx import ASGITransport, AsyncClient
 from app.api.main import app
 from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.contracts.models import Entity, Novel
+from app.kernel.contracts.voice_profile import VoiceProfile, VoiceProfileRepository
 from app.kernel.db.session import Session
 
 pytestmark = pytest.mark.timeout(60)
@@ -161,3 +162,195 @@ async def test_list_fields_are_normalised() -> None:
         assert body["example_lines"] == []
         absent = await client.get(_path(uuid4()))
         assert absent.status_code == 404
+
+
+async def test_a_second_and_third_patch_keep_uncarried_and_clear_blank() -> None:
+    mira = await _character()
+    async with _client() as client:
+        first = await client.patch(
+            _path(mira.id),
+            json={"want": "Heim", "need": "Vertrauen", "catchphrases": ["Hör zu."]},
+        )
+        assert first.status_code == 200, first.text
+        # Second PATCH carries only need: want and catchphrases stand (D6).
+        second = await client.patch(_path(mira.id), json={"need": "Neues Vertrauen"})
+        assert second.status_code == 200, second.text
+        body = second.json()
+        assert body["want"] == "Heim"
+        assert body["need"] == "Neues Vertrauen"
+        assert body["catchphrases"] == ["Hör zu."]
+        # Third PATCH carries blanks: text clears to NULL, lists to empty,
+        # and the uncarried need stands.
+        third = await client.patch(_path(mira.id), json={"want": "   ", "catchphrases": ["  "]})
+        assert third.status_code == 200, third.text
+        body = third.json()
+        assert body["want"] is None
+        assert body["catchphrases"] == []
+        assert body["need"] == "Neues Vertrauen"
+        fetched = await client.get(_path(mira.id))
+        assert fetched.json()["want"] is None
+
+
+async def test_a_merge_repoints_the_source_profile_when_survivor_has_none() -> None:
+    source, target = await _two_characters_one_novel()
+    async with _client() as client:
+        patched = await client.patch(
+            _path(source.id), json={"want": "Aufbruch", "catchphrases": ["Los."]}
+        )
+        assert patched.status_code == 200, patched.text
+        merged = await client.post(
+            f"/api/knowledge/entities/{source.id}/merge", json={"target_id": str(target.id)}
+        )
+        assert merged.status_code == 200, merged.text
+        # The source's row now hangs off the survivor — nothing dropped (D3).
+        profile = await client.get(_path(target.id))
+        assert profile.status_code == 200, profile.text
+        assert profile.json()["want"] == "Aufbruch"
+        assert profile.json()["catchphrases"] == ["Los."]
+        assert profile.json()["entity_id"] == str(target.id)
+
+
+async def test_a_merge_fills_only_the_survivors_empty_profile_fields() -> None:
+    source, target = await _two_characters_one_novel()
+    async with _client() as client:
+        on_source = await client.patch(
+            _path(source.id),
+            json={
+                "want": "Quell-Want",
+                "need": "Quell-Need",
+                "diction": "Quelle knapp",
+                "catchphrases": ["Quell-Phrase."],
+            },
+        )
+        assert on_source.status_code == 200, on_source.text
+        on_target = await client.patch(_path(target.id), json={"want": "Ziel-Want"})
+        assert on_target.status_code == 200, on_target.text
+        merged = await client.post(
+            f"/api/knowledge/entities/{source.id}/merge", json={"target_id": str(target.id)}
+        )
+        assert merged.status_code == 200, merged.text
+        profile = await client.get(_path(target.id))
+        assert profile.status_code == 200, profile.text
+        body = profile.json()
+        # Survivor's own statement wins; only its empty fields fold in.
+        assert body["want"] == "Ziel-Want"
+        assert body["need"] == "Quell-Need"
+        assert body["diction"] == "Quelle knapp"
+        assert body["catchphrases"] == ["Quell-Phrase."]
+
+
+async def test_a_merge_into_a_non_character_survivor_drops_the_source_profile() -> None:
+    source, target = await _two_characters_one_novel()
+    # The survivor's type wins (D3); retype the target to a location first.
+    async with _client() as client:
+        retyped = await client.patch(
+            f"/api/knowledge/entities/{target.id}", json={"type": "location"}
+        )
+        assert retyped.status_code == 200, retyped.text
+        patched = await client.patch(_path(source.id), json={"want": "Aufbruch"})
+        assert patched.status_code == 200, patched.text
+        merged = await client.post(
+            f"/api/knowledge/entities/{source.id}/merge", json={"target_id": str(target.id)}
+        )
+        assert merged.status_code == 200, merged.text
+        assert merged.json()["type"] == "location"
+        # No home on a location: the profile is gone with the source (the
+        # merge docstring's stated exception), and the endpoint refuses.
+        refused = await client.get(_path(target.id))
+        assert refused.status_code == 400, refused.text
+    async with Session() as session:
+        from sqlalchemy import func, select
+
+        count = await session.scalar(select(func.count()).select_from(VoiceProfile))
+        assert count == 0
+
+
+async def test_retyping_a_character_to_non_character_deletes_its_profile() -> None:
+    mira = await _character()
+    async with _client() as client:
+        patched = await client.patch(_path(mira.id), json={"want": "Heim"})
+        assert patched.status_code == 200, patched.text
+        retyped = await client.patch(
+            f"/api/knowledge/entities/{mira.id}", json={"type": "location"}
+        )
+        assert retyped.status_code == 200, retyped.text
+        assert retyped.json()["type"] == "location"
+    # Retyping back does not resurrect: the row was deleted, not hidden.
+    async with _client() as client:
+        back = await client.patch(f"/api/knowledge/entities/{mira.id}", json={"type": "character"})
+        assert back.status_code == 200, back.text
+        missing = await client.get(_path(mira.id))
+        assert missing.status_code == 404
+
+
+async def test_concurrent_first_patches_answer_200_with_one_row(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    mira = await _character()
+    original = VoiceProfileRepository.by_entity
+    raced = {"done": False}
+
+    async def racing_by_entity(
+        self: VoiceProfileRepository, entity_id: UUID
+    ) -> VoiceProfile | None:
+        if not raced["done"]:
+            raced["done"] = True
+            # A competing first PATCH commits between the service's read
+            # and its insert — the deterministic stand-in for the race.
+            async with Session() as session:
+                session.add(
+                    VoiceProfile(
+                        user_id=LOCAL_USER_ID,
+                        subject_kind="character",
+                        entity_id=entity_id,
+                        novel_id=mira.novel_id,
+                        origin="user",
+                        shape_version="voice-profile/1",
+                        want="Konkurrent",
+                    )
+                )
+                await session.commit()
+            return None
+        return await original(self, entity_id)
+
+    monkeypatch.setattr(VoiceProfileRepository, "by_entity", racing_by_entity)
+    async with _client() as client:
+        patched = await client.patch(_path(mira.id), json={"need": "Mein Bedarf"})
+        assert patched.status_code == 200, patched.text
+        body = patched.json()
+        # The winning row stands; this PATCH's fields fold into it.
+        assert body["want"] == "Konkurrent"
+        assert body["need"] == "Mein Bedarf"
+
+
+async def test_subject_kind_and_entity_must_agree_at_the_database() -> None:
+    mira = await _character()
+    from sqlalchemy.exc import IntegrityError
+
+    async with Session() as session:
+        session.add(
+            VoiceProfile(
+                user_id=LOCAL_USER_ID,
+                subject_kind="author",
+                entity_id=mira.id,
+                novel_id=None,
+                origin="user",
+                shape_version="voice-profile/1",
+            )
+        )
+        with pytest.raises(IntegrityError):
+            await session.flush()
+        await session.rollback()
+        session.add(
+            VoiceProfile(
+                user_id=LOCAL_USER_ID,
+                subject_kind="character",
+                entity_id=None,
+                novel_id=mira.novel_id,
+                origin="user",
+                shape_version="voice-profile/1",
+            )
+        )
+        with pytest.raises(IntegrityError):
+            await session.flush()
+        await session.rollback()

@@ -167,13 +167,22 @@ export function DeleteEntityDialog({
           {t("knowledge.crud.deleteEntityTitle")}
         </h2>
         <p id={bodyId} className="mt-0.5 text-meta leading-snug text-muted">
-          {t("knowledge.crud.deleteEntityBody", { name: entity.name, count: relationCount })}
+          {t(
+            entity.type === "character"
+              ? "knowledge.crud.deleteEntityBodyWithProfile"
+              : "knowledge.crud.deleteEntityBody",
+            { name: entity.name, count: relationCount },
+          )}
         </p>
       </div>
       {error && <ErrorLine message={t("knowledge.crud.deleteError")} onRetry={confirm} />}
       <ConfirmFooter
         busy={busy}
-        confirmTitle={t("knowledge.crud.deleteEntityNote")}
+        confirmTitle={t(
+          entity.type === "character"
+            ? "knowledge.crud.deleteEntityNoteWithProfile"
+            : "knowledge.crud.deleteEntityNote",
+        )}
         busyLabel={t("knowledge.crud.deleteBusy")}
         confirmLabel={t("knowledge.crud.deleteConfirm")}
         onCancel={onClose}

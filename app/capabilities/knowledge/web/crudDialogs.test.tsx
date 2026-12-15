@@ -269,7 +269,27 @@ describe("DeleteEntityDialog — the destructive confirm family", () => {
     expect(within(dialog).getByText(catalogText(de, "knowledge.crud.deleteEntityTitle"))).toBeTruthy();
     expect(within(dialog).getByText(/Dr\. Maya Chen/)).toBeTruthy();
     expect(within(dialog).getByText(/2 Relationen/)).toBeTruthy();
+    // Maya is a character: the dialog names her voice profile in the loss.
+    expect(within(dialog).getByText(/Sprachprofil wird mit gelöscht/)).toBeTruthy();
+    expect(
+      within(dialog).getByRole("button", { name: catalogText(de, "knowledge.crud.deleteConfirm") }).getAttribute("title"),
+    ).toBe(catalogText(de, "knowledge.crud.deleteEntityNoteWithProfile"));
     expect(document.activeElement).toBe(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.cancel") }));
+  });
+
+  it("a non-character delete names no voice profile — a place has none", () => {
+    mount(
+      harness((close) => (
+        <DeleteEntityDialog entity={STATION} relationCount={0} openerId="opener" onClose={close} />
+      )),
+    );
+    openDialog();
+    const dialog = screen.getByRole("alertdialog");
+    expect(within(dialog).getByText(/Station 7/)).toBeTruthy();
+    expect(within(dialog).queryByText(/Sprachprofil/)).toBeNull();
+    expect(
+      within(dialog).getByRole("button", { name: catalogText(de, "knowledge.crud.deleteConfirm") }).getAttribute("title"),
+    ).toBe(catalogText(de, "knowledge.crud.deleteEntityNote"));
   });
 
   it("confirm fires the real DELETE and closes; the scrim does not dismiss", async () => {

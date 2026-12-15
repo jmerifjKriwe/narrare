@@ -5,7 +5,7 @@ in base.py.
 """
 
 from collections.abc import Sequence  # noqa: TC003
-from typing import NamedTuple
+from typing import NamedTuple, cast
 from uuid import UUID  # noqa: TC003
 
 from sqlalchemy.exc import IntegrityError
@@ -45,6 +45,8 @@ from app.capabilities.knowledge.validation import (
 )
 from app.kernel.contracts.models import MAX_RELATIONS, Entity, EntitySuggestion
 from app.kernel.contracts.voice_profile import (
+    CHARACTER_FIELDS,
+    CORE_FIELDS,
     LIST_FIELDS,
     VOICE_PROFILE_SHAPE_VERSION,
     VoiceProfile,
@@ -258,6 +260,11 @@ class EntityMixin(KnowledgeServiceBase):
         field the body does not carry is not a change, and a carried
         ``null`` content is one (the cleared state, not the skipped field).
         A write that moves the identity words recomputes search_text.
+        Retyping an entity away from character deletes its voice profile
+        in the same transaction: a hidden row that resurrects when the
+        entity is retyped back to character would be worse than the
+        explicit loss on a deliberate retype, which the delete dialog
+        names beforehand for characters.
 
         Commit and return the entity. Raise NotFoundError if it is absent or
         unowned, or InvalidEntityUpdateError for an invalid name, type, alias
@@ -274,6 +281,13 @@ class EntityMixin(KnowledgeServiceBase):
             entity.name = validate_entity_name(changes.name)
         if "type" in provided:
             entity.type = validate_entity_type(changes.type)
+            if entity.type != "character":
+                # The retype ruling (fix round 1): the profile row goes
+                # with the speakerhood, in this same transaction — see
+                # the docstring. A retype back to character starts blank.
+                profile = await self.voice_profiles.by_entity(entity.id)
+                if profile is not None:
+                    await self.session.delete(profile)
         if "aliases" in provided:
             entity.aliases = clean_labels(changes.aliases, "alias")
         if "tags" in provided:
@@ -401,7 +415,14 @@ class EntityMixin(KnowledgeServiceBase):
         (case-insensitively), the source's body is appended under a
         ``## <source name>`` heading when it is non-empty, and the
         survivor's type wins. Then search_text is recomputed for the folded
-        row.
+        row. The source's voice profile folds the same way, before the
+        source row goes: a character survivor with no profile row takes
+        the source row over by re-pointing it, and a survivor that has
+        one keeps its own statements and fills only its empty fields
+        (NULL texts, empty lists) from the source. The one deliberate
+        exception to nothing-dropped: a non-character survivor has no
+        home for a speaker profile, so the source's profile is deleted
+        with the source row.
 
         Both ends are read scoped to the caller: the other user's row is
         the same absence as no row, whichever end of the pair it is. Both
@@ -494,6 +515,7 @@ class EntityMixin(KnowledgeServiceBase):
                 folded if not target.content.strip() else f"{target.content}\n\n{folded}"
             )
         target.search_text = entity_search_text(target.name, target.aliases, target.tags)
+        await self._fold_voice_profile(source, target)
         await self.entities.delete(source)
         # the archive changed three ways — a row gone, its edges re-pointed,
         # its fields folded (D8): the book was written in. The ends share a
@@ -501,6 +523,38 @@ class EntityMixin(KnowledgeServiceBase):
         await touch_novel(self.session, self.user_id, target.novel_id)
         await self.session.commit()
         return target
+
+    async def _fold_voice_profile(self, source: Entity, target: Entity) -> None:
+        """Fold the source's voice profile into the survivor, pre-delete.
+
+        No survivor row takes the source row itself (re-pointed onto the
+        survivor, provenance intact); an existing survivor row keeps
+        every statement it carries and fills only its empty fields —
+        NULL texts and empty lists — from the source. A non-character
+        survivor has no home for the row: it is left to cascade with
+        the source, the merge docstring's stated exception.
+        """
+        if target.type != "character":
+            return
+        source_row = await self.voice_profiles.by_entity(source.id)
+        if source_row is None:
+            return
+        target_row = await self.voice_profiles.by_entity(target.id)
+        if target_row is None:
+            source_row.entity_id = target.id
+            return
+        for field in (*CORE_FIELDS, *CHARACTER_FIELDS):
+            current = getattr(target_row, field)
+            if current is not None and current != []:
+                continue
+            incoming = getattr(source_row, field)
+            if incoming is None or incoming == []:
+                continue
+            setattr(
+                target_row,
+                field,
+                list(cast("list[str]", incoming)) if isinstance(incoming, list) else incoming,
+            )
 
     async def _character_entity(self, entity_id: UUID) -> Entity:
         """The owned character entity, or the seam's refusals: 404 when the
@@ -538,6 +592,10 @@ class EntityMixin(KnowledgeServiceBase):
         for the entity type itself. Commit and return the row.
         """
         entity = await self._character_entity(entity_id)
+        # Captured now: the race recovery below rolls the session back,
+        # which expires the entity instance.
+        entity_pk = entity.id
+        novel_pk = entity.novel_id
         provided = changes.model_fields_set
         try:
             validate_subject_fields("character", provided)
@@ -545,7 +603,7 @@ class EntityMixin(KnowledgeServiceBase):
             raise InvalidVoiceProfileError(str(error)) from None
         row = await self.voice_profiles.by_entity(entity.id)
         if row is None:
-            row = VoiceProfile(
+            candidate = VoiceProfile(
                 user_id=self.user_id,
                 subject_kind="character",
                 entity_id=entity.id,
@@ -553,7 +611,23 @@ class EntityMixin(KnowledgeServiceBase):
                 origin="user",
                 shape_version=VOICE_PROFILE_SHAPE_VERSION,
             )
-            self.session.add(row)
+            self.session.add(candidate)
+            try:
+                async with self.session.begin_nested():
+                    await self.session.flush()
+            except IntegrityError:
+                # A concurrent first PATCH created the row between the
+                # read above and this insert (UNIQUE(entity_id)): roll
+                # the failed flush back, and the winner — committed,
+                # hence visible to the re-read — takes the update below
+                # instead of a 500. One row, both PATCHes' fields,
+                # origin user either way.
+                await self.session.rollback()
+                row = await self.voice_profiles.by_entity(entity_pk)
+                if row is None:
+                    raise
+            else:
+                row = candidate
         for field in provided:
             value = getattr(changes, field)
             if field in LIST_FIELDS:
@@ -566,6 +640,6 @@ class EntityMixin(KnowledgeServiceBase):
                 setattr(row, field, value)
         row.origin = "user"
         # the canon gained a voice statement (D8): the book was written in
-        await touch_novel(self.session, self.user_id, entity.novel_id)
+        await touch_novel(self.session, self.user_id, novel_pk)
         await self.session.commit()
         return row

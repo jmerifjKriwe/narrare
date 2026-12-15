@@ -204,8 +204,15 @@ def test_a_card_opens_the_shared_dossier(page: Page, installed: Stack) -> None:
     need.fill("Vertrauen finden")
     lie.fill("Ich brauche niemanden.")
     catchphrases.fill("Hör zu.")
-    page.get_by_test_id("dossier-voice-profile-save").click()
-    expect(want).to_have_value("Heimkehren")
+    # The save waits for the PATCH itself: the form's own state proves
+    # nothing (it already held these words), the answered request does.
+    with page.expect_response(
+        lambda response: (
+            response.request.method == "PATCH" and response.url.endswith("/voice-profile")
+        )
+    ) as patch_info:
+        page.get_by_test_id("dossier-voice-profile-save").click()
+    assert patch_info.value.ok, f"voice-profile PATCH answered {patch_info.value.status}"
 
     # Reload: the values persist from the server's row, not local state.
     page.goto(f"{BASE}/novels/{novel_id}/knowledge/dossiers?entity={ids['Mira']}")

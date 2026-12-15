@@ -71,6 +71,10 @@ def upgrade() -> None:
             "subject_kind IN ('author', 'character')",
             name=op.f("ck_voice_profiles_subject_kind"),
         ),
+        sa.CheckConstraint(
+            "(subject_kind = 'character') = (entity_id IS NOT NULL)",
+            name=op.f("ck_voice_profiles_subject_entity_pair"),
+        ),
         sa.ForeignKeyConstraint(
             ["entity_id"],
             ["entities.id"],

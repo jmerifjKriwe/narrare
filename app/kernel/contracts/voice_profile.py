@@ -113,6 +113,13 @@ class VoiceProfile(UserOwned):
             "subject_kind IN ('author', 'character')",
             name="subject_kind",
         ),
+        # Character rows hang off an entity; author rows never do — the
+        # pair is decided here so neither subject can smuggle the other
+        # subject's scope into the row (fix round, reviewer ruling).
+        CheckConstraint(
+            "(subject_kind = 'character') = (entity_id IS NOT NULL)",
+            name="subject_entity_pair",
+        ),
         UniqueConstraint("entity_id", name="uq_voice_profiles_one_per_entity"),
         Index(
             "uq_voice_profiles_one_author_per_novel",
