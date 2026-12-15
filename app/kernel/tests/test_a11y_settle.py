@@ -7,6 +7,7 @@ pinning each failure face without a browser, a database or the stack.
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
+from playwright.sync_api import Error
 
 from app.kernel.testing import a11y
 
@@ -24,9 +25,12 @@ class _Page:
         self,
         settle: object = _CLEAN_SETTLE,
         report: object = _CLEAN_AXE,
+        *,
+        settle_error: Error | None = None,
     ) -> None:
         self._settle = settle
         self._report = report
+        self._settle_error = settle_error
         self.calls: list[str] = []
         self.url = "http://127.0.0.1:3100/test"
 
@@ -36,13 +40,20 @@ class _Page:
     def evaluate(self, script: str, *args: object) -> object:
         if "getAnimations" in script:
             self.calls.append("settle")
+            if self._settle_error is not None:
+                raise self._settle_error
             return self._settle
         self.calls.append("axe")
         return self._report
 
 
-def _page(settle: object = _CLEAN_SETTLE, report: object = _CLEAN_AXE) -> _Page:
-    return _Page(settle, report)
+def _page(
+    settle: object = _CLEAN_SETTLE,
+    report: object = _CLEAN_AXE,
+    *,
+    settle_error: Error | None = None,
+) -> _Page:
+    return _Page(settle, report, settle_error=settle_error)
 
 
 @pytest.fixture
@@ -81,3 +92,25 @@ def test_missing_axe_file_fails_before_any_evaluation(
     with pytest.raises(pytest.fail.Exception, match=r"axe-core is missing"):
         a11y.assert_accessible(cast("Page", page))
     assert page.calls == []
+
+
+def test_settle_evaluate_error_fails_without_running_axe(axe_path: Path) -> None:
+    page = _page(settle_error=Error("frame was destroyed"))
+    with pytest.raises(pytest.fail.Exception, match=r"transition settle did not execute"):
+        a11y.assert_accessible(cast("Page", page))
+    assert page.calls == ["settle"]
+
+
+def test_settle_non_dict_result_fails_without_running_axe(axe_path: Path) -> None:
+    page = _page(settle=None)
+    with pytest.raises(pytest.fail.Exception, match=r"page.evaluate returned None"):
+        a11y.assert_accessible(cast("Page", page))
+    assert page.calls == ["settle"]
+
+
+def test_settle_failure_without_a_running_count_fails_plainly(axe_path: Path) -> None:
+    page = _page(settle={"settled": False})
+    with pytest.raises(pytest.fail.Exception, match=r"after 5000ms$") as caught:
+        a11y.assert_accessible(cast("Page", page))
+    assert "still running" not in str(caught.value)
+    assert page.calls == ["settle"]

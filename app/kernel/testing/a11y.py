@@ -89,19 +89,23 @@ _AXE_RUN = r"""
 _SETTLE_RUN = r"""
 () => new Promise((resolve) => {
   const SETTLE_MS = 5000;
-  const deadline = performance.now() + SETTLE_MS;
   const runningFinite = () =>
     document.getAnimations().filter(
       (animation) =>
         animation.playState === "running" &&
         animation.effect?.getTiming().iterations !== Infinity,
     );
+  let running = runningFinite().length;
+  let timer;
+  const finish = (result) => {
+    clearTimeout(timer);
+    resolve(result);
+  };
+  timer = setTimeout(() => resolve({ settled: false, running }), SETTLE_MS);
   const check = () => {
-    const running = runningFinite().length;
+    running = runningFinite().length;
     if (running === 0) {
-      resolve({ settled: true, running: 0 });
-    } else if (performance.now() >= deadline) {
-      resolve({ settled: false, running });
+      finish({ settled: true, running: 0 });
     } else {
       requestAnimationFrame(check);
     }
