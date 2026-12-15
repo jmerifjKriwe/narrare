@@ -376,6 +376,10 @@ export function MergeDialog({
   const sourceName = entities.find((row) => row.id === sourceId)?.name ?? "";
   const targetName = entities.find((row) => row.id === targetId)?.name ?? "";
   const ready = sourceId !== "" && targetId !== "" && sourceId !== targetId;
+  const sourceEntity = entities.find((row) => row.id === sourceId);
+  const targetEntity = entities.find((row) => row.id === targetId);
+  const voiceNotCarried =
+    sourceEntity?.type === "character" && targetEntity !== undefined && targetEntity.type !== "character";
 
   function confirm() {
     setError(false);
@@ -433,6 +437,9 @@ export function MergeDialog({
         <EntityOptions entities={entities} exclude={sourceId} />
       </LabelledSelect>
       <p className="text-eyebrow leading-snug text-danger">{t("knowledge.crud.mergeNote")}</p>
+      {voiceNotCarried && (
+        <p className="text-meta leading-snug text-danger">{t("knowledge.crud.mergeVoiceNote")}</p>
+      )}
       {error && <ErrorLine message={t("knowledge.crud.mergeError")} onRetry={confirm} />}
       <ConfirmFooter
         busy={busy}

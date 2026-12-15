@@ -354,3 +354,103 @@ async def test_subject_kind_and_entity_must_agree_at_the_database() -> None:
         with pytest.raises(IntegrityError):
             await session.flush()
         await session.rollback()
+
+
+async def test_entity_delete_cascades_its_voice_profile() -> None:
+    mira = await _character()
+    async with _client() as client:
+        patched = await client.patch(_path(mira.id), json={"want": "Heim"})
+        assert patched.status_code == 200, patched.text
+        deleted = await client.delete(f"/api/knowledge/entities/{mira.id}")
+        assert deleted.status_code == 204, deleted.text
+    async with Session() as session:
+        from sqlalchemy import func, select
+
+        count = await session.scalar(
+            select(func.count()).select_from(VoiceProfile).where(VoiceProfile.entity_id == mira.id)
+        )
+        assert count == 0
+
+
+async def test_novel_delete_cascades_profiles_and_default_survives() -> None:
+    first, second = await _two_characters_one_novel()
+    novel_id = first.novel_id
+    async with _client() as client:
+        for entity in (first, second):
+            patched = await client.patch(_path(entity.id), json={"want": "Weg"})
+            assert patched.status_code == 200, patched.text
+        default = await client.patch(
+            "/api/settings/voice-profile", json={"diction": "Standard", "tense": "Präteritum"}
+        )
+        assert default.status_code == 200, default.text
+        override = await client.patch(
+            "/api/settings/voice-profile",
+            params={"novel_id": str(novel_id)},
+            json={"diction": "Nur dieses Buch"},
+        )
+        assert override.status_code == 200, override.text
+        deleted = await client.delete(f"/api/writing/novels/{novel_id}")
+        assert deleted.status_code == 204, deleted.text
+        # The user-wide default is not the novel's row: it survives.
+        surviving = await client.get("/api/settings/voice-profile")
+        assert surviving.status_code == 200, surviving.text
+        assert surviving.json()["diction"] == "Standard"
+        assert surviving.json()["novel_id"] is None
+        # The deleted novel's scope answers the seam's 404.
+        gone = await client.get("/api/settings/voice-profile", params={"novel_id": str(novel_id)})
+        assert gone.status_code == 404
+    async with Session() as session:
+        from sqlalchemy import func, select
+
+        novel_scoped = await session.scalar(
+            select(func.count()).select_from(VoiceProfile).where(VoiceProfile.novel_id == novel_id)
+        )
+        assert novel_scoped == 0
+        total = await session.scalar(select(func.count()).select_from(VoiceProfile))
+        assert total == 1
+
+
+async def test_author_default_override_and_two_character_profiles_coexist() -> None:
+    first, second = await _two_characters_one_novel()
+    novel_id = first.novel_id
+    async with _client() as client:
+        default = await client.patch(
+            "/api/settings/voice-profile", json={"diction": "Standard", "tense": "Präteritum"}
+        )
+        assert default.status_code == 200, default.text
+        override = await client.patch(
+            "/api/settings/voice-profile",
+            params={"novel_id": str(novel_id)},
+            json={"diction": "Nur dieses Buch"},
+        )
+        assert override.status_code == 200, override.text
+        assert override.json()["novel_id"] == str(novel_id)
+        one = await client.patch(_path(first.id), json={"want": "Aufbruch"})
+        assert one.status_code == 200, one.text
+        two = await client.patch(_path(second.id), json={"want": "Ankommen"})
+        assert two.status_code == 200, two.text
+
+        got_default = await client.get("/api/settings/voice-profile")
+        assert got_default.json()["diction"] == "Standard"
+        got_override = await client.get(
+            "/api/settings/voice-profile", params={"novel_id": str(novel_id)}
+        )
+        assert got_override.json()["diction"] == "Nur dieses Buch"
+        assert got_override.json()["novel_id"] == str(novel_id)
+        assert (await client.get(_path(first.id))).json()["want"] == "Aufbruch"
+        assert (await client.get(_path(second.id))).json()["want"] == "Ankommen"
+    async with Session() as session:
+        from sqlalchemy import func, select
+
+        authors = await session.scalar(
+            select(func.count())
+            .select_from(VoiceProfile)
+            .where(VoiceProfile.subject_kind == "author")
+        )
+        characters = await session.scalar(
+            select(func.count())
+            .select_from(VoiceProfile)
+            .where(VoiceProfile.subject_kind == "character")
+        )
+        assert authors == 2
+        assert characters == 2

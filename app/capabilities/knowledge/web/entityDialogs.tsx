@@ -95,6 +95,9 @@ export function EditEntityDialog({
           </option>
         ))}
       </LabelledSelect>
+      {entity.type === "character" && type !== "character" && (
+        <p className="text-meta leading-snug text-danger">{t("knowledge.crud.editRetypeVoiceNote")}</p>
+      )}
       <LabelledTextarea label={t("knowledge.crud.descriptionLabel")} value={content} onChange={setContent} />
       {error && <ErrorLine message={t("knowledge.crud.error")} onRetry={save} />}
       <FormFooter busy={busy} onClose={onClose} onSave={save} />

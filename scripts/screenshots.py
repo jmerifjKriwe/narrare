@@ -1013,7 +1013,8 @@ def _capture(
     expect(cards).to_have_count(3)
     cards.filter(has_text="Mira").click()
     expect(page.get_by_test_id("dossier-overview")).to_be_visible()
-    # The gap areas carry the reader-facing note, never the retired wave copy.
+    # The character's voice-profile card stands on the dossier (its
+    # psychological block), beside the AI gap's reader-facing note.
     expect(page.get_by_test_id("dossier-voice-psych")).to_be_visible()
     expect(page.get_by_test_id("dossier-ai-gap")).to_contain_text("Not available yet.")
     _append_written(written, _shot(page, out, "25-dossiers", only=shots))

@@ -263,8 +263,10 @@ class EntityMixin(KnowledgeServiceBase):
         Retyping an entity away from character deletes its voice profile
         in the same transaction: a hidden row that resurrects when the
         entity is retyped back to character would be worse than the
-        explicit loss on a deliberate retype, which the delete dialog
-        names beforehand for characters.
+        explicit loss on a deliberate retype, which the edit dialog
+        names beforehand when the selected type is no longer character
+        (the delete dialog is not the warning for a retype: the entity
+        itself survives the retype, only its voice profile goes).
 
         Commit and return the entity. Raise NotFoundError if it is absent or
         unowned, or InvalidEntityUpdateError for an invalid name, type, alias

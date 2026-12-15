@@ -133,6 +133,25 @@ describe("EditEntityDialog", () => {
     expect(desc.value).toBe("Leitende Bio-Physikerin.");
   });
 
+  it("retyping a character away names the voice-profile loss; staying character does not", () => {
+    mount(harnessEdit);
+    openDialog();
+    expect(screen.queryByText(catalogText(de, "knowledge.crud.editRetypeVoiceNote"))).toBeNull();
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.typeLabel")), { target: { value: "location" } });
+    expect(screen.getByText(catalogText(de, "knowledge.crud.editRetypeVoiceNote"))).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.typeLabel")), { target: { value: "character" } });
+    expect(screen.queryByText(catalogText(de, "knowledge.crud.editRetypeVoiceNote"))).toBeNull();
+  });
+
+  it("a non-character entity's edit never names a voice-profile retype loss", () => {
+    mount(harness((close) => <EditEntityDialog entity={STATION} openerId="opener" onClose={close} />));
+    openDialog();
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.typeLabel")), { target: { value: "character" } });
+    expect(screen.queryByText(catalogText(de, "knowledge.crud.editRetypeVoiceNote"))).toBeNull();
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.typeLabel")), { target: { value: "location" } });
+    expect(screen.queryByText(catalogText(de, "knowledge.crud.editRetypeVoiceNote"))).toBeNull();
+  });
+
   it("a blank name is refused before the wire — the required guard", () => {
     mount(harnessEdit);
     openDialog();
@@ -542,6 +561,29 @@ describe("MergeDialog — source → target, the confirm family", () => {
     expect(para?.textContent).toContain("Dr. Maya Chen");
     expect(para?.textContent).toContain("ARIA");
     expect(within(body).getByText(catalogText(de, "knowledge.crud.mergeNote"))).toBeTruthy();
+  });
+
+  it("a character source folding into a non-character names the voice profile not carried over", () => {
+    mount(harnessMerge);
+    openDialog();
+    // A character target takes the profile over: no loss to name.
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.mergeTargetLabel")), { target: { value: "e2" } });
+    expect(screen.queryByText(catalogText(de, "knowledge.crud.mergeVoiceNote"))).toBeNull();
+    // A non-character target has no home for it: the note stands.
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.mergeTargetLabel")), { target: { value: "e3" } });
+    expect(screen.getByText(catalogText(de, "knowledge.crud.mergeVoiceNote"))).toBeTruthy();
+  });
+
+  it("a non-character source names no voice-profile loss on merge", () => {
+    const Harness = harness((close) => (
+      <MergeDialog novelId={NOVEL_ID} entities={ENTITIES} source={STATION} openerId="opener" onClose={close} />
+    ));
+    mount(Harness);
+    openDialog();
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.mergeTargetLabel")), { target: { value: "e1" } });
+    expect(screen.queryByText(catalogText(de, "knowledge.crud.mergeVoiceNote"))).toBeNull();
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.mergeTargetLabel")), { target: { value: "e2" } });
+    expect(screen.queryByText(catalogText(de, "knowledge.crud.mergeVoiceNote"))).toBeNull();
   });
 
   it("confirm is held until a target stands; then the real merge POST fires", async () => {
