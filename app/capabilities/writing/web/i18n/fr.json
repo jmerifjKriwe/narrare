@@ -87,6 +87,7 @@
   "writing.chat.transcriptAria": "Historique de la conversation",
   "writing.chat.view": "Voir",
   "writing.chat.you": "Tu",
+  "writing.comments.actionFailed": "La modification du commentaire n'a pas pu être enregistrée.",
   "writing.comments.ambiguousBody": "Ce passage apparaît {count, number} fois — sélectionnez davantage de texte autour du passage et réessayez.",
   "writing.comments.bodyLabel": "Commentaire",
   "writing.comments.bodyPlaceholder": "Que faut-il noter ici ?",

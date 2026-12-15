@@ -405,6 +405,13 @@ class SceneMixin(WritingServiceBase):
         old_body = await self.scenes.committed_body(scene_id)
         if old_body is None:
             raise NotFoundError("scene not found")
+        # The scene loaded before the lock may predate a concurrent
+        # commit (identity map): refresh under the lock so the CAS,
+        # the live-equal check and the body assignment (an A->A
+        # assignment on a stale instance emits no UPDATE and would
+        # silently leave the concurrent text in the row) all read
+        # the committed body (PR #1435 F3).
+        await self.session.refresh(scene)
         target = await self.scene_versions.get(scene.id, version_id)
         if target is None:
             raise NotFoundError("scene version not found")

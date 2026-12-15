@@ -87,6 +87,7 @@
   "writing.chat.transcriptAria": "Conversation history",
   "writing.chat.view": "View",
   "writing.chat.you": "You",
+  "writing.comments.actionFailed": "The comment change could not be saved.",
   "writing.comments.ambiguousBody": "That passage appears {count, number} times — select more text around it and try again.",
   "writing.comments.bodyLabel": "Comment",
   "writing.comments.bodyPlaceholder": "What should be noted here?",

@@ -25,7 +25,13 @@ import { catalogText, de } from "@shell/lib/test/catalogs";
 import { anchorIndexFromStoredText } from "./anchorMap";
 import { CommentPanel } from "./CommentPanel";
 import { commentDecorations } from "./commentDecorations";
-import type { SceneComment } from "./structure";
+import {
+  invalidateSceneVersionReads,
+  sceneCommentsKey,
+  sceneDiffKeyPrefix,
+  sceneVersionsKey,
+  type SceneComment,
+} from "./structure";
 
 const get = vi.mocked(client.GET);
 const post = vi.mocked(client.POST);
@@ -58,6 +64,7 @@ let rows: SceneComment[] = [];
 function renderPanel(
   props: {
     flushOutcome?: "clean" | "saved" | "failed" | "stale";
+    flushImpl?: () => Promise<"clean" | "saved" | "failed" | "stale">;
     calls?: string[];
     selection?: { quote: string; contextBefore: string; contextAfter: string } | null;
     onJumpToPassage?: (comment: SceneComment) => void;
@@ -66,7 +73,7 @@ function renderPanel(
 ) {
   const flush = vi.fn(async () => {
     props.calls?.push("flush");
-    return props.flushOutcome ?? "saved";
+    return props.flushImpl !== undefined ? props.flushImpl() : (props.flushOutcome ?? "saved");
   });
   const utils = render(
     <QueryClientProvider client={queryClient}>
@@ -319,5 +326,57 @@ describe("the comments face", () => {
         index,
       ),
     ).toEqual([]);
+  });
+});
+
+describe("PR #1435 round-2 pins", () => {
+  it("test_create_double_submit_creates_once", async () => {
+    let created = 0;
+    post.mockImplementation((async (path: string) => {
+      if (path.includes("/comments")) {
+        created += 1;
+        return { data: commentRow({ id: "c-new" }), response: { ok: true, status: 201 } };
+      }
+      return { data: commentRow(), response: { ok: true, status: 200 } };
+    }) as never);
+    let resolveFlush!: (outcome: "saved") => void;
+    renderPanel({
+      flushImpl: () =>
+        new Promise<"saved">((resolve) => {
+          resolveFlush = resolve;
+        }),
+      selection: { quote: "bravo", contextBefore: "Alpha ", contextAfter: " charlie" },
+    });
+    fireEvent.change(screen.getByPlaceholderText(catalogText(de, "writing.comments.bodyPlaceholder")), {
+      target: { value: "this rushes" },
+    });
+    fireEvent.click(screen.getByTestId("comment-create"));
+    fireEvent.click(screen.getByTestId("comment-create"));
+    resolveFlush("saved");
+    await waitFor(() => expect(created).toBe(1));
+  });
+
+  it("test_resolve_failure_surfaces_notice", async () => {
+    rows = [commentRow()];
+    post.mockImplementation((async () => {
+      throw new Error("network down");
+    }) as never);
+    renderPanel();
+    const row = await screen.findByTestId("comment-row");
+    fireEvent.click(within(row).getByTestId("comment-resolve-toggle"));
+    await waitFor(() =>
+      expect(
+        screen.getByText(catalogText(de, "writing.comments.actionFailed")),
+      ).toBeTruthy(),
+    );
+  });
+
+  it("test_invalidate_version_reads_covers_all_families", () => {
+    const keys = [sceneCommentsKey("s1"), sceneVersionsKey("s1"), sceneDiffKeyPrefix("s1")];
+    for (const key of keys) queryClient.setQueryData(key, []);
+    invalidateSceneVersionReads("s1");
+    for (const key of keys) {
+      expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
+    }
   });
 });

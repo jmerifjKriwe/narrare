@@ -892,6 +892,10 @@ export function WorkspacePage() {
    *  refetch is cancelled first, or its pre-restore rows would land
    *  over the restored copy. */
   async function handleVersionRestored(restored: Scene) {
+    // Belt to the editor lock's braces: any draft typed in the window
+    // before the lock took effect is dropped with its debounce timer,
+    // so it can never land over the restored text under the new stamp.
+    autosave.discard();
     await queryClient.cancelQueries({ queryKey: ["scenes", restored.chapter_id] });
     queryClient.setQueryData<Scene[]>(["scenes", restored.chapter_id], (rows) =>
       rows === undefined ? rows : rows.map((row) => (row.id === restored.id ? restored : row)),

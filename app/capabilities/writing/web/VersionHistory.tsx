@@ -19,7 +19,7 @@ import type { Scene } from "@shell/lib/api/client";
 import { formatDate } from "@shell/lib/format";
 import { type MessageKey, useTranslation } from "@shell/lib/i18n";
 import { FOCUS } from "@shell/ui/card";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import type { FlushOutcome } from "./useAutosave";
 import { VersionDiff } from "./VersionDiff";
@@ -56,6 +56,7 @@ export function VersionHistory({
   flush,
   documentVersion,
   onRestored,
+  onRestoreBusyChange,
 }: {
   /** The active scene whose history this panel reads. */
   sceneId: string;
@@ -71,6 +72,10 @@ export function VersionHistory({
   /** A landed restore: the page writes the returned scene into its
    *  cache and remounts the editor on the restored body. */
   onRestored?: (scene: Scene) => void;
+  /** The restore window (flush through landing): the host locks the
+   *  editor for exactly this span, so typing cannot queue an autosave
+   *  draft that resurrects over the restored text (PR #1435 F2). */
+  onRestoreBusyChange?: (busy: boolean) => void;
 }) {
   const t = useTranslation();
   const versions = useSceneVersionsQuery(sceneId);
@@ -91,7 +96,14 @@ export function VersionHistory({
   // back to this face's confirmation with the same row and dirty cap.
   const [diffRow, setDiffRow] = useState<SceneVersion | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const busy = snapshot.isPending || restore.isPending;
+  const [restoreBusy, setRestoreBusy] = useState(false);
+  const busy = restoreBusy || snapshot.isPending || restore.isPending;
+
+  // A panel unmounted mid-restore (the epoch remount) must not leave the
+  // host's editor locked forever.
+  useEffect(() => {
+    return () => onRestoreBusyChange?.(false);
+  }, [onRestoreBusyChange]);
 
   /** The split's flush gate: only a clean or landed flush may carry the
    *  next write -- a failed save took nothing over, and the face says so
@@ -119,9 +131,14 @@ export function VersionHistory({
   async function handleRestore(snapshotFirst: boolean) {
     const row = pendingRestore?.row;
     if (row === undefined) return;
+    // Lock before the first await: from here through the landing the
+    // host editor is read-only, so no new pending autosave draft can
+    // be queued against the pre-restore stamp (PR #1435 F2).
+    setRestoreBusy(true);
+    onRestoreBusyChange?.(true);
     setNotice(null);
-    if (!(await flushGate())) return;
     try {
+      if (!(await flushGate())) return;
       if (snapshotFirst) {
         await snapshot.mutateAsync({});
       }
@@ -142,6 +159,9 @@ export function VersionHistory({
       } else {
         setNotice(t("writing.versions.restoreFailed"));
       }
+    } finally {
+      setRestoreBusy(false);
+      onRestoreBusyChange?.(false);
     }
   }
 

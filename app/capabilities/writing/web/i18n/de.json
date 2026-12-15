@@ -87,6 +87,7 @@
   "writing.chat.transcriptAria": "Gesprächsverlauf",
   "writing.chat.view": "Ansehen",
   "writing.chat.you": "Du",
+  "writing.comments.actionFailed": "Die Kommentaränderung konnte nicht gespeichert werden.",
   "writing.comments.ambiguousBody": "Diese Passage kommt {count, number}-mal vor — markiere mehr Text rund um die Passage und versuche es erneut.",
   "writing.comments.bodyLabel": "Kommentar",
   "writing.comments.bodyPlaceholder": "Was soll hier vermerkt werden?",

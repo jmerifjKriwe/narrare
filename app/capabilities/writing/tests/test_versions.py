@@ -927,3 +927,40 @@ async def test_restore_reresolves_anchor_to_current() -> None:
     assert row["scene_version_id"] == cited_id
     assert history[0]["kind"] == "restore"
     assert history[0]["restored_from_version_id"] == cited_id
+
+
+async def test_restore_without_expected_version_writes_over_concurrent_body() -> None:
+    # F3 (PR #1435): the restore service reads the scene into its
+    # identity map before taking the book lock; a concurrent commit
+    # landing in between must not be silently skipped by an A->A
+    # assignment that emits no UPDATE. The restore refreshes under
+    # the lock, so the explicit overwrite (no expected_version)
+    # really writes the target over the concurrent body.
+    from app.capabilities.writing.schemas import SceneRestore
+    from app.capabilities.writing.service import WritingService
+    from app.kernel.contracts.novel import Scene
+
+    async with _client() as client:
+        scene = await _create_scene(client, ALPHA)
+        version = await _snapshot(client, scene["id"])
+        scene_id = UUID(scene["id"])
+
+        async with Session() as s1:
+            svc1 = WritingService(s1, UUID("00000000-0000-0000-0000-000000000001"))
+            loaded = await svc1.get_scene(scene_id)
+            assert loaded is not None and loaded.body == ALPHA
+            owner_id = loaded.user_id
+            svc1 = WritingService(s1, owner_id)
+            async with Session() as s2:
+                concurrent = await s2.get(Scene, scene_id)
+                assert concurrent is not None
+                concurrent.body = BRAVO
+                await s2.commit()
+            await svc1.restore_scene_version(
+                scene_id, UUID(version["id"]), SceneRestore(expected_version=None)
+            )
+
+        after = (await client.get(f"/api/writing/scenes/{scene_id}")).json()
+        assert after["body"] == ALPHA
+        kinds = [row["kind"] for row in await _history(client, scene["id"])]
+        assert kinds == ["restore", "manual"]

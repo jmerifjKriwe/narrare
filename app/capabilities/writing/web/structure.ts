@@ -302,7 +302,10 @@ export function useUpdateScene(
       if (!response.ok || !data) throw refused("scene update refused", response.status);
       return data;
     },
-    onSuccess: (_data, { chapterId }) => invalidateSceneReads(chapterId, novelId),
+    onSuccess: (_data, { chapterId, sceneId }) => {
+      invalidateSceneReads(chapterId, novelId);
+      invalidateSceneVersionReads(sceneId);
+    },
   });
 }
 
@@ -410,7 +413,10 @@ export function useSplitScene(
       }
       return data;
     },
-    onSuccess: (_data, input) => invalidateStructureReads(novelId, input.chapterId),
+    onSuccess: (_data, input) => {
+      invalidateStructureReads(novelId, input.chapterId);
+      invalidateSceneVersionReads(input.sceneId);
+    },
   });
 }
 
@@ -450,7 +456,11 @@ export function useUndoSplit(
       }
       return data;
     },
-    onSuccess: (_data, input) => invalidateStructureReads(novelId, input.chapterId),
+    onSuccess: (_data, input) => {
+      invalidateStructureReads(novelId, input.chapterId);
+      invalidateSceneVersionReads(input.sceneId);
+      invalidateSceneVersionReads(input.nextSceneId);
+    },
   });
 }
 
@@ -657,8 +667,7 @@ export function useRestoreSceneVersion(
       return data;
     },
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: sceneVersionsKey(sceneId) });
-      void queryClient.invalidateQueries({ queryKey: sceneDiffKeyPrefix(sceneId) });
+      invalidateSceneVersionReads(sceneId);
       if (chapterId !== undefined && novelId !== undefined) {
         invalidateSceneReads(chapterId, novelId);
       }
@@ -738,6 +747,17 @@ export type SceneComment = components["schemas"]["SceneCommentRead"];
 /** The comments key one scene's remarks read and invalidate under. */
 export function sceneCommentsKey(sceneId: string): readonly string[] {
   return ["writing", "scene-comments", sceneId];
+}
+
+/** Every 2.4 read family for one scene -- history, diffs and comments --
+ *  asked again after a landed body write moved the text they were
+ *  answered against: a save re-resolves anchors server-side, so the
+ *  panel, the decorations and the is_live flags must refetch or they
+ *  keep showing the pre-save verdicts (PR #1435 F1). */
+export function invalidateSceneVersionReads(sceneId: string): void {
+  void queryClient.invalidateQueries({ queryKey: sceneVersionsKey(sceneId) });
+  void queryClient.invalidateQueries({ queryKey: sceneDiffKeyPrefix(sceneId) });
+  void queryClient.invalidateQueries({ queryKey: sceneCommentsKey(sceneId) });
 }
 
 /** A scene's comments in creation order. An answer that is not ok

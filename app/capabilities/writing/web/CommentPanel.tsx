@@ -18,7 +18,7 @@
 import { formatDate } from "@shell/lib/format";
 import { type MessageKey, useTranslation } from "@shell/lib/i18n";
 import { FOCUS } from "@shell/ui/card";
-import { useState } from "react";
+import { useState, useRef } from "react";
 
 import type { CommentSelectionText } from "./SceneEditor";
 import {
@@ -92,19 +92,27 @@ export function CommentPanel({
   const [body, setBody] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const [ambiguousCount, setAmbiguousCount] = useState<number | null>(null);
-  const busy = create.isPending || setState.isPending || remove.isPending;
+  // The create guard spans the awaited flush, not just the mutation:
+  // `busy` alone (mutation pending flags) leaves the flush window open
+  // to a second click queuing a duplicate (PR #1435 F4).
+  const [creating, setCreating] = useState(false);
+  const creatingRef = useRef(false);
+  const busy = creating || create.isPending || setState.isPending || remove.isPending;
 
   async function handleCreate() {
+    if (creatingRef.current) return;
     setNotice(null);
     setAmbiguousCount(null);
     const remark = body.trim();
     if (remark === "") return;
-    const outcome = await flush();
-    if (outcome !== "clean" && outcome !== "saved") {
-      setNotice(t("writing.comments.flushFailed"));
-      return;
-    }
+    creatingRef.current = true;
+    setCreating(true);
     try {
+      const outcome = await flush();
+      if (outcome !== "clean" && outcome !== "saved") {
+        setNotice(t("writing.comments.flushFailed"));
+        return;
+      }
       await create.mutateAsync({
         body: remark,
         ...(selection != null
@@ -126,6 +134,31 @@ export function CommentPanel({
       } else {
         setNotice(t("writing.comments.createFailed"));
       }
+    } finally {
+      creatingRef.current = false;
+      setCreating(false);
+    }
+  }
+
+  // Resolve/reopen/delete failures surface like creation's do: a thrown
+  // mutation that nobody reads leaves the row unchanged and silent
+  // (PR #1435 F5).
+  async function handleSetState(comment: SceneComment) {
+    try {
+      await setState.mutateAsync({
+        commentId: comment.id,
+        state: comment.state === "resolved" ? "open" : "resolved",
+      });
+    } catch {
+      setNotice(t("writing.comments.actionFailed"));
+    }
+  }
+
+  async function handleDelete(comment: SceneComment) {
+    try {
+      await remove.mutateAsync(comment.id);
+    } catch {
+      setNotice(t("writing.comments.actionFailed"));
     }
   }
 
@@ -243,12 +276,7 @@ export function CommentPanel({
                   <button
                     type="button"
                     data-testid="comment-resolve-toggle"
-                    onClick={() =>
-                      void setState.mutateAsync({
-                        commentId: comment.id,
-                        state: comment.state === "resolved" ? "open" : "resolved",
-                      })
-                    }
+                    onClick={() => void handleSetState(comment)}
                     disabled={busy}
                     className={`${DOOR_BUTTON} ${FOCUS} disabled:cursor-not-allowed disabled:opacity-60`}
                   >
@@ -262,7 +290,7 @@ export function CommentPanel({
                     type="button"
                     data-testid="comment-delete"
                     aria-label={t("writing.comments.delete")}
-                    onClick={() => void remove.mutateAsync(comment.id)}
+                    onClick={() => void handleDelete(comment)}
                     disabled={busy}
                     className={`${DOOR_BUTTON} ${FOCUS} disabled:cursor-not-allowed disabled:opacity-60`}
                   >

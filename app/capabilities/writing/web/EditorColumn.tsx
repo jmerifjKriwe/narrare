@@ -413,6 +413,9 @@ function ScenePaper({
   // The paper remounts per scene, so all three reset with the scene.
   const editorRef = useRef<Editor | null>(null);
   const [commentsOpen, setCommentsOpen] = useState(false);
+  // The restore window: VersionHistory locks the editor from its flush
+  // through the landing, so no edit can queue against the old stamp.
+  const [historyRestoreBusy, setHistoryRestoreBusy] = useState(false);
   const [commentSelection, setCommentSelection] = useState<CommentSelectionText | null>(null);
   const jumpToPassage = useCallback((comment: SceneComment) => {
     const instance = editorRef.current;
@@ -433,7 +436,7 @@ function ScenePaper({
     continuation,
     overlayOpen,
     language: novel.language ?? null,
-    editable: !zenBusy,
+    editable: !zenBusy && !historyRestoreBusy,
     ...(onSplit !== undefined ? { onSplit } : {}),
     ...(splitRequest !== undefined ? { splitRequest } : {}),
     onReady: (instance: Editor | null) => {
@@ -531,6 +534,7 @@ function ScenePaper({
             flush={versions.flush}
             documentVersion={versions.documentVersion}
             {...(versions.onRestored !== undefined ? { onRestored: versions.onRestored } : {})}
+            onRestoreBusyChange={setHistoryRestoreBusy}
           />
         )}
         {comments !== undefined && commentsOpen && (
