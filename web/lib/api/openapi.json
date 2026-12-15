@@ -5559,7 +5559,7 @@
         "type": "object"
       },
       "SceneCommentCreate": {
-        "description": "The comment-create body: the remark, and for a passage comment the\nselected plain text plus its surrounding context.\n\n``quote`` absent (or blank) is a scene-level comment: only the cited\nversion binds it. ``context_before``/``context_after`` are\ndisambiguation inputs only -- the resolver folds them against the\ncited text, and the server cuts and stores its own 32-char context;\nthe client's words are never stored truth. The caps are the schema's:\n``quote`` at the kernel's ``MAX_QUOTE_LENGTH`` (2000), ``body`` at\n10000 chars, an empty body refused.",
+        "description": "The comment-create body: the remark, and for a passage comment the\nselected plain text plus its surrounding context.\n\n``quote`` absent (or blank) is a scene-level comment: only the cited\nversion binds it. ``context_before``/``context_after`` are\ndisambiguation inputs only -- the resolver folds them against the\ncited text, and the server cuts and stores its own 32-char context;\nthe client's words are never stored truth. The caps are the schema's:\n``quote`` at the kernel's ``MAX_QUOTE_LENGTH`` (2000), ``body`` at\n10000 chars, an empty body refused. The context fields cap at 64\nchars: exactly the shipped client's selection window\n(``SELECTION_CONTEXT_CHARACTERS`` in the writing web anchor map),\ntwice the 32-char context the server cuts and stores -- anything\nlonger has no legitimate producer and only costs resolver fold work.",
         "properties": {
           "body": {
             "maxLength": 10000,
@@ -5570,6 +5570,7 @@
           "context_after": {
             "anyOf": [
               {
+                "maxLength": 64,
                 "type": "string"
               },
               {
@@ -5581,6 +5582,7 @@
           "context_before": {
             "anyOf": [
               {
+                "maxLength": 64,
                 "type": "string"
               },
               {

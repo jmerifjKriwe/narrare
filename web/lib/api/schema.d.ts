@@ -5051,7 +5051,11 @@ export interface components {
          *     cited text, and the server cuts and stores its own 32-char context;
          *     the client's words are never stored truth. The caps are the schema's:
          *     ``quote`` at the kernel's ``MAX_QUOTE_LENGTH`` (2000), ``body`` at
-         *     10000 chars, an empty body refused.
+         *     10000 chars, an empty body refused. The context fields cap at 64
+         *     chars: exactly the shipped client's selection window
+         *     (``SELECTION_CONTEXT_CHARACTERS`` in the writing web anchor map),
+         *     twice the 32-char context the server cuts and stores -- anything
+         *     longer has no legitimate producer and only costs resolver fold work.
          */
         SceneCommentCreate: {
             /** Body */
