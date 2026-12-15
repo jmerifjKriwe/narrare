@@ -31,7 +31,7 @@ from app.api.main import app
 from app.capabilities.prompts import service as prompts_service
 from app.capabilities.prompts.router import live_test_prompt
 from app.kernel.auth import LOCAL_USER_ID
-from app.kernel.contracts.models import Chapter, Chunk, Document, Entity, Novel, Scene, User
+from app.kernel.contracts.models import Chapter, Chunk, Document, Entity, Novel, Scene, Series, User
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
 from app.kernel.embeddings import FakeEmbeddingProvider, get_embedding_provider
@@ -996,3 +996,120 @@ async def test_the_live_test_404s_and_holds_the_scope_rules() -> None:
         )
         assert foreign_test.status_code == 422
         assert foreign_test.json()["detail"]["reason"] == "unknown-novel"
+
+
+async def _series_volume(*, inherit: bool = True) -> tuple[UUID, UUID]:
+    """One owned series and a linked volume, direct rows (fix round 1)."""
+
+    async with Session() as session:
+        series = Series(user_id=LOCAL_USER_ID, title="Echo")
+        session.add(series)
+        await session.flush()
+        novel = Novel(
+            user_id=LOCAL_USER_ID,
+            title="Band Zwei",
+            series_id=series.id,
+            inherit_series_voice=inherit,
+        )
+        session.add(novel)
+        await session.commit()
+        return series.id, novel.id
+
+
+async def test_the_preview_renders_the_series_effective_at_the_volumes_scope() -> None:
+    """Fix round 1 (I-1): the preview's saved effective honors the series tier.
+
+    With a series override saved, the draftless preview at the member
+    volume's scope (novel + series carried) renders the series source;
+    the same preview without the series context renders the bundled
+    template the global tier answers with.
+    """
+    series_id, novel_id = await _series_volume()
+    async with _client() as client:
+        saved = await client.put(
+            f"/api/prompts/{CONTINUATION}",
+            json={"content": "SERIES-PREVIEW: {{ tail }}", "series_id": str(series_id)},
+        )
+        assert saved.status_code == 200, saved.text
+        with_series = await client.post(
+            f"/api/prompts/{CONTINUATION}/preview",
+            params={"novel_id": str(novel_id), "series_id": str(series_id)},
+        )
+        without_series = await client.post(
+            f"/api/prompts/{CONTINUATION}/preview",
+            params={"novel_id": str(novel_id)},
+        )
+    assert with_series.status_code == 200, with_series.text
+    assert with_series.json()["rendered"].startswith("SERIES-PREVIEW:")
+    assert without_series.status_code == 200, without_series.text
+    assert "SERIES-PREVIEW" not in without_series.json()["rendered"]
+
+
+async def test_a_live_test_at_a_volume_s_scope_rides_the_series_tier_and_its_includes() -> None:
+    """Fix round 1 (I-1): entry template and includes resolve at the request's
+    series scope — the tier the editor showed — never the scene novel's own
+    derivation alone. The novel's own include row still outranks the series
+    row inside the chain (novel -> series -> global)."""
+    series_id, novel_id = await _series_volume()
+    chapter_id = await _chapter(novel_id)
+    await _scene(chapter_id, "Der Hafen lag im Dunkel.")
+    async with Session() as session:
+        templates = PromptTemplateRepository(session, LOCAL_USER_ID)
+        await templates.save(
+            CONTINUATION,
+            "TOP {% include 'knowledge.extract-entities' %}",
+            None,
+            series_id=series_id,
+        )
+        await templates.save(EXTRACT, "SERIES-INCLUDE {{ tail }}", None, series_id=series_id)
+        await templates.save(EXTRACT, "NOVEL-INCLUDE {{ tail }}", novel_id)
+        await session.commit()
+
+    async with _client() as client:
+        with_series = await client.post(
+            f"/api/prompts/{CONTINUATION}/live-test",
+            json={"novel_id": str(novel_id), "series_id": str(series_id)},
+        )
+        assert with_series.status_code == 200, with_series.text
+        prompts_service._LIVE_TEST_LAST.clear()  # pyright: ignore[reportPrivateUsage]
+        without_series = await client.post(
+            f"/api/prompts/{CONTINUATION}/live-test", json={"novel_id": str(novel_id)}
+        )
+        assert without_series.status_code == 200, without_series.text
+
+    rows = await _audit_rows()
+    assert len(rows) == 2
+    by_marker = {("SERIES" if "TOP" in row["prompt_text"] else "PLAIN"): row for row in rows}
+    series_row = by_marker["SERIES"]
+    assert "NOVEL-INCLUDE" in series_row["prompt_text"]
+    assert "SERIES-INCLUDE" not in series_row["prompt_text"]
+    assert "SERIES-INCLUDE" not in by_marker["PLAIN"]["prompt_text"]
+    assert "TOP" not in by_marker["PLAIN"]["prompt_text"]
+
+
+async def test_a_live_test_naming_a_series_the_volume_does_not_inherit_is_refused() -> None:
+    """Fix round 1 (I-1): the request's series context must be the volume's
+    own inherited series — a foreign series, or any series without its
+    volume, is the named 422 and no provider call lands."""
+    series_id, novel_id = await _series_volume()
+    chapter_id = await _chapter(novel_id)
+    await _scene(chapter_id, "Der Hafen lag im Dunkel.")
+    async with Session() as session:
+        other = Series(user_id=LOCAL_USER_ID, title="Fremde Reihe")
+        session.add(other)
+        await session.commit()
+        other_id = other.id
+
+    async with _client() as client:
+        foreign = await client.post(
+            f"/api/prompts/{CONTINUATION}/live-test",
+            json={"novel_id": str(novel_id), "series_id": str(other_id)},
+        )
+        assert foreign.status_code == 422
+        assert foreign.json()["detail"]["reason"] == "series-scope"
+        orphan = await client.post(
+            f"/api/prompts/{CONTINUATION}/live-test", json={"series_id": str(series_id)}
+        )
+        assert orphan.status_code == 422
+        assert orphan.json()["detail"]["reason"] == "series-scope"
+    assert await _audit_rows() == []

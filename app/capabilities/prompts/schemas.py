@@ -22,21 +22,23 @@ class PromptVariable(BaseModel):
 class PromptOverride(BaseModel):
     """The override in force for the scope: which tier answered, its content."""
 
-    scope: Literal["global", "novel"]
+    scope: Literal["global", "series", "novel"]
     content: str
 
 
 class PromptSummary(BaseModel):
-    """One bundled key in the list, with its two override tiers as facts.
+    """One bundled key in the list, with its override tiers as facts.
 
     ``override_novel`` is meaningful only when the read carried a
     ``novel_id``; without one there is no novel tier to ask.
+    ``override_series`` likewise rides the ``series_id`` read.
     """
 
     key: str
     novel_scopable: bool
     override_global: bool
     override_novel: bool
+    override_series: bool = False
     bundled_summary: str
 
 
@@ -51,10 +53,16 @@ class PromptDetail(BaseModel):
 
 
 class PromptSave(BaseModel):
-    """One override write. ``novel_id`` absent or null saves the global tier."""
+    """One override write, in exactly one scope.
+
+    ``novel_id`` saves that novel's tier, ``series_id`` the series
+    tier — at most one scope may be named; both absent or null saves
+    the global tier.
+    """
 
     content: str
     novel_id: UUID | None = None
+    series_id: UUID | None = None
 
 
 class PromptDiff(BaseModel):
@@ -147,10 +155,14 @@ class PromptPreview(BaseModel):
 
 class PromptLiveTestBody(BaseModel):
     """The live test's body: the editor draft (absent = the saved effective)
-    and the scope. An absent body altogether tests the saved effective too."""
+    and the scope. ``series_id`` rides beside ``novel_id`` when the volume
+    inherits that series' voice — the chain then resolves novel ->
+    series -> global exactly as the production render does. An absent
+    body altogether tests the saved effective too."""
 
     content: str | None = None
     novel_id: UUID | None = None
+    series_id: UUID | None = None
 
 
 class PromptCodedDetail(BaseModel):

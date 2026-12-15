@@ -306,6 +306,10 @@ function SettingsForm({
   const [role, setRole] = useState<string | null>(baseline.ai_role);
   const [canon, setCanon] = useState<number | null>(baseline.canon_strictness);
   const [seriesId, setSeriesId] = useState<string | null>(novel.series_id ?? null);
+  // The series-voice opt-out (Contract 2.6 Task 5): seeded from the
+  // frozen baseline like every other answer; the switch stands in
+  // section 4 and rides the PATCH only when it moves.
+  const [inheritVoice, setInheritVoice] = useState(baseline.inherit_series_voice);
   // The link's baseline — the select's value at mount (or the adoption
   // below when the list arrives late). The diff compares against it, so
   // a late list never reads as a typed change.
@@ -358,6 +362,7 @@ function SettingsForm({
     role !== baseline.ai_role ||
     canon !== baseline.canon_strictness ||
     seriesId !== seriesBaseline.current ||
+    inheritVoice !== baseline.inherit_series_voice ||
     (seriesId !== null && volumeValue !== baseline.series_volume);
 
   // A refetch that lands while the dialog stands (#1360): adopt the newer
@@ -385,6 +390,7 @@ function SettingsForm({
     seriesBaseline.current = arriving.series_id;
     seriesTouched.current = false;
     setSeriesId(arriving.series_id);
+    setInheritVoice(arriving.inherit_series_voice);
   }
 
   const titleRef = useRef<HTMLInputElement | null>(null);
@@ -449,6 +455,9 @@ function SettingsForm({
       else if (volume !== baseline.series_volume) changes.series_volume = volume;
     } else if (seriesId !== null && volume !== baseline.series_volume) {
       changes.series_volume = volume;
+    }
+    if (inheritVoice !== baseline.inherit_series_voice) {
+      changes.inherit_series_voice = inheritVoice;
     }
 
     // Nothing carried is no write — the pristine save closes honestly.
@@ -1051,7 +1060,47 @@ function SettingsForm({
                     </button>
                   </p>
                 )}
-
+              </div>
+              {/* The series-voice inheritance switch (Contract 2.6
+                  Task 5): while it stands, this volume's continuation
+                  reads the series prompt tier behind its own row;
+                  switched off, the series tier is skipped outright.
+                  A standalone book has no series voice to inherit —
+                  the switch rests disabled until the link stands. */}
+              <div className="border-t border-rule pt-4 md:col-span-12">
+                <div className="flex items-center justify-between gap-4">
+                  <span
+                    id={`${headingId}-inherit-label`}
+                    className="text-label font-medium text-foreground"
+                  >
+                    {t("writing.settings.inheritSeriesVoice")}
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={inheritVoice}
+                    aria-labelledby={`${headingId}-inherit-label`}
+                    disabled={seriesId === null}
+                    onClick={() => setInheritVoice((value) => !value)}
+                    className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${
+                      inheritVoice ? "bg-cover-sepia" : "bg-surface-container-highest"
+                    } ${seriesId === null ? "cursor-not-allowed opacity-50" : "cursor-pointer"} ${FOCUS}`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-cover-sepia-ink transition-transform ${
+                        inheritVoice ? "translate-x-4" : ""
+                      }`}
+                    />
+                  </button>
+                </div>
+                <p className="mt-1.5 text-meta text-muted">
+                  {t(
+                    seriesId === null
+                      ? "writing.settings.inheritSeriesVoiceStandalone"
+                      : "writing.settings.inheritSeriesVoiceNote",
+                  )}
+                </p>
               </div>
             </div>
           </section>

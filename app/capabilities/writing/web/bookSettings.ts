@@ -97,6 +97,7 @@ export type NovelBaseline = {
   canon_strictness: number | null;
   series_volume: number | null;
   series_id: string | null;
+  inherit_series_voice: boolean;
 };
 
 /** What a baseline is read from — the novel row's shape (NovelRead), the
@@ -115,6 +116,7 @@ export type NovelBaselineSource = {
   canon_strictness?: number | null;
   series_volume?: number | null;
   series_id?: string | null;
+  inherit_series_voice?: boolean | null;
 };
 
 /** The stored answers as one snapshot — the form's mount seed and the
@@ -134,6 +136,7 @@ export function novelBaseline(row: NovelBaselineSource): NovelBaseline {
     canon_strictness: row.canon_strictness ?? null,
     series_volume: row.series_volume ?? null,
     series_id: row.series_id ?? null,
+    inherit_series_voice: row.inherit_series_voice ?? true,
   };
 }
 
@@ -160,6 +163,7 @@ export function sameNovelBaseline(a: NovelBaseline, b: NovelBaseline): boolean {
     a.ai_role === b.ai_role &&
     a.canon_strictness === b.canon_strictness &&
     a.series_volume === b.series_volume &&
-    a.series_id === b.series_id
+    a.series_id === b.series_id &&
+    a.inherit_series_voice === b.inherit_series_voice
   );
 }

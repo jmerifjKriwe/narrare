@@ -256,3 +256,59 @@ async def test_prior_volume_blurbs_repository_returns_earlier_volumes_descending
         (2, "Band 2", "Zweiter Band Inhalt."),
         (1, "Band 1", VOL1_BLURB),
     ]
+
+async def test_continuation_prompt_uses_series_prompt_override_unless_volume_opted_out() -> None:
+    """The series prompt tier rides continuation only while the volume inherits.
+
+    A series-level ``writing.continuation`` override reaches Vol 2's
+    rendered prompt; a novel-level override on Vol 2 outranks it; and
+    once Vol 2 opts out (``inherit_series_voice = False``) the series
+    tier is skipped outright — the render falls to the bundled chain
+    exactly as if no series row existed.
+    """
+    from app.kernel.prompts.models import PromptTemplateRepository
+
+    async with _client() as client:
+        ids = await _series_with_volumes(client, count=2)
+        scene_id = await _scene_with_body(client, ids["vol2_id"], "Der See liegt still.")
+        async with Session() as session:
+            repo = PromptTemplateRepository(session, LOCAL_USER_ID)
+            await repo.save(
+                "writing.continuation",
+                "SERIESVOICE {{ novel_title }} {{ tail }}",
+                None,
+                series_id=UUID(str(ids["series_id"])),
+            )
+            await session.commit()
+
+    prompt = await _prompt_for(scene_id)
+    assert "SERIESVOICE" in prompt
+
+    # The volume's own override outranks the series tier.
+    async with Session() as session:
+        repo = PromptTemplateRepository(session, LOCAL_USER_ID)
+        await repo.save(
+            "writing.continuation",
+            "VOLUMEVOICE {{ novel_title }} {{ tail }}",
+            UUID(str(ids["vol2_id"])),
+        )
+        await session.commit()
+    prompt = await _prompt_for(scene_id)
+    assert "VOLUMEVOICE" in prompt
+    assert "SERIESVOICE" not in prompt
+
+    # Opting out skips the series tier; the volume override still stands,
+    # so clear it and watch the opt-out fall through to bundled.
+    async with _client() as client:
+        opted = await client.patch(
+            f"/api/writing/novels/{ids['vol2_id']}",
+            json={"inherit_series_voice": False},
+        )
+        assert opted.status_code == 200, opted.text
+        assert opted.json()["inherit_series_voice"] is False
+    async with Session() as session:
+        repo = PromptTemplateRepository(session, LOCAL_USER_ID)
+        assert await repo.delete("writing.continuation", UUID(str(ids["vol2_id"]))) is True
+        await session.commit()
+    prompt = await _prompt_for(scene_id)
+    assert "SERIESVOICE" not in prompt

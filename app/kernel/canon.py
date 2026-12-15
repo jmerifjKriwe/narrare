@@ -146,6 +146,16 @@ class EffectiveCanonRepository(ScopedRepository[Entity]):
             select(Novel).where(Novel.id == novel_id, Novel.user_id == self.user_id)
         )
 
+    async def owned_novel(self, novel_id: UUID) -> Novel | None:
+        """The novel row scoped to this user (the public ownership read).
+
+        Cross-capability callers that must prove a novel is the caller's
+        before reading its series link (the prompts live test's series
+        context, fix round 1) ride this instead of hand-writing a
+        ``user_id`` comparison outside a repository (Rule 4).
+        """
+        return await self._owned_novel(novel_id)
+
     async def get_series(self, series_id: UUID) -> Series | None:
         """The series row scoped to this user, canon or no canon.
 

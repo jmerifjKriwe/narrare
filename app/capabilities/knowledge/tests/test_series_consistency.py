@@ -237,3 +237,44 @@ def test_cap_grounding_keeps_mentioned_volume_entity_at_the_cap_boundary() -> No
         limit=len("[Volume] Zed Band (character)"),
     )
     assert [name for name, _, _ in ranked] == ["Zed Band"]
+
+
+async def test_series_prompt_override_is_covered_by_the_run_fingerprint() -> None:
+    """Rule 7 end to end (Contract 2.6 Task 5): a series-level override of
+    ``knowledge.check-consistency`` is the prompt the run asked under —
+    the recorded ``prompt_version`` is the fingerprint computed with the
+    series context, and the audited provider prompt carries the series
+    text. A series-less walk fingerprints differently."""
+    from app.capabilities.knowledge.prompts import CONSISTENCY_KEY
+    from app.kernel.prompts import get_registry, prompt_fingerprint
+    from app.kernel.prompts.models import PromptTemplateRepository
+
+    async with _client() as client:
+        ids = await _series_with_volumes(client)
+        await _novel_chapters(client, ids["vol2_id"], CONTRADICTING_BODIES)
+        bundled = get_registry().spec(CONSISTENCY_KEY).template
+        async with Session() as session:
+            await PromptTemplateRepository(session, LOCAL_USER_ID).save(
+                CONSISTENCY_KEY,
+                "SERIENCHECK\n" + bundled,
+                None,
+                series_id=UUID(ids["series_id"]),
+            )
+            await session.commit()
+        await _enqueue_and_run(client, ids["vol2_id"])
+
+    assert "SERIENCHECK" in await _audit_prompt()
+    [(prompt_version,)] = rows("SELECT prompt_version FROM analysis_runs")
+    async with Session() as session:
+        with_series = await prompt_fingerprint(
+            session,
+            LOCAL_USER_ID,
+            CONSISTENCY_KEY,
+            UUID(ids["vol2_id"]),
+            series_id=UUID(ids["series_id"]),
+        )
+        without_series = await prompt_fingerprint(
+            session, LOCAL_USER_ID, CONSISTENCY_KEY, UUID(ids["vol2_id"])
+        )
+    assert prompt_version == with_series
+    assert prompt_version != without_series

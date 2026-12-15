@@ -455,11 +455,12 @@ async def test_two_saves_racing_on_an_empty_scope_both_land(
     async def held_row(
         self: PromptTemplateRepository,
         prompt_key: str,
-        novel_id: UUID | None,
+        novel_id: UUID | None = None,
         *,
+        series_id: UUID | None = None,
         fresh: bool = False,
     ) -> object:
-        snapshot = await original_row(self, prompt_key, novel_id, fresh=fresh)
+        snapshot = await original_row(self, prompt_key, novel_id, series_id=series_id, fresh=fresh)
         if stale_sessions and self.session is stale_sessions[0] and snapshot is None:
             # Only the stale read waits: the atomic save's re-read after its
             # upsert already sees a row and must pass through untouched.
@@ -485,3 +486,118 @@ async def test_two_saves_racing_on_an_empty_scope_both_land(
     rows = await _rows()
     assert len(rows) == 1
     assert rows[0][2] in ("the stale save", "the fresh save")
+
+
+# --- the series tier (Contract 2.6 Task 5) ----------------------------------
+
+
+async def _series(user_id: UUID = LOCAL_USER_ID, title: str = "Echo") -> UUID:
+    """One series row for ``user_id``, its id back."""
+    from app.kernel.contracts.models import Series
+
+    async with Session() as session:
+        series = Series(user_id=user_id, title=title)
+        session.add(series)
+        await session.commit()
+        return series.id
+
+
+async def test_a_series_override_saves_shows_in_the_detail_and_resets() -> None:
+    """PUT with ``series_id`` writes the series tier; the reset removes only it.
+
+    The detail at series scope answers scope ``series``; a volume read
+    carrying both ids resolves novel -> series -> global; the list
+    facts name the series tier; and after the series reset the volume
+    falls back to the global row, which the series writes never touched.
+    """
+    series_id = await _series()
+    volume_id = await _novel()
+    async with _client() as client:
+        saved = await client.put(
+            f"/api/prompts/{CONTINUATION}",
+            json={
+                "content": "Series: {{ novel_title }} — write on.",
+                "series_id": str(series_id),
+            },
+        )
+        assert saved.status_code == 200, saved.text
+        assert saved.json()["override"]["scope"] == "series"
+
+        await client.put(
+            f"/api/prompts/{CONTINUATION}",
+            json={"content": "Global: {{ novel_title }} — write on."},
+        )
+        at_series = await client.get(
+            f"/api/prompts/{CONTINUATION}", params={"series_id": str(series_id)}
+        )
+        assert at_series.json()["override"]["scope"] == "series"
+        at_volume = await client.get(
+            f"/api/prompts/{CONTINUATION}",
+            params={"novel_id": str(volume_id), "series_id": str(series_id)},
+        )
+        assert at_volume.json()["override"]["scope"] == "series"
+        assert "Series:" in at_volume.json()["effective_content"]
+
+        listed = await client.get("/api/prompts", params={"series_id": str(series_id)})
+        assert listed.status_code == 200
+        summary = next(row for row in listed.json() if row["key"] == CONTINUATION)
+        assert summary["override_series"] is True
+        assert summary["override_global"] is True
+
+        reset = await client.delete(
+            f"/api/prompts/{CONTINUATION}", params={"series_id": str(series_id)}
+        )
+        assert reset.status_code == 204
+        after = await client.get(
+            f"/api/prompts/{CONTINUATION}",
+            params={"novel_id": str(volume_id), "series_id": str(series_id)},
+        )
+        assert after.json()["override"]["scope"] == "global"
+        assert "Global:" in after.json()["effective_content"]
+
+
+async def test_a_series_id_of_another_user_is_a_404() -> None:
+    """A foreign series id names nothing the caller may read or write.
+
+    The kernel's ``get_series`` is the ownership read: another user's
+    series answers the same 404 as an invented one, on the write and
+    on the read alike, and no row is stored.
+    """
+    await seed_user(UUID("00000000-0000-0000-0000-000000000003"))
+    foreign = await _series(UUID("00000000-0000-0000-0000-000000000003"), "Fremd")
+    async with _client() as client:
+        saved = await client.put(
+            f"/api/prompts/{CONTINUATION}",
+            json={
+                "content": "Series: {{ novel_title }} — write on.",
+                "series_id": str(foreign),
+            },
+        )
+        assert saved.status_code == 404
+        fetched = await client.get(
+            f"/api/prompts/{CONTINUATION}", params={"series_id": str(foreign)}
+        )
+        assert fetched.status_code == 404
+        deleted = await client.delete(
+            f"/api/prompts/{CONTINUATION}", params={"series_id": str(foreign)}
+        )
+        assert deleted.status_code == 404
+    assert await _rows() == []
+
+
+async def test_naming_both_scopes_in_one_write_is_a_named_422() -> None:
+    """An override lives in one scope: novel and series together refuse."""
+    series_id = await _series()
+    volume_id = await _novel()
+    async with _client() as client:
+        saved = await client.put(
+            f"/api/prompts/{CONTINUATION}",
+            json={
+                "content": "Both: {{ novel_title }} — write on.",
+                "novel_id": str(volume_id),
+                "series_id": str(series_id),
+            },
+        )
+        assert saved.status_code == 422
+        assert saved.json()["detail"]["reason"] == "series-scope"
+    assert await _rows() == []

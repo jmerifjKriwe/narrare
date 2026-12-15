@@ -4,8 +4,8 @@
  * /series/$seriesId — editable title and description, the volumes in
  * number order with their word progress, the volume-number editor and
  * unlink, the honest duplicate feedback (409 title, 409 volume), the
- * delete flow with its canon choice (Task 3), and the voice slot Task
- * 5 populates. The API
+ * delete flow with its canon choice (Task 3), and the series voice
+ *  panel (Task 5). The API
  * client is mocked at its module boundary; the real stack's proof is
  * the E2E leg.
  */
@@ -56,6 +56,7 @@ function freshDetail(): SeriesDetail {
         word_count: 1200,
         target_words: 65000,
         blurb: "Der Anfang.",
+        inherit_series_voice: true,
       },
       {
         id: "n2",
@@ -65,12 +66,27 @@ function freshDetail(): SeriesDetail {
         word_count: 3400,
         target_words: 65000,
         blurb: null,
+        inherit_series_voice: false,
       },
     ],
   };
 }
 
 let detailState: SeriesDetail;
+let promptOverride: string | null = null;
+let promptPutStatus = 200;
+
+function promptDetail() {
+  return {
+    bundled_content: "Bundled {{ tail }}",
+    variables: [],
+    override:
+      promptOverride !== null
+        ? { scope: "series" as const, content: promptOverride }
+        : null,
+    effective_content: promptOverride ?? "Bundled {{ tail }}",
+  };
+}
 let patchSeriesStatus = 200;
 let patchNovelStatus = 200;
 let getStatus = 200;
@@ -106,12 +122,16 @@ function novelReply(overrides: Partial<Novel> = {}): Novel {
     created_at: "2026-11-01T10:00:00Z",
     updated_at: "2026-11-02T10:00:00Z",
     last_exported_at: null,
+    inherit_series_voice: true,
     ...overrides,
   };
 }
 
 function mockApi() {
   api.GET.mockImplementation(async (path: string) => {
+    if (path === "/api/prompts/{key}") {
+      return reply.get("/api/prompts/{key}", 200, promptDetail());
+    }
     if (path === "/api/knowledge/series/{series_id}/entities") {
       return reply.get("/api/knowledge/series/{series_id}/entities", 200, canonRows);
     }
@@ -172,7 +192,25 @@ function mockApi() {
       throw new Error(`unexpected PATCH: ${path}`);
     },
   );
+  api.PUT.mockImplementation(
+    async (path: string, init?: { body?: { content?: string; series_id?: string } }) => {
+      if (path === "/api/prompts/{key}") {
+        if (promptPutStatus !== 200) {
+          return reply.put("/api/prompts/{key}", 422, {
+            detail: { reason: "contract", detail: "refused" },
+          });
+        }
+        promptOverride = init?.body?.content ?? null;
+        return reply.put("/api/prompts/{key}", 200, promptDetail());
+      }
+      throw new Error(`unexpected PUT: ${path}`);
+    },
+  );
   api.DELETE.mockImplementation(async (path: string) => {
+    if (path === "/api/prompts/{key}") {
+      promptOverride = null;
+      return reply.delete("/api/prompts/{key}", 204, undefined);
+    }
     if (path === "/api/writing/series/{series_id}") {
       if (deleteStatus === 409) {
         return reply.delete("/api/writing/series/{series_id}", 409, {
@@ -236,6 +274,8 @@ beforeEach(() => {
   applyLocale("de");
   vi.stubGlobal("navigator", { language: "de-DE", languages: ["de-DE"] });
   detailState = freshDetail();
+  promptOverride = null;
+  promptPutStatus = 200;
   patchSeriesStatus = 200;
   patchNovelStatus = 200;
   getStatus = 200;
@@ -275,7 +315,8 @@ describe("the series canvas", () => {
     expect(rows[0]!.textContent).toContain(catalogText(de, "writing.shelf.status.draft"));
     expect(rows[1]!.textContent).toContain("3.400");
 
-    // The canon and voice slots stand honestly empty until their tasks.
+    // The canon slot stands honestly empty; the voice panel reads its
+    // (empty) series prompt beside it.
     expect(screen.getByText(catalogText(de, "writing.series.canon.heading"))).toBeTruthy();
     expect(screen.getByText(catalogText(de, "writing.series.voice.heading"))).toBeTruthy();
   });
@@ -434,5 +475,51 @@ describe("the series canvas", () => {
     );
     // The dialog stays open on the refusal - nothing was silently deleted.
     expect(screen.getByRole("alertdialog")).toBeTruthy();
+  });
+
+  it("saves and resets the series prompt override through the prompts door", async () => {
+    renderCanvas();
+    await screen.findByLabelText(catalogText(de, "writing.series.voice.label"));
+    const state = screen.getByTestId("series-voice-state");
+    expect(state.textContent).toBe(catalogText(de, "writing.series.voice.none"));
+    const save = screen.getByRole("button", {
+      name: catalogText(de, "writing.series.voice.save"),
+    }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+
+    fireEvent.change(screen.getByLabelText(catalogText(de, "writing.series.voice.label")), {
+      target: { value: "Serien-Stimme {{ tail }}" },
+    });
+    expect(save.disabled).toBe(false);
+    fireEvent.click(save);
+    await waitFor(() => expect(api.PUT).toHaveBeenCalledTimes(1));
+    expect(api.PUT.mock.calls[0]![1].body).toEqual({
+      content: "Serien-Stimme {{ tail }}",
+      series_id: "se1",
+    });
+    expect(await screen.findByText(catalogText(de, "writing.series.voice.saved"))).toBeTruthy();
+    expect(screen.getByTestId("series-voice-state").textContent).toBe(
+      catalogText(de, "writing.series.voice.active"),
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: catalogText(de, "writing.series.voice.reset") }),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("series-voice-state").textContent).toBe(
+        catalogText(de, "writing.series.voice.none"),
+      ),
+    );
+    expect(api.DELETE.mock.calls.some(([p]) => p === "/api/prompts/{key}")).toBe(true);
+  });
+
+  it("keeps the draft and shows the error line when the gate refuses the save", async () => {
+    promptPutStatus = 422;
+    renderCanvas();
+    const field = await screen.findByLabelText(catalogText(de, "writing.series.voice.label"));
+    fireEvent.change(field, { target: { value: "Kaputt {{ missing }}" } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.series.voice.save") }));
+    expect(await screen.findByText(catalogText(de, "writing.series.voice.error"))).toBeTruthy();
+    expect((field as HTMLTextAreaElement).value).toBe("Kaputt {{ missing }}");
   });
 });

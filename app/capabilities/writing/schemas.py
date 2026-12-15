@@ -82,6 +82,10 @@ class NovelRead(BaseModel):
     series_id: UUID | None = None
     series_title: str | None = None
     series_volume: int | None = None
+    # Whether this volume inherits the series voice/prompt rules
+    # (Contract 2.6 Task 5); the column defaults True, so a linked book
+    # inherits unless its settings say otherwise.
+    inherit_series_voice: bool = True
     archived_at: datetime | None = None
     # The word pair's second figure: the target the wizard bound (or a
     # later dialog sets), read straight off the row. None until the book
@@ -131,6 +135,9 @@ class NovelUpdate(BaseModel):
     status: str | None = None
     series_id: UUID | None = None
     series_volume: int | None = None
+    # The series-voice opt-out (Contract 2.6 Task 5): carried only,
+    # never clearable — a null is refused by name at the boundary.
+    inherit_series_voice: bool | None = None
     archived_at: datetime | None = None
     target_words: int | None = None
     author_typology: str | None = None
@@ -164,8 +171,7 @@ class SeriesRead(BaseModel):
 
 class SeriesVolumeRead(BaseModel):
     """One volume on the series canvas: the book's own facts plus its
-    derived word count (Task 1 ships this shape without
-    ``inherit_series_voice`` — that column lands with Task 5)."""
+    derived word count and its series-voice opt-out (Task 5)."""
 
     id: UUID
     title: str
@@ -174,6 +180,7 @@ class SeriesVolumeRead(BaseModel):
     word_count: int = 0
     target_words: int | None = None
     blurb: str | None = None
+    inherit_series_voice: bool = True
 
 
 class SeriesDetailRead(SeriesRead):

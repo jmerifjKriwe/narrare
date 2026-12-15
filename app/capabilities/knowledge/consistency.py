@@ -256,10 +256,22 @@ async def check_consistency(
     # saved between groups cannot move the provider prompt away from the
     # recorded ``prompt_version`` (READ COMMITTED — the re-read would land on
     # the newer row). The hash is computed over the same map the renders use.
-    sources = await prompt_sources(session, owner(job), CONSISTENCY_KEY, novel_id)
+    # The series tier rides every versioned walk for a series novel
+    # (Contract 2.6 Task 5, Rule 7): a series override the run asked
+    # under is inside the recorded fingerprint and the snapshot below.
+    sources = await prompt_sources(
+        session, owner(job), CONSISTENCY_KEY, novel_id, series_id=novel.series_id
+    )
     identity = PromptIdentity(
         CONSISTENCY_KEY,
-        await prompt_fingerprint(session, owner(job), CONSISTENCY_KEY, novel_id, sources=sources),
+        await prompt_fingerprint(
+            session,
+            owner(job),
+            CONSISTENCY_KEY,
+            novel_id,
+            series_id=novel.series_id,
+            sources=sources,
+        ),
     )
     run = await start_run(
         session,

@@ -8,9 +8,10 @@
  * with word progress, the volume-number editor and the unlink, the
  * shared-canon summary (Task 3, read through the typed client), and
  * the safe delete with its explicit canon choice (books remain
- * standalone). The series voice/prompt section stays an honest slot
- * below - Task 5 populates the voice rules; no Wave 3.8 placeholder
- * data is invented here.
+ * standalone). The series voice/prompt section (Task 5) carries the
+ * series-level ``writing.continuation`` override through the prompts
+ * door: volumes inherit it unless their own row or their opt-out
+ * says otherwise. No Wave 3.8 placeholder data is invented here.
  *
  * Token utilities only, on the shell's primitives (Dialog, Button,
  * Input). Duplicate feedback is honest: a 409 title and a 409 volume
@@ -37,8 +38,11 @@ import { progress } from "./shelf";
 import { ProgressTrack, StatusPill } from "./ShelfBookCard";
 import {
   useDeleteSeries,
+  useResetSeriesPrompt,
+  useSaveSeriesPrompt,
   useSeriesCanonQuery,
   useSeriesDetailQuery,
+  useSeriesPromptQuery,
   useUpdateNovel,
   useUpdateSeries,
 } from "./workspace";
@@ -321,13 +325,7 @@ function SeriesCanvas({ detail }: { detail: SeriesDetail }) {
         )}
       </section>
 
-      {/* Task 5's slot: the series voice and prompt rules. */}
-      <section aria-labelledby="series-voice-heading" className="space-y-3 border-t border-rule pt-6">
-        <h2 id="series-voice-heading" className={`${SERIF} text-title font-semibold text-primary`}>
-          {t("writing.series.voice.heading")}
-        </h2>
-        <p className="text-body text-muted">{t("writing.series.voice.slot")}</p>
-      </section>
+      <SeriesVoicePanel seriesId={detail.id} />
 
       <footer className="border-t border-rule pt-6">
         <Button variant="destructive" size="md" onClick={openDelete}>
@@ -568,5 +566,134 @@ function VolumeRow({ volume, seriesId }: { volume: SeriesVolume; seriesId: strin
         </p>
       )}
     </li>
+  );
+}
+
+/** The series voice panel (Contract 2.6 Task 5): the series-level
+ *  ``writing.continuation`` override, read and written through the
+ *  prompts door at the series scope. Volumes inherit it behind their
+ *  own row and ahead of the global tier — unless a volume opted out
+ *  in its book settings. The draft stands local until Speichern; a
+ *  gate refusal keeps it and shows the error line. */
+function SeriesVoicePanel({ seriesId }: { seriesId: string }) {
+  const t = useTranslation();
+  const prompt = useSeriesPromptQuery(seriesId);
+  const savePrompt = useSaveSeriesPrompt();
+  const resetPrompt = useResetSeriesPrompt();
+  const [draft, setDraft] = useState<string | null>(null);
+  const [notice, setNotice] = useState<"saved" | "failed" | null>(null);
+
+  const detail = prompt.data;
+  const seriesContent =
+    detail?.override?.scope === "series" ? detail.override.content : null;
+  const text = draft ?? seriesContent ?? "";
+  const dirty = text.trim() !== "" && text !== (seriesContent ?? "");
+  const busy = savePrompt.isPending || resetPrompt.isPending;
+
+  function save() {
+    if (!dirty || busy) return;
+    setNotice(null);
+    savePrompt.mutate(
+      { seriesId, content: text },
+      {
+        onSuccess: () => {
+          setDraft(null);
+          setNotice("saved");
+        },
+        onError: () => setNotice("failed"),
+      },
+    );
+  }
+
+  function reset() {
+    if (busy) return;
+    setNotice(null);
+    resetPrompt.mutate(
+      { seriesId },
+      {
+        onSuccess: () => setDraft(null),
+        onError: () => setNotice("failed"),
+      },
+    );
+  }
+
+  return (
+    <section aria-labelledby="series-voice-heading" className="space-y-3 border-t border-rule pt-6">
+      <h2 id="series-voice-heading" className={`${SERIF} text-title font-semibold text-primary`}>
+        {t("writing.series.voice.heading")}
+      </h2>
+      <p className="text-body text-muted">{t("writing.series.voice.description")}</p>
+      {prompt.isPending ? (
+        <p className="text-meta text-muted">{t("writing.series.loading")}</p>
+      ) : prompt.isError || detail === undefined ? (
+        <div className="space-y-2">
+          <p role="alert" className="text-meta text-danger">
+            {t("writing.series.voice.error")}
+          </p>
+          <Button variant="secondary" size="sm" onClick={() => void prompt.refetch()}>
+            {t("writing.series.voice.retry")}
+          </Button>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          <p data-testid="series-voice-state" className="text-meta text-muted">
+            {seriesContent !== null
+              ? t("writing.series.voice.active")
+              : t("writing.series.voice.none")}
+          </p>
+          <div className="space-y-1.5">
+            <label htmlFor="series-voice-prompt" className="block text-label font-medium text-foreground">
+              {t("writing.series.voice.label")}
+            </label>
+            <textarea
+              id="series-voice-prompt"
+              rows={6}
+              value={text}
+              placeholder={detail.bundled_content.slice(0, 240)}
+              disabled={busy}
+              onChange={(event) => {
+                setDraft(event.target.value);
+                setNotice(null);
+              }}
+              className={`w-full rounded-[var(--radius-control)] border border-border bg-card px-3 py-2 font-mono text-body text-foreground ${FOCUS}`}
+            />
+          </div>
+          {notice === "saved" && (
+            <p role="status" className="text-meta text-muted">
+              {t("writing.series.voice.saved")}
+            </p>
+          )}
+          {notice === "failed" && (
+            <p role="alert" className="text-meta text-danger">
+              {t("writing.series.voice.error")}
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="primary"
+              size="md"
+              busy={savePrompt.isPending}
+              busyLabel={t("writing.settings.busy")}
+              disabled={!dirty || busy}
+              onClick={save}
+            >
+              {t("writing.series.voice.save")}
+            </Button>
+            {seriesContent !== null && (
+              <Button
+                variant="secondary"
+                size="md"
+                busy={resetPrompt.isPending}
+                busyLabel={t("writing.settings.busy")}
+                disabled={busy}
+                onClick={reset}
+              >
+                {t("writing.series.voice.reset")}
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+    </section>
   );
 }

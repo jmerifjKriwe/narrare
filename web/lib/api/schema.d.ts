@@ -983,7 +983,7 @@ export interface paths {
         };
         /**
          * List Prompts
-         * @description Every bundled prompt with its facts and its two override tiers.
+         * @description Every bundled prompt with its facts and its override tiers.
          */
         get: operations["list_prompts_api_prompts_get"];
         put?: never;
@@ -4168,6 +4168,11 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Inherit Series Voice
+             * @default true
+             */
+            inherit_series_voice: boolean;
             /** Language */
             language: string | null;
             /** Last Exported At */
@@ -4238,6 +4243,8 @@ export interface components {
             dramatic_form?: string | null;
             /** Genre */
             genre?: string | null;
+            /** Inherit Series Voice */
+            inherit_series_voice?: boolean | null;
             /** Language */
             language?: string | null;
             /** Series Id */
@@ -4390,13 +4397,18 @@ export interface components {
         /**
          * PromptLiveTestBody
          * @description The live test's body: the editor draft (absent = the saved effective)
-         *     and the scope. An absent body altogether tests the saved effective too.
+         *     and the scope. ``series_id`` rides beside ``novel_id`` when the volume
+         *     inherits that series' voice — the chain then resolves novel ->
+         *     series -> global exactly as the production render does. An absent
+         *     body altogether tests the saved effective too.
          */
         PromptLiveTestBody: {
             /** Content */
             content?: string | null;
             /** Novel Id */
             novel_id?: string | null;
+            /** Series Id */
+            series_id?: string | null;
         };
         /**
          * PromptOverride
@@ -4409,7 +4421,7 @@ export interface components {
              * Scope
              * @enum {string}
              */
-            scope: "global" | "novel";
+            scope: "global" | "series" | "novel";
         };
         /**
          * PromptPreview
@@ -4479,20 +4491,27 @@ export interface components {
         };
         /**
          * PromptSave
-         * @description One override write. ``novel_id`` absent or null saves the global tier.
+         * @description One override write, in exactly one scope.
+         *
+         *     ``novel_id`` saves that novel's tier, ``series_id`` the series
+         *     tier — at most one scope may be named; both absent or null saves
+         *     the global tier.
          */
         PromptSave: {
             /** Content */
             content: string;
             /** Novel Id */
             novel_id?: string | null;
+            /** Series Id */
+            series_id?: string | null;
         };
         /**
          * PromptSummary
-         * @description One bundled key in the list, with its two override tiers as facts.
+         * @description One bundled key in the list, with its override tiers as facts.
          *
          *     ``override_novel`` is meaningful only when the read carried a
          *     ``novel_id``; without one there is no novel tier to ask.
+         *     ``override_series`` likewise rides the ``series_id`` read.
          */
         PromptSummary: {
             /** Bundled Summary */
@@ -4505,6 +4524,11 @@ export interface components {
             override_global: boolean;
             /** Override Novel */
             override_novel: boolean;
+            /**
+             * Override Series
+             * @default false
+             */
+            override_series: boolean;
         };
         /**
          * PromptVariable
@@ -5497,8 +5521,7 @@ export interface components {
         /**
          * SeriesVolumeRead
          * @description One volume on the series canvas: the book's own facts plus its
-         *     derived word count (Task 1 ships this shape without
-         *     ``inherit_series_voice`` — that column lands with Task 5).
+         *     derived word count and its series-voice opt-out (Task 5).
          */
         SeriesVolumeRead: {
             /** Blurb */
@@ -5508,6 +5531,11 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Inherit Series Voice
+             * @default true
+             */
+            inherit_series_voice: boolean;
             /** Series Volume */
             series_volume?: number | null;
             /** Status */
@@ -8887,6 +8915,7 @@ export interface operations {
         parameters: {
             query?: {
                 novel_id?: string | null;
+                series_id?: string | null;
             };
             header?: never;
             path?: never;
@@ -8918,6 +8947,7 @@ export interface operations {
         parameters: {
             query?: {
                 novel_id?: string | null;
+                series_id?: string | null;
             };
             header?: never;
             path: {
@@ -9004,6 +9034,7 @@ export interface operations {
         parameters: {
             query?: {
                 novel_id?: string | null;
+                series_id?: string | null;
             };
             header?: never;
             path: {
@@ -9044,6 +9075,7 @@ export interface operations {
         parameters: {
             query?: {
                 novel_id?: string | null;
+                series_id?: string | null;
             };
             header?: never;
             path: {
@@ -9169,6 +9201,7 @@ export interface operations {
         parameters: {
             query?: {
                 novel_id?: string | null;
+                series_id?: string | null;
             };
             header?: never;
             path: {

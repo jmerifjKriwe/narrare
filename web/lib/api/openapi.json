@@ -3851,6 +3851,11 @@
             "title": "Id",
             "type": "string"
           },
+          "inherit_series_voice": {
+            "default": true,
+            "title": "Inherit Series Voice",
+            "type": "boolean"
+          },
           "language": {
             "anyOf": [
               {
@@ -4050,6 +4055,17 @@
               }
             ],
             "title": "Genre"
+          },
+          "inherit_series_voice": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inherit Series Voice"
           },
           "language": {
             "anyOf": [
@@ -4423,7 +4439,7 @@
         "type": "object"
       },
       "PromptLiveTestBody": {
-        "description": "The live test's body: the editor draft (absent = the saved effective)\nand the scope. An absent body altogether tests the saved effective too.",
+        "description": "The live test's body: the editor draft (absent = the saved effective)\nand the scope. ``series_id`` rides beside ``novel_id`` when the volume\ninherits that series' voice — the chain then resolves novel ->\nseries -> global exactly as the production render does. An absent\nbody altogether tests the saved effective too.",
         "properties": {
           "content": {
             "anyOf": [
@@ -4447,6 +4463,18 @@
               }
             ],
             "title": "Novel Id"
+          },
+          "series_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Id"
           }
         },
         "title": "PromptLiveTestBody",
@@ -4462,6 +4490,7 @@
           "scope": {
             "enum": [
               "global",
+              "series",
               "novel"
             ],
             "title": "Scope",
@@ -4605,7 +4634,7 @@
         "type": "object"
       },
       "PromptSave": {
-        "description": "One override write. ``novel_id`` absent or null saves the global tier.",
+        "description": "One override write, in exactly one scope.\n\n``novel_id`` saves that novel's tier, ``series_id`` the series\ntier — at most one scope may be named; both absent or null saves\nthe global tier.",
         "properties": {
           "content": {
             "title": "Content",
@@ -4622,6 +4651,18 @@
               }
             ],
             "title": "Novel Id"
+          },
+          "series_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Id"
           }
         },
         "required": [
@@ -4631,7 +4672,7 @@
         "type": "object"
       },
       "PromptSummary": {
-        "description": "One bundled key in the list, with its two override tiers as facts.\n\n``override_novel`` is meaningful only when the read carried a\n``novel_id``; without one there is no novel tier to ask.",
+        "description": "One bundled key in the list, with its override tiers as facts.\n\n``override_novel`` is meaningful only when the read carried a\n``novel_id``; without one there is no novel tier to ask.\n``override_series`` likewise rides the ``series_id`` read.",
         "properties": {
           "bundled_summary": {
             "title": "Bundled Summary",
@@ -4651,6 +4692,11 @@
           },
           "override_novel": {
             "title": "Override Novel",
+            "type": "boolean"
+          },
+          "override_series": {
+            "default": false,
+            "title": "Override Series",
             "type": "boolean"
           }
         },
@@ -6499,7 +6545,7 @@
         "type": "object"
       },
       "SeriesVolumeRead": {
-        "description": "One volume on the series canvas: the book's own facts plus its\nderived word count (Task 1 ships this shape without\n``inherit_series_voice`` — that column lands with Task 5).",
+        "description": "One volume on the series canvas: the book's own facts plus its\nderived word count and its series-voice opt-out (Task 5).",
         "properties": {
           "blurb": {
             "anyOf": [
@@ -6516,6 +6562,11 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "inherit_series_voice": {
+            "default": true,
+            "title": "Inherit Series Voice",
+            "type": "boolean"
           },
           "series_volume": {
             "anyOf": [
@@ -12216,7 +12267,7 @@
     },
     "/api/prompts": {
       "get": {
-        "description": "Every bundled prompt with its facts and its two override tiers.",
+        "description": "Every bundled prompt with its facts and its override tiers.",
         "operationId": "list_prompts_api_prompts_get",
         "parameters": [
           {
@@ -12234,6 +12285,23 @@
                 }
               ],
               "title": "Novel Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "series_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Series Id"
             }
           }
         ],
@@ -12308,6 +12376,23 @@
               ],
               "title": "Novel Id"
             }
+          },
+          {
+            "in": "query",
+            "name": "series_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Series Id"
+            }
           }
         ],
         "responses": {
@@ -12377,6 +12462,23 @@
                 }
               ],
               "title": "Novel Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "series_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Series Id"
             }
           }
         ],
@@ -12526,6 +12628,23 @@
                 }
               ],
               "title": "Novel Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "series_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Series Id"
             }
           }
         ],
@@ -12733,6 +12852,23 @@
                 }
               ],
               "title": "Novel Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "series_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Series Id"
             }
           }
         ],

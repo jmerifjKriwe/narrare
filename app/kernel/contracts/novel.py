@@ -3,7 +3,16 @@
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import DateTime, ForeignKey, Index, String, Text, UniqueConstraint, text
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.kernel.db.base import UserOwned
@@ -90,6 +99,13 @@ class Novel(UserOwned):
     # The book's number within its series — meaningful only with a series
     # link, which the writing service boundary enforces.
     series_volume: Mapped[int | None] = mapped_column()
+    # Whether this volume inherits the series' voice and prompt rules
+    # (Contract 2.6): the continuation render carries the series tier
+    # only while this stands. Default True: linking a book to a series
+    # opts it into the shared voice unless the author says otherwise.
+    inherit_series_voice: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default=text("true")
+    )
     # When the book left the main grid; None is on the shelf. A timestamp,
     # not a flag, so the archive view can say when.
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

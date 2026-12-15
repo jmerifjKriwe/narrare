@@ -173,6 +173,7 @@ class NovelRepository(ScopedRepository[Novel]):
             canon_strictness=source.canon_strictness,
             status=source.status,
             series_id=source.series_id,
+            inherit_series_voice=source.inherit_series_voice,
         )
         self.session.add(novel)
         await self.session.flush()

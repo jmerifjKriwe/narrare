@@ -67,12 +67,19 @@ export function PromptsPage() {
   const [tier, setTier] = useState<EditorScope["tier"]>("global");
 
   const novels = useNovelsQuery();
-  const list = usePromptsList(novelId);
+
+  // The chosen volume's series context (fix round 1, I-1): the series
+  // tier rides the reads only while the volume inherits the series
+  // voice — the novel rows already carry both facts (Contract 2.6).
+  const chosenNovel =
+    novelId !== null ? (novels.data ?? []).find((novel) => novel.id === novelId) : undefined;
+  const seriesContextId =
+    chosenNovel?.series_id && chosenNovel.inherit_series_voice ? chosenNovel.series_id : null;
+  const list = usePromptsList(novelId, seriesContextId);
   const resetPending = useResetPending();
 
   // The Geltungsbereich's chosen novel by name, for the chips' labels.
-  const novelTitle =
-    novelId !== null ? (novels.data ?? []).find((novel) => novel.id === novelId)?.title ?? null : null;
+  const novelTitle = chosenNovel?.title ?? null;
 
   // The draft's drawn selection is the editor's first face; a selection the
   // list answers keeps standing (the keys never leave the registry).
@@ -91,6 +98,7 @@ export function PromptsPage() {
   const scope: EditorScope = {
     tier: effectiveTier,
     novelId: effectiveTier === "novel" ? novelId : null,
+    seriesId: effectiveTier === "novel" ? seriesContextId : null,
     novelTitle: effectiveTier === "novel" ? novelTitle : null,
     novelChip: novelChipStands,
     filteredNovelTitle: novelTitle,
@@ -100,7 +108,7 @@ export function PromptsPage() {
   const resetRef = useRef(reset);
   resetRef.current = reset;
   const resetRevision = useResetRevision(currentKey, scope.novelId);
-  const detailRead = usePromptDetail(currentKey, scope.novelId);
+  const detailRead = usePromptDetail(currentKey, scope.novelId, scope.seriesId);
 
   function runReset(key: string, novelId: string | null): void {
     reset.mutate({ key, novelId });
@@ -320,7 +328,7 @@ export function PromptsPage() {
 
 /** The catalog mark: the override facts the list answers, spoken in the
  *  states reference's families. */
-function Mark({ row, novelTitle }: { row: { novel_scopable: boolean; override_global: boolean; override_novel: boolean; key: string }; novelTitle: string | null }) {
+function Mark({ row, novelTitle }: { row: { novel_scopable: boolean; override_global: boolean; override_novel: boolean; override_series: boolean; key: string }; novelTitle: string | null }) {
   const t = useTranslation();
   if (!row.novel_scopable) {
     // The global-only key carries its scope fact beside the global mark —
@@ -338,11 +346,13 @@ function Mark({ row, novelTitle }: { row: { novel_scopable: boolean; override_gl
   }
   if (novelTitle !== null) {
     return (
-      <MarkChip accent={row.override_novel}>
+      <MarkChip accent={row.override_novel || row.override_series}>
         <span>
           {row.override_novel
             ? t("prompts.catalog.novelOverride", { novel: novelTitle })
-            : t("prompts.catalog.inherits", { novel: novelTitle })}
+            : row.override_series
+              ? t("prompts.catalog.inheritsSeries", { novel: novelTitle })
+              : t("prompts.catalog.inherits", { novel: novelTitle })}
         </span>
       </MarkChip>
     );

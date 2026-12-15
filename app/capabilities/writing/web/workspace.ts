@@ -35,6 +35,7 @@ import {
   type Entity,
   type Novel,
   type NovelChanges,
+  type PromptDetail,
   type Series,
   type SeriesChanges,
   type SeriesDetail,
@@ -125,6 +126,68 @@ export function useSeriesCanonQuery(seriesId: string): UseQueryResult<Entity[]> 
       });
       if (!response.ok) throw refused("series canon refused", response.status);
       return data ?? [];
+    },
+  });
+}
+
+/** The series prompt override (Contract 2.6 Task 5): the
+ *  ``writing.continuation`` detail read at the series scope — the
+ *  canvas's voice panel rides it through the typed client, never an
+ *  import from the prompts capability (Rule 1). The key hangs beside
+ *  the series detail like the canon read. */
+export function useSeriesPromptQuery(seriesId: string): UseQueryResult<PromptDetail> {
+  return useQuery({
+    queryKey: ["series", seriesId, "prompt"],
+    enabled: seriesId !== "",
+    queryFn: async () => {
+      const { data, response } = await client.GET("/api/prompts/{key}", {
+        params: { path: { key: "writing.continuation" }, query: { series_id: seriesId } },
+      });
+      if (!response.ok || !data) throw refused("series prompt refused", response.status);
+      return data;
+    },
+  });
+}
+
+/** Saving the series prompt override: the gate's refusal (422) throws
+ *  with its status — the panel shows its honest error line and keeps
+ *  the draft. Success refetches the panel's read. */
+export function useSaveSeriesPrompt(): UseMutationResult<
+  PromptDetail,
+  Error,
+  { seriesId: string; content: string }
+> {
+  return useMutation({
+    mutationFn: async ({ seriesId, content }: { seriesId: string; content: string }) => {
+      const { data, response } = await client.PUT("/api/prompts/{key}", {
+        params: { path: { key: "writing.continuation" } },
+        body: { content, series_id: seriesId },
+      });
+      if (!response.ok || !data) throw refused("series prompt save refused", response.status);
+      return data;
+    },
+    onSuccess: (_data, variables) => {
+      void queryClient.invalidateQueries({ queryKey: ["series", variables.seriesId, "prompt"] });
+    },
+  });
+}
+
+/** Resetting the series prompt override: volumes fall back to their
+ *  own row, then the global tier. Success refetches the panel's read. */
+export function useResetSeriesPrompt(): UseMutationResult<
+  void,
+  Error,
+  { seriesId: string }
+> {
+  return useMutation({
+    mutationFn: async ({ seriesId }: { seriesId: string }) => {
+      const { response } = await client.DELETE("/api/prompts/{key}", {
+        params: { path: { key: "writing.continuation" }, query: { series_id: seriesId } },
+      });
+      if (!response.ok) throw refused("series prompt reset refused", response.status);
+    },
+    onSuccess: (_data, variables) => {
+      void queryClient.invalidateQueries({ queryKey: ["series", variables.seriesId, "prompt"] });
     },
   });
 }

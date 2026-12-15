@@ -103,6 +103,12 @@ class LiveTestContext:
     source: str | None
     resolved: ResolvedProvider
     embeddings: EmbeddingProvider | AiDisabled | None
+    # The request's series context (fix round 1, I-1): the series whose
+    # tier the render's chain walks beside the novel's — set only when
+    # the request's volume inherits that series' voice. Assemblies that
+    # render a novel chain (writing continuation) resolve entry and
+    # includes at this scope, never at a scope of their own choosing.
+    series_id: UUID | None = None
 
 
 @dataclass(frozen=True)

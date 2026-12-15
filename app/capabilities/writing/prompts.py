@@ -442,6 +442,7 @@ async def render_continuation(
     prompt: str | None = None,
     passages: Sequence[str] = (),
     source: str | None = None,
+    series_id: UUID | None = None,
 ) -> str:
     """The continuation prompt through the effective chain, the budgets held.
 
@@ -471,7 +472,13 @@ async def render_continuation(
 
     async def chain(variables: dict[str, str]) -> str:
         return await render(
-            session, user_id, CONTINUATION_KEY, variables, novel_id=novel_id, source=source
+            session,
+            user_id,
+            CONTINUATION_KEY,
+            variables,
+            novel_id=novel_id,
+            series_id=series_id,
+            source=source,
         )
 
     variables, excess = _packed_variables(
@@ -645,6 +652,7 @@ async def _assemble_live(context: LiveTestContext) -> AssembledContext:
         max_output_tokens=context.resolved.resolved_output_tokens,
         model=context.resolved.model,
         render_novel_id=context.novel_id,
+        series_id=context.series_id,
     )
     chapter = await service.get_chapter(scene.chapter_id, message="scene not found")
     novel = await service.novels.get(chapter.novel_id)

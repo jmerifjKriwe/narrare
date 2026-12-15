@@ -97,6 +97,7 @@ function novelRow(overrides: Partial<Novel> & { id: string; title: string }): No
     status: null,
     series_title: null,
     series_volume: null,
+    inherit_series_voice: true,
     archived_at: null,
     target_words: null,
     ...overrides,
@@ -115,6 +116,7 @@ const HERO = novelRow({
   status: "draft",
   series_title: "Tiefsee-Chroniken",
   series_volume: 2,
+  inherit_series_voice: true,
   updated_at: "2026-11-14T14:22:00Z",
 });
 const SECOND = novelRow({

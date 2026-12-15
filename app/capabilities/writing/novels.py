@@ -302,6 +302,7 @@ class NovelShelfMixin(WritingServiceBase):
                         word_count=counts.get(volume.id, (0, 0))[1],
                         target_words=volume.target_words,
                         blurb=volume.blurb,
+                        inherit_series_voice=volume.inherit_series_voice,
                     )
                     for volume in volumes
                 ],

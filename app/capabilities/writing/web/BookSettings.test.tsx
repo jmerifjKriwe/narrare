@@ -89,6 +89,7 @@ function novelRow(overrides: Partial<Novel> = {}): Novel {
     dramatic_form: "three-act",
     ai_role: "coautor",
     canon_strictness: 3,
+    inherit_series_voice: true,
     ...overrides,
   };
 }
@@ -590,6 +591,30 @@ describe("the series section", () => {
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
     expect(api.PATCH.mock.calls[0]![1].body).toEqual({ series_id: null, series_volume: null });
+  });
+
+  it("the series-voice switch rides the save only when it moves", async () => {
+    await openDialog(novelRow({ inherit_series_voice: false }));
+    const toggle = screen.getByRole("switch", {
+      name: catalogText(de, "writing.settings.inheritSeriesVoice"),
+    });
+    expect(checked(toggle)).toBe("false");
+    fireEvent.click(toggle);
+    expect(checked(toggle)).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
+    await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(1));
+    expect(api.PATCH.mock.calls[0]![1].body).toEqual({ inherit_series_voice: true });
+  });
+
+  it("a standalone book's series-voice switch rests disabled", async () => {
+    await openDialog(novelRow({ series_id: null, series_volume: null, series_title: null }));
+    const toggle = screen.getByRole("switch", {
+      name: catalogText(de, "writing.settings.inheritSeriesVoice"),
+    }) as HTMLButtonElement;
+    expect(toggle.disabled).toBe(true);
+    expect(
+      screen.getByText(catalogText(de, "writing.settings.inheritSeriesVoiceStandalone")),
+    ).toBeTruthy();
   });
 
   it("a duplicate name answers with its own note — the link stands unchanged", async () => {

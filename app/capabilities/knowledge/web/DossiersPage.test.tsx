@@ -155,6 +155,7 @@ function novelRow(): Novel {
     series_id: novelSeriesId,
     series_title: novelSeriesId !== null ? "Echo" : null,
     series_volume: novelSeriesId !== null ? 1 : null,
+    inherit_series_voice: true,
   };
 }
 

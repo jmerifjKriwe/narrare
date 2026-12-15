@@ -153,7 +153,7 @@ function baseGet(path: string) {
   }
   if (path === "/api/writing/novels/{novel_id}") {
     return Promise.resolve(
-      reply.get("/api/writing/novels/{novel_id}", 200, { id: NOVEL_ID, title: "Dead Signal", genre: "Mystery", blurb: null, author: null, language: "de", archived_at: null, created_at: "2026-10-01T10:00:00Z", updated_at: "2026-10-21T10:00:00Z", word_count: 1200, target_words: null, status: null, chapter_count: 3, last_exported_at: null }),
+      reply.get("/api/writing/novels/{novel_id}", 200, { id: NOVEL_ID, title: "Dead Signal", genre: "Mystery", blurb: null, author: null, language: "de", archived_at: null, created_at: "2026-10-01T10:00:00Z", updated_at: "2026-10-21T10:00:00Z", word_count: 1200, target_words: null, status: null, chapter_count: 3, last_exported_at: null, inherit_series_voice: true }),
     );
   }
   throw new Error(`unexpected GET: ${path}`);

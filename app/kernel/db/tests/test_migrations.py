@@ -3132,3 +3132,145 @@ async def test_entities_series_canon_constraints_and_no_downgrade(url: str) -> N
     assert "downgrade is not supported" in str(refused_downgrade.value)
     assert "pre-migration dump" in str(refused_downgrade.value)
     assert await _version_row(url) == head_revision()
+
+
+# ---------------------------------------------------------------------------
+# A data-carrying replay: prompt templates learn the series tier
+# (Contract 2.6 Task 5)
+# ---------------------------------------------------------------------------
+
+SERIES_PROMPT_PREDECESSOR = "0fdc2c2a5156"
+"""The head before the series prompt tier step (the entities canon step):
+the replay upgrades from exactly there, so what the test is about is one
+revision — the series tier, its scope check, and the voice flag."""
+
+
+async def test_series_prompt_tier_constraints_and_no_downgrade(url: str) -> None:
+    """Legacy rows survive; the scope check and partial uniques stand.
+
+    The gate replays real history over real rows: upgrade to the head
+    before this step, seed a user, a series, a linked novel and one
+    legacy global override, upgrade to head. The legacy novel gains
+    ``inherit_series_voice = True`` and the legacy override stays
+    global. Then each new rule refuses its own insert in its own
+    transaction: both scopes at once
+    (``ck_prompt_templates_at_most_one_scope``), a second series-scoped
+    row for one key (``uq_prompt_templates_series_scope``), and a second
+    global row (``uq_prompt_templates_one_global_per_key``) — while one
+    series row, one novel row and one global row for the same key stand
+    side by side. The revision's downgrade carries the house refusal.
+    """
+    await drop_every_table(url)
+    await asyncio.to_thread(command.upgrade, alembic_config(url), SERIES_PROMPT_PREDECESSOR)
+
+    user_id, series_id, novel_id, legacy_row_id = uuid4(), uuid4(), uuid4(), uuid4()
+    prompt_sql = (
+        "INSERT INTO prompt_templates (id, user_id, novel_id, series_id, prompt_key,"
+        " content, created_at, updated_at)"
+        " VALUES (:id, :user_id, :novel_id, :series_id, :prompt_key, 'x', now(), now())"
+    )
+    engine = create_async_engine(url)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text("INSERT INTO users (id, created_at) VALUES (:id, now())"),
+                {"id": user_id},
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO series (id, user_id, title, created_at, updated_at)"
+                    " VALUES (:id, :user_id, 'Echo', now(), now())"
+                ),
+                {"id": series_id, "user_id": user_id},
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO novels (id, user_id, title, series_id, series_volume,"
+                    " created_at, updated_at)"
+                    " VALUES (:id, :user_id, 'Band Eins', :series_id, 1, now(), now())"
+                ),
+                {"id": novel_id, "user_id": user_id, "series_id": series_id},
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO prompt_templates (id, user_id, novel_id, prompt_key,"
+                    " content, created_at, updated_at)"
+                    " VALUES (:id, :user_id, NULL, 'writing.continuation', 'legacy', now(), now())"
+                ),
+                {"id": legacy_row_id, "user_id": user_id},
+            )
+    finally:
+        await engine.dispose()
+
+    await asyncio.to_thread(command.upgrade, alembic_config(url), "head")
+
+    engine = create_async_engine(url)
+    try:
+        async with engine.begin() as connection:
+            inherit, legacy = (
+                (
+                    await connection.execute(
+                        text("SELECT inherit_series_voice FROM novels WHERE id = :id"),
+                        {"id": novel_id},
+                    )
+                ).one(),
+                (
+                    await connection.execute(
+                        text(
+                            "SELECT novel_id, series_id, content FROM prompt_templates"
+                            " WHERE id = :id"
+                        ),
+                        {"id": legacy_row_id},
+                    )
+                ).one(),
+            )
+            # The three scopes of one key stand side by side.
+            base: dict[str, object] = {
+                "user_id": user_id,
+                "prompt_key": "writing.continuation",
+                "novel_id": None,
+                "series_id": None,
+            }
+            await connection.execute(
+                text(prompt_sql),
+                {**base, "id": uuid4(), "series_id": series_id},
+            )
+            await connection.execute(
+                text(prompt_sql),
+                {**base, "id": uuid4(), "novel_id": novel_id},
+            )
+        assert inherit[0] is True
+        assert tuple(legacy) == (None, None, "legacy")
+
+        async def refused(label: str, params: dict[str, object]) -> None:
+            try:
+                async with engine.begin() as connection:
+                    await connection.execute(text(prompt_sql), params)
+            except IntegrityError:
+                return
+            raise AssertionError(f"{label} landed past the prompt tier constraints")
+
+        await refused(
+            "a doubly-scoped override",
+            {**base, "id": uuid4(), "novel_id": novel_id, "series_id": series_id},
+        )
+        await refused(
+            "a second series-scoped override for one key",
+            {**base, "id": uuid4(), "series_id": series_id},
+        )
+        await refused(
+            "a second global override for one key",
+            {**base, "id": uuid4()},
+        )
+    finally:
+        await engine.dispose()
+
+    assert await _models_diff(url) == []
+
+    revision = ScriptDirectory.from_config(default_config()).get_revision(head_revision())
+    assert revision is not None
+    with pytest.raises(RuntimeError) as refused_downgrade:
+        revision.module.downgrade()
+    assert "downgrade is not supported" in str(refused_downgrade.value)
+    assert "pre-migration dump" in str(refused_downgrade.value)
+    assert await _version_row(url) == head_revision()

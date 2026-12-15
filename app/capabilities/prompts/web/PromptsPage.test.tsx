@@ -63,6 +63,7 @@ function summary(overrides: Partial<PromptSummary> = {}): PromptSummary {
     novel_scopable: true,
     override_global: false,
     override_novel: false,
+    override_series: false,
     bundled_summary: "Ghost-Writing & dynamische Satzfortführung im Manuskript.",
     ...overrides,
   };
@@ -116,18 +117,30 @@ function scriptReads(): void {
     if (path === "/api/writing/novels") return reply.get("/api/writing/novels", 200, novelList);
     if (path === "/api/prompts") {
       const novelId = init?.params?.query?.novel_id;
+      const seriesId = init?.params?.query?.series_id;
       if (novelId === undefined) return reply.get("/api/prompts", 200, summaries);
-      // The novel-scope ask: override_novel answers per the seeded marks.
+      // The novel-scope ask: override_novel answers per the seeded marks;
+      // a series-carrying ask (fix round 1) marks the series face.
       return reply.get("/api/prompts", 200, summaries.map((row) => ({
         ...row,
         override_novel:
           row.key === "writing.continuation" && novelId === "novel-1" && novelOverridePresent,
+        override_series:
+          row.key === "writing.continuation" && seriesId !== undefined,
       })));
     }
     if (path === "/api/prompts/{key}") {
       const key = init?.params?.path?.key ?? "";
       const row = details[key];
       if (row === undefined) return reply.get("/api/prompts/{key}", 404, { detail: "no bundled prompt carries this key" });
+      const seriesId = init?.params?.query?.series_id;
+      if (seriesId !== undefined && key === "writing.continuation") {
+        return reply.get("/api/prompts/{key}", 200, {
+          ...row,
+          override: { scope: "series" as const, content: "SERIES-DETAIL" },
+          effective_content: "SERIES-DETAIL",
+        });
+      }
       return reply.get("/api/prompts/{key}", 200, row);
     }
     if (path === "/api/prompts/{key}/diff") {
@@ -254,6 +267,54 @@ describe("the editor's scope chips", () => {
     expect(legend.textContent).toContain("chapter_title");
     expect(legend.textContent).toContain("tail");
     expect(within(editor).getByText(catalogText(de, "prompts.key.writing.continuation.desc"))).toBeTruthy();
+  });
+
+  it("a member volume that inherits the series voice reads the series tier (fix round 1)", async () => {
+    novelList = [
+      novel({ id: "novel-3", title: "Serienband", series_id: "se1", inherit_series_voice: true }),
+    ];
+    renderPage();
+    await readyEditor();
+    fireEvent.change(screen.getByTestId("scope-select").querySelector("select") as HTMLSelectElement, {
+      target: { value: "novel-3" },
+    });
+    const cards = await screen.findAllByTestId("prompt-card");
+    expect(
+      within(cards[0]!).getByText(
+        catalogText(de, "prompts.catalog.inheritsSeries").replace("{novel}", "Serienband"),
+      ),
+    ).toBeTruthy();
+    const editor = await screen.findByTestId("prompts-editor");
+    expect(
+      await within(editor).findByText(catalogText(de, "prompts.editor.overrideActive.series")),
+    ).toBeTruthy();
+    expect(
+      api.GET.mock.calls.some(
+        ([p, i]) =>
+          p === "/api/prompts/{key}" && i?.params?.query?.series_id === "se1",
+      ),
+    ).toBe(true);
+  });
+
+  it("a volume that opted out of the series voice never carries the series context", async () => {
+    novelList = [
+      novel({ id: "novel-3", title: "Serienband", series_id: "se1", inherit_series_voice: false }),
+    ];
+    renderPage();
+    await readyEditor();
+    fireEvent.change(screen.getByTestId("scope-select").querySelector("select") as HTMLSelectElement, {
+      target: { value: "novel-3" },
+    });
+    const cards = await screen.findAllByTestId("prompt-card");
+    expect(
+      within(cards[0]!).getByText(
+        catalogText(de, "prompts.catalog.inherits").replace("{novel}", "Serienband"),
+      ),
+    ).toBeTruthy();
+    await screen.findByTestId("prompts-editor");
+    expect(
+      api.GET.mock.calls.some(([p, i]) => i?.params?.query?.series_id !== undefined),
+    ).toBe(false);
   });
 
   it("with a novel selected the novel chip stands and rides the novel scope; a chip switch re-asks", async () => {

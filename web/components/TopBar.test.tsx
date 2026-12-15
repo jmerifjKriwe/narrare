@@ -61,6 +61,7 @@ function novelRow(overrides: Partial<Novel> & { id: string; title: string }): No
     status: null,
     series_title: null,
     series_volume: null,
+    inherit_series_voice: true,
     archived_at: null,
     target_words: null,
     ...overrides,
@@ -76,6 +77,7 @@ const DEAD_SIGNAL = novelRow({
   target_words: 65000,
   series_title: "Tiefsee-Chroniken",
   series_volume: 1,
+  inherit_series_voice: true,
   updated_at: "2026-11-14T10:00:00Z",
 });
 const WINTERHAUS = novelRow({
