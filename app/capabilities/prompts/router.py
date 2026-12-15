@@ -21,7 +21,7 @@ from logging import getLogger
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Path
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.capabilities.prompts.schemas import (
@@ -33,6 +33,8 @@ from app.capabilities.prompts.schemas import (
     PromptPreview,
     PromptPreviewBody,
     PromptRefusalBody,
+    PromptRevisionCompare,
+    PromptRevisionSummary,
     PromptSave,
     PromptSummary,
     ValidationBody,
@@ -129,6 +131,49 @@ async def get_prompt_diff(
 ) -> PromptDiff:
     """The bundled template against the override in force for the scope."""
     return await service.diff(key, novel_id)
+
+
+@router.get(
+    "/{key}/revisions",
+    response_model=list[PromptRevisionSummary],
+    responses=_KEY_RESPONSES,
+)
+async def list_prompt_revisions(
+    service: ServiceDep,
+    key: Annotated[str, Path(min_length=1)],
+    novel_id: UUID | None = None,
+) -> list[PromptRevisionSummary]:
+    """The scope's revision history, newest first, summaries only."""
+    return await service.revisions(key, novel_id)
+
+
+@router.get(
+    "/{key}/revisions/compare",
+    response_model=PromptRevisionCompare,
+    responses=_KEY_RESPONSES,
+)
+async def compare_prompt_revisions(
+    service: ServiceDep,
+    key: Annotated[str, Path(min_length=1)],
+    from_id: Annotated[UUID, Query(alias="from")],
+    to_id: Annotated[UUID, Query(alias="to")],
+) -> PromptRevisionCompare:
+    """Two revisions of one scope with their texts, in asking order."""
+    return await service.compare_revisions(key, from_id, to_id)
+
+
+@router.post(
+    "/{key}/revisions/{revision_id}/restore",
+    response_model=PromptDetail,
+    responses=_KEY_RESPONSES,
+)
+async def restore_prompt_revision(
+    service: ServiceDep,
+    key: Annotated[str, Path(min_length=1)],
+    revision_id: UUID,
+) -> PromptDetail:
+    """Write the revision back as the scope's override; the fresh detail answers."""
+    return await service.restore_revision(key, revision_id)
 
 
 @router.post("/{key}/preview", response_model=PromptPreview, responses=_KEY_RESPONSES)

@@ -23,7 +23,7 @@ task cascade, after claiming the user's one live test per window.
 
 from dataclasses import dataclass
 from time import monotonic
-from typing import Final
+from typing import Final, Literal, cast
 from uuid import UUID  # noqa: TC003
 
 from sqlalchemy import select
@@ -35,6 +35,9 @@ from app.capabilities.prompts.schemas import (
     PromptOverride,
     PromptPreview,
     PromptPreviewDiagnostics,
+    PromptRevisionCompare,
+    PromptRevisionSummary,
+    PromptRevisionText,
     PromptSummary,
     PromptVariable,
     PromptVariableProvenance,
@@ -66,9 +69,20 @@ from app.kernel.prompts import (
     referenced_names,
     render_source,
 )
-from app.kernel.prompts.models import PromptTemplate, PromptTemplateRepository
+from app.kernel.prompts.models import (
+    PromptRevision,
+    PromptRevisionRepository,
+    PromptTemplate,
+    PromptTemplateRepository,
+    content_hash,
+)
 
-REFUSAL_REASONS: Final[tuple[str, ...]] = ("novel-scope", "unknown-novel", "contract")
+REFUSAL_REASONS: Final[tuple[str, ...]] = (
+    "novel-scope",
+    "unknown-novel",
+    "contract",
+    "revision-scope",
+)
 """The gate's own refusals, beside the render's vocabulary (``REASONS``)."""
 
 LIVE_TEST_COOLDOWN_SECONDS: Final[float] = 30.0
@@ -166,6 +180,28 @@ def _override_of(row: PromptTemplate | None) -> PromptOverride | None:
     )
 
 
+def _revision_summary(row: PromptRevision, *, is_active: bool) -> PromptRevisionSummary:
+    """One revision as the history list shows it: every fact but the text."""
+    return PromptRevisionSummary(
+        id=row.id,
+        prompt_key=row.prompt_key,
+        novel_id=row.novel_id,
+        content_hash=row.content_hash,
+        source=cast("Literal['save', 'restore', 'backfill']", row.source),
+        restored_from=row.restored_from,
+        created_at=row.created_at,
+        is_active=is_active,
+    )
+
+
+def _revision_text(row: PromptRevision, *, is_active: bool) -> PromptRevisionText:
+    """One revision with its text, as the compare read answers it."""
+    return PromptRevisionText(
+        **_revision_summary(row, is_active=is_active).model_dump(),
+        content=row.content,
+    )
+
+
 class PromptService:
     """The overrides over the registry; the commit is always here."""
 
@@ -175,6 +211,9 @@ class PromptService:
 
     def _repository(self) -> PromptTemplateRepository:
         return PromptTemplateRepository(self.session, self.user_id)
+
+    def _revision_repository(self) -> PromptRevisionRepository:
+        return PromptRevisionRepository(self.session, self.user_id)
 
     def _spec(self, key: str) -> PromptSpec:
         """The bundled spec for the key; an unknown key is the 404."""
@@ -335,6 +374,92 @@ class PromptService:
             await self._require_novel(novel_id)
         await self._repository().delete(key, novel_id)
         await self.session.commit()
+
+    async def _active_id(
+        self, key: str, novel_id: UUID | None, rows: list[PromptRevision]
+    ) -> UUID | None:
+        """The newest revision's id when its text is the override in force.
+
+        ``rows`` is the scope's history newest first, as ``list_for``
+        answers it; the marker needs the override row of exactly this
+        scope beside the newest revision's hash.
+        """
+        if not rows:
+            return None
+        current = await self._repository().row(key, novel_id)
+        if current is None or content_hash(current.content) != rows[0].content_hash:
+            return None
+        return rows[0].id
+
+    async def revisions(self, key: str, novel_id: UUID | None) -> list[PromptRevisionSummary]:
+        """The scope's revision history, newest first, summaries only.
+
+        A read like ``detail``/``diff``: the key must exist and a
+        ``novel_id`` must be the user's own, but scopability is not
+        refused — a scope nobody saved into simply has no history, and
+        a reset scope keeps listing what it saved before.
+        """
+        self._spec(key)
+        if novel_id is not None:
+            await self._require_novel(novel_id)
+        rows = await self._revision_repository().list_for(key, novel_id)
+        active_id = await self._active_id(key, novel_id, rows)
+        return [_revision_summary(row, is_active=row.id == active_id) for row in rows]
+
+    async def compare_revisions(
+        self, key: str, from_id: UUID, to_id: UUID
+    ) -> PromptRevisionCompare:
+        """Two revisions of one scope with their texts, in asking order.
+
+        An unknown or foreign id — or one naming another key's
+        revision — reads as not found; two revisions of different
+        scopes, or the same revision twice, are the named
+        ``revision-scope`` refusal.
+        """
+        self._spec(key)
+        repository = self._revision_repository()
+        first = await repository.get(from_id)
+        if first is None or first.prompt_key != key:
+            raise PromptNotFoundError(f"unknown prompt revision: '{from_id}'")
+        second = await repository.get(to_id)
+        if second is None or second.prompt_key != key:
+            raise PromptNotFoundError(f"unknown prompt revision: '{to_id}'")
+        if from_id == to_id or first.novel_id != second.novel_id:
+            raise PromptRefusedError(
+                "revision-scope", "compare two different revisions of one scope"
+            )
+        active_id = await self._active_id(
+            key, first.novel_id, await repository.list_for(key, first.novel_id)
+        )
+        return PromptRevisionCompare(
+            first=_revision_text(first, is_active=first.id == active_id),
+            second=_revision_text(second, is_active=second.id == active_id),
+        )
+
+    async def restore_revision(self, key: str, revision_id: UUID) -> PromptDetail:
+        """Write a stored revision back as the scope's override.
+
+        The scope comes from the revision itself. The text runs the
+        save gate — a revision that no longer validates is refused by
+        name and changes nothing — and lands through the repository's
+        save, which appends the restore's own revision stamped with
+        its origin; restoring the text already in force appends
+        nothing. The fresh detail answers, like a save.
+        """
+        self._spec(key)
+        revision = await self._revision_repository().get(revision_id)
+        if revision is None or revision.prompt_key != key:
+            raise PromptNotFoundError(f"unknown prompt revision: '{revision_id}'")
+        await self.validate(key, revision.content, revision.novel_id)
+        await self._repository().save(
+            key,
+            revision.content,
+            revision.novel_id,
+            source="restore",
+            restored_from=revision.id,
+        )
+        await self.session.commit()
+        return await self.detail(key, revision.novel_id)
 
     async def preview(self, key: str, novel_id: UUID | None, content: str | None) -> PromptPreview:
         """Render a source at sample scope through the save gate's sandbox.

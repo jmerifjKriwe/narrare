@@ -10,8 +10,8 @@ land, the loser as the update, never a 500.
 
 import asyncio
 from contextlib import suppress
-from typing import TYPE_CHECKING
-from uuid import UUID
+from typing import TYPE_CHECKING, Any
+from uuid import UUID, uuid4
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -30,6 +30,7 @@ from app.kernel.contracts.models import Novel
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
 from app.kernel.prompts import get_registry
+from app.kernel.prompts.models import PromptRevisionRepository, content_hash
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -485,3 +486,205 @@ async def test_two_saves_racing_on_an_empty_scope_both_land(
     rows = await _rows()
     assert len(rows) == 1
     assert rows[0][2] in ("the stale save", "the fresh save")
+
+
+# --- revision history: list, compare, restore ------------------------------
+
+
+async def _list_revisions(
+    client: AsyncClient, novel_id: UUID | None = None
+) -> list[dict[str, Any]]:
+    """The scope's revision summaries, in wire order."""
+    response = await client.get(
+        f"/api/prompts/{CONTINUATION}/revisions",
+        params={"novel_id": str(novel_id)} if novel_id is not None else None,
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+async def _put(client: AsyncClient, content: str, novel_id: UUID | None = None) -> None:
+    """One valid global-or-novel save of the continuation key."""
+    payload: dict[str, object] = {"content": content}
+    if novel_id is not None:
+        payload["novel_id"] = str(novel_id)
+    saved = await client.put(f"/api/prompts/{CONTINUATION}", json=payload)
+    assert saved.status_code == 200, saved.text
+
+
+async def test_revisions_list_summaries_newest_first_without_content() -> None:
+    """Two saves list two summaries, newest first, active marked, no text leaked."""
+    async with _client() as client:
+        await _put(client, "First: {{ tail }}")
+        await _put(client, "Second: {{ tail }}")
+        summaries = await _list_revisions(client)
+        assert len(summaries) == 2
+        newest, oldest = summaries
+        assert newest["content_hash"] == content_hash("Second: {{ tail }}")
+        assert oldest["content_hash"] == content_hash("First: {{ tail }}")
+        assert newest["source"] == oldest["source"] == "save"
+        assert newest["is_active"] is True
+        assert oldest["is_active"] is False
+        assert newest["restored_from"] is None
+        assert "content" not in newest
+
+        deleted = await client.delete(f"/api/prompts/{CONTINUATION}")
+        assert deleted.status_code == 204
+        after_reset = await _list_revisions(client)
+        assert [row["content_hash"] for row in after_reset] == [
+            newest["content_hash"],
+            oldest["content_hash"],
+        ]
+        assert all(row["is_active"] is False for row in after_reset)
+
+
+async def test_revisions_are_user_and_scope_scoped() -> None:
+    """Another user's revisions never list; the novel tier lists its own only."""
+    novel_id = await _novel()
+    other = UUID("00000000-0000-0000-0000-000000000003")
+    await seed_user(other)
+    async with Session() as session:
+        await PromptRevisionRepository(session, other).record(
+            CONTINUATION, "Foreign: {{ tail }}", None, "save"
+        )
+        await session.commit()
+
+    async with _client() as client:
+        await _put(client, "Global: {{ tail }}")
+        await _put(client, "Novel: {{ tail }}", novel_id)
+        global_rows = await _list_revisions(client)
+        assert [row["content_hash"] for row in global_rows] == [content_hash("Global: {{ tail }}")]
+        novel_rows = await _list_revisions(client, novel_id)
+        assert [row["content_hash"] for row in novel_rows] == [content_hash("Novel: {{ tail }}")]
+        assert novel_rows[0]["novel_id"] == str(novel_id)
+
+
+async def test_compare_returns_both_texts_in_parameter_order() -> None:
+    """from/to answer as first/second — the order the caller asked in."""
+    async with _client() as client:
+        await _put(client, "First: {{ tail }}")
+        await _put(client, "Second: {{ tail }}")
+        summaries = await _list_revisions(client)
+        newest, oldest = summaries
+        compared = await client.get(
+            f"/api/prompts/{CONTINUATION}/revisions/compare",
+            params={"from": oldest["id"], "to": newest["id"]},
+        )
+        assert compared.status_code == 200, compared.text
+        body = compared.json()
+        assert body["first"]["content"] == "First: {{ tail }}"
+        assert body["second"]["content"] == "Second: {{ tail }}"
+        assert body["first"]["id"] == oldest["id"]
+
+
+async def test_compare_refuses_other_scope_and_unknown_or_foreign_ids() -> None:
+    """Cross-scope compare is the named 422; unknown and foreign ids are 404."""
+    novel_id = await _novel()
+    other = UUID("00000000-0000-0000-0000-000000000004")
+    await seed_user(other)
+    async with Session() as session:
+        foreign = await PromptRevisionRepository(session, other).record(
+            CONTINUATION, "Foreign: {{ tail }}", None, "save"
+        )
+        foreign_id = foreign.id
+        await session.commit()
+
+    async with _client() as client:
+        await _put(client, "Global: {{ tail }}")
+        await _put(client, "Novel: {{ tail }}", novel_id)
+        global_id = (await _list_revisions(client))[0]["id"]
+        novel_rev_id = (await _list_revisions(client, novel_id))[0]["id"]
+
+        crossed = await client.get(
+            f"/api/prompts/{CONTINUATION}/revisions/compare",
+            params={"from": global_id, "to": novel_rev_id},
+        )
+        assert crossed.status_code == 422
+        assert crossed.json()["detail"]["reason"] == "revision-scope"
+
+        unknown = await client.get(
+            f"/api/prompts/{CONTINUATION}/revisions/compare",
+            params={"from": global_id, "to": str(uuid4())},
+        )
+        assert unknown.status_code == 404
+
+        foreign_compare = await client.get(
+            f"/api/prompts/{CONTINUATION}/revisions/compare",
+            params={"from": global_id, "to": str(foreign_id)},
+        )
+        assert foreign_compare.status_code == 404
+
+        foreign_restore = await client.post(
+            f"/api/prompts/{CONTINUATION}/revisions/{foreign_id}/restore"
+        )
+        assert foreign_restore.status_code == 404
+
+
+async def test_restore_creates_a_new_revision_with_provenance() -> None:
+    """Restoring the older text writes it back and stamps the new revision."""
+    async with _client() as client:
+        await _put(client, "First: {{ tail }}")
+        await _put(client, "Second: {{ tail }}")
+        summaries = await _list_revisions(client)
+        newest, oldest = summaries
+
+        restored = await client.post(
+            f"/api/prompts/{CONTINUATION}/revisions/{oldest['id']}/restore"
+        )
+        assert restored.status_code == 200, restored.text
+        assert restored.json()["effective_content"] == "First: {{ tail }}"
+
+        after = await _list_revisions(client)
+        assert len(after) == 3
+        assert after[0]["source"] == "restore"
+        assert after[0]["restored_from"] == oldest["id"]
+        assert after[0]["content_hash"] == oldest["content_hash"]
+        assert after[0]["is_active"] is True
+        assert after[1]["id"] == newest["id"]
+
+
+async def test_restore_after_reset_recreates_the_override() -> None:
+    """Reset removes the row, not the history: the revision restores it."""
+    async with _client() as client:
+        await _put(client, "Kept: {{ tail }}")
+        revision_id = (await _list_revisions(client))[0]["id"]
+        deleted = await client.delete(f"/api/prompts/{CONTINUATION}")
+        assert deleted.status_code == 204
+        restored = await client.post(f"/api/prompts/{CONTINUATION}/revisions/{revision_id}/restore")
+        assert restored.status_code == 200, restored.text
+        assert restored.json()["override"] == {"scope": "global", "content": "Kept: {{ tail }}"}
+
+
+async def test_restore_of_now_invalid_text_is_refused_and_changes_nothing() -> None:
+    """A revision seeding invalid text restores through the gate — and is refused.
+
+    The invalid revision is seeded directly (the API could never have
+    accepted it): restore must run the same validation as save, refuse
+    by name, and leave the current override and the history untouched.
+    """
+    async with Session() as session:
+        invalid = await PromptRevisionRepository(session, LOCAL_USER_ID).record(
+            CONTINUATION, "Hello {{ nope }}", None, "save"
+        )
+        invalid_id = invalid.id
+        await session.commit()
+
+    async with _client() as client:
+        await _put(client, "Current: {{ tail }}")
+        before = await _list_revisions(client)
+        refused = await client.post(f"/api/prompts/{CONTINUATION}/revisions/{invalid_id}/restore")
+        assert refused.status_code == 422
+        assert refused.json()["detail"]["reason"] == "undefined-variable"
+        detail = await client.get(f"/api/prompts/{CONTINUATION}")
+        assert detail.json()["effective_content"] == "Current: {{ tail }}"
+        assert await _list_revisions(client) == before
+
+
+async def test_restore_of_current_content_is_a_noop() -> None:
+    """Restoring the text already in force adds no revision."""
+    async with _client() as client:
+        await _put(client, "Only: {{ tail }}")
+        revision_id = (await _list_revisions(client))[0]["id"]
+        restored = await client.post(f"/api/prompts/{CONTINUATION}/revisions/{revision_id}/restore")
+        assert restored.status_code == 200, restored.text
+        assert len(await _list_revisions(client)) == 1
