@@ -57,7 +57,7 @@ function FacetRow({
   onToggle: () => void;
 }) {
   return (
-    <label className="group flex cursor-pointer items-center justify-between rounded-lg px-1.5 py-1.5 transition-colors hover:bg-surface-container">
+    <label className="group flex cursor-pointer items-center justify-between rounded-[var(--radius-control)] px-1.5 py-1.5 transition-colors hover:bg-surface-container">
       <span className="flex items-center gap-2.5">
         <input
           type="checkbox"
@@ -70,8 +70,8 @@ function FacetRow({
           aria-hidden="true"
           className={
             checked
-              ? `flex h-4 w-4 shrink-0 items-center justify-center rounded bg-cover-sepia text-cover-sepia-ink peer-focus-visible:outline-hidden peer-focus-visible:ring-2 peer-focus-visible:ring-focus`
-              : `h-4 w-4 shrink-0 rounded border border-outline-variant bg-surface group-hover:border-outline peer-focus-visible:outline-hidden peer-focus-visible:ring-2 peer-focus-visible:ring-focus`
+              ? `flex h-4 w-4 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-cover-sepia text-cover-sepia-ink peer-focus-visible:outline-hidden peer-focus-visible:ring-2 peer-focus-visible:ring-focus`
+              : `h-4 w-4 shrink-0 rounded-[var(--radius-sm)] border border-outline-variant bg-surface group-hover:border-outline peer-focus-visible:outline-hidden peer-focus-visible:ring-2 peer-focus-visible:ring-focus`
           }
         >
           {checked && <Icon name="check" size={14} />}
@@ -90,7 +90,7 @@ function FacetRow({
 function FacetHeading({ children }: { children: string }) {
   return (
     <div className="px-1.5 pb-1">
-      <span className="text-[10px] font-semibold uppercase tracking-widest text-muted">{children}</span>
+      <span className="text-eyebrow font-semibold uppercase tracking-widest text-muted">{children}</span>
     </div>
   );
 }
@@ -188,7 +188,7 @@ export function ShelfSearch({
             intrinsic width is otherwise a floor the 326 px row cannot pay
             (with a fallback font loaded, the row pushed main past its box,
             #1011). */}
-        <div className="flex h-9 w-full min-w-0 items-center gap-2 rounded-lg border border-border bg-surface px-3 shadow-sm has-[:focus-visible]:border-focus has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus sm:w-72">
+        <div className="flex h-9 w-full min-w-0 items-center gap-2 rounded-[var(--radius-control)] border border-border bg-surface px-3 shadow-card has-[:focus-visible]:border-focus has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus sm:w-72">
           <span className="text-muted">
             <Icon name="search" size={18} />
           </span>
@@ -226,8 +226,8 @@ export function ShelfSearch({
             onClick={() => (open ? close(false) : setOpen(true))}
             className={
               active
-                ? `flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-outline-variant bg-secondary-container px-3 text-label font-semibold text-primary shadow-sm transition-colors ${FOCUS}`
-                : `flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-border bg-surface px-3 text-label text-muted shadow-sm transition-colors hover:text-foreground ${FOCUS}`
+                ? `flex h-9 shrink-0 items-center gap-1.5 rounded-[var(--radius-control)] border border-outline-variant bg-secondary-container px-3 text-label font-semibold text-primary shadow-card transition-colors ${FOCUS}`
+                : `flex h-9 shrink-0 items-center gap-1.5 rounded-[var(--radius-control)] border border-border bg-surface px-3 text-label text-muted shadow-card transition-colors hover:text-foreground ${FOCUS}`
             }
           >
             <Icon name="tune" size={18} />
@@ -241,7 +241,7 @@ export function ShelfSearch({
               id={popoverId}
               role="dialog"
               aria-label={t("writing.shelf.filter.title")}
-              className="absolute right-0 top-full z-50 mt-2 w-64 select-none rounded-xl border border-outline-variant bg-surface-container-lowest p-2 shadow-lg sm:left-0 sm:right-auto"
+              className="absolute right-0 top-full z-50 mt-2 w-64 select-none rounded-[var(--radius-surface)] border border-outline-variant bg-surface-container-lowest p-2 shadow-overlay sm:left-0 sm:right-auto"
             >
               {/* The header — „Filtern" and the close, the draft's rule under. */}
               <div className="flex items-center justify-between border-b border-rule px-1.5 pb-2">
@@ -253,7 +253,7 @@ export function ShelfSearch({
                   ref={closeRef}
                   aria-label={t("writing.shelf.filter.close")}
                   onClick={() => close(true)}
-                  className={`rounded p-0.5 text-muted transition-colors hover:text-foreground ${FOCUS}`}
+                  className={`rounded-[var(--radius-sm)] p-0.5 text-muted transition-colors hover:text-foreground ${FOCUS}`}
                 >
                   <Icon name="cross" size={16} />
                 </button>
@@ -304,7 +304,7 @@ export function ShelfSearch({
                   role="switch"
                   aria-checked={includeArchived}
                   onClick={onToggleArchived}
-                  className={`flex w-full cursor-pointer items-center justify-between rounded-lg px-1.5 py-1.5 transition-colors hover:bg-surface-container ${FOCUS}`}
+                  className={`flex w-full cursor-pointer items-center justify-between rounded-[var(--radius-control)] px-1.5 py-1.5 transition-colors hover:bg-surface-container ${FOCUS}`}
                 >
                   <span className={`text-label text-foreground ${includeArchived ? "font-medium" : ""}`}>
                     {t("writing.shelf.filter.archive")}
@@ -352,7 +352,7 @@ export function ShelfSearch({
           disabled
           aria-pressed="true"
           aria-label={t("writing.shelf.search.viewGrid")}
-          className="cursor-not-allowed rounded-lg bg-surface-container-high p-1.5 text-primary opacity-50 shadow-sm"
+          className="cursor-not-allowed rounded-[var(--radius-control)] bg-surface-container-high p-1.5 text-primary opacity-50 shadow-card"
         >
           <Icon name="gridView" size={18} />
         </button>
@@ -361,7 +361,7 @@ export function ShelfSearch({
           disabled
           aria-pressed="false"
           aria-label={t("writing.shelf.search.viewList")}
-          className="cursor-not-allowed rounded-lg p-1.5 text-muted opacity-50"
+          className="cursor-not-allowed rounded-[var(--radius-control)] p-1.5 text-muted opacity-50"
         >
           <Icon name="viewList" size={18} />
         </button>

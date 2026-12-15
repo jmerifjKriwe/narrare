@@ -284,7 +284,7 @@ export function SceneSplitPanel({
       role="dialog"
       aria-label={t("writing.workspace.split.title")}
       data-testid="scene-split-panel"
-      className="mt-4 rounded-lg border border-border bg-panel p-3.5 font-sans shadow-card"
+      className="mt-4 rounded-[var(--radius-control)] border border-border bg-panel p-3.5 font-sans shadow-card"
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;
         event.preventDefault();
@@ -297,13 +297,13 @@ export function SceneSplitPanel({
       }}
     >
       <div className="flex items-baseline justify-between gap-2">
-        <span className="text-[10px] font-semibold uppercase tracking-wider text-primary">
+        <span className="text-eyebrow font-semibold uppercase tracking-wider text-primary">
           {t("writing.workspace.split.title")}
         </span>
-        <span aria-hidden="true" className="font-mono text-[10px] text-muted">
-          <kbd className="rounded border border-border px-1">{modifier}</kbd> +
-          <kbd className="rounded border border-border px-1">Shift</kbd> +
-          <kbd className="rounded border border-border px-1">Enter</kbd>
+        <span aria-hidden="true" className="font-mono text-eyebrow text-muted">
+          <kbd className="rounded-[var(--radius-sm)] border border-border px-1">{modifier}</kbd> +
+          <kbd className="rounded-[var(--radius-sm)] border border-border px-1">Shift</kbd> +
+          <kbd className="rounded-[var(--radius-sm)] border border-border px-1">Enter</kbd>
         </span>
       </div>
       <p className="mt-1 text-meta text-muted">{t("writing.workspace.split.body")}</p>
@@ -325,13 +325,13 @@ export function SceneSplitPanel({
           value={title}
           placeholder={t("writing.workspace.split.titlePlaceholder")}
           onChange={(event) => setTitle(clampTitle(event.target.value))}
-          className={`w-full rounded border border-border bg-background px-2.5 py-1.5 text-meta text-foreground placeholder:text-muted ${FOCUS}`}
+          className={`w-full rounded-[var(--radius-sm)] border border-border bg-background px-2.5 py-1.5 text-meta text-foreground placeholder:text-muted ${FOCUS}`}
         />
-        <p data-testid="scene-split-preview" className="text-[11px] leading-snug text-muted">
+        <p data-testid="scene-split-preview" className="text-eyebrow leading-snug text-muted">
           {t(previewKey, { title: previewTitle })}
         </p>
         {error !== null && (
-          <p role="alert" data-testid="scene-split-error" className="text-[11px] font-medium text-danger">
+          <p role="alert" data-testid="scene-split-error" className="text-eyebrow font-medium text-danger">
             {t(error)}
           </p>
         )}
@@ -339,7 +339,7 @@ export function SceneSplitPanel({
           <button
             type="submit"
             disabled={busy}
-            className={`flex items-center gap-1 rounded bg-primary px-3 py-1 text-xs font-medium text-primary-foreground shadow-sm transition-[opacity] hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
+            className={`flex items-center gap-1 rounded-[var(--radius-sm)] bg-primary px-3 py-1 text-xs font-medium text-primary-foreground shadow-card transition-[opacity] hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
           >
             {t(busy ? "writing.workspace.split.busy" : "writing.workspace.split.confirm")}
           </button>
@@ -347,7 +347,7 @@ export function SceneSplitPanel({
             type="button"
             disabled={busy}
             onClick={onCancel}
-            className={`rounded border border-border bg-panel px-2.5 py-1 text-xs font-medium text-muted transition-colors hover:text-foreground ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
+            className={`rounded-[var(--radius-sm)] border border-border bg-panel px-2.5 py-1 text-xs font-medium text-muted transition-colors hover:text-foreground ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
           >
             {t("writing.workspace.split.cancel")}
           </button>

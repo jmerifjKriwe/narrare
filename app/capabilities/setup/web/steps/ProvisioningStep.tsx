@@ -405,7 +405,7 @@ export function ProvisioningStep() {
   const item3Meta = role !== null ? t(role) : "—";
 
   const disabledButton =
-    "inline-flex cursor-not-allowed items-center justify-center gap-2 rounded-lg px-4 py-2 text-label font-medium opacity-50";
+    "inline-flex cursor-not-allowed items-center justify-center gap-2 rounded-[var(--radius-control)] px-4 py-2 text-label font-medium opacity-50";
 
   return (
     // The draft's body: full-bleed, pinned ends, the selection pair in tokens.
@@ -431,7 +431,7 @@ export function ProvisioningStep() {
         </div>
 
         {/* The central book stage */}
-        <section className="mb-6 w-full rounded-xl border border-border bg-surface-container-lowest p-8 shadow-sm md:p-10">
+        <section className="mb-6 w-full rounded-[var(--radius-surface)] border border-border bg-surface-container-lowest p-8 shadow-card md:p-10">
           <div className="grid grid-cols-1 items-center gap-8 md:grid-cols-12">
             {/* The book object — the shared cover system at hero size */}
             <div className="flex justify-center md:col-span-4">
@@ -447,7 +447,7 @@ export function ProvisioningStep() {
                 // retry and the way back.
                 <div
                   role="alert"
-                  className="rounded-lg border border-border border-l-2 border-l-danger bg-surface-container-lowest p-4 shadow-sm"
+                  className="rounded-[var(--radius-control)] border border-border border-l-2 border-l-danger bg-surface-container-lowest p-4 shadow-card"
                 >
                   <div className="flex items-center gap-2">
                     <span className="text-danger">
@@ -487,7 +487,7 @@ export function ProvisioningStep() {
                     </div>
                   )}
                   <h2
-                    className={`${SERIF} text-2xl font-normal tracking-tight text-primary md:text-[30px] md:leading-[38px]`}
+                    className={`${SERIF} text-2xl font-normal tracking-tight text-primary md:text-hero md:leading-[38px]`}
                   >
                     {phase === "bound"
                       ? t("setup.provisioning.heroTitleBound", { title: displayTitle })
@@ -558,7 +558,7 @@ export function ProvisioningStep() {
                             : "—"
                         }
                       />
-                      <div className="flex items-start gap-3 rounded-lg border border-primary/40 bg-primary/5 p-2.5">
+                      <div className="flex items-start gap-3 rounded-[var(--radius-control)] border border-primary/40 bg-primary/5 p-2.5">
                         <span
                           aria-hidden="true"
                           className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin rounded-full border border-primary border-t-transparent"
@@ -599,7 +599,7 @@ export function ProvisioningStep() {
             <Link
               to="/setup/basis"
               search={true}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-label font-medium text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
+              className={`inline-flex items-center gap-1.5 rounded-[var(--radius-control)] px-2 py-1.5 text-label font-medium text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
             >
               <span className="rotate-180">
                 <Icon name="arrowRight" size={16} />
@@ -609,7 +609,7 @@ export function ProvisioningStep() {
             <button
               type="button"
               onClick={() => void bind()}
-              className={`inline-flex w-full items-center justify-center gap-2 rounded-[var(--radius-control)] bg-primary px-5 py-2.5 text-label font-semibold text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 sm:w-auto ${FOCUS}`}
+              className={`inline-flex w-full items-center justify-center gap-2 rounded-[var(--radius-control)] bg-primary px-5 py-2.5 text-label font-semibold text-primary-foreground shadow-card transition-[opacity,background-color] hover:opacity-95 sm:w-auto ${FOCUS}`}
             >
               <Icon name="refresh" size={18} />
               <span>{t("setup.provisioning.retry")}</span>
@@ -624,7 +624,7 @@ export function ProvisioningStep() {
             <div className="flex flex-col items-center justify-between gap-4 sm:flex-row">
               <Link
                 to="/"
-                className={`inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-label font-medium text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
+                className={`inline-flex items-center gap-1.5 rounded-[var(--radius-control)] px-2 py-1.5 text-label font-medium text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
               >
                 <span className="rotate-180">
                   <Icon name="arrowRight" size={16} />
@@ -646,7 +646,7 @@ export function ProvisioningStep() {
                   <Link
                     to="/novels/$novelId"
                     params={{ novelId: facts.novel_id }}
-                    className={`${buttonClassName({ variant: "primary", size: "lg" })} w-full shadow-sm sm:w-auto`}
+                    className={`${buttonClassName({ variant: "primary", size: "lg" })} w-full shadow-card sm:w-auto`}
                   >
                     <span>{t("setup.provisioning.cta.workspace")}</span>
                     <Icon name="arrowRight" size={18} />
@@ -697,7 +697,7 @@ export function ProvisioningStep() {
  *  meta slot on the right (the draft's two-column row). */
 function CheckRow({ icon, title, meta }: { icon: ReactNode; title: string; meta: string }) {
   return (
-    <div className="flex items-start gap-3 rounded-lg border border-outline-variant/40 bg-surface-container-low p-2.5">
+    <div className="flex items-start gap-3 rounded-[var(--radius-control)] border border-outline-variant/40 bg-surface-container-low p-2.5">
       <span className="mt-0.5 shrink-0 text-success">{icon}</span>
       <div className="flex flex-1 flex-col justify-between gap-1 text-left sm:flex-row sm:items-center">
         <span className="text-body font-medium text-foreground">{title}</span>
@@ -711,8 +711,8 @@ function CheckRow({ icon, title, meta }: { icon: ReactNode; title: string; meta:
  *  title, and the mono „ausstehend" (panel 3's planned items). */
 function PendingRow({ n, title, pending }: { n: number; title: string; pending: string }) {
   return (
-    <div className="flex items-start gap-3 rounded-lg border border-outline-variant/30 bg-surface-container-low/50 p-2.5">
-      <span className="mt-0.5 flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border border-outline-variant font-mono text-[8px] text-muted">
+    <div className="flex items-start gap-3 rounded-[var(--radius-control)] border border-outline-variant/30 bg-surface-container-low/50 p-2.5">
+      <span className="mt-0.5 flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border border-outline-variant font-mono text-eyebrow text-muted">
         {n}
       </span>
       <div className="flex flex-1 flex-col justify-between gap-1 text-left sm:flex-row sm:items-center">

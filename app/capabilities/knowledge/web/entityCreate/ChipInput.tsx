@@ -60,13 +60,13 @@ export function ChipInput({
         <label htmlFor={id} className="block text-meta font-medium text-foreground">
           {label}
         </label>
-        <span id={`${id}-hint`} className="text-[11px] text-muted">{hint}</span>
+        <span id={`${id}-hint`} className="text-eyebrow text-muted">{hint}</span>
       </div>
-      <div className="flex min-h-8 flex-wrap items-center gap-1 rounded border border-border bg-surface-container-low px-2.5 py-1.5">
+      <div className="flex min-h-8 flex-wrap items-center gap-1 rounded-[var(--radius-sm)] border border-border bg-surface-container-low px-2.5 py-1.5">
         {values.map((value) => (
           <span
             key={value}
-            className="inline-flex items-center gap-1 rounded bg-surface-container-high px-2 py-0.5 text-[12px] font-medium text-foreground"
+            className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] bg-surface-container-high px-2 py-0.5 text-meta font-medium text-foreground"
           >
             {value}
             {suggestedValues?.includes(value) === true && <SuggestedMark />}

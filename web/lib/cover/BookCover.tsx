@@ -148,9 +148,11 @@ const CREASE_PALE = "[background-image:var(--cover-crease-pale)]";
 const RIM = "border-t border-r border-b [border-color:var(--cover-rim)]";
 
 /**
- * The two tactile shadows (spec 165-178), verbatim, one layer per
- * light-dark() pair in --cover-shadow (D11): the light half's warm ink
- * wash, the dark half's deeper contact shadow. The arbitrary-property
+ * The tactile shadow in --cover-shadow (D11; aligned to the standard
+ * --shadow-card shape 2026-12-14, transparent halves included): the
+ * light half's warm ink wash at the light geometry, the dark half's
+ * deeper contact shadow at the spec's dark geometry, the spec's colours
+ * verbatim. The arbitrary-property
  * form is deliberate: a shadow utility with an arbitrary light-dark()
  * value would misread it as a shadow *color*, since light-dark() is a
  * color function — the token carries the pairs, the utility reads it.

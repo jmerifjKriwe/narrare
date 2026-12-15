@@ -70,7 +70,7 @@ export function DeleteConfirmDialog({
         aria-modal="true"
         aria-labelledby={headingId}
         aria-describedby={bodyId}
-        className="w-full max-w-sm space-y-3 rounded-lg border border-border bg-panel p-4 shadow-overlay [overscroll-behavior:contain]"
+        className="w-full max-w-sm space-y-3 rounded-[var(--radius-control)] border border-border bg-panel p-4 shadow-overlay [overscroll-behavior:contain]"
       >
         <div className="flex items-start gap-3">
           <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-danger/30 bg-danger/10 text-danger">
@@ -90,7 +90,7 @@ export function DeleteConfirmDialog({
             type="button"
             ref={cancelRef}
             onClick={onClose}
-            className={`rounded-[var(--radius-control)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 ${FOCUS}`}
+            className={`rounded-[var(--radius-control)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-card transition-[opacity,background-color] hover:opacity-95 ${FOCUS}`}
           >
             {t("settings.ai.cancel")}
           </button>

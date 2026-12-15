@@ -143,7 +143,7 @@ function BannerError({
           type="button"
           onClick={onRetry}
           disabled={retrying}
-          className={`mt-1 inline-flex items-center justify-center gap-2 rounded-lg border border-border bg-surface-container-lowest px-3.5 py-2 text-label font-semibold text-foreground shadow-sm transition-[border-color,scale,opacity] hover:border-primary active:scale-[0.98] ${FOCUS} ${retrying ? "cursor-not-allowed opacity-50" : ""}`}
+          className={`mt-1 inline-flex items-center justify-center gap-2 rounded-[var(--radius-control)] border border-border bg-surface-container-lowest px-3.5 py-2 text-label font-semibold text-foreground shadow-card transition-[border-color,scale,opacity] hover:border-primary active:scale-[0.98] ${FOCUS} ${retrying ? "cursor-not-allowed opacity-50" : ""}`}
         >
           <span className="text-primary">
             <Icon name="refresh" size={14} />
@@ -177,7 +177,7 @@ export function ShelfBanner() {
   const showError = (activity.isError || retrying) && !activity.isSuccess;
 
   return (
-    <section className="rounded-xl border border-border bg-surface p-4 shadow-sm lg:p-6">
+    <section className="rounded-[var(--radius-surface)] border border-border bg-surface p-4 shadow-card lg:p-6">
       <div className="flex flex-col items-center justify-between gap-4 lg:flex-row">
         {showError ? (
           <BannerError error={lastError.current} retrying={retrying} onRetry={retry} />
@@ -190,7 +190,7 @@ export function ShelfBanner() {
           // the line, the block fills it instead of overhanging it — the same
           // full-width face the loaded text takes.
           <div className="flex max-w-full items-center gap-4">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-surface-container-high text-primary">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--radius-control)] bg-surface-container-high text-primary">
               <Icon name="insights" size={22} />
             </div>
             {showLoading || activity.data === undefined ? (
@@ -234,7 +234,7 @@ export function ShelfBanner() {
           ) : null}
           <Link
             to="/statistics"
-            className={`inline-flex h-8 shrink-0 items-center rounded-lg bg-surface-container px-3 text-label text-foreground transition-colors hover:bg-surface-container-high ${FOCUS}`}
+            className={`inline-flex h-8 shrink-0 items-center rounded-[var(--radius-control)] bg-surface-container px-3 text-label text-foreground transition-colors hover:bg-surface-container-high ${FOCUS}`}
           >
             {t("writing.shelf.banner.stats")}
           </Link>

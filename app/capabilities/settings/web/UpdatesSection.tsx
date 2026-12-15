@@ -148,7 +148,7 @@ export function UpdatesSection({
           event.preventDefault();
           save();
         }}
-        className="space-y-6 rounded-lg border border-border bg-card p-6 shadow-sm"
+        className="space-y-6 rounded-[var(--radius-control)] border border-border bg-card p-6 shadow-card"
       >
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
@@ -158,7 +158,7 @@ export function UpdatesSection({
             >
               {t("settings.update.label")}
             </label>
-            <span className="text-[11px] text-muted">
+            <span className="text-eyebrow text-muted">
               {t("settings.update.meta", {
                 min: UPDATE_INTERVAL_MIN,
                 max: UPDATE_INTERVAL_MAX,
@@ -216,14 +216,14 @@ export function UpdatesSection({
         {error !== null && (
           <div
             role="alert"
-            className="flex flex-wrap items-center justify-between gap-2 rounded border border-danger/40 bg-panel px-3 py-2"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-danger/40 bg-panel px-3 py-2"
           >
             <p className="text-meta text-danger">{t("settings.update.error")}</p>
             <button
               type="button"
               disabled={busy}
               onClick={save}
-              className={`rounded border border-border bg-surface-container-low px-3 py-1.5 text-meta font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS} ${busy ? "cursor-not-allowed opacity-50" : ""}`}
+              className={`rounded-[var(--radius-sm)] border border-border bg-surface-container-low px-3 py-1.5 text-meta font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS} ${busy ? "cursor-not-allowed opacity-50" : ""}`}
             >
               {t("settings.retry")}
             </button>
@@ -234,7 +234,7 @@ export function UpdatesSection({
           <button
             type="submit"
             disabled={!dirty || busy}
-            className={`rounded-[var(--radius-control)] bg-primary px-4 py-2 text-meta font-semibold text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 ${FOCUS} ${!dirty || busy ? "cursor-not-allowed opacity-60" : ""}`}
+            className={`rounded-[var(--radius-control)] bg-primary px-4 py-2 text-meta font-semibold text-primary-foreground shadow-card transition-[opacity,background-color] hover:opacity-95 ${FOCUS} ${!dirty || busy ? "cursor-not-allowed opacity-60" : ""}`}
           >
             {busy ? t("settings.update.saving") : t("settings.update.save")}
           </button>

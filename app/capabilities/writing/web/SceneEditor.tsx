@@ -1087,7 +1087,7 @@ export function SceneEditor({
             onClick={() => {
               if (editor.isEditable) editor.chain().focus().toggleBulletList().run();
             }}
-            className={`flex h-7 w-7 items-center justify-center rounded text-sm text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
+            className={`flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] text-sm text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
           >
             <span aria-hidden="true">•</span>
           </button>
@@ -1099,7 +1099,7 @@ export function SceneEditor({
             onClick={() => {
               if (editor.isEditable) editor.chain().focus().toggleOrderedList().run();
             }}
-            className={`flex h-7 w-7 items-center justify-center rounded text-sm text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
+            className={`flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] text-sm text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
           >
             <span aria-hidden="true">1.</span>
           </button>
@@ -1109,7 +1109,7 @@ export function SceneEditor({
             onClick={() => {
               if (editor.isEditable) editor.chain().focus().setHorizontalRule().run();
             }}
-            className={`flex h-7 w-7 items-center justify-center rounded text-sm text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
+            className={`flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] text-sm text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
           >
             <span aria-hidden="true">—</span>
           </button>
@@ -1128,7 +1128,7 @@ export function SceneEditor({
       {pasteReport !== null && pasteReport.length > 0 && (
         <div
           data-testid="paste-report"
-          className="mb-2 flex items-start justify-between gap-2 rounded border border-border bg-panel px-3 py-2 font-sans text-meta text-foreground"
+          className="mb-2 flex items-start justify-between gap-2 rounded-[var(--radius-sm)] border border-border bg-panel px-3 py-2 font-sans text-meta text-foreground"
         >
           <p>
             <span className="font-semibold">
@@ -1142,7 +1142,7 @@ export function SceneEditor({
             type="button"
             aria-label={t("writing.workspace.editor.pasteReportDismiss")}
             onClick={() => setPasteReport(null)}
-            className={`flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
+            className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
           >
             <Icon name="cross" size={12} />
           </button>
@@ -1155,7 +1155,7 @@ export function SceneEditor({
         // justify, gap and drop cap ride globals.css (.workspace-prose-live).
         // The focus ring is the shell's own — visible whenever the caret is
         // inside, gone when it leaves (the MarkdownEditor's F18 pattern).
-        className={`workspace-prose-live ${SERIF} rounded text-[1.18rem] leading-[1.85] text-foreground/95 focus-within:ring-2 focus-within:ring-focus md:text-[1.22rem]`}
+        className={`workspace-prose-live ${SERIF} rounded-[var(--radius-sm)] text-[1.18rem] leading-[1.85] text-foreground/95 focus-within:ring-2 focus-within:ring-focus md:text-[1.22rem]`}
       />
       {/* The floating control (D1 — placement A): the RAC toolbar floats
           above the selection while the prose is editable and the selection
@@ -1277,9 +1277,9 @@ export function SceneEditor({
               onClick={acceptSink}
               disabled={!canEdit}
               aria-keyshortcuts={`Tab ${modShortcutKey()}+Enter`}
-              className={`inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1 text-[11px] font-medium text-primary-foreground shadow-sm transition-[opacity] hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
+              className={`inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1 text-eyebrow font-medium text-primary-foreground shadow-card transition-[opacity] hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
             >
-              <kbd className="rounded border border-primary-foreground/40 px-1 font-mono text-[10px]">
+              <kbd className="rounded-[var(--radius-sm)] border border-primary-foreground/40 px-1 font-mono text-eyebrow">
                 Tab
               </kbd>
               <span>{t("writing.chat.acceptProposal")}</span>
@@ -1289,9 +1289,9 @@ export function SceneEditor({
               data-testid="sink-reject"
               onClick={rejectSink}
               aria-keyshortcuts="Escape"
-              className={`inline-flex items-center gap-1.5 rounded-full border border-border bg-panel px-3 py-1 text-[11px] font-medium text-foreground shadow-sm transition-[opacity] hover:opacity-95 ${FOCUS}`}
+              className={`inline-flex items-center gap-1.5 rounded-full border border-border bg-panel px-3 py-1 text-eyebrow font-medium text-foreground shadow-card transition-[opacity] hover:opacity-95 ${FOCUS}`}
             >
-              <kbd className="rounded border border-border px-1 font-mono text-[10px]">
+              <kbd className="rounded-[var(--radius-sm)] border border-border px-1 font-mono text-eyebrow">
                 Esc
               </kbd>
               <span>{t("writing.workspace.ghost.discard")}</span>
