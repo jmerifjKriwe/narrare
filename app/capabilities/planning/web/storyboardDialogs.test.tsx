@@ -8,7 +8,7 @@
  */
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, configure, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@shell/lib/api/client", () => ({
@@ -18,10 +18,10 @@ vi.mock("@shell/lib/api/client", () => ({
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import { type SceneDraft } from "./planningQuery";
-import { apiMock } from "@shell/lib/test/api";
+import { apiMock, reply } from "@shell/lib/test/api";
 import { catalogText, de } from "@shell/lib/test/catalogs";
 
-import { LinkDialog, RemapDialog, RemoveSceneDialog, SceneEditDialog } from "./storyboardDialogs";
+import { DiscardDraftDialog, LinkDialog, RemapDialog, RemoveSceneDialog, SceneEditDialog } from "./storyboardDialogs";
 
 const api = apiMock();
 
@@ -227,5 +227,318 @@ describe("Task 8 D8: hints ride the field they describe", () => {
     expect(document.getElementById(beatsHintId!)!.textContent).toBe(catalogText(de, "planning.storyboard.beatsHint"));
     expect(screen.getByRole("button", { name: /Funk bricht ab/ }).className).toContain("h-6");
     expect(screen.getByRole("button", { name: catalogText(de, "planning.crud.close") }).className).toContain("h-6");
+  });
+});
+
+describe("Task 4 pins: the shared-Dialog face and focus contract (written pre-swap)", () => {
+  // Literal class contracts, independent of the implementation consts:
+  // the faces the shared Dialog must reproduce through its replacement
+  // slots, overscroll included (the bespoke Modal appended
+  // [overscroll-behavior:contain] at render; the consts alone lack it).
+  const FOCUS_RING = "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
+  const FORM_PANEL_PIN =
+    "max-h-[calc(100vh-2rem)] w-full max-w-sm space-y-3 overflow-y-auto rounded-lg border border-border bg-panel p-5 shadow-overlay [overscroll-behavior:contain]";
+  const CONFIRM_PANEL_PIN =
+    "max-h-[calc(100vh-2rem)] w-full max-w-xs space-y-2.5 overflow-y-auto rounded-lg border border-border bg-panel p-4 text-center shadow-overlay [overscroll-behavior:contain]";
+  const REMAP_PANEL_PIN =
+    "max-h-[calc(100vh-2rem)] w-full max-w-md space-y-3 overflow-y-auto rounded-lg border border-border bg-panel p-5 shadow-overlay [overscroll-behavior:contain]";
+  const SCRIM_PIN =
+    "fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[1px] [overscroll-behavior:contain]";
+  const SERIF_HEADING_PIN = "[font-family:var(--font-serif)] text-body font-semibold text-foreground";
+  const CROSS_PIN =
+    "flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:text-foreground " +
+    FOCUS_RING;
+  const DANGER_BADGE_PIN =
+    "mx-auto flex h-8 w-8 items-center justify-center rounded-full border border-danger/30 bg-danger/10 text-danger";
+  const WARNING_BADGE_PIN =
+    "mx-auto flex h-8 w-8 items-center justify-center rounded-full border border-warning/40 bg-warning/10 text-warning";
+
+  it("scene-edit form face (filmed): exact panel/scrim/heading/cross strings, landing on the title, cross held while dirty", () => {
+    mount(
+      <SceneEditDialog scene={SCENE} titleLocked={false} openerId="opener" onClose={() => {}} onApply={() => {}} />,
+    );
+    const panel = screen.getByRole("dialog");
+    expect(panel.className).toBe(FORM_PANEL_PIN);
+    expect(screen.getByTestId("modal-scrim-scene-edit").className.trim()).toBe(SCRIM_PIN);
+    const heading = screen.getByRole("heading", { name: catalogText(de, "planning.storyboard.editScene") });
+    expect(heading.className).toBe(SERIF_HEADING_PIN);
+    expect(panel.getAttribute("aria-labelledby")).toBe(heading.id);
+    expect(panel.getAttribute("aria-describedby")).toBeNull();
+    expect(document.activeElement).toBe(
+      screen.getByLabelText(catalogText(de, "planning.storyboard.sceneTitleField")),
+    );
+    const crosses = screen.getAllByRole("button", { name: catalogText(de, "planning.crud.close") });
+    expect(crosses).toHaveLength(1);
+    const cross = crosses[0] as HTMLButtonElement;
+    expect(cross.disabled).toBe(false);
+    expect(cross.className.trim()).toBe(CROSS_PIN);
+    fireEvent.change(screen.getByLabelText(catalogText(de, "planning.storyboard.sceneTitleField")), {
+      target: { value: "Der Ausfall (neu)" },
+    });
+    expect(cross.disabled).toBe(true);
+    expect(cross.className.trim()).toBe(CROSS_PIN + " cursor-not-allowed opacity-50");
+  });
+
+  it("remap face (filmed): exact max-w-md panel/scrim strings, body id wired, cross held while the preview runs, landing on the cancel door", async () => {
+    api.POST.mockImplementation(() => new Promise(() => {}));
+    mount(
+      <RemapDialog
+        novelId={NOVEL_ID}
+        structureId={STRUCTURE_ID}
+        structureLabel="Drei Akte"
+        chapters={CHAPTERS}
+        openerId="opener"
+        onClose={() => {}}
+        onApplied={() => {}}
+      />,
+    );
+    await waitFor(() => expect(api.POST).toHaveBeenCalledTimes(1));
+    const panel = screen.getByRole("dialog");
+    expect(panel.className).toBe(REMAP_PANEL_PIN);
+    expect(screen.getByTestId("modal-scrim-remap").className.trim()).toBe(SCRIM_PIN);
+    const heading = screen.getByRole("heading", { name: catalogText(de, "planning.storyboard.remapDialogTitle") });
+    expect(heading.className).toBe(SERIF_HEADING_PIN);
+    expect(panel.getAttribute("aria-labelledby")).toBe(heading.id);
+    const body = document.getElementById(panel.getAttribute("aria-describedby") ?? "");
+    expect(body?.className).toBe("text-meta leading-snug text-muted");
+    expect(body?.textContent).toContain("Drei Akte");
+    const cross = screen.getByRole("button", { name: catalogText(de, "planning.crud.close") }) as HTMLButtonElement;
+    expect(cross.disabled).toBe(true);
+    expect(cross.className.trim()).toBe(CROSS_PIN + " cursor-not-allowed opacity-50");
+    const cancel = screen.getByRole("button", { name: catalogText(de, "planning.crud.cancel") });
+    expect(document.activeElement).toBe(cancel);
+    // While the preview runs the confirm door stands on its plain word.
+    const confirm = screen.getByRole("button", { name: catalogText(de, "planning.storyboard.remapConfirm") }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+  });
+
+  it("remap busy label: confirming swaps the confirm door to the exact busy word", async () => {
+    api.POST.mockResolvedValueOnce(
+      reply.post("/api/planning/novels/{novel_id}/remap", 200, {
+        novel_id: NOVEL_ID,
+        structure_id: STRUCTURE_ID,
+        confirmed: false,
+        mapping: [{ chapter_id: CHAPTERS[0]!.chapter_id, from_stage: "setup", to_stage: "finale" }],
+      }),
+    );
+    let resolveConfirm!: (answer: ReturnType<typeof reply.post<"/api/planning/novels/{novel_id}/remap", 200>>) => void;
+    api.POST.mockImplementationOnce(
+      () =>
+        new Promise<ReturnType<typeof reply.post<"/api/planning/novels/{novel_id}/remap", 200>>>((resolve) => {
+          resolveConfirm = resolve;
+        }),
+    );
+    mount(
+      <RemapDialog
+        novelId={NOVEL_ID}
+        structureId={STRUCTURE_ID}
+        structureLabel="Drei Akte"
+        chapters={CHAPTERS}
+        openerId="opener"
+        onClose={() => {}}
+        onApplied={() => {}}
+      />,
+    );
+    const confirm = await screen.findByRole("button", { name: catalogText(de, "planning.storyboard.remapConfirm") });
+    await waitFor(() => expect((confirm as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(confirm);
+    const busy = await screen.findByRole("button", { name: catalogText(de, "planning.storyboard.remapBusy") });
+    expect((busy as HTMLButtonElement).disabled).toBe(true);
+    resolveConfirm(
+      reply.post("/api/planning/novels/{novel_id}/remap", 200, {
+        novel_id: NOVEL_ID,
+        structure_id: STRUCTURE_ID,
+        confirmed: true,
+        mapping: [{ chapter_id: CHAPTERS[0]!.chapter_id, from_stage: "setup", to_stage: "finale" }],
+      }),
+    );
+  });
+
+  it("confirm faces: exact panel/scrim/body strings, badges above the heading, no cross, landing on the safe answer", () => {
+    mount(
+      <DiscardDraftDialog chapterTitle="Ankunft" openerId="opener" onCancel={() => {}} onDiscard={() => {}} />,
+    );
+    const discardPanel = screen.getByRole("alertdialog");
+    expect(discardPanel.className).toBe(CONFIRM_PANEL_PIN);
+    expect(screen.getByTestId("modal-scrim-discard-draft").className.trim()).toBe(SCRIM_PIN);
+    const discardHeading = screen.getByRole("heading", { name: catalogText(de, "planning.storyboard.discardDraftTitle") });
+    expect(discardHeading.className).toBe(SERIF_HEADING_PIN);
+    expect(discardPanel.getAttribute("aria-labelledby")).toBe(discardHeading.id);
+    const discardBody = document.getElementById(discardPanel.getAttribute("aria-describedby") ?? "");
+    expect(discardBody?.className).toBe("mt-0.5 text-meta leading-snug text-muted");
+    const warningBadge = Array.from(discardPanel.querySelectorAll("div")).find((el) => el.className === WARNING_BADGE_PIN);
+    expect(warningBadge).toBeDefined();
+    expect(warningBadge?.parentElement).toBe(discardPanel);
+    expect(screen.queryByRole("button", { name: catalogText(de, "planning.crud.close") })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: catalogText(de, "planning.crud.cancel") }));
+
+    cleanup();
+    mount(<RemoveSceneDialog scene={SCENE} openerId="opener" onCancel={() => {}} onRemoved={() => {}} />);
+    const removePanel = screen.getByRole("alertdialog");
+    expect(removePanel.className).toBe(CONFIRM_PANEL_PIN);
+    expect(screen.getByTestId("modal-scrim-scene-remove").className.trim()).toBe(SCRIM_PIN);
+    const removeHeading = screen.getByRole("heading", { name: catalogText(de, "planning.storyboard.deleteSceneTitle") });
+    expect(removeHeading.className).toBe(SERIF_HEADING_PIN);
+    expect(removePanel.getAttribute("aria-labelledby")).toBe(removeHeading.id);
+    const removeBody = document.getElementById(removePanel.getAttribute("aria-describedby") ?? "");
+    expect(removeBody?.className).toBe("mt-0.5 text-meta leading-snug text-muted");
+    const dangerBadge = Array.from(removePanel.querySelectorAll("div")).find((el) => el.className === DANGER_BADGE_PIN);
+    expect(dangerBadge).toBeDefined();
+    expect(dangerBadge?.parentElement).toBe(removePanel);
+    expect(screen.queryByRole("button", { name: catalogText(de, "planning.crud.close") })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: catalogText(de, "planning.crud.cancel") }));
+  });
+
+  it("link dialog return: landing on the cancel door, a pick returns focus to the picked target, a cancel to the opener", () => {
+    function LinkHarness() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button type="button" id="opener" onClick={() => setOpen(true)}>
+            opener
+          </button>
+          <button type="button" id="picked-target">
+            picked target
+          </button>
+          {open && (
+            <LinkDialog
+              titleKey="planning.storyboard.linkSceneTitle"
+              emptyKey="planning.storyboard.linkEmpty"
+              options={[
+                { id: "m-1", label: "Der Ausfall" },
+                { id: "m-2", label: "Die Rückkehr" },
+              ]}
+              onPick={() => {}}
+              onClose={() => setOpen(false)}
+              openerId="opener"
+              returnFocusId={(picked) => (picked !== null ? "picked-target" : null)}
+            />
+          )}
+        </>
+      );
+    }
+    mount(<LinkHarness />);
+    fireEvent.click(screen.getByText("opener"));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: catalogText(de, "planning.crud.cancel") }));
+    fireEvent.click(screen.getByRole("button", { name: "Die Rückkehr" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(document.getElementById("picked-target"));
+
+    fireEvent.click(screen.getByText("opener"));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.cancel") }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(document.getElementById("opener"));
+  });
+});
+
+describe("Task 4 fix round: only busy-labelled doors ride the shared Button at sm; doors without a busy swap keep their exact BASE bespoke faces", () => {
+  // Fix-round ruling (spec §3(a)): the shared-Button face is sanctioned
+  // only for doors migrated for the busy-label decision. The remap pair
+  // below keeps the shared Button (its confirm door swaps to the busy
+  // word while a confirm write runs); the scene-edit pair, both confirm
+  // pairs and the link door had no busy state at BASE and are pinned to
+  // their exact BASE bespoke class strings instead.
+  const FOCUS_RING_PIN = "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
+  const CANCEL_BASE_PIN =
+    "rounded border border-border px-2.5 py-1.5 text-meta text-muted transition-colors hover:bg-surface-container-low " +
+    FOCUS_RING_PIN;
+  const PRIMARY_BASE_PIN =
+    "rounded-[var(--radius-control)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 " +
+    FOCUS_RING_PIN;
+  const SCENE_SAVE_BASE_PIN =
+    "inline-flex items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 " +
+    FOCUS_RING_PIN;
+  const DESTRUCTIVE_BASE_PIN =
+    "rounded border border-danger/40 px-2.5 py-1.5 text-meta font-medium text-danger transition-colors hover:bg-danger/10 " +
+    FOCUS_RING_PIN;
+  const BUTTON_BASE =
+    "inline-flex items-center justify-center gap-1.5 rounded-[var(--radius-control)] transition-colors disabled:cursor-not-allowed disabled:opacity-60 ";
+  const BUTTON_TAIL = " h-8 px-3 text-meta focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
+  const PRIMARY_SM_PIN = BUTTON_BASE + "bg-primary font-semibold text-primary-foreground hover:bg-primary/90" + BUTTON_TAIL;
+  const SECONDARY_SM_PIN = BUTTON_BASE + "border border-border bg-card text-foreground hover:bg-soft" + BUTTON_TAIL;
+
+  it("scene-edit pair (filmed face): exact BASE bespoke strings restored — no busy state ever rode this door", () => {
+    mount(
+      <SceneEditDialog scene={SCENE} titleLocked={false} openerId="opener" onClose={() => {}} onApply={() => {}} />,
+    );
+    const cancel = screen.getByRole("button", { name: catalogText(de, "planning.crud.cancel") });
+    expect(cancel.className.trim()).toBe(CANCEL_BASE_PIN);
+    expect((cancel as HTMLButtonElement).disabled).toBe(false);
+    expect(cancel.getAttribute("aria-busy")).toBeNull();
+    const save = screen.getByRole("button", { name: catalogText(de, "planning.crud.saveChanges") });
+    expect(save.className.trim()).toBe(SCENE_SAVE_BASE_PIN);
+    expect((save as HTMLButtonElement).disabled).toBe(false);
+    expect(save.getAttribute("aria-busy")).toBeNull();
+    expect(save.querySelector(".animate-spin")).toBeNull();
+  });
+  it("remap pair (filmed face): cancel secondary exact, confirm primary exact, busy-confirm gains aria-busy and the spinner", async () => {
+    api.POST.mockResolvedValueOnce(
+      reply.post("/api/planning/novels/{novel_id}/remap", 200, {
+        novel_id: NOVEL_ID,
+        structure_id: STRUCTURE_ID,
+        confirmed: false,
+        mapping: [{ chapter_id: CHAPTERS[0]!.chapter_id, from_stage: "setup", to_stage: "finale" }],
+      }),
+    );
+    api.POST.mockImplementationOnce(() => new Promise(() => {}));
+    mount(
+      <RemapDialog
+        novelId={NOVEL_ID}
+        structureId={STRUCTURE_ID}
+        structureLabel="Drei Akte"
+        chapters={CHAPTERS}
+        openerId="opener"
+        onClose={() => {}}
+        onApplied={() => {}}
+      />,
+    );
+    const confirm = await screen.findByRole("button", { name: catalogText(de, "planning.storyboard.remapConfirm") });
+    await waitFor(() => expect((confirm as HTMLButtonElement).disabled).toBe(false));
+    expect(screen.getByRole("button", { name: catalogText(de, "planning.crud.cancel") }).className.trim()).toBe(
+      SECONDARY_SM_PIN,
+    );
+    expect(confirm.className.trim()).toBe(PRIMARY_SM_PIN);
+    fireEvent.click(confirm);
+    const busy = await screen.findByRole("button", { name: catalogText(de, "planning.storyboard.remapBusy") });
+    expect(busy.getAttribute("aria-busy")).toBe("true");
+    expect(busy.querySelector(".animate-spin")).not.toBeNull();
+  });
+
+  it("confirm pairs: exact BASE bespoke strings restored — the safe answer keeps its bespoke primary face, titles preserved", () => {
+    mount(
+      <DiscardDraftDialog chapterTitle="Ankunft" openerId="opener" onCancel={() => {}} onDiscard={() => {}} />,
+    );
+    const discardCancel = screen.getByRole("button", { name: catalogText(de, "planning.crud.cancel") });
+    expect(discardCancel.className.trim()).toBe(PRIMARY_BASE_PIN);
+    expect((discardCancel as HTMLButtonElement).disabled).toBe(false);
+    const discardConfirm = screen.getByRole("button", { name: catalogText(de, "planning.storyboard.discardDraftConfirm") });
+    expect(discardConfirm.className.trim()).toBe(DESTRUCTIVE_BASE_PIN);
+    expect(discardConfirm.getAttribute("title")).toBe(catalogText(de, "planning.storyboard.discardDraftTitle"));
+    expect(discardConfirm.getAttribute("aria-busy")).toBeNull();
+
+    cleanup();
+    mount(<RemoveSceneDialog scene={SCENE} openerId="opener" onCancel={() => {}} onRemoved={() => {}} />);
+    expect(screen.getByRole("button", { name: catalogText(de, "planning.crud.cancel") }).className.trim()).toBe(
+      PRIMARY_BASE_PIN,
+    );
+    const removeConfirm = screen.getByRole("button", { name: catalogText(de, "planning.storyboard.deleteSceneConfirm") });
+    expect(removeConfirm.className.trim()).toBe(DESTRUCTIVE_BASE_PIN);
+    expect(removeConfirm.getAttribute("title")).toBe(catalogText(de, "planning.storyboard.deleteSceneTitle"));
+  });
+  it("link dialog single door: exact BASE bespoke cancel string restored — no busy state ever rode this door", () => {
+    mount(
+      <LinkDialog
+        titleKey="planning.storyboard.linkSceneTitle"
+        emptyKey="planning.storyboard.linkEmpty"
+        options={[{ id: "m-1", label: "Der Ausfall" }]}
+        onPick={() => {}}
+        onClose={() => {}}
+        openerId="opener"
+      />,
+    );
+    const cancel = screen.getByRole("button", { name: catalogText(de, "planning.crud.cancel") });
+    expect(cancel.className.trim()).toBe(CANCEL_BASE_PIN);
+    expect((cancel as HTMLButtonElement).disabled).toBe(false);
+    expect(cancel.getAttribute("aria-busy")).toBeNull();
   });
 });

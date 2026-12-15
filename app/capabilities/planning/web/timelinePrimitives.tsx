@@ -1,17 +1,16 @@
 /**
  * The timeline dialog primitives, split out of timelineDialogs.tsx:
- * the modal shell, form fields and confirm chrome every event dialog
- * composes.
+ * the form fields and confirm chrome every event dialog composes. The
+ * modal shell itself is the shared Dialog (web/ui/dialog); these faces
+ * ride it as slot content.
  */
 
-import { useEffect, useRef, type ReactNode, type RefObject } from "react";
+import type { RefObject } from "react";
 import { useTranslation } from "@shell/lib/i18n";
 import { FOCUS, SERIF } from "@shell/ui/card";
-export { SERIF };
+import { Button } from "@shell/ui/button";
 import { Icon } from "@shell/ui/icons";
 import { Input } from "@shell/ui/input";
-import { Spinner as SharedSpinner } from "@shell/ui/spinner";
-import { useModalKeys } from "@shell/ui/modalKeys";
 
 
 
@@ -50,137 +49,26 @@ export function ErrorLine({ message, onRetry }: { message: string; onRetry: () =
 }
 
 
-const backdropRole = "presentation" as const;
+/** The serif heading face every timeline dialog speaks — the retired
+ *  FormHeader heading string, now handed to the shared Dialog as its
+ *  `headingClassName` replacement (or worn by a confirm's own <h2>). */
+export const FORM_HEADING_CLASS = `${SERIF} text-body font-semibold text-foreground`;
 
-/** The modal frame: the scrim, the panel, the shared keyboard discipline and
- *  the focus contract. `onDismiss` is the dialog's own guarded close (Escape
- *  and, when `scrimDismiss`, a press outside); focus lands on `focusRef` and
- *  returns to the opener on unmount. A destructive write that RETIRES its
- *  opener (a deleted row) sets `retiredRef`; the return then lands on
- *  `survivorFocusId` — the container that survives the write — instead of an
- *  opener that is gone, so focus never falls to the body. */
-export function Modal({
-  openerId,
-  role,
-  headingId,
-  bodyId,
-  onDismiss,
-  scrimDismiss,
-  focusRef,
-  panelClassName,
-  backdropTestId,
-  survivorFocusId,
-  retiredRef,
-  suspended = false,
-  refusal,
-  children,
-}: {
-  openerId: string;
-  role: "dialog" | "alertdialog";
-  headingId: string;
-  bodyId?: string;
-  onDismiss: () => void;
-  /** The dialog's own hold sentence while Escape refuses to close (#1024). */
-  refusal?: string;
-  scrimDismiss: boolean;
-  focusRef: RefObject<HTMLElement | null>;
-  panelClassName: string;
-  /** The stable hook for this dialog's scrim — distinct per dialog so two
-   *  simultaneously mounted modals (a confirm over a suspended edit) stay
-   *  separable in tests. */
-  backdropTestId: string;
-  survivorFocusId?: string;
-  retiredRef?: RefObject<boolean>;
-  /** A confirm stands over this dialog: keep its state, stand its trap
-   *  down, hide it from the pointer and the reader until it leads again. */
-  suspended?: boolean;
-  children: ReactNode;
-}) {
-  const panelRef = useRef<HTMLDivElement | null>(null);
-  const escapeNotice = useModalKeys(panelRef, onDismiss, {
-    enabled: !suspended,
-    ...(refusal !== undefined ? { refusal } : {}),
-  });
-  // The landing: focus on mount, and again whenever a standing confirm
-  // hands the keyboard back.
-  useEffect(() => {
-    if (suspended) return;
-    focusRef.current?.focus();
-  }, [suspended, focusRef]);
-  // The return: focus goes back to the opener when the dialog unmounts —
-  // to the survivor instead when the write retired the opener.
-  useEffect(() => {
-    return () => {
-      const retired = retiredRef?.current === true;
-      const id = retired && survivorFocusId !== undefined ? survivorFocusId : openerId;
-      document.getElementById(id)?.focus();
-    };
-  }, [openerId, survivorFocusId, retiredRef]);
-  return (
-    <div
-      aria-hidden={suspended || undefined}
-      data-testid={backdropTestId}
-      role={backdropRole}
-      className={`fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[1px] [overscroll-behavior:contain] ${suspended ? "pointer-events-none" : ""}`}
-      onMouseDown={(event) => {
-        if (scrimDismiss && event.target === event.currentTarget) onDismiss();
-      }}
-    >
-      <div
-        ref={panelRef}
-        role={role}
-        aria-modal="true"
-        aria-labelledby={headingId}
-        aria-describedby={bodyId}
-        inert={suspended || undefined}
-        className={`${panelClassName} [overscroll-behavior:contain]`}
-      >
-        {escapeNotice}
-        {children}
-      </div>
-    </div>
-  );
+/** The Dialog-rendered cross's class string: the bespoke FormHeader cross
+ *  face verbatim, held classes included while busy or dirty stands — the
+ *  Dialog's `closeDisabled` carries the same hold as a real disabled. */
+export function formCrossClassName(held: boolean): string {
+  return `flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:text-foreground ${FOCUS} ${held ? "cursor-not-allowed opacity-50" : ""}`;
 }
-
-
-/** The form panel's header: the serif heading and the cross that closes
- *  (honestly unavailable while busy or dirty). */
-export function FormHeader({
-  headingId,
-  title,
-  busy,
-  dirty,
-  onClose,
-}: {
-  headingId: string;
-  title: string;
-  busy: boolean;
-  dirty: boolean;
-  onClose: () => void;
-}) {
-  const t = useTranslation();
-  const held = busy || dirty;
-  return (
-    <div className="flex items-start justify-between gap-2">
-      <h2 id={headingId} className={`${SERIF} text-body font-semibold text-foreground`}>
-        {title}
-      </h2>
-      <button
-        type="button"
-        disabled={held}
-        aria-label={t("planning.crud.close")}
-        onClick={onClose}
-        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:text-foreground ${FOCUS} ${held ? "cursor-not-allowed opacity-50" : ""}`}
-      >
-        <Icon name="cross" size={14} />
-      </button>
-    </div>
-  );
-}
-
 
 /** The form panel's footer: Abbrechen and the busy save — the edit
- *  speaks the draft's „Änderungen speichern", the create its plain word. */
+ *  speaks the draft's „Änderungen speichern", the create its plain word.
+ *  The pair rides the shared Button at one rung. Measured bespoke
+ *  height (tokens): text-meta line 0.75rem x 1.42 = 17.04px + py-1.5
+ *  12px = 29.04px borderless; the bordered cancel +2px -> footer row
+ *  31.04px. Nearest rung sm (32px, delta ~1px on the row; the
+ *  borderless save overshoots +2.96px on that rung — the mixed-border
+ *  reading spec §3(a) sanctions). Labels and gating unchanged. */
 export function FormFooter({
   busy,
   saveLabel,
@@ -195,27 +83,15 @@ export function FormFooter({
   const t = useTranslation();
   return (
     <div className="flex items-center justify-end gap-2 border-t border-rule pt-3">
-      <button
-        type="button"
-        disabled={busy}
-        onClick={onClose}
-        className={`rounded border border-border px-2.5 py-1.5 text-meta text-muted transition-colors hover:bg-surface-container-low ${FOCUS} ${busy ? "cursor-not-allowed opacity-50" : ""}`}
-      >
+      <Button variant="secondary" size="sm" disabled={busy} onClick={onClose}>
         {t("planning.crud.cancel")}
-      </button>
-      <button
-        type="button"
-        disabled={busy}
-        onClick={onSave}
-        className={`inline-flex items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
-      >
-        {busy && <SharedSpinner />}
-        {busy ? t("planning.crud.busy") : saveLabel}
-      </button>
+      </Button>
+      <Button variant="primary" size="sm" busy={busy} busyLabel={t("planning.crud.busy")} onClick={onSave}>
+        {saveLabel}
+      </Button>
     </div>
   );
 }
-
 
 /**
  * The free-text name editor (the draft's chips box): the input commits a
@@ -297,7 +173,11 @@ export const CONFIRM_PANEL =
 
 
 /** The confirm family's footer: the safe answer first (primary), the
- *  destructive answer beside it with the consequence on its own title. */
+ *  destructive answer beside it with the consequence on its own title.
+ *  The pair rides the shared Button at the same measured rung as the
+ *  form pair (bespoke row 31.04px -> sm 32px): the safe answer keeps
+ *  the primary face it always wore, the destructive answer the
+ *  destructive variant, and the busy word swaps through `busyLabel`. */
 export function ConfirmFooter({
   busy,
   confirmTitle,
@@ -318,29 +198,22 @@ export function ConfirmFooter({
   const t = useTranslation();
   return (
     <div className="flex items-center justify-center gap-2 pt-1">
-      <button
-        type="button"
-        ref={cancelRef}
-        disabled={busy}
-        onClick={onCancel}
-        className={`rounded-[var(--radius-control)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
-      >
+      <Button variant="primary" size="sm" ref={cancelRef} disabled={busy} onClick={onCancel}>
         {t("planning.crud.cancel")}
-      </button>
-      <button
-        type="button"
-        disabled={busy}
-        onClick={onConfirm}
+      </Button>
+      <Button
+        variant="destructive"
+        size="sm"
+        busy={busy}
+        busyLabel={busyLabel}
         title={confirmTitle}
-        className={`inline-flex items-center gap-1.5 rounded border border-danger/40 px-2.5 py-1.5 text-meta font-medium text-danger transition-colors hover:bg-danger/10 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
+        onClick={onConfirm}
       >
-        {busy && <SharedSpinner />}
-        {busy ? busyLabel : confirmLabel}
-      </button>
+        {confirmLabel}
+      </Button>
     </div>
   );
 }
-
 
 /** The confirm family's icon badge — the destructive mark in its calm ring. */
 export function ConfirmBadge({ icon }: { icon: Parameters<typeof Icon>[0]["name"] }) {

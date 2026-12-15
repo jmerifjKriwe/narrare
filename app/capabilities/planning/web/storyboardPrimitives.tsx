@@ -1,15 +1,13 @@
 /**
  * The storyboard dialog primitives, split out of storyboardDialogs.tsx:
- * the modal shell, form chrome and panel constants every dialog
- * composes.
+ * the form chrome and panel constants every dialog composes. The modal
+ * shell itself is the shared Dialog (web/ui/dialog); these faces ride
+ * it as slot content.
  */
 
-import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "@shell/lib/i18n";
 import { FOCUS, SERIF } from "@shell/ui/card";
-export { SERIF };
 import { Icon } from "@shell/ui/icons";
-import { useModalKeys } from "@shell/ui/modalKeys";
 
 
 
@@ -50,119 +48,17 @@ export function ErrorLine({ message, onRetry }: { message: string; onRetry: () =
 }
 
 
-const scrimRole = "presentation" as const;
+/** The serif heading face every storyboard dialog speaks — the retired
+ *  FormHeader heading string, now handed to the shared Dialog as its
+ *  `headingClassName` replacement (or worn by a confirm's own <h2>). */
+export const FORM_HEADING_CLASS = `${SERIF} text-body font-semibold text-foreground`;
 
-/** The modal frame: the scrim, the panel, the shared keyboard discipline and
- *  the focus contract. `onDismiss` is the dialog's own guarded close (Escape
- *  and, when `scrimDismiss`, a press outside); focus lands on `focusRef` and
- *  returns to the opener on unmount. */
-export function Modal({
-  openerId,
-  returnFocusId,
-  role,
-  headingId,
-  bodyId,
-  onDismiss,
-  refusal,
-  scrimDismiss,
-  focusRef,
-  panelClassName,
-  scrimTestId,
-  children,
-}: {
-  openerId: string;
-  /** A stable target when the opener unmounts with the dialog (the link
-   *  picker's row changes shape on a pick); absent restores to the opener. */
-  returnFocusId?: () => string | null;
-  role: "dialog" | "alertdialog";
-  headingId: string;
-  bodyId?: string;
-  onDismiss: () => void;
-  /** The dialog's own hold sentence while Escape refuses to close (#1024). */
-  refusal?: string;
-  scrimDismiss: boolean;
-  focusRef: RefObject<HTMLElement | null>;
-  panelClassName: string;
-  /** The stable hook for this dialog's scrim — distinct per dialog so a
-   *  mounted sibling can never share the same test id. */
-  scrimTestId: string;
-  children: ReactNode;
-}) {
-  const panelRef = useRef<HTMLDivElement | null>(null);
-  const returnFocusRef = useRef(returnFocusId);
-  returnFocusRef.current = returnFocusId;
-  const escapeNotice = useModalKeys(panelRef, onDismiss, {
-    enabled: true,
-    ...(refusal !== undefined ? { refusal } : {}),
-  });
-  useEffect(() => {
-    focusRef.current?.focus();
-  }, [focusRef]);
-  useEffect(() => {
-    return () => {
-      document.getElementById(returnFocusRef.current?.() ?? openerId)?.focus();
-    };
-  }, [openerId]);
-  return (
-    <div
-      data-testid={scrimTestId}
-      role={scrimRole}
-      className={`fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[1px] [overscroll-behavior:contain]`}
-      onMouseDown={(event) => {
-        if (scrimDismiss && event.target === event.currentTarget) onDismiss();
-      }}
-    >
-      <div
-        ref={panelRef}
-        role={role}
-        aria-modal="true"
-        aria-labelledby={headingId}
-        aria-describedby={bodyId}
-        className={`${panelClassName} [overscroll-behavior:contain]`}
-      >
-        {escapeNotice}
-        {children}
-      </div>
-    </div>
-  );
+/** The Dialog-rendered cross's class string: the bespoke FormHeader cross
+ *  face verbatim, held classes included while busy or dirty stands — the
+ *  Dialog's `closeDisabled` carries the same hold as a real disabled. */
+export function formCrossClassName(held: boolean): string {
+  return `flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:text-foreground ${FOCUS} ${held ? "cursor-not-allowed opacity-50" : ""}`;
 }
-
-
-/** The form panel's header: the serif heading and the cross that closes
- *  (honestly unavailable while busy or dirty). */
-export function FormHeader({
-  headingId,
-  title,
-  busy,
-  dirty,
-  onClose,
-}: {
-  headingId: string;
-  title: string;
-  busy: boolean;
-  dirty: boolean;
-  onClose: () => void;
-}) {
-  const t = useTranslation();
-  const held = busy || dirty;
-  return (
-    <div className="flex items-start justify-between gap-2">
-      <h2 id={headingId} className={`${SERIF} text-body font-semibold text-foreground`}>
-        {title}
-      </h2>
-      <button
-        type="button"
-        disabled={held}
-        aria-label={t("planning.crud.close")}
-        onClick={onClose}
-        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:text-foreground ${FOCUS} ${held ? "cursor-not-allowed opacity-50" : ""}`}
-      >
-        <Icon name="cross" size={14} />
-      </button>
-    </div>
-  );
-}
-
 
 /** The panels' viewport law, the writing family's NewBookDialog answer:
  *  never taller than the scrim's box (100vh minus its p-4), the overflow

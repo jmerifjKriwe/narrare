@@ -5,7 +5,8 @@
 import { useId, useRef } from "react";
 import { useTranslation, type MessageKey } from "@shell/lib/i18n";
 import { FOCUS } from "@shell/ui/card";
-import { FORM_PANEL, FormHeader, Modal } from "./storyboardPrimitives";
+import { Dialog } from "@shell/ui/dialog";
+import { FORM_HEADING_CLASS, FORM_PANEL, formCrossClassName } from "./storyboardPrimitives";
 
 
 // --- The link picker -------------------------------------------------------
@@ -51,24 +52,20 @@ export function LinkDialog({
   const headingId = useId();
 
   return (
-    <Modal
-      openerId={openerId}
-      role="dialog"
+    <Dialog
+      title={t(titleKey)}
       headingId={headingId}
-      onDismiss={onClose}
+      headingClassName={FORM_HEADING_CLASS}
+      closeLabel={t("planning.crud.close")}
+      crossClassName={formCrossClassName(false)}
+      openerId={openerId}
+      onClose={onClose}
       scrimDismiss
-      focusRef={closeRef}
-      panelClassName={FORM_PANEL}
+      initialFocusRef={closeRef}
       scrimTestId="modal-scrim-link"
-      returnFocusId={() => returnFocusId?.(pickedRef.current) ?? openerId}
+      panelClassName={`${FORM_PANEL} [overscroll-behavior:contain]`}
+      returnFocusId={() => returnFocusId?.(pickedRef.current) ?? null}
     >
-      <FormHeader
-        headingId={headingId}
-        title={t(titleKey)}
-        busy={false}
-        dirty={false}
-        onClose={onClose}
-      />
       {options.length === 0 ? (
         <p className="text-meta leading-snug text-muted">{t(emptyKey)}</p>
       ) : (
@@ -100,6 +97,6 @@ export function LinkDialog({
           {t("planning.crud.cancel")}
         </button>
       </div>
-    </Modal>
+    </Dialog>
   );
 }

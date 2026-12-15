@@ -11,7 +11,8 @@ import { Input } from "@shell/ui/input";
 import { Select } from "@shell/ui/select";
 import { Icon } from "@shell/ui/icons";
 import { useEscapeRefusal } from "@shell/ui/modalKeys";
-import { FORM_PANEL, FormHeader, Modal, SCENE_STATUSES, TITLE_MAX } from "./storyboardPrimitives";
+import { Dialog } from "@shell/ui/dialog";
+import { FORM_HEADING_CLASS, FORM_PANEL, SCENE_STATUSES, TITLE_MAX, formCrossClassName } from "./storyboardPrimitives";
 
 
 // --- The scene edit ---------------------------------------------------------
@@ -148,26 +149,23 @@ export function SceneEditDialog({
     shownLockedTitle.trim() === "" ? t("planning.storyboard.untitledScene") : shownLockedTitle;
 
   return (
-    <Modal
-      openerId={openerId}
-      role="dialog"
+    <Dialog
+      title={t("planning.storyboard.editScene")}
       headingId={headingId}
-      onDismiss={() => {
+      headingClassName={FORM_HEADING_CLASS}
+      closeLabel={t("planning.crud.close")}
+      closeDisabled={dirty}
+      crossClassName={formCrossClassName(dirty)}
+      openerId={openerId}
+      onClose={() => {
         if (!dirty) onClose();
       }}
       {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
       scrimDismiss
-      focusRef={titleLocked ? purposeRef : titleRef}
-      panelClassName={FORM_PANEL}
+      initialFocusRef={titleLocked ? purposeRef : titleRef}
       scrimTestId="modal-scrim-scene-edit"
+      panelClassName={`${FORM_PANEL} [overscroll-behavior:contain]`}
     >
-      <FormHeader
-        headingId={headingId}
-        title={t("planning.storyboard.editScene")}
-        busy={false}
-        dirty={dirty}
-        onClose={onClose}
-      />
       <div>
         {titleLocked ? (
           <>
@@ -262,6 +260,6 @@ export function SceneEditDialog({
           {t("planning.crud.saveChanges")}
         </button>
       </div>
-    </Modal>
+    </Dialog>
   );
 }
