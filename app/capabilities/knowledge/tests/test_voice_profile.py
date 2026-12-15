@@ -337,12 +337,16 @@ async def _backend_is_waiting_on_a_lock(pid: int, task: asyncio.Task[object] | N
 
     Polling the live backend state is the deterministic seam (the merge
     race in test_relations.py): a fixed sleep would guess at scheduling.
-    A task that finishes first ends the wait too — that is the
-    unserialized path this test exists to catch.
+    A task that finishes clean first ends the wait too — that is the
+    unserialized path this test exists to catch (False). A task that
+    fails first surfaces its own exception via result(), so a pre-lock
+    failure reads with its real cause, not only the lock assertion's
+    message.
     """
     async with Session() as probe:
         for _ in range(300):
             if task is not None and task.done():
+                task.result()
                 return False
             waiting = await probe.scalar(
                 text("SELECT wait_event_type FROM pg_stat_activity WHERE pid = :pid"),
@@ -352,6 +356,18 @@ async def _backend_is_waiting_on_a_lock(pid: int, task: asyncio.Task[object] | N
                 return True
             await asyncio.sleep(0.01)
     return False
+
+
+async def test_lock_wait_probe_surfaces_a_failed_task() -> None:
+    """A watched task that already failed raises its cause, not False."""
+
+    async def boom() -> None:
+        raise RuntimeError("pre-lock failure")
+
+    task: asyncio.Task[None] = asyncio.create_task(boom())
+    await asyncio.sleep(0)
+    with pytest.raises(RuntimeError, match="pre-lock failure"):
+        await _backend_is_waiting_on_a_lock(0, task)
 
 
 async def _pause_first_profile_read(
