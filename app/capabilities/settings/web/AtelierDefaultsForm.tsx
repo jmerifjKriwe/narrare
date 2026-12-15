@@ -36,6 +36,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation, type MessageKey } from "@shell/lib/i18n";
 import { queryClient } from "@shell/lib/query";
 import { useUpdateSettings } from "./settingsQuery";
+import { Button } from "@shell/ui/button";
 import { FOCUS, SERIF } from "@shell/ui/card";
 import { Select } from "@shell/ui/select";
 import { Icon } from "@shell/ui/icons";
@@ -528,21 +529,22 @@ export function AtelierDefaultsForm({ row }: { row: AtelierRow }) {
             <span>{t("settings.atelier.note")}</span>
           </div>
           <div className="flex items-center gap-3 self-end sm:self-auto">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={discard}
-              className={`rounded px-4 py-2 text-meta font-medium text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS} ${busy ? "cursor-not-allowed opacity-50" : ""}`}
-            >
+            {/* Task 6 (§3(a)): the pair rides the shared Button at sm — bespoke
+                row 33.04px (text-meta 17.04 + py-2 16) -> 32px; the discard
+                keeps its historic ghost face, the save its primary face. */}
+            <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={discard}>
               {t("settings.atelier.discard")}
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
+              variant="primary"
+              size="sm"
+              busy={busy}
+              busyLabel={t("settings.atelier.saving")}
               disabled={busy || !dirty}
-              className={`rounded-[var(--radius-control)] bg-primary px-4 py-2 text-meta font-semibold text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 ${FOCUS} ${busy || !dirty ? "cursor-not-allowed opacity-60" : ""}`}
             >
-              {busy ? t("settings.atelier.saving") : t("settings.atelier.save")}
-            </button>
+              {t("settings.atelier.save")}
+            </Button>
           </div>
         </div>
       </form>

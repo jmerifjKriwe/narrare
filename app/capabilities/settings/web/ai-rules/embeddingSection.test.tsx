@@ -569,6 +569,55 @@ describe("the endpoint form — probe by value, create once", () => {
       api.GET.mock.calls.filter(([callPath]) => callPath === "/api/settings/embedding-profiles").length,
     ).toBeGreaterThan(asksBefore));
   });
+
+  it("Task 6 delta pins: endpoint pair rides xs (row 27.94px -> 28px; submit 25.94px -> 28px), busy words + spinner + aria-busy", async () => {
+    let releaseProbe: () => void = () => {};
+    const probeGate = new Promise<void>((resolve) => {
+      releaseProbe = resolve;
+    });
+    let releaseCreate: () => void = () => {};
+    const createGate = new Promise<void>((resolve) => {
+      releaseCreate = resolve;
+    });
+    const created = profile({ id: "prof-9", name: "Lokaler Ollama-Server", kind: "openai-compatible", base_url: "http://127.0.0.1:11434/v1", model: "nomic-embed-text", is_active: false, embedded_documents: 0 });
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === "/api/settings/embedding-profiles/probe") {
+        await probeGate;
+        return reply.post("/api/settings/embedding-profiles/probe", 200, { ok: true, dimension: 768, latency_ms: 240, error: null });
+      }
+      if (path === "/api/settings/embedding-profiles") {
+        await createGate;
+        return reply.post("/api/settings/embedding-profiles", 201, created);
+      }
+      throw new Error(`unexpected POST: ${path}`);
+    });
+    await renderSection();
+    await screen.findByTestId("embedding-section");
+    const probeDoor = screen.getByTestId("endpoint-probe") as HTMLButtonElement;
+    expect(probeDoor.className).toContain("border-border bg-card");
+    expect(probeDoor.className).toContain("h-7 px-2.5 text-meta");
+    expect(probeDoor.disabled).toBe(false);
+    const submitDoor = screen.getByTestId("endpoint-submit") as HTMLButtonElement;
+    expect(submitDoor.className).toContain("bg-primary");
+    expect(submitDoor.className).toContain("hover:bg-primary/90");
+    expect(submitDoor.className).toContain("h-7 px-2.5 text-meta");
+    expect(submitDoor.disabled).toBe(false);
+    fillForm();
+    fireEvent.click(probeDoor);
+    const busyProbe = await screen.findByRole("button", { name: catalogText(de, "settings.ai.embedding.profiles.testing") });
+    expect((busyProbe as HTMLButtonElement).disabled).toBe(true);
+    expect(busyProbe.getAttribute("aria-busy")).toBe("true");
+    expect(busyProbe.querySelector(".animate-spin")).not.toBeNull();
+    releaseProbe();
+    await screen.findByTestId("endpoint-probe-result");
+    fireEvent.click(submitDoor);
+    const busySubmit = await screen.findByRole("button", { name: catalogText(de, "settings.saving") });
+    expect((busySubmit as HTMLButtonElement).disabled).toBe(true);
+    expect(busySubmit.getAttribute("aria-busy")).toBe("true");
+    expect(busySubmit.querySelector(".animate-spin")).not.toBeNull();
+    releaseCreate();
+    await waitFor(() => expect(screen.queryByText(catalogText(de, "settings.saving"))).toBeNull());
+  });
 });
 
 describe("the active faces", () => {

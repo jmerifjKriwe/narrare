@@ -22,6 +22,7 @@ import {
   UPDATE_INTERVAL_MAX,
   UPDATE_INTERVAL_MIN,
 } from "./updateInterval";
+import { Button } from "@shell/ui/button";
 import { FOCUS, SERIF } from "@shell/ui/card";
 import { FieldShell, inputFace } from "@shell/ui/input";
 
@@ -231,13 +232,18 @@ export function UpdatesSection({
         )}
 
         <div className="flex justify-end border-t border-rule pt-4">
-          <button
+          {/* Task 6 (§3(a)): shared Button primary at sm — bespoke 33.04px
+              (text-meta 17.04 + py-2 16) -> 32px; gating unchanged. */}
+          <Button
             type="submit"
+            variant="primary"
+            size="sm"
+            busy={busy}
+            busyLabel={t("settings.update.saving")}
             disabled={!dirty || busy}
-            className={`rounded-[var(--radius-control)] bg-primary px-4 py-2 text-meta font-semibold text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 ${FOCUS} ${!dirty || busy ? "cursor-not-allowed opacity-60" : ""}`}
           >
-            {busy ? t("settings.update.saving") : t("settings.update.save")}
-          </button>
+            {t("settings.update.save")}
+          </Button>
         </div>
       </form>
     </section>
