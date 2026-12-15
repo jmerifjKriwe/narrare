@@ -1,0 +1,372 @@
+"""The kernel's two-tier canon resolver (Contract 2.6 Task 2).
+
+``EffectiveCanonRepository`` reads a novel's effective canon — its own
+volume entities plus the series canon of its series, minus the canon a
+volume overlay shadows — and carries the bulk-move guards series deletion
+and novel unlinking refuse on: a demote never silently clears another
+volume's overlay or edges, and an unlink never silently orphans them.
+Every read and move is user-scoped (Rule 4): another user sees no canon,
+moves no canon, and cannot tell an owned-but-empty series from one they
+do not own beyond the empty answer itself.
+"""
+
+from dataclasses import dataclass
+from uuid import UUID, uuid4
+
+import pytest
+from sqlalchemy import select
+
+from app.kernel.canon import CanonBlockedError, EffectiveCanonRepository
+from app.kernel.contracts.models import Entity, EntityRelation, Novel, Series
+from app.kernel.db.session import Session
+from app.kernel.db.testsupport import seed_user
+
+pytestmark = pytest.mark.usefixtures("schema", "empty_tables")
+
+OWNER = uuid4()
+OTHER = uuid4()
+
+
+@dataclass(frozen=True)
+class Seed:
+    series_id: UUID
+    empty_series_id: UUID
+    vol1_id: UUID
+    vol2_id: UUID
+    standalone_id: UUID
+    canon_id: UUID
+    second_canon_id: UUID
+    vol1_entity_id: UUID
+    vol2_plain_id: UUID
+    overlay_id: UUID
+    vol2_relation_id: UUID
+
+
+async def _seed() -> Seed:
+    """One series, two volumes and a standalone book, with shared canon.
+
+    Vol 2 overlays the first canon row and relates its own entity to it;
+    Vol 1 relates its entity to the same canon; the two canon rows relate
+    to each other. Those three edges are the blocker arithmetic's cases.
+    """
+    await seed_user(OWNER)
+    async with Session() as session:
+        series = Series(user_id=OWNER, title="Echo")
+        empty = Series(user_id=OWNER, title="Leere Reihe")
+        vol1 = Novel(user_id=OWNER, title="Band Eins")
+        vol2 = Novel(user_id=OWNER, title="Band Zwei")
+        standalone = Novel(user_id=OWNER, title="Solo")
+        session.add_all([series, empty, vol1, vol2, standalone])
+        await session.flush()
+        vol1.series_id = series.id
+        vol1.series_volume = 1
+        vol2.series_id = series.id
+        vol2.series_volume = 2
+        canon = Entity(
+            user_id=OWNER,
+            series_id=series.id,
+            name="Alpha Canon",
+            type="character",
+            content="Kanone.\n",
+        )
+        second = Entity(
+            user_id=OWNER,
+            series_id=series.id,
+            name="Beta Canon",
+            type="location",
+            content="Ort.\n",
+        )
+        vol1_entity = Entity(
+            user_id=OWNER,
+            novel_id=vol1.id,
+            name="Delta Volume",
+            type="character",
+            content="Vol 1.\n",
+        )
+        vol2_plain = Entity(
+            user_id=OWNER,
+            novel_id=vol2.id,
+            name="Gamma Volume",
+            type="character",
+            content="Vol 2.\n",
+        )
+        overlay = Entity(
+            user_id=OWNER,
+            novel_id=vol2.id,
+            name="Alpha Canon (Band 2)",
+            type="character",
+            content="Verletzt.\n",
+        )
+        session.add_all([canon, second, vol1_entity, vol2_plain])
+        await session.flush()
+        overlay.overrides_entity_id = canon.id
+        session.add(overlay)
+        await session.flush()
+        vol2_relation = EntityRelation(
+            user_id=OWNER,
+            from_entity_id=vol2_plain.id,
+            to_entity_id=canon.id,
+            relation_type="kennt",
+            note=None,
+        )
+        session.add_all(
+            [
+                vol2_relation,
+                EntityRelation(
+                    user_id=OWNER,
+                    from_entity_id=vol1_entity.id,
+                    to_entity_id=canon.id,
+                    relation_type="kennt",
+                    note=None,
+                ),
+                EntityRelation(
+                    user_id=OWNER,
+                    from_entity_id=canon.id,
+                    to_entity_id=second.id,
+                    relation_type="bewohnt",
+                    note=None,
+                ),
+            ]
+        )
+        solo_entity = Entity(
+            user_id=OWNER,
+            novel_id=standalone.id,
+            name="Solo Entity",
+            type="generic",
+            content="Allein.\n",
+        )
+        session.add(solo_entity)
+        await session.flush()
+        ids = Seed(
+            series_id=series.id,
+            empty_series_id=empty.id,
+            vol1_id=vol1.id,
+            vol2_id=vol2.id,
+            standalone_id=standalone.id,
+            canon_id=canon.id,
+            second_canon_id=second.id,
+            vol1_entity_id=vol1_entity.id,
+            vol2_plain_id=vol2_plain.id,
+            overlay_id=overlay.id,
+            vol2_relation_id=vol2_relation.id,
+        )
+        await session.commit()
+        return ids
+
+
+async def _entity(entity_id: UUID) -> Entity | None:
+    async with Session() as session:
+        return await session.get(Entity, entity_id)
+
+
+async def test_effective_canon_merges_series_and_volume_with_overlay_shadowing() -> None:
+    seed = await _seed()
+    async with Session() as session:
+        repo = EffectiveCanonRepository(session, OWNER)
+        vol2 = await repo.list_for_novel(seed.vol2_id)
+        assert [(e.entity.name, e.scope) for e in vol2] == [
+            ("Alpha Canon (Band 2)", "volume"),
+            ("Beta Canon", "series"),
+            ("Gamma Volume", "volume"),
+        ]
+        overlay = next(e for e in vol2 if e.entity.id == seed.overlay_id)
+        assert overlay.overridden_canon_id == seed.canon_id
+        second = next(e for e in vol2 if e.entity.id == seed.second_canon_id)
+        assert second.overridden_canon_id is None
+
+        with_overridden = await repo.list_for_novel(seed.vol2_id, include_overridden=True)
+        assert [(e.entity.name, e.scope) for e in with_overridden] == [
+            ("Alpha Canon", "series"),
+            ("Alpha Canon (Band 2)", "volume"),
+            ("Beta Canon", "series"),
+            ("Gamma Volume", "volume"),
+        ]
+
+        vol1 = await repo.list_for_novel(seed.vol1_id)
+        assert [(e.entity.name, e.scope) for e in vol1] == [
+            ("Alpha Canon", "series"),
+            ("Beta Canon", "series"),
+            ("Delta Volume", "volume"),
+        ]
+        assert await repo.count_for_series(seed.series_id) == 2
+        assert {e.id for e in await repo.list_for_series(seed.series_id)} == {
+            seed.canon_id,
+            seed.second_canon_id,
+        }
+
+
+async def test_standalone_novel_sees_only_its_own_entities() -> None:
+    seed = await _seed()
+    async with Session() as session:
+        repo = EffectiveCanonRepository(session, OWNER)
+        effective = await repo.list_for_novel(seed.standalone_id)
+        assert [(e.entity.name, e.scope) for e in effective] == [("Solo Entity", "volume")]
+        assert effective[0].overridden_canon_id is None
+        assert await repo.list_for_novel(uuid4()) == []
+
+
+async def test_series_canon_blockers_ignore_target_and_series_internal_edges() -> None:
+    seed = await _seed()
+    async with Session() as session:
+        repo = EffectiveCanonRepository(session, OWNER)
+        # Demoting into Vol 1: Vol 2's overlay and Vol 2's edge into the
+        # canon block; Vol 1's own edge and the canon-to-canon edge do not.
+        blockers = await repo.series_canon_blockers(seed.series_id, seed.vol1_id)
+        assert blockers.pairs == ((seed.vol2_id, 2),)
+        assert blockers.to_dicts() == [
+            {
+                "novel_id": str(seed.vol2_id),
+                "count": 2,
+                "overlay_count": 1,
+                "relation_count": 1,
+            }
+        ]
+        # Demoting into Vol 2 instead: Vol 2's overlay and edge stay valid
+        # there; Vol 1's edge into the canon is the only blocker.
+        own = await repo.series_canon_blockers(seed.series_id, seed.vol2_id)
+        assert own.pairs == ((seed.vol1_id, 1),)
+
+
+async def test_demote_all_series_canon_refuses_while_blockers_and_moves_when_clear() -> None:
+    seed = await _seed()
+    async with Session() as session:
+        repo = EffectiveCanonRepository(session, OWNER)
+        with pytest.raises(CanonBlockedError) as refused:
+            await repo.demote_all_series_canon(seed.series_id, seed.vol1_id)
+        assert refused.value.blockers.pairs == ((seed.vol2_id, 2),)
+        # Nothing moved: the canon still stands in the series.
+        assert await repo.count_for_series(seed.series_id) == 2
+        await session.rollback()
+
+    # Clear the blockers: the overlay and Vol 2's edge into the canon go.
+    async with Session() as session:
+        overlay = await session.get(Entity, seed.overlay_id)
+        relation = await session.get(EntityRelation, seed.vol2_relation_id)
+        assert overlay is not None and relation is not None
+        await session.delete(overlay)
+        await session.delete(relation)
+        await session.commit()
+
+    async with Session() as session:
+        repo = EffectiveCanonRepository(session, OWNER)
+        assert await repo.demote_all_series_canon(seed.series_id, seed.vol1_id) == 2
+        await session.commit()
+        assert await repo.count_for_series(seed.series_id) == 0
+        moved = await repo.list_for_novel(seed.vol1_id)
+        by_id = {e.entity.id: e for e in moved}
+        assert by_id[seed.canon_id].scope == "volume"
+        assert by_id[seed.canon_id].entity.novel_id == seed.vol1_id
+        assert by_id[seed.canon_id].entity.series_id is None
+
+
+async def test_delete_all_series_canon_keeps_overlays_as_standalone_volume_entities() -> None:
+    seed = await _seed()
+    async with Session() as session:
+        repo = EffectiveCanonRepository(session, OWNER)
+        assert await repo.delete_all_series_canon(seed.series_id) == 2
+        await session.commit()
+    overlay = await _entity(seed.overlay_id)
+    assert overlay is not None
+    assert overlay.novel_id == seed.vol2_id
+    assert overlay.overrides_entity_id is None
+    assert overlay.content == "Verletzt.\n"
+    assert await _entity(seed.canon_id) is None
+    async with Session() as session:
+        relations = (
+            await session.scalars(select(EntityRelation).where(EntityRelation.user_id == OWNER))
+        ).all()
+        assert relations == []
+
+
+async def test_novel_unlink_refused_409_then_proceeds_once_cleared() -> None:
+    """The 409 is the writing service's refusal; its blockers are the
+    kernel's. Tests legitimately cross folders (the import-boundary gate
+    measures the production tree only)."""
+    from app.capabilities.writing.errors import SeriesCanonConflictError
+    from app.capabilities.writing.schemas import NovelUpdate
+    from app.capabilities.writing.service import WritingService
+
+    seed = await _seed()
+    async with Session() as session:
+        repo = EffectiveCanonRepository(session, OWNER)
+        blockers = await repo.novel_unlink_blockers(seed.vol2_id, seed.series_id)
+        assert blockers.pairs == ((seed.vol2_id, 2),)
+        assert blockers.to_dicts() == [
+            {
+                "novel_id": str(seed.vol2_id),
+                "count": 2,
+                "overlay_count": 1,
+                "relation_count": 1,
+            }
+        ]
+
+    async with Session() as session:
+        with pytest.raises(SeriesCanonConflictError) as refused:
+            await WritingService(session, OWNER).update_novel(
+                seed.vol2_id, NovelUpdate(series_id=None)
+            )
+        assert refused.value.status == 409
+        assert refused.value.blockers == blockers.to_dicts()
+        await session.rollback()
+    async with Session() as session:
+        novel = await session.get(Novel, seed.vol2_id)
+        assert novel is not None
+        assert novel.series_id == seed.series_id
+        assert novel.series_volume == 2
+
+    async with Session() as session:
+        overlay = await session.get(Entity, seed.overlay_id)
+        relation = await session.get(EntityRelation, seed.vol2_relation_id)
+        assert overlay is not None and relation is not None
+        await session.delete(overlay)
+        await session.delete(relation)
+        await session.commit()
+
+    async with Session() as session:
+        repo = EffectiveCanonRepository(session, OWNER)
+        assert not await repo.novel_unlink_blockers(seed.vol2_id, seed.series_id)
+        updated = await WritingService(session, OWNER).update_novel(
+            seed.vol2_id, NovelUpdate(series_id=None)
+        )
+        assert updated.series_id is None
+    async with Session() as session:
+        novel = await session.get(Novel, seed.vol2_id)
+        assert novel is not None
+        assert novel.series_id is None
+        assert novel.series_volume is None
+
+
+async def test_get_series_distinguishes_owned_empty_from_unowned() -> None:
+    seed = await _seed()
+    await seed_user(OTHER)
+    async with Session() as session:
+        owner_repo = EffectiveCanonRepository(session, OWNER)
+        empty = await owner_repo.get_series(seed.empty_series_id)
+        assert empty is not None and empty.id == seed.empty_series_id
+        assert await owner_repo.list_for_series(seed.empty_series_id) == []
+        assert await owner_repo.count_for_series(seed.empty_series_id) == 0
+        assert await owner_repo.get_series(uuid4()) is None
+
+        other_repo = EffectiveCanonRepository(session, OTHER)
+        assert await other_repo.get_series(seed.series_id) is None
+        assert await other_repo.get_series(seed.empty_series_id) is None
+
+
+async def test_effective_canon_isolates_users() -> None:
+    seed = await _seed()
+    await seed_user(OTHER)
+    async with Session() as session:
+        intruder = EffectiveCanonRepository(session, OTHER)
+        assert await intruder.list_for_novel(seed.vol1_id) == []
+        assert await intruder.list_for_series(seed.series_id) == []
+        assert await intruder.count_for_series(seed.series_id) == 0
+        assert not await intruder.series_canon_blockers(seed.series_id, seed.vol1_id)
+        assert not await intruder.novel_unlink_blockers(seed.vol2_id, seed.series_id)
+        assert await intruder.demote_all_series_canon(seed.series_id, seed.vol1_id) == 0
+        assert await intruder.delete_all_series_canon(seed.series_id) == 0
+        await session.commit()
+
+        owner_repo = EffectiveCanonRepository(session, OWNER)
+        assert await owner_repo.count_for_series(seed.series_id) == 2
+    overlay = await _entity(seed.overlay_id)
+    assert overlay is not None and overlay.overrides_entity_id == seed.canon_id

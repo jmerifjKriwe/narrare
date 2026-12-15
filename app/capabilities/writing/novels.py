@@ -6,7 +6,7 @@ base.py.
 
 from collections.abc import Sequence  # noqa: TC003
 from datetime import UTC, date, datetime, timedelta
-from uuid import UUID  # noqa: TC003
+from uuid import UUID
 
 from sqlalchemy import delete
 from sqlalchemy.exc import IntegrityError
@@ -37,6 +37,7 @@ from app.capabilities.writing.schemas import (
     SeriesUpdate,
     SeriesVolumeRead,
 )
+from app.kernel.canon import CanonBlockedError, EffectiveCanonRepository
 from app.kernel.contracts.models import Novel, Series, User
 from app.kernel.db.sqlstate import UNIQUE_VIOLATION
 
@@ -166,6 +167,25 @@ class NovelShelfMixin(WritingServiceBase):
             linked = updates.get("series_id", novel.series_id)
             if linked is None:
                 raise InvalidNovelUpdateError("series_volume")
+        # The unlink invariant (Contract 2.6 Task 2): leaving the old
+        # series — clearing the link or moving to another — refuses with
+        # the named 409 while this novel's overlays on the old series'
+        # canon or its edges into that canon stand. Nothing is mutated:
+        # the check runs before any write, and the kernel counts the
+        # blockers (``app/kernel/canon.py``) so the refusal lists them.
+        old_series_id = novel.series_id
+        if old_series_id is not None and "series_id" in updates:
+            carried = updates["series_id"]
+            new_series_id = carried if isinstance(carried, UUID) else None
+            if new_series_id != old_series_id:
+                canon = EffectiveCanonRepository(self.session, self.user_id)
+                blockers = await canon.novel_unlink_blockers(novel.id, old_series_id)
+                if blockers:
+                    raise SeriesCanonConflictError(
+                        await canon.count_for_series(old_series_id),
+                        blockers=blockers.to_dicts(),
+                        message="novel still references series canon",
+                    )
         if "series_id" in updates and updates["series_id"] is None:
             updates["series_volume"] = None
         # An empty body carries no field and must not advance updated_at:
@@ -232,19 +252,28 @@ class NovelShelfMixin(WritingServiceBase):
         """The user's own series, alphabetical — the settings select's list,
         each row carrying its derived volume count (one grouped query)."""
         counts = await self.novels.series_volume_counts()
+        rows = await self.series.list()
+        canon_counts = await EffectiveCanonRepository(self.session, self.user_id).counts_for_series(
+            [row.id for row in rows]
+        )
         return [
             SeriesRead.model_validate(row).model_copy(
-                update={"volume_count": counts.get(row.id, 0), "canon_count": 0}
+                update={
+                    "volume_count": counts.get(row.id, 0),
+                    "canon_count": canon_counts.get(row.id, 0),
+                }
             )
-            for row in await self.series.list()
+            for row in rows
         ]
 
-    def _series_read(self, series: Series, volume_count: int) -> SeriesRead:
-        """One series row as the response shape, its derived facts filled in.
-        The canon count is the Task 1 stub (0) — Task 2 wires the real
-        count through EffectiveCanonRepository."""
+    async def _series_read(self, series: Series, volume_count: int) -> SeriesRead:
+        """One series row as the response shape, its derived facts filled in:
+        the real canon count through the kernel's canon repository."""
+        canon_count = await EffectiveCanonRepository(self.session, self.user_id).count_for_series(
+            series.id
+        )
         return SeriesRead.model_validate(series).model_copy(
-            update={"volume_count": volume_count, "canon_count": 0}
+            update={"volume_count": volume_count, "canon_count": canon_count}
         )
 
     async def get_series(self, series_id: UUID) -> SeriesDetailRead:
@@ -261,7 +290,9 @@ class NovelShelfMixin(WritingServiceBase):
         detail = SeriesDetailRead.model_validate(series).model_copy(
             update={
                 "volume_count": len(volumes),
-                "canon_count": 0,
+                "canon_count": await EffectiveCanonRepository(
+                    self.session, self.user_id
+                ).count_for_series(series_id),
                 "volumes": [
                     SeriesVolumeRead(
                         id=volume.id,
@@ -314,32 +345,61 @@ class NovelShelfMixin(WritingServiceBase):
                     raise
                 raise DuplicateSeriesError from None
             await self.session.commit()
-        return self._series_read(series, await self.series.volume_count(series_id))
+        return await self._series_read(series, await self.series.volume_count(series_id))
 
     async def delete_series(
         self, series_id: UUID, payload: SeriesDeleteRequest | None = None
     ) -> None:
         """Delete an owned series and ungroup its books in one transaction.
 
-        Each linked book loses its series link AND its volume number
-        explicitly before the row goes — the SET NULL foreign key alone
-        would orphan the number, and a number without a series belongs
-        to nothing. The canon count is the Task 1 stub (0): no series
-        owns canon until Task 2, whose wiring refuses here with
-        SeriesCanonConflictError while canon stands without an explicit
-        demote/delete choice. Raise SeriesNotFoundError for an absent
-        or unowned series.
+        The canon choice is explicit (Contract 2.6, Decision 3 = A): while
+        the series owns canon, a bare delete refuses with the named 409
+        carrying the real count; ``canon_action="demote"`` needs a target
+        volume of this series (else the field refusal, 422) and refuses
+        again with blockers while another volume's overlay or edge
+        references the canon — the kernel helper refuses the same way and
+        nothing is mutated or silently cleared; ``canon_action="delete"``
+        takes the canon (overlays keep their content standalone). Only
+        then do the books ungroup — one bulk UPDATE clearing link and
+        number together — and the row go, all in this one transaction.
+        Raise SeriesNotFoundError for an absent or unowned series.
         """
         series = await self.series.get(series_id)
         if series is None:
             raise SeriesNotFoundError()
-        canon_count = 0
-        if canon_count > 0:
-            raise SeriesCanonConflictError(canon_count)
-        found = await self.series.get_with_volumes(series_id)
-        volumes: Sequence[Novel] = found[1] if found is not None else ()
-        for volume in volumes:
-            await self.novels.save(volume, {"series_id": None, "series_volume": None})
+        request = payload or SeriesDeleteRequest()
+        canon = EffectiveCanonRepository(self.session, self.user_id)
+        canon_count = await canon.count_for_series(series_id)
+        if request.canon_action == "demote":
+            target_id = request.demote_to_novel_id
+            if target_id is None:
+                raise FieldRefusedError(
+                    ("demote_to_novel_id",),
+                    "demoting series canon needs a volume of this series",
+                )
+            target = await self.novels.get(target_id)
+            if target is None or target.series_id != series_id:
+                raise FieldRefusedError(
+                    ("demote_to_novel_id",),
+                    "demoting series canon needs a volume of this series",
+                )
+            blockers = await canon.series_canon_blockers(series_id, target.id)
+            if blockers:
+                raise SeriesCanonConflictError(canon_count, blockers=blockers.to_dicts())
+            try:
+                await canon.demote_all_series_canon(series_id, target.id)
+            except CanonBlockedError as blocked:
+                # A blocker landed between the check and the move: the
+                # kernel refused and moved nothing; answer the same 409.
+                await self.session.rollback()
+                raise SeriesCanonConflictError(
+                    canon_count, blockers=blocked.blockers.to_dicts()
+                ) from None
+        elif canon_count > 0:
+            if request.canon_action != "delete":
+                raise SeriesCanonConflictError(canon_count)
+            await canon.delete_all_series_canon(series_id)
+        await self.series.unlink_all_volumes(series_id)
         await self.series.delete(series)
         await self.session.commit()
 

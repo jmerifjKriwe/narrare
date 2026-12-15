@@ -2199,7 +2199,9 @@ export interface paths {
          * @description Delete an owned series; its books stay as standalone novels with
          *     neither link nor volume number. Respond with HTTP 404 for an absent
          *     or unowned series. The canon choice rides the optional body
-         *     (Contract 2.6, Decision 3 = A); Task 1 stubs the canon count.
+         *     (Contract 2.6, Decision 3 = A): while the series owns canon, HTTP 409
+         *     with ``canon_count`` (and ``blockers`` on a blocked demote), or HTTP
+         *     422 when the demote target is no volume of this series.
          */
         delete: operations["delete_series_api_writing_series__series_id__delete"];
         options?: never;
@@ -5153,8 +5155,8 @@ export interface components {
          * SeriesDeleteRequest
          * @description The DELETE body's canon choice (Contract 2.6, Decision 3 = A):
          *     with canon in play the caller names ``demote`` (with the surviving
-         *     volume) or ``delete`` explicitly; Task 1 carries the shape and the
-         *     stubbed count, Task 2 wires the moves.
+         *     volume) or ``delete`` explicitly — the service refuses by name
+         *     (409/422) instead of guessing.
          */
         SeriesDeleteRequest: {
             /** Canon Action */
@@ -10655,7 +10657,7 @@ export interface operations {
                     "application/json": components["schemas"]["WritingErrorRead"];
                 };
             };
-            /** @description Another volume of the series already carries this volume number */
+            /** @description Another volume of the series already carries this volume number, or the novel still references the old series' canon (unlink blockers in the body) */
             409: {
                 headers: {
                     [name: string]: unknown;

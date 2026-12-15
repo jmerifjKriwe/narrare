@@ -180,7 +180,9 @@ class RelationMixin(KnowledgeServiceBase):
                 raise RelationExistsError from None
             raise NotFoundError("entity not found") from None
         # the canon gained an edge (D8): the book was written in
-        await touch_novel(self.session, self.user_id, entity.novel_id)
+        # — a series canon row (Contract 2.6) has no novel to touch.
+        if entity.novel_id is not None:
+            await touch_novel(self.session, self.user_id, entity.novel_id)
         await self.session.commit()
         return relation
 
@@ -227,7 +229,7 @@ class RelationMixin(KnowledgeServiceBase):
         try:
             # the canon changed (D8): the retype is a write to the book,
             # and a refused one rolls back with the retype it rode
-            if end is not None:
+            if end is not None and end.novel_id is not None:
                 await touch_novel(self.session, self.user_id, end.novel_id)
             await self.session.commit()
         except IntegrityError:
@@ -258,6 +260,6 @@ class RelationMixin(KnowledgeServiceBase):
         # canon is about to lose an edge (D8), and the book was written in.
         end = await self.entities.get(relation.from_entity_id)
         await self.relations.delete(relation)
-        if end is not None:
+        if end is not None and end.novel_id is not None:
             await touch_novel(self.session, self.user_id, end.novel_id)
         await self.session.commit()

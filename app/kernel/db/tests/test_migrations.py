@@ -2965,3 +2965,170 @@ async def test_series_lifecycle_revision_deduplicates_volumes_and_refuses_downgr
     assert "downgrade is not supported" in str(refused.value)
     assert "pre-migration dump" in str(refused.value)
     assert await _version_row(url) == head_revision()
+
+
+# ---------------------------------------------------------------------------
+# A data-carrying replay: entities learn series canon (Contract 2.6 Task 2)
+# ---------------------------------------------------------------------------
+
+SERIES_CANON_PREDECESSOR = "801cee179ec9"
+"""The revision before the series-canon step, named as the replay's first
+stop (the atelier-step precedent): what the test is about is exactly what
+lies between the two upgrades — a legacy novel-owned entity carried over
+the XOR schema untouched, and the new constraints standing at head."""
+
+
+async def test_entities_series_canon_constraints_and_no_downgrade(url: str) -> None:
+    """Legacy entities survive; the XOR, override and RESTRICT rules stand.
+
+    The gate replays real history over real rows: upgrade to the head before
+    this step, seed a user, a series, a linked novel and one legacy
+    novel-owned entity, upgrade to head. The legacy row keeps its novel
+    owner (``series_id``/``overrides_entity_id`` NULL). Then each new rule
+    refuses its own insert in its own transaction: both owners NULL and
+    both set (``ck_entities_exact_owner``), a series-owned override
+    (``ck_entities_override_is_novel_scoped``), a self-override
+    (``ck_entities_no_self_override``), a second overlay of one canon in
+    one novel (``uq_entities_one_override_per_novel_canon``), and a raw
+    ``DELETE FROM series`` while canon stands (``ON DELETE RESTRICT``).
+    The revision's downgrade carries the house refusal.
+    """
+    await drop_every_table(url)
+    await asyncio.to_thread(command.upgrade, alembic_config(url), SERIES_CANON_PREDECESSOR)
+
+    user_id, series_id, novel_id = uuid4(), uuid4(), uuid4()
+    legacy_id, canon_id, overlay_id = uuid4(), uuid4(), uuid4()
+    entity_sql = (
+        "INSERT INTO entities (id, user_id, novel_id, series_id, overrides_entity_id,"
+        " name, type, content, aliases, tags, search_text, created_at, updated_at)"
+        " VALUES (:id, :user_id, :novel_id, :series_id, :overrides_entity_id, 'X',"
+        " 'generic', '', '[]'::jsonb, '[]'::jsonb, 'x', now(), now())"
+    )
+    engine = create_async_engine(url)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text("INSERT INTO users (id, created_at) VALUES (:id, now())"),
+                {"id": user_id},
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO series (id, user_id, title, created_at, updated_at)"
+                    " VALUES (:id, :user_id, 'Echo', now(), now())"
+                ),
+                {"id": series_id, "user_id": user_id},
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO novels (id, user_id, title, series_id, series_volume,"
+                    " created_at, updated_at)"
+                    " VALUES (:id, :user_id, 'Band Eins', :series_id, 1, now(), now())"
+                ),
+                {"id": novel_id, "user_id": user_id, "series_id": series_id},
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO entities (id, user_id, novel_id, name, type, content,"
+                    " aliases, tags, search_text, created_at, updated_at)"
+                    " VALUES (:id, :user_id, :novel_id, 'Alt', 'generic', '',"
+                    " '[]'::jsonb, '[]'::jsonb, 'alt', now(), now())"
+                ),
+                {"id": legacy_id, "user_id": user_id, "novel_id": novel_id},
+            )
+    finally:
+        await engine.dispose()
+
+    await asyncio.to_thread(command.upgrade, alembic_config(url), "head")
+
+    engine = create_async_engine(url)
+    try:
+        async with engine.begin() as connection:
+            legacy = (
+                await connection.execute(
+                    text(
+                        "SELECT novel_id, series_id, overrides_entity_id FROM entities"
+                        " WHERE id = :id"
+                    ),
+                    {"id": legacy_id},
+                )
+            ).one()
+            # The valid shapes land: one series canon row, one overlay of it.
+            await connection.execute(
+                text(entity_sql),
+                {
+                    "id": canon_id,
+                    "user_id": user_id,
+                    "novel_id": None,
+                    "series_id": series_id,
+                    "overrides_entity_id": None,
+                },
+            )
+            await connection.execute(
+                text(entity_sql),
+                {
+                    "id": overlay_id,
+                    "user_id": user_id,
+                    "novel_id": novel_id,
+                    "series_id": None,
+                    "overrides_entity_id": canon_id,
+                },
+            )
+        assert tuple(legacy) == (novel_id, None, None)
+
+        async def refused(label: str, sql: str, params: dict[str, object]) -> None:
+            try:
+                async with engine.begin() as connection:
+                    await connection.execute(text(sql), params)
+            except IntegrityError:
+                return
+            raise AssertionError(f"{label} landed past the entities canon constraints")
+
+        base: dict[str, object] = {
+            "user_id": user_id,
+            "novel_id": None,
+            "series_id": None,
+            "overrides_entity_id": None,
+        }
+        await refused(
+            "an ownerless entity",
+            entity_sql,
+            {**base, "id": uuid4()},
+        )
+        await refused(
+            "a doubly-owned entity",
+            entity_sql,
+            {**base, "id": uuid4(), "novel_id": novel_id, "series_id": series_id},
+        )
+        await refused(
+            "a series-owned override",
+            entity_sql,
+            {**base, "id": uuid4(), "series_id": series_id, "overrides_entity_id": canon_id},
+        )
+        self_id = uuid4()
+        await refused(
+            "a self-override",
+            entity_sql,
+            {**base, "id": self_id, "novel_id": novel_id, "overrides_entity_id": self_id},
+        )
+        await refused(
+            "a second overlay of one canon in one novel",
+            entity_sql,
+            {**base, "id": uuid4(), "novel_id": novel_id, "overrides_entity_id": canon_id},
+        )
+        await refused(
+            "a raw series delete while canon stands",
+            "DELETE FROM series WHERE id = :series_id",
+            {"series_id": series_id},
+        )
+    finally:
+        await engine.dispose()
+
+    assert await _models_diff(url) == []
+
+    revision = ScriptDirectory.from_config(default_config()).get_revision(head_revision())
+    assert revision is not None
+    with pytest.raises(RuntimeError) as refused_downgrade:
+        revision.module.downgrade()
+    assert "downgrade is not supported" in str(refused_downgrade.value)
+    assert "pre-migration dump" in str(refused_downgrade.value)
+    assert await _version_row(url) == head_revision()

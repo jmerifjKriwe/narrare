@@ -74,7 +74,8 @@ async def create_novel(payload: NovelCreate, service: ServiceDep) -> NovelRead:
         404: {"model": WritingErrorRead, "description": "Novel not found"},
         409: {
             "model": WritingErrorRead,
-            "description": "Another volume of the series already carries this volume number",
+            "description": "Another volume of the series already carries this volume number,"
+            " or the novel still references the old series' canon (unlink blockers in the body)",
         },
         422: {"model": WritingErrorRead, "description": "An invalid field, named in `detail`"},
     },
@@ -221,7 +222,9 @@ async def delete_series(
     """Delete an owned series; its books stay as standalone novels with
     neither link nor volume number. Respond with HTTP 404 for an absent
     or unowned series. The canon choice rides the optional body
-    (Contract 2.6, Decision 3 = A); Task 1 stubs the canon count."""
+    (Contract 2.6, Decision 3 = A): while the series owns canon, HTTP 409
+    with ``canon_count`` (and ``blockers`` on a blocked demote), or HTTP
+    422 when the demote target is no volume of this series."""
     await service.delete_series(series_id, payload)
 
 

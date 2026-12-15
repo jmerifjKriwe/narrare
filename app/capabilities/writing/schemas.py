@@ -156,8 +156,8 @@ class SeriesRead(BaseModel):
     created_at: datetime
     updated_at: datetime
     # Derived, not stored: how many books the series groups, and how much
-    # shared canon it owns (Contract 2.6 — the canon count reads 0 until
-    # Task 2 wires the EffectiveCanonRepository into the delete path).
+    # shared canon it owns (Contract 2.6 — counted through the kernel's
+    # EffectiveCanonRepository, so the shelf never guesses it).
     volume_count: int = 0
     canon_count: int = 0
 
@@ -195,8 +195,8 @@ class SeriesUpdate(BaseModel):
 class SeriesDeleteRequest(BaseModel):
     """The DELETE body's canon choice (Contract 2.6, Decision 3 = A):
     with canon in play the caller names ``demote`` (with the surviving
-    volume) or ``delete`` explicitly; Task 1 carries the shape and the
-    stubbed count, Task 2 wires the moves."""
+    volume) or ``delete`` explicitly — the service refuses by name
+    (409/422) instead of guessing."""
 
     canon_action: Literal["demote", "delete"] | None = None
     demote_to_novel_id: UUID | None = None

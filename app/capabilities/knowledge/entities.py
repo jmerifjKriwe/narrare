@@ -274,7 +274,9 @@ class EntityMixin(KnowledgeServiceBase):
             # moves nothing, so those are plain column writes.
             entity.search_text = entity_search_text(entity.name, entity.aliases, entity.tags)
         # the canon changed (D8): the correction is a write to the book
-        await touch_novel(self.session, self.user_id, entity.novel_id)
+        # — a series canon row (Contract 2.6) has no novel to touch.
+        if entity.novel_id is not None:
+            await touch_novel(self.session, self.user_id, entity.novel_id)
         await self.session.commit()
         return entity
 
@@ -294,7 +296,9 @@ class EntityMixin(KnowledgeServiceBase):
             raise NotFoundError("entity not found")
         await self.entities.delete(entity)
         # the canon lost a row (D8): the deletion is a write to the book
-        await touch_novel(self.session, self.user_id, entity.novel_id)
+        # — a series canon row (Contract 2.6) has no novel to touch.
+        if entity.novel_id is not None:
+            await touch_novel(self.session, self.user_id, entity.novel_id)
         await self.session.commit()
 
     async def create_entity(self, payload: EntityCreate) -> Entity:
@@ -486,6 +490,8 @@ class EntityMixin(KnowledgeServiceBase):
         # the archive changed three ways — a row gone, its edges re-pointed,
         # its fields folded (D8): the book was written in. The ends share a
         # novel by the check above, so the survivor's novel is the merge's.
-        await touch_novel(self.session, self.user_id, target.novel_id)
+        # A series canon survivor (Contract 2.6) has no novel to touch.
+        if target.novel_id is not None:
+            await touch_novel(self.session, self.user_id, target.novel_id)
         await self.session.commit()
         return target

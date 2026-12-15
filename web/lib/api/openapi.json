@@ -6060,7 +6060,7 @@
         "type": "object"
       },
       "SeriesDeleteRequest": {
-        "description": "The DELETE body's canon choice (Contract 2.6, Decision 3 = A):\nwith canon in play the caller names ``demote`` (with the surviving\nvolume) or ``delete`` explicitly; Task 1 carries the shape and the\nstubbed count, Task 2 wires the moves.",
+        "description": "The DELETE body's canon choice (Contract 2.6, Decision 3 = A):\nwith canon in play the caller names ``demote`` (with the surviving\nvolume) or ``delete`` explicitly — the service refuses by name\n(409/422) instead of guessing.",
         "properties": {
           "canon_action": {
             "anyOf": [
@@ -14719,7 +14719,7 @@
                 }
               }
             },
-            "description": "Another volume of the series already carries this volume number"
+            "description": "Another volume of the series already carries this volume number, or the novel still references the old series' canon (unlink blockers in the body)"
           },
           "422": {
             "content": {
@@ -15753,7 +15753,7 @@
     },
     "/api/writing/series/{series_id}": {
       "delete": {
-        "description": "Delete an owned series; its books stay as standalone novels with\nneither link nor volume number. Respond with HTTP 404 for an absent\nor unowned series. The canon choice rides the optional body\n(Contract 2.6, Decision 3 = A); Task 1 stubs the canon count.",
+        "description": "Delete an owned series; its books stay as standalone novels with\nneither link nor volume number. Respond with HTTP 404 for an absent\nor unowned series. The canon choice rides the optional body\n(Contract 2.6, Decision 3 = A): while the series owns canon, HTTP 409\nwith ``canon_count`` (and ``blockers`` on a blocked demote), or HTTP\n422 when the demote target is no volume of this series.",
         "operationId": "delete_series_api_writing_series__series_id__delete",
         "parameters": [
           {

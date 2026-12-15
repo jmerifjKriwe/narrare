@@ -6,7 +6,7 @@ title and refuses a whitespace-only name by field; the list never carries
 another user's row.
 """
 
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from httpx import ASGITransport, AsyncClient, Response
@@ -15,7 +15,7 @@ from sqlalchemy import delete
 from app.api.main import app
 from app.capabilities.writing.repository import SeriesRepository
 from app.kernel.auth import LOCAL_USER_ID
-from app.kernel.contracts.models import User
+from app.kernel.contracts.models import Entity, EntityRelation, User
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
 
@@ -279,3 +279,213 @@ async def test_series_endpoints_isolate_cross_tenant_access() -> None:
         stored = await SeriesRepository(session, OTHER_USER).get(foreign.id)
         assert stored is not None
         assert stored.title == "Fremde Reihe"
+
+
+async def _seed_entity(
+    *,
+    name: str,
+    novel_id: UUID | None = None,
+    series_id: UUID | None = None,
+    overrides_entity_id: UUID | None = None,
+    content: str = "Kanone.\n",
+) -> UUID:
+    """One canon row straight into the table — the series-canon write doors
+    are Task 3's; Task 2's delete/unlink wiring reads and moves rows."""
+    async with Session() as session:
+        entity = Entity(
+            user_id=LOCAL_USER_ID,
+            novel_id=novel_id,
+            series_id=series_id,
+            overrides_entity_id=overrides_entity_id,
+            name=name,
+            type="character",
+            content=content,
+        )
+        session.add(entity)
+        await session.flush()
+        entity_id = entity.id
+        await session.commit()
+        return entity_id
+
+
+async def _seed_relation(from_entity_id: UUID, to_entity_id: UUID) -> UUID:
+    async with Session() as session:
+        relation = EntityRelation(
+            user_id=LOCAL_USER_ID,
+            from_entity_id=from_entity_id,
+            to_entity_id=to_entity_id,
+            relation_type="kennt",
+            note=None,
+        )
+        session.add(relation)
+        await session.flush()
+        relation_id = relation.id
+        await session.commit()
+        return relation_id
+
+
+async def _entity_row(entity_id: UUID) -> Entity | None:
+    async with Session() as session:
+        return await session.get(Entity, entity_id)
+
+
+async def _delete_row(model: type[Entity] | type[EntityRelation], row_id: UUID) -> None:
+    async with Session() as session:
+        row = await session.get(model, row_id)
+        assert row is not None
+        await session.delete(row)
+        await session.commit()
+
+
+async def test_delete_series_with_canon_requires_explicit_action() -> None:
+    """Decision 3 = A at the HTTP door: bare delete refuses (409 with the
+    real count), a demote to a stranger refuses by field (422), a demote
+    past another volume's overlay refuses with blockers and mutates
+    nothing, a cleared demote moves the canon and deletes the series, and
+    an explicit delete takes the canon while overlays keep their content
+    as standalone volume entities."""
+    async with _client() as client:
+        series_id = (await client.post("/api/writing/series", json={"title": "Echo"})).json()["id"]
+        vol1 = await _create_novel(client, "Band Eins")
+        vol2 = await _create_novel(client, "Band Zwei")
+        assert (await _link_volume(client, vol1["id"], series_id, 1)).status_code == 200
+        assert (await _link_volume(client, vol2["id"], series_id, 2)).status_code == 200
+
+        canon_id = await _seed_entity(name="Alpha Canon", series_id=UUID(str(series_id)))
+        overlay_id = await _seed_entity(
+            name="Alpha Canon (Band 2)",
+            novel_id=UUID(str(vol2["id"])),
+            overrides_entity_id=canon_id,
+            content="Verletzt.\n",
+        )
+
+        detail = await client.get(f"/api/writing/series/{series_id}")
+        assert detail.json()["canon_count"] == 1
+        listed = await client.get("/api/writing/series")
+        assert listed.json()[0]["canon_count"] == 1
+
+        bare = await client.delete(f"/api/writing/series/{series_id}")
+        assert bare.status_code == 409
+        assert bare.json()["canon_count"] == 1
+        assert (await client.get(f"/api/writing/series/{series_id}")).status_code == 200
+
+        stranger = await client.request(
+            "DELETE",
+            f"/api/writing/series/{series_id}",
+            json={"canon_action": "demote", "demote_to_novel_id": str(uuid4())},
+        )
+        assert stranger.status_code == 422
+        targetless = await client.request(
+            "DELETE", f"/api/writing/series/{series_id}", json={"canon_action": "demote"}
+        )
+        assert targetless.status_code == 422
+
+        blocked = await client.request(
+            "DELETE",
+            f"/api/writing/series/{series_id}",
+            json={"canon_action": "demote", "demote_to_novel_id": vol1["id"]},
+        )
+        assert blocked.status_code == 409
+        assert blocked.json()["canon_count"] == 1
+        assert blocked.json()["blockers"] == [
+            {
+                "novel_id": vol2["id"],
+                "count": 1,
+                "overlay_count": 1,
+                "relation_count": 0,
+            }
+        ]
+        # Nothing mutated: series, canon, overlay and links all stand.
+        assert (await client.get(f"/api/writing/series/{series_id}")).json()["canon_count"] == 1
+        overlay = await _entity_row(overlay_id)
+        assert overlay is not None and overlay.overrides_entity_id == canon_id
+        assert (await client.get(f"/api/writing/novels/{vol2['id']}")).json()[
+            "series_id"
+        ] == series_id
+
+        await _delete_row(Entity, overlay_id)
+        demoted = await client.request(
+            "DELETE",
+            f"/api/writing/series/{series_id}",
+            json={"canon_action": "demote", "demote_to_novel_id": vol1["id"]},
+        )
+        assert demoted.status_code == 204
+        assert (await client.get(f"/api/writing/series/{series_id}")).status_code == 404
+        canon = await _entity_row(canon_id)
+        assert canon is not None
+        assert canon.novel_id == UUID(str(vol1["id"]))
+        assert canon.series_id is None
+        for volume in (vol1, vol2):
+            row = (await client.get(f"/api/writing/novels/{volume['id']}")).json()
+            assert row["series_id"] is None
+            assert row["series_volume"] is None
+
+        # The explicit delete: canon goes, the overlay keeps its content as
+        # a standalone volume entity, the books stay standalone.
+        second_series = (
+            await client.post("/api/writing/series", json={"title": "Zweite Reihe"})
+        ).json()["id"]
+        assert (await _link_volume(client, vol1["id"], second_series, 1)).status_code == 200
+        assert (await _link_volume(client, vol2["id"], second_series, 2)).status_code == 200
+        second_canon = await _seed_entity(name="Beta Canon", series_id=UUID(str(second_series)))
+        second_overlay = await _seed_entity(
+            name="Beta Canon (Band 2)",
+            novel_id=UUID(str(vol2["id"])),
+            overrides_entity_id=second_canon,
+            content="Bleibt.\n",
+        )
+        deleted = await client.request(
+            "DELETE", f"/api/writing/series/{second_series}", json={"canon_action": "delete"}
+        )
+        assert deleted.status_code == 204
+        assert await _entity_row(second_canon) is None
+        kept = await _entity_row(second_overlay)
+        assert kept is not None
+        assert kept.novel_id == UUID(str(vol2["id"]))
+        assert kept.overrides_entity_id is None
+        assert kept.content == "Bleibt.\n"
+        for volume in (vol1, vol2):
+            row = (await client.get(f"/api/writing/novels/{volume['id']}")).json()
+            assert row["series_id"] is None
+
+
+async def test_unlinking_a_novel_that_references_series_canon_returns_409() -> None:
+    """The unlink invariant at the HTTP door: while this volume's overlay
+    or its edge into the old series's canon stands, leaving the series
+    refuses with blockers and changes nothing; cleared, it proceeds."""
+    async with _client() as client:
+        series_id = (await client.post("/api/writing/series", json={"title": "Echo"})).json()["id"]
+        vol1 = await _create_novel(client, "Band Eins")
+        vol2 = await _create_novel(client, "Band Zwei")
+        assert (await _link_volume(client, vol1["id"], series_id, 1)).status_code == 200
+        assert (await _link_volume(client, vol2["id"], series_id, 2)).status_code == 200
+
+        canon_id = await _seed_entity(name="Alpha Canon", series_id=UUID(str(series_id)))
+        overlay_id = await _seed_entity(
+            name="Alpha Canon (Band 2)",
+            novel_id=UUID(str(vol2["id"])),
+            overrides_entity_id=canon_id,
+        )
+        plain_id = await _seed_entity(name="Gamma Volume", novel_id=UUID(str(vol2["id"])))
+        relation_id = await _seed_relation(plain_id, canon_id)
+
+        refused = await client.patch(f"/api/writing/novels/{vol2['id']}", json={"series_id": None})
+        assert refused.status_code == 409
+        assert refused.json()["blockers"] == [
+            {
+                "novel_id": vol2["id"],
+                "count": 2,
+                "overlay_count": 1,
+                "relation_count": 1,
+            }
+        ]
+        row = (await client.get(f"/api/writing/novels/{vol2['id']}")).json()
+        assert row["series_id"] == series_id
+        assert row["series_volume"] == 2
+
+        await _delete_row(Entity, overlay_id)
+        await _delete_row(EntityRelation, relation_id)
+        unlinked = await client.patch(f"/api/writing/novels/{vol2['id']}", json={"series_id": None})
+        assert unlinked.status_code == 200
+        assert unlinked.json()["series_id"] is None
+        assert unlinked.json()["series_volume"] is None

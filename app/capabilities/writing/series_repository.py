@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Sequence  # noqa: TC003
 from uuid import UUID  # noqa: TC003
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from app.kernel.contracts.models import Novel, Series
 from app.kernel.db.base import ScopedRepository
@@ -76,6 +76,22 @@ class SeriesRepository(ScopedRepository[Series]):
         series.description = description
         await self.session.flush()
         return series
+
+    async def unlink_all_volumes(self, series_id: UUID) -> None:
+        """Ungroup every volume of the series in one bulk UPDATE: link and
+        number both clear, inside the caller's transaction (Contract 2.6
+        Task 2 rewiring — the per-volume save-and-flush Task 1 carried
+        was the stub's round-trip, and a number without a series must
+        never survive). The user predicate rides the scoped save: only
+        this user's books move. The caller deletes the series row next
+        in the same transaction."""
+        await self.session.execute(
+            update(Novel)
+            .where(Novel.user_id == self.user_id, Novel.series_id == series_id)
+            .values(series_id=None, series_volume=None)
+            .execution_options(synchronize_session=False)
+        )
+        await self.session.flush()
 
     async def delete(self, series: Series) -> None:
         """Mark the supplied series for deletion; the caller commits.
