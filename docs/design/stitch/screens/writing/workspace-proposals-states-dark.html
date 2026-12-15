@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="de"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Narrare — Zustands-Referenz: Proposals</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400..700;1,400..700&amp;family=JetBrains+Mono:wght@400;500&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "on-secondary-fixed-variant": "#713618",
+            "on-primary-container": "#5e3c2c",
+            "on-secondary": "#552104",
+            "primary-fixed": "#ffdbcb",
+            "primary": "#f5c3ac",
+            "on-surface-variant": "#d5c3bc",
+            "outline": "#9d8e87",
+            "error": "#ffb4ab",
+            "on-background": "#e9e1d8",
+            "on-secondary-container": "#f8a47e",
+            "on-tertiary": "#003919",
+            "tertiary": "#65e68e",
+            "surface-container-lowest": "#110e09",
+            "surface-dim": "#16130e",
+            "primary-container": "#d7a892",
+            "error-container": "#93000a",
+            "surface-container-highest": "#38342e",
+            "on-tertiary-container": "#005025",
+            "tertiary-fixed-dim": "#5ddf87",
+            "on-tertiary-fixed": "#00210c",
+            "surface-container": "#231f1a",
+            "secondary-fixed-dim": "#ffb695",
+            "tertiary-fixed": "#7bfca1",
+            "surface-variant": "#38342e",
+            "surface": "#16130e",
+            "secondary": "#ffb695",
+            "outline-variant": "#50443f",
+            "background": "#16130e",
+            "on-secondary-fixed": "#351000",
+            "on-tertiary-fixed-variant": "#005227",
+            "on-primary-fixed": "#2e1507",
+            "surface-container-low": "#1e1b16",
+            "surface-bright": "#3d3933",
+            "on-error": "#690005",
+            "secondary-fixed": "#ffdbcc",
+            "primary-fixed-dim": "#edbca5",
+            "surface-container-high": "#2d2924",
+            "tertiary-container": "#46c974",
+            "inverse-surface": "#e9e1d8",
+            "on-primary": "#472919",
+            "surface-tint": "#edbca5",
+            "on-primary-fixed-variant": "#613f2e",
+            "secondary-container": "#74381a",
+            "on-surface": "#e9e1d8",
+            "on-error-container": "#ffdad6",
+            "inverse-on-surface": "#34302a",
+            "inverse-primary": "#7b5643"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "space-sm": "0.5rem",
+            "space-xl": "2.5rem",
+            "space-xs": "0.25rem",
+            "gutter-lg": "2rem",
+            "gutter-sm": "1rem",
+            "space-lg": "1.5rem",
+            "gutter": "1.5rem",
+            "space-md": "1rem",
+            "margin": "2rem",
+            "margin-sm": "1rem",
+            "margin-lg": "3.5rem"
+          },
+          "fontFamily": {
+            "body-lg": ["EB Garamond"],
+            "body-sm": ["EB Garamond"],
+            "headline-sm": ["EB Garamond"],
+            "code-sm": ["JetBrains Mono"],
+            "label-md": ["Plus Jakarta Sans"],
+            "display-md-mobile": ["EB Garamond"],
+            "label-lg": ["Plus Jakarta Sans"],
+            "display-lg-mobile": ["EB Garamond"],
+            "headline-md": ["EB Garamond"],
+            "code-md": ["JetBrains Mono"],
+            "display-md": ["EB Garamond"],
+            "display-lg": ["EB Garamond"],
+            "body-md": ["EB Garamond"],
+            "headline-lg": ["EB Garamond"],
+            "label-sm": ["Plus Jakarta Sans"]
+          },
+          "fontSize": {
+            "body-lg": ["20px", { "lineHeight": "32px", "letterSpacing": "0.01em", "fontWeight": "400" }],
+            "body-sm": ["15px", { "lineHeight": "24px", "letterSpacing": "0.01em", "fontWeight": "400" }],
+            "headline-sm": ["21px", { "lineHeight": "28px", "letterSpacing": "0em", "fontWeight": "600" }],
+            "code-sm": ["11px", { "lineHeight": "16px", "letterSpacing": "0em", "fontWeight": "400" }],
+            "label-md": ["12px", { "lineHeight": "16px", "letterSpacing": "0.04em", "fontWeight": "500" }],
+            "display-md-mobile": ["32px", { "lineHeight": "40px", "letterSpacing": "-0.01em", "fontWeight": "400" }],
+            "label-lg": ["14px", { "lineHeight": "20px", "letterSpacing": "0.02em", "fontWeight": "600" }],
+            "display-lg-mobile": ["38px", { "lineHeight": "46px", "letterSpacing": "-0.015em", "fontWeight": "400" }],
+            "headline-md": ["26px", { "lineHeight": "34px", "letterSpacing": "0em", "fontWeight": "500" }],
+            "code-md": ["13px", { "lineHeight": "20px", "letterSpacing": "0em", "fontWeight": "400" }],
+            "display-md": ["44px", { "lineHeight": "52px", "letterSpacing": "-0.015em", "fontWeight": "400" }],
+            "display-lg": ["56px", { "lineHeight": "64px", "letterSpacing": "-0.02em", "fontWeight": "400" }],
+            "body-md": ["17px", { "lineHeight": "28px", "letterSpacing": "0.01em", "fontWeight": "400" }],
+            "headline-lg": ["32px", { "lineHeight": "40px", "letterSpacing": "-0.01em", "fontWeight": "500" }],
+            "label-sm": ["11px", { "lineHeight": "14px", "letterSpacing": "0.06em", "fontWeight": "600" }]
+          }
+        }
+      }
+    }
+  </script>
+</head>
+<body class="bg-surface text-on-surface antialiased min-h-screen flex flex-col">
+<header class="w-full bg-surface dark:bg-surface border-b border-outline-variant dark:border-outline-variant">
+<div class="flex justify-between items-center w-full px-8 py-4 max-w-7xl mx-auto">
+<a class="text-headline-md font-headline-md text-on-surface dark:text-on-surface tracking-tight" href="#">Narrare</a>
+<nav class="flex items-center">
+<span class="text-primary dark:text-primary font-label-md text-label-md hover:text-on-surface dark:hover:text-on-surface transition-colors duration-150">Zustands-Referenz: Schreib-Workspace</span>
+</nav>
+</div>
+</header>
+<main class="flex-1 w-full max-w-7xl mx-auto px-8 py-space-xl">
+<section class="mb-space-xl">
+<p class="font-label-sm text-label-sm text-outline uppercase tracking-widest mb-space-sm">NARRARE ATELIER SPEC · WORKSPACE ZUSTANDS-KANON</p>
+<h1 class="font-display-md text-display-md text-on-surface">Zustands-Referenz: Proposals</h1>
+</section>
+<section class="grid grid-cols-1 lg:grid-cols-2 gap-gutter-lg items-stretch">
+<!-- TILE 1: Proposals — stale -->
+<article class="flex flex-col">
+<div class="flex items-baseline justify-between mb-space-sm px-space-xs">
+<h2 class="font-label-lg text-label-lg text-on-surface">Proposals — stale</h2>
+<span class="font-label-md text-label-md text-outline">Zustand: veralteter Vorschlag</span>
+</div>
+<div class="flex-1 bg-surface-container-low border border-outline-variant rounded-lg overflow-hidden grid grid-cols-12 min-h-[460px]">
+<!-- Left column: Editor excerpt -->
+<div class="col-span-7 bg-surface p-space-lg flex flex-col justify-between border-r border-outline-variant">
+<div>
+<div class="font-label-md text-label-md text-outline mb-space-lg">
+                Dead Signal · Kapitel 1 · Das Signal im Permafrost
+              </div>
+<div class="space-y-4 font-body-md text-body-md text-on-surface">
+<p>
+                  Der Wind schnitt über das vereiste Plateau, als hätte jemand eine Klinge aus trockenem Salz gezogen. Hinter den dreifach verglasten Fenstern der Station flackerte das Bernsteinlicht der Notstromaggregate.
+                </p>
+<p>
+                  Mara legte die behandschuhten Hände auf das kalte Metall des Empfängers. Auf dem schmalen Schirm zuckte noch immer dieselbe Trägerwelle, sauberer als jedes atmosphärische Rauschen, und doch zu schwach für eine menschliche Stimme.
+                </p>
+</div>
+</div>
+<div class="pt-space-md mt-space-lg border-t border-outline-variant flex items-center justify-between">
+<span class="font-label-md text-label-md text-outline">Szene 2 · Außenposten</span>
+<span class="font-label-sm text-label-sm text-outline">Plain Prose</span>
+</div>
+</div>
+<!-- Right column: Proposals panel excerpt -->
+<div class="col-span-5 bg-surface-container-low p-space-md flex flex-col">
+<div class="flex items-center justify-between pb-space-sm mb-space-md border-b border-outline-variant">
+<span class="font-label-lg text-label-lg text-on-surface">Proposals</span>
+<span class="font-code-sm text-code-sm text-on-surface-variant bg-surface-container px-2 py-0.5 rounded border border-outline-variant">K1 · S2</span>
+</div>
+<!-- Warning notice box -->
+<div class="bg-secondary-container/30 border border-on-secondary-container/40 rounded p-space-sm mb-space-md flex items-start gap-space-sm">
+<span class="material-symbols-outlined text-on-secondary-container text-[16px] mt-0.5 shrink-0" data-icon="warning">warning</span>
+<p class="font-label-md text-label-md text-on-secondary-container">
+                The scene changed since this proposal — discard or regenerate
+              </p>
+</div>
+<!-- Stale hunk card -->
+<div class="bg-surface-container border border-outline-variant/60 rounded-lg p-space-sm opacity-75">
+<div class="space-y-2 mb-space-md">
+<p class="font-body-sm text-body-sm text-outline line-through">
+                  Auf dem schmalen Schirm zuckte noch immer dieselbe Trägerwelle, sauberer als jedes atmosphärische Rauschen.
+                </p>
+<p class="font-body-sm text-body-sm text-on-surface-variant/70">
+                  Über das matte Display lief weiterhin jene ruhige Trägerwelle, zu präzise für bloßes Rauschen im Eis.
+                </p>
+</div>
+<div class="flex items-center justify-end gap-space-sm pt-space-sm border-t border-outline-variant/50">
+<button class="font-label-md text-label-md text-on-surface-variant hover:text-on-surface px-2.5 py-1 rounded border border-outline-variant bg-surface-container-low transition-colors duration-150" type="button">
+                  Discard
+                </button>
+<button class="font-label-md text-label-md text-on-primary bg-primary-container hover:bg-primary px-2.5 py-1 rounded transition-colors duration-150" type="button">
+                  Regenerate
+                </button>
+</div>
+</div>
+</div>
+</div>
+</article>
+<!-- TILE 2: Proposals — empty -->
+<article class="flex flex-col">
+<div class="flex items-baseline justify-between mb-space-sm px-space-xs">
+<h2 class="font-label-lg text-label-lg text-on-surface">Proposals — empty</h2>
+<span class="font-label-md text-label-md text-outline">Zustand: keine Vorschläge</span>
+</div>
+<div class="flex-1 bg-surface-container-low border border-outline-variant rounded-lg overflow-hidden grid grid-cols-12 min-h-[460px]">
+<!-- Left column: Editor excerpt -->
+<div class="col-span-7 bg-surface p-space-lg flex flex-col justify-between border-r border-outline-variant">
+<div>
+<div class="font-label-md text-label-md text-outline mb-space-lg">
+                Dead Signal · Kapitel 1 · Das Signal im Permafrost
+              </div>
+<div class="space-y-4 font-body-md text-body-md text-on-surface">
+<p>
+                  Der Wind schnitt über das vereiste Plateau, als hätte jemand eine Klinge aus trockenem Salz gezogen. Hinter den dreifach verglasten Fenstern der Station flackerte das Bernsteinlicht der Notstromaggregate.
+                </p>
+<p>
+                  Mara legte die behandschuhten Hände auf das kalte Metall des Empfängers. Auf dem schmalen Schirm zuckte noch immer dieselbe Trägerwelle, sauberer als jedes atmosphärische Rauschen, und doch zu schwach für eine menschliche Stimme.
+                </p>
+</div>
+</div>
+<div class="pt-space-md mt-space-lg border-t border-outline-variant flex items-center justify-between">
+<span class="font-label-md text-label-md text-outline">Szene 2 · Außenposten</span>
+<span class="font-label-sm text-label-sm text-outline">Plain Prose</span>
+</div>
+</div>
+<!-- Right column: Proposals panel excerpt (empty state) -->
+<div class="col-span-5 bg-surface-container-low p-space-md flex flex-col">
+<div class="flex items-center justify-between pb-space-sm mb-space-md border-b border-outline-variant">
+<span class="font-label-lg text-label-lg text-on-surface">Proposals</span>
+<span class="font-code-sm text-code-sm text-on-surface-variant bg-surface-container px-2 py-0.5 rounded border border-outline-variant">K1 · S2</span>
+</div>
+<div class="flex-1 flex items-center justify-center px-space-sm text-center">
+<p class="font-label-md text-label-md text-outline leading-relaxed">
+                Wähle Text in der Szene aus und nutze ‚Rewrite‘ in der Auswahlleiste, um einen Vorschlag zu erstellen.
+              </p>
+</div>
+</div>
+</div>
+</article>
+</section>
+</main>
+</body></html>
