@@ -47,6 +47,7 @@ import { applyLocale } from "../lib/locale";
 import { ShellOverlayProvider, useShellOverlaysOpen } from "../lib/shellOverlays";
 import { apiMock, reply } from "../lib/test/api";
 import { UPDATE_KEY, type UpdateRead } from "../lib/updates";
+import { FOCUS } from "../ui/card";
 import { resetAnnouncedUpdates, UpdateBanner } from "./UpdateBanner";
 
 const api = apiMock();
@@ -384,18 +385,82 @@ describe("ReleaseNotesDialog — the markdown and the two answers", () => {
     await waitFor(() => expect(screen.getByTestId("overlay-state").textContent).toBe("closed"));
   });
 
-  it("a press on the scrim closes the modal", async () => {
+  it("a press on the scrim closes the modal, and the scrim is no tab stop", async () => {
     renderBanner(AVAILABLE);
-    await openNotes();
+    const dialog = await openNotes();
 
-    // The scrim is the only control named Close outside the panel: the panel
-    // holds the other two, in its header and its footer.
-    const scrim = screen
-      .getAllByRole("button", { name: "Close" })
-      .find((button) => button.closest("[role='dialog']") === null);
-    expect(scrim).toBeDefined();
-    fireEvent.click(scrim as HTMLElement);
+    // The Dialog scrim is a presentation surface, not a focusable close
+    // button (spec §4 recorded delta): the panel holds both Close doors
+    // (header cross and footer), no Close control stands outside it, and
+    // a press on the scrim itself closes.
+    const scrim = screen.getByTestId("dialog-scrim");
+    expect(scrim.tagName).toBe("DIV");
+    expect(scrim.getAttribute("tabindex")).toBeNull();
+    expect(within(dialog).getAllByRole("button", { name: "Close" })).toHaveLength(2);
+    fireEvent.mouseDown(scrim);
 
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+describe("ReleaseNotesDialog — the migration pins (Issue #1397 Task 10)", () => {
+  const PANEL_CLASS =
+    "relative flex max-h-[80vh] w-full max-w-xl flex-col rounded-lg border border-border bg-surface-container-lowest shadow-overlay [overscroll-behavior:contain]";
+  const CROSS_CLASS = `shrink-0 rounded p-1 text-muted transition-colors hover:bg-surface-container-low hover:text-foreground ${FOCUS}`;
+
+  it("focus lands on the close cross when the dialog opens", async () => {
+    renderBanner(AVAILABLE);
+    const dialog = await openNotes();
+
+    const cross = within(dialog).getAllByRole("button", { name: "Close" })[0];
+    await waitFor(() => expect(document.activeElement).toBe(cross));
+  });
+
+  it("pins the exact panel, heading, cross, scroller and footer strings", async () => {
+    renderBanner(AVAILABLE);
+    const dialog = await openNotes();
+
+    const panel = screen.getByTestId("release-notes-dialog");
+    expect(panel.className).toBe(PANEL_CLASS);
+    const labelledBy = dialog.getAttribute("aria-labelledby");
+    const heading = labelledBy !== null ? document.getElementById(labelledBy) : null;
+    expect(heading?.tagName).toBe("H2");
+    expect(heading?.className).toBe("text-title font-semibold text-foreground");
+    expect(heading?.parentElement?.className).toBe(
+      "flex items-start justify-between gap-4 border-b border-rule px-6 py-4",
+    );
+
+    const cross = within(dialog).getAllByRole("button", { name: "Close" })[0];
+    expect(cross?.className).toBe(CROSS_CLASS);
+    expect(cross?.querySelector("svg")?.getAttribute("width")).toBe("16");
+
+    const scroller = within(dialog).getByTestId("release-notes-body");
+    expect(scroller.className).toBe(`overflow-y-auto px-6 py-4 ${FOCUS}`);
+    expect(scroller.getAttribute("tabindex")).toBe("0");
+
+    const footer = within(dialog)
+      .getByRole("button", { name: "Ignore this version" })
+      .parentElement?.parentElement;
+    expect(footer?.className).toBe(
+      "flex flex-wrap items-center justify-between gap-3 border-t border-rule px-6 py-4",
+    );
+
+    // The body scroller rides inside the pinned children region.
+    expect(scroller.parentElement?.className).toBe("flex min-h-0 flex-1 flex-col");
+
+    // The Dialog's scrim: the token scrim at the one blur plus the
+    // overscroll gain, and no tab stop (spec §4 recorded delta) — the
+    // Close buttons standing are the panel cross and the footer door.
+    const scrim = screen.getByTestId("dialog-scrim");
+    expect(scrim.tagName).toBe("DIV");
+    expect(scrim.getAttribute("tabindex")).toBeNull();
+    expect(scrim.className).toBe(
+      "fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[1px] [overscroll-behavior:contain]",
+    );
+    expect(
+      screen
+        .getAllByRole("button", { name: "Close" })
+        .filter((button) => button.closest("[role='dialog']") === null),
+    ).toHaveLength(0);
   });
 });

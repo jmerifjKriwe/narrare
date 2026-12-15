@@ -1,7 +1,7 @@
 /**
  * The help centre dialog: the generated help registry (`help.ts` — the one
  * table the shell may read capabilities through) rendered as a modal on the
- * shell's modal discipline (`@shell/ui/modalKeys` — Tab wraps inside the
+ * shared Dialog's pinned layout (Issue #1397 Task 10 — Tab wraps inside the
  * panel, Escape closes), the same discipline `ReleaseNotesDialog` keeps.
  *
  * The caller hands it a surface id; the topic list is `helpFor(surface,
@@ -23,10 +23,12 @@
  * reader pronounces the fallback in its own language; the dialog chrome
  * (close, loading, error, the fallback hint) keeps the interface language.
  *
- * Focus lands on the close button and returns to the opener on close or
- * unmount. The dialog is mounted only while it stands (the release-notes
- * discipline); `open` also stands it down when a caller keeps it mounted
- * and toggles visibility instead.
+ * Focus lands on the close cross (the recorded exception: the caller asks
+ * for the cross, the Dialog's default landing rule is unchanged) and
+ * returns to the opener on close or unmount, falling back to the shell's
+ * `#main` landmark when the opener is gone. The dialog is mounted only
+ * while it stands (the release-notes discipline); `open` also stands it
+ * down when a caller keeps it mounted and toggles visibility instead.
  */
 import { useEffect, useId, useMemo, useRef, useState, type RefObject } from "react";
 import ReactMarkdown from "react-markdown";
@@ -36,8 +38,8 @@ import { useTranslation } from "../lib/i18n";
 import { activeLocale } from "../lib/locale";
 import { useShellOverlay } from "../lib/shellOverlays";
 import { FOCUS } from "../ui/card";
+import { Dialog } from "../ui/dialog";
 import { Icon } from "../ui/icons";
-import { useModalKeys } from "../ui/modalKeys";
 import { markdownComponents } from "./markdownComponents";
 
 /* The help body's components, from the shared factory at heading
@@ -72,29 +74,43 @@ export function HelpCentreDialog({
 }) {
   const t = useTranslation();
   const headingId = useId();
-  const panelRef = useRef<HTMLDivElement | null>(null);
   const closeRef = useRef<HTMLButtonElement | null>(null);
   const opener = useRef<HTMLElement | null>(null);
+  const generatedOpenerId = useId().replace(/:/g, "");
   // The dialog registers as a shell overlay only while it stands, so the
   // page under the chrome keeps its capture-phase Escape listener down.
   useShellOverlay(open);
-  useModalKeys(panelRef, onClose, { enabled: open });
 
+  // Capture the opener the Dialog's return reads at unmount: the caller's
+  // ref when given, else whatever held focus as it opened. The shell's
+  // opener buttons carry no id (the ref is their handle), so when the
+  // captured element has none the capture mints one onto it — the return
+  // callback below then names it, exactly as the old element return did.
   useEffect(() => {
     if (!open) return;
-    opener.current =
+    const el =
       returnFocusTo?.current ??
       (document.activeElement instanceof HTMLElement ? document.activeElement : null);
-    closeRef.current?.focus();
-    return () => {
-      // An opener the click already took with it leaves focus to fall to
-      // the shell's one main landmark, never to <body>.
-      const target = opener.current?.isConnected === true
-        ? opener.current
-        : document.getElementById("main");
-      target?.focus();
-    };
-  }, [open, returnFocusTo]);
+    opener.current = el;
+    if (
+      el !== null &&
+      el.id === "" &&
+      el !== document.body &&
+      el !== document.documentElement
+    ) {
+      el.id = `shell-opener-${generatedOpenerId}`;
+    }
+  }, [open, returnFocusTo, generatedOpenerId]);
+
+  // The return, by id at unmount: the opener while it stands; an opener
+  // the click already took with it leaves focus to the shell's one main
+  // landmark, never to <body>. No id to name (the captured element is the
+  // body itself) falls through to the Dialog's mount-focus rule.
+  const returnFocus = (): string | null => {
+    const el = opener.current;
+    if (el === null || !el.isConnected) return "main";
+    return el.id !== "" ? el.id : null;
+  };
 
   // The active locale subscribes through useTranslation above; the registry
   // answers it (or the source language, flagged fallback) per topic.
@@ -188,41 +204,37 @@ export function HelpCentreDialog({
     return heading === selected.title;
   })();
 
+  // The shared Dialog shell (Issue #1397 Task 10), pinned layout: the
+  // bespoke panel/header/scroller strings verbatim plus the sanctioned
+  // overscroll gain, the caller's heading node (book glyph in the h2) so
+  // the header face stays byte-identical, and focus landing on the cross
+  // by explicit ask. The scrim is the Dialog's own (no tab stop — the
+  // recorded delta); a scrim press and Escape still close.
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <button
-        type="button"
-        aria-label={t("shell.help.close")}
-        onClick={onClose}
-        className="absolute inset-0 bg-scrim backdrop-blur-[1px]"
-      />
-      <div
-        ref={panelRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={headingId}
-        data-testid="help-centre-dialog"
-        className="relative flex max-h-[85vh] w-full max-w-4xl flex-col rounded-lg border border-border bg-surface-container-lowest shadow-overlay"
-      >
-        <div className="flex items-start justify-between gap-4 border-b border-rule px-6 py-4">
-          <h2 id={headingId} className="flex items-center gap-2 text-title font-semibold text-foreground">
-            <span className="text-primary">
-              <Icon name="menuBook" size={18} />
-            </span>
-            {t("shell.help.title")}
-          </h2>
-          <button
-            ref={closeRef}
-            type="button"
-            onClick={onClose}
-            aria-label={t("shell.help.close")}
-            className={`shrink-0 rounded p-1 text-muted transition-colors hover:bg-surface-container-low hover:text-foreground ${FOCUS}`}
-          >
-            <Icon name="cross" />
-          </button>
-        </div>
-
-        {topics.length === 0 ? (
+    <Dialog
+      layout="pinned"
+      heading={
+        <h2 id={headingId} className="flex items-center gap-2 text-title font-semibold text-foreground">
+          <span className="text-primary">
+            <Icon name="menuBook" size={18} />
+          </span>
+          {t("shell.help.title")}
+        </h2>
+      }
+      headingId={headingId}
+      closeLabel={t("shell.help.close")}
+      closeButtonRef={closeRef}
+      initialFocusRef={closeRef}
+      returnFocusId={returnFocus}
+      onClose={onClose}
+      panelTestId="help-centre-dialog"
+      panelClassName="relative flex max-h-[85vh] w-full max-w-4xl flex-col rounded-lg border border-border bg-surface-container-lowest shadow-overlay [overscroll-behavior:contain]"
+      headerClassName="flex items-start justify-between gap-4 border-b border-rule px-6 py-4"
+      childrenClassName="flex min-h-0 flex-1 flex-col"
+      crossClassName={`shrink-0 rounded p-1 text-muted transition-colors hover:bg-surface-container-low hover:text-foreground ${FOCUS}`}
+      closeContent={<Icon name="cross" size={16} />}
+    >
+      {topics.length === 0 ? (
           <div className="px-6 py-4">
             <p className="text-body leading-relaxed text-foreground">{t("shell.help.empty")}</p>
           </div>
@@ -298,8 +310,7 @@ export function HelpCentreDialog({
               )}
             </div>
           </div>
-        )}
-      </div>
-    </div>
+      )}
+    </Dialog>
   );
 }
