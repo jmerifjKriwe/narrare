@@ -722,21 +722,58 @@ def _run_calls_predicate(
     return or_(*arms) if arms else LlmCall.run_id.is_(None)
 
 
+class RunCallFacts(NamedTuple):
+    """One audited call as the runs read needs it: identification and
+    figures only — never the stored prompt or response text, so a list of
+    up to 200 runs never loads saved prompts/answers to total them."""
+
+    run_id: UUID | None
+    job_id: UUID | None
+    task_key: str
+    prompt_key: str | None
+    provider_kind: str
+    model: str
+    status: str
+    error_code: str | None
+    input_tokens: int | None
+    output_tokens: int | None
+    cost_usd: float | None
+    latency_ms: int
+    created_at: datetime
+
+
 async def calls_for_runs(
     session: AsyncSession,
     user_id: UUID,
     pairs: Sequence[tuple[UUID, UUID | None]],
-) -> Sequence[LlmCall]:
+) -> Sequence[RunCallFacts]:
     """Every audited call the given runs own, owner-scoped, oldest first in
-    one read. Signature-shaped for contract 2.8 to lift unchanged."""
+    one read — needed columns only, never the prompt/response texts.
+    Signature-shaped for contract 2.8 to lift unchanged."""
     if not pairs:
         return []
-    result = await session.scalars(
-        select(LlmCall)
-        .where(LlmCall.user_id == user_id, _run_calls_predicate(pairs))
-        .order_by(LlmCall.created_at, LlmCall.id)
-    )
-    return result.all()
+    rows = (
+        await session.execute(
+            select(
+                LlmCall.run_id,
+                LlmCall.job_id,
+                LlmCall.task_key,
+                LlmCall.prompt_key,
+                LlmCall.provider_kind,
+                LlmCall.model,
+                LlmCall.status,
+                LlmCall.error_code,
+                LlmCall.input_tokens,
+                LlmCall.output_tokens,
+                LlmCall.cost_usd,
+                LlmCall.latency_ms,
+                LlmCall.created_at,
+            )
+            .where(LlmCall.user_id == user_id, _run_calls_predicate(pairs))
+            .order_by(LlmCall.created_at, LlmCall.id)
+        )
+    ).all()
+    return [RunCallFacts(*row) for row in rows]
 
 
 def _sum_or_none[T](values: Sequence[T | None]) -> int | float | None:
@@ -757,7 +794,17 @@ async def usage_for_runs(
     recorded as failed, and each figure sums only when every counted call
     reported it."""
     calls = await calls_for_runs(session, user_id, pairs)
-    by_run: dict[UUID, list[LlmCall]] = {}
+    return facts_for_calls(pairs, calls)
+
+
+def facts_for_calls(
+    pairs: Sequence[tuple[UUID, UUID | None]], calls: Sequence[RunCallFacts]
+) -> dict[UUID, UsageFacts]:
+    """Attribute already-loaded call facts to their runs (the section 6.3
+    predicate, applied in memory) and total each run's usage record. The
+    detail read runs this over the rows it already fetched for its calls
+    list instead of loading them a second time."""
+    by_run: dict[UUID, list[RunCallFacts]] = {}
     for run_id, _job_id in pairs:
         by_run.setdefault(run_id, [])
     owners = dict(pairs)
@@ -769,21 +816,24 @@ async def usage_for_runs(
                 if job_id == call.job_id and call.run_id is None:
                     by_run[run_id].append(call)
                     break
-    facts: dict[UUID, UsageFacts] = {}
-    for run_id, rows in by_run.items():
-        input_tokens = _sum_or_none([row.input_tokens for row in rows])
-        output_tokens = _sum_or_none([row.output_tokens for row in rows])
-        cost = _sum_or_none([row.cost_usd for row in rows])
-        latency = _sum_or_none([row.latency_ms for row in rows])
-        facts[run_id] = UsageFacts(
-            calls=len(rows),
-            errors=sum(1 for row in rows if row.status != "ok" or row.error_code is not None),
-            input_tokens=input_tokens if isinstance(input_tokens, int) else None,
-            output_tokens=output_tokens if isinstance(output_tokens, int) else None,
-            cost_usd=float(cost) if cost is not None else None,
-            latency_ms=latency if isinstance(latency, int) else None,
-        )
-    return facts
+    return {run_id: usage_facts_for(rows) for run_id, rows in by_run.items()}
+
+
+def usage_facts_for(rows: Sequence[RunCallFacts]) -> UsageFacts:
+    """One run's usage record from its attributed call facts: a figure
+    sums only when every counted call reported it, else NULL (never 0)."""
+    input_tokens = _sum_or_none([row.input_tokens for row in rows])
+    output_tokens = _sum_or_none([row.output_tokens for row in rows])
+    cost = _sum_or_none([row.cost_usd for row in rows])
+    latency = _sum_or_none([row.latency_ms for row in rows])
+    return UsageFacts(
+        calls=len(rows),
+        errors=sum(1 for row in rows if row.status != "ok" or row.error_code is not None),
+        input_tokens=input_tokens if isinstance(input_tokens, int) else None,
+        output_tokens=output_tokens if isinstance(output_tokens, int) else None,
+        cost_usd=float(cost) if cost is not None else None,
+        latency_ms=latency if isinstance(latency, int) else None,
+    )
 
 
 async def usage_for_run(
