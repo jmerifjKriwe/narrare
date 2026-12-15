@@ -8,6 +8,12 @@ release of the decisions in §13.
 > Refresh 2026-12-14 (round 4): merged main `b478c6d92`; §4 citations updated to
 > current main. Decisions D1–D9 unchanged (owner-settled 2026-12-12); still no
 > implementation release.
+>
+> Amendment 2026-12-15 (whole-branch review, as built): `proposals.status` is
+> String(32); discarding a stale proposal lands on `applied` when ≥1 hunk was
+> accepted; decided hunks remain as badges until the proposal is fully decided
+> (owner-confirm pending); the panel reads pending + partially_applied + stale.
+> D1–D9 unchanged.
 
 ## 1. Intent and why
 
@@ -309,7 +315,7 @@ following the `ConsistencyFinding.run_id` precedent
 |---|---|---|
 | `id`, `user_id`, `novel_id`, `scene_id` | UUID, FKs cascade | Scoping (rule 4); scene is the mutation target. |
 | `kind` | String(40), code-tuple vocabulary | `rewrite` first; `variant`, `co_author`, `inline` later. String, not a PG enum — the `AssistantSession.mode` precedent (`chat/models.py:37-38`). |
-| `status` | String(16): `pending\|partially_applied\|applied\|discarded\|stale` | Lifecycle; `stale` is recorded when an accept is refused for stamp mismatch, so the panel can say so honestly. |
+| `status` | String(32): `pending\|partially_applied\|applied\|discarded\|stale` (`partially_applied` is 17 chars; 16 was a typo) | Lifecycle; `stale` is recorded when an accept is refused for stamp mismatch, so the panel can say so honestly. |
 | `body_version` | String(64) | The proposal's running CAS stamp: the scene stamp at generation, advanced to the new stamp after every accept this proposal made (§7). An outside edit moves the scene stamp away from it ⇒ stale. Initially equals a `SourceVersion.content_hash` when 2.4 snapshots exist (§11). |
 | `base_passage` | Text (canonical) | The passage exactly as generated from. Every accept re-derives the current passage from this text plus the accepted hunks (§7) — this is what makes multi-hunk acceptance well-defined. |
 | `base_start` | Integer offset into the canonical body | Where the passage starts in the scene; this proposal's own accepts never move it (hunks act inside the passage). |
@@ -345,7 +351,7 @@ Endpoints (writing router, delegating immediately per the capability shape,
 | Endpoint | Behaviour |
 |---|---|
 | `POST /novels/{novel_id}/scenes/{scene_id}/proposals` | Body: canonical selection text, instruction, `expected_version` (the flush-first stamp). The server verifies the stamp, resolves the selection to its unique occurrence in the canonical body (ambiguous duplicate → 409, the user narrows the selection), stores it as `base_passage` + `base_start`, runs the rewrite generation (new purpose, §9), diffs passage-relative, stores proposal + hunks, returns them. 409 if `expected_version` mismatches at generation time — the passage may have moved. |
-| `GET /novels/{novel_id}/scenes/{scene_id}/proposals?status=pending` | The panel's read model; pending proposals for the scene, hunks included. |
+| `GET /novels/{novel_id}/scenes/{scene_id}/proposals?status=pending` | The panel's read model; proposals for the scene, hunks included. The panel reads `pending`, `partially_applied` and `stale` (one call per status) and merges them oldest-first. |
 | `POST …/proposals/{proposal_id}/hunks/{hunk_id}/accept` | No client stamp. Lock proposal + hunks + scene; a decided hunk → 409 `hunk_already_decided`; compare stored `body_version` vs the scene stamp (mismatch → 409 `proposal-stale`, mark proposal `stale`, no `Scene.body` write); derive the passage from `base_passage` with all accepted hunks plus this one applied bottom-up; splice over `[base_start, base_start + len(previously derived passage))`; CAS-write the scene with the stored stamp as `expected_version`; mark the hunk accepted; advance the proposal's `body_version` to the returned stamp; recompute proposal status (table below); return the updated scene read. |
 | `POST …/proposals/{proposal_id}/hunks/{hunk_id}/discard` | Mark hunk `discarded` under lock and recompute proposal status. Same refusal rule as accept: a decided hunk (accepted or discarded) → 409 `hunk_already_decided` on either endpoint (exactly-once, the `EntitySuggestion` rule). Discard remains allowed on a `stale` proposal — it writes no scene text. |
 | `POST …/proposals/{proposal_id}/discard` | Discard the whole proposal (all pending hunks). This is proposal-level housekeeping, not acceptance — per-hunk explicitness is untouched. |
@@ -358,7 +364,7 @@ Proposal status transitions (hunk decisions are the only inputs):
 | `pending`/`partially_applied` | a hunk discarded, others still pending | unchanged |
 | `pending`/`partially_applied` | last pending hunk decided individually | `applied` if ≥1 accepted, else `discarded` |
 | `pending`/`partially_applied` | proposal discard (all pending discarded at once; takes precedence over the row above) | `applied` if ≥1 accepted, else `discarded` |
-| `pending`/`partially_applied` | accept refused (stamp mismatch) | `stale` — accept stays refused; discard still allowed → `discarded` |
+| `pending`/`partially_applied` | accept refused (stamp mismatch) | `stale` — accept stays refused; discard still allowed → `applied` if ≥1 accepted, else `discarded` (same truth rule as proposal discard; amendment 2026-12-15) |
 | any | accept/discard on a decided hunk | 409 `hunk_already_decided`, no change |
 
 Accept is the only path this contract adds that mutates `Scene.body`
@@ -391,7 +397,7 @@ entry, not inline TipTap decorations.
   `INDEX.md:70`), flushes autosave, then creates the proposal.
 - **Panel:** pending proposals for the active scene are listed with their
   hunks; each hunk shows the base text struck/dimmed and the replacement, with
-  Accept / Discard buttons per hunk. Accepted hunks leave the panel; the
+  Accept / Discard buttons per hunk. Decided hunks stay visible as badges until the proposal is fully decided (amendment 2026-12-15; owner-confirm for this presentation detail still pending via the lead report); the
   scene text updates via the §7 response. A stale proposal shows an honest
   "the scene changed since this proposal — discard or regenerate" face, never
   a silent rewrite.
