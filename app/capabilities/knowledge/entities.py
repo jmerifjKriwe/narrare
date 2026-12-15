@@ -16,6 +16,7 @@ from app.capabilities.knowledge.errors import (
     CrossNovelMergeError,
     DuplicateRelationRowError,
     InvalidRelationError,
+    InvalidVoiceProfileError,
     NotFoundError,
     NovelNotFoundError,
     RelationExistsError,
@@ -30,7 +31,11 @@ from app.capabilities.knowledge.repository import (
     entity_search_text,
     touch_novel,
 )
-from app.capabilities.knowledge.schemas import EntityCreate, EntityUpdate  # noqa: TC001
+from app.capabilities.knowledge.schemas import (  # noqa: TC001
+    EntityCreate,
+    EntityUpdate,
+    VoiceProfileUpdate,
+)
 from app.capabilities.knowledge.validation import (
     clean_labels,
     union_labels,
@@ -39,6 +44,13 @@ from app.capabilities.knowledge.validation import (
     validate_relation_type,
 )
 from app.kernel.contracts.models import MAX_RELATIONS, Entity, EntitySuggestion
+from app.kernel.contracts.voice_profile import (
+    LIST_FIELDS,
+    VOICE_PROFILE_SHAPE_VERSION,
+    VoiceProfile,
+    normalize_voice_list,
+    validate_subject_fields,
+)
 from app.kernel.db.sqlstate import FOREIGN_KEY_VIOLATION, UNIQUE_VIOLATION
 
 
@@ -489,3 +501,71 @@ class EntityMixin(KnowledgeServiceBase):
         await touch_novel(self.session, self.user_id, target.novel_id)
         await self.session.commit()
         return target
+
+    async def _character_entity(self, entity_id: UUID) -> Entity:
+        """The owned character entity, or the seam's refusals: 404 when the
+        row is absent or unowned, 400 when it is not a character (D9)."""
+        entity = await self.entities.get(entity_id)
+        if entity is None:
+            raise NotFoundError("entity not found")
+        if entity.type != "character":
+            raise InvalidVoiceProfileError("voice profiles exist only for character entities")
+        return entity
+
+    async def get_voice_profile(self, entity_id: UUID) -> VoiceProfile:
+        """The entity's character voice profile; 404 until a row exists.
+
+        The UI renders the honest blank form on that 404 (G5). Raise
+        NotFoundError for an absent/unowned entity or a missing row, or
+        InvalidVoiceProfileError (400) for a non-character entity.
+        """
+        entity = await self._character_entity(entity_id)
+        row = await self.voice_profiles.by_entity(entity.id)
+        if row is None:
+            raise NotFoundError("voice profile not found")
+        return row
+
+    async def upsert_voice_profile(
+        self, entity_id: UUID, changes: VoiceProfileUpdate
+    ) -> VoiceProfile:
+        """Create or update the character row from the carried fields only.
+
+        novel_id is copied from the entity at creation and never moves;
+        a user PATCH records origin="user"; list fields normalise (trim,
+        drop blanks, dedupe keep-first); blank text clears to NULL.
+        Narrative-extension fields are refused through the kernel
+        validate_subject_fields rule (400), for a character subject as
+        for the entity type itself. Commit and return the row.
+        """
+        entity = await self._character_entity(entity_id)
+        provided = changes.model_fields_set
+        try:
+            validate_subject_fields("character", provided)
+        except ValueError as error:
+            raise InvalidVoiceProfileError(str(error)) from None
+        row = await self.voice_profiles.by_entity(entity.id)
+        if row is None:
+            row = VoiceProfile(
+                user_id=self.user_id,
+                subject_kind="character",
+                entity_id=entity.id,
+                novel_id=entity.novel_id,
+                origin="user",
+                shape_version=VOICE_PROFILE_SHAPE_VERSION,
+            )
+            self.session.add(row)
+        for field in provided:
+            value = getattr(changes, field)
+            if field in LIST_FIELDS:
+                setattr(row, field, normalize_voice_list(value))
+            elif value is None or (isinstance(value, str) and value.strip() == ""):
+                setattr(row, field, None)
+            elif isinstance(value, str):
+                setattr(row, field, value.strip())
+            else:
+                setattr(row, field, value)
+        row.origin = "user"
+        # the canon gained a voice statement (D8): the book was written in
+        await touch_novel(self.session, self.user_id, entity.novel_id)
+        await self.session.commit()
+        return row

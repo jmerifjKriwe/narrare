@@ -333,5 +333,17 @@
   "knowledge.type.location": "Ort",
   "knowledge.type.object": "Objekt",
   "knowledge.type.system": "System",
-  "knowledge.type.timeline": "Zeitleiste"
+  "knowledge.type.timeline": "Zeitleiste",
+  "knowledge.voiceProfile.addressForms": "Anredeformen",
+  "knowledge.voiceProfile.catchphrases": "Wiederkehrende Phrasen",
+  "knowledge.voiceProfile.diction": "Wortwahl & Register",
+  "knowledge.voiceProfile.exampleLines": "Beispielsätze",
+  "knowledge.voiceProfile.lie": "Lie — geglaubte Lüge",
+  "knowledge.voiceProfile.need": "Need — innerer Bedarf",
+  "knowledge.voiceProfile.onePerLine": "Eine Angabe pro Zeile.",
+  "knowledge.voiceProfile.rhythmCadence": "Rhythmus & Kadenz",
+  "knowledge.voiceProfile.speechHabits": "Sprechgewohnheiten",
+  "knowledge.voiceProfile.syntaxHabits": "Satzbau-Gewohnheiten",
+  "knowledge.voiceProfile.tabooWords": "Tabuwörter",
+  "knowledge.voiceProfile.want": "Want — äußerer Wunsch"
 }

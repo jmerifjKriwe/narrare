@@ -333,5 +333,17 @@
   "knowledge.type.location": "Lieu",
   "knowledge.type.object": "Objet",
   "knowledge.type.system": "Système",
-  "knowledge.type.timeline": "Chronologie"
+  "knowledge.type.timeline": "Chronologie",
+  "knowledge.voiceProfile.addressForms": "Formes d'adresse",
+  "knowledge.voiceProfile.catchphrases": "Phrases récurrentes",
+  "knowledge.voiceProfile.diction": "Choix de mots et registre",
+  "knowledge.voiceProfile.exampleLines": "Phrases d'exemple",
+  "knowledge.voiceProfile.lie": "Mensonge (fausse croyance)",
+  "knowledge.voiceProfile.need": "Besoin (besoin intérieur)",
+  "knowledge.voiceProfile.onePerLine": "Une entrée par ligne.",
+  "knowledge.voiceProfile.rhythmCadence": "Rythme et cadence",
+  "knowledge.voiceProfile.speechHabits": "Habitudes de parole",
+  "knowledge.voiceProfile.syntaxHabits": "Habitudes de phrase",
+  "knowledge.voiceProfile.tabooWords": "Mots tabous",
+  "knowledge.voiceProfile.want": "Envie (désir extérieur)"
 }

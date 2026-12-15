@@ -344,6 +344,67 @@ class EntityUpdate(BaseModel):
     content: str | None = None
 
 
+class VoiceProfileRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    user_id: UUID
+    subject_kind: str
+    entity_id: UUID | None
+    novel_id: UUID | None
+    diction: str | None
+    syntax_habits: str | None
+    rhythm_cadence: str | None
+    speech_habits: str | None
+    address_forms: str | None
+    catchphrases: list[str]
+    taboo_words: list[str]
+    example_lines: list[str]
+    want: str | None
+    need: str | None
+    lie: str | None
+    narrative_person: str | None
+    tense: str | None
+    pov_habits: str | None
+    narrator_distance: str | None
+    origin: str
+    prompt_key: str | None
+    prompt_version: str | None
+    shape_version: str
+    evidence_span_ids: list[str]
+    analysis_run_id: UUID | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class VoiceProfileUpdate(BaseModel):
+    """The character PATCH body: editable fields only, meta read-only.
+
+    Origin, prompt, shape, evidence and run facts are not carried here:
+    a client sending them changes nothing, and a user PATCH records
+    origin="user" (spec 5.4). The narrative-extension fields ARE carried
+    so the service can refuse them for a character subject through the
+    kernel validate_subject_fields rule (400), never silently ignore
+    them. model_fields_set tells a carried change from a missing one.
+    """
+
+    diction: str | None = None
+    syntax_habits: str | None = None
+    rhythm_cadence: str | None = None
+    speech_habits: str | None = None
+    address_forms: str | None = None
+    catchphrases: list[str] | None = None
+    taboo_words: list[str] | None = None
+    example_lines: list[str] | None = None
+    want: str | None = None
+    need: str | None = None
+    lie: str | None = None
+    narrative_person: str | None = None
+    tense: str | None = None
+    pov_habits: str | None = None
+    narrator_distance: str | None = None
+
+
 class RelationCreate(BaseModel):
     """The POST body of an edge: the other end, a free-text type, a note.
 

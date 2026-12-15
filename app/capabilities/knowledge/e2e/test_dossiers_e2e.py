@@ -141,9 +141,11 @@ def test_the_tabs_and_search_filter_the_cast(page: Page, installed: Stack) -> No
 
 def test_a_card_opens_the_shared_dossier(page: Page, installed: Stack) -> None:
     """The selection mounts the SAME dossier the graph shows — real fields,
-    the page's two profile gap areas, the overview rail's real model fields,
-    the live graph door and the AI-sparring gap."""
-    novel_id, _ = _seed_dossiers()
+    the overview rail's real model fields, the live graph door and the
+    AI-sparring gap. Kavic is a location: the voice-profile cards are
+    ABSENT (contract 2.3, D9). Mira the character carries them editable:
+    blank until written, then persisted across a reload."""
+    novel_id, ids = _seed_dossiers()
     _goto_dossiers(page, novel_id)
 
     card = page.get_by_test_id("dossier-card").filter(has_text="Kavic")
@@ -159,18 +161,16 @@ def test_a_card_opens_the_shared_dossier(page: Page, installed: Stack) -> None:
         t("knowledge.dossier.excerptsGap")
     )
 
-    # The page's profile areas — honest disabled, never fake content.
-    for testid in ("dossier-psych-gap", "dossier-linguistic-gap"):
-        gap = page.get_by_test_id(testid)
-        expect(gap).to_have_attribute("aria-disabled", "true")
-        expect(gap).to_contain_text(t("knowledge.dossiers.laterWaveNote"))
-        expect(gap.get_by_role("button")).to_have_count(0)
-    expect(page.get_by_test_id("dossier-psych-gap")).to_contain_text(
-        t("knowledge.dossiers.psychProfile")
-    )
-    expect(page.get_by_test_id("dossier-linguistic-gap")).to_contain_text(
-        t("knowledge.dossiers.linguisticProfile")
-    )
+    # D9: Kavic is a location — no voice-profile cards at all, and the
+    # retired gap areas are gone with them.
+    for testid in (
+        "dossier-voice-psych",
+        "dossier-voice-linguistic",
+        "dossier-psych-gap",
+        "dossier-linguistic-gap",
+    ):
+        expect(page.get_by_test_id(testid)).to_have_count(0)
+    expect(dossier.get_by_label(t("knowledge.voiceProfile.want"))).to_have_count(0)
 
     # The overview rail: the selection's REAL model fields.
     overview = page.get_by_test_id("dossier-overview")
@@ -181,6 +181,47 @@ def test_a_card_opens_the_shared_dossier(page: Page, installed: Stack) -> None:
     ai_gap = page.get_by_test_id("dossier-ai-gap")
     expect(ai_gap).to_have_attribute("aria-disabled", "true")
     expect(ai_gap).to_contain_text(t("knowledge.dossiers.aiSparring"))
+
+    # Mira is a character: the profile cards render editable and blank —
+    # empty means empty, never example content (G5).
+    page.get_by_test_id("dossier-card").filter(has_text="Mira").get_by_role("button").click()
+    mira_dossier = page.get_by_test_id("entity-dossier")
+    expect(page.get_by_test_id("dossier-voice-psych")).to_be_visible()
+    expect(page.get_by_test_id("dossier-voice-linguistic")).to_be_visible()
+    expect(page.get_by_test_id("dossier-voice-psych")).to_contain_text(
+        t("knowledge.dossiers.psychProfile")
+    )
+    expect(page.get_by_test_id("dossier-voice-linguistic")).to_contain_text(
+        t("knowledge.dossiers.linguisticProfile")
+    )
+    want = mira_dossier.get_by_label(t("knowledge.voiceProfile.want"))
+    need = mira_dossier.get_by_label(t("knowledge.voiceProfile.need"))
+    lie = mira_dossier.get_by_label(t("knowledge.voiceProfile.lie"))
+    catchphrases = mira_dossier.get_by_label(t("knowledge.voiceProfile.catchphrases"))
+    for field in (want, need, lie, catchphrases):
+        expect(field).to_have_value("")
+    want.fill("Heimkehren")
+    need.fill("Vertrauen finden")
+    lie.fill("Ich brauche niemanden.")
+    catchphrases.fill("Hör zu.")
+    page.get_by_test_id("dossier-voice-profile-save").click()
+    expect(want).to_have_value("Heimkehren")
+
+    # Reload: the values persist from the server's row, not local state.
+    page.goto(f"{BASE}/novels/{novel_id}/knowledge/dossiers?entity={ids['Mira']}")
+    expect(page.get_by_test_id("entity-dossier")).to_be_visible()
+    persisted = page.get_by_test_id("entity-dossier")
+    expect(persisted.get_by_label(t("knowledge.voiceProfile.want"))).to_have_value("Heimkehren")
+    expect(persisted.get_by_label(t("knowledge.voiceProfile.need"))).to_have_value(
+        "Vertrauen finden"
+    )
+    expect(persisted.get_by_label(t("knowledge.voiceProfile.lie"))).to_have_value(
+        "Ich brauche niemanden."
+    )
+    expect(persisted.get_by_label(t("knowledge.voiceProfile.catchphrases"))).to_have_value(
+        "Hör zu."
+    )
+    assert_accessible(page)
 
     # The close returns the honest prompt face.
     page.get_by_role("button", name=t("knowledge.dossier.close")).click()

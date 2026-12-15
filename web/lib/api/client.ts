@@ -69,6 +69,9 @@ export type Entity = components["schemas"]["EntityRead"];
  *  lines to place in the same transaction. The schema's defaults type
  *  `content` as required; the dialog always sends it. */
 export type EntityCreate = components["schemas"]["EntityCreate"];
+/** One character's voice profile row (contract 2.3): the editable dossier
+ *  fields plus the read-only provenance block the server stamps. */
+export type VoiceProfile = components["schemas"]["VoiceProfileRead"];
 export type Suggestion = components["schemas"]["SuggestionRead"];
 export type Relation = components["schemas"]["RelationRead"];
 export type Accept = components["schemas"]["AcceptRead"];

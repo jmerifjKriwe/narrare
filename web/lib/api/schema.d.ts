@@ -388,6 +388,39 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/knowledge/entities/{entity_id}/voice-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Voice Profile
+         * @description The character's voice profile row.
+         *
+         *     Return the row; raise HTTP 404 for an absent or unowned entity or when
+         *     no profile exists yet (the UI renders the blank form), or HTTP 400 for
+         *     a non-character entity (D9).
+         */
+        get: operations["get_voice_profile_api_knowledge_entities__entity_id__voice_profile_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Voice Profile
+         * @description Upsert the character's voice profile from the carried fields.
+         *
+         *     novel_id is copied from the entity and immutable; meta is read-only
+         *     and a user PATCH records origin="user". Raise HTTP 404 for an absent
+         *     or unowned entity, or HTTP 400 for a non-character entity or a
+         *     narrative-extension field on the character subject.
+         */
+        patch: operations["update_voice_profile_api_knowledge_entities__entity_id__voice_profile_patch"];
+        trace?: never;
+    };
     "/api/knowledge/extraction/{novel_id}": {
         parameters: {
             query?: never;
@@ -5972,6 +6005,120 @@ export interface components {
             /** Type */
             type: string;
         };
+        /** VoiceProfileRead */
+        VoiceProfileRead: {
+            /** Address Forms */
+            address_forms: string | null;
+            /** Analysis Run Id */
+            analysis_run_id: string | null;
+            /** Catchphrases */
+            catchphrases: string[];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Diction */
+            diction: string | null;
+            /** Entity Id */
+            entity_id: string | null;
+            /** Evidence Span Ids */
+            evidence_span_ids: string[];
+            /** Example Lines */
+            example_lines: string[];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Lie */
+            lie: string | null;
+            /** Narrative Person */
+            narrative_person: string | null;
+            /** Narrator Distance */
+            narrator_distance: string | null;
+            /** Need */
+            need: string | null;
+            /** Novel Id */
+            novel_id: string | null;
+            /** Origin */
+            origin: string;
+            /** Pov Habits */
+            pov_habits: string | null;
+            /** Prompt Key */
+            prompt_key: string | null;
+            /** Prompt Version */
+            prompt_version: string | null;
+            /** Rhythm Cadence */
+            rhythm_cadence: string | null;
+            /** Shape Version */
+            shape_version: string;
+            /** Speech Habits */
+            speech_habits: string | null;
+            /** Subject Kind */
+            subject_kind: string;
+            /** Syntax Habits */
+            syntax_habits: string | null;
+            /** Taboo Words */
+            taboo_words: string[];
+            /** Tense */
+            tense: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+            /** Want */
+            want: string | null;
+        };
+        /**
+         * VoiceProfileUpdate
+         * @description The character PATCH body: editable fields only, meta read-only.
+         *
+         *     Origin, prompt, shape, evidence and run facts are not carried here:
+         *     a client sending them changes nothing, and a user PATCH records
+         *     origin="user" (spec 5.4). The narrative-extension fields ARE carried
+         *     so the service can refuse them for a character subject through the
+         *     kernel validate_subject_fields rule (400), never silently ignore
+         *     them. model_fields_set tells a carried change from a missing one.
+         */
+        VoiceProfileUpdate: {
+            /** Address Forms */
+            address_forms?: string | null;
+            /** Catchphrases */
+            catchphrases?: string[] | null;
+            /** Diction */
+            diction?: string | null;
+            /** Example Lines */
+            example_lines?: string[] | null;
+            /** Lie */
+            lie?: string | null;
+            /** Narrative Person */
+            narrative_person?: string | null;
+            /** Narrator Distance */
+            narrator_distance?: string | null;
+            /** Need */
+            need?: string | null;
+            /** Pov Habits */
+            pov_habits?: string | null;
+            /** Rhythm Cadence */
+            rhythm_cadence?: string | null;
+            /** Speech Habits */
+            speech_habits?: string | null;
+            /** Syntax Habits */
+            syntax_habits?: string | null;
+            /** Taboo Words */
+            taboo_words?: string[] | null;
+            /** Tense */
+            tense?: string | null;
+            /** Want */
+            want?: string | null;
+        };
         /**
          * WritingErrorRead
          * @description The JSON body for missing resources and incomplete setup.
@@ -7070,6 +7217,122 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["KnowledgeValidationBody"] | components["schemas"]["EntityInvalidRefusalBody"];
                 };
+            };
+        };
+    };
+    get_voice_profile_api_knowledge_entities__entity_id__voice_profile_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoiceProfileRead"];
+                };
+            };
+            /** @description Entity is not a character */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
+            /** @description Entity or voice profile not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description A server fault answers 500, with no body the client reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    update_voice_profile_api_knowledge_entities__entity_id__voice_profile_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VoiceProfileUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoiceProfileRead"];
+                };
+            };
+            /** @description Non-character entity or a field the character subject may not carry */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
+            /** @description Entity not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
+            /** @description A framework field list */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeValidationBody"];
+                };
+            };
+            /** @description A server fault answers 500, with no body the client reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
