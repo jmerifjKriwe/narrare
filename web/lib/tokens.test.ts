@@ -547,12 +547,16 @@ const SHADOW_FLOATING = [
 
 /** The procedural cover's tactile tokens (D11 full tokenisation): the spine
  * creases, the dark rim and the cover shadow, formerly rgba() literals in
- * BookCover.tsx. Values are the spec's (Sektion 01, 147-178) — colours
- * verbatim; the shadow's offsets are theme-constant because light-dark()
- * carries colours only (CSS Color 5): the spec's per-theme offsets inside
- * light-dark() are invalid CSS browsers reject wholesale (the pre-token
- * component's bug, fixed here rather than tokenised verbatim, matching
- * --shadow-card's shape). */
+ * BookCover.tsx. Values are the spec's (Sektion 01, 147-178) — colours and
+ * per-theme geometry verbatim. The shadow follows the standard
+ * --shadow-card shape (aligned 2026-12-14, owner-approved): light-dark()
+ * carries colours only (CSS Color 5), and the transparent-half trick
+ * --shadow-card uses for its second layer is generalised — each theme's
+ * geometry rides its own layers, transparent in the other half — so no
+ * deviation remains. Per-theme offsets inside light-dark() are invalid CSS
+ * browsers reject wholesale; the gate below pins both painted layer lists
+ * exact and the offset sequences equal across themes, so that spelling
+ * cannot return. */
 const COVER_CREASE =
   "linear-gradient(90deg, rgba(0, 0, 0, 0.28) 0%, rgba(0, 0, 0, 0.12) 3%, rgba(255, 255, 255, 0.25) 5%, rgba(0, 0, 0, 0.08) 8%, transparent 14%)";
 const COVER_CREASE_PALE =
@@ -560,12 +564,16 @@ const COVER_CREASE_PALE =
 const COVER_SHADOW_LIGHT = [
   "0 1px 2px rgba(44, 24, 16, 0.06)",
   "0 4px 12px rgba(44, 24, 16, 0.08)",
+  "0 2px 4px transparent",
+  "0 8px 24px transparent",
   "inset 1px 0 0 rgba(255, 255, 255, 0.15)",
   "inset -1px 0 0 rgba(0, 0, 0, 0.1)",
 ];
 const COVER_SHADOW_DARK = [
-  "0 1px 2px rgba(0, 0, 0, 0.6)",
-  "0 4px 12px rgba(0, 0, 0, 0.45)",
+  "0 1px 2px transparent",
+  "0 4px 12px transparent",
+  "0 2px 4px rgba(0, 0, 0, 0.6)",
+  "0 8px 24px rgba(0, 0, 0, 0.45)",
   "inset 1px 0 0 rgba(255, 255, 255, 0.08)",
   "inset -1px 0 0 rgba(0, 0, 0, 0.4)",
 ];
@@ -775,6 +783,26 @@ describe("the foundation tokens (D7)", () => {
     expect(painted(tokens, "cover-rim", "dark")).toBe("rgba(255, 255, 255, 0.08)");
     expect(parts(painted(tokens, "cover-shadow", "light"))).toEqual(COVER_SHADOW_LIGHT);
     expect(parts(painted(tokens, "cover-shadow", "dark"))).toEqual(COVER_SHADOW_DARK);
+    // The aligned standard shape (2026-12-14): both geometries ride in
+    // both halves with transparent colours in the other half (the
+    // --shadow-card trick generalised), so the offset sequences match
+    // across themes while the visible layers differ. Colour-agnostic:
+    // strip the trailing rgba() or transparent from each layer.
+    const offsets = (theme: "light" | "dark") =>
+      parts(painted(tokens, "cover-shadow", theme)).map((layer) =>
+        layer.replace(/\s*(rgba\([^)]*\)|transparent)$/, "").trim(),
+      );
+    expect(offsets("dark")).toEqual(offsets("light"));
+    // The raw token's boundary: resolving erases the light-dark()
+    // function boundary, so geometry spelled inside both arguments would
+    // resolve to the same painted lists above while the browser rejects
+    // the whole shadow (light-dark() takes colours only). Check each raw
+    // layer ends in light-dark(<color>, <color>) before resolving.
+    const layerColor =
+      /^[^()]*light-dark\(\s*(?:rgba\([^()]*\)|transparent)\s*,\s*(?:rgba\([^()]*\)|transparent)\s*\)$/;
+    for (const layer of parts(tokens["cover-shadow"]!)) {
+      expect(layer).toMatch(layerColor);
+    }
   });
 
   it("carries the cover micro-type and radius scales as tokens (D11)", () => {

@@ -165,11 +165,9 @@ spacing:
 > decision parenthetical carried the pre-D15 prose (control 4 / surface 8);
 > D15 rules this drift item prose-to-code with no code-to-prose reversal,
 > so the ladder is the gated code's sm/control/surface 4/8/12 and `xl`
-> aliases the surface tier. This reading is recorded here and flagged in
-> the Task 3 report for the lead. No token values were changed in
-> Task 3; adopting the D7 reading would change the definitions themselves
-> (control 4 / surface 8) and would be a code-to-prose reversal requiring
-> a new owner decision.
+> aliases the surface tier. This reading was flagged in the Task 3 report
+> for the lead and is settled (2026-12-14, owner-approved) in the Radius
+> rule below; no token values were changed in Task 3.
 
 > **Canonical design reference.** This file is the tool-neutral source of design
 > intent for Narrare. The implementation truth for tokens is `web/globals.css`
@@ -258,7 +256,7 @@ The design system employs a disciplined, slightly rounded shape geometry (Level 
 - **Small controls:** 4px (`--radius-sm`, aliased `--radius`) — the ladder's bottom rung.
 - **Controls (Buttons, Inputs, Selects):** 8px (`--radius-control`, aliased `--radius-lg`). Delivers clean, purposeful corners that harmonize with dense UI layouts.
 - **Surfaces & Cards:** 12px (`--radius-surface`) for book cards, dialog frames, and dock panels — the `xl` rung; `--radius-xl` is the same 12px tier under its Tailwind scale name, so the scale utility and the surface token agree.
-- **Radius rule (D7):** call sites spell the role token (`rounded-[var(--radius-...)]`) or `rounded-full` for pills; bare `rounded`, the Tailwind radius scale (`rounded-lg` and kin) and arbitrary px radii are banned by the corpus ratchet in `web/lib/tokens.test.ts` (upper-bound baseline retained at Task 11; transition-all alone asserted at zero, see Motion). Cover edge radii ride `--cover-radius-*`.
+- **Radius rule (D7):** call sites spell the role token (`rounded-[var(--radius-...)]`) or `rounded-full` for pills; bare `rounded`, the Tailwind radius scale (`rounded-lg` and kin) and arbitrary px radii are banned by the corpus ratchet in `web/lib/tokens.test.ts` (upper-bound baseline retained at Task 11; transition-all and rgba-literal asserted at zero, see Motion). **Radii reconciliation D7 vs D15 (settled 2026-12-14, owner-approved):** D7's decision parenthetical (control 4 / surface 8) carried the pre-D15 prose; D15 of 2026-12-13 rules the radii drift prose-to-code with no code-to-prose reversal, so the ladder stays the gated code's sm/control/surface 4/8/12 px with `xl` aliasing the surface tier, and no token definition moves. The micro-type, shadow and radii patterns still carry their upper-bound baselines while `transition-all` and `rgba-literal` are asserted at zero (BookCover at zero on every pattern); a separate follow-up (#1406) will move the other patterns to zero later — this record does not claim that yet. Cover edge radii ride `--cover-radius-*`.
 - **Chips, Badges & Avatars:** Fully rounded pill shapes (`9999px`) to create clear differentiation between interactive containers and contextual metadata pills.
 - **Book Cover Geometry:** Hard-edged physical proportion adhering to an authentic `3:4` vertical aspect ratio with an embossed 5px left spine treatment and 1px inset margin.
 
@@ -454,7 +452,7 @@ never a silent moat.
 - Select elements: custom chevron SVG aligned right, uniform 28px height, structured option menus matching palette surfaces.
 
 ### Book Covers & Shelf Cards
-- **Fully tokenised (D11, no exception):** grounds and inks, the spine creases (`--cover-crease` / `--cover-crease-pale`), the dark rim (`--cover-rim`), the tactile shadow (`--cover-shadow`), the micro-type scale (`--cover-font-*`) and the right-edge radii (`--cover-radius-*`) all live in `web/globals.css`; `BookCover.tsx` carries no literal colour-mixing or arbitrary type or radius utility. The values are the cover-system spec's, tokenised — appearance is preserved, with one recorded deviation: the tactile shadow's offsets are theme-constant (the light spec values) because per-theme offsets inside light-dark() are invalid CSS browsers rejected wholesale; the colours carry the per-theme switch.
+- **Fully tokenised (D11, no exception):** grounds and inks, the spine creases (`--cover-crease` / `--cover-crease-pale`), the dark rim (`--cover-rim`), the tactile shadow (`--cover-shadow`), the micro-type scale (`--cover-font-*`) and the right-edge radii (`--cover-radius-*`) all live in `web/globals.css`; `BookCover.tsx` carries no literal colour-mixing or arbitrary type or radius utility. The values are the cover-system spec's colours, tokenised — appearance is preserved. **Cover-shadow alignment (2026-12-14, owner-approved):** `--cover-shadow` follows the standard shadow mechanism `--shadow-card` uses — `light-dark()` carries each layer's colour only (CSS Color 5) — generalised with transparent halves: each theme's spec geometry (light `0 1px 2px` / `0 4px 12px`; dark `0 2px 4px` / `0 8px 24px`) rides its own layers, transparent in the other half, so the spec's per-theme geometry renders in both themes with valid CSS and no deviation remains. The colours are the spec's verbatim; the light appearance is unchanged and dark gains the spec's deeper contact shadow. Pinned in `web/lib/tokens.test.ts`.
 - Procedural styling based on tone:
   - **Sepia:** Deep terracotta ground, 1px gold inset frame at 5px offset, 5px left embossed spine strip, bottom-aligned title in EB Garamond.
   - **Pale:** Stone linen ground, top-left uppercase tracked eyebrow, bottom-aligned title.
