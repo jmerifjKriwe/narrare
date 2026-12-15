@@ -411,6 +411,58 @@ describe("the shell's tokens", () => {
     expect(layers("dark")).toEqual(SHADOW_CARD.dark);
   });
 
+  it("keeps geometry out of every token light-dark()", () => {
+    // light-dark() takes colours only (CSS Color 5). Geometry spelled inside
+    // both arguments resolves to the same painted value and slips past a
+    // resolved-layer check, while browsers reject the whole declaration.
+    const violations: string[] = [];
+    const geometry = /^[+-]?(\d|\.\d)/;
+    for (const [name, value] of Object.entries(tokens)) {
+      if (typeof value !== "string") continue;
+      let at = value.indexOf("light-dark(");
+      while (at >= 0) {
+        const open = at + "light-dark(".length;
+        let depth = 1;
+        let close = open;
+        while (close < value.length && depth > 0) {
+          if (value[close] === "(") depth += 1;
+          else if (value[close] === ")") depth -= 1;
+          close += 1;
+        }
+        if (depth > 0) {
+          violations.push(`--${name}: unbalanced light-dark(${value.slice(open)}`);
+          break;
+        }
+        const raw = value.slice(at, close);
+        const args = parts(value.slice(open, close - 1));
+        if (args.length !== 2 || args.some((arg) => arg.length === 0)) {
+          violations.push(`--${name}: ${raw} must take exactly two non-empty arguments`);
+        } else {
+          for (const arg of args) {
+            if (arg.includes("light-dark(")) {
+              violations.push(`--${name}: ${raw} nests light-dark()`);
+            }
+            let bare = arg;
+            let previous = "";
+            while (bare !== previous) {
+              previous = bare;
+              bare = bare.replace(/\([^()]*\)/g, "");
+            }
+            for (const piece of bare.split(/\s+/).filter(Boolean)) {
+              if (geometry.test(piece)) {
+                violations.push(
+                  `--${name}: ${raw} spells geometry "${piece}" (light-dark() takes colours only)`,
+                );
+              }
+            }
+          }
+        }
+        at = value.indexOf("light-dark(", close);
+      }
+    }
+    expect(violations).toEqual([]);
+  });
+
   it("carries the brand serif once, as the token both surfaces read (R17)", () => {
     // One home for the stack: the prose surface consumes it here, the cover
     // title via `[font-family:var(--font-serif)]` (pinned in BookCover.test).
