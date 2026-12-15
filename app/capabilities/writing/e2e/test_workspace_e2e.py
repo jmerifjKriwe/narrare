@@ -310,6 +310,19 @@ def test_the_lore_graph_tab_centres_the_entity_and_opens_the_graph(
     attach.click()
     picker = page.get_by_role("dialog")
     expect(picker.get_by_text(t("writing.loreDock.pickPassageTitle"))).to_be_visible()
+
+    # Issue #1397 Task 8: the picker lands on its search field, its panel
+    # carries the computed overscroll containment (§3(e)), and Escape
+    # returns focus to the attach door that opened it.
+    expect(picker.get_by_label(t("writing.loreDock.passageSearchLabel"))).to_be_focused()
+    assert picker.evaluate("el => getComputedStyle(el).overscrollBehavior") == "contain"
+    page.keyboard.press("Escape")
+    expect(picker).to_be_hidden()
+    expect(attach).to_be_focused()
+
+    attach.click()
+    picker = page.get_by_role("dialog")
+    expect(picker.get_by_text(t("writing.loreDock.pickPassageTitle"))).to_be_visible()
     document_button = picker.get_by_role("button", name=document_title)
     expect(document_button).to_be_visible()
     document_button.click()

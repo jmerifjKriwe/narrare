@@ -19,7 +19,8 @@ import { useEffect, useId, useRef, useState } from "react";
 
 import { useTranslation } from "@shell/lib/i18n";
 import { queryClient, useSettings } from "@shell/lib/query";
-import { useEscapeRefusal, useModalKeys } from "@shell/ui/modalKeys";
+import { useEscapeRefusal } from "@shell/ui/modalKeys";
+import { Dialog } from "@shell/ui/dialog";
 
 import { formatGoalInput, parseWordGoal } from "./bookSettings";
 import { ErrorLine } from "./TreeDialogs";
@@ -71,25 +72,19 @@ export function GoalSetterDialog({
   const [error, setError] = useState(false);
   const dirty = raw !== baseline;
 
-  const panelRef = useRef<HTMLDivElement | null>(null);
   const fieldRef = useRef<HTMLInputElement | null>(null);
   const headingId = useId();
   const fieldId = useId();
 
-  // Focus lands on the one field; every close returns it to the opener —
-  // the element whose affordance raised the setter.
+  // The shared Dialog lands focus on the field and returns it to the
+  // opener; the setter only keeps the opened value selected, as bespoke did.
   useEffect(() => {
-    fieldRef.current?.focus();
     fieldRef.current?.select();
-    return () => {
-      document.getElementById(openerId)?.focus();
-    };
-  }, [openerId]);
+  }, []);
 
   // The setter's Escape hold (#1024): a running write or standing answers
   // speak the reason instead of holding the key silently.
   const escapeRefusal = useEscapeRefusal(busy, dirty);
-  const escapeNotice = useModalKeys(panelRef, onClose, { ...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {}) });
 
   function save() {
     if (!ready) return;
@@ -122,24 +117,12 @@ export function GoalSetterDialog({
   }
 
   const label = t(kind === "daily" ? "writing.workspace.goal.dailyLabel" : "writing.workspace.goal.chapterLabel");
+  // The shared Dialog shell (Issue #1397 Task 8): the bespoke panel
+  // face verbatim plus the sanctioned overscroll gain, no cross as
+  // bespoke, the dirty rule on the scrim, the refusal on Escape.
   return (
-    <div
-      role="presentation"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[1px]"
-      onMouseDown={(event) => {
-        // The dirty rule: a press outside is not an answer while a typed
-        // change stands — the tree edit's own calm.
-        if (event.target === event.currentTarget && !busy && !dirty) onClose();
-      }}
-    >
-      <div
-        ref={panelRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={headingId}
-        className="w-full max-w-sm space-y-3 rounded-[var(--radius-control)] border border-border bg-panel p-5 shadow-overlay"
-      >
-        {escapeNotice}
+    <Dialog
+      heading={
         <div>
           <h2 id={headingId} className={`${SERIF} text-body font-semibold text-foreground`}>
             {t(kind === "daily" ? "writing.workspace.goal.dailyTitle" : "writing.workspace.goal.chapterTitle")}
@@ -150,6 +133,17 @@ export function GoalSetterDialog({
             </p>
           )}
         </div>
+      }
+      headingId={headingId}
+      closeLabel={t("writing.workspace.crud.close")}
+      showCloseButton={false}
+      panelClassName="w-full max-w-sm space-y-3 rounded-[var(--radius-control)] border border-border bg-panel p-5 shadow-overlay [overscroll-behavior:contain]"
+      scrimDismiss={!busy && !dirty}
+      {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
+      openerId={openerId}
+      onClose={onClose}
+      initialFocusRef={fieldRef}
+    >
         <div>
           {/* D8: the shared Input owns the wiring — aria-describedby names
               the hint AND the error together, always (the audit's live
@@ -178,11 +172,17 @@ export function GoalSetterDialog({
           <Button variant="secondary" size="sm" disabled={busy} onClick={onClose}>
             {t("writing.workspace.crud.cancel")}
           </Button>
-          <Button variant="primary" size="sm" busy={busy} disabled={busy || !ready} onClick={save}>
-            {busy ? t("writing.workspace.crud.busy") : t("writing.workspace.crud.save")}
+          <Button
+            variant="primary"
+            size="sm"
+            busy={busy}
+            busyLabel={t("writing.workspace.crud.busy")}
+            disabled={!ready}
+            onClick={save}
+          >
+            {t("writing.workspace.crud.save")}
           </Button>
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }

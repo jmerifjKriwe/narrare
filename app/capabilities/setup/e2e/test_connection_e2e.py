@@ -25,12 +25,15 @@ order-independent under pytest-randomly, whatever state the download
 walkthrough left the model directory in.
 """
 
+import contextlib
 import re
+import threading
+from collections.abc import Generator  # noqa: TC003  the generator's own return type
 from typing import TYPE_CHECKING
 
 import httpx
 import pytest
-from playwright.sync_api import FloatRect, Locator, Page, expect
+from playwright.sync_api import FloatRect, Locator, Page, Route, expect
 
 from app.capabilities.setup.e2e.helpers import DATABASE
 from app.kernel.llm.presets import PRESETS
@@ -121,6 +124,35 @@ def _embed_section(page: Page) -> Locator:
     return page.locator("section[aria-labelledby='connection-embed-title']")
 
 
+@contextlib.contextmanager
+def _held_probe(
+    page: Page, pattern: str, url_part: str
+) -> Generator[tuple[list[Route], threading.Event]]:
+    """Hold the probe POST at the route so the busy face can be asserted:
+    the request reaches the handler and waits there (``reached``), the test
+    asserts the door's spinner + busy word, then releases it with
+    ``continue_`` and reads the real answer through ``expect_response``.
+    Every other request passes straight through."""
+    held: list[Route] = []
+    reached = threading.Event()
+
+    def _hold(route: Route) -> None:
+        if route.request.method != "POST" or url_part not in route.request.url:
+            route.continue_()
+            return
+        reached.set()
+        held.append(route)
+
+    page.route(pattern, _hold)
+    try:
+        yield held, reached
+    finally:
+        page.unroute(pattern, _hold)
+        for route in held:
+            with contextlib.suppress(Exception):
+                route.continue_()
+
+
 def _connect_llm(page: Page, chat_vendor: ChatVendor, *, key: str | None) -> None:
     """The language-model half, green against the chat stand-in.
 
@@ -143,7 +175,26 @@ def _connect_llm(page: Page, chat_vendor: ChatVendor, *, key: str | None) -> Non
         llm.get_by_label(t("setup.connection.llm.apiKey")).fill(key)
     probe = llm.get_by_role("button", name=t("setup.connection.llm.probe"))
     expect(probe).to_be_enabled()
-    probe.click()
+    # Task 7: while the probe POST is held at the route, the door shows the
+    # busy word with the shared spinner and stays disabled; release reads
+    # the real green answer.
+    with _held_probe(page, "**/api/settings/providers/probe", "/api/settings/providers/probe") as (
+        held,
+        reached,
+    ):
+        probe.click()
+        busy = llm.get_by_role("button", name=t("setup.connection.llm.probing"))
+        expect(busy).to_be_visible()
+        expect(busy).to_be_disabled()
+        expect(busy.locator(".animate-spin")).to_have_count(1)
+        assert reached.wait(timeout=10), "the probe POST never reached the route handler"
+        with page.expect_response(
+            lambda answer: (
+                answer.request.method == "POST" and "/api/settings/providers/probe" in answer.url
+            )
+        ) as answered:
+            held.pop(0).continue_()
+        assert answered.value.status == 200
     # de-DE groups the milliseconds ("1.234 ms"), so the number part stays
     # open past three digits.
     expect(llm.get_by_text(re.compile(r"Verbindung steht · [\d.,]+ ms"))).to_be_visible()
@@ -157,7 +208,28 @@ def _connect_embed_endpoint(page: Page, embed_vendor: EmbeddingsVendor) -> None:
     embed.get_by_label(t("setup.connection.embed.endpoint.model")).fill("vendor-embed")
     probe = embed.get_by_test_id("embed-endpoint-probe")
     expect(probe).to_be_enabled()
-    probe.click()
+    # Task 7: the endpoint probe door shows spinner + busy word while its
+    # POST is held at the route, then the real green answer lands.
+    with _held_probe(
+        page,
+        "**/api/settings/embedding-profiles/probe",
+        "/api/settings/embedding-profiles/probe",
+    ) as (held, reached):
+        probe.click()
+        busy = embed.get_by_test_id("embed-endpoint-probe")
+        expect(busy).to_be_visible()
+        expect(busy).to_be_disabled()
+        expect(busy.locator(".animate-spin")).to_have_count(1)
+        expect(busy).to_contain_text(t("setup.connection.embed.probing"))
+        assert reached.wait(timeout=10), "the probe POST never reached the route handler"
+        with page.expect_response(
+            lambda answer: (
+                answer.request.method == "POST"
+                and "/api/settings/embedding-profiles/probe" in answer.url
+            )
+        ) as answered:
+            held.pop(0).continue_()
+        assert answered.value.status == 200
     expect(embed.get_by_text(re.compile(r"Verbindung steht · 384 Dimensionen"))).to_be_visible()
 
 

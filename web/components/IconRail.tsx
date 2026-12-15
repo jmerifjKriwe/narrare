@@ -54,16 +54,7 @@
  * unfold_more → unfoldMore, dark_mode → theme.
  */
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type KeyboardEvent,
-} from "react";
-import { createPortal } from "react-dom";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { Novel } from "../lib/api/client";
 import { PALETTE } from "../lib/cover/BookCover";
@@ -74,6 +65,7 @@ import { SAVE_FACES, SAVE_TONE_CLASS, useSaveStatus } from "../lib/saveStatus";
 import { useShellOverlay } from "../lib/shellOverlays";
 import type { Theme } from "../lib/theme";
 import { Icon, type IconName } from "../ui/icons";
+import { Menu, type MenuEntry } from "../ui/menu";
 import { useModalKeys } from "../ui/modalKeys";
 import { initialsFrom, useChromeNovels } from "./chrome";
 import { FOCUS, SERIF } from "../ui/card";
@@ -256,12 +248,6 @@ export function IconRail({
     lastPathname.current = pathname;
     if (drawerOpen) onDrawerClose?.();
   }, [pathname, drawerOpen, onDrawerClose]);
-  const [menuPos, setMenuPos] = useState<{ left: number; top: number } | null>(null);
-  const menuId = useId();
-  const wrapperRef = useRef<HTMLDivElement | null>(null);
-  const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const menuRef = useRef<HTMLDivElement | null>(null);
-  const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   // The menu's population: the active book leads, the rest newest first —
   // archived books are not switchable works (the shelf's own rule).
@@ -277,99 +263,6 @@ export function IconRail({
     active !== null
       ? [active, ...rows.filter((novel) => novel.id !== active.id).sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at))]
       : [...rows].sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
-  // The new-book action is the menu's last item; on an empty or unreachable
-  // list it stands alone.
-  const itemCount = novels.isSuccess && ordered.length > 0 ? ordered.length + 1 : 1;
-
-  const closeMenu = useCallback((returnFocus: boolean) => {
-    setMenuOpen(false);
-    if (returnFocus) triggerRef.current?.focus();
-  }, []);
-
-  // The menu escapes the rail's overflow clip by rendering into <body>
-  // (the TreeMenu precedent): the drawer's `translate` makes the aside a
-  // containing block for fixed descendants and its `overflow-hidden` clips
-  // them, so fixed positioning alone would leave a 26 px sliver in the
-  // drawer. The position is still docked 4px off the chip (tile 2) and
-  // clamped into the viewport — the quick menu's clamp discipline, measured
-  // before paint and on resize.
-  useLayoutEffect(() => {
-    if (!menuOpen) {
-      setMenuPos(null);
-      return;
-    }
-    const compute = () => {
-      const rect = triggerRef.current?.getBoundingClientRect();
-      if (!rect) return;
-      const width = 240; // w-60
-      const height = menuRef.current?.offsetHeight ?? 320;
-      const margin = 8;
-      const left = Math.max(margin, Math.min(rect.right + 4, window.innerWidth - width - margin));
-      const top = Math.max(margin, Math.min(rect.top, window.innerHeight - height - margin));
-      setMenuPos({ left, top });
-    };
-    compute();
-    window.addEventListener("resize", compute);
-    return () => window.removeEventListener("resize", compute);
-  }, [menuOpen]);
-
-  // While the menu stands: Escape closes innermost-first, an outside press
-  // closes without stealing focus — the quick menu's discipline.
-  useEffect(() => {
-    if (!menuOpen) return;
-    function onKey(event: globalThis.KeyboardEvent) {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      closeMenu(true);
-    }
-    function onDown(event: MouseEvent) {
-      const target = event.target as Node;
-      // The menu is portaled to <body> (#1138 review): a press inside it is
-      // still "inside the switcher", or the row would unmount under its own
-      // click. Only a press outside both the trigger and the menu closes.
-      if (wrapperRef.current?.contains(target)) return;
-      if (menuRef.current?.contains(target)) return;
-      setMenuOpen(false);
-    }
-    document.addEventListener("keydown", onKey);
-    document.addEventListener("mousedown", onDown);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.removeEventListener("mousedown", onDown);
-    };
-  }, [menuOpen, closeMenu]);
-
-  // Opening moves focus to the menu's first row — the active book leads.
-  useEffect(() => {
-    if (menuOpen) itemRefs.current[0]?.focus();
-  }, [menuOpen]);
-
-  function triggerKey(event: KeyboardEvent<HTMLButtonElement>) {
-    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-    event.preventDefault();
-    setMenuOpen(true);
-  }
-
-  /** The menu's keyboard: arrows walk with wrap, Home/End jump, Enter/Space
-   *  activate the row, Tab closes and advances past the trigger. */
-  function itemKey(event: KeyboardEvent<HTMLButtonElement>, at: number) {
-    let next: number;
-    if (event.key === "ArrowDown") next = (at + 1) % itemCount;
-    else if (event.key === "ArrowUp") next = (at - 1 + itemCount) % itemCount;
-    else if (event.key === "Home") next = 0;
-    else if (event.key === "End") next = itemCount - 1;
-    else if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      event.currentTarget.click();
-      return;
-    } else if (event.key === "Tab") {
-      closeMenu(true);
-      return;
-    } else return;
-    event.preventDefault();
-    itemRefs.current[next]?.focus();
-  }
-
   /** The menu row's meta line: the row's own genre and facts — the drafted
    *  progress (floored percent, the shelf's rule) with the status word when
    *  a target measures it, the chapter count otherwise. Never the mock. */
@@ -381,6 +274,98 @@ export function IconRail({
     return [novel.genre, fact].filter(Boolean).join(" • ");
   }
 
+  // Task 11: the switcher menu renders through the shared Menu in its
+  // portal form (`right` — docked beside the chip, clamped into the
+  // viewport, re-measured on resize/scroll by the Menu itself). The
+  // bespoke portal measure, key walk and outside-press handlers are gone;
+  // the drawer composition around it (useModalKeys standing down while
+  // the menu stands, the breakpoint/nav closes above) stays caller-side
+  // untouched. The error/pending/empty body stands as a bare content
+  // entry between the title row and the always-present new-book item, so
+  // the items are never empty and opening still lands on the first row.
+  const items: MenuEntry[] = [
+    {
+      type: "header",
+      key: "menu-title",
+      content: (
+        <>
+          <span>{t("shell.rail.menu.title")}</span>
+          {novels.isPending ? (
+            <span aria-hidden="true" className="block h-3 w-12 animate-pulse rounded-[var(--radius-sm)] bg-soft" />
+          ) : (
+            <span className="font-mono text-foreground">
+              {novels.isSuccess ? t("shell.rail.menu.count", { count: ordered.length }) : "—"}
+            </span>
+          )}
+        </>
+      ),
+    },
+    ...(novels.isSuccess && ordered.length > 0
+      ? ordered.map(
+          (novel): MenuEntry => ({
+            key: novel.id,
+            // Task 11 fix: the label is only the chip (BASE's first flex
+            // item, plus the word space — the row's name-from-content and
+            // its visible text agree, WCAG 2.5.3); the BASE text container
+            // (min-w-0 flex-1, the title line with its dot over the meta
+            // line) rides the Menu's meta slot via metaClassName below, so
+            // it stays a direct row child that can shrink (long titles
+            // truncate) and grow (the dot pins the row's right edge) —
+            // inside the Menu's plain label wrapper it could do neither.
+            label: (
+              <>
+                <CoverChip novel={novel} className="h-8 w-6 rounded-[var(--radius-sm)]" />
+                {" "}
+              </>
+            ),
+            meta: (
+              <>
+                <span className={`${SERIF} flex items-center justify-between gap-1 truncate text-meta font-bold text-foreground`}>
+                  <span className="truncate">{novel.title}</span>
+                  {novel.id === active?.id && (
+                    <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />
+                  )}
+                </span>
+                <span className="block truncate text-eyebrow text-muted">{bookMeta(novel)}</span>
+              </>
+            ),
+            // The active book leads the menu's mark (aria-current) — the
+            // Menu's `active` row state, as the bespoke row carried it.
+            active: novel.id === active?.id,
+            onSelect: () => {
+              void navigate({ to: "/novels/$novelId", params: { novelId: novel.id } });
+              onDrawerClose?.();
+            },
+          }),
+        )
+      : [
+          {
+            type: "content",
+            key: "menu-body",
+            content: novels.isError ? (
+              <p className="px-2 py-1.5 text-meta text-muted">{t("shell.rail.menu.unavailable")}</p>
+            ) : novels.isPending ? (
+              <span aria-hidden="true" className="block h-8 animate-pulse rounded-[var(--radius-sm)] bg-soft" />
+            ) : (
+              <p className="px-2 py-1.5 text-meta text-muted">{t("shell.rail.menu.empty")}</p>
+            ),
+          } satisfies MenuEntry,
+        ]),
+    { type: "content", key: "menu-rule", content: <div aria-hidden="true" className="h-px bg-border" /> },
+    {
+      key: "new-book",
+      label: (
+        <span className="flex items-center gap-2">
+          <Icon name="plus" size={16} />
+          <span>{t("shell.rail.newBook")}</span>
+        </span>
+      ),
+      onSelect: () => {
+        void navigate({ to: "/" });
+        onDrawerClose?.();
+      },
+    },
+  ];
   // The theme toggle: the shared seam (the settings page's cards ride the
   // same write) — the row's choice applied at once, PATCHed through the
   // theme's own door, a refusal restoring the prior appearance.
@@ -447,139 +432,59 @@ export function IconRail({
         </div>
 
         {/* The book switcher: the active novel's cover chip and name, the
-            unfold_more mark; the menu of real novels docks off it. */}
-        <div ref={wrapperRef} className="relative w-full">
-          <button
-            type="button"
-            ref={triggerRef}
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            aria-controls={menuId}
-            aria-label={
-              active !== null
-                ? t("shell.rail.switcher.named", { title: `${activeMonogram} ${active.title}` })
-                : t("shell.rail.switcher")
-            }
-            onClick={() => setMenuOpen((previous) => !previous)}
-            onKeyDown={triggerKey}
-            className={`flex w-full flex-col items-center justify-center gap-0.5 rounded-[var(--radius-sm)] border border-border bg-surface-container-low p-1 transition-colors hover:border-primary group-hover/rail:flex-row group-hover/rail:justify-between group-hover/rail:gap-1.5 group-hover/rail:p-1.5 pointer-coarse:flex-row pointer-coarse:justify-between pointer-coarse:gap-1.5 pointer-coarse:p-1.5 max-lg:flex-row max-lg:justify-between max-lg:gap-1.5 max-lg:p-1.5 ${FOCUS}`}
-          >
-            {active !== null ? (
-              <CoverChip novel={active} className="h-6 w-7 group-hover/rail:w-5 pointer-coarse:w-5 max-lg:w-5" />
-            ) : (
-              <span
-                aria-hidden="true"
-                className="flex h-6 w-7 shrink-0 items-center justify-center text-muted group-hover/rail:w-5 pointer-coarse:w-5 max-lg:w-5"
-              >
-                <Icon name="books" size={14} />
-              </span>
-            )}
-            {/* The space keeps the monogram and the title separate words in
-                the visible text — the name carries both, in order. */}
-            {" "}
-            <span className={`${LABEL} ${SERIF} min-w-0 flex-1 truncate text-left text-meta font-semibold text-foreground`}>
-              {active?.title}
-            </span>
-            <span className="shrink-0 text-muted">
-              <Icon name="unfoldMore" size={14} />
-            </span>
-          </button>
-          {menuOpen &&
-            createPortal(
-              <div
-                ref={menuRef}
-                id={menuId}
-                role="menu"
-                aria-label={t("shell.rail.menu.title")}
-                style={{ position: "fixed", left: menuPos?.left ?? 0, top: menuPos?.top ?? 0 }}
-                className="z-50 w-60 space-y-1.5 rounded-[var(--radius-control)] border border-border bg-surface-container-lowest p-2.5 shadow-overlay"
-              >
-              <div className="flex items-center justify-between px-2 py-1 text-eyebrow font-bold uppercase tracking-wider text-muted">
-                <span>{t("shell.rail.menu.title")}</span>
-                {novels.isPending ? (
-                  <span aria-hidden="true" className="block h-3 w-12 animate-pulse rounded-[var(--radius-sm)] bg-soft" />
-                ) : (
-                  <span className="font-mono text-foreground">
-                    {novels.isSuccess
-                      ? t("shell.rail.menu.count", { count: ordered.length })
-                      : "—"}
-                  </span>
-                )}
-              </div>
-              {novels.isSuccess && ordered.length > 0 ? (
-                ordered.map((novel, at) => (
-                  <button
-                    key={novel.id}
-                    type="button"
-                    // The rows are menu actions, not links: the router marks
-                    // every Link to the current route aria-current="page",
-                    // which would flatten the active book's mark. Each row
-                    // opens its book's workspace (W4 Task 11).
-                    role="menuitem"
-                    aria-current={novel.id === active?.id ? "true" : undefined}
-                    ref={(node) => {
-                      itemRefs.current[at] = node;
-                    }}
-                    onKeyDown={(event) => itemKey(event, at)}
-                    onClick={() => {
-                      closeMenu(true);
-                      void navigate({ to: "/novels/$novelId", params: { novelId: novel.id } });
-                      onDrawerClose?.();
-                    }}
-                    className={`flex w-full items-center gap-2.5 rounded-[var(--radius-sm)] border p-2 text-left transition-colors ${
-                      novel.id === active?.id
-                        ? "border-primary/30 bg-primary/10"
-                        : "border-transparent hover:bg-surface-container-low"
-                    } ${FOCUS}`}
-                  >
-                    <CoverChip novel={novel} className="h-8 w-6 rounded-[var(--radius-sm)]" />
-                    {/* The space keeps monogram and title separate words —
-                        the row's name-from-content and its visible text
-                        agree (WCAG 2.5.3). */}
-                    {" "}
-                    <span className="min-w-0 flex-1">
-                      <span className={`${SERIF} flex items-center justify-between gap-1 truncate text-meta font-bold text-foreground`}>
-                        <span className="truncate">{novel.title}</span>
-                        {novel.id === active?.id && (
-                          <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />
-                        )}
-                      </span>
-                      <span className="block truncate text-eyebrow text-muted">{bookMeta(novel)}</span>
-                    </span>
-                  </button>
-                ))
-              ) : novels.isError ? (
-                <p className="px-2 py-1.5 text-meta text-muted">
-                  {t("shell.rail.menu.unavailable")}
-                </p>
-              ) : novels.isPending ? (
-                <span aria-hidden="true" className="block h-8 animate-pulse rounded-[var(--radius-sm)] bg-soft" />
+            unfold_more mark; the menu of real novels docks off it. The
+            shared Menu owns the trigger, the portal dock and the walk;
+            the drawer trap stands down through onOpenChange (menuOpen
+            feeds its enabled composition above) and restores on close. */}
+        <Menu
+          portal
+          portalPlacement="right"
+          label={t("shell.rail.menu.title")}
+          triggerLabel={
+            active !== null
+              ? t("shell.rail.switcher.named", { title: `${activeMonogram} ${active.title}` })
+              : t("shell.rail.switcher")
+          }
+          showTriggerIndicator={false}
+          triggerClassName={`flex w-full flex-col items-center justify-center gap-0.5 rounded-[var(--radius-sm)] border border-border bg-surface-container-low p-1 transition-colors hover:border-primary group-hover/rail:flex-row group-hover/rail:justify-between group-hover/rail:gap-1.5 group-hover/rail:p-1.5 pointer-coarse:flex-row pointer-coarse:justify-between pointer-coarse:gap-1.5 pointer-coarse:p-1.5 max-lg:flex-row max-lg:justify-between max-lg:gap-1.5 max-lg:p-1.5 ${FOCUS}`}
+          triggerContent={
+            <>
+              {active !== null ? (
+                <CoverChip novel={active} className="h-6 w-7 group-hover/rail:w-5 pointer-coarse:w-5 max-lg:w-5" />
               ) : (
-                <p className="px-2 py-1.5 text-meta text-muted">{t("shell.rail.menu.empty")}</p>
+                <span
+                  aria-hidden="true"
+                  className="flex h-6 w-7 shrink-0 items-center justify-center text-muted group-hover/rail:w-5 pointer-coarse:w-5 max-lg:w-5"
+                >
+                  <Icon name="books" size={14} />
+                </span>
               )}
-              <div aria-hidden="true" className="h-px bg-border" />
-              <button
-                type="button"
-                role="menuitem"
-                ref={(node) => {
-                  itemRefs.current[itemCount - 1] = node;
-                }}
-                onKeyDown={(event) => itemKey(event, itemCount - 1)}
-                onClick={() => {
-                  closeMenu(true);
-                  void navigate({ to: "/" });
-                  onDrawerClose?.();
-                }}
-                className={`flex w-full items-center gap-2 rounded-[var(--radius-control)] px-2 py-1.5 text-meta font-semibold text-primary transition-colors hover:bg-primary/10 ${FOCUS}`}
-              >
-                <Icon name="plus" size={16} />
-                <span>{t("shell.rail.newBook")}</span>
-              </button>
-              </div>,
-              document.body,
-            )}
-        </div>
-
+              {/* The space keeps the monogram and the title separate words in
+                  the visible text — the name carries both, in order. */}
+              {" "}
+              <span className={`${LABEL} ${SERIF} min-w-0 flex-1 truncate text-left text-meta font-semibold text-foreground`}>
+                {active?.title}
+              </span>
+              <span className="shrink-0 text-muted">
+                <Icon name="unfoldMore" size={14} />
+              </span>
+            </>
+          }
+          panelClassName="z-50 w-60 space-y-1.5 rounded-[var(--radius-control)] border border-border bg-surface-container-lowest p-2.5 shadow-overlay"
+          wrapperClassName="relative w-full"
+          headerEntryClassName="flex items-center justify-between px-2 py-1 text-eyebrow font-bold uppercase tracking-wider text-muted"
+          metaClassName="min-w-0 flex-1"
+          itemClassName={({ key, active: isActive }) =>
+            key === "new-book"
+              ? `flex w-full items-center gap-2 rounded-[var(--radius-control)] px-2 py-1.5 text-meta font-semibold text-primary transition-colors hover:bg-primary/10 ${FOCUS}`
+              : `flex w-full items-center gap-2.5 rounded-[var(--radius-sm)] border p-2 text-left transition-colors ${
+                  isActive ? "border-primary/30 bg-primary/10" : "border-transparent hover:bg-surface-container-low"
+                } ${FOCUS}`
+          }
+          open={menuOpen}
+          onOpenChange={setMenuOpen}
+          items={items}
+        />
         <div aria-hidden="true" className="h-px w-8 bg-border" />
 
         {/* The nav: the shelf and the editor live (the editor opens the

@@ -38,6 +38,7 @@ import { formatNumber } from "@shell/lib/format";
 import { useTranslation } from "@shell/lib/i18n";
 import { queryClient } from "@shell/lib/query";
 import { useUpdateSettings } from "./settingsQuery";
+import { Button } from "@shell/ui/button";
 import { Icon } from "@shell/ui/icons";
 import { FieldShell, Input, inputFace } from "@shell/ui/input";
 
@@ -258,21 +259,22 @@ export function ProfileForm({ row }: { row: ProfileRow }) {
             <span>{t("settings.profile.saveNote")}</span>
           </div>
           <div className="flex items-center gap-3 self-end sm:self-auto">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={discard}
-              className={`rounded-[var(--radius-sm)] px-4 py-2 text-meta font-medium text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS} ${busy ? "cursor-not-allowed opacity-50" : ""}`}
-            >
+            {/* Task 6 (§3(a)): the pair rides the shared Button at sm — bespoke
+                row 33.04px (text-meta 17.04 + py-2 16) -> 32px; the discard
+                keeps its historic ghost face, the save its primary face. */}
+            <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={discard}>
               {t("settings.discard")}
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
+              variant="primary"
+              size="sm"
+              busy={busy}
+              busyLabel={t("settings.saving")}
               disabled={busy}
-              className={`rounded-[var(--radius-control)] bg-primary px-4 py-2 text-meta font-semibold text-primary-foreground shadow-card transition-[opacity,background-color] hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
             >
-              {busy ? t("settings.saving") : t("settings.save")}
-            </button>
+              {t("settings.save")}
+            </Button>
           </div>
         </div>
       </form>

@@ -168,10 +168,10 @@ def test_duplicate_name_is_a_notice_not_a_refusal(page: Page, installed: Stack) 
     expect(dialog.get_by_test_id("entity-create-duplicate-note")).to_contain_text(
         t("knowledge.create.duplicateNote")
     )
-    # The notice is a state of its own and must clear the same floor.
-    assert_accessible(page)
     save = dialog.get_by_test_id("entity-create-save")
     expect(save).to_be_enabled()
+    # The notice is a state of its own and must clear the same floor.
+    assert_accessible(page)
     save.click()
     expect(dialog).not_to_be_visible()
 
