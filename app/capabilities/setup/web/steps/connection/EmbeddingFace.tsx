@@ -52,7 +52,7 @@ import { FOCUS } from "@shell/ui/card";
  *  faces are retired; the field hints move into the hint slots, so
  *  describedby names them (D8) instead of standing outside the label. */
 
-const CHIP = "inline-flex items-center gap-1 rounded px-2 py-0.5 text-meta font-medium";
+const CHIP = "inline-flex items-center gap-1 rounded-[var(--radius-sm)] px-2 py-0.5 text-meta font-medium";
 
 /** The catalogue card's row, the wire's own shape. */
 type CatalogEntry = components["schemas"]["CatalogEntryRead"];
@@ -186,6 +186,16 @@ export function EmbeddingFace({
   }
 
   const catalogMode = state.embedMode === "catalog";
+  /** The probe doors' busy face: the spark leads, the probing word
+   *  follows — both doors (catalogue entry and endpoint) spell it once. */
+  const probingBusyLabel = (
+    <>
+      <span className="text-primary">
+        <Icon name="spark" size={16} />
+      </span>
+      <span>{t("setup.connection.embed.probing")}</span>
+    </>
+  );
   const gated = selected !== null && selected.license_requires_acceptance && selected.license_accepted_at === null;
   const downloadBlocked = gated && !licence;
   // One download at a time: every download button closes behind any ask or
@@ -320,12 +330,12 @@ export function EmbeddingFace({
           buttons; the draft's tablist had no panels to own, and the repo
           keeps no tabs precedent). D4 names the own entry
           „Benutzerdefiniert" in both halves of this step. */}
-      <div className="inline-flex self-start rounded-lg border border-border bg-surface-container-low p-0.5">
+      <div className="inline-flex self-start rounded-[var(--radius-control)] border border-border bg-surface-container-low p-0.5">
         <button
           type="button"
           aria-pressed={catalogMode}
           onClick={() => chooseMode("catalog")}
-          className={`rounded px-3 py-1 text-label transition-colors ${
+          className={`rounded-[var(--radius-sm)] px-3 py-1 text-label transition-colors ${
             catalogMode
               ? "border border-border bg-card text-foreground"
               : `text-muted hover:text-foreground ${FOCUS}`
@@ -337,7 +347,7 @@ export function EmbeddingFace({
           type="button"
           aria-pressed={!catalogMode}
           onClick={() => chooseMode("endpoint")}
-          className={`rounded px-3 py-1 text-label transition-colors ${
+          className={`rounded-[var(--radius-sm)] px-3 py-1 text-label transition-colors ${
             !catalogMode
               ? "border border-border bg-card text-foreground"
               : `text-muted hover:text-foreground ${FOCUS}`
@@ -351,7 +361,7 @@ export function EmbeddingFace({
         // The catalogue read failed: the app's usual notice, not silence —
         // in catalogue mode. The own endpoint form below stays usable
         // regardless of the read's outcome.
-        <div role="alert" className="rounded border border-danger/40 bg-panel px-3 py-2">
+        <div role="alert" className="rounded-[var(--radius-sm)] border border-danger/40 bg-panel px-3 py-2">
           <p className="text-meta text-danger">{t("setup.connection.embed.readFailed")}</p>
         </div>
       ) : catalogMode ? (
@@ -376,7 +386,7 @@ export function EmbeddingFace({
                 key={entry.id}
                 data-testid={`embed-card-${entry.id}`}
                 onClick={() => choose(entry.id)}
-                className={`flex cursor-pointer flex-col justify-between gap-3 rounded-xl border bg-card p-4 shadow-sm transition-colors ${
+                className={`flex cursor-pointer flex-col justify-between gap-3 rounded-[var(--radius-surface)] border bg-card p-4 shadow-card transition-colors ${
                   isSelected
                     ? "border-primary ring-1 ring-primary/15"
                     : "border-border hover:bg-panel"
@@ -590,6 +600,8 @@ export function EmbeddingFace({
                       An unrelated card's download does not close it. */}
                   {isSelected && !downloadingHere && (
                     <div className="mt-1 flex w-full items-center border-t border-rule pt-3">
+                      {/* Task 7 (§3(a)): shared Button busy — secondary md
+                          (36px row, delta 0) as bespoke, gating unchanged. */}
                       {probe.status === "failed" ? (
                         <div className="flex w-full flex-col gap-3 rounded-[var(--radius-surface)] border border-danger/35 bg-danger/10 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between">
                           <div className="flex items-start gap-2.5 text-danger sm:items-center">
@@ -630,6 +642,8 @@ export function EmbeddingFace({
                         <Button
                           variant="secondary"
                           size="md"
+                          busy={probe.status === "probing"}
+                          busyLabel={probingBusyLabel}
                           data-testid={`embed-probe-${entry.id}`}
                           onClick={(event) => {
                             event.stopPropagation();
@@ -640,11 +654,7 @@ export function EmbeddingFace({
                           <span className="text-primary">
                             <Icon name="spark" size={16} />
                           </span>
-                          <span>
-                            {probe.status === "probing"
-                              ? t("setup.connection.embed.probing")
-                              : t("setup.connection.embed.probe")}
-                          </span>
+                          <span>{t("setup.connection.embed.probe")}</span>
                         </Button>
                       )}
                     </div>
@@ -710,6 +720,8 @@ export function EmbeddingFace({
           </div>
 
           <div className="flex items-center border-t border-rule pt-4">
+            {/* Task 7 (§3(a)): shared Button busy — secondary md (36px row,
+                delta 0) as bespoke, gating unchanged. */}
             {probe.status === "failed" ? (
               <div className="flex w-full flex-col gap-3 rounded-[var(--radius-surface)] border border-danger/35 bg-danger/10 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex items-start gap-2.5 text-danger sm:items-center">
@@ -742,6 +754,8 @@ export function EmbeddingFace({
               <Button
                 variant="secondary"
                 size="md"
+                busy={probe.status === "probing"}
+                busyLabel={probingBusyLabel}
                 data-testid="embed-endpoint-probe"
                 onClick={() => void runProbe()}
                 disabled={
@@ -753,11 +767,7 @@ export function EmbeddingFace({
                 <span className="text-primary">
                   <Icon name="spark" size={16} />
                 </span>
-                <span>
-                  {probe.status === "probing"
-                    ? t("setup.connection.embed.probing")
-                    : t("setup.connection.embed.probe")}
-                </span>
+                <span>{t("setup.connection.embed.probe")}</span>
               </Button>
             )}
           </div>

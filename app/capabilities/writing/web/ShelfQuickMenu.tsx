@@ -38,6 +38,11 @@
  * without stealing focus, and neither closes while an action is in flight.
  * The error line is a polite `role="alert"` on the card.
  *
+ * Task 9: the surface now renders through the shared Menu (non-portal —
+ * absolute in this wrapper as always) with its staged confirm, busy rows
+ * and busy holds; this file keeps the writes, the error notice and the
+ * caller-measured viewport clamp (fed to the panel via `panelStyle`).
+ *
  * Icon faces (spec §6.9): the draft's Material names pin concepts, the app
  * keeps its own glyphs — content_copy → copy, inventory_2 → archive,
  * unarchive → unarchive, more_vert → moreVert, download → export (the
@@ -45,7 +50,7 @@
  * arrow/↺ → refresh; progress_activity is the shell's border spinner.
  */
 
-import { forwardRef, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import type { Novel } from "@shell/lib/api/client";
 import { formatDate } from "@shell/lib/format";
@@ -53,25 +58,13 @@ import { useTranslation } from "@shell/lib/i18n";
 import { useArchiveNovel, useDuplicateNovel, useExportNovel } from "./writingQuery";
 import { Icon, type IconName } from "@shell/ui/icons";
 import { FOCUS } from "@shell/ui/card";
-import { menuWalkIndex } from "@shell/ui/menu";
+import { Menu, type MenuEntry } from "@shell/ui/menu";
 
 /** The meta line's date face — the draft's „14. Feb. 2026" grammar. */
 const DATE_OPTS = { day: "numeric", month: "short", year: "numeric" } as const;
 
 /** The four actions; archive and restore share the one PATCH. */
 type Action = "duplicate" | "export" | "archive" | "restore";
-type View = "closed" | "menu" | "confirm";
-
-/** The shell's busy face (the provisioning step's spinner): a ring with
- *  one transparent quarter, turning. No glyph — the motion is the mark. */
-function Spinner() {
-  return (
-    <span
-      aria-hidden="true"
-      className="h-3.5 w-3.5 shrink-0 animate-spin rounded-full border border-primary border-t-transparent"
-    />
-  );
-}
 
 /**
  * Hand a blob to the browser as a download: a temporary anchor with the
@@ -90,51 +83,6 @@ function downloadBlob(blob: Blob, filename: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
-/** One action row — the draft's label geometry, the busy spinner in the
- *  icon's place, „Bitte warten" standing right while it runs. The tone is
- *  the draft's: neutral ink for duplicate/export, the archive's secondary
- *  grey (never red), the restore's primary hope signal. */
-const MenuRow = forwardRef<
-  HTMLButtonElement,
-  {
-    icon: IconName;
-    label: string;
-    busy: boolean;
-    disabled: boolean;
-    onClick: () => void;
-    tone?: "primary" | "settings";
-  }
->(function MenuRow({ icon, label, busy, disabled, onClick, tone }, ref) {
-  const t = useTranslation();
-  const toneClass =
-    tone === "primary"
-      ? "bg-primary/5 font-medium text-primary hover:bg-primary/10"
-      : tone === "settings"
-        ? "text-secondary hover:bg-surface-container"
-        : "text-foreground hover:bg-surface-container";
-  const iconClass = tone === "primary" ? "text-primary" : tone === "settings" ? "text-secondary" : "text-muted";
-  const stateClass = busy ? "bg-surface-container opacity-60" : disabled ? "opacity-40" : "";
-  return (
-    <button
-      type="button"
-      ref={ref}
-      disabled={disabled}
-      onClick={onClick}
-      className={`flex w-full items-center gap-2.5 rounded px-2.5 py-1.5 text-left text-label transition-colors ${toneClass} ${stateClass} ${disabled ? "cursor-not-allowed" : ""} ${FOCUS}`}
-    >
-      {busy ? (
-        <Spinner />
-      ) : (
-        <span className={iconClass}>
-          <Icon name={icon} size={16} />
-        </span>
-      )}
-      <span className={busy ? "font-medium text-foreground" : ""}>{busy ? `${label} …` : label}</span>
-      {busy && <span className="ml-auto text-meta text-muted">{t("writing.shelf.menu.wait")}</span>}
-    </button>
-  );
-});
-
 export function ShelfQuickMenu({
   novel,
   className = "absolute right-2 top-2 z-50",
@@ -147,19 +95,13 @@ export function ShelfQuickMenu({
   className?: string;
 }) {
   const t = useTranslation();
-  const [view, setView] = useState<View>("closed");
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [stagedKey, setStagedKey] = useState<string | null>(null);
   const [busy, setBusy] = useState<Action | null>(null);
   const [error, setError] = useState<Action | null>(null);
-  const popoverId = useId();
+  const triggerId = useId();
   const wrapperRef = useRef<HTMLDivElement | null>(null);
-  const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const firstRowRef = useRef<HTMLButtonElement | null>(null);
   const exportRowRef = useRef<HTMLButtonElement | null>(null);
-  const archiveRowRef = useRef<HTMLButtonElement | null>(null);
-  const confirmActionRef = useRef<HTMLButtonElement | null>(null);
-  /** Returning from the confirm (Escape or Abbrechen) lands focus back on
-   *  the archive row, not the menu's first action — the staged return. */
-  const returnToArchiveRef = useRef(false);
   /** Export keeps the menu open, but its row was disabled while busy — the
    *  browser drops a disabled row's focus to the body. Once the ask settles
    *  and the row re-enables, focus returns to it so a keyboard reader is
@@ -177,84 +119,16 @@ export function ShelfQuickMenu({
   const archive = useArchiveNovel();
 
   const archived = novel.archived_at != null;
-  const open = view !== "closed";
 
-  /** Close; `returnFocus` is the Escape/success path — an outside press
-   *  leaves the focus where the reader put it. A trigger unmounted by the
-   *  refetch (the archived card left the grid) is simply not focused. */
+  /** Close; `returnFocus` is the success path — an outside press leaves
+   *  the focus where the reader put it (the Menu owns that path). A
+   *  trigger unmounted by the refetch (the archived card left the grid) is
+   *  simply not focused. */
   function close(returnFocus: boolean) {
-    setView("closed");
-    if (returnFocus) triggerRef.current?.focus();
+    setMenuOpen(false);
+    setStagedKey(null);
+    if (returnFocus) document.getElementById(triggerId)?.focus();
   }
-
-  // While a surface stands: Escape yields innermost-first, an outside
-  // press closes. Neither interrupts an action in flight — the busy menu
-  // holds until the answer lands. The listeners leave when it closes.
-  useEffect(() => {
-    if (!open) return;
-    function onKey(event: KeyboardEvent) {
-      // The shared menu walk (Task 6): Arrow keys cycle the enabled
-      // rows with wrap, Home/End jump — ported onto this portaled,
-      // staged popover (its clamp, confirm stage and busy discipline
-      // stay bespoke; the walk is the primitive's behaviour).
-      if (
-        event.key === "ArrowDown" ||
-        event.key === "ArrowUp" ||
-        event.key === "Home" ||
-        event.key === "End"
-      ) {
-        const panel = document.getElementById(popoverId);
-        // As in TreeMenu: the walk owns keys only while focus is inside.
-        if (busy !== null || !panel?.contains(document.activeElement)) return;
-        const rows = Array.from(
-          panel?.querySelectorAll<HTMLButtonElement>("button:not([disabled])") ?? [],
-        );
-        if (rows.length === 0) return;
-        event.preventDefault();
-        const current = rows.findIndex((row) => row === document.activeElement);
-        const target = menuWalkIndex(rows.length, current, event.key);
-        rows[target]?.focus();
-        return;
-      }
-      if (event.key !== "Escape" || busy !== null) return;
-      event.preventDefault();
-      if (view === "confirm") {
-        returnToArchiveRef.current = true;
-        setView("menu");
-      } else {
-        setView("closed");
-        triggerRef.current?.focus();
-      }
-    }
-    function onDown(event: MouseEvent) {
-      if (busy !== null) return;
-      if (wrapperRef.current && !wrapperRef.current.contains(event.target as Node)) {
-        setView("closed");
-      }
-    }
-    document.addEventListener("keydown", onKey);
-    document.addEventListener("mousedown", onDown);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.removeEventListener("mousedown", onDown);
-    };
-  }, [open, view, busy, popoverId]);
-
-  // Opening moves focus to the surface's own first control — the menu's
-  // first action, the confirm's action button (the popover discipline).
-  // A return from the confirm lands on the archive row instead.
-  useEffect(() => {
-    if (view === "menu") {
-      if (returnToArchiveRef.current) {
-        returnToArchiveRef.current = false;
-        archiveRowRef.current?.focus();
-      } else {
-        firstRowRef.current?.focus();
-      }
-    } else if (view === "confirm") {
-      confirmActionRef.current?.focus();
-    }
-  }, [view]);
 
   // Export's focus restore: the row re-enables when busy clears (this effect
   // runs after that render), so the focus lands on a live control, not the
@@ -270,7 +144,7 @@ export function ShelfQuickMenu({
   // otherwise overhang off the left edge once the article's clip is gone.
   // Measured before paint (no flash at the wrong anchor), recomputed on
   // resize; the draft's right-aligned overhang stands wherever it fits.
-  const surfaceVisible = view !== "closed" || error !== null;
+  const surfaceVisible = menuOpen || error !== null;
   useLayoutEffect(() => {
     if (!surfaceVisible || wrapperRef.current === null) {
       setMenuLeft(null);
@@ -299,7 +173,8 @@ export function ShelfQuickMenu({
     const fail = () => {
       setBusy(null);
       setError(action);
-      setView("closed");
+      setMenuOpen(false);
+      setStagedKey(null);
     };
     if (action === "duplicate") {
       duplicate.mutate(novel.id, {
@@ -343,147 +218,178 @@ export function ShelfQuickMenu({
    *  confirm, error notice) — they share the trigger's wrapper. */
   const surfaceStyle = menuLeft !== null ? { left: menuLeft, right: "auto" as const } : undefined;
 
-  return (
-    <div ref={wrapperRef} className={className}>
-      {/* The 28px trigger — the draft's two faces: neutral closed, the
-          primary border and ink while the menu stands. */}
-      <button
-        type="button"
-        ref={triggerRef}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-controls={popoverId}
-        aria-label={t("writing.shelf.card.options")}
-        onClick={() => {
-          // The busy guard matches Escape and the outside press: an action
-          // in flight holds the menu. Opening dismisses a standing error
-          // notice for good — engaging the menu is the reader's answer to
-          // it, so it never reappears stale on the next close.
-          if (busy !== null) return;
-          if (open) {
-            close(false);
-          } else {
-            setError(null);
-            setView("menu");
-          }
-        }}
-        className={
-          open
-            ? `flex h-7 w-7 items-center justify-center rounded-md border border-primary bg-surface text-primary shadow-sm transition-colors ${FOCUS}`
-            : `flex h-7 w-7 items-center justify-center rounded-md border border-border bg-surface text-muted shadow-sm transition-colors hover:text-foreground ${FOCUS}`
+  const staged = stagedKey !== null;
+  const busyAny = busy !== null;
+
+  /** One action row's label face — the draft's label geometry: the tone's
+   *  icon span, then the label (the busy swap is the entry's busyLabel:
+   *  the caller's ellipsis, the waiting word in the meta). */
+  function rowLabel(icon: IconName, iconClass: string, text: string) {
+    return (
+      <span className="flex items-center gap-2.5">
+        <span className={iconClass}>
+          <Icon name={icon} size={16} />
+        </span>
+        {text}
+      </span>
+    );
+  }
+
+  const items: MenuEntry[] = [
+    {
+      type: "header",
+      key: "eyebrow",
+      content: archived ? t("writing.shelf.menu.titleArchived") : t("writing.shelf.menu.title"),
+    },
+    {
+      key: "duplicate",
+      label: rowLabel("copy", "text-muted", t("writing.shelf.menu.duplicate")),
+      busy: busy === "duplicate",
+      busyLabel: (
+        <span className="font-medium text-foreground">{`${t("writing.shelf.menu.duplicate")} …`}</span>
+      ),
+      meta: busy === "duplicate" ? t("writing.shelf.menu.wait") : undefined,
+      disabled: busyAny,
+      keepOpenOnSelect: true,
+      onSelect: () => run("duplicate"),
+    },
+    {
+      key: "export",
+      label: rowLabel("export", "text-muted", t("writing.shelf.menu.export")),
+      busy: busy === "export",
+      busyLabel: (
+        <span className="font-medium text-foreground">{`${t("writing.shelf.menu.export")} …`}</span>
+      ),
+      meta: busy === "export" ? t("writing.shelf.menu.wait") : undefined,
+      disabled: busyAny,
+      keepOpenOnSelect: true,
+      refCb: (node) => {
+        exportRowRef.current = node;
+      },
+      onSelect: () => run("export"),
+    },
+    archived
+      ? {
+          key: "restore",
+          label: rowLabel("unarchive", "text-primary", t("writing.shelf.menu.restore")),
+          busy: busy === "restore",
+          busyLabel: (
+            <span className="font-medium text-foreground">{`${t("writing.shelf.menu.restore")} …`}</span>
+          ),
+          meta: busy === "restore" ? t("writing.shelf.menu.wait") : undefined,
+          disabled: busyAny,
+          keepOpenOnSelect: true,
+          onSelect: () => run("restore"),
         }
-      >
-        <Icon name="moreVert" size={18} />
-      </button>
-
-      {view === "menu" && (
-        <div
-          id={popoverId}
-          role="dialog"
-          aria-label={archived ? t("writing.shelf.menu.titleArchived") : t("writing.shelf.menu.title")}
-          style={surfaceStyle}
-          className="absolute right-0 top-full z-50 mt-1 w-64 rounded-xl border border-outline-variant bg-surface-container-lowest p-1.5 shadow-lg"
-        >
-          <div className="mb-1 border-b border-rule px-2.5 py-1 text-eyebrow font-semibold uppercase tracking-wider text-muted">
-            {archived ? t("writing.shelf.menu.titleArchived") : t("writing.shelf.menu.title")}
-          </div>
-          <MenuRow
-            ref={firstRowRef}
-            icon="copy"
-            label={t("writing.shelf.menu.duplicate")}
-            busy={busy === "duplicate"}
-            disabled={busy !== null}
-            onClick={() => run("duplicate")}
-          />
-          <MenuRow
-            ref={exportRowRef}
-            icon="export"
-            label={t("writing.shelf.menu.export")}
-            busy={busy === "export"}
-            disabled={busy !== null}
-            onClick={() => run("export")}
-          />
-          {archived ? (
-            <MenuRow
-              icon="unarchive"
-              label={t("writing.shelf.menu.restore")}
-              busy={busy === "restore"}
-              disabled={busy !== null}
-              onClick={() => run("restore")}
-              tone="primary"
-            />
-          ) : (
-            <MenuRow
-              ref={archiveRowRef}
-              icon="archive"
-              label={t("writing.shelf.menu.archive")}
-              busy={false}
-              disabled={busy !== null}
-              onClick={() => setView("confirm")}
-              tone="settings"
-            />
-          )}
-          {/* The hairline and the honest meta line. */}
-          <div className="my-1 border-t border-rule" />
-          <div className="flex items-center justify-between px-2.5 py-1 text-meta text-muted">
-            <span>{archived ? t("writing.shelf.menu.archivedAt") : t("writing.shelf.menu.lastExport")}</span>
-            {archived ? (
-              <span className="font-medium text-foreground">{formatDate(novel.archived_at as string, DATE_OPTS)}</span>
-            ) : novel.last_exported_at != null ? (
-              <span className="font-mono text-foreground">{formatDate(novel.last_exported_at, DATE_OPTS)}</span>
-            ) : (
-              <span className="font-mono">—</span>
-            )}
-          </div>
-        </div>
-      )}
-
-      {view === "confirm" && (
-        <div
-          id={popoverId}
-          role="dialog"
-          aria-label={t("writing.shelf.menu.confirm.title")}
-          style={surfaceStyle}
-          className="absolute right-0 top-full z-50 mt-1 w-64 rounded-xl border border-outline-variant bg-surface-container-lowest p-4 shadow-lg"
-        >
-          <div className="flex items-start gap-2.5">
-            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded border border-border bg-surface-container-low text-primary">
-              <Icon name="archive" size={16} />
-            </div>
-            <div>
+      : {
+          key: "archive",
+          label: rowLabel("archive", "text-secondary", t("writing.shelf.menu.archive")),
+          disabled: busyAny,
+          confirm: {
+            icon: (
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--radius-sm)] border border-border bg-surface-container-low text-primary">
+                <Icon name="archive" size={16} />
+              </div>
+            ),
+            title: (
               <h4 className="text-label font-semibold leading-tight text-foreground">
                 {t("writing.shelf.menu.confirm.title")}
               </h4>
+            ),
+            body: (
               <p className="mt-1 text-meta leading-snug text-muted">
                 {t("writing.shelf.menu.confirm.body", { title: novel.title })}
               </p>
-            </div>
-          </div>
-          <div className="mt-3 flex items-center justify-end gap-2 border-t border-rule pt-2">
-            <button
-              type="button"
-              disabled={busy !== null}
-              onClick={() => {
-                returnToArchiveRef.current = true;
-                setView("menu");
-              }}
-              className={`rounded border border-border px-2.5 py-1.5 text-meta text-muted transition-colors hover:bg-surface-container-low ${FOCUS} ${busy !== null ? "cursor-not-allowed opacity-50" : ""}`}
-            >
-              {t("writing.shelf.menu.confirm.cancel")}
-            </button>
-            <button
-              type="button"
-              ref={confirmActionRef}
-              disabled={busy !== null}
-              onClick={() => run("archive")}
-              className={`inline-flex items-center gap-1.5 rounded border border-primary/20 bg-surface-container-low px-3 py-1.5 text-meta font-semibold text-primary transition-colors hover:bg-secondary-container ${FOCUS} ${busy !== null ? "cursor-not-allowed opacity-60" : ""}`}
-            >
-              {busy === "archive" && <Spinner />}
-              {t("writing.shelf.menu.archive")}
-            </button>
-          </div>
+            ),
+            confirmLabel: t("writing.shelf.menu.archive"),
+            cancelLabel: t("writing.shelf.menu.confirm.cancel"),
+            onConfirm: () => run("archive"),
+            closeOnConfirm: false,
+            initialFocus: "confirm",
+            busy: busy === "archive",
+          },
+        },
+    { type: "separator", key: "meta-separator" },
+    {
+      type: "content",
+      key: "meta",
+      content: (
+        <div className="flex items-center justify-between px-2.5 py-1 text-meta text-muted">
+          <span>{archived ? t("writing.shelf.menu.archivedAt") : t("writing.shelf.menu.lastExport")}</span>
+          {archived ? (
+            <span className="font-medium text-foreground">{formatDate(novel.archived_at as string, DATE_OPTS)}</span>
+          ) : novel.last_exported_at != null ? (
+            <span className="font-mono text-foreground">{formatDate(novel.last_exported_at, DATE_OPTS)}</span>
+          ) : (
+            <span className="font-mono">—</span>
+          )}
         </div>
-      )}
+      ),
+    },
+  ];
+
+  return (
+    <div ref={wrapperRef} className={className}>
+      <Menu
+        role="dialog"
+        label={
+          staged
+            ? t("writing.shelf.menu.confirm.title")
+            : archived
+              ? t("writing.shelf.menu.titleArchived")
+              : t("writing.shelf.menu.title")
+        }
+        triggerLabel={t("writing.shelf.card.options")}
+        triggerId={triggerId}
+        triggerContent={<Icon name="moreVert" size={18} />}
+        showTriggerIndicator={false}
+        triggerClassName={({ open }) =>
+          open
+            ? `flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] border border-primary bg-surface text-primary shadow-card transition-colors ${FOCUS}`
+            : `flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] border border-border bg-surface text-muted shadow-card transition-colors hover:text-foreground ${FOCUS}`
+        }
+        panelClassName={
+          staged
+            ? "absolute right-0 top-full z-50 mt-1 w-64 rounded-[var(--radius-surface)] border border-outline-variant bg-surface-container-lowest p-4 shadow-overlay"
+            : "absolute right-0 top-full z-50 mt-1 w-64 rounded-[var(--radius-surface)] border border-outline-variant bg-surface-container-lowest p-1.5 shadow-overlay"
+        }
+        panelStyle={surfaceStyle !== undefined ? { ...surfaceStyle, width: 256 } : { width: 256 }}
+        wrapperClassName="contents"
+        headerEntryClassName="mb-1 border-b border-rule px-2.5 py-1 text-eyebrow font-semibold uppercase tracking-wider text-muted"
+        separatorClassName="my-1 border-t border-rule"
+        metaClassName="ml-auto text-meta text-muted"
+        itemClassName={({ key, busy: rowBusy, disabled }) => {
+          const toneClass =
+            key === "restore"
+              ? "bg-primary/5 font-medium text-primary hover:bg-primary/10"
+              : key === "archive"
+                ? "text-secondary hover:bg-surface-container"
+                : "text-foreground hover:bg-surface-container";
+          const stateClass = rowBusy ? "bg-surface-container opacity-60" : disabled ? "opacity-40" : "";
+          return `flex w-full items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-left text-label transition-colors ${toneClass} ${stateClass} ${disabled ? "cursor-not-allowed" : ""} ${FOCUS}`;
+        }}
+        stageClassName="flex items-start gap-2.5"
+        stageDoorsClassName="mt-3 flex items-center justify-end gap-2 border-t border-rule pt-2"
+        cancelClassName={({ busy: stageBusy }) =>
+          `rounded-[var(--radius-sm)] border border-border px-2.5 py-1.5 text-meta text-muted transition-colors hover:bg-surface-container-low ${FOCUS} ${stageBusy ? "cursor-not-allowed opacity-50" : ""}`
+        }
+        confirmClassName={({ busy: stageBusy }) =>
+          `inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-primary/20 bg-surface-container-low px-3 py-1.5 text-meta font-semibold text-primary transition-colors hover:bg-secondary-container ${FOCUS} ${stageBusy ? "cursor-not-allowed opacity-60" : ""}`
+        }
+        closeDisabled={busyAny}
+        triggerDisabled={busyAny}
+        open={menuOpen}
+        onOpenChange={(next) => {
+          // Opening dismisses a standing error notice for good — engaging
+          // the menu is the reader's answer to it, so it never reappears
+          // stale on the next close.
+          if (next) setError(null);
+          setMenuOpen(next);
+        }}
+        stagedConfirmKey={stagedKey}
+        onStagedConfirmKeyChange={setStagedKey}
+        items={items}
+      />
 
       {/* The gentle error line under the closed menu — the muted danger as
           an accent rule and symbol only, the loss-free message, the retry
@@ -495,11 +401,11 @@ export function ShelfQuickMenu({
           Opening the menu clears the notice too (the trigger's onClick), so
           it is dismissed by retry or by engaging the menu — never stale on a
           later close. */}
-      {error !== null && view === "closed" && (
+      {error !== null && !menuOpen && (
         <div
           role="alert"
           style={surfaceStyle}
-          className="absolute right-0 top-full z-40 mt-1 w-64 rounded-lg border border-rule border-l-2 border-l-danger bg-surface-container-lowest p-2.5 shadow-lg"
+          className="absolute right-0 top-full z-40 mt-1 w-64 rounded-[var(--radius-control)] border border-rule border-l-2 border-l-danger bg-surface-container-lowest p-2.5 shadow-overlay"
         >
           <div className="flex items-start gap-1.5">
             <span className="mt-0.5 shrink-0 text-danger">
@@ -516,10 +422,12 @@ export function ShelfQuickMenu({
                   // actions have no confirm; their retry re-runs directly.
                   if (error === "archive") {
                     setError(null);
-                    setView("confirm");
+                    setStagedKey("archive");
+                    setMenuOpen(true);
                     return;
                   }
-                  setView("menu");
+                  setStagedKey(null);
+                  setMenuOpen(true);
                   run(error);
                 }}
                 className={`mt-1 inline-flex min-h-6 items-center gap-1 text-meta font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}

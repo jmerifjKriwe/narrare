@@ -62,7 +62,7 @@ import { FOCUS, SERIF } from "@shell/ui/card";
 
 /** The draft's disabled tool door — the geometry stays, the action waits. */
 const DISABLED_DOOR =
-  "flex cursor-not-allowed items-center gap-1 rounded border border-border/70 bg-surface-container-low/40 px-2.5 py-1 text-meta text-muted opacity-60";
+  "flex cursor-not-allowed items-center gap-1 rounded-[var(--radius-sm)] border border-border/70 bg-surface-container-low/40 px-2.5 py-1 text-meta text-muted opacity-60";
 
 /** The ribbon's chapter-target pill — LIVE (Task 19, D8/D20): the pair
  *  reads the chapter's own goal and its scene-derived count, the track
@@ -74,7 +74,7 @@ function ChapterTargetPill({ chapter, onEditTarget }: { chapter: Chapter; onEdit
   const goal = chapter.target_words;
   const share = goal != null && goal > 0 ? Math.min(100, (chapter.word_count / goal) * 100) : null;
   return (
-    <div className="flex items-center gap-2 rounded-full border border-border bg-surface-container-low px-3 py-1 text-meta text-muted shadow-sm">
+    <div className="flex items-center gap-2 rounded-full border border-border bg-surface-container-low px-3 py-1 text-meta text-muted shadow-card">
       <span>
         {t("writing.workspace.ribbon.chapterTarget")}{" "}
         {goal != null ? (
@@ -96,7 +96,7 @@ function ChapterTargetPill({ chapter, onEditTarget }: { chapter: Chapter; onEdit
         onClick={onEditTarget}
         aria-label={t("writing.workspace.ribbon.targetEdit")}
         title={t("writing.workspace.ribbon.targetEdit")}
-        className={`flex h-6 min-w-6 items-center justify-center rounded text-muted transition-colors hover:text-foreground ${FOCUS}`}
+        className={`flex h-6 min-w-6 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:text-foreground ${FOCUS}`}
       >
         <Icon name="write" size={12} />
       </button>
@@ -148,7 +148,7 @@ function Ribbon({
         <span className="shrink-0 font-medium text-foreground">
           {t("writing.workspace.tree.sceneWord", { number: code.scene })}
         </span>
-        <span className="ml-1 shrink-0 rounded border border-border bg-surface-container-low px-1.5 py-0.5 font-mono text-[10px] text-muted">
+        <span className="ml-1 shrink-0 rounded-[var(--radius-sm)] border border-border bg-surface-container-low px-1.5 py-0.5 font-mono text-eyebrow text-muted">
           {t("writing.workspace.sceneCode", code)}
         </span>
         {/* KACHEL 9's warning pill — the amber mark while words exist only
@@ -157,7 +157,7 @@ function Ribbon({
           // The amber identity rides the ink, dot and border; the fill is the
           // shell's warm surface, not a warning tint — warning ink on a tint
           // clears no AA bar at this size (the axe gate measures the live DOM).
-          <span className="ml-1 inline-flex shrink-0 items-center gap-1.5 rounded-full border border-warning/40 bg-surface-container-low px-2 py-0.5 text-[10px] font-semibold text-warning">
+          <span className="ml-1 inline-flex shrink-0 items-center gap-1.5 rounded-full border border-warning/40 bg-surface-container-low px-2 py-0.5 text-eyebrow font-semibold text-warning">
             <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-warning" />
             {t("writing.workspace.ribbon.unsaved")}
           </span>
@@ -179,7 +179,7 @@ function Ribbon({
           ref={focusDoorRef}
           onClick={onEnterZen}
           disabled={zenBusy}
-          className={`flex items-center gap-1 rounded border border-border/70 bg-surface-container-low/40 px-2.5 py-1 text-meta text-muted transition-colors hover:text-foreground ${FOCUS} ${zenBusy ? "cursor-not-allowed opacity-60" : ""}`}
+          className={`flex items-center gap-1 rounded-[var(--radius-sm)] border border-border/70 bg-surface-container-low/40 px-2.5 py-1 text-meta text-muted transition-colors hover:text-foreground ${FOCUS} ${zenBusy ? "cursor-not-allowed opacity-60" : ""}`}
         >
           {zenBusy ? <Spinner tone="muted" /> : <Icon name="focus" size={12} />}
           {/* The icon-only phone face keeps the door's name (WCAG 2.5.3: the
@@ -249,11 +249,11 @@ function SaveFoot({
         data-testid="save-conflict"
         className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1 text-right text-danger"
       >
-        <span className="text-[11px] font-medium">{t("writing.workspace.foot.conflict")}</span>
+        <span className="text-eyebrow font-medium">{t("writing.workspace.foot.conflict")}</span>
         <button
           type="button"
           onClick={onOverwrite}
-          className={`flex items-center gap-1 text-[11px] font-semibold underline underline-offset-2 hover:opacity-80 ${FOCUS}`}
+          className={`flex items-center gap-1 text-eyebrow font-semibold underline underline-offset-2 hover:opacity-80 ${FOCUS}`}
         >
           <span>{t("writing.workspace.foot.overwrite")}</span>
         </button>
@@ -263,11 +263,11 @@ function SaveFoot({
   if (status === "failed") {
     return (
       <div className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1 text-right text-danger">
-        <span className="text-[11px] font-medium">{t("writing.workspace.foot.failed")}</span>
+        <span className="text-eyebrow font-medium">{t("writing.workspace.foot.failed")}</span>
         <button
           type="button"
           onClick={onRetry}
-          className={`flex items-center gap-1 text-[11px] font-semibold underline underline-offset-2 hover:opacity-80 ${FOCUS}`}
+          className={`flex items-center gap-1 text-eyebrow font-semibold underline underline-offset-2 hover:opacity-80 ${FOCUS}`}
         >
           <span>{t("writing.workspace.foot.retry")}</span>
           <Icon name="refresh" size={12} />
@@ -278,7 +278,7 @@ function SaveFoot({
   // The engaged label keeps the foot's muted ink — warning ink on the paper
   // clears no AA bar at this size; the amber pulsing dot carries the state.
   return (
-    <span className="text-[11px]">
+    <span className="text-eyebrow">
       {t(status === "saving" ? "writing.workspace.foot.saving" : "writing.workspace.foot.saved")}
     </span>
   );
@@ -339,7 +339,7 @@ function ScenePaper({
   const failed = status === "failed";
   const dotTone = failed ? "bg-danger" : status === "saving" ? "bg-warning" : "bg-success";
   return (
-    <article className="relative flex min-h-[max(780px,100%)] w-full max-w-[48rem] self-start flex-col justify-between rounded-xl border border-border bg-panel p-4 shadow-card sm:p-8 md:p-16">
+    <article className="relative flex min-h-[max(780px,100%)] w-full max-w-[48rem] self-start flex-col justify-between rounded-[var(--radius-surface)] border border-border bg-panel p-4 shadow-card sm:p-8 md:p-16">
       <div>
         {/* Running head — book — author (D22), italic, centered, no folio. */}
         <div
@@ -351,7 +351,7 @@ function ScenePaper({
         <div className="mb-8 space-y-2 text-center">
           {/* The written-out ordinals (the number-words util, bound 20,
               digit fallback) — the draft's tracked terracotta eyebrow. */}
-          <div className="text-[11px] font-bold uppercase tracking-[0.22em] text-primary">
+          <div className="text-eyebrow font-bold uppercase tracking-[0.22em] text-primary">
             {t("writing.workspace.header.eyebrow", {
               chapter: capitalizedWord(code.chapter),
               scene: capitalizedWord(code.scene),
@@ -539,7 +539,7 @@ export function EditorColumn({
         ) : emptyChapter ? (
           /* Kachel 4 — the empty chapter: the scene explained, the
              first-scene door live (D16's canonical new-chapter flow). */
-          <div className="flex w-full max-w-[48rem] flex-col items-center justify-center rounded-xl border border-border bg-panel p-8 text-center shadow-card">
+          <div className="flex w-full max-w-[48rem] flex-col items-center justify-center rounded-[var(--radius-surface)] border border-border bg-panel p-8 text-center shadow-card">
             <span className="mb-1 text-primary/70">
               <Icon name="write" size={28} />
             </span>
@@ -552,7 +552,7 @@ export function EditorColumn({
             <button
               type="button"
               onClick={onCreateScene}
-              className={`mt-3 flex items-center gap-1 rounded bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-opacity hover:opacity-95 ${FOCUS}`}
+              className={`mt-3 flex items-center gap-1 rounded-[var(--radius-sm)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-card transition-opacity hover:opacity-95 ${FOCUS}`}
             >
               <Icon name="plus" size={13} />
               <span>{t("writing.workspace.emptyChapter.action")}</span>
@@ -562,7 +562,7 @@ export function EditorColumn({
           /* Kachel 3 — the empty book: the open-book mark, the contemplative
              invitation. The explorer's invitation card carries the create
              door (live — the first chapter opens on Kachel 4). */
-          <div className="flex w-full max-w-[48rem] flex-col items-center justify-center rounded-xl border border-border bg-panel p-8 text-center shadow-card">
+          <div className="flex w-full max-w-[48rem] flex-col items-center justify-center rounded-[var(--radius-surface)] border border-border bg-panel p-8 text-center shadow-card">
             <div className="mb-2 flex h-12 w-12 items-center justify-center rounded-full border border-border bg-surface-container-low text-primary">
               <Icon name="autoStories" size={24} />
             </div>

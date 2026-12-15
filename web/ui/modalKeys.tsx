@@ -137,16 +137,19 @@ export function useModalKeys(
       const panel = panelRef.current;
       if (panel === null) return;
       const nodes = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE));
-      if (nodes.length === 0) return;
+      const active = document.activeElement;
+      if (nodes.length === 0) {
+        if (active === panel) event.preventDefault();
+        return;
+      }
       const first = nodes[0];
       const last = nodes[nodes.length - 1];
-      const active = document.activeElement;
       if (event.shiftKey) {
-        if (active === first || !panel.contains(active)) {
+        if (active === first || active === panel || !panel.contains(active)) {
           event.preventDefault();
           last?.focus();
         }
-      } else if (active === last || !panel.contains(active)) {
+      } else if (active === last || active === panel || !panel.contains(active)) {
         event.preventDefault();
         first?.focus();
       }
@@ -163,7 +166,7 @@ export function useModalKeys(
       className={
         spoken === null
           ? "sr-only"
-          : "mt-3 rounded border border-rule bg-surface-container-low px-2.5 py-1.5 text-meta text-muted"
+          : "mt-3 rounded-[var(--radius-sm)] border border-rule bg-surface-container-low px-2.5 py-1.5 text-meta text-muted"
       }
     >
       {spoken}

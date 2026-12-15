@@ -66,7 +66,7 @@ export function ShelfHero({ novel }: { novel: Novel }) {
         })
       : t("writing.shelf.hero.write");
   return (
-    <section className="relative rounded-xl border border-border bg-surface-container-low shadow-sm">
+    <section className="relative rounded-[var(--radius-surface)] border border-border bg-surface-container-low shadow-card">
       <div className="relative z-10 flex flex-col items-center gap-8 p-6 md:flex-row lg:p-8">
         {/* The book object — the shared cover system at hero size. */}
         <div className="shrink-0 transition-transform duration-300 hover:-translate-y-1">
@@ -176,7 +176,7 @@ export function ShelfHero({ novel }: { novel: Novel }) {
               <Link
                 to="/novels/$novelId"
                 params={{ novelId: novel.id }}
-                className="inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-6 text-label font-semibold text-primary-foreground shadow-sm transition-opacity hover:opacity-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus"
+                className="inline-flex h-10 items-center gap-2 rounded-[var(--radius-control)] bg-primary px-6 text-label font-semibold text-primary-foreground shadow-card transition-opacity hover:opacity-95 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus"
               >
                 <Icon name="editNote" size={18} />
                 <span>{writeLabel}</span>
@@ -184,7 +184,7 @@ export function ShelfHero({ novel }: { novel: Novel }) {
               <Link
                 to="/novels/$novelId/knowledge/graph"
                 params={{ novelId: novel.id }}
-                className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-border bg-surface px-4 text-label text-foreground shadow-sm transition-colors hover:bg-surface-container focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus"
+                className="inline-flex h-10 items-center gap-1.5 rounded-[var(--radius-control)] border border-border bg-surface px-4 text-label text-foreground shadow-card transition-colors hover:bg-surface-container focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus"
               >
                 <span className="text-area-knowledge">
                   <Icon name="hub" size={18} />

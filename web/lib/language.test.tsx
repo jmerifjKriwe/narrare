@@ -38,6 +38,7 @@ import { ShellOverlayProvider, useShellOverlaysOpen } from "./shellOverlays";
 import { apiMock, reply } from "./test/api";
 import { catalogText, de, merged, preloadCatalogs } from "./test/catalogs";
 import { settings } from "./test/fixtures";
+import { FOCUS } from "../ui/card";
 import { ToastProvider } from "../ui/toast";
 
 const api = apiMock();
@@ -531,6 +532,80 @@ describe("the chrome chip — variante A, the real switcher (D17)", () => {
     expect(screen.getByRole("radio", { name: "Deutsch" }).getAttribute("aria-checked")).toBe("true");
   });
 });
+
+describe("the chrome chip — the migrated faces (Task 11 pins)", () => {
+  const TRIGGER_CLOSED =
+    `flex items-center gap-1.5 rounded-[var(--radius-sm)] px-2.5 py-1 font-mono text-meta border border-border bg-surface-container-lowest text-foreground transition-colors hover:border-outline-variant ${FOCUS}`;
+  const TRIGGER_OPEN =
+    `flex items-center gap-1.5 rounded-[var(--radius-sm)] px-2.5 py-1 font-mono text-meta border-2 border-primary bg-surface-container-lowest text-primary ${FOCUS}`;
+  const PANEL_FACE =
+    "absolute right-0 top-full z-50 mt-1 w-[190px] space-y-1 rounded-[var(--radius-control)] border border-border bg-surface-container-lowest p-1.5 shadow-overlay";
+  const rowFace = (checked: boolean) =>
+    `flex w-full items-center justify-between rounded-[var(--radius-sm)] px-2 py-1.5 text-left text-label ${
+      checked
+        ? "bg-primary/10 font-semibold text-primary"
+        : "text-foreground transition-colors hover:bg-surface-container-low"
+    } ${FOCUS}`;
+
+  it("the trigger and panel wear the drafted faces — the border-2 open trigger included", async () => {
+    setUp = true;
+    applyLocale("de");
+    render(<LanguageChip />);
+
+    const trigger = screen.getByRole("button", { name: /Sprache/ });
+    expect(trigger.className).toBe(TRIGGER_CLOSED);
+    // The bespoke 16px chevron rides the trigger content.
+    expect(trigger.querySelector("svg")?.getAttribute("width")).toBe("16");
+
+    fireEvent.click(trigger);
+    const menu = await screen.findByRole("menu", { name: catalogText(de, "shell.language") });
+    expect(menu.className).toBe(PANEL_FACE);
+    expect(trigger.className).toBe(TRIGGER_OPEN);
+    expect(trigger.getAttribute("aria-controls")).toBe(menu.id);
+  });
+
+  it("the checked row carries aria-checked, the 15px check and no code span; unchecked rows carry their code", async () => {
+    setUp = true;
+    applyLocale("de");
+    render(<LanguageChip />);
+
+    fireEvent.click(screen.getByRole("button", { name: /Sprache/ }));
+    const menu = await screen.findByRole("menu");
+    const items = within(menu).getAllByRole("menuitemradio");
+    expect(items.map((item) => item.className)).toEqual([rowFace(true), rowFace(false), rowFace(false)]);
+    expect(items.map((item) => item.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
+    // The current language's check is the 15px glyph, in place of the code.
+    const checkedSvg = items[0]?.querySelector("svg");
+    expect(checkedSvg?.getAttribute("width")).toBe("15");
+    expect(items[0]?.textContent).toBe("Deutsch");
+    // An unchecked row answers with its mono code span and no glyph.
+    expect(items[1]?.querySelector("svg")).toBeNull();
+    const code = [...items[1]!.querySelectorAll("span")].find(
+      (span) => span.className === "font-mono text-meta text-muted",
+    );
+    expect(code?.textContent).toBe("EN");
+  });
+
+  it("opening lands on the active row when the active language is not the first", async () => {
+    setUp = true;
+    applyLocale("de");
+    render(<LanguageChip />);
+
+    const trigger = screen.getByRole("button", { name: /Sprache/ });
+    fireEvent.click(trigger);
+    const menu = await screen.findByRole("menu");
+    fireEvent.click(within(menu).getAllByRole("menuitemradio")[1]!);
+    await waitFor(() => expect(activeLocale()).toBe("en"));
+
+    // Reopen: the checked lead is English now — focus follows the check.
+    fireEvent.click(trigger);
+    const again = await screen.findByRole("menu");
+    const items = within(again).getAllByRole("menuitemradio");
+    expect(items[1]?.getAttribute("aria-checked")).toBe("true");
+    expect(document.activeElement).toBe(items[1]);
+  });
+});
+
 
 // --- The null choice — „Dem Browser folgen“ (W7, the settings face) ---------
 

@@ -68,7 +68,7 @@ export function WelcomePage() {
       {/* Top monograph emblem & ambient meta strip */}
       <header role="banner" className="flex w-full flex-col flex-wrap items-center justify-between gap-4 pb-8 text-muted sm:flex-row">
         <div className="group flex cursor-default items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded border border-border bg-surface-container-high shadow-sm">
+          <div className="flex h-9 w-9 items-center justify-center rounded-[var(--radius-sm)] border border-border bg-surface-container-high shadow-card">
             <span className={`${SERIF} text-lg font-semibold italic tracking-tighter text-primary`}>
               N
             </span>
@@ -117,7 +117,7 @@ export function WelcomePage() {
       {/* Central interactive pathways — three unhurried choices */}
       <div className="my-6 grid w-full grid-cols-1 items-stretch gap-6 lg:grid-cols-3">
         {/* Card 1: open a new work — the wizard's door */}
-        <div className="group relative flex flex-col justify-between overflow-hidden rounded-[var(--radius-surface)] border border-border bg-surface-container-low p-6 shadow-sm transition-[border-color,box-shadow] duration-300 hover:shadow-md">
+        <div className="group relative flex flex-col justify-between overflow-hidden rounded-[var(--radius-surface)] border border-border bg-surface-container-low p-6 shadow-card transition-[border-color,box-shadow] duration-300 hover:shadow-overlay">
           <div aria-hidden="true" className="pointer-events-none absolute -bottom-6 -right-6 text-primary opacity-5">
             <Icon name="autoStories" size={170} />
           </div>
@@ -125,19 +125,19 @@ export function WelcomePage() {
             {/* gap guards the longer locales: the draft's row fits German
                 without one, but a wrapped badge must never touch the meta. */}
             <div className="mb-4 flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1 rounded bg-primary/10 px-2.5 py-0.5 text-eyebrow font-semibold text-primary">
+              <span className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] bg-primary/10 px-2.5 py-0.5 text-eyebrow font-semibold text-primary">
                 {t("setup.welcome.card1.badge")}
               </span>
               <span className="text-meta tabular-nums text-muted">{t("setup.welcome.card1.meta")}</span>
             </div>
-            <div className="mb-4 flex h-10 w-10 items-center justify-center rounded border border-border bg-surface text-primary shadow-sm">
+            <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-[var(--radius-sm)] border border-border bg-surface text-primary shadow-card">
               <Icon name="editNote" size={24} />
             </div>
             <h2 className={`${SERIF} mb-2 text-2xl font-semibold text-foreground`}>
               {t("setup.welcome.card1.title")}
             </h2>
             <p className="mb-4 text-body leading-relaxed text-muted">{t("setup.welcome.card1.body")}</p>
-            <div className="mb-2 rounded border border-border/60 bg-surface/70 px-3 py-2">
+            <div className="mb-2 rounded-[var(--radius-sm)] border border-border/60 bg-surface/70 px-3 py-2">
               <span className="flex items-center gap-1.5 text-meta text-muted">
                 <span className="text-primary">
                   <Icon name="checkCircle" size={14} />
@@ -149,7 +149,7 @@ export function WelcomePage() {
           <div className="relative z-10 mt-auto border-t border-border/60 pt-4">
             <Link
               to="/setup/basis"
-              className={`${buttonClassName({ variant: "primary", size: "lg" })} w-full shadow-sm active:scale-[0.99]`}
+              className={`${buttonClassName({ variant: "primary", size: "lg" })} w-full shadow-card active:scale-[0.99]`}
             >
               <span>{t("setup.welcome.card1.cta")}</span>
               <Icon name="arrowRight" size={14} />
@@ -158,13 +158,13 @@ export function WelcomePage() {
         </div>
 
         {/* Card 2: explore a curated world — the three real demos */}
-        <div className="group flex flex-col justify-between rounded-[var(--radius-surface)] border border-border bg-surface p-6 shadow-sm transition-[border-color,box-shadow] duration-300 hover:shadow-md">
+        <div className="group flex flex-col justify-between rounded-[var(--radius-surface)] border border-border bg-surface p-6 shadow-card transition-[border-color,box-shadow] duration-300 hover:shadow-overlay">
           <div className="flex flex-col">
             <div className="mb-4 flex items-center justify-between">
-              <div className="flex h-10 w-10 items-center justify-center rounded border border-border bg-surface-container text-primary">
+              <div className="flex h-10 w-10 items-center justify-center rounded-[var(--radius-sm)] border border-border bg-surface-container text-primary">
                 <Icon name="books" size={20} />
               </div>
-              <span className="rounded bg-surface-container-high px-2 py-0.5 text-meta font-medium text-foreground">
+              <span className="rounded-[var(--radius-sm)] bg-surface-container-high px-2 py-0.5 text-meta font-medium text-foreground">
                 {t("setup.welcome.card2.meta")}
               </span>
             </div>
@@ -178,7 +178,7 @@ export function WelcomePage() {
                   key={demo.slug}
                   to="/setup/basis"
                   search={{ demo: demo.slug }}
-                  className={`block rounded border border-border bg-surface-container-low p-2.5 transition-colors hover:border-primary/40 ${FOCUS}`}
+                  className={`block rounded-[var(--radius-sm)] border border-border bg-surface-container-low p-2.5 transition-colors hover:border-primary/40 ${FOCUS}`}
                 >
                   <span className="mb-1 flex flex-wrap items-center justify-between gap-2">
                     <span className={`${SERIF} text-sm font-semibold italic text-foreground`}>
@@ -203,25 +203,25 @@ export function WelcomePage() {
               <Icon name="arrowRight" size={14} />
             </Link>
             <div aria-hidden="true" className="flex -space-x-1.5 opacity-80">
-              <span className="inline-block h-4 w-4 rounded-full bg-primary shadow-xs" />
-              <span className="inline-block h-4 w-4 rounded-full bg-secondary-container shadow-xs" />
-              <span className="inline-block h-4 w-4 rounded-full bg-surface-container-highest shadow-xs" />
+              <span className="inline-block h-4 w-4 rounded-full bg-primary" />
+              <span className="inline-block h-4 w-4 rounded-full bg-secondary-container" />
+              <span className="inline-block h-4 w-4 rounded-full bg-surface-container-highest" />
             </div>
           </div>
         </div>
 
         {/* Card 3: bring an existing manuscript — honestly not yet */}
-        <div className="group flex flex-col justify-between rounded-[var(--radius-surface)] border border-border bg-surface p-6 shadow-sm transition-[border-color,box-shadow] duration-300 hover:shadow-md">
+        <div className="group flex flex-col justify-between rounded-[var(--radius-surface)] border border-border bg-surface p-6 shadow-card transition-[border-color,box-shadow] duration-300 hover:shadow-overlay">
           <div className="flex flex-col">
             <div className="mb-4 flex items-center justify-between">
-              <div className="flex h-10 w-10 items-center justify-center rounded border border-border bg-surface-container text-primary">
+              <div className="flex h-10 w-10 items-center justify-center rounded-[var(--radius-sm)] border border-border bg-surface-container text-primary">
                 <Icon name="uploadFile" size={20} />
               </div>
               <div className="flex items-center gap-1">
                 {FORMATS.map((format) => (
                   <span
                     key={format}
-                    className="rounded bg-surface-container px-1.5 py-0.5 font-mono text-[11px] text-muted"
+                    className="rounded-[var(--radius-sm)] bg-surface-container px-1.5 py-0.5 font-mono text-eyebrow text-muted"
                   >
                     {format}
                   </span>
@@ -232,12 +232,12 @@ export function WelcomePage() {
               {t("setup.welcome.card3.title")}
             </h2>
             <p className="mb-4 text-body leading-relaxed text-muted">{t("setup.welcome.card3.body")}</p>
-            <div className="mb-2 flex flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-outline-variant bg-surface-container-low/60 p-4 py-6 text-center">
+            <div className="mb-2 flex flex-col items-center justify-center gap-1.5 rounded-[var(--radius-control)] border border-dashed border-outline-variant bg-surface-container-low/60 p-4 py-6 text-center">
               <span className="text-secondary">
                 <Icon name="cloudUpload" size={24} />
               </span>
               <span className="text-meta font-medium text-foreground">{t("setup.welcome.card3.drop")}</span>
-              <span className="text-[11px] text-muted">{t("setup.welcome.card3.dropNote")}</span>
+              <span className="text-eyebrow text-muted">{t("setup.welcome.card3.dropNote")}</span>
             </div>
           </div>
           <div className="mt-auto flex items-center justify-between border-t border-border/60 pt-4">
@@ -271,7 +271,7 @@ export function WelcomePage() {
       </figure>
 
       {/* Bottom serene trust & philosophy strip */}
-      <footer className="mt-4 flex w-full flex-col items-center justify-between gap-4 rounded-lg bg-surface-container/60 p-4 md:flex-row">
+      <footer className="mt-4 flex w-full flex-col items-center justify-between gap-4 rounded-[var(--radius-control)] bg-surface-container/60 p-4 md:flex-row">
         <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-center md:justify-start md:text-left">
           <div className="flex items-center gap-2">
             <span className="text-primary">

@@ -10,7 +10,7 @@ import { useTranslation } from "@shell/lib/i18n";
 export function SuggestedMark() {
   const t = useTranslation();
   return (
-    <span className="rounded bg-secondary-container/50 px-1 py-0.5 font-mono text-[9px] text-primary">
+    <span className="rounded-[var(--radius-sm)] bg-secondary-container/50 px-1 py-0.5 font-mono text-eyebrow text-primary">
       {t("knowledge.interview.suggested")}
     </span>
   );

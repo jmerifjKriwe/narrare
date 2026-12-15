@@ -236,10 +236,10 @@ export function BasisStep() {
 
         <div className="space-y-10">
           {/* 3a. Option A — the blank canvas */}
-          <section className="rounded-[var(--radius-surface)] border border-border bg-surface-container-lowest p-6 shadow-sm">
+          <section className="rounded-[var(--radius-surface)] border border-border bg-surface-container-lowest p-6 shadow-card">
             <div className="flex flex-col justify-between gap-3 border-b border-rule pb-5 md:flex-row md:items-center">
               <div>
-                <div className="mb-1 inline-flex items-center gap-1.5 rounded bg-surface-container-high px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-foreground">
+                <div className="mb-1 inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] bg-surface-container-high px-2.5 py-0.5 text-eyebrow font-semibold uppercase tracking-wider text-foreground">
                   <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-outline" />
                   {t("setup.basis.optionA.badge")}
                 </div>
@@ -249,7 +249,7 @@ export function BasisStep() {
               <button
                 type="button"
                 onClick={startBlank}
-                className={`flex items-center gap-2 self-start rounded border border-border px-4 py-1.5 text-label text-foreground transition-colors hover:bg-surface-container-high md:self-auto ${FOCUS}`}
+                className={`flex items-center gap-2 self-start rounded-[var(--radius-sm)] border border-border px-4 py-1.5 text-label text-foreground transition-colors hover:bg-surface-container-high md:self-auto ${FOCUS}`}
               >
                 <Icon name="editNote" size={16} />
                 <span>{t("setup.basis.optionA.cta")}</span>
@@ -331,11 +331,11 @@ export function BasisStep() {
                         type="text"
                         disabled
                         value={demo.genre}
-                        className="h-10 w-full cursor-not-allowed rounded border border-border bg-surface-container-low px-3.5 text-body text-muted"
+                        className="h-10 w-full cursor-not-allowed rounded-[var(--radius-sm)] border border-border bg-surface-container-low px-3.5 text-body text-muted"
                       />
                     </div>
                     {/* The binding's promise, panel 2's lock note */}
-                    <div className="flex items-start gap-1.5 rounded border border-outline-variant/60 bg-surface-container-low/50 p-2 text-meta leading-snug text-primary">
+                    <div className="flex items-start gap-1.5 rounded-[var(--radius-sm)] border border-outline-variant/60 bg-surface-container-low/50 p-2 text-meta leading-snug text-primary">
                       <span className="mt-0.5 shrink-0">
                         <Icon name="lock" size={13} />
                       </span>
@@ -382,7 +382,7 @@ export function BasisStep() {
                     </div>
 
                     {/* Ziel-Umfang + the draft's format gauge — blank path only */}
-                    <div className="flex flex-col items-center justify-between gap-4 rounded-lg border border-border bg-surface-container-low p-4 md:flex-row">
+                    <div className="flex flex-col items-center justify-between gap-4 rounded-[var(--radius-control)] border border-border bg-surface-container-low p-4 md:flex-row">
                       <div className="w-full space-y-1 md:w-auto">
                         <label htmlFor="basis-words" className="block text-label font-semibold text-foreground">
                           {t("setup.basis.wordsLabel")}
@@ -398,7 +398,7 @@ export function BasisStep() {
                             onChange={(event) => changeWords(event.target.value)}
                             onBlur={() => setWordsDraft(null)}
                             aria-describedby="basis-words-caption"
-                            className={`h-8 w-28 rounded border border-border bg-surface px-2.5 text-right text-emph text-foreground outline-none focus:border-focus ${FOCUS}`}
+                            className={`h-8 w-28 rounded-[var(--radius-sm)] border border-border bg-surface px-2.5 text-right text-emph text-foreground outline-none focus:border-focus ${FOCUS}`}
                           />
                           <span className="text-body text-muted">{t("setup.basis.wordsUnit")}</span>
                         </div>
@@ -408,7 +408,7 @@ export function BasisStep() {
                           })}
                         </p>
                       </div>
-                      <div className="w-full rounded border border-border bg-surface p-3 md:w-64">
+                      <div className="w-full rounded-[var(--radius-sm)] border border-border bg-surface p-3 md:w-64">
                         <div className="mb-1 flex items-center justify-between">
                           <span className="text-eyebrow font-semibold uppercase text-primary">
                             {t(BANDS[activeBand].band)}
@@ -428,7 +428,7 @@ export function BasisStep() {
                             />
                           ))}
                         </div>
-                        <div className="mt-1 flex justify-between text-[9px] text-muted">
+                        <div className="mt-1 flex justify-between text-eyebrow text-muted">
                           {BAND_ORDER.map((band) => (
                             <span
                               key={band}
@@ -461,9 +461,9 @@ export function BasisStep() {
           </section>
 
           {/* 3b. Option B — the curated atelier, the three real demos */}
-          <section className="rounded-xl border border-primary/30 bg-surface-container-low/60 p-6 shadow-sm">
+          <section className="rounded-[var(--radius-surface)] border border-primary/30 bg-surface-container-low/60 p-6 shadow-card">
             <div className="mb-6">
-              <div className="mb-1 inline-flex items-center gap-1.5 rounded bg-primary px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-primary-foreground">
+              <div className="mb-1 inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] bg-primary px-2.5 py-0.5 text-eyebrow font-semibold uppercase tracking-wider text-primary-foreground">
                 <Icon name="autoStories" size={12} />
                 {t("setup.basis.optionB.badge")}
               </div>
@@ -482,12 +482,12 @@ export function BasisStep() {
                     id={`demo-${entry.slug}`}
                     className={
                       selected
-                        ? "relative flex scroll-mt-24 flex-col justify-between rounded-[var(--radius-surface)] border-2 border-primary bg-surface-container-lowest p-5 shadow-md transition-[border-color,box-shadow]"
-                        : "group flex scroll-mt-24 flex-col justify-between rounded-[var(--radius-surface)] border border-border bg-surface-container-lowest p-5 transition-[border-color,box-shadow] hover:border-outline-variant hover:shadow-md"
+                        ? "relative flex scroll-mt-24 flex-col justify-between rounded-[var(--radius-surface)] border-2 border-primary bg-surface-container-lowest p-5 shadow-card transition-[border-color,box-shadow]"
+                        : "group flex scroll-mt-24 flex-col justify-between rounded-[var(--radius-surface)] border border-border bg-surface-container-lowest p-5 transition-[border-color,box-shadow] hover:border-outline-variant hover:shadow-overlay"
                     }
                   >
                     {selected && (
-                      <div className="absolute -top-3 right-4 flex items-center gap-1 rounded bg-primary px-2.5 py-0.5 text-[11px] font-semibold text-primary-foreground shadow-sm">
+                      <div className="absolute -top-3 right-4 flex items-center gap-1 rounded-[var(--radius-sm)] bg-primary px-2.5 py-0.5 text-eyebrow font-semibold text-primary-foreground shadow-card">
                         <Icon name="checkCircle" size={13} />
                         {t("setup.basis.demoSelected")}
                       </div>
@@ -495,9 +495,9 @@ export function BasisStep() {
                     <div>
                       {/* The mini cover — the channel's own ground and ink */}
                       <div
-                        className={`relative mb-4 flex h-36 w-full flex-col justify-between overflow-hidden rounded border border-black/20 p-3 shadow-inner ${palette.ground} ${palette.ink}`}
+                        className={`relative mb-4 flex h-36 w-full flex-col justify-between overflow-hidden rounded-[var(--radius-sm)] border border-black/20 p-3 [box-shadow:var(--cover-shadow)] ${palette.ground} ${palette.ink}`}
                       >
-                        <div className="flex items-center justify-between text-[9px] uppercase tracking-widest opacity-80">
+                        <div className="flex items-center justify-between text-eyebrow uppercase tracking-widest opacity-80">
                           <span>{t("setup.basis.demoEyebrow", { n: String(at + 1).padStart(2, "0") })}</span>
                           <GenreMotif channel={channel} className="size-4" />
                         </div>
@@ -506,7 +506,7 @@ export function BasisStep() {
                             {demoDisplayTitle(entry, locale)}
                           </div>
                         </div>
-                        <div className="flex justify-between text-[8px] uppercase tracking-wider opacity-80">
+                        <div className="flex justify-between text-eyebrow uppercase tracking-wider opacity-80">
                           <span>{entry.genre}</span>
                           <span>{t("setup.basis.demoChapters", { count: entry.chapters })}</span>
                         </div>
@@ -523,7 +523,7 @@ export function BasisStep() {
                             {t("setup.basis.demoChaptersWritten", { count: entry.chapters })}
                           </span>
                         </div>
-                        <div className="inline-block rounded bg-surface-container-high px-2 py-0.5 text-[11px] font-medium text-foreground">
+                        <div className="inline-block rounded-[var(--radius-sm)] bg-surface-container-high px-2 py-0.5 text-eyebrow font-medium text-foreground">
                           {entry.genre}
                         </div>
                       </div>
@@ -535,8 +535,8 @@ export function BasisStep() {
                       onClick={() => update({ demo: selected ? null : entry.slug })}
                       className={
                         selected
-                          ? `flex h-8 w-full cursor-pointer items-center justify-center gap-1.5 rounded bg-primary text-label font-semibold text-primary-foreground transition-opacity hover:opacity-95 ${FOCUS}`
-                          : `flex h-8 w-full cursor-pointer items-center justify-center rounded border border-border bg-surface-container-lowest text-label font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS}`
+                          ? `flex h-8 w-full cursor-pointer items-center justify-center gap-1.5 rounded-[var(--radius-sm)] bg-primary text-label font-semibold text-primary-foreground transition-opacity hover:opacity-95 ${FOCUS}`
+                          : `flex h-8 w-full cursor-pointer items-center justify-center rounded-[var(--radius-sm)] border border-border bg-surface-container-lowest text-label font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS}`
                       }
                     >
                       {selected && <Icon name="check" size={15} />}
@@ -557,7 +557,7 @@ export function BasisStep() {
 
           {/* 4. The selected-basis banner — only when a demo stands */}
           {bound && (
-            <aside className="flex flex-col items-center justify-between gap-3 rounded-lg border border-border bg-surface px-5 py-3.5 shadow-sm sm:flex-row">
+            <aside className="flex flex-col items-center justify-between gap-3 rounded-[var(--radius-control)] border border-border bg-surface px-5 py-3.5 shadow-card sm:flex-row">
               <div className="flex items-center gap-3">
                 <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-secondary-container text-primary">
                   <Icon name="bookmarkCollection" size={16} />
@@ -589,7 +589,7 @@ export function BasisStep() {
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 px-6 py-3.5 sm:flex-row">
           <Link
             to="/"
-            className={`flex w-full items-center justify-center gap-2 rounded px-3.5 py-1.5 text-label text-muted transition-colors hover:bg-surface-container hover:text-foreground sm:w-auto ${FOCUS}`}
+            className={`flex w-full items-center justify-center gap-2 rounded-[var(--radius-sm)] px-3.5 py-1.5 text-label text-muted transition-colors hover:bg-surface-container hover:text-foreground sm:w-auto ${FOCUS}`}
           >
             <span className="rotate-180">
               <Icon name="arrowRight" size={18} />
@@ -611,10 +611,10 @@ export function BasisStep() {
             type="button"
             disabled={!complete}
             onClick={() => void navigate({ to: "/setup/structure", search: true })}
-            className={`group flex w-full items-center justify-center gap-2 rounded-[var(--radius-control)] px-5 py-2 text-label font-semibold shadow-sm transition-[opacity,background-color] sm:w-auto ${FOCUS} ${
+            className={`group flex w-full items-center justify-center gap-2 rounded-[var(--radius-control)] px-5 py-2 text-label font-semibold transition-[opacity,background-color] sm:w-auto ${FOCUS} ${
               complete
-                ? "cursor-pointer bg-primary text-primary-foreground hover:opacity-95"
-                : "cursor-not-allowed bg-surface-container-high text-muted shadow-none"
+                ? "cursor-pointer bg-primary text-primary-foreground shadow-card hover:opacity-95"
+                : "cursor-not-allowed bg-surface-container-high text-muted"
             }`}
           >
             <span>{t("setup.basis.continue")}</span>

@@ -150,6 +150,21 @@ def test_the_chronology_round_trip(page: Page, installed: Stack) -> None:
     edit.get_by_role("button", name=t("planning.crud.remove")).click()
     confirm = page.get_by_role("alertdialog")
     expect(confirm).to_contain_text("„Der Große Bruch“ verschwindet aus der Chronologie.")
+    # The confirm stands over the suspended edit (Task 4): the edit's
+    # scrim leaves pointer and reader and its panel is inert, while the
+    # confirm owns the keyboard.
+    edit_scrim = page.get_by_test_id("modal-scrim-edit-event")
+    expect(edit_scrim).to_have_attribute("aria-hidden", "true")
+    assert edit_scrim.locator("> div").evaluate("el => el.inert") is True
+    # Cancelling the confirm hands the keyboard back: the edit stands
+    # unsuspended with focus landed on its title field again.
+    confirm.get_by_role("button", name=t("planning.crud.cancel")).click()
+    expect(page.get_by_role("alertdialog")).to_have_count(0)
+    expect(edit).to_be_visible()
+    assert page.evaluate("document.activeElement.id") == "event-title"
+    edit.get_by_role("button", name=t("planning.crud.remove")).click()
+    confirm = page.get_by_role("alertdialog")
+    expect(confirm).to_contain_text("„Der Große Bruch“ verschwindet aus der Chronologie.")
     confirm.get_by_role("button", name=t("planning.crud.deleteConfirm")).click()
     expect(page.get_by_role("alertdialog")).to_have_count(0)
     expect(page.get_by_test_id("timeline-empty")).to_be_visible()
