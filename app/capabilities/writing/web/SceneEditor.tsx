@@ -119,7 +119,7 @@
  */
 
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
-import { type Editor } from "@tiptap/core";
+import { type Editor, type JSONContent } from "@tiptap/core";
 import { TextSelection, type Transaction } from "@tiptap/pm/state";
 import { EditorState } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
@@ -159,6 +159,10 @@ import {
 } from "./sinkPlugin";
 import { ZEN_FOCUS, zenFocusExtension } from "./zenFocus";
 import { FOCUS, GhostError, GhostPending, GhostStreaming, SERIF } from "./ghostFaces";
+import { REWRITE_INSTRUCTION_MAX_LENGTH } from "./proposals";
+import type { RewriteOutcome, RewriteRequest, RewriteTone } from "./proposals";
+
+export type { RewriteOutcome, RewriteRequest, RewriteTone } from "./proposals";
 
 export { buildSinkAccept, sinkCreationFocusBlocked } from "./sinkPlugin";
 
@@ -202,21 +206,91 @@ export function ghostTabAccepts(state: EditorState): boolean {
 function selectionAnchor(
   instance: Editor,
   barHeight: number | null,
-): { top: number; midX: number } | null {
+): { top: number; bottom: number; midX: number } | null {
   const { from, to } = instance.state.selection;
   if (from === to) return null;
   try {
     const start = instance.view.coordsAtPos(from);
     const end = instance.view.coordsAtPos(to);
     const top = Math.min(start.top, end.top);
+    const bottom = Math.max(start.bottom, end.bottom);
     const region = proseScrollRegion(instance.view.dom);
     const bounds = region.getBoundingClientRect();
     if (top < bounds.top || top > bounds.bottom) return null;
     if (barHeight !== null && top - BAR_GAP - barHeight < bounds.top) return null;
-    return { top, midX: (start.left + end.right) / 2 };
+    return { top, bottom, midX: (start.left + end.right) / 2 };
   } catch {
     return null;
   }
+}
+
+
+/** The rewrite popover's seat (the archive's top-full, flipped at the edge):
+ *  below the selection's last line while the whole face fits the viewport;
+ *  near the bottom edge it tips above the bar — its bottom edge ends a gap
+ *  above the bar's top edge (bar top = anchorTop − BAR_GAP − barHeight), so
+ *  the bar's own buttons stay uncovered: the popover rides z-40 over the
+ *  bar's z-30 only while it stands below, never across it. */
+export function rewritePopoverTop(args: {
+  anchorTop: number;
+  anchorBottom: number;
+  barHeight: number;
+  popoverHeight: number;
+  viewportHeight: number;
+}): number {
+  const below = args.anchorBottom + BAR_GAP + 10;
+  if (below + args.popoverHeight <= args.viewportHeight - 8) return below;
+  return args.anchorTop - BAR_GAP - args.barHeight - 10 - args.popoverHeight;
+}
+
+
+/** The selection as canonical scene-prose/2 text — the slice serialized
+ *  through the document's own serializer, so the passage the create door
+ *  sends is byte-identical to the scene body's own spelling of it (the
+ *  split draft's serializeBlocks discipline). A selection that cuts a
+ *  mark in half serializes with the mark around the fragment, which the
+ *  server then honestly refuses as unresolved. */
+function canonicalSelectionText(instance: Editor): string {
+  const { from, to } = instance.state.selection;
+  if (from === to) return "";
+  const sliced = instance.state.doc.slice(from, to).content.toJSON();
+  if (sliced.length === 0) return "";
+  // A slice cut inside one paragraph carries bare inline nodes (text,
+  // hardBreak) with no block around them — the document serializer reads
+  // blocks only, so wrap each inline run in its paragraph first. Block
+  // nodes (whole paragraphs, lists, rules) pass through untouched.
+  const content: JSONContent[] = [];
+  let inlineRun: JSONContent[] = [];
+  const flushRun = () => {
+    if (inlineRun.length === 0) return;
+    content.push({ type: "paragraph", content: inlineRun });
+    inlineRun = [];
+  };
+  for (const node of sliced) {
+    if (node.type === "text" || node.type === "hardBreak") inlineRun.push(node);
+    else {
+      flushRun();
+      content.push(node);
+    }
+  }
+  flushRun();
+  // Unknown blocks refuse honestly instead of serializing to a silently
+  // wrong passage: a slice cut inside a list item surfaces as a bare
+  // listItem — or, flattened, from inside one — neither of which spells a
+  // passage the server can resolve to the body's own text, so the door
+  // stays shut (the whole-list slice, a real bulletList block, passes).
+  const KNOWN_BLOCKS = new Set(["paragraph", "bulletList", "orderedList", "horizontalRule"]);
+  if (content.some((node) => !KNOWN_BLOCKS.has(node.type ?? ""))) return "";
+  const hasListBlock = content.some(
+    (node) => node.type === "bulletList" || node.type === "orderedList",
+  );
+  if (!hasListBlock) {
+    const $from = instance.state.doc.resolve(from);
+    for (let depth = 0; depth <= $from.depth; depth += 1) {
+      if ($from.node(depth)?.type.name === "listItem") return "";
+    }
+  }
+  return sceneTextFromDoc({ type: "doc", content });
 }
 
 
@@ -262,6 +336,7 @@ export function SceneEditor({
   onSplit,
   splitRequest,
   onSplitPanel,
+  onRewrite,
 }: {
   /** The scene's plain body — initializes the document once (mount-only). */
   body: string;
@@ -324,6 +399,14 @@ export function SceneEditor({
    *  editor-internal, so the page reads it here — fired beside the
    *  splitOpenRef maintenance in openSplit/closeSplit, nothing else. */
   onSplitPanel?: (open: boolean) => void;
+  /** The rewrite door (contract 2.2, Task 3): the floating bar's Rewrite
+   *  entry captures the selection and asks the page to generate a proposal
+   *  over it; the page flushes first and answers created / no-change /
+   *  error for the popover's faces. Absent, the entry is not offered (the
+   *  zen room passes no door — its bar stands down entirely). The entry
+   *  rides the bar's own eligibility, sink gate included: it never
+   *  competes with a standing sink proposal. */
+  onRewrite?: (request: RewriteRequest) => Promise<RewriteOutcome>;
 }) {
   const emit = useRef(onChange);
   emit.current = onChange;
@@ -370,7 +453,130 @@ export function SceneEditor({
   splitPanel.current = onSplitPanel;
   // The panel's Escape and the ghost's capture listener must see the panel
   // as foreground: an open command owns the press, and the ghost waits.
-  overlayOpenRef.current = overlayOpen || splitDraft !== null;
+  // The rewrite popover (contract 2.2): the selection captured at open,
+  // the tone segment and the writer's words, the busy/error/no-change faces.
+  // The passage is captured once — typing in the popover never rewrites it.
+  const [rewriteOpen, setRewriteOpen] = useState(false);
+  const [rewriteTone, setRewriteTone] = useState<RewriteTone>("neutral");
+  const [rewriteInstruction, setRewriteInstruction] = useState("");
+  const [rewriteBusy, setRewriteBusy] = useState(false);
+  const [rewriteError, setRewriteError] = useState<MessageKey | null>(null);
+  const [rewriteNoChange, setRewriteNoChange] = useState(false);
+  const rewritePassageRef = useRef("");
+  const rewriteFieldRef = useRef<HTMLTextAreaElement | null>(null);
+  const rewriteRangeRef = useRef<{ from: number; to: number } | null>(null);
+  const rewritePopoverRef = useRef<HTMLDivElement | null>(null);
+  const rewriteDoorRef = useRef<HTMLButtonElement | null>(null);
+  const [rewriteUnresolvable, setRewriteUnresolvable] = useState(false);
+  const [rewriteHeight, setRewriteHeight] = useState(0);
+  const onRewriteRef = useRef(onRewrite);
+  onRewriteRef.current = onRewrite;
+
+  /** The popover's one reset (the ShelfQuickMenu discipline): open state,
+   *  the captured passage/range and every face return to rest together —
+   *  a half-reset popover would resurrect the previous selection's passage
+   *  over a new one. */
+  const resetRewrite = useCallback(() => {
+    setRewriteOpen(false);
+    setRewriteInstruction("");
+    setRewriteError(null);
+    setRewriteNoChange(false);
+    setRewriteUnresolvable(false);
+    rewritePassageRef.current = "";
+    rewriteRangeRef.current = null;
+  }, []);
+
+  /** Open the popover over the standing selection. Returns false when the
+   *  editor cannot take the command (the editor is absent, no page handler
+   *  stands, or the split panel already owns the prose). */
+  const openRewrite = useCallback((): boolean => {
+    const instance = editorRef.current;
+    if (instance === null || onRewriteRef.current === undefined || splitOpenRef.current) {
+      return false;
+    }
+    const passage = canonicalSelectionText(instance);
+    rewriteRangeRef.current = {
+      from: instance.state.selection.from,
+      to: instance.state.selection.to,
+    };
+    setRewriteTone("neutral");
+    setRewriteInstruction("");
+    setRewriteError(null);
+    setRewriteNoChange(false);
+    setRewriteBusy(false);
+    if (passage.trim() === "") {
+      // A selection the serializer cannot spell as a passage (unknown
+      // blocks, a cut inside one list item) opens the honest refusal face
+      // instead of a silent door: the popover stands with the selection
+      // sentence and no Generate — never a wrong passage sent quietly.
+      rewritePassageRef.current = "";
+      setRewriteUnresolvable(true);
+      setRewriteOpen(true);
+      return true;
+    }
+    rewritePassageRef.current = passage;
+    setRewriteUnresolvable(false);
+    setRewriteOpen(true);
+    return true;
+  }, []);
+
+  /** Close the popover; a landed generate (or Cancel/Escape/toggle) returns
+   *  the caret to the prose with the selection standing. */
+  function closeRewrite(returnFocus: boolean) {
+    resetRewrite();
+    if (!returnFocus) return;
+    editorRef.current?.commands.focus();
+  }
+
+  /** One Generate, one answer: the page's outcome picks the popover's next
+   *  face — created closes onto the panel, no-change stays with its honest
+   *  sentence, an error key keeps the popover open on the refusal. */
+  async function submitRewrite() {
+    const handler = onRewriteRef.current;
+    if (handler === undefined || rewriteBusy) return;
+    setRewriteBusy(true);
+    setRewriteError(null);
+    setRewriteNoChange(false);
+    try {
+      const outcome = await handler({
+        passage: rewritePassageRef.current,
+        tone: rewriteTone,
+        instruction: rewriteInstruction.trim() === "" ? null : rewriteInstruction,
+      });
+      if (outcome.kind === "created") closeRewrite(true);
+      else if (outcome.kind === "no-change") setRewriteNoChange(true);
+      else setRewriteError(outcome.messageKey);
+    } catch {
+      setRewriteError("writing.workspace.proposals.errorGeneric");
+    } finally {
+      setRewriteBusy(false);
+    }
+  }
+
+  // The popover's field takes the focus at open (the split panel's own
+  // door discipline): the selection stands in the document while the
+  // writer words the instruction.
+  useEffect(() => {
+    if (rewriteOpen) rewriteFieldRef.current?.focus();
+  }, [rewriteOpen]);
+
+  // While the popover stands: an outside press closes it (the ShelfQuickMenu
+  // pattern — the trigger and the popover itself are inside; a busy
+  // generate in flight holds it). The listeners leave when it closes.
+  useEffect(() => {
+    if (!rewriteOpen) return;
+    function onDown(event: MouseEvent) {
+      if (rewriteBusy) return;
+      const target = event.target as Node;
+      if (rewritePopoverRef.current?.contains(target)) return;
+      if (rewriteDoorRef.current?.contains(target)) return;
+      resetRewrite();
+    }
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [rewriteOpen, rewriteBusy, resetRewrite]);
+
+  overlayOpenRef.current = overlayOpen || splitDraft !== null || rewriteOpen;
 
   /** Open the panel at the draft this source asks for. Returns false when
    *  the editor cannot take the command (locked, absent, or no page
@@ -586,6 +792,41 @@ export function SceneEditor({
     anchor: null,
     sinkAnchor: null,
   };
+
+
+  // The popover lives and dies with its captured selection (the blocker
+  // fix): the moment the anchor falls (selection collapsed, scrolled out
+  // of the region) or the live selection no longer is the captured range,
+  // the popover resets — its state must never outlive the bar, or a stale
+  // passage would resurface over a newer selection and hold the ghost's
+  // keyboard capture down for the rest of the mount. A busy generate in
+  // flight finishes first; the effect re-runs when it lands.
+  useEffect(() => {
+    if (!rewriteOpen || rewriteBusy) return;
+    const range = rewriteRangeRef.current;
+    const selection = editorRef.current?.state.selection;
+    if (
+      format.anchor === null ||
+      selection === undefined ||
+      range === null ||
+      selection.from !== range.from ||
+      selection.to !== range.to
+    ) {
+      resetRewrite();
+    }
+  }, [format.anchor, rewriteOpen, rewriteBusy, resetRewrite]);
+
+  // The popover's height beside its seat (rewritePopoverTop): measured
+  // before paint once it stands — the form face it opens on is the tallest
+  // of its faces, so the measure stays conservative for the shorter
+  // error/no-change faces (the flip may tip a few px early, never late
+  // across the bar).
+  useLayoutEffect(() => {
+    if (!rewriteOpen) return;
+    const node = rewritePopoverRef.current;
+    if (node === null) return;
+    setRewriteHeight(node.getBoundingClientRect().height);
+  }, [rewriteOpen]);
 
   useEffect(() => {
     ready.current?.(editor ?? null);
@@ -1176,7 +1417,189 @@ export function SceneEditor({
                 {`${t("writing.workspace.editor.italic")} (${modifierKey} + I)`}
               </span>
             </span>
+            {onRewrite !== undefined && (
+              <span className="relative inline-flex">
+                <button
+                  type="button"
+                  ref={rewriteDoorRef}
+                  data-testid="rewrite-door"
+                  aria-haspopup="dialog"
+                  aria-expanded={rewriteOpen}
+                  aria-controls="rewrite-popover"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => {
+                    if (rewriteOpen) {
+                      if (!rewriteBusy) closeRewrite(true);
+                    } else openRewrite();
+                  }}
+                  className="editor-float-toggle"
+                >
+                  <span aria-hidden="true" className="editor-float-glyph">
+                    <Icon name="editNote" size={13} />
+                  </span>
+                  <span>{t("writing.workspace.proposals.rewrite")}</span>
+                </button>
+              </span>
+            )}
           </Toolbar>
+        </div>
+      )}
+      {/* The rewrite popover (contract 2.2, Task 3) — the drafted dialog
+          under the selection's last line (the archive's top-full seat):
+          tone segment, instruction field, Cancel/Generate. A sibling of
+          the measured bar wrapper (never inside it — the seat guard reads
+          the wrapper's height), clamped inside the viewport on narrow
+          screens and tipped above the bar near the bottom edge. Its
+          passage was captured at open, and the popover dies with that
+          selection (the reset effect above) — never over a newer one. */}
+      {onRewrite !== undefined && rewriteOpen && editor !== null && format.anchor !== null && (
+        <div
+          ref={rewritePopoverRef}
+          id="rewrite-popover"
+          data-testid="rewrite-popover"
+          role="dialog"
+          aria-label={t("writing.workspace.proposals.rewriteSelection")}
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && !rewriteBusy) {
+              event.preventDefault();
+              closeRewrite(true);
+            }
+          }}
+          className="fixed z-40 w-[280px] max-w-[calc(100vw-1rem)] rounded-[var(--radius-control)] border border-border bg-panel p-3 text-left shadow-overlay"
+          style={{
+            left: `clamp(148px, ${format.anchor.midX}px, calc(100vw - 148px))`,
+            top: rewritePopoverTop({
+              anchorTop: format.anchor.top,
+              anchorBottom: format.anchor.bottom,
+              barHeight: barHeightRef.current ?? 0,
+              popoverHeight: rewriteHeight,
+              viewportHeight: window.innerHeight,
+            }),
+            transform: "translate(-50%, 0)",
+          }}
+        >
+          <h4 className="mb-2.5 text-meta font-semibold text-foreground">
+            {t("writing.workspace.proposals.rewriteSelection")}
+          </h4>
+          {rewriteUnresolvable ? (
+            <div className="space-y-2.5">
+              <p role="alert" className="text-meta leading-relaxed text-danger">
+                {t("writing.workspace.proposals.errorSelection")}
+              </p>
+              <div className="flex items-center justify-end pt-1">
+                <button
+                  type="button"
+                  onClick={() => closeRewrite(true)}
+                  className={`rounded-[var(--radius-control)] border border-border px-2.5 py-1 text-meta font-medium text-muted transition-colors hover:text-foreground ${FOCUS}`}
+                >
+                  {t("writing.workspace.proposals.close")}
+                </button>
+              </div>
+            </div>
+          ) : rewriteNoChange ? (
+            <div className="space-y-2.5">
+              <p role="status" className="text-meta leading-relaxed text-muted">
+                {t("writing.workspace.proposals.noChange")}
+              </p>
+              <div className="flex items-center justify-end pt-1">
+                <button
+                  type="button"
+                  onClick={() => closeRewrite(true)}
+                  className={`rounded-[var(--radius-control)] border border-border px-2.5 py-1 text-meta font-medium text-muted transition-colors hover:text-foreground ${FOCUS}`}
+                >
+                  {t("writing.workspace.proposals.close")}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              <div>
+                <span className="mb-1 block text-eyebrow font-medium text-muted">
+                  {t("writing.workspace.proposals.toneLabel")}
+                </span>
+                <div
+                  role="group"
+                  aria-label={t("writing.workspace.proposals.toneLabel")}
+                  className="grid grid-cols-3 gap-1 rounded-[var(--radius-control)] border border-border bg-surface-container-low p-0.5"
+                >
+                  {(
+                    [
+                      ["neutral", "writing.workspace.proposals.toneNeutral"],
+                      ["laconic", "writing.workspace.proposals.toneLaconic"],
+                      ["poetic", "writing.workspace.proposals.tonePoetic"],
+                    ] as const
+                  ).map(([value, key]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      data-testid={`rewrite-tone-${value}`}
+                      aria-pressed={rewriteTone === value}
+                      disabled={rewriteBusy}
+                      onClick={() => setRewriteTone(value)}
+                      className={`rounded-[var(--radius-sm)] px-2 py-1 text-eyebrow font-medium transition-colors ${
+                        rewriteTone === value
+                          ? "bg-surface text-foreground shadow-card"
+                          : "text-muted hover:text-foreground"
+                      } ${FOCUS}`}
+                    >
+                      {t(key)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <label
+                  htmlFor="rewrite-instruction"
+                  className="mb-1 block text-eyebrow font-medium text-muted"
+                >
+                  {t("writing.workspace.proposals.instructionLabel")}
+                </label>
+                <textarea
+                  ref={rewriteFieldRef}
+                  id="rewrite-instruction"
+                  data-testid="rewrite-instruction"
+                  rows={2}
+                  maxLength={REWRITE_INSTRUCTION_MAX_LENGTH}
+                  disabled={rewriteBusy}
+                  value={rewriteInstruction}
+                  placeholder={t("writing.workspace.proposals.instructionPlaceholder")}
+                  onChange={(event) => setRewriteInstruction(event.target.value)}
+                  className="w-full rounded-[var(--radius-control)] border border-border bg-surface-container-low px-2.5 py-1.5 text-meta text-foreground placeholder:text-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                />
+              </div>
+              {rewriteError !== null && (
+                <p
+                  role="alert"
+                  data-testid="rewrite-error"
+                  className="text-meta leading-relaxed text-danger"
+                >
+                  {t(rewriteError)}
+                </p>
+              )}
+              <div className="flex items-center justify-end gap-1.5 pt-1">
+                <button
+                  type="button"
+                  disabled={rewriteBusy}
+                  onClick={() => closeRewrite(true)}
+                  className={`rounded-[var(--radius-control)] border border-border px-2.5 py-1 text-meta font-medium text-muted transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
+                >
+                  {t("writing.workspace.proposals.cancel")}
+                </button>
+                <button
+                  type="button"
+                  data-testid="rewrite-generate"
+                  disabled={rewriteBusy}
+                  aria-busy={rewriteBusy}
+                  onClick={() => void submitRewrite()}
+                  className={`rounded-[var(--radius-control)] bg-primary px-3 py-1 text-meta font-semibold text-primary-foreground shadow-card transition-[opacity] hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
+                >
+                  {rewriteBusy
+                    ? t("writing.workspace.proposals.generating")
+                    : t("writing.workspace.proposals.generate")}
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
       {/* The sink proposal bar (stage 2, spec 8.3): a React sibling of the

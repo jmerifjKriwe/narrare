@@ -97,6 +97,13 @@ export type AssistantTurnRead = components["schemas"]["TurnRead"];
 export type AssistantTurnCreate = components["schemas"]["TurnCreate"];
 export type AssistantTurnReadback = components["schemas"]["TurnReadback"];
 export type Proposal = components["schemas"]["Proposal"];
+/** The writing proposal read (contract 2.2): one stored rewrite proposal with
+ *  its hunks — the panel's read model. Named against the generated schema
+ *  (never the chat Proposal above, whose bare name the schema already owns). */
+export type ProposalRead = components["schemas"]["ProposalRead"];
+export type ProposalHunkRead = components["schemas"]["ProposalHunkRead"];
+export type ProposalCreateResult = components["schemas"]["ProposalCreateResult"];
+export type ProposalCreate = components["schemas"]["ProposalCreate"];
 /** The prompts surface's reads (W8 Task 12): the catalog row with its two
  *  override tiers' facts, the editor's detail, the provider-free preview
  *  and the saved diff. */

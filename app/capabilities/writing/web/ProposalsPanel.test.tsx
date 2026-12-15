@@ -1,0 +1,324 @@
+// @vitest-environment jsdom
+/**
+ * The proposals panel (contract 2.2, Task 3) — the right inspector column's
+ * section: pending hunks with base over replacement, decided badges, the
+ * stale face with only discard/regenerate, the empty hint, and the
+ * flush-first gate every mutation answers to (nothing is sent on an
+ * unsaved document; an accept hands its scene to the page).
+ */
+import { QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+
+// Full-suite load: heavy editor-adjacent surface; see SceneEditor.test.tsx.
+configure({ asyncUtilTimeout: 5000 });
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@shell/lib/api/client", () => ({
+  client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
+}));
+
+import type { ProposalHunkRead, ProposalRead, Scene } from "@shell/lib/api/client";
+import { applyLocale } from "@shell/lib/locale";
+import { queryClient } from "@shell/lib/query";
+import { apiMock, reply } from "@shell/lib/test/api";
+import { catalogText, de } from "@shell/lib/test/catalogs";
+
+import { ProposalsPanel } from "./ProposalsPanel";
+
+const api = apiMock();
+
+const LIST_PATH = "/api/writing/novels/{novel_id}/scenes/{scene_id}/proposals";
+const ACCEPT_PATH =
+  "/api/writing/novels/{novel_id}/scenes/{scene_id}/proposals/{proposal_id}/hunks/{hunk_id}/accept";
+const DISCARD_HUNK_PATH =
+  "/api/writing/novels/{novel_id}/scenes/{scene_id}/proposals/{proposal_id}/hunks/{hunk_id}/discard";
+const DISCARD_PROPOSAL_PATH =
+  "/api/writing/novels/{novel_id}/scenes/{scene_id}/proposals/{proposal_id}/discard";
+
+function hunkRow(overrides: Partial<ProposalHunkRead> = {}): ProposalHunkRead {
+  return {
+    id: "h1",
+    proposal_id: "p1",
+    ordinal: 0,
+    base_start: 0,
+    base_end: 18,
+    replacement: "ein Hauptrelais",
+    quote: "ein Schutzrelais",
+    prefix: "",
+    suffix: "",
+    status: "pending",
+    decided_at: null,
+    created_at: "2026-12-01T10:00:00Z",
+    updated_at: "2026-12-01T10:00:00Z",
+    ...overrides,
+  };
+}
+
+function proposalRow(overrides: Partial<ProposalRead> = {}): ProposalRead {
+  return {
+    id: "p1",
+    novel_id: "n1",
+    scene_id: "s1",
+    kind: "rewrite",
+    status: "pending",
+    body_version: "v1",
+    base_passage: "ein Schutzrelais, einmal",
+    base_start: 0,
+    instruction: null,
+    prompt_version: "prompt-1",
+    schema_version: "schema-1",
+    model_config_hash: "hash-1",
+    job_id: null,
+    run_id: null,
+    source_version_id: null,
+    created_at: "2026-12-01T10:00:00Z",
+    updated_at: "2026-12-01T10:00:00Z",
+    hunks: [hunkRow()],
+    ...overrides,
+  };
+}
+
+function sceneRow(overrides: Partial<Scene> = {}): Scene {
+  return {
+    id: "s1",
+    chapter_id: "c1",
+    title: "Szene",
+    body: "ein Hauptrelais, einmal",
+    setting: null,
+    story_time: null,
+    position: 0,
+    word_count: 3,
+    body_version: "v2",
+    created_at: "2026-12-01T10:00:00Z",
+    updated_at: "2026-12-01T10:00:00Z",
+    ...overrides,
+  };
+}
+
+/** The three list answers the panel merges, mutable per test. */
+let listsByStatus: Record<string, ProposalRead[]>;
+
+function serveLists(): void {
+  api.GET.mockImplementation(async (path: string, init?: { params?: { query?: { status?: string } } }) => {
+    if (path === LIST_PATH) {
+      const status = init?.params?.query?.status ?? "pending";
+      return reply.get(LIST_PATH, 200, listsByStatus[status] ?? []);
+    }
+    throw new Error(`unexpected GET: ${path}`);
+  });
+}
+
+function renderPanel(props: {
+  flushGate?: () => Promise<string | null>;
+  onSceneAccepted?: (scene: Scene) => void;
+} = {}) {
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <ProposalsPanel
+        novelId="n1"
+        sceneId="s1"
+        flushGate={props.flushGate ?? (async () => "v1")}
+        {...(props.onSceneAccepted !== undefined
+          ? { onSceneAccepted: props.onSceneAccepted }
+          : {})}
+      />
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  applyLocale("de");
+  vi.stubGlobal("navigator", { language: "de-DE", languages: ["de-DE"] });
+  listsByStatus = { pending: [], partially_applied: [], stale: [] };
+  serveLists();
+});
+
+afterEach(() => {
+  cleanup();
+  queryClient.clear();
+  vi.clearAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe("the proposals panel faces", () => {
+  it("stands on the empty hint while nothing pends", async () => {
+    renderPanel();
+    expect(screen.getByRole("heading", { name: catalogText(de, "writing.workspace.proposals.title") })).toBeTruthy();
+    expect(
+      await screen.findByText(catalogText(de, "writing.workspace.proposals.emptyHint")),
+    ).toBeTruthy();
+    expect(screen.queryAllByTestId("proposal-hunk-card")).toHaveLength(0);
+  });
+
+  it("draws base over replacement per pending hunk, badges for the decided — no accept-all", async () => {
+    listsByStatus.pending = [
+      proposalRow({
+        hunks: [
+          hunkRow(),
+          hunkRow({
+            id: "h2",
+            ordinal: 1,
+            status: "accepted",
+            decided_at: "2026-12-01T11:00:00Z",
+            quote: "zwei",
+            replacement: "drei",
+          }),
+        ],
+      }),
+    ];
+    renderPanel();
+    const cards = await screen.findAllByTestId("proposal-hunk-card");
+    expect(cards).toHaveLength(2);
+    // Base struck over replacement on the pending card, with its two doors.
+    expect(cards[0]!.textContent).toContain("ein Schutzrelais");
+    expect(cards[0]!.textContent).toContain("ein Hauptrelais");
+    expect(
+      within(cards[0]!).getByRole("button", { name: catalogText(de, "writing.workspace.proposals.accept") }),
+    ).toBeTruthy();
+    expect(
+      within(cards[0]!).getByRole("button", { name: catalogText(de, "writing.workspace.proposals.discard") }),
+    ).toBeTruthy();
+    // The decided hunk wears its badge and offers no second decision.
+    expect(
+      within(cards[1]!).getByText(catalogText(de, "writing.workspace.proposals.hunkAccepted")),
+    ).toBeTruthy();
+    expect(
+      within(cards[1]!).queryByRole("button", { name: catalogText(de, "writing.workspace.proposals.accept") }),
+    ).toBeNull();
+    // Exactly-once is per hunk: one accept door on the whole panel, never all.
+    expect(screen.getAllByTestId("proposal-hunk-accept")).toHaveLength(1);
+  });
+
+  it("the stale face names the moved scene and offers only discard/regenerate", async () => {
+    listsByStatus.stale = [proposalRow({ status: "stale" })];
+    renderPanel();
+    expect(
+      await screen.findByText(catalogText(de, "writing.workspace.proposals.staleBody")),
+    ).toBeTruthy();
+    expect(screen.queryByTestId("proposal-hunk-accept")).toBeNull();
+    expect(screen.getByTestId("proposal-regenerate")).toBeTruthy();
+    expect(screen.getByTestId("proposal-discard")).toBeTruthy();
+  });
+});
+
+describe("the flush-first gate", () => {
+  it("accept flushes before the POST and hands the scene to the page", async () => {
+    listsByStatus.pending = [proposalRow()];
+    const order: string[] = [];
+    const accepted = sceneRow();
+    api.POST.mockImplementation(async (path: string) => {
+      order.push("post");
+      if (path === ACCEPT_PATH) return reply.post(ACCEPT_PATH, 200, accepted);
+      throw new Error(`unexpected POST: ${path}`);
+    });
+    const onSceneAccepted = vi.fn();
+    renderPanel({
+      flushGate: async () => {
+        order.push("flush");
+        return "v1";
+      },
+      onSceneAccepted,
+    });
+    const card = await screen.findByTestId("proposal-hunk-card");
+    fireEvent.click(within(card).getByTestId("proposal-hunk-accept"));
+    await waitFor(() => expect(onSceneAccepted).toHaveBeenCalledWith(accepted));
+    expect(order).toEqual(["flush", "post"]);
+  });
+
+  it("a refused flush sends nothing and names the save", async () => {
+    listsByStatus.pending = [proposalRow()];
+    let posts = 0;
+    api.POST.mockImplementation(async () => {
+      posts += 1;
+      throw new Error("must not be sent");
+    });
+    renderPanel({ flushGate: async () => null });
+    const card = await screen.findByTestId("proposal-hunk-card");
+    fireEvent.click(within(card).getByTestId("proposal-hunk-accept"));
+    expect(
+      await screen.findByText(catalogText(de, "writing.workspace.proposals.errorFlush")),
+    ).toBeTruthy();
+    expect(posts).toBe(0);
+  });
+
+  it("an already-decided refusal refreshes the panel onto its notice", async () => {
+    listsByStatus.pending = [proposalRow()];
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === DISCARD_HUNK_PATH) {
+        return reply.post(DISCARD_HUNK_PATH, 409, {
+          detail: { code: "hunk_already_decided", proposal_id: "p1", hunk_id: "h1" },
+        });
+      }
+      throw new Error(`unexpected POST: ${path}`);
+    });
+    renderPanel({ flushGate: async () => "v1" });
+    const card = await screen.findByTestId("proposal-hunk-card");
+    fireEvent.click(within(card).getByTestId("proposal-hunk-discard"));
+    expect(
+      await screen.findByText(catalogText(de, "writing.workspace.proposals.errorAlreadyDecided")),
+    ).toBeTruthy();
+  });
+});
+
+describe("regenerate — create first, discard the stale row on success only", () => {
+  it("creates over the stored base before discarding the stale proposal", async () => {
+    listsByStatus.stale = [proposalRow({ status: "stale" })];
+    const order: string[] = [];
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === LIST_PATH) {
+        order.push("create");
+        return reply.post(LIST_PATH, 201, { proposal: proposalRow({ id: "p2" }) });
+      }
+      if (path === DISCARD_PROPOSAL_PATH) {
+        order.push("discard");
+        return reply.post(DISCARD_PROPOSAL_PATH, 200, proposalRow({ status: "discarded" }));
+      }
+      throw new Error(`unexpected POST: ${path}`);
+    });
+    renderPanel();
+    fireEvent.click(await screen.findByTestId("proposal-regenerate"));
+    await waitFor(() => expect(order).toEqual(["create", "discard"]));
+  });
+
+  it("a refused create keeps the stale card standing and discards nothing", async () => {
+    listsByStatus.stale = [proposalRow({ status: "stale" })];
+    let discards = 0;
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === LIST_PATH) {
+        return reply.post(LIST_PATH, 409, {
+          detail: "selection does not match the scene exactly once",
+        });
+      }
+      if (path === DISCARD_PROPOSAL_PATH) {
+        discards += 1;
+        return reply.post(DISCARD_PROPOSAL_PATH, 200, proposalRow({ status: "discarded" }));
+      }
+      throw new Error(`unexpected POST: ${path}`);
+    });
+    renderPanel();
+    fireEvent.click(await screen.findByTestId("proposal-regenerate"));
+    expect(
+      await screen.findByText(catalogText(de, "writing.workspace.proposals.errorSelection")),
+    ).toBeTruthy();
+    // The stale card itself survives the refused create — nothing was lost
+    // by asking, and the row was never discarded.
+    expect(screen.getByTestId("proposal-stale")).toBeTruthy();
+    expect(discards).toBe(0);
+  });
+
+  it("offers no regenerate once a hunk was accepted — the base can no longer resolve", async () => {
+    listsByStatus.stale = [
+      proposalRow({
+        status: "stale",
+        hunks: [
+          hunkRow({ status: "accepted", decided_at: "2026-12-01T11:00:00Z" }),
+          hunkRow({ id: "h2", ordinal: 1 }),
+        ],
+      }),
+    ];
+    renderPanel();
+    expect(await screen.findByTestId("proposal-stale")).toBeTruthy();
+    expect(screen.queryByTestId("proposal-regenerate")).toBeNull();
+    expect(screen.getByTestId("proposal-discard")).toBeTruthy();
+  });
+});
