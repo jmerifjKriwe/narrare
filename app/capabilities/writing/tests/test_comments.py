@@ -258,6 +258,35 @@ async def test_context_disambiguates_repeated_quote() -> None:
         assert first_hit["scene_version_id"] == second_hit["scene_version_id"]
 
 
+async def test_oversize_context_refused_boundary_accepted() -> None:
+    # The context fields cap at the shipped client's 64-char selection
+    # window: one char over is a schema refusal (nothing written), the
+    # boundary itself creates the comment.
+    async with _client() as client:
+        scene = await _create_scene(client, "Alpha bravo charlie.")
+
+        for field in ("context_before", "context_after"):
+            refused = await client.post(
+                f"/api/writing/scenes/{scene['id']}/comments",
+                json={"body": "note", "quote": "bravo", field: "x" * 65},
+            )
+            assert refused.status_code == 422, refused.text
+        assert await _comments(client, scene["id"]) == []
+        assert await _history(client, scene["id"]) == []
+
+        created = await _comment(
+            client,
+            scene["id"],
+            {
+                "body": "at the cap",
+                "quote": "bravo",
+                "context_before": "x" * 64,
+                "context_after": "y" * 64,
+            },
+        )
+        assert created["quote"] == "bravo"
+
+
 async def test_scene_level_comment_null_anchor_and_scene_moved_derived() -> None:
     async with _client() as client:
         scene = await _create_scene(client, ALPHA)
