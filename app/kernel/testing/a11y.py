@@ -6,6 +6,10 @@ live DOM and fails on any violation. It is deliberately unable to pass without
 having checked anything: a missing axe file, a script that never executed and
 an evaluate that returned no verdict are all failures — a check that cannot
 fail protects nothing.
+
+Before axe runs it waits for finite CSS transitions and animations to settle, so
+axe audits settled paint rather than mid-transition values; infinite animations
+are excluded so spinners do not block.
 """
 
 from pathlib import Path
@@ -78,6 +82,38 @@ _AXE_RUN = r"""
 }
 """
 
+# Finite transitions and animations are sampled by axe mid-flight otherwise:
+# a disabled control's opacity fading to enabled paints a contrast ratio no
+# settled frame ever shows. Infinite animations never settle by design, so
+# they are left out of the wait.
+_SETTLE_RUN = r"""
+() => new Promise((resolve) => {
+  const SETTLE_MS = 5000;
+  const runningFinite = () =>
+    document.getAnimations().filter(
+      (animation) =>
+        animation.playState === "running" &&
+        animation.effect?.getTiming().iterations !== Infinity,
+    );
+  let running = runningFinite().length;
+  let timer;
+  const finish = (result) => {
+    clearTimeout(timer);
+    resolve(result);
+  };
+  timer = setTimeout(() => resolve({ settled: false, running }), SETTLE_MS);
+  const check = () => {
+    running = runningFinite().length;
+    if (running === 0) {
+      finish({ settled: true, running: 0 });
+    } else {
+      requestAnimationFrame(check);
+    }
+  };
+  requestAnimationFrame(check);
+})
+"""
+
 
 def assert_accessible(page: Page, *, contrast_exempt_selector: str | None = None) -> None:
     """Fail unless ``page`` passes every WCAG A/AA rule axe-core checks.
@@ -90,9 +126,22 @@ def assert_accessible(page: Page, *, contrast_exempt_selector: str | None = None
     exercised: if axe flags no matching node, the exemption is stale and the
     check fails, so a feature that stops being below-AA cannot hide behind a
     dead exclusion. With no selector the floor is the whole page, as before.
+    Finite transitions and animations must settle before axe runs, so axe audits
+    settled paint, not mid-transition paint.
     """
     if not AXE_PATH.is_file():
         pytest.fail(f"axe-core is missing: expected {AXE_PATH} (run: pnpm --dir web install)")
+    try:
+        settled: object = page.evaluate(_SETTLE_RUN)
+    except Error as error:
+        pytest.fail(f"transition settle did not execute: {error}")
+    if not isinstance(settled, dict):
+        pytest.fail(f"transition settle did not execute: page.evaluate returned {settled!r}")
+    settle_report = cast("dict[str, object]", settled)
+    if settle_report.get("settled") is not True:
+        running = settle_report.get("running")
+        count = f", {running} still running" if running is not None else ""
+        pytest.fail(f"animations never settled on {page.url} after 5000ms{count}")
     # add_script_tag resolves only after the script has evaluated, so window.axe
     # exists when it returns; a page that blocked it anyway fails below.
     page.add_script_tag(path=str(AXE_PATH))

@@ -20,6 +20,7 @@ from app.capabilities.knowledge.repository import (
     EntityRepository,
     EntitySuggestionRepository,
     RelationRepository,
+    RunRepository,
 )
 from app.kernel.contracts.models import Entity, EntityRelation, Novel
 from app.kernel.contracts.voice_profile import VoiceProfileRepository
@@ -46,6 +47,7 @@ class KnowledgeServiceBase:
         self.suggestions = EntitySuggestionRepository(session, user_id)
         self.findings = ConsistencyFindingRepository(session, user_id)
         self.voice_profiles = VoiceProfileRepository(session, user_id)
+        self.runs = RunRepository(session, user_id)
 
     async def _own_novel(self, novel_id: UUID, message: str = "novel not found") -> Novel:
         """The novel or NotFoundError — every list below answers per novel.

@@ -119,6 +119,24 @@ def test_the_shelf_error_face_answers_a_refused_novels_ask(page: Page, installed
 def test_the_route_loading_face_stands_while_the_chunk_pends(page: Page, installed: Stack) -> None:
     """Held StatisticsPage chunk, in-app navigation: the loading face
     stands instead of a blank main while the chunk is awaited."""
+    # Warm the dev-server transform in a throwaway context first (#1412
+    # recurrence, PR #1427 CI at 7e09a0531): the post-release stage used to
+    # include the first Vite transform of the statistics graph, which under
+    # full-suite load blew the 90s budget while isolated runs take seconds.
+    # The measured page keeps a cold browser cache (its own context), so
+    # the request below still pends at the hold — only the server-side
+    # transform cache is warm, leaving download + mount as the timed stage.
+    browser = page.context.browser
+    assert browser is not None
+    warm_context = browser.new_context(locale="de-DE")
+    try:
+        warm = warm_context.new_page()
+        warm.goto(BASE + "/statistics")
+        expect(warm.get_by_role("heading", name=t("writing.statistics.title"))).to_be_visible(
+            timeout=90_000
+        )
+    finally:
+        warm_context.close()
     page.goto(BASE + "/")
     door = page.get_by_role("link", name=t("writing.shelf.banner.stats"))
     expect(door).to_be_visible(timeout=30_000)
@@ -129,16 +147,30 @@ def test_the_route_loading_face_stands_while_the_chunk_pends(page: Page, install
         expect(page.get_by_test_id("shell-route-loading")).to_be_visible(timeout=30_000)
         assert_accessible(page)
     finally:
-        _release(page, "**/*StatisticsPage*", held)
-    expect(page.get_by_test_id("shell-route-loading")).to_be_hidden(timeout=30_000)
-    # Post-release completion is chunk download/compile + StatisticsPage mount +
-    # its data asks; under full-suite/CI load it exceeded the 30s budget
-    # (CI e2e-suites shell job 152454070375 at 6d8aa459b; local verify-all on
-    # 441957e70) while isolated runs pass in seconds — the heading must still
-    # appear, with a budget that covers the load-driven tail.
+        # Synchronise the release on the chunk response itself (the settings
+        # suite's held-route pattern): the resumed download completing is
+        # the signal, not a wall-clock hope.
+        with page.expect_response(
+            lambda answer: "StatisticsPage" in answer.url and answer.request.method == "GET",
+            timeout=90_000,
+        ) as arrived:
+            _release(page, "**/*StatisticsPage*", held)
+    assert arrived.value.status == 200
+    # One mount stage, one wait: the heading is the mount signal (the
+    # fallback unmounts with it), so no second sequential budget stacks on
+    # top. Measured derivation for this budget: with the transform warm and
+    # every response in (chunk + submodules + setup-status all landed by
+    # 4.1s in the instrumented leg failure), the mount itself is under
+    # 0.5s of browser work — but whole-machine stall windows under the
+    # 2-worker leg inflate seconds-fast neighbours to ~90s wall (CI run
+    # 49579376420: the gw1 neighbour took 91s; local leg: mount still
+    # pending 90s after its last input). 240s is ~2.6x the largest stall
+    # quantum observed; the face-hidden check after the heading is then a
+    # consistency assert, not a stage.
     expect(page.get_by_role("heading", name=t("writing.statistics.title"))).to_be_visible(
-        timeout=90_000
+        timeout=240_000
     )
+    expect(page.get_by_test_id("shell-route-loading")).to_be_hidden(timeout=30_000)
 
 
 def test_the_pending_face_stands_while_the_setup_gate_pends(page: Page, installed: Stack) -> None:
