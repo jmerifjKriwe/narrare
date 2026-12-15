@@ -3,7 +3,7 @@
  * edit and delete over the primitives and the shared form state.
  */
 
-import { useId, useRef, useState, type RefObject } from "react";
+import { useRef, useState, type RefObject } from "react";
 import type { Chapter, TimelineEvent } from "@shell/lib/api/client";
 import { useTranslation } from "@shell/lib/i18n";
 import {
@@ -15,19 +15,19 @@ import { FOCUS } from "@shell/ui/card";
 import { Input } from "@shell/ui/input";
 import { Select } from "@shell/ui/select";
 import { useEscapeRefusal } from "@shell/ui/modalKeys";
+import { ConfirmDialog } from "@shell/ui/dialog";
 import {
   CONFIRM_PANEL,
   DATE_MAX,
-  FORM_PANEL,
-  SERIF,
+  FORM_HEADING_CLASS,
   TITLE_MAX,
   ConfirmBadge,
   ConfirmFooter,
   ErrorLine,
   FormFooter,
-  FormHeader,
-  Modal,
   NamesEditor,
+  PlanningFormDialog,
+  formCrossClassName,
 } from "./timelinePrimitives";
 import type { EventFormState } from "./eventForm";
 import { committedNames, eventChanges, eventFormState, parsePosition } from "./eventForm";
@@ -67,7 +67,6 @@ export function CreateEventDialog({
   const escapeRefusal = useEscapeRefusal(busy, dirty);
 
   const titleRef = useRef<HTMLInputElement | null>(null);
-  const headingId = useId();
 
   const positionText = form.positionInput.trim();
   const positionInvalid = positionText !== "" && parsePosition(positionText) === null;
@@ -92,22 +91,18 @@ export function CreateEventDialog({
   }
 
   return (
-    <Modal
+    <PlanningFormDialog
+      title={t("planning.crud.createTitle")}
+      held={busy || dirty}
+      crossClassName={formCrossClassName(busy || dirty)}
       openerId={openerId}
-      role="dialog"
-      headingId={headingId}
-      onDismiss={() => {
-        if (!busy && !dirty) onClose();
-      }}
-      {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
-      scrimDismiss
-      focusRef={titleRef}
-      panelClassName={FORM_PANEL}
-      backdropTestId="modal-scrim-create-event"
-      {...(survivorFocusId !== undefined ? { survivorFocusId } : {})}
-      {...(retiredRef !== undefined ? { retiredRef } : {})}
+      onClose={onClose}
+      refusal={escapeRefusal}
+      initialFocusRef={titleRef}
+      scrimTestId="modal-scrim-create-event"
+      survivorFocusId={survivorFocusId}
+      retiredRef={retiredRef}
     >
-      <FormHeader headingId={headingId} title={t("planning.crud.createTitle")} busy={busy} dirty={dirty} onClose={onClose} />
       <EventFields
         form={form}
         onChange={(patch) => setForm((previous) => ({ ...previous, ...patch }))}
@@ -118,7 +113,7 @@ export function CreateEventDialog({
       />
       {error && <ErrorLine message={t("planning.crud.error")} onRetry={save} />}
       <FormFooter busy={busy} saveLabel={t("planning.crud.save")} onClose={onClose} onSave={save} />
-    </Modal>
+    </PlanningFormDialog>
   );
 }
 
@@ -162,7 +157,6 @@ export function EditEventDialog({
   const escapeRefusal = useEscapeRefusal(busy, dirty);
 
   const titleRef = useRef<HTMLInputElement | null>(null);
-  const headingId = useId();
 
   const positionText = form.positionInput.trim();
   const positionInvalid = positionText !== "" && parsePosition(positionText) === null;
@@ -180,23 +174,19 @@ export function EditEventDialog({
   }
 
   return (
-    <Modal
+    <PlanningFormDialog
+      title={t("planning.crud.editTitle")}
+      held={busy || dirty}
+      crossClassName={formCrossClassName(busy || dirty)}
       openerId={openerId}
-      role="dialog"
-      headingId={headingId}
-      onDismiss={() => {
-        if (!busy && !dirty && !suspended) onClose();
-      }}
-      {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
-      scrimDismiss
-      focusRef={titleRef}
-      panelClassName={FORM_PANEL}
-      backdropTestId="modal-scrim-edit-event"
+      onClose={onClose}
+      refusal={escapeRefusal}
+      initialFocusRef={titleRef}
+      scrimTestId="modal-scrim-edit-event"
       suspended={suspended}
-      {...(survivorFocusId !== undefined ? { survivorFocusId } : {})}
-      {...(retiredRef !== undefined ? { retiredRef } : {})}
+      survivorFocusId={survivorFocusId}
+      retiredRef={retiredRef}
     >
-      <FormHeader headingId={headingId} title={t("planning.crud.editTitle")} busy={busy} dirty={dirty} onClose={onClose} />
       <EventFields
         form={form}
         onChange={(patch) => setForm((previous) => ({ ...previous, ...patch }))}
@@ -218,7 +208,7 @@ export function EditEventDialog({
       >
         {t("planning.crud.remove")}
       </button>
-    </Modal>
+    </PlanningFormDialog>
   );
 }
 
@@ -350,8 +340,6 @@ export function DeleteEventDialog({
   const escapeRefusal = useEscapeRefusal(busy, false);
 
   const cancelRef = useRef<HTMLButtonElement | null>(null);
-  const headingId = useId();
-  const bodyId = useId();
 
   function confirm() {
     setError(false);
@@ -362,31 +350,23 @@ export function DeleteEventDialog({
   }
 
   return (
-    <Modal
+    <ConfirmDialog
+      title={t("planning.crud.deleteTitle")}
+      body={t("planning.crud.deleteBody", { title: event.title })}
+      headingClassName={FORM_HEADING_CLASS}
+      badge={<ConfirmBadge icon="trash" />}
+      closeLabel={t("planning.crud.close")}
       openerId={openerId}
-      role="alertdialog"
-      headingId={headingId}
-      bodyId={bodyId}
-      onDismiss={() => {
-        if (!busy) onCancel();
-      }}
-      {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
-      scrimDismiss={false}
-      focusRef={cancelRef}
-      panelClassName={CONFIRM_PANEL}
-      backdropTestId="modal-scrim-delete-event"
+      busy={busy}
+      guardBusy
+      onClose={onCancel}
+      refusal={escapeRefusal}
+      cancelRef={cancelRef}
+      scrimTestId="modal-scrim-delete-event"
+      panelClassName={`${CONFIRM_PANEL} [overscroll-behavior:contain]`}
       survivorFocusId={fallbackFocusId}
-      {...(retiredRef !== undefined ? { retiredRef } : {})}
+      retiredRef={retiredRef}
     >
-      <ConfirmBadge icon="trash" />
-      <div>
-        <h2 id={headingId} className={`${SERIF} text-body font-semibold text-foreground`}>
-          {t("planning.crud.deleteTitle")}
-        </h2>
-        <p id={bodyId} className="mt-0.5 text-meta leading-snug text-muted">
-          {t("planning.crud.deleteBody", { title: event.title })}
-        </p>
-      </div>
       {error && <ErrorLine message={t("planning.crud.deleteError")} onRetry={confirm} />}
       <ConfirmFooter
         busy={busy}
@@ -397,6 +377,6 @@ export function DeleteEventDialog({
         onConfirm={confirm}
         cancelRef={cancelRef}
       />
-    </Modal>
+    </ConfirmDialog>
   );
 }

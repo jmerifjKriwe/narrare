@@ -43,15 +43,7 @@
  * (the light stage's pencil; the dark's `draw` yields to the light).
  */
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type ReactNode,
-} from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 
 import { useTranslation } from "../lib/i18n";
 import { LanguageChip } from "../lib/language";
@@ -64,6 +56,7 @@ import { usePageTitleValue } from "../lib/pageTitle";
 import { initialsFrom, useChromeNovels } from "./chrome";
 import { HelpCentreDialog } from "./HelpCentreDialog";
 import { FOCUS, SERIF } from "../ui/card";
+import { Menu, type MenuEntry } from "../ui/menu";
 
 /**
  * The user block (W7 Task 3) — the settings-allgemein draft's wired tile.
@@ -102,207 +95,127 @@ function UserBlock() {
   // The menu owns Escape while it stands — the shell registry tells the page
   // under the chrome, whose ghost would otherwise eat the first press (#1135).
   useShellOverlay(open);
-  const menuId = useId();
-  const wrapperRef = useRef<HTMLDivElement | null>(null);
-  const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  const itemCount = 3; // the walk: the two profile doors and Einstellungen
 
-  const close = useCallback((returnFocus: boolean) => {
-    setOpen(false);
-    if (returnFocus) triggerRef.current?.focus();
-  }, []);
-
-  /** One door: close with the focus returned, then walk to the settings
-   *  surface at the row's own section address. */
+  /** One door: the shared Menu closes back onto the trigger on select; this
+   *  walks to the settings surface at the row's own section address. */
   function go(hash?: string) {
-    close(true);
     void navigate({ to: "/settings", ...(hash !== undefined ? { hash } : {}) });
   }
 
-  // While the menu stands: Escape closes innermost-first, an outside press
-  // closes without stealing focus — the quick menu's discipline.
-  useEffect(() => {
-    if (!open) return;
-    function onKey(event: globalThis.KeyboardEvent) {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      close(true);
-    }
-    function onDown(event: MouseEvent) {
-      if (wrapperRef.current && !wrapperRef.current.contains(event.target as Node)) {
-        setOpen(false);
-      }
-    }
-    document.addEventListener("keydown", onKey);
-    document.addEventListener("mousedown", onDown);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.removeEventListener("mousedown", onDown);
-    };
-  }, [open, close]);
-
-  // Opening moves focus to the menu's first row — the draft's lead.
-  useEffect(() => {
-    if (open) itemRefs.current[0]?.focus();
-  }, [open]);
-
-  /** The trigger's keyboard: ArrowDown/ArrowUp open the menu. */
-  function triggerKey(event: KeyboardEvent<HTMLButtonElement>) {
-    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-    event.preventDefault();
-    setOpen(true);
-  }
-
-  /** The rows' keyboard — the walk described above. */
-  function itemKey(event: KeyboardEvent<HTMLButtonElement>, at: number) {
-    let next: number;
-    if (event.key === "ArrowDown") next = (at + 1) % itemCount;
-    else if (event.key === "ArrowUp") next = (at - 1 + itemCount) % itemCount;
-    else if (event.key === "Home") next = 0;
-    else if (event.key === "End") next = itemCount - 1;
-    else if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      event.currentTarget.click();
-      return;
-    } else if (event.key === "Tab") {
-      close(true);
-      return;
-    } else return;
-    event.preventDefault();
-    itemRefs.current[next]?.focus();
-  }
-
-  const itemClass = (active: boolean) =>
-    `flex w-full items-center justify-between gap-2 rounded-[var(--radius-sm)] px-4 py-2 text-left text-meta transition-colors ${FOCUS} ${
-      active ? "bg-surface-container font-semibold text-primary" : "text-foreground hover:bg-surface-container"
-    }`;
-
-  return (
-    <div ref={wrapperRef} className="relative">
-      <button
-        type="button"
-        ref={triggerRef}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={menuId}
-        aria-label={t("shell.rail.user.named", { name: userNameLabel })}
-        onClick={() => setOpen((previous) => !previous)}
-        onKeyDown={triggerKey}
-        title={t("shell.rail.user.named", { name: userNameLabel })}
-        className={`flex items-center gap-2 rounded-[var(--radius-sm)] border border-border bg-surface-container-low py-1 pl-1.5 pr-2 text-left transition-colors hover:border-outline-variant ${FOCUS}`}
-      >
-        {/* The initials chip: a presentational duplicate of the name beside
-            it — the label below carries the same glyphs (the switcher's
-            contract, „Aktives Buch: {monogram} {title}"), so what the tile
-            shows is what the name says (WCAG 2.5.3). */}
-        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-soft text-eyebrow font-bold text-primary">
-          {initials ?? <Icon name="person" size={14} />}
+  // Task 11: the menu renders through the shared Menu with the drafted
+  // faces carried verbatim by its replacement slots. The bespoke panel's
+  // `py-1` rows wrapper cannot wrap Menu rows, so its 4px top and bottom
+  // stand as h-1 spacer rows with the same geometry; each row's meta span
+  // keeps its own drafted class inside the Menu's one meta wrapper. The
+  // sign-out stays a bare content block, honestly disabled — the local
+  // instance holds no cloud session to end, and the note says so instead
+  // of pretending (the inks stay on the AA pairs the tokens gate pins).
+  const items: MenuEntry[] = [
+    {
+      type: "header",
+      key: "user-info",
+      content: (
+        <>
+          <div className="truncate text-label font-semibold leading-tight text-foreground">{userName}</div>
+          {email !== null && (
+            <div className="mt-0.5 truncate font-mono text-eyebrow text-muted">{email}</div>
+          )}
+        </>
+      ),
+    },
+    { type: "content", key: "rows-top", content: <div aria-hidden="true" className="h-1" /> },
+    {
+      key: "author",
+      label: t("shell.menu.authorName"),
+      meta: <span className="text-eyebrow text-muted">{t("shell.menu.profileMeta")}</span>,
+      onSelect: () => go("profil-sektion"),
+    },
+    {
+      key: "goal",
+      label: t("shell.menu.goal"),
+      meta: (
+        <span className="font-mono text-eyebrow text-muted">
+          {goal !== null ? t("shell.menu.goalMeta", { count: goal }) : "—"}
         </span>
-        {/* The space keeps the initials and the name separate words in the
-            visible text — the name carries both, in order. Without it the
-            concatenated „EQErika Quell" is one pseudo-word no label can
-            contain, and label-in-name (WCAG 2.5.3) reads the tile as
-            mislabelled — the switcher's own finding, here too. */}
-        {" "}
-        <span className="hidden max-w-[10rem] truncate text-meta font-medium text-foreground sm:inline">{userName}</span>
-        <span className="text-muted">
-          <Icon name={open ? "expandLess" : "chevronDown"} size={14} />
+      ),
+      onSelect: () => go("tagesziel-feld"),
+    },
+    {
+      key: "settings",
+      label: (
+        <span className="flex items-center gap-2">
+          {onSettings && (
+            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-primary" />
+          )}
+          {t("shell.menu.settings")}
         </span>
-      </button>
-      {open && (
-        <div
-          id={menuId}
-          role="menu"
-          aria-label={t("shell.rail.user")}
-          className="absolute right-0 top-full z-50 mt-1.5 w-80 rounded-[var(--radius-control)] border border-border bg-surface-container-lowest py-2 shadow-overlay"
-        >
-          {/* The user info header — the row's own answers, mono email. */}
-          <div className="mb-1 border-b border-rule px-4 py-2.5">
-            <div className="truncate text-label font-semibold leading-tight text-foreground">{userName}</div>
-            {email !== null && (
-              <div className="mt-0.5 truncate font-mono text-eyebrow text-muted">{email}</div>
-            )}
+      ),
+      active: onSettings,
+      meta: onSettings ? (
+        <span className="text-eyebrow text-primary">{t("shell.menu.settingsActive")}</span>
+      ) : undefined,
+      onSelect: () => go(),
+    },
+    { type: "content", key: "rows-bottom", content: <div aria-hidden="true" className="h-1" /> },
+    { type: "separator", key: "signout-rule" },
+    {
+      type: "content",
+      key: "signout",
+      content: (
+        <div className="px-4 py-2">
+          <div className="flex cursor-not-allowed items-center justify-between text-muted">
+            <span className="font-normal line-through">{t("shell.menu.signOut")}</span>
+            <span className="rounded-[var(--radius-sm)] bg-card px-1.5 py-0.5 text-eyebrow font-bold uppercase tracking-wider text-muted">
+              {t("shell.menu.localBadge")}
+            </span>
           </div>
-          <div className="py-1">
-            <button
-              type="button"
-              role="menuitem"
-              ref={(node) => {
-                itemRefs.current[0] = node;
-              }}
-              onKeyDown={(event) => itemKey(event, 0)}
-              onClick={() => go("profil-sektion")}
-              className={itemClass(false)}
-            >
-              <span>{t("shell.menu.authorName")}</span>
-              <span className="text-eyebrow text-muted">{t("shell.menu.profileMeta")}</span>
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              ref={(node) => {
-                itemRefs.current[1] = node;
-              }}
-              onKeyDown={(event) => itemKey(event, 1)}
-              onClick={() => go("tagesziel-feld")}
-              className={itemClass(false)}
-            >
-              <span>{t("shell.menu.goal")}</span>
-              {/* The row's real goal, the dash when none stands — never a
-                  mock figure (the draft's 500 W is its example row). */}
-              <span className="font-mono text-eyebrow text-muted">
-                {goal !== null ? t("shell.menu.goalMeta", { count: goal }) : "—"}
-              </span>
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              aria-current={onSettings ? "true" : undefined}
-              ref={(node) => {
-                itemRefs.current[2] = node;
-              }}
-              onKeyDown={(event) => itemKey(event, 2)}
-              onClick={() => go()}
-              className={itemClass(onSettings)}
-            >
-              <span className="flex items-center gap-2">
-                {onSettings && (
-                  <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-primary" />
-                )}
-                {t("shell.menu.settings")}
-              </span>
-              {onSettings && (
-                <span className="text-eyebrow text-primary">{t("shell.menu.settingsActive")}</span>
-              )}
-            </button>
-          </div>
-          <div aria-hidden="true" className="mx-0 my-1 border-t border-rule" />
-          {/* Abmelden: honestly disabled — the local instance holds no
-              cloud session to end. Out of the walk, the note carries the
-              reason (the draft's LOKAL row and its box). The inks stay on
-              the AA pairs the tokens gate pins: the muted row over the
-              menu's lowest ground (the 60% dim composites the ink to
-              2.6:1 dark, 2.4:1 light — the strike-through and the cursor
-              carry the disabled reading), the muted badge on the card
-              ground (soft measures 3.99:1 dark and 4.46:1 light). */}
-          <div className="px-4 py-2">
-            <div className="flex cursor-not-allowed items-center justify-between text-muted">
-              <span className="font-normal line-through">{t("shell.menu.signOut")}</span>
-              <span className="rounded-[var(--radius-sm)] bg-card px-1.5 py-0.5 text-eyebrow font-bold uppercase tracking-wider text-muted">
-                {t("shell.menu.localBadge")}
-              </span>
-            </div>
-            <div className="mt-2 rounded-[var(--radius-sm)] border border-rule bg-panel p-2.5 text-eyebrow leading-relaxed text-muted">
-              {t("shell.menu.localNote")}
-            </div>
+          <div className="mt-2 rounded-[var(--radius-sm)] border border-rule bg-panel p-2.5 text-eyebrow leading-relaxed text-muted">
+            {t("shell.menu.localNote")}
           </div>
         </div>
-      )}
-    </div>
+      ),
+    },
+  ];
+
+  return (
+    <Menu
+      label={t("shell.rail.user")}
+      triggerLabel={t("shell.rail.user.named", { name: userNameLabel })}
+      triggerTitle={t("shell.rail.user.named", { name: userNameLabel })}
+      triggerClassName={`flex items-center gap-2 rounded-[var(--radius-sm)] border border-border bg-surface-container-low py-1 pl-1.5 pr-2 text-left transition-colors hover:border-outline-variant ${FOCUS}`}
+      triggerContent={
+        <>
+          {/* The initials chip: a presentational duplicate of the name beside
+              it — the label below carries the same glyphs (the switcher's
+              contract, „Aktives Buch: {monogram} {title}"), so what the tile
+              shows is what the name says (WCAG 2.5.3). */}
+          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-soft text-eyebrow font-bold text-primary">
+            {initials ?? <Icon name="person" size={14} />}
+          </span>
+          {/* The space keeps the initials and the name separate words in the
+              visible text — the name carries both, in order. Without it the
+              concatenated „EQErika Quell" is one pseudo-word no label can
+              contain, and label-in-name (WCAG 2.5.3) reads the tile as
+              mislabelled — the switcher's own finding, here too. */}
+          {" "}
+          <span className="hidden max-w-[10rem] truncate text-meta font-medium text-foreground sm:inline">{userName}</span>
+        </>
+      }
+      panelClassName="absolute right-0 top-full z-50 mt-1.5 w-80 rounded-[var(--radius-control)] border border-border bg-surface-container-lowest py-2 shadow-overlay"
+      itemClassName={({ active }) =>
+        `flex w-full items-center justify-between gap-2 rounded-[var(--radius-sm)] px-4 py-2 text-left text-meta transition-colors ${FOCUS} ${
+          active ? "bg-surface-container font-semibold text-primary" : "text-foreground hover:bg-surface-container"
+        }`
+      }
+      metaClassName=""
+      separatorClassName="mx-0 my-1 border-t border-rule"
+      headerEntryClassName="mb-1 border-b border-rule px-4 py-2.5"
+      open={open}
+      onOpenChange={setOpen}
+      items={items}
+    />
   );
 }
-
 export function TopBar({
   railDoor,
   inert = false,

@@ -886,3 +886,90 @@ describe("Task 7: the create dialog's fields ride the shared control face (D8)",
     );
   });
 });
+
+describe("Task 3 pins: the create dialog's shared-Dialog face (the filmed face)", () => {
+  // Literal class contracts, independent of the implementation consts:
+  // the entity-interview film shows this dialog, so its panel, heading,
+  // badge and cross must come through the shared Dialog class-identical.
+  const CREATE_PANEL_PIN =
+    "max-h-[calc(100vh-2rem)] w-full max-w-xl space-y-3 overflow-y-auto rounded-[var(--radius-control)] border border-border bg-panel p-5 shadow-overlay [overscroll-behavior:contain]";
+  const SCRIM_PIN =
+    "fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[1px] [overscroll-behavior:contain]";
+  const BADGE_PIN =
+    "shrink-0 rounded-[var(--radius-sm)] bg-surface-container-high px-2 py-0.5 text-meta font-medium text-foreground";
+  const CROSS_PIN =
+    "flex h-6 w-6 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
+
+  it("manual face: exact panel/scrim, serif heading, source badge beside it, one cross held while dirty, landing on the name", () => {
+    const Harness = harness((close) => (
+      <EntityCreateDialog novelId={NOVEL_ID} entities={ENTITIES} openerId="opener" onClose={close} />
+    ));
+    mount(Harness);
+    openDialog();
+    const panel = screen.getByTestId("entity-create-dialog");
+    expect(panel.className).toBe(CREATE_PANEL_PIN);
+    expect(screen.getByTestId("modal-scrim").className).toBe(SCRIM_PIN);
+    const heading = screen.getByRole("heading", { name: catalogText(de, "knowledge.create.title") });
+    expect(heading.className).toBe("[font-family:var(--font-serif)] text-body font-semibold text-foreground");
+    expect(panel.getAttribute("aria-labelledby")).toBe(heading.id);
+    const badge = screen.getByText(catalogText(de, "knowledge.create.manualBadge"));
+    expect(badge.className).toBe(BADGE_PIN);
+    // Beside placement: badge and heading share one flex group.
+    expect(badge.parentElement).toBe(heading.parentElement);
+    expect(heading.parentElement?.className).toBe("flex min-w-0 items-center gap-2");
+    expect(document.activeElement).toBe(screen.getByTestId("entity-create-name"));
+    const crosses = screen.getAllByRole("button", { name: catalogText(de, "knowledge.crud.close") });
+    expect(crosses).toHaveLength(1);
+    const cross = crosses[0] as HTMLButtonElement;
+    expect(cross.disabled).toBe(false);
+    expect(cross.className.trim()).toBe(CROSS_PIN);
+    fireEvent.change(screen.getByTestId("entity-create-name"), { target: { value: "Nevada" } });
+    expect(cross.disabled).toBe(true);
+    expect(cross.className.trim()).toBe(CROSS_PIN + " cursor-not-allowed opacity-50");
+    expect(screen.getAllByRole("button", { name: catalogText(de, "knowledge.crud.close") })).toHaveLength(1);
+  });
+
+  it("interview face: the interview badge stands beside the heading and the untouched prefill leaves the cross enabled", () => {
+    const Harness = harness((close) => (
+      <EntityCreateDialog
+        novelId={NOVEL_ID}
+        entities={ENTITIES}
+        openerId="opener"
+        onClose={close}
+        source="interview"
+        prefill={INTERVIEW_PREFILL}
+      />
+    ));
+    mount(Harness);
+    openDialog();
+    const heading = screen.getByRole("heading", { name: catalogText(de, "knowledge.create.title") });
+    const badge = screen.getByText(catalogText(de, "knowledge.create.sourceInterview"));
+    expect(badge.className).toBe(BADGE_PIN);
+    expect(badge.parentElement).toBe(heading.parentElement);
+    expect((screen.getByRole("button", { name: catalogText(de, "knowledge.crud.close") }) as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
+describe("Task 3 sanctioned delta: the create footer pair rides the shared Button at the sm rung", () => {
+  // Same measurement as the CRUD footers (see crudDialogs pins): bespoke
+  // row 31.04px -> sm 32px. The filmed face otherwise stays identical.
+  it("cancel secondary and save primary, both h-8, exact labels and gating", () => {
+    const Harness = harness((close) => (
+      <EntityCreateDialog novelId={NOVEL_ID} entities={ENTITIES} openerId="opener" onClose={close} />
+    ));
+    mount(Harness);
+    openDialog();
+    const cancel = screen.getByTestId("entity-create-cancel");
+    const save = screen.getByTestId("entity-create-save");
+    expect(cancel.className).toContain("h-8");
+    expect(cancel.className).toContain("border-border");
+    expect(cancel.className).toContain("bg-card");
+    expect(cancel.textContent?.trim()).toBe(catalogText(de, "knowledge.crud.cancel"));
+    expect(save.className).toContain("h-8");
+    expect(save.className).toContain("bg-primary");
+    expect(save.className).toContain("hover:bg-primary/90");
+    expect(save.className).not.toContain("py-1.5");
+    expect(save.textContent?.trim()).toBe(catalogText(de, "knowledge.create.save"));
+    expect((save as HTMLButtonElement).disabled).toBe(true);
+  });
+});

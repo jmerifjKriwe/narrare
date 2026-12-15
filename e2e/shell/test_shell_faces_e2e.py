@@ -30,6 +30,7 @@ test releases it itself — no sleeping handler that could let a face pass
 vacuously. Every face carries its visibility assertions and the axe floor.
 """
 
+import re
 import time
 from contextlib import suppress
 from typing import TYPE_CHECKING
@@ -118,6 +119,24 @@ def test_the_shelf_error_face_answers_a_refused_novels_ask(page: Page, installed
 def test_the_route_loading_face_stands_while_the_chunk_pends(page: Page, installed: Stack) -> None:
     """Held StatisticsPage chunk, in-app navigation: the loading face
     stands instead of a blank main while the chunk is awaited."""
+    # Warm the dev-server transform in a throwaway context first (#1412
+    # recurrence, PR #1427 CI at 7e09a0531): the post-release stage used to
+    # include the first Vite transform of the statistics graph, which under
+    # full-suite load blew the 90s budget while isolated runs take seconds.
+    # The measured page keeps a cold browser cache (its own context), so
+    # the request below still pends at the hold — only the server-side
+    # transform cache is warm, leaving download + mount as the timed stage.
+    browser = page.context.browser
+    assert browser is not None
+    warm_context = browser.new_context(locale="de-DE")
+    try:
+        warm = warm_context.new_page()
+        warm.goto(BASE + "/statistics")
+        expect(warm.get_by_role("heading", name=t("writing.statistics.title"))).to_be_visible(
+            timeout=90_000
+        )
+    finally:
+        warm_context.close()
     page.goto(BASE + "/")
     door = page.get_by_role("link", name=t("writing.shelf.banner.stats"))
     expect(door).to_be_visible(timeout=30_000)
@@ -128,10 +147,30 @@ def test_the_route_loading_face_stands_while_the_chunk_pends(page: Page, install
         expect(page.get_by_test_id("shell-route-loading")).to_be_visible(timeout=30_000)
         assert_accessible(page)
     finally:
-        _release(page, "**/*StatisticsPage*", held)
+        # Synchronise the release on the chunk response itself (the settings
+        # suite's held-route pattern): the resumed download completing is
+        # the signal, not a wall-clock hope.
+        with page.expect_response(
+            lambda answer: "StatisticsPage" in answer.url and answer.request.method == "GET",
+            timeout=90_000,
+        ) as arrived:
+            _release(page, "**/*StatisticsPage*", held)
+    assert arrived.value.status == 200
+    # One mount stage, one wait: the heading is the mount signal (the
+    # fallback unmounts with it), so no second sequential budget stacks on
+    # top. Measured derivation for this budget: with the transform warm and
+    # every response in (chunk + submodules + setup-status all landed by
+    # 4.1s in the instrumented leg failure), the mount itself is under
+    # 0.5s of browser work — but whole-machine stall windows under the
+    # 2-worker leg inflate seconds-fast neighbours to ~90s wall (CI run
+    # 49579376420: the gw1 neighbour took 91s; local leg: mount still
+    # pending 90s after its last input). 240s is ~2.6x the largest stall
+    # quantum observed; the face-hidden check after the heading is then a
+    # consistency assert, not a stage.
     expect(page.get_by_role("heading", name=t("writing.statistics.title"))).to_be_visible(
-        timeout=30_000
+        timeout=240_000
     )
+    expect(page.get_by_test_id("shell-route-loading")).to_be_hidden(timeout=30_000)
 
 
 def test_the_pending_face_stands_while_the_setup_gate_pends(page: Page, installed: Stack) -> None:
@@ -149,3 +188,23 @@ def test_the_pending_face_stands_while_the_setup_gate_pends(page: Page, installe
     expect(page.get_by_role("heading", name=t("writing.statistics.title"))).to_be_visible(
         timeout=30_000
     )
+
+
+def test_the_language_menu_marks_the_current_language(page: Page, installed: Stack) -> None:
+    """Task 11: the chrome language menu carries the radio state — the
+    current language (Deutsch on the installed stack) is checked, the
+    others are not, and Escape folds the menu back onto the chip."""
+    page.goto(BASE + "/")
+    chip = page.get_by_role("button", name=re.compile("Sprache"))
+    expect(chip).to_be_visible(timeout=30_000)
+    chip.click()
+    menu = page.get_by_role("menu", name=t("shell.language"))
+    expect(menu).to_be_visible()
+    current = menu.get_by_role("menuitemradio", name=re.compile("Deutsch"))
+    expect(current).to_have_attribute("aria-checked", "true")
+    other = menu.get_by_role("menuitemradio", name=re.compile("English"))
+    expect(other).to_have_attribute("aria-checked", "false")
+    assert_accessible(page)
+    page.keyboard.press("Escape")
+    expect(menu).to_have_count(0)
+    expect(chip).to_be_focused()

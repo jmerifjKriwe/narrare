@@ -41,8 +41,10 @@ import { useEffect, useId, useRef, useState, type Ref } from "react";
 
 import type { Chapter } from "@shell/lib/api/client";
 import { useTranslation } from "@shell/lib/i18n";
-import { Icon } from "@shell/ui/icons";
-import { useEscapeRefusal, useModalKeys } from "@shell/ui/modalKeys";
+import { useEscapeRefusal } from "@shell/ui/modalKeys";
+import { ConfirmBadge, ConfirmDialog, ConfirmFooter, Dialog, FORM_HEADING_CLASS } from "@shell/ui/dialog";
+import { ErrorLine as SharedErrorLine } from "@shell/ui/feedback";
+import { Button } from "@shell/ui/button";
 
 import {
   sceneTitle,
@@ -77,29 +79,7 @@ export function Spinner({ tone = "primary" }: { tone?: "primary" | "danger" | "m
  *  goal setters and the book settings speak the same family. */
 export function ErrorLine({ message, onRetry }: { message: string; onRetry: () => void }) {
   const t = useTranslation();
-  return (
-    <div
-      role="alert"
-      className="rounded-[var(--radius-control)] border border-rule border-l-2 border-l-danger bg-surface-container-lowest p-2.5 text-left"
-    >
-      <div className="flex items-start gap-1.5">
-        <span className="mt-0.5 shrink-0 text-danger">
-          <Icon name="warning" size={14} />
-        </span>
-        <div className="flex-1">
-          <p className="text-meta leading-tight text-foreground">{message}</p>
-          <button
-            type="button"
-            onClick={onRetry}
-            className={`mt-1 inline-flex items-center gap-1 text-meta font-medium text-primary underline underline-offset-2 transition-colors hover:text-foreground ${FOCUS}`}
-          >
-            {t("writing.shelf.error.retry")}
-            <Icon name="refresh" size={12} />
-          </button>
-        </div>
-      </div>
-    </div>
-  );
+  return <SharedErrorLine message={message} retryLabel={t("writing.shelf.error.retry")} onRetry={onRetry} />;
 }
 
 /** One labelled field — the dialog's input geometry. */
@@ -173,24 +153,19 @@ export function TreeEditDialog({
   const dirty =
     title !== storedTitle || setting !== storedSetting || storyTime !== storedStoryTime;
 
-  const panelRef = useRef<HTMLDivElement | null>(null);
   const titleRef = useRef<HTMLInputElement | null>(null);
   const headingId = useId();
 
-  // Focus lands on the title field (the rename's own answer); every close
-  // returns it to the opener — a trigger the write retired is not focused.
+  // The shared Dialog lands focus on the title field (the rename's own
+  // answer) and returns it to the opener; the edit only keeps the opened
+  // title selected, as bespoke did.
   useEffect(() => {
-    titleRef.current?.focus();
     titleRef.current?.select();
-    return () => {
-      document.getElementById(openerId)?.focus();
-    };
-  }, [openerId]);
+  }, []);
 
   // The edit's Escape hold (#1024): a running write or standing answers
   // speak the reason instead of holding the key silently.
   const escapeRefusal = useEscapeRefusal(busy, dirty);
-  const escapeNotice = useModalKeys(panelRef, onClose, { ...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {}) });
 
   function save() {
     setError(false);
@@ -217,38 +192,27 @@ export function TreeEditDialog({
     }
   }
 
+  // The shared Dialog shell (Issue #1397 Task 8): the bespoke panel
+  // face verbatim plus the sanctioned overscroll gain; the Dialog cross
+  // carries the bespoke string and the busy/dirty hold, the dirty rule
+  // holds the scrim, and the refusal speaks on Escape. The footer pair
+  // rides the shared Button at sm (measured bespoke row 31.04px -> the
+  // h-8 rung, §3(a)) — the save's busy word swaps through busyLabel.
   return (
-    <div
-      role="presentation"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[1px]"
-      onMouseDown={(event) => {
-        // The dirty rule: a press outside is not an answer while typed
-        // changes stand — the delete confirm's calm, re-owned for the edit.
-        if (event.target === event.currentTarget && !busy && !dirty) onClose();
-      }}
+    <Dialog
+      title={t(scene === null ? "writing.workspace.crud.editChapterTitle" : "writing.workspace.crud.editSceneTitle")}
+      headingId={headingId}
+      headingClassName={`${SERIF} text-body font-semibold text-foreground`}
+      closeLabel={t("writing.workspace.crud.close")}
+      closeDisabled={busy || dirty}
+      crossClassName={`rounded-[var(--radius-sm)] p-0.5 text-muted transition-colors hover:text-foreground ${FOCUS} ${busy || dirty ? "cursor-not-allowed opacity-50" : ""}`}
+      panelClassName="w-full max-w-sm space-y-3 rounded-[var(--radius-control)] border border-border bg-panel p-5 shadow-overlay [overscroll-behavior:contain]"
+      scrimDismiss={!busy && !dirty}
+      {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
+      openerId={openerId}
+      onClose={onClose}
+      initialFocusRef={titleRef}
     >
-      <div
-        ref={panelRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={headingId}
-        className="w-full max-w-sm space-y-3 rounded-[var(--radius-control)] border border-border bg-panel p-5 shadow-overlay"
-      >
-        <div className="flex items-start justify-between gap-2">
-          <h2 id={headingId} className={`${SERIF} text-body font-semibold text-foreground`}>
-            {t(scene === null ? "writing.workspace.crud.editChapterTitle" : "writing.workspace.crud.editSceneTitle")}
-          </h2>
-          <button
-            type="button"
-            disabled={busy || dirty}
-            aria-label={t("writing.workspace.crud.close")}
-            onClick={onClose}
-            className={`rounded-[var(--radius-sm)] p-0.5 text-muted transition-colors hover:text-foreground ${FOCUS} ${busy || dirty ? "cursor-not-allowed opacity-50" : ""}`}
-          >
-            <Icon name="cross" size={14} />
-          </button>
-        </div>
-        {escapeNotice}
         <Field
           label={t("writing.workspace.crud.titleLabel")}
           value={title}
@@ -264,26 +228,14 @@ export function TreeEditDialog({
         )}
         {error && <ErrorLine message={t("writing.workspace.crud.error")} onRetry={save} />}
         <div className="flex items-center justify-end gap-2 border-t border-rule pt-3">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onClose}
-            className={`rounded-[var(--radius-sm)] border border-border px-2.5 py-1.5 text-meta text-muted transition-colors hover:bg-surface-container-low ${FOCUS} ${busy ? "cursor-not-allowed opacity-50" : ""}`}
-          >
+          <Button variant="secondary" size="sm" disabled={busy} onClick={onClose}>
             {t("writing.workspace.crud.cancel")}
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={save}
-            className={`inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-card transition-[opacity] hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
-          >
-            {busy && <Spinner />}
-            {busy ? t("writing.workspace.crud.busy") : t("writing.workspace.crud.save")}
-          </button>
+          </Button>
+          <Button variant="primary" size="sm" busy={busy} busyLabel={t("writing.workspace.crud.busy")} onClick={save}>
+            {t("writing.workspace.crud.save")}
+          </Button>
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }
 
@@ -316,27 +268,15 @@ export function DeleteTreeDialog({
   const deleteScene = useDeleteScene(novelId);
   const busy = deleteChapter.isPending || deleteScene.isPending;
 
-  const panelRef = useRef<HTMLDivElement | null>(null);
   const cancelRef = useRef<HTMLButtonElement | null>(null);
-  const headingId = useId();
-  const bodyId = useId();
 
   const name =
     scene === null
       ? sceneTitle(chapter.title, t("writing.workspace.untitledChapter"))
       : sceneTitle(scene.title, t("writing.workspace.untitledScene"));
 
-  // Focus lands on the safe answer; every close returns it to the opener.
-  useEffect(() => {
-    cancelRef.current?.focus();
-    return () => {
-      document.getElementById(openerId)?.focus();
-    };
-  }, [openerId]);
-
   // A running delete outranks Escape with its own sentence (#1024).
   const escapeRefusal = useEscapeRefusal(busy, false);
-  const escapeNotice = useModalKeys(panelRef, onClose, { ...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {}) });
 
   function confirm() {
     setError(false);
@@ -351,55 +291,42 @@ export function DeleteTreeDialog({
     else deleteScene.mutate({ sceneId: scene.id, chapterId: chapter.id }, settle);
   }
 
+  // The shared Dialog shell (Issue #1397 Task 8): the bespoke panel
+  // face verbatim plus the sanctioned overscroll gain, the danger
+  // roundel above the heading/body group, no cross, and no scrim answer
+  // as bespoke. The footer pair rides the shared Button at sm (the same
+  // measured row as the edit pair, §3(a)): the safe answer keeps the
+  // primary face it always wore, the destructive answer goes destructive
+  // with its busy word through busyLabel.
   return (
-    // The scrim does NOT dismiss — a press outside the question is not an
-    // answer (the guard's calm, no accidental loss).
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[1px]">
-      <div
-        ref={panelRef}
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby={headingId}
-        aria-describedby={bodyId}
-        className="w-full max-w-xs space-y-2.5 rounded-[var(--radius-control)] border border-border bg-panel p-4 text-center shadow-overlay"
-      >
-        <div className="mx-auto flex h-8 w-8 items-center justify-center rounded-full border border-danger/30 bg-danger/10 text-danger">
-          <Icon name="trash" size={17} />
-        </div>
-        {escapeNotice}
-        <div>
-          <h2 id={headingId} className={`${SERIF} text-body font-semibold text-foreground`}>
-            {t(scene === null ? "writing.workspace.crud.deleteChapterTitle" : "writing.workspace.crud.deleteSceneTitle")}
-          </h2>
-          <p id={bodyId} className="mt-0.5 text-meta leading-snug text-muted">
-            {scene === null
-              ? t("writing.workspace.crud.deleteChapterBody", { title: name, count: chapter.scene_count })
-              : t("writing.workspace.crud.deleteSceneBody", { title: name })}
-          </p>
-        </div>
+    <ConfirmDialog
+      title={t(scene === null ? "writing.workspace.crud.deleteChapterTitle" : "writing.workspace.crud.deleteSceneTitle")}
+      body={
+        scene === null
+          ? t("writing.workspace.crud.deleteChapterBody", { title: name, count: chapter.scene_count })
+          : t("writing.workspace.crud.deleteSceneBody", { title: name })
+      }
+      headingClassName={FORM_HEADING_CLASS}
+      badge={<ConfirmBadge icon="trash" />}
+      closeLabel={t("writing.workspace.crud.close")}
+      openerId={openerId}
+      busy={busy}
+      onClose={onClose}
+      refusal={escapeRefusal}
+      cancelRef={cancelRef}
+      panelClassName="w-full max-w-xs space-y-2.5 rounded-[var(--radius-control)] border border-border bg-panel p-4 text-center shadow-overlay [overscroll-behavior:contain]"
+    >
         {error && <ErrorLine message={t("writing.workspace.crud.deleteError")} onRetry={confirm} />}
-        <div className="flex items-center justify-center gap-2 pt-1">
-          <button
-            type="button"
-            ref={cancelRef}
-            disabled={busy}
-            onClick={onClose}
-            className={`rounded-[var(--radius-sm)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-card transition-[opacity] hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
-          >
-            {t("writing.workspace.crud.cancel")}
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={confirm}
-            title={t(scene === null ? "writing.workspace.crud.deleteChapterNote" : "writing.workspace.crud.deleteSceneNote")}
-            className={`inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-danger/40 px-2.5 py-1.5 text-meta font-medium text-danger transition-colors hover:bg-danger/10 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
-          >
-            {busy && <Spinner tone="danger" />}
-            {busy ? t("writing.workspace.crud.deleteBusy") : t("writing.workspace.crud.deleteConfirm")}
-          </button>
-        </div>
-      </div>
-    </div>
+        <ConfirmFooter
+          busy={busy}
+          confirmTitle={t(scene === null ? "writing.workspace.crud.deleteChapterNote" : "writing.workspace.crud.deleteSceneNote")}
+          busyLabel={t("writing.workspace.crud.deleteBusy")}
+          confirmLabel={t("writing.workspace.crud.deleteConfirm")}
+          cancelLabel={t("writing.workspace.crud.cancel")}
+          onCancel={onClose}
+          onConfirm={confirm}
+          cancelRef={cancelRef}
+        />
+    </ConfirmDialog>
   );
 }

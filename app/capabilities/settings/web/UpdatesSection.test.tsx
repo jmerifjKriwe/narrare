@@ -137,6 +137,31 @@ describe("the Updates section", () => {
     expect(screen.queryByText(INVALID)).toBeNull();
   });
 
+  it("Task 6 delta pins: the updates save rides the shared Button at sm (33.04px -> 32px), gated !dirty||busy, busy word + spinner swap", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    api.PATCH.mockImplementationOnce(async () => {
+      await gate;
+      return reply.patch("/api/settings", 200, settings());
+    });
+    renderSection(7);
+    expect(saveButton().className).toContain("h-8 px-3 text-meta");
+    expect(saveButton().className).toContain("bg-primary");
+    expect(saveButton().querySelector(".animate-spin")).toBeNull();
+    expect(saveButton().disabled).toBe(true);
+    fireEvent.change(intervalInput(), { target: { value: "3" } });
+    expect(saveButton().disabled).toBe(false);
+    fireEvent.click(saveButton());
+    const busy = await screen.findByRole("button", { name: catalogText(de, "settings.update.saving") });
+    expect((busy as HTMLButtonElement).disabled).toBe(true);
+    expect(busy.getAttribute("aria-busy")).toBe("true");
+    expect(busy.querySelector(".animate-spin")).not.toBeNull();
+    release();
+    await waitFor(() => expect(screen.queryByText(catalogText(de, "settings.update.saving"))).toBeNull());
+  });
+
   it("a refused save keeps the answer and the retry re-runs the ask", async () => {
     let refuse = true;
     api.PATCH.mockImplementation(async () => {
