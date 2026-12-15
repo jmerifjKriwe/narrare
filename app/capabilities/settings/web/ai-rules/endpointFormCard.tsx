@@ -13,9 +13,9 @@ import {
   type EmbeddingTestResult,
 } from "../embeddingQuery";
 import { FamilyFace } from "./providersSection";
+import { Button } from "@shell/ui/button";
 import { Input } from "@shell/ui/input";
-import { Spinner } from "@shell/ui/spinner";
-import { BUTTON, PRIMARY_BUTTON } from "./embeddingShared";
+import { BUTTON } from "./embeddingShared";
 
 
 /** The endpoint form: the fields, the by-value probe, the immediate
@@ -65,7 +65,7 @@ export function EndpointFormCard() {
   }
 
   return (
-    <div className="space-y-4 rounded-[var(--radius-surface)] border border-border bg-card p-5 shadow-sm">
+    <div className="space-y-4 rounded-[var(--radius-surface)] border border-border bg-card p-5 shadow-card">
       <div className="space-y-0.5">
         <h3 className="text-emph font-semibold text-foreground">{t("settings.ai.embedding.endpoint.title")}</h3>
         <p className="text-meta text-muted">{t("settings.ai.embedding.endpoint.subtitle")}</p>
@@ -117,7 +117,7 @@ export function EndpointFormCard() {
           <div
             data-testid="endpoint-probe-result"
             role="status"
-            className={`flex flex-wrap items-center gap-2 rounded border px-3 py-2 ${
+            className={`flex flex-wrap items-center gap-2 rounded-[var(--radius-sm)] border px-3 py-2 ${
               probeResult.ok ? "border-success/40 bg-success/5" : "border-danger/40 bg-panel"
             }`}
           >
@@ -149,27 +149,33 @@ export function EndpointFormCard() {
           </div>
         )}
         <div className="flex flex-wrap items-center gap-3 border-t border-rule pt-3">
-          <button
+          {/* Task 6 (§3(a)): the pair rides the shared Button at xs — row
+              27.94px (bordered probe) -> 28px; the borderless submit 25.94px
+              -> 28px (+2.06 mixed-border overshoot), its primary face whole.
+              The hand-rolled Spinner/aria-busy become Button busy. */}
+          <Button
             type="button"
+            variant="secondary"
+            size="xs"
             data-testid="endpoint-probe"
+            busy={probe.isPending}
+            busyLabel={t("settings.ai.embedding.profiles.testing")}
             disabled={probe.isPending}
-            aria-busy={probe.isPending}
             onClick={askProbe}
-            className={BUTTON}
           >
-            {probe.isPending && <Spinner />}
-            {probe.isPending ? t("settings.ai.embedding.profiles.testing") : t("settings.ai.embedding.profiles.test")}
-          </button>
-          <button
+            {t("settings.ai.embedding.profiles.test")}
+          </Button>
+          <Button
             type="submit"
+            variant="primary"
+            size="xs"
             data-testid="endpoint-submit"
+            busy={create.isPending}
+            busyLabel={t("settings.saving")}
             disabled={create.isPending}
-            aria-busy={create.isPending}
-            className={PRIMARY_BUTTON}
           >
-            {create.isPending && <Spinner />}
-            {create.isPending ? t("settings.saving") : t("settings.ai.embedding.endpoint.submit")}
-          </button>
+            {t("settings.ai.embedding.endpoint.submit")}
+          </Button>
         </div>
       </form>
     </div>

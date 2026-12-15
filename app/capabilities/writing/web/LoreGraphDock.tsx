@@ -135,13 +135,13 @@ function OutageFace({ message, onRetry }: { message: string; onRetry: () => void
   return (
     <div
       role="alert"
-      className="space-y-1.5 rounded-lg border border-danger/40 bg-panel p-3 text-center"
+      className="space-y-1.5 rounded-[var(--radius-control)] border border-danger/40 bg-panel p-3 text-center"
     >
       <p className="text-meta text-danger">{message}</p>
       <button
         type="button"
         onClick={onRetry}
-        className={`rounded border border-border bg-surface-container-low px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS}`}
+        className={`rounded-[var(--radius-sm)] border border-border bg-surface-container-low px-2.5 py-1 text-eyebrow font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS}`}
       >
         {t("writing.loreDock.retry")}
       </button>
@@ -237,7 +237,7 @@ export function LoreGraphDock() {
       <section
         data-testid="lore-graph"
         aria-label={t("writing.loreDock.title")}
-        className="space-y-3 rounded-lg border border-border bg-panel p-3 shadow-card"
+        className="space-y-3 rounded-[var(--radius-control)] border border-border bg-panel p-3 shadow-card"
       >
         <span className="block text-meta font-semibold text-foreground">
           {t("writing.loreDock.title")}
@@ -257,17 +257,17 @@ export function LoreGraphDock() {
         ) : centre === undefined ? (
           <div
             data-testid="lore-empty"
-            className="space-y-1 rounded-lg border border-border bg-panel py-4 text-center"
+            className="space-y-1 rounded-[var(--radius-control)] border border-border bg-panel py-4 text-center"
           >
             <span className="inline-block text-muted">
               <Icon name="knowledge" size={20} />
             </span>
             <p className="text-meta font-medium text-muted">{t("writing.loreDock.empty")}</p>
-            <p className="px-3 text-[10px] text-muted">{t("writing.loreDock.emptyNote")}</p>
+            <p className="px-3 text-eyebrow text-muted">{t("writing.loreDock.emptyNote")}</p>
           </div>
         ) : (
           <>
-            <div className="overflow-hidden rounded border border-border bg-surface-container-low">
+            <div className="overflow-hidden rounded-[var(--radius-sm)] border border-border bg-surface-container-low">
               <svg
                 viewBox="0 0 260 180"
                 className="block h-auto w-full"
@@ -367,7 +367,7 @@ export function LoreGraphDock() {
                           search: (prev) => ({ ...prev, entity: neighbour.id }),
                         })
                       }
-                      className={`flex min-w-0 max-w-full items-center rounded-full bg-surface-container-high px-2 py-0.5 text-[11px] transition-colors hover:bg-surface-container-highest ${FOCUS}`}
+                      className={`flex min-w-0 max-w-full items-center rounded-full bg-surface-container-high px-2 py-0.5 text-eyebrow transition-colors hover:bg-surface-container-highest ${FOCUS}`}
                     >
                       <span className="min-w-0 truncate font-medium text-foreground">
                         {neighbour.name}
@@ -391,7 +391,7 @@ export function LoreGraphDock() {
               search: centre !== undefined ? { entity: centre.id } : {},
             })
           }
-          className={`flex w-full items-center justify-center gap-1.5 rounded border border-border bg-surface-container-low px-2 py-1.5 text-meta font-medium text-foreground transition-colors hover:bg-surface-container disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
+          className={`flex w-full items-center justify-center gap-1.5 rounded-[var(--radius-sm)] border border-border bg-surface-container-low px-2 py-1.5 text-meta font-medium text-foreground transition-colors hover:bg-surface-container disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
         >
           <span>{t("writing.loreDock.openGraph")}</span>
           <Icon name="openInNew" size={15} />
@@ -411,7 +411,7 @@ export function LoreGraphDock() {
       <section
         data-testid="lore-contexts"
         aria-label={t("writing.loreDock.contexts")}
-        className="space-y-3 rounded-lg border border-border bg-panel p-3 shadow-card"
+        className="space-y-3 rounded-[var(--radius-control)] border border-border bg-panel p-3 shadow-card"
       >
         <span className="block text-meta font-semibold text-foreground">
           {t("writing.loreDock.contexts")}
@@ -421,12 +421,12 @@ export function LoreGraphDock() {
           id={attachOpenerId}
           disabled={targetUnavailable || passages.isPending || passagesFailed}
           onClick={() => setPickerOpen(true)}
-          className={`w-full rounded border border-border bg-surface-container-low px-2 py-1.5 text-meta text-foreground transition-colors hover:bg-surface-container disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
+          className={`w-full rounded-[var(--radius-sm)] border border-border bg-surface-container-low px-2 py-1.5 text-meta text-foreground transition-colors hover:bg-surface-container disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
         >
           {t("writing.loreDock.attachSource")}
         </button>
         {targetUnavailable ? (
-          <div className="rounded border border-dashed border-border px-3 py-4 text-center text-meta text-muted">
+          <div className="rounded-[var(--radius-sm)] border border-dashed border-border px-3 py-4 text-center text-meta text-muted">
             {t("writing.loreDock.passageTargetUnavailable")}
           </div>
         ) : passages.isPending ? (
@@ -447,7 +447,7 @@ export function LoreGraphDock() {
                   <span
                     data-testid="lore-passage-chip"
                     title={label}
-                    className={`inline-flex max-w-full items-center gap-1 rounded-full bg-surface-container-high py-0.5 pl-2 pr-1 text-[11px] ${passage.included ? "" : "opacity-60"}`}
+                    className={`inline-flex max-w-full items-center gap-1 rounded-full bg-surface-container-high py-0.5 pl-2 pr-1 text-eyebrow ${passage.included ? "" : "opacity-60"}`}
                   >
                     <span className="min-w-0 truncate font-medium text-foreground">
                       {passage.document_title} — {passageExcerpt(passage.text)}
@@ -468,12 +468,12 @@ export function LoreGraphDock() {
             })}
           </ul>
         ) : (
-          <div className="flex items-center justify-center rounded border border-dashed border-border py-6 text-meta text-muted">
+          <div className="flex items-center justify-center rounded-[var(--radius-sm)] border border-dashed border-border py-6 text-meta text-muted">
             —
           </div>
         )}
         {!targetUnavailable && !passagesFailed && passageList.some((passage) => !passage.included) && (
-          <p className="text-[11px] leading-snug text-muted">
+          <p className="text-eyebrow leading-snug text-muted">
             {t("writing.loreDock.passageOverflowHint")}
           </p>
         )}

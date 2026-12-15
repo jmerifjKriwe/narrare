@@ -176,7 +176,7 @@ export function PromptsPage() {
                 value={novelId ?? ""}
                 onChange={(event) => changeScope(event.target.value === "" ? null : event.target.value)}
                 disabled={resetPending}
-                className={`max-w-full rounded border border-border bg-panel px-2 py-1.5 text-meta font-semibold text-foreground shadow-sm disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
+                className={`max-w-full rounded-[var(--radius-sm)] border border-border bg-panel px-2 py-1.5 text-meta font-semibold text-foreground shadow-card disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
               >
                 <option value="">{t("prompts.scope.global")}</option>
                 {(novels.data ?? []).map((novel) => (
@@ -190,7 +190,7 @@ export function PromptsPage() {
             {novelId !== null && novelOverrides > 0 && (
               <div
                 data-testid="override-badge"
-                className="flex items-center gap-1.5 rounded border border-warning/50 bg-panel px-2.5 py-1 text-meta font-medium text-foreground"
+                className="flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-warning/50 bg-panel px-2.5 py-1 text-meta font-medium text-foreground"
               >
                 <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-warning" />
                 <span>{t("prompts.scope.badge", { count: novelOverrides })}</span>
@@ -201,13 +201,13 @@ export function PromptsPage() {
 
         {outage ? (
           <div className="flex justify-center p-6">
-            <div role="alert" className="space-y-2 rounded-lg border border-danger/40 bg-panel p-5 text-center" data-testid="prompts-outage">
+            <div role="alert" className="space-y-2 rounded-[var(--radius-control)] border border-danger/40 bg-panel p-5 text-center" data-testid="prompts-outage">
               <p className="text-body text-danger">{t("prompts.loadFailed")}</p>
               <button
                 type="button"
                 data-testid="prompts-retry"
                 onClick={retry}
-                className={`rounded border border-border bg-soft px-3 py-1.5 text-meta font-medium text-foreground transition-colors hover:bg-soft/70 ${FOCUS}`}
+                className={`rounded-[var(--radius-sm)] border border-border bg-soft px-3 py-1.5 text-meta font-medium text-foreground transition-colors hover:bg-soft/70 ${FOCUS}`}
               >
                 {t("prompts.retry")}
               </button>
@@ -217,10 +217,10 @@ export function PromptsPage() {
           <div className="space-y-6" role="status">
             <p className="text-body text-muted">{t("prompts.loading")}</p>
             <div aria-hidden="true" className="space-y-3">
-              <div className="h-10 w-72 animate-pulse rounded bg-soft" />
+              <div className="h-10 w-72 animate-pulse rounded-[var(--radius-sm)] bg-soft" />
               <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-                <div className="h-64 animate-pulse rounded bg-soft lg:col-span-4" />
-                <div className="h-96 animate-pulse rounded bg-soft lg:col-span-8" />
+                <div className="h-64 animate-pulse rounded-[var(--radius-sm)] bg-soft lg:col-span-4" />
+                <div className="h-96 animate-pulse rounded-[var(--radius-sm)] bg-soft lg:col-span-8" />
               </div>
             </div>
           </div>
@@ -228,7 +228,7 @@ export function PromptsPage() {
           <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
             {/* Left column: the catalog with its override marks. */}
             <div className="space-y-4 lg:col-span-4">
-              <div className="rounded-lg border border-border bg-panel p-4 shadow-sm">
+              <div className="rounded-[var(--radius-control)] border border-border bg-panel p-4 shadow-card">
                 <h2 className="text-label font-semibold text-foreground">{t("prompts.catalog.title")}</h2>
                 <p className="mb-3 text-meta text-muted">{t("prompts.catalog.sub")}</p>
                 <div className="space-y-2" data-testid="prompt-catalog">
@@ -247,7 +247,7 @@ export function PromptsPage() {
                           setTier(novelId !== null ? "novel" : "global");
                         }}
                         disabled={resetPending}
-                        className={`w-full rounded border-2 p-3 text-start transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS} ${
+                        className={`w-full rounded-[var(--radius-sm)] border-2 p-3 text-start transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS} ${
                           selected
                             ? "border-primary bg-surface"
                             : "border-border bg-panel hover:bg-surface"
@@ -277,7 +277,7 @@ export function PromptsPage() {
 
               {/* The Souveränitäts-Garantie, the DB-truthful copy (the
                   Stitch round's finding 6, decided correct-at-port). */}
-              <div className="rounded-lg border border-border bg-panel p-4 shadow-sm">
+              <div className="rounded-[var(--radius-control)] border border-border bg-panel p-4 shadow-card">
                 <div className="flex items-start gap-2.5">
                   <span className="mt-0.5 text-primary">
                     <Icon name="lock" size={18} />
@@ -306,7 +306,7 @@ export function PromptsPage() {
                   onSaveSuccess={retireResetFailure}
                 />
               ) : (
-                <div className="rounded-lg border border-border bg-panel p-5 shadow-sm" role="status">
+                <div className="rounded-[var(--radius-control)] border border-border bg-panel p-5 shadow-card" role="status">
                   <p className="text-meta text-muted">{t("prompts.loading")}</p>
                 </div>
               )}
@@ -363,7 +363,7 @@ function MarkChip({ accent, muted = false, children }: { accent?: boolean; muted
       ? "bg-panel text-muted"
       : "border border-border bg-panel text-muted";
   return (
-    <span className={`rounded px-2 py-0.5 text-meta font-medium ${face}`}>
+    <span className={`rounded-[var(--radius-sm)] px-2 py-0.5 text-meta font-medium ${face}`}>
       {children}
     </span>
   );

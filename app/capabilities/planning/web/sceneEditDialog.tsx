@@ -11,7 +11,8 @@ import { Input } from "@shell/ui/input";
 import { Select } from "@shell/ui/select";
 import { Icon } from "@shell/ui/icons";
 import { useEscapeRefusal } from "@shell/ui/modalKeys";
-import { FORM_PANEL, FormHeader, Modal, SCENE_STATUSES, TITLE_MAX } from "./storyboardPrimitives";
+import { Dialog } from "@shell/ui/dialog";
+import { FORM_HEADING_CLASS, FORM_PANEL, SCENE_STATUSES, TITLE_MAX, formCrossClassName } from "./storyboardPrimitives";
 
 
 // --- The scene edit ---------------------------------------------------------
@@ -148,26 +149,23 @@ export function SceneEditDialog({
     shownLockedTitle.trim() === "" ? t("planning.storyboard.untitledScene") : shownLockedTitle;
 
   return (
-    <Modal
-      openerId={openerId}
-      role="dialog"
+    <Dialog
+      title={t("planning.storyboard.editScene")}
       headingId={headingId}
-      onDismiss={() => {
+      headingClassName={FORM_HEADING_CLASS}
+      closeLabel={t("planning.crud.close")}
+      closeDisabled={dirty}
+      crossClassName={formCrossClassName(dirty)}
+      openerId={openerId}
+      onClose={() => {
         if (!dirty) onClose();
       }}
       {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
       scrimDismiss
-      focusRef={titleLocked ? purposeRef : titleRef}
-      panelClassName={FORM_PANEL}
+      initialFocusRef={titleLocked ? purposeRef : titleRef}
       scrimTestId="modal-scrim-scene-edit"
+      panelClassName={`${FORM_PANEL} [overscroll-behavior:contain]`}
     >
-      <FormHeader
-        headingId={headingId}
-        title={t("planning.storyboard.editScene")}
-        busy={false}
-        dirty={dirty}
-        onClose={onClose}
-      />
       <div>
         {titleLocked ? (
           <>
@@ -176,7 +174,7 @@ export function SceneEditDialog({
             </span>
             <p
               data-testid="scene-title-locked"
-              className="rounded border border-rule bg-surface-container-low px-2.5 py-1.5 text-body font-semibold text-foreground"
+              className="rounded-[var(--radius-sm)] border border-rule bg-surface-container-low px-2.5 py-1.5 text-body font-semibold text-foreground"
             >
               {lockedTitle}
             </p>
@@ -247,7 +245,7 @@ export function SceneEditDialog({
         <button
           type="button"
           onClick={onClose}
-          className={`rounded border border-border px-2.5 py-1.5 text-meta text-muted transition-colors hover:bg-surface-container-low ${FOCUS}`}
+          className={`rounded-[var(--radius-sm)] border border-border px-2.5 py-1.5 text-meta text-muted transition-colors hover:bg-surface-container-low ${FOCUS}`}
         >
           {t("planning.crud.cancel")}
         </button>
@@ -257,11 +255,11 @@ export function SceneEditDialog({
             onApply({ ...form, title: form.title, beats: [...form.beats] });
             onClose();
           }}
-          className={`inline-flex items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 ${FOCUS}`}
+          className={`inline-flex items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-card transition-[opacity,background-color] hover:opacity-95 ${FOCUS}`}
         >
           {t("planning.crud.saveChanges")}
         </button>
       </div>
-    </Modal>
+    </Dialog>
   );
 }

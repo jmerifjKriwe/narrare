@@ -168,7 +168,7 @@ export function PromptEditor(props: {
       aria-label={t("prompts.editor.scope.label")}
       className="space-y-4"
     >
-      <div className="rounded-lg border border-border bg-panel p-5 shadow-sm">
+      <div className="rounded-[var(--radius-control)] border border-border bg-panel p-5 shadow-card">
         {/* Title, identifier and the scope chips. */}
         <div className="flex flex-col gap-3 border-b border-border/60 pb-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
@@ -179,7 +179,7 @@ export function PromptEditor(props: {
                 </span>
                 {t(`prompts.key.${promptKey}` as Parameters<typeof t>[0])}
               </h2>
-              <span className={`${MONO} rounded border border-border bg-surface px-2 py-0.5 text-xs text-muted`} data-testid="editor-key">
+              <span className={`${MONO} rounded-[var(--radius-sm)] border border-border bg-surface px-2 py-0.5 text-xs text-muted`} data-testid="editor-key">
                 {promptKey}
               </span>
             </div>
@@ -191,7 +191,7 @@ export function PromptEditor(props: {
           <div
             role="group"
             aria-label={t("prompts.editor.scope.label")}
-            className="flex items-center gap-1.5 self-start rounded border border-border bg-surface p-1 sm:self-auto"
+            className="flex items-center gap-1.5 self-start rounded-[var(--radius-sm)] border border-border bg-surface p-1 sm:self-auto"
           >
             <button
               type="button"
@@ -199,7 +199,7 @@ export function PromptEditor(props: {
               aria-pressed={scope.tier === "global"}
               onClick={() => { if (!resetPending) props.onScopeChange("global"); }}
               disabled={resetPending}
-              className={`${CHIP} ${scope.tier === "global" ? "bg-primary font-semibold text-primary-foreground shadow-sm" : "text-muted hover:text-foreground"}`}
+              className={`${CHIP} ${scope.tier === "global" ? "bg-primary font-semibold text-primary-foreground shadow-card" : "text-muted hover:text-foreground"}`}
             >
               {t("prompts.editor.scope.global")}
             </button>
@@ -210,7 +210,7 @@ export function PromptEditor(props: {
                 aria-pressed={scope.tier === "novel"}
                 onClick={() => { if (!resetPending) props.onScopeChange("novel"); }}
                 disabled={resetPending}
-                className={`${CHIP} ${scope.tier === "novel" ? "bg-primary font-semibold text-primary-foreground shadow-sm" : "text-muted hover:text-foreground"}`}
+                className={`${CHIP} ${scope.tier === "novel" ? "bg-primary font-semibold text-primary-foreground shadow-card" : "text-muted hover:text-foreground"}`}
               >
                 {t("prompts.editor.scope.novel", { novel: scope.filteredNovelTitle })}
               </button>
@@ -219,7 +219,7 @@ export function PromptEditor(props: {
         </div>
 
         {/* The state info card: the override facts of the tier under edit. */}
-        <div className="mt-3 rounded border border-border bg-surface p-3 text-meta text-foreground" data-testid="editor-state">
+        <div className="mt-3 rounded-[var(--radius-sm)] border border-border bg-surface p-3 text-meta text-foreground" data-testid="editor-state">
           {detail.override !== null && detail.override.scope === "novel" ? (
             <p>{t("prompts.editor.overrideActive.novel", { novel: scope.novelTitle ?? "" })}</p>
           ) : detail.override !== null ? (
@@ -242,7 +242,7 @@ export function PromptEditor(props: {
                 title={t("prompts.editor.variables.insert")}
                 onClick={() => insertVariable(variable.name)}
                 disabled={resetPending}
-                className={`${MONO} inline-flex items-center gap-1 rounded border border-border bg-surface px-2 py-1 text-xs text-primary transition-colors hover:bg-soft disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
+                className={`${MONO} inline-flex items-center gap-1 rounded-[var(--radius-sm)] border border-border bg-surface px-2 py-1 text-xs text-primary transition-colors hover:bg-soft disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
               >
                 <span className="font-bold">{`{{${variable.name}}}`}</span>
                 <span className="text-muted">{t("prompts.editor.variables.example", {example: variable.example})}</span>
@@ -253,10 +253,10 @@ export function PromptEditor(props: {
 
         {/* The two panes: the read-only bundled reference, the draft. */}
         <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-12">
-          <div className="flex flex-col overflow-hidden rounded border border-border bg-surface md:col-span-5">
+          <div className="flex flex-col overflow-hidden rounded-[var(--radius-sm)] border border-border bg-surface md:col-span-5">
             <div className="flex items-center justify-between border-b border-border bg-soft px-3 py-2">
               <span className="text-meta font-semibold text-foreground">{t("prompts.editor.bundled.title")}</span>
-              <span className="rounded border border-border bg-panel px-1.5 py-0.5 text-[10px] font-medium text-muted">
+              <span className="rounded-[var(--radius-sm)] border border-border bg-panel px-1.5 py-0.5 text-eyebrow font-medium text-muted">
                 {t("prompts.editor.bundled.readonly")}
               </span>
             </div>
@@ -265,14 +265,14 @@ export function PromptEditor(props: {
             </pre>
           </div>
 
-          <div className="flex flex-col overflow-hidden rounded border border-primary bg-panel shadow-sm md:col-span-7">
+          <div className="flex flex-col overflow-hidden rounded-[var(--radius-sm)] border border-primary bg-panel shadow-card md:col-span-7">
             <div className="flex items-center justify-between border-b border-border bg-surface px-3 py-2">
               <span className="text-meta font-semibold text-primary">
                 {scope.tier === "novel" && scope.novelTitle !== null
                   ? t("prompts.editor.draft.title.novel", { novel: scope.novelTitle })
                   : t("prompts.editor.draft.title.global")}
               </span>
-              <span className={`${MONO} text-[11px] text-muted`} data-testid="draft-meta">
+              <span className={`${MONO} text-eyebrow text-muted`} data-testid="draft-meta">
                 {t("prompts.editor.draft.meta", { count: lineCount })}
               </span>
             </div>
@@ -309,13 +309,13 @@ export function PromptEditor(props: {
         {/* The save face and the refusal family; the Ablehnungsgründe. */}
         <div className="mt-3 space-y-2" data-testid="refusal-reasons">
           {savedFace && (
-            <p className="rounded border border-success/40 bg-panel p-2.5 text-meta font-semibold text-success" role="status" data-testid="saved-face">
+            <p className="rounded-[var(--radius-sm)] border border-success/40 bg-panel p-2.5 text-meta font-semibold text-success" role="status" data-testid="saved-face">
               {t("prompts.saved")}
             </p>
           )}
           {failure !== null && <RefusalFace failure={failure} />}
           {save.isPending && <p className="text-meta text-muted">{t("prompts.editor.save.busy")}</p>}
-          <details className="rounded border border-border bg-surface p-3 text-meta">
+          <details className="rounded-[var(--radius-sm)] border border-border bg-surface p-3 text-meta">
             <summary className="min-h-6 cursor-pointer text-muted transition-colors hover:text-foreground">
               {t("prompts.reasons.title")}
             </summary>
@@ -347,9 +347,9 @@ export function PromptEditor(props: {
               <span>{scope.tier === "novel" ? t("prompts.editor.reset") : t("prompts.editor.deleteOverride")}</span>
             </button>
             {confirmReset && (
-              <span className="inline-flex items-center gap-2 rounded border border-warning/50 bg-panel px-2.5 py-1 text-meta text-foreground" data-testid="reset-confirm">
+              <span className="inline-flex items-center gap-2 rounded-[var(--radius-sm)] border border-warning/50 bg-panel px-2.5 py-1 text-meta text-foreground" data-testid="reset-confirm">
                 <span>{t("prompts.editor.resetConfirm")}</span>
-                <button type="button" data-testid="reset-go" onClick={runReset} disabled={resetPending} className={`rounded bg-primary px-2 py-1 text-meta font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}>
+                <button type="button" data-testid="reset-go" onClick={runReset} disabled={resetPending} className={`rounded-[var(--radius-sm)] bg-primary px-2 py-1 text-meta font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}>
                   {t("prompts.editor.resetGo")}
                 </button>
                 <button
@@ -357,7 +357,7 @@ export function PromptEditor(props: {
                   data-testid="reset-cancel"
                   onClick={() => setConfirmReset(false)}
                   disabled={resetPending}
-                  className={`rounded px-2 py-1 text-meta text-muted transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
+                  className={`rounded-[var(--radius-sm)] px-2 py-1 text-meta text-muted transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
                 >
                   {t("prompts.live.cancel")}
                 </button>
@@ -386,7 +386,7 @@ export function PromptEditor(props: {
 
       {/* The preview card: the provider-free render and its diagnostics. */}
       {(preview.isPending || preview.data !== undefined || preview.isError) && (
-        <div className="rounded-lg border border-border bg-panel p-5 shadow-sm" data-testid="preview-card">
+        <div className="rounded-[var(--radius-control)] border border-border bg-panel p-5 shadow-card" data-testid="preview-card">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-2">
             <h3 className="text-label font-semibold text-foreground">{t("prompts.preview.title")}</h3>
             {preview.data !== undefined && (
@@ -411,16 +411,16 @@ export function PromptEditor(props: {
               <div className="flex flex-wrap items-center gap-2" data-testid="preview-provenance">
                 <span className="text-meta font-semibold text-muted">{t("prompts.preview.provenance")}:</span>
                 {preview.data.variables.map((variable) => (
-                  <span key={variable.name} className={`${MONO} rounded border border-border bg-panel px-2 py-0.5 text-xs text-foreground`}>
+                  <span key={variable.name} className={`${MONO} rounded-[var(--radius-sm)] border border-border bg-panel px-2 py-0.5 text-xs text-foreground`}>
                     {variable.name}
-                    <span className={`ms-1.5 rounded px-1 py-0.5 text-[10px] font-medium ${variable.used ? "bg-panel text-primary" : "bg-panel text-muted"}`}>
+                    <span className={`ms-1.5 rounded-[var(--radius-sm)] px-1 py-0.5 text-eyebrow font-medium ${variable.used ? "bg-panel text-primary" : "bg-panel text-muted"}`}>
                       {variable.used ? t("prompts.preview.used") : t("prompts.preview.unused")}
                     </span>
                   </span>
                 ))}
               </div>
               {preview.data.diagnostics.contract_ok === false && (
-                <p className="rounded border border-warning/50 bg-panel p-2.5 text-meta text-foreground" data-testid="preview-contract-fail" role="alert">
+                <p className="rounded-[var(--radius-sm)] border border-warning/50 bg-panel p-2.5 text-meta text-foreground" data-testid="preview-contract-fail" role="alert">
                   {t("prompts.preview.contractFail")}
                 </p>
               )}
@@ -432,7 +432,7 @@ export function PromptEditor(props: {
               )}
               <div>
                 <div className="mb-1 text-meta font-semibold text-muted">{t("prompts.preview.rendered")}</div>
-                <pre data-testid="preview-rendered" className={`${MONO} whitespace-pre-wrap rounded border border-border bg-surface p-3 text-xs leading-relaxed text-foreground`}>
+                <pre data-testid="preview-rendered" className={`${MONO} whitespace-pre-wrap rounded-[var(--radius-sm)] border border-border bg-surface p-3 text-xs leading-relaxed text-foreground`}>
                   {preview.data.rendered}
                 </pre>
               </div>
@@ -443,12 +443,12 @@ export function PromptEditor(props: {
 
       {/* The diff panel: the saved tiers, asked from the endpoint. */}
       {diffOpen && (
-        <div className="rounded-lg border border-border bg-panel p-5 shadow-sm" data-testid="diff-panel">
+        <div className="rounded-[var(--radius-control)] border border-border bg-panel p-5 shadow-card" data-testid="diff-panel">
           <h3 className="border-b border-border/60 pb-2 text-label font-semibold text-foreground">{t("prompts.editor.diff.title")}</h3>
           {diff.isPending && <p className="mt-3 text-meta text-muted">{t("prompts.loading")}</p>}
           {diff.data !== undefined && (
             <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
-              <div className="rounded border border-border bg-surface">
+              <div className="rounded-[var(--radius-sm)] border border-border bg-surface">
                 <div className="border-b border-border bg-soft px-3 py-2 text-meta font-semibold text-foreground">
                   {t("prompts.editor.diff.bundled")}
                 </div>
@@ -456,7 +456,7 @@ export function PromptEditor(props: {
                   {diff.data.bundled_content}
                 </pre>
               </div>
-              <div className="rounded border border-border bg-surface">
+              <div className="rounded-[var(--radius-sm)] border border-border bg-surface">
                 <div className="border-b border-border bg-soft px-3 py-2 text-meta font-semibold text-foreground">
                   {t("prompts.editor.diff.override")}
                 </div>
@@ -484,7 +484,7 @@ export function PromptEditor(props: {
 
 function ReasonTile({ title, body }: { title: string; body: string }) {
   return (
-    <div className="rounded border border-border bg-panel p-2 text-xs">
+    <div className="rounded-[var(--radius-sm)] border border-border bg-panel p-2 text-xs">
       <span className="block font-semibold text-foreground">{title}</span>
       <span className="text-muted">{body}</span>
     </div>

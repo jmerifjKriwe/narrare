@@ -118,7 +118,7 @@ export function ChromeFrame({
       aria-expanded={railOpen}
       aria-controls="shell-rail"
       onClick={() => setRailOpen(true)}
-      className={`-ml-1 flex h-9 w-9 shrink-0 items-center justify-center rounded text-muted transition-colors hover:bg-surface-container-low hover:text-foreground lg:hidden ${FOCUS}`}
+      className={`-ml-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:bg-surface-container-low hover:text-foreground lg:hidden ${FOCUS}`}
     >
       <Icon name="railShow" size={18} />
     </button>
@@ -137,7 +137,7 @@ export function ChromeFrame({
       <a
         href={standalone ? "#skip-destination" : "#main"}
         inert={railOpen}
-        className={`sr-only focus:not-sr-only focus:fixed focus:left-[calc(1rem+env(safe-area-inset-left))] focus:top-[calc(1rem+env(safe-area-inset-top))] focus:z-[60] focus:rounded-[var(--radius-sm)] focus:border focus:border-border focus:bg-panel focus:px-3 focus:py-2 focus:text-body focus:font-medium focus:text-foreground ${FOCUS}`}
+        className={`sr-only focus:not-sr-only focus:fixed focus:left-[calc(1rem+env(safe-area-inset-left))] focus:top-[calc(1rem+env(safe-area-inset-top))] focus:z-[60] focus:rounded-[var(--radius-sm)] focus:border focus:border-border focus:bg-panel focus:px-3 focus:py-2 text-body focus:font-medium focus:text-foreground ${FOCUS}`}
       >
         {t("shell.skipToContent")}
       </a>

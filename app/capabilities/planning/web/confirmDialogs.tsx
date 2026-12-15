@@ -6,9 +6,10 @@
 import { useId, useRef } from "react";
 import { useTranslation } from "@shell/lib/i18n";
 import { type SceneDraft } from "./planningQuery";
-import { FOCUS } from "@shell/ui/card";
 import { Icon } from "@shell/ui/icons";
-import { CONFIRM_PANEL, Modal, SERIF } from "./storyboardPrimitives";
+import { FOCUS } from "@shell/ui/card";
+import { Dialog } from "@shell/ui/dialog";
+import { CONFIRM_PANEL, FORM_HEADING_CLASS } from "./storyboardPrimitives";
 
 
 // --- The dirty-copy discard guard -------------------------------------------
@@ -40,34 +41,40 @@ export function DiscardDraftDialog({
   const bodyId = useId();
 
   return (
-    <Modal
-      openerId={openerId}
-      role="alertdialog"
+    <Dialog
+      heading={
+        <div>
+          <h2 id={headingId} className={FORM_HEADING_CLASS}>
+            {t("planning.storyboard.discardDraftTitle")}
+          </h2>
+          <p id={bodyId} className="mt-0.5 text-meta leading-snug text-muted">
+            {t("planning.storyboard.discardDraftBody", { title: chapterTitle })}
+          </p>
+        </div>
+      }
       headingId={headingId}
-      bodyId={bodyId}
-      onDismiss={onCancel}
+      descriptionId={bodyId}
+      badge={
+        <div className="mx-auto flex h-8 w-8 items-center justify-center rounded-full border border-warning/40 bg-warning/10 text-warning">
+          <Icon name="warning" size={17} />
+        </div>
+      }
+      showCloseButton={false}
+      closeLabel={t("planning.crud.close")}
+      role="alertdialog"
+      openerId={openerId}
+      onClose={onCancel}
       scrimDismiss={false}
-      focusRef={cancelRef}
-      panelClassName={CONFIRM_PANEL}
+      initialFocusRef={cancelRef}
       scrimTestId="modal-scrim-discard-draft"
+      panelClassName={`${CONFIRM_PANEL} [overscroll-behavior:contain]`}
     >
-      <div className="mx-auto flex h-8 w-8 items-center justify-center rounded-full border border-warning/40 bg-warning/10 text-warning">
-        <Icon name="warning" size={17} />
-      </div>
-      <div>
-        <h2 id={headingId} className={`${SERIF} text-body font-semibold text-foreground`}>
-          {t("planning.storyboard.discardDraftTitle")}
-        </h2>
-        <p id={bodyId} className="mt-0.5 text-meta leading-snug text-muted">
-          {t("planning.storyboard.discardDraftBody", { title: chapterTitle })}
-        </p>
-      </div>
       <div className="flex items-center justify-center gap-2 pt-1">
         <button
           type="button"
           ref={cancelRef}
           onClick={onCancel}
-          className={`rounded-[var(--radius-control)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 ${FOCUS}`}
+          className={`rounded-[var(--radius-control)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-card transition-[opacity,background-color] hover:opacity-95 ${FOCUS}`}
         >
           {t("planning.crud.cancel")}
         </button>
@@ -75,12 +82,12 @@ export function DiscardDraftDialog({
           type="button"
           onClick={onDiscard}
           title={t("planning.storyboard.discardDraftTitle")}
-          className={`rounded border border-danger/40 px-2.5 py-1.5 text-meta font-medium text-danger transition-colors hover:bg-danger/10 ${FOCUS}`}
+          className={`rounded-[var(--radius-sm)] border border-danger/40 px-2.5 py-1.5 text-meta font-medium text-danger transition-colors hover:bg-danger/10 ${FOCUS}`}
         >
           {t("planning.storyboard.discardDraftConfirm")}
         </button>
       </div>
-    </Modal>
+    </Dialog>
   );
 }
 
@@ -138,34 +145,40 @@ export function RemoveSceneDialog({
   const bodyId = useId();
 
   return (
-    <Modal
-      openerId={openerId}
-      role="alertdialog"
+    <Dialog
+      heading={
+        <div>
+          <h2 id={headingId} className={FORM_HEADING_CLASS}>
+            {t(titleKey)}
+          </h2>
+          <p id={bodyId} className="mt-0.5 text-meta leading-snug text-muted">
+            {t(bodyKey, { title: displayTitle })}
+          </p>
+        </div>
+      }
       headingId={headingId}
-      bodyId={bodyId}
-      onDismiss={onCancel}
+      descriptionId={bodyId}
+      badge={
+        <div className="mx-auto flex h-8 w-8 items-center justify-center rounded-full border border-danger/30 bg-danger/10 text-danger">
+          <Icon name="trash" size={17} />
+        </div>
+      }
+      showCloseButton={false}
+      closeLabel={t("planning.crud.close")}
+      role="alertdialog"
+      openerId={openerId}
+      onClose={onCancel}
       scrimDismiss={false}
-      focusRef={cancelRef}
-      panelClassName={CONFIRM_PANEL}
+      initialFocusRef={cancelRef}
       scrimTestId="modal-scrim-scene-remove"
+      panelClassName={`${CONFIRM_PANEL} [overscroll-behavior:contain]`}
     >
-      <div className="mx-auto flex h-8 w-8 items-center justify-center rounded-full border border-danger/30 bg-danger/10 text-danger">
-        <Icon name="trash" size={17} />
-      </div>
-      <div>
-        <h2 id={headingId} className={`${SERIF} text-body font-semibold text-foreground`}>
-          {t(titleKey)}
-        </h2>
-        <p id={bodyId} className="mt-0.5 text-meta leading-snug text-muted">
-          {t(bodyKey, { title: displayTitle })}
-        </p>
-      </div>
       <div className="flex items-center justify-center gap-2 pt-1">
         <button
           type="button"
           ref={cancelRef}
           onClick={onCancel}
-          className={`rounded-[var(--radius-control)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 ${FOCUS}`}
+          className={`rounded-[var(--radius-control)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-card transition-[opacity,background-color] hover:opacity-95 ${FOCUS}`}
         >
           {t("planning.crud.cancel")}
         </button>
@@ -173,11 +186,11 @@ export function RemoveSceneDialog({
           type="button"
           onClick={onRemoved}
           title={t(titleKey)}
-          className={`rounded border border-danger/40 px-2.5 py-1.5 text-meta font-medium text-danger transition-colors hover:bg-danger/10 ${FOCUS}`}
+          className={`rounded-[var(--radius-sm)] border border-danger/40 px-2.5 py-1.5 text-meta font-medium text-danger transition-colors hover:bg-danger/10 ${FOCUS}`}
         >
           {t("planning.storyboard.deleteSceneConfirm")}
         </button>
       </div>
-    </Modal>
+    </Dialog>
   );
 }

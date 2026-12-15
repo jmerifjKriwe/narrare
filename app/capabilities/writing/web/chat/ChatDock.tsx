@@ -58,16 +58,16 @@ function timeOf(createdAt: string): string {
 export function ChatSources({ sources }: { sources: readonly ChatSource[] }) {
   const t = useTranslation();
   return (
-    <details data-testid="chat-sources" open className="rounded border border-rule bg-card px-2.5 py-2">
-      <summary className={"cursor-pointer text-[11px] font-semibold text-primary " + FOCUS}>
+    <details data-testid="chat-sources" open className="rounded-[var(--radius-sm)] border border-rule bg-card px-2.5 py-2">
+      <summary className={"cursor-pointer text-eyebrow font-semibold text-primary " + FOCUS}>
         {t("writing.chat.sources", { count: sources.length })}
       </summary>
       {sources.length > 0 && (
         <div className="mt-1.5 flex max-h-[35vh] flex-col gap-1.5 overflow-y-auto" tabIndex={0}>
           {sources.map((source) => (
             <div key={source.chunk_id} data-testid="chat-source-row" className="min-w-0">
-              <span className="block truncate text-[11px] font-semibold text-foreground">{source.document_title}</span>
-              <span className="block text-[11px] leading-snug text-muted">{source.text}</span>
+              <span className="block truncate text-eyebrow font-semibold text-foreground">{source.document_title}</span>
+              <span className="block text-eyebrow leading-snug text-muted">{source.text}</span>
             </div>
           ))}
         </div>
@@ -102,7 +102,7 @@ export function ChatAnswerActions({
         data-testid="chat-insert-at-cursor"
         disabled={!canInsert}
         onClick={onInsertAtCursor}
-        className={"rounded bg-primary px-2 py-1 text-[11px] font-semibold text-primary-foreground transition-colors hover:opacity-95 disabled:cursor-not-allowed disabled:bg-surface-container disabled:text-muted " + FOCUS}
+        className={"rounded-[var(--radius-sm)] bg-primary px-2 py-1 text-eyebrow font-semibold text-primary-foreground transition-colors hover:opacity-95 disabled:cursor-not-allowed disabled:bg-surface-container disabled:text-muted " + FOCUS}
       >
         {t("writing.chat.insertAtCursor")}
       </button>
@@ -111,7 +111,7 @@ export function ChatAnswerActions({
         data-testid="chat-replace-selection"
         disabled={!canReplace}
         onClick={onReplaceSelection}
-        className={"rounded border border-rule bg-card px-2 py-1 text-[11px] font-semibold text-primary transition-colors hover:bg-surface-container-low disabled:cursor-not-allowed disabled:text-muted " + FOCUS}
+        className={"rounded-[var(--radius-sm)] border border-rule bg-card px-2 py-1 text-eyebrow font-semibold text-primary transition-colors hover:bg-surface-container-low disabled:cursor-not-allowed disabled:text-muted " + FOCUS}
       >
         {t("writing.chat.replaceSelection")}
       </button>
@@ -119,7 +119,7 @@ export function ChatAnswerActions({
         type="button"
         data-testid="chat-regenerate"
         onClick={onRegenerate}
-        className={"rounded border border-rule bg-card px-2 py-1 text-[11px] font-semibold text-primary transition-colors hover:bg-surface-container-low " + FOCUS}
+        className={"rounded-[var(--radius-sm)] border border-rule bg-card px-2 py-1 text-eyebrow font-semibold text-primary transition-colors hover:bg-surface-container-low " + FOCUS}
       >
         {t("writing.chat.regenerate")}
       </button>
@@ -132,10 +132,10 @@ function UserBubble({ text, createdAt }: { text: string; createdAt?: string }) {
   return (
     <div data-testid="chat-user-bubble" className="flex flex-col items-end gap-1">
       <div className="flex items-center gap-1.5">
-        <span className="text-[11px] font-semibold text-foreground">{t("writing.chat.you")}</span>
-        {createdAt !== undefined && <span className="text-[10px] text-muted">· {timeOf(createdAt)}</span>}
+        <span className="text-eyebrow font-semibold text-foreground">{t("writing.chat.you")}</span>
+        {createdAt !== undefined && <span className="text-eyebrow text-muted">· {timeOf(createdAt)}</span>}
       </div>
-      <div className="max-w-[92%] whitespace-pre-wrap rounded border border-primary/20 bg-secondary-container/30 p-2 text-body leading-relaxed text-foreground">
+      <div className="max-w-[92%] whitespace-pre-wrap rounded-[var(--radius-sm)] border border-primary/20 bg-secondary-container/30 p-2 text-body leading-relaxed text-foreground">
         {text}
       </div>
     </div>
@@ -151,7 +151,7 @@ function AssistantBubble({
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-center gap-1.5">
-        <span className="text-[11px] font-semibold text-primary">{t("writing.chat.assistant")}</span>
+        <span className="text-eyebrow font-semibold text-primary">{t("writing.chat.assistant")}</span>
       </div>
       {children}
     </div>
@@ -184,11 +184,11 @@ function StoredTurn({
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-center gap-1.5">
-        <span className="text-[11px] font-semibold text-primary">{t("writing.chat.assistant")}</span>
-        <span className="text-[10px] text-muted">· {timeOf(turn.created_at)}</span>
+        <span className="text-eyebrow font-semibold text-primary">{t("writing.chat.assistant")}</span>
+        <span className="text-eyebrow text-muted">· {timeOf(turn.created_at)}</span>
       </div>
       <div>
-        <div role="status" className="whitespace-pre-wrap rounded border border-rule bg-surface-container-low p-2 text-body leading-relaxed text-foreground">
+        <div role="status" className="whitespace-pre-wrap rounded-[var(--radius-sm)] border border-rule bg-surface-container-low p-2 text-body leading-relaxed text-foreground">
           {turn.text}
         </div>
         {showSources && finishedSources !== null && (
@@ -219,20 +219,20 @@ function FailureFace({ controller }: { controller: ChatController }) {
     <div
       data-testid="chat-failure"
       role="alert"
-      className="flex flex-col gap-2 rounded border border-warning/40 bg-surface-container p-2.5"
+      className="flex flex-col gap-2 rounded-[var(--radius-sm)] border border-warning/40 bg-surface-container p-2.5"
     >
       <div className="flex items-start gap-2">
         <span className="mt-0.5 shrink-0 text-warning">
           <Icon name="warning" size={18} />
         </span>
-        <p className="min-w-0 text-[11px] leading-snug text-foreground">{t(face.messageKey)}</p>
+        <p className="min-w-0 text-eyebrow leading-snug text-foreground">{t(face.messageKey)}</p>
       </div>
       <div className="flex flex-wrap justify-end gap-1.5">
         {face.doorHref !== null && face.doorLabelKey !== null && (
           <a
             href={face.doorHref}
             data-testid="chat-failure-door"
-            className={"inline-flex min-h-6 items-center rounded border border-rule bg-card px-2 py-1 text-[10px] text-primary transition-colors hover:bg-surface-container-low " + FOCUS}
+            className={"inline-flex min-h-6 items-center rounded-[var(--radius-sm)] border border-rule bg-card px-2 py-1 text-eyebrow text-primary transition-colors hover:bg-surface-container-low " + FOCUS}
           >
             {t(face.doorLabelKey)}
           </a>
@@ -243,7 +243,7 @@ function FailureFace({ controller }: { controller: ChatController }) {
             data-testid="chat-retry"
             disabled={controller.busyElsewhere}
             onClick={controller.retry}
-            className={"inline-flex min-h-6 items-center rounded border border-rule bg-card px-2 py-1 text-[10px] font-semibold text-primary transition-colors hover:bg-surface-container-low " + FOCUS}
+            className={"inline-flex min-h-6 items-center rounded-[var(--radius-sm)] border border-rule bg-card px-2 py-1 text-eyebrow font-semibold text-primary transition-colors hover:bg-surface-container-low " + FOCUS}
           >
             {t("writing.chat.retry")}
           </button>
@@ -289,7 +289,7 @@ export function ChatDockView({ controller, onHide }: { controller: ChatControlle
             aria-label={t("writing.chat.history")}
             aria-pressed={controller.view === "list"}
             onClick={controller.view === "list" ? controller.showChat : controller.showList}
-            className={"flex h-7 w-7 items-center justify-center rounded text-muted transition-colors hover:bg-surface-container-low hover:text-foreground " + FOCUS}
+            className={"flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:bg-surface-container-low hover:text-foreground " + FOCUS}
           >
             <Icon name="historyEdu" size={15} />
           </button>
@@ -298,7 +298,7 @@ export function ChatDockView({ controller, onHide }: { controller: ChatControlle
             data-testid="chat-hide"
             aria-label={t("writing.chat.hide")}
             onClick={onHide}
-            className={"flex h-7 w-7 items-center justify-center rounded text-muted transition-colors hover:bg-surface-container-low hover:text-foreground " + FOCUS}
+            className={"flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:bg-surface-container-low hover:text-foreground " + FOCUS}
           >
             <Icon name="close" size={15} />
           </button>
@@ -340,10 +340,10 @@ export function ChatDockView({ controller, onHide }: { controller: ChatControlle
             {stream !== null && stream.phase === "thinking" && (
               <div className="flex flex-col gap-1">
                 <div className="flex items-center gap-1.5 text-primary">
-                  <span className="text-[11px] font-semibold">{t("writing.chat.assistant")}</span>
+                  <span className="text-eyebrow font-semibold">{t("writing.chat.assistant")}</span>
                   <span aria-hidden="true" className="h-1.5 w-1.5 animate-pulse rounded-full bg-primary/40" />
                 </div>
-                <div role="status" className="inline-flex items-center gap-2 rounded border border-rule bg-surface-container-low px-2.5 py-1.5 text-meta text-muted">
+                <div role="status" className="inline-flex items-center gap-2 rounded-[var(--radius-sm)] border border-rule bg-surface-container-low px-2.5 py-1.5 text-meta text-muted">
                   <span aria-hidden="true" className="h-3 w-3 animate-spin rounded-full border-2 border-primary/30 border-t-primary" />
                   <span>{t("writing.chat.thinking")}</span>
                 </div>
@@ -354,7 +354,7 @@ export function ChatDockView({ controller, onHide }: { controller: ChatControlle
 
             {stream !== null && stream.phase === "streaming" && (
               <AssistantBubble>
-                <div role="status" className="whitespace-pre-wrap rounded border border-rule bg-surface-container-low p-2 text-body leading-relaxed text-foreground">
+                <div role="status" className="whitespace-pre-wrap rounded-[var(--radius-sm)] border border-rule bg-surface-container-low p-2 text-body leading-relaxed text-foreground">
                   {stream.text}
                 </div>
               </AssistantBubble>
@@ -362,9 +362,9 @@ export function ChatDockView({ controller, onHide }: { controller: ChatControlle
 
             {controller.stopped !== null && (
               <AssistantBubble>
-                <div role="status" className="whitespace-pre-wrap rounded border border-rule bg-surface-container-low p-2 text-body leading-relaxed text-foreground">
+                <div role="status" className="whitespace-pre-wrap rounded-[var(--radius-sm)] border border-rule bg-surface-container-low p-2 text-body leading-relaxed text-foreground">
                   {controller.stopped.text}
-                  <span data-testid="chat-stopped-mark" className="mt-1 block text-[11px] font-semibold text-danger">
+                  <span data-testid="chat-stopped-mark" className="mt-1 block text-eyebrow font-semibold text-danger">
                     {t("writing.chat.stoppedMark")}
                   </span>
                 </div>
@@ -418,7 +418,7 @@ export function ChatDockView({ controller, onHide }: { controller: ChatControlle
                 </button>
               )}
             </div>
-            <p className="mt-1 text-[10px] text-muted">{t("writing.chat.hint")}</p>
+            <p className="mt-1 text-eyebrow text-muted">{t("writing.chat.hint")}</p>
           </div>
         </>
       )}
@@ -436,7 +436,7 @@ function ChatListView({ controller }: { controller: ChatController }) {
           type="button"
           aria-label={t("writing.chat.backToChat")}
           onClick={controller.showChat}
-          className={"flex h-6 w-6 items-center justify-center rounded text-muted transition-colors hover:bg-surface-container-low hover:text-foreground " + FOCUS}
+          className={"flex h-6 w-6 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:bg-surface-container-low hover:text-foreground " + FOCUS}
         >
           <Icon name="cross" size={15} />
         </button>
@@ -456,12 +456,12 @@ function ChatListView({ controller }: { controller: ChatController }) {
           {t("writing.chat.listLoading")}
         </p>
       ) : controller.sessionsFailed ? (
-        <div data-testid="chat-list-failed" className="rounded border border-danger/40 bg-panel p-3 text-center">
+        <div data-testid="chat-list-failed" className="rounded-[var(--radius-sm)] border border-danger/40 bg-panel p-3 text-center">
           <p role="alert" className="text-meta text-danger">{t("writing.chat.listFailed")}</p>
           <button
             type="button"
             onClick={controller.retrySessions}
-            className={"mt-2 rounded border border-border bg-surface-container-low px-3 py-1.5 text-meta font-medium text-foreground transition-colors hover:bg-surface-container " + FOCUS}
+            className={"mt-2 rounded-[var(--radius-sm)] border border-border bg-surface-container-low px-3 py-1.5 text-meta font-medium text-foreground transition-colors hover:bg-surface-container " + FOCUS}
           >
             {t("writing.chat.retry")}
           </button>
@@ -474,11 +474,11 @@ function ChatListView({ controller }: { controller: ChatController }) {
               <div
                 key={session.id}
                 data-testid={"chat-row-" + session.id}
-                className="flex items-center justify-between gap-2 rounded border border-rule bg-card p-2.5 transition-colors hover:border-primary/40"
+                className="flex items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-rule bg-card p-2.5 transition-colors hover:border-primary/40"
               >
                 <div className="flex min-w-0 flex-col">
                   <span className="truncate text-label font-semibold text-foreground">{session.name ?? ""}</span>
-                  <span className={"text-[10px] " + (open ? "text-warning" : "text-muted")}>
+                  <span className={"text-eyebrow " + (open ? "text-warning" : "text-muted")}>
                     {open ? t("writing.chat.openState") : t("writing.chat.closedState")}
                   </span>
                 </div>
@@ -487,7 +487,7 @@ function ChatListView({ controller }: { controller: ChatController }) {
                     type="button"
                     data-testid="chat-session-open"
                     onClick={() => controller.openConversation(session.id)}
-                    className={"text-[11px] font-semibold text-primary hover:underline " + FOCUS}
+                    className={"text-eyebrow font-semibold text-primary hover:underline " + FOCUS}
                   >
                     {open ? t("writing.chat.resume") : t("writing.chat.view")}
                   </button>
@@ -496,7 +496,7 @@ function ChatListView({ controller }: { controller: ChatController }) {
                       type="button"
                       data-testid="chat-session-end"
                       onClick={() => controller.endConversation(session.id)}
-                      className={"text-[11px] font-medium text-danger hover:underline " + FOCUS}
+                      className={"text-eyebrow font-medium text-danger hover:underline " + FOCUS}
                     >
                       {t("writing.chat.endConversation")}
                     </button>

@@ -95,14 +95,14 @@ export function UpdateBanner({ inert = false }: { inert?: boolean } = {}) {
               ref={notesButton}
               type="button"
               onClick={() => setDialogOpen(true)}
-              className={`rounded bg-primary px-3 py-1 text-meta font-medium text-primary-foreground transition-colors hover:opacity-90 ${FOCUS}`}
+              className={`rounded-[var(--radius-sm)] bg-primary px-3 py-1 text-meta font-medium text-primary-foreground transition-colors hover:opacity-90 ${FOCUS}`}
             >
               {t("shell.update.notes")}
             </button>
             <button
               type="button"
               onClick={() => setDeferred(true)}
-              className={`rounded border border-border px-3 py-1 text-meta font-medium text-muted transition-colors hover:bg-surface-container-lowest hover:text-foreground ${FOCUS}`}
+              className={`rounded-[var(--radius-sm)] border border-border px-3 py-1 text-meta font-medium text-muted transition-colors hover:bg-surface-container-lowest hover:text-foreground ${FOCUS}`}
             >
               {t("shell.update.later")}
             </button>
@@ -116,7 +116,7 @@ export function UpdateBanner({ inert = false }: { inert?: boolean } = {}) {
           aria-live="polite"
           data-testid="update-toast"
           inert={inert}
-          className="fixed bottom-4 right-4 z-40 max-w-sm rounded-lg border border-border bg-surface-container-lowest px-4 py-3 text-body text-foreground shadow-overlay"
+          className="fixed bottom-4 right-4 z-40 max-w-sm rounded-[var(--radius-control)] border border-border bg-surface-container-lowest px-4 py-3 text-body text-foreground shadow-overlay"
         >
           {t("shell.update.toast", { version: toast })}
         </div>

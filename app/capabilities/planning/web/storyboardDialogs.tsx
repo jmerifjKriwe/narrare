@@ -1,15 +1,16 @@
 /**
  * The storyboard dialogs (W6 Task 4) — the planning capability's second
  * editing layer, speaking the modal discipline the house dialogs speak
- * (the timeline family's own re-ownership): the form weight for the scene
- * edit (labelled fields, focus on the first answer, Tab wraps, busy holds
- * every close path, a dirty guard keeps the answers, a refusal names the
+ * (the timeline family's migration onto the shared Dialog): the form
+ * weight for the scene edit (labelled fields, focus on the first answer,
+ * Tab wraps, busy holds every close path, a dirty guard keeps the answers,
+ * a refusal names the
  * loss-free error with a retry) and the destructive calm for the scene
  * remove (role="alertdialog", focus on the safe answer, the scrim does
- * NOT dismiss). The keyboard discipline rides the shell's one home
- * (`@shell/ui/modalKeys`): the trap and the wrap shared, the Escape
- * answer each dialog's own and a held one spoken instead of swallowed
- * (#1024).
+ * NOT dismiss). The keyboard discipline is the shared Dialog's
+ * (`@shell/ui/dialog` over `@shell/ui/modalKeys`): the trap and the wrap
+ * shared, the Escape answer each dialog's own and a held one spoken
+ * instead of swallowed (#1024).
  *
  * The remap dialog is the server's own two-step contract made visible:
  * it opens with the preview (`confirm: false` — nothing written), lists

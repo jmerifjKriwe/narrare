@@ -45,16 +45,16 @@ export function StatisticsPage() {
   if (query.isPending) {
     body = (
       <div role="status" className="space-y-6">
-        <Bone className="h-28 w-full rounded-xl" />
-        <Bone className="h-72 w-full rounded-xl" />
-        <Bone className="h-40 w-full rounded-xl" />
+        <Bone className="h-28 w-full" radius="rounded-[var(--radius-surface)]" />
+        <Bone className="h-72 w-full" radius="rounded-[var(--radius-surface)]" />
+        <Bone className="h-40 w-full" radius="rounded-[var(--radius-surface)]" />
       </div>
     );
   } else if (query.isError || query.data === undefined) {
     body = (
       <div
         role="alert"
-        className="flex items-start gap-3 rounded-xl border border-border bg-surface-container-lowest p-6"
+        className="flex items-start gap-3 rounded-[var(--radius-surface)] border border-border bg-surface-container-lowest p-6"
       >
         <span className="mt-0.5 shrink-0 text-danger">
           <Icon name="warning" size={22} />
@@ -67,7 +67,7 @@ export function StatisticsPage() {
             type="button"
             onClick={() => void query.refetch()}
             disabled={query.isFetching}
-            className={`mt-1 inline-flex items-center justify-center gap-2 rounded-lg border border-border bg-surface-container-lowest px-3.5 py-2 text-label font-semibold text-foreground shadow-sm transition-[border-color,scale,opacity] hover:border-primary active:scale-[0.98] ${FOCUS} ${query.isFetching ? "cursor-not-allowed opacity-50" : ""}`}
+            className={`mt-1 inline-flex items-center justify-center gap-2 rounded-[var(--radius-control)] border border-border bg-surface-container-lowest px-3.5 py-2 text-label font-semibold text-foreground shadow-card transition-[border-color,scale,opacity] hover:border-primary active:scale-[0.98] ${FOCUS} ${query.isFetching ? "cursor-not-allowed opacity-50" : ""}`}
           >
             <span className="text-primary">
               <Icon name="refresh" size={14} />

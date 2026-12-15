@@ -332,7 +332,7 @@ export function SourcesPage() {
               disabled={uploadBusy}
               aria-busy={uploadBusy}
               onClick={() => fileInputRef.current?.click()}
-              className={`flex shrink-0 items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-4 py-2 text-label font-semibold text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
+              className={`flex shrink-0 items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-4 py-2 text-label font-semibold text-primary-foreground shadow-card transition-[opacity,background-color] hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
             >
               {uploadBusy ? <Spinner /> : <Icon name="uploadFile" size={16} />}
               {uploadBusy ? t("knowledge.sources.uploadBusy") : t("knowledge.sources.upload")}
@@ -491,7 +491,7 @@ export function SourcesPage() {
                       <button
                         type="button"
                         onClick={() => void search.refetch()}
-                        className={`rounded border border-border bg-surface-container-low px-2.5 py-1 text-meta font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS}`}
+                        className={`rounded-[var(--radius-sm)] border border-border bg-surface-container-low px-2.5 py-1 text-meta font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS}`}
                       >
                         {t("knowledge.graph.retry")}
                       </button>
@@ -510,7 +510,7 @@ export function SourcesPage() {
                           className="flex flex-col gap-1.5 rounded-[var(--radius-surface)] border border-rule bg-surface-container-low p-3"
                         >
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="rounded bg-surface-container px-2 py-0.5 text-[11px] font-semibold text-foreground">
+                            <span className="rounded-[var(--radius-sm)] bg-surface-container px-2 py-0.5 text-eyebrow font-semibold text-foreground">
                               {t("knowledge.sources.rank", { rank: index + 1 })}
                             </span>
                             <span className="text-label font-semibold text-primary">{hit.document_title}</span>
@@ -553,7 +553,7 @@ export function SourcesPage() {
               <button
                 type="button"
                 onClick={() => void embedding.refetch()}
-                className={`rounded border border-border bg-surface-container-low px-2.5 py-1 text-meta font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS}`}
+                className={`rounded-[var(--radius-sm)] border border-border bg-surface-container-low px-2.5 py-1 text-meta font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS}`}
               >
                 {t("knowledge.graph.retry")}
               </button>
@@ -612,7 +612,7 @@ export function SourcesPage() {
                 disabled={reembed.isPending}
                 aria-busy={reembed.isPending}
                 onClick={() => reembed.mutate()}
-                className={`flex shrink-0 items-center gap-1.5 self-start rounded-[var(--radius-control)] bg-primary px-4 py-2 text-label font-semibold text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60 sm:self-center ${FOCUS}`}
+                className={`flex shrink-0 items-center gap-1.5 self-start rounded-[var(--radius-control)] bg-primary px-4 py-2 text-label font-semibold text-primary-foreground shadow-card transition-[opacity,background-color] hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60 sm:self-center ${FOCUS}`}
               >
                 {reembed.isPending && <Spinner />}
                 {t("knowledge.sources.embedding.reembed", { count: staleCount })}
@@ -719,7 +719,7 @@ export function SourcesPage() {
                   disabled={uploadBusy}
                   aria-busy={uploadBusy}
                   onClick={() => fileInputRef.current?.click()}
-                  className={`mt-1 flex items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-4 py-2 text-label font-semibold text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
+                  className={`mt-1 flex items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-4 py-2 text-label font-semibold text-primary-foreground shadow-card transition-[opacity,background-color] hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
                 >
                   {uploadBusy ? <Spinner /> : <Icon name="uploadFile" size={16} />}
                   {uploadBusy ? t("knowledge.sources.uploadBusy") : t("knowledge.sources.upload")}
@@ -765,7 +765,7 @@ export function SourcesPage() {
                         {document.stale && (
                           <span
                             data-testid="sources-stale-chip"
-                            className="inline-flex items-center gap-1.5 rounded bg-warning/15 px-2 py-0.5 text-meta font-medium text-foreground/80"
+                            className="inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] bg-warning/15 px-2 py-0.5 text-meta font-medium text-foreground/80"
                           >
                             <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-warning" />
                             {t("knowledge.sources.embedding.stale")}
@@ -778,7 +778,7 @@ export function SourcesPage() {
                           data-testid="sources-view"
                           disabled
                           title={t("knowledge.sources.viewNote")}
-                          className="cursor-not-allowed rounded px-2 py-1 text-meta text-muted opacity-60"
+                          className="cursor-not-allowed rounded-[var(--radius-sm)] px-2 py-1 text-meta text-muted opacity-60"
                         >
                           {t("knowledge.sources.view")}
                         </button>
@@ -787,7 +787,7 @@ export function SourcesPage() {
                           id={`source-delete-${document.id}`}
                           data-testid="sources-delete"
                           onClick={() => setDeleting(document)}
-                          className={`flex items-center gap-1 rounded px-2 py-1 text-meta font-medium text-danger transition-colors hover:bg-danger/10 ${FOCUS}`}
+                          className={`flex items-center gap-1 rounded-[var(--radius-sm)] px-2 py-1 text-meta font-medium text-danger transition-colors hover:bg-danger/10 ${FOCUS}`}
                         >
                           <Icon name="trash" size={13} /> {t("knowledge.crud.deleteConfirm")}
                         </button>
