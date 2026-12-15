@@ -93,6 +93,13 @@ def test_help_opens_from_the_shell_and_a_writing_topic_reads_without_frontmatter
     expect(dialog.get_by_text(FALLBACK_HINT_EN)).to_have_count(0)
     assert_accessible(page)
 
+    # A press on the scrim corner closes (the Dialog's scrim dismiss), and
+    # focus returns to the chip that opened it (#1426: the dismissing press
+    # must not blur the pending unmount return).
+    page.mouse.click(8, 8)
+    expect(dialog).to_have_count(0)
+    expect(chip).to_be_focused()
+
 
 def test_the_german_face_shows_the_english_body_under_the_fallback_hint(
     page: Page, installed: Stack

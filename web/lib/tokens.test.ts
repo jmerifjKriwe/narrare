@@ -411,6 +411,190 @@ describe("the shell's tokens", () => {
     expect(layers("dark")).toEqual(SHADOW_CARD.dark);
   });
 
+  it("keeps geometry out of every token light-dark()", () => {
+    // light-dark() takes colours only (CSS Color 5). Geometry spelled inside
+    // both arguments resolves to the same painted value and slips past a
+    // resolved-layer check, while browsers reject the whole declaration.
+    // Function names are ASCII case-insensitive and only a call (not a
+    // longer identifier ending in light-dark) counts. Custom properties
+    // substitute before light-dark() parses, so the whole inner argument
+    // list is expanded through var() first and then split: commas or empty
+    // text produced by substitution count. A var() whose target is unusable
+    // at computed-value time — undeclared, cyclic (fallback references
+    // participate), a CSS-wide keyword, or itself unresolvable — uses its
+    // own fallback; without a fallback the light-dark() call is a violation.
+    // Lookups read only declared tokens, never Object.prototype members.
+    type Expanded = { ok: true; text: string } | { ok: false; reason: string };
+    const violations: string[] = [];
+    const geometry = /^[+-]?(\d|\.\d)/;
+    const cssWideKeyword = /^(?:initial|inherit|unset|revert|revert-layer)$/i;
+    const ownToken = (name: string): string | undefined =>
+      Object.prototype.hasOwnProperty.call(tokens, name) && typeof tokens[name] === "string"
+        ? tokens[name]
+        : undefined;
+    const varNames = (text: string): string[] =>
+      [...text.matchAll(/(?<![\w-])var\(\s*(--[\w-]+)/gi)].map((match) => match[1]!.slice(2));
+    const dependencyCache = new Map<string, string[]>();
+    const dependencies = (name: string): string[] => {
+      const cached = dependencyCache.get(name);
+      if (cached !== undefined) return cached;
+      const value = ownToken(name);
+      const found =
+        value === undefined
+          ? []
+          : varNames(value).filter((dependency) => ownToken(dependency) !== undefined);
+      dependencyCache.set(name, found);
+      return found;
+    };
+    const reaches = (from: string, target: string, seen: Set<string>): boolean => {
+      if (seen.has(from)) return false;
+      seen.add(from);
+      return dependencies(from).some(
+        (dependency) => dependency === target || reaches(dependency, target, seen),
+      );
+    };
+    const cyclicCache = new Map<string, boolean>();
+    const isCyclic = (name: string): boolean => {
+      const cached = cyclicCache.get(name);
+      if (cached !== undefined) return cached;
+      const result = reaches(name, name, new Set());
+      cyclicCache.set(name, result);
+      return result;
+    };
+    const referencesStack = (text: string, stack: string[], seen = new Set<string>()): boolean => {
+      for (const referenced of varNames(text)) {
+        if (stack.includes(referenced)) return true;
+        if (seen.has(referenced)) continue;
+        seen.add(referenced);
+        const value = ownToken(referenced);
+        if (value !== undefined && referencesStack(value, stack, seen)) return true;
+      }
+      return false;
+    };
+    const expandVars = (input: string, stack: string[]): Expanded => {
+      let out = "";
+      let rest = input;
+      const varCall = /(?<![\w-])var\(/gi;
+      for (;;) {
+        varCall.lastIndex = 0;
+        const match = varCall.exec(rest);
+        if (!match) return { ok: true, text: out + rest };
+        const at = match.index;
+        out += rest.slice(0, at);
+        const open = at + match[0].length;
+        let depth = 1;
+        let close = open;
+        while (close < rest.length && depth > 0) {
+          if (rest[close] === "(") depth += 1;
+          else if (rest[close] === ")") depth -= 1;
+          close += 1;
+        }
+        if (depth > 0) {
+          return { ok: false, reason: `unbalanced var(${rest.slice(open)}` };
+        }
+        const rawVar = rest.slice(at, close);
+        const inner = rest.slice(open, close - 1);
+        let comma = -1;
+        let commaDepth = 0;
+        for (let i = 0; i < inner.length; i += 1) {
+          if (inner[i] === "(") commaDepth += 1;
+          else if (inner[i] === ")") commaDepth -= 1;
+          else if (inner[i] === "," && commaDepth === 0) {
+            comma = i;
+            break;
+          }
+        }
+        const property = (comma < 0 ? inner : inner.slice(0, comma)).trim();
+        const fallback = comma < 0 ? undefined : inner.slice(comma + 1).trim();
+        let replacement = rawVar;
+        if (/^--[\w-]+$/.test(property)) {
+          const referenced = property.slice(2);
+          if (stack.includes(referenced)) {
+            return { ok: false, reason: `cyclic var() reference to ${property}` };
+          }
+          const target = ownToken(referenced);
+          let resolved: Expanded;
+          if (target === undefined) {
+            resolved = { ok: false, reason: `missing ${property}` };
+          } else if (cssWideKeyword.test(target.trim())) {
+            resolved = { ok: false, reason: `${property} is guaranteed-invalid (${target.trim()})` };
+          } else if (isCyclic(referenced)) {
+            resolved = { ok: false, reason: `${property} is part of a var() cycle` };
+          } else if (fallback !== undefined && referencesStack(fallback, stack)) {
+            return { ok: false, reason: `cyclic var() reference through fallback of ${property}` };
+          } else {
+            resolved = expandVars(target, [...stack, referenced]);
+          }
+          if (resolved.ok) {
+            replacement = resolved.text;
+          } else if (fallback !== undefined) {
+            const expandedFallback = expandVars(fallback, stack);
+            if (!expandedFallback.ok) return expandedFallback;
+            replacement = expandedFallback.text;
+          } else {
+            return resolved;
+          }
+        }
+        out += replacement;
+        rest = rest.slice(close);
+      }
+    };
+    const callPattern = /(?<![\w-])light-dark\(/gi;
+    const nestedCall = /(?<![\w-])light-dark\(/i;
+    for (const [name, value] of Object.entries(tokens)) {
+      if (typeof value !== "string") continue;
+      callPattern.lastIndex = 0;
+      let match = callPattern.exec(value);
+      while (match) {
+        const at = match.index;
+        const open = at + match[0].length;
+        let depth = 1;
+        let close = open;
+        while (close < value.length && depth > 0) {
+          if (value[close] === "(") depth += 1;
+          else if (value[close] === ")") depth -= 1;
+          close += 1;
+        }
+        if (depth > 0) {
+          violations.push(`--${name}: unbalanced light-dark(${value.slice(open)}`);
+          break;
+        }
+        const raw = value.slice(at, close);
+        const expanded = expandVars(value.slice(open, close - 1), [name]);
+        if (!expanded.ok) {
+          violations.push(`--${name}: ${raw} has unusable var(): ${expanded.reason}`);
+        } else {
+          const args = parts(expanded.text);
+          if (args.length !== 2 || args.some((arg) => arg.length === 0)) {
+            violations.push(`--${name}: ${raw} must take exactly two non-empty arguments`);
+          } else {
+            for (const arg of args) {
+              if (nestedCall.test(arg)) {
+                violations.push(`--${name}: ${raw} nests light-dark()`);
+              }
+              let bare = arg;
+              let previous = "";
+              while (bare !== previous) {
+                previous = bare;
+                bare = bare.replace(/\([^()]*\)/g, "");
+              }
+              for (const piece of bare.split(/\s+/).filter(Boolean)) {
+                if (geometry.test(piece)) {
+                  violations.push(
+                    `--${name}: ${raw} spells geometry "${piece}" (light-dark() takes colours only)`,
+                  );
+                }
+              }
+            }
+          }
+        }
+        callPattern.lastIndex = close;
+        match = callPattern.exec(value);
+      }
+    }
+    expect(violations).toEqual([]);
+  });
+
   it("carries the brand serif once, as the token both surfaces read (R17)", () => {
     // One home for the stack: the prose surface consumes it here, the cover
     // title via `[font-family:var(--font-serif)]` (pinned in BookCover.test).

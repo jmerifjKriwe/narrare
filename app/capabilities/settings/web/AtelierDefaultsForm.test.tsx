@@ -363,6 +363,8 @@ describe("the Atelier-Standard section", () => {
       name: catalogText(de, "settings.atelier.saving"),
     })) as HTMLButtonElement;
     expect(busy.disabled).toBe(true);
+    expect(busy.getAttribute("aria-busy")).toBe("true");
+    expect(busy.querySelector(".animate-spin")).not.toBeNull();
     expect(
       (screen.getByRole("button", { name: catalogText(de, "settings.atelier.discard") }) as HTMLButtonElement)
         .disabled,
@@ -370,6 +372,22 @@ describe("the Atelier-Standard section", () => {
 
     release();
     await waitFor(() => expect(saveButton().disabled).toBe(false));
+  });
+
+  it("Task 6 delta pins: the atelier pair rides the shared Button at sm (33.04px -> 32px), save gated !dirty, discard on busy", () => {
+    renderForm();
+    const save = saveButton();
+    expect(save.className).toContain("h-8 px-3 text-meta");
+    expect(save.className).toContain("bg-primary");
+    expect(save.className).toContain("hover:bg-primary/90");
+    expect(save.disabled).toBe(true);
+    expect(save.querySelector(".animate-spin")).toBeNull();
+    const discard = screen.getByRole("button", {
+      name: catalogText(de, "settings.atelier.discard"),
+    }) as HTMLButtonElement;
+    expect(discard.className).toContain("h-8 px-3 text-meta");
+    expect(discard.className).toContain("hover:bg-soft hover:text-foreground");
+    expect(discard.disabled).toBe(false);
   });
 
   it("a control tapped while the write runs changes nothing and the saved row stands", async () => {

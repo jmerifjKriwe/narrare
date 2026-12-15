@@ -23,11 +23,13 @@ shelf crumb. Every rendered face also clears the axe WCAG A/AA floor, light
 and dark.
 """
 
+import contextlib
 import re
+import threading
 from typing import TYPE_CHECKING
 
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Page, Route, expect
 
 from app.capabilities.settings.e2e.helpers import (
     await_assignments,
@@ -155,7 +157,38 @@ def test_the_provider_create_keeps_the_key_exactly_once(page: Page, installed: S
     provider_section = page.locator("#sektion-provider")
     provider_section.get_by_label(t("settings.ai.create.name")).fill("Cloud E2E")
     provider_section.get_by_label(t("settings.ai.create.apiKey"), exact=True).fill(KEY)
-    provider_section.get_by_role("button", name=CREATE_SUBMIT).click()
+    # Task 6 (ai-rules leg): the create door shows the busy word + shared
+    # spinner while the POST is held at the route.
+    held: list[Route] = []
+    reached = threading.Event()
+
+    def _hold_post(route: Route) -> None:
+        if route.request.method != "POST":
+            route.continue_()
+            return
+        reached.set()
+        held.append(route)
+
+    page.route("**/api/settings/providers", _hold_post)
+    try:
+        provider_section.get_by_role("button", name=CREATE_SUBMIT).click()
+        busy_create = provider_section.get_by_role("button", name=t("settings.saving"))
+        expect(busy_create).to_be_visible()
+        expect(busy_create).to_be_disabled()
+        expect(busy_create.locator(".animate-spin")).to_have_count(1)
+        assert reached.wait(timeout=10), "the POST never reached the route handler"
+        with page.expect_response(
+            lambda answer: (
+                answer.request.method == "POST" and "/api/settings/providers" in answer.url
+            )
+        ) as answered:
+            held.pop(0).continue_()
+        assert answered.value.status == 201
+    finally:
+        page.unroute("**/api/settings/providers", _hold_post)
+        for route in held:
+            with contextlib.suppress(Exception):
+                route.continue_()
 
     # The face holds the plaintext — exactly once on the whole page.
     face = page.get_by_test_id("created-key")
@@ -233,8 +266,9 @@ def test_the_model_test_face_answers_through_the_fake(page: Page, installed: Sta
 
 def test_the_delete_asks_first_and_cancel_writes_nothing(page: Page, installed: Stack) -> None:
     """The provider remove opens the calm confirm before any write: the
-    dialog names the provider, the safe answer holds the focus, Escape closes
-    it with the provider still listed."""
+    dialog names the provider, the safe answer holds the focus, a press on
+    the scrim is no answer, and Escape closes it with the provider still
+    listed."""
     # A fake provider holds no models, so a stray DELETE would land — this
     # leg's "no write" is a real absence, not the 409 guard's refusal.
     provider_id = create_fake_provider()
@@ -250,6 +284,12 @@ def test_the_delete_asks_first_and_cancel_writes_nothing(page: Page, installed: 
     expect(dialog).to_contain_text("Lokal-E2E")
     expect(dialog.get_by_role("button", name=t("settings.ai.cancel"))).to_be_focused()
     assert_accessible(page)
+
+    # A press outside the question is not an answer: the scrim click leaves
+    # the dialog standing and writes nothing (Issue #1397 Task 5).
+    page.mouse.click(10, 10)
+    expect(page.get_by_role("alertdialog")).to_have_count(1)
+    expect(dialog).to_be_visible()
 
     # Escape is the same calm answer: no write, the focus returns to the
     # button that asked.

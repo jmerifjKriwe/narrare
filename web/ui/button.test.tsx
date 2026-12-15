@@ -84,4 +84,29 @@ describe("Button", () => {
     expect(buttonClassName({ variant: "primary", size: "sm" })).toContain("bg-primary");
     expect(buttonClassName()).toContain("h-9");
   });
+
+  it("busyLabel swaps the label while busy, the spinner still leading", () => {
+    render(
+      <>
+        <Button busy busyLabel="Wird gespeichert…">Speichern</Button>
+        <Button busy busyLabel={<span>lädt…</span>}>Laden</Button>
+      </>,
+    );
+    const saving = screen.getByRole("button", { name: "Wird gespeichert…" });
+    expect(saving.textContent).not.toContain("Speichern");
+    expect((saving as HTMLButtonElement).disabled).toBe(true);
+    expect(saving.getAttribute("aria-busy")).toBe("true");
+    expect(saving.querySelector(".animate-spin")).not.toBeNull();
+    const loading = screen.getByRole("button", { name: "lädt…" });
+    expect(loading.textContent).not.toContain("Laden");
+    expect(loading.querySelector(".animate-spin")).not.toBeNull();
+  });
+
+  it("busyLabel stays inert while not busy", () => {
+    render(<Button busyLabel="Wird gespeichert…">Speichern</Button>);
+    const button = screen.getByRole("button", { name: "Speichern" });
+    expect(button.textContent).not.toContain("Wird gespeichert");
+    expect(button.querySelector(".animate-spin")).toBeNull();
+    expect(button.getAttribute("aria-busy")).toBeNull();
+  });
 });

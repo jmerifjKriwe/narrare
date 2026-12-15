@@ -615,3 +615,207 @@ describe("Task 8 D8: errors and hints ride the field they describe", () => {
     expect(screen.getByRole("button", { name: /Maya Chen/ }).className).toContain("h-6");
   });
 });
+
+describe("Task 4 pins: the shared-Dialog face and focus contract (written pre-swap)", () => {
+  // Literal class contracts, independent of the implementation consts:
+  // the faces the shared Dialog must reproduce through its replacement
+  // slots, overscroll included (the bespoke Modal appended
+  // [overscroll-behavior:contain] at render; the consts alone lack it).
+  const FOCUS_RING = "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
+  const FORM_PANEL_PIN =
+    "max-h-[calc(100vh-2rem)] w-full max-w-sm space-y-3 overflow-y-auto rounded-[var(--radius-control)] border border-border bg-panel p-5 shadow-overlay [overscroll-behavior:contain]";
+  const CONFIRM_PANEL_PIN =
+    "max-h-[calc(100vh-2rem)] w-full max-w-xs space-y-2.5 overflow-y-auto rounded-[var(--radius-control)] border border-border bg-panel p-4 text-center shadow-overlay [overscroll-behavior:contain]";
+  const SCRIM_PIN =
+    "fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[1px] [overscroll-behavior:contain]";
+  const SERIF_HEADING_PIN = "[font-family:var(--font-serif)] text-body font-semibold text-foreground";
+  const CROSS_PIN =
+    "flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:text-foreground " +
+    FOCUS_RING;
+  const BADGE_PIN =
+    "mx-auto flex h-8 w-8 items-center justify-center rounded-full border border-danger/30 bg-danger/10 text-danger";
+
+  it("form face: exact panel/scrim strings, serif heading wired by id, no describedby, one cross held while dirty, landing on the title", () => {
+    mount(harness((onClose) => (
+      <CreateEventDialog novelId={NOVEL_ID} chapters={CHAPTERS} openerId="opener" onClose={onClose} />
+    )));
+    openDialog();
+    const panel = screen.getByRole("dialog");
+    expect(panel.className).toBe(FORM_PANEL_PIN);
+    expect(screen.getByTestId("modal-scrim-create-event").className.trim()).toBe(SCRIM_PIN);
+    const heading = screen.getByRole("heading", { name: catalogText(de, "planning.crud.createTitle") });
+    expect(heading.className).toBe(SERIF_HEADING_PIN);
+    expect(panel.getAttribute("aria-labelledby")).toBe(heading.id);
+    expect(panel.getAttribute("aria-describedby")).toBeNull();
+    expect(document.activeElement).toBe(field(catalogText(de, "planning.crud.titleLabel")));
+    const crosses = screen.getAllByRole("button", { name: catalogText(de, "planning.crud.close") });
+    expect(crosses).toHaveLength(1);
+    const cross = crosses[0] as HTMLButtonElement;
+    expect(cross.disabled).toBe(false);
+    expect(cross.className.trim()).toBe(CROSS_PIN);
+    fireEvent.change(field(catalogText(de, "planning.crud.titleLabel")), { target: { value: "x" } });
+    expect(cross.disabled).toBe(true);
+    expect(cross.className.trim()).toBe(CROSS_PIN + " cursor-not-allowed opacity-50");
+    expect(screen.getAllByRole("button", { name: catalogText(de, "planning.crud.close") })).toHaveLength(1);
+  });
+
+  it("confirm face: exact panel/scrim strings, badge above the heading as a direct panel child, body id wired, no cross, landing on the safe answer", () => {
+    mount(harness((onClose) => (
+      <DeleteEventDialog event={EVENT} novelId={NOVEL_ID} openerId="opener" onCancel={onClose} onDeleted={onClose} />
+    )));
+    openDialog();
+    const panel = screen.getByRole("alertdialog");
+    expect(panel.className).toBe(CONFIRM_PANEL_PIN);
+    expect(screen.getByTestId("modal-scrim-delete-event").className.trim()).toBe(SCRIM_PIN);
+    const heading = screen.getByRole("heading", { name: catalogText(de, "planning.crud.deleteTitle") });
+    expect(heading.className).toBe(SERIF_HEADING_PIN);
+    expect(panel.getAttribute("aria-labelledby")).toBe(heading.id);
+    const body = document.getElementById(panel.getAttribute("aria-describedby") ?? "");
+    expect(body?.className).toBe("mt-0.5 text-meta leading-snug text-muted");
+    expect(body?.textContent).toContain(EVENT.title);
+    const badge = Array.from(panel.querySelectorAll("div")).find((el) => el.className === BADGE_PIN);
+    expect(badge).toBeDefined();
+    expect(badge?.parentElement).toBe(panel);
+    expect(badge!.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByRole("button", { name: catalogText(de, "planning.crud.close") })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: catalogText(de, "planning.crud.cancel") }));
+  });
+
+  it("busy face: the save door swaps to the exact busy word while cancel and cross are held", async () => {
+    let resolvePost!: (answer: ReturnType<typeof reply.post<"/api/planning/novels/{novel_id}/timeline-events", 201>>) => void;
+    api.POST.mockImplementation(
+      () =>
+        new Promise<ReturnType<typeof reply.post<"/api/planning/novels/{novel_id}/timeline-events", 201>>>((resolve) => {
+          resolvePost = resolve;
+        }),
+    );
+    mount(harness((onClose) => (
+      <CreateEventDialog novelId={NOVEL_ID} chapters={CHAPTERS} openerId="opener" onClose={onClose} />
+    )));
+    openDialog();
+    fireEvent.change(field(catalogText(de, "planning.crud.titleLabel")), { target: { value: "Neues Ereignis" } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.save") }));
+    const busySave = await screen.findByRole("button", { name: catalogText(de, "planning.crud.busy") });
+    expect((busySave as HTMLButtonElement).disabled).toBe(true);
+    expect(
+      (screen.getByRole("button", { name: catalogText(de, "planning.crud.cancel") }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(
+      (screen.getByRole("button", { name: catalogText(de, "planning.crud.close") }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    resolvePost(reply.post("/api/planning/novels/{novel_id}/timeline-events", 201, EVENT));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("suspended contract: inert/hidden/pointer-events stood down, trap off, no return-focus on suspend, re-focus on unsuspend", () => {
+    const onClose = vi.fn();
+    function SuspendHarness({ suspended }: { suspended: boolean }) {
+      return (
+        <>
+          <button type="button" id="elsewhere">
+            anderswo
+          </button>
+          <EditEventDialog
+            event={EVENT}
+            chapters={CHAPTERS}
+            openerId="opener"
+            onClose={onClose}
+            onRemove={() => {}}
+            suspended={suspended}
+          />
+        </>
+      );
+    }
+    function tree(suspended: boolean) {
+      return (
+        <QueryClientProvider client={queryClient}>
+          <SuspendHarness suspended={suspended} />
+        </QueryClientProvider>
+      );
+    }
+    const { rerender } = render(tree(false));
+    const title = field(catalogText(de, "planning.crud.titleLabel"));
+    expect(document.activeElement).toBe(title);
+    const elsewhere = document.getElementById("elsewhere") as HTMLElement;
+    elsewhere.focus();
+    rerender(tree(true));
+    const scrim = screen.getByTestId("modal-scrim-edit-event");
+    expect(scrim.getAttribute("aria-hidden")).toBe("true");
+    expect(scrim.className).toContain("pointer-events-none");
+    const panel = scrim.firstElementChild as HTMLElement;
+    expect(panel.hasAttribute("inert")).toBe(true);
+    // Suspending never fires the unmount return: focus stays where it stood.
+    expect(document.activeElement).toBe(elsewhere);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.mouseDown(scrim);
+    expect(onClose).not.toHaveBeenCalled();
+    rerender(tree(false));
+    expect(scrim.getAttribute("aria-hidden")).toBeNull();
+    expect(panel.hasAttribute("inert")).toBe(false);
+    // Unsuspending re-runs the landing on the title field.
+    expect(document.activeElement).toBe(title);
+  });
+});
+
+describe("Task 4 sanctioned delta: the footer pairs ride the shared Button at the sm rung", () => {
+  // Measured bespoke heights (tokens): text-meta line 0.75rem x 1.42 =
+  // 17.04px + py-1.5 12px = 29.04px borderless; the bordered door +2px
+  // -> footer row 31.04px. Nearest rung sm (h-8 = 32px, ~1px on the
+  // row; the borderless door overshoots +2.96px — the mixed-border
+  // reading spec §3(a) sanctions). Exact shared-Button strings at sm.
+  const BUTTON_BASE =
+    "inline-flex items-center justify-center gap-1.5 rounded-[var(--radius-control)] transition-colors disabled:cursor-not-allowed disabled:opacity-60 ";
+  const BUTTON_TAIL = " h-8 px-3 text-meta focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus";
+  const PRIMARY_SM_PIN = BUTTON_BASE + "bg-primary font-semibold text-primary-foreground hover:bg-primary/90" + BUTTON_TAIL;
+  const SECONDARY_SM_PIN = BUTTON_BASE + "border border-border bg-card text-foreground hover:bg-soft" + BUTTON_TAIL;
+  const DESTRUCTIVE_SM_PIN = BUTTON_BASE + "border border-danger text-danger hover:bg-danger/10" + BUTTON_TAIL;
+
+  it("form pair: cancel secondary exact, save primary exact, busy gains aria-busy and the shared spinner", async () => {
+    let resolvePost!: (answer: ReturnType<typeof reply.post<"/api/planning/novels/{novel_id}/timeline-events", 201>>) => void;
+    api.POST.mockImplementation(
+      () =>
+        new Promise<ReturnType<typeof reply.post<"/api/planning/novels/{novel_id}/timeline-events", 201>>>((resolve) => {
+          resolvePost = resolve;
+        }),
+    );
+    mount(harness((onClose) => (
+      <CreateEventDialog novelId={NOVEL_ID} chapters={CHAPTERS} openerId="opener" onClose={onClose} />
+    )));
+    openDialog();
+    expect(screen.getByRole("button", { name: catalogText(de, "planning.crud.cancel") }).className.trim()).toBe(
+      SECONDARY_SM_PIN,
+    );
+    expect(screen.getByRole("button", { name: catalogText(de, "planning.crud.save") }).className.trim()).toBe(
+      PRIMARY_SM_PIN,
+    );
+    fireEvent.change(field(catalogText(de, "planning.crud.titleLabel")), { target: { value: "Neues Ereignis" } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "planning.crud.save") }));
+    const busySave = await screen.findByRole("button", { name: catalogText(de, "planning.crud.busy") });
+    expect(busySave.className.trim()).toBe(PRIMARY_SM_PIN);
+    expect(busySave.getAttribute("aria-busy")).toBe("true");
+    expect(busySave.querySelector(".animate-spin")).not.toBeNull();
+    resolvePost(reply.post("/api/planning/novels/{novel_id}/timeline-events", 201, EVENT));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("confirm pair: the safe answer keeps its historic primary face exact (never repainted secondary), the destructive door exact with its consequence title, busy swaps the word", async () => {
+    api.DELETE.mockImplementation(() => new Promise(() => {}));
+    mount(harness((onClose) => (
+      <DeleteEventDialog event={EVENT} novelId={NOVEL_ID} openerId="opener" onCancel={onClose} onDeleted={onClose} />
+    )));
+    openDialog();
+    const cancel = screen.getByRole("button", { name: catalogText(de, "planning.crud.cancel") });
+    expect(cancel.className.trim()).toBe(PRIMARY_SM_PIN);
+    expect(cancel.className).not.toContain("hover:bg-soft");
+    const confirm = screen.getByRole("button", { name: catalogText(de, "planning.crud.deleteConfirm") });
+    expect(confirm.className.trim()).toBe(DESTRUCTIVE_SM_PIN);
+    expect(confirm.getAttribute("title")).toBe(catalogText(de, "planning.crud.deleteNote"));
+    fireEvent.click(confirm);
+    const busy = await screen.findByRole("button", { name: catalogText(de, "planning.crud.deleteBusy") });
+    expect((busy as HTMLButtonElement).disabled).toBe(true);
+    expect(busy.getAttribute("aria-busy")).toBe("true");
+    expect(busy.querySelector(".animate-spin")).not.toBeNull();
+    expect(busy.getAttribute("title")).toBe(catalogText(de, "planning.crud.deleteNote"));
+  });
+});
