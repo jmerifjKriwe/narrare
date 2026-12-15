@@ -453,7 +453,7 @@ export function KnowledgeDock() {
     setSelectedRunId(runId);
     requestAnimationFrame(() => {
       document
-        .querySelector('[data-testid="knowledge-runs"]')
+        .querySelector('[data-testid="knowledge-run-detail"]')
         ?.scrollIntoView({ block: "start" });
     });
   }

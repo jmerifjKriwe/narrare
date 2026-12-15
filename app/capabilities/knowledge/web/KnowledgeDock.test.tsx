@@ -379,6 +379,8 @@ let runs: Run[];
 let runDetails: Record<string, RunDetail>;
 /** The list outage switch: the history read fails while the rest stands. */
 let runsFail: boolean;
+/** The scrollIntoView spy the runs describe installs per test. */
+let scrollIntoViewSpy = vi.fn();
 
 /** The base GET answer: every read the face makes, from the mutable
  *  state. A test driving one query by hand wraps this — the other faces
@@ -1924,7 +1926,8 @@ describe("Task 7: the dock's decision doors meet the dense floor (D3, #1388)", (
 
 describe("Task 2: the run history section", () => {
   beforeEach(() => {
-    (window.HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView = vi.fn();
+    scrollIntoViewSpy = vi.fn();
+    (window.HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView = scrollIntoViewSpy;
   });
 
   it("lists runs newest-first with the kind's count and usage line", async () => {
@@ -1990,6 +1993,16 @@ describe("Task 2: the run history section", () => {
     const detail = await within(section).findByTestId("knowledge-run-detail");
     await within(detail).findByText("2 Befunde");
     expect(detail.textContent).toContain("2 Befunde");
+    // Inline: the detail sits in the list, directly under its row.
+    expect(detail.parentElement?.tagName).toBe("LI");
+    // Fingerprints show shortened — the 64-char hash never floods the panel.
+    expect(detail.textContent).toContain("a1b2c3d4…");
+    expect(detail.textContent).not.toContain(
+      "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
+    );
+    // Statuses speak the catalog, not backend tokens.
+    expect(within(detail).getByText("offen")).toBeTruthy();
+    expect(detail.textContent).toContain("Fehler (timeout)");
     expect(detail.textContent).toContain("knowledge.check-consistency");
     expect(detail.textContent).toContain("gpt-5-mini");
     expect(detail.textContent).toContain("7f3a1111");
@@ -2036,6 +2049,10 @@ describe("Task 2: the run history section", () => {
     const detail = await within(section).findByTestId("knowledge-run-detail");
     await within(detail).findByText("1 Befund");
     expect(detail.textContent).toContain("1 Befund");
+    // Not in the loaded list: the detail stands at the section's top,
+    // and the door scrolled it into view.
+    expect(detail.parentElement?.tagName).toBe("SECTION");
+    await waitFor(() => expect(scrollIntoViewSpy).toHaveBeenCalled());
     const chip = within(section).getByRole("button", {
       name: catalogText(de, "knowledge.dock.runExtract"),
     });
@@ -2087,7 +2104,47 @@ describe("Task 2: the run history section", () => {
     expect(detail2.textContent).toContain("Stationsbezeichnung uneinheitlich");
   });
 
-  it("shows empty and outage faces for the section only", async () => {
+  it("renders omitted figures as unrecorded beside recorded calls", async () => {
+    runs = [
+      runRow({
+        id: "r4",
+        usage: {
+          calls: 1,
+          errors: 0,
+          input_tokens: null,
+          output_tokens: null,
+          cost_usd: null,
+          latency_ms: 10,
+        },
+        outcome: { findings: 0, run_id: "r4" },
+      }),
+    ];
+    await renderDock();
+    const section = await screen.findByTestId("knowledge-runs");
+    const rows = await within(section).findAllByTestId("knowledge-run");
+    expect(rows[0]!.textContent).toContain("1 Aufruf");
+    expect(rows[0]!.textContent).toContain(catalogText(de, "knowledge.dock.runUnrecorded"));
+    expect(rows[0]!.textContent).not.toContain("$0");
+  });
+
+  it("refreshes an open detail after a finding decision", async () => {
+    await renderDock();
+    const section = await screen.findByTestId("knowledge-runs");
+    const rows = await within(section).findAllByTestId("knowledge-run");
+    fireEvent.click(rows[0]!);
+    const detail = await within(section).findByTestId("knowledge-run-detail");
+    await within(detail).findByText(/Stationsbezeichnung uneinheitlich/);
+    const before = reads("/api/knowledge/runs/{run_id}");
+    const card = (await screen.findAllByTestId("knowledge-finding"))[0]!;
+    fireEvent.click(
+      within(card).getByRole("button", { name: catalogText(de, "knowledge.dock.acknowledge") }),
+    );
+    await waitFor(() =>
+      expect(reads("/api/knowledge/runs/{run_id}")).toBeGreaterThan(before),
+    );
+  });
+
+  it("shows the empty face for the section only", async () => {
     runs = [];
     await renderDock();
     const section = await screen.findByTestId("knowledge-runs");
@@ -2110,5 +2167,10 @@ describe("Task 2: the run history section", () => {
       await within(detail).findByText(catalogText(de, "knowledge.dock.runDetailFailed")),
     ).toBeTruthy();
     expect(await screen.findAllByTestId("knowledge-finding")).toHaveLength(1);
+    // The error face closes like any other detail state.
+    fireEvent.click(
+      within(detail).getByRole("button", { name: catalogText(de, "knowledge.dock.runClose") }),
+    );
+    await waitFor(() => expect(screen.queryByTestId("knowledge-run-detail")).toBeNull());
   });
 });

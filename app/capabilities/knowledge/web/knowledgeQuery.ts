@@ -427,6 +427,7 @@ export function useAcknowledgeFinding(
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: ["knowledge", "findings", novelId] });
+      void queryClient.invalidateQueries({ queryKey: ["knowledge", "run"] });
     },
   });
 }
@@ -446,6 +447,7 @@ export function useDismissFinding(
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: ["knowledge", "findings", novelId] });
+      void queryClient.invalidateQueries({ queryKey: ["knowledge", "run"] });
     },
   });
 }
