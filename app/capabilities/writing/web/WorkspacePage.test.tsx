@@ -2961,3 +2961,175 @@ describe("a late hunk accept lands without remounting the scene now showing (2.2
     await waitFor(() => expect(editorProps.instance).not.toBe(instanceBefore));
   });
 });
+
+describe("a restore landing beside another scene's draft (PR #1435 G2)", () => {
+  it("test_restore_landing_keeps_other_scene_pending_draft", async () => {
+    // The versions read is the one path this test overrides (the
+    // default mock would throw on it); the restore POST is held
+    // unresolved so the landing can be timed after the switch.
+    const baseGet = api.GET.getMockImplementation();
+    api.GET.mockImplementation(async (path, init) => {
+      if (path === "/api/writing/scenes/{scene_id}/versions") {
+        return reply.get("/api/writing/scenes/{scene_id}/versions", 200, [
+          {
+            id: "v-s12",
+            scene_id: "s12",
+            novel_id: NOVEL_ID,
+            kind: "manual",
+            label: null,
+            restored_from_version_id: null,
+            char_count: 42,
+            content_hash: "hash-s12",
+            created_at: "2026-12-14T10:00:00Z",
+            is_live: false,
+          },
+        ]);
+      }
+      return baseGet!(path, init);
+    });
+    let resolveRestore!: (value: unknown) => void;
+    const basePost = api.POST.getMockImplementation();
+    api.POST.mockImplementation(async (path, init) => {
+      if (path === "/api/writing/scenes/{scene_id}/versions/{version_id}/restore") {
+        return new Promise((resolve) => {
+          resolveRestore = resolve;
+        });
+      }
+      return basePost!(path, init);
+    });
+
+    await renderWorkspace();
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
+
+    // Start the restore on the active scene and hold its answer.
+    fireEvent.click(await screen.findByTestId("version-history-door"));
+    fireEvent.click(await screen.findByTestId("version-restore-door"));
+    fireEvent.click(await screen.findByTestId("version-restore-confirm-button"));
+
+    // Switch to the neighbour and type there: its draft sits pending
+    // behind the debounce while the restore is still in flight.
+    fireEvent.click(screen.getByRole("button", { name: /Szene 1 · An Bord der Vanguard/ }));
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "An Bord der Vanguard" }),
+    ).toBeTruthy();
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal("jest", { advanceTimersByTime: vi.advanceTimersByTime.bind(vi) });
+      const user = userEvent.setup({
+        pointerEventsCheck: 0,
+        advanceTimers: vi.advanceTimersByTime.bind(vi),
+      });
+      screen
+        .getByRole("textbox", { name: catalogText(de, "writing.workspace.editor.proseLabel") })
+        .focus();
+      await user.keyboard(DRAFT_WORDS);
+      expect(
+        await screen.findByText(catalogText(de, "writing.workspace.ribbon.unsaved")),
+      ).toBeTruthy();
+
+      // The restore for the OTHER scene lands now. Its landing must
+      // not discard this scene's pending draft.
+      await act(async () => {
+        resolveRestore(
+          await reply.post("/api/writing/scenes/{scene_id}/versions/{version_id}/restore", 200, {
+            ...S12,
+            body_version: "v-restored",
+          }),
+        );
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS + 1);
+      });
+
+      const puts = api.PUT.mock.calls.filter(
+        (call) =>
+          call[0] === "/api/writing/scenes/{scene_id}" &&
+          call[1]?.params?.path?.scene_id === "s11",
+      );
+      expect(puts.length, "the s11 draft PUT").toBeGreaterThan(0);
+      expect(JSON.stringify(puts.at(-1)?.[1]?.body ?? "")).toContain(DRAFT_NEEDLE);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("test_restore_landing_discards_same_scene_pending_draft", async () => {
+    // The true branch of the same predicate: a draft queued on the
+    // scene being restored (here inserted past the editor lock, the
+    // sub-render window the F2 lock cannot fully close) is dropped
+    // at landing and never PUTs over the restored text.
+    const baseGet = api.GET.getMockImplementation();
+    api.GET.mockImplementation(async (path, init) => {
+      if (path === "/api/writing/scenes/{scene_id}/versions") {
+        return reply.get("/api/writing/scenes/{scene_id}/versions", 200, [
+          {
+            id: "v-s12",
+            scene_id: "s12",
+            novel_id: NOVEL_ID,
+            kind: "manual",
+            label: null,
+            restored_from_version_id: null,
+            char_count: 42,
+            content_hash: "hash-s12",
+            created_at: "2026-12-14T10:00:00Z",
+            is_live: false,
+          },
+        ]);
+      }
+      return baseGet!(path, init);
+    });
+    let resolveRestore: ((value: unknown) => void) | undefined;
+    const basePost = api.POST.getMockImplementation();
+    api.POST.mockImplementation(async (path, init) => {
+      if (path === "/api/writing/scenes/{scene_id}/versions/{version_id}/restore") {
+        return new Promise((resolve) => {
+          resolveRestore = resolve;
+        });
+      }
+      return basePost!(path, init);
+    });
+
+    await renderWorkspace();
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
+    fireEvent.click(await screen.findByTestId("version-history-door"));
+    fireEvent.click(await screen.findByTestId("version-restore-door"));
+    fireEvent.click(await screen.findByTestId("version-restore-confirm-button"));
+    // Hold until the restore POST is actually in flight (the flush
+    // gate landed first), then queue the draft past the lock.
+    await waitFor(() => expect(resolveRestore).toBeDefined());
+
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal("jest", { advanceTimersByTime: vi.advanceTimersByTime.bind(vi) });
+      const instance = editorProps.instance as {
+        commands: { insertContent: (content: string) => void };
+      } | null;
+      expect(instance, "the live editor instance").toBeTruthy();
+      instance!.commands.insertContent(DRAFT_WORDS);
+      const putsAtLanding = api.PUT.mock.calls.length;
+
+      await act(async () => {
+        resolveRestore!(
+          await reply.post("/api/writing/scenes/{scene_id}/versions/{version_id}/restore", 200, {
+            ...S12,
+            body_version: "v-restored",
+          }),
+        );
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS + 1);
+      });
+
+      const needlePutsAfterLanding = api.PUT.mock.calls
+        .slice(putsAtLanding)
+        .filter((call) => JSON.stringify(call[1]?.body ?? "").includes(DRAFT_NEEDLE));
+      expect(needlePutsAfterLanding, "no PUT carries the pre-restore draft").toEqual([]);
+      expect(
+        screen.getByRole("textbox", { name: catalogText(de, "writing.workspace.editor.proseLabel") })
+          .textContent,
+      ).not.toContain(DRAFT_NEEDLE);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+});

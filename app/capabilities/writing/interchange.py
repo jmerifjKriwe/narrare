@@ -168,9 +168,15 @@ class InterchangeMixin(WritingServiceBase):
             raise FieldRefusedError(
                 ("archive", "path"), "exactly one of archive or path is required"
             )
+        before_replace, after_replace = self._import_lifecycle_hooks()
         try:
             return await interchange_engine.import_archive(
-                self.session, self.user_id, tree, novel_id
+                self.session,
+                self.user_id,
+                tree,
+                novel_id,
+                before_chapter_replace=before_replace,
+                after_chapter_replace=after_replace,
             )
         except interchange_engine.NovelNotFoundError:
             raise NotFoundError("novel not found") from None

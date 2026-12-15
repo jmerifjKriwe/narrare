@@ -159,6 +159,23 @@ import {
   sinkProposalKey,
 } from "./sinkPlugin";
 import { ZEN_FOCUS, zenFocusExtension } from "./zenFocus";
+import { buildAnchorIndex, editorSelectionToNormal } from "./anchorMap";
+import {
+  COMMENT_ANCHORS,
+  commentAnchorsExtension,
+  commentAnchorsKey,
+  type CommentAnchorInput,
+} from "./commentDecorations";
+
+export type { CommentAnchorInput };
+
+/** The selection a comment action lifts to the page: plain quote and
+ *  surrounding context -- identity never travels as editor offsets. */
+export interface CommentSelectionText {
+  quote: string;
+  contextBefore: string;
+  contextAfter: string;
+}
 import { FOCUS, GhostError, GhostPending, GhostStreaming, SERIF } from "./ghostFaces";
 import { REWRITE_INSTRUCTION_MAX_LENGTH } from "./proposals";
 import type { RewriteOutcome, RewriteRequest, RewriteTone } from "./proposals";
@@ -347,6 +364,7 @@ const PROSE_EXTENSIONS = [
   }),
   zenFocusExtension,
   sinkExtension,
+  commentAnchorsExtension,
 ];
 
 
@@ -367,6 +385,8 @@ export function SceneEditor({
   splitRequest,
   onSplitPanel,
   onRewrite,
+  commentAnchors,
+  onCommentSelection,
 }: {
   /** The scene's plain body — initializes the document once (mount-only). */
   body: string;
@@ -437,6 +457,14 @@ export function SceneEditor({
    *  rides the bar's own eligibility, sink gate included: it never
    *  competes with a standing sink proposal. */
   onRewrite?: (request: RewriteRequest) => Promise<RewriteOutcome>;
+  /** The scene's comment anchors (2.4 Task 4): checked offsets the
+   *  decorations plugin draws for `current`/`shifted` only. Absent,
+   *  no decoration stands (the read-only faces). */
+  commentAnchors?: readonly CommentAnchorInput[];
+  /** The floating bar's comment action (2.4 Task 4): the selection's
+   *  plain text and context, lifted at click time. Absent, the bar
+   *  carries no comment door. */
+  onCommentSelection?: (selection: CommentSelectionText) => void;
 }) {
   const emit = useRef(onChange);
   emit.current = onChange;
@@ -886,6 +914,37 @@ export function SceneEditor({
     if (sinkProposalKey(current) === sinkProposalKey(sinkProposal)) return;
     editor.view.dispatch(editor.state.tr.setMeta(SINK_PROPOSAL, sinkProposal));
   }, [editor, sinkProposal]);
+  // The comment anchors sync (2.4 Task 4): the checked anchors ride a
+  // meta transaction into the decorations plugin -- dispatched only on
+  // a real key change, so a re-render cannot spam the document (the
+  // zen/sink syncs' own discipline). The plugin draws `current`/
+  // `shifted` at checked offsets only.
+  const anchorsInput = commentAnchors ?? [];
+  useEffect(() => {
+    if (editor === null) return;
+    const current = COMMENT_ANCHORS.getState(editor.state)?.anchors ?? [];
+    if (commentAnchorsKey(current) === commentAnchorsKey(anchorsInput)) return;
+    editor.view.dispatch(editor.state.tr.setMeta(COMMENT_ANCHORS, anchorsInput));
+  }, [editor, anchorsInput]);
+
+  /** The comment action's capture: the standing selection as plain
+   *  normal text with its surrounding context, through the anchor map
+   *  -- never editor offsets as identity. The page's flush gate lands
+   *  the words before the quote is sent (the panel's create). */
+  const captureCommentSelection = useCallback(() => {
+    const instance = editorRef.current;
+    if (instance === null || onCommentSelection === undefined) return;
+    const { from, to } = instance.state.selection;
+    if (from === to) return;
+    const index = buildAnchorIndex(instance.getJSON());
+    const selection = editorSelectionToNormal(index, from, to);
+    if (selection === null) return;
+    onCommentSelection({
+      quote: selection.quote,
+      contextBefore: selection.contextBefore,
+      contextAfter: selection.contextAfter,
+    });
+  }, [onCommentSelection]);
 
   // Creation focus (spec 8.6/R3): a null→standing transition seats the
   // caret at the captured anchor and focuses the prose WITHOUT a position
@@ -1468,6 +1527,19 @@ export function SceneEditor({
                     <Icon name="editNote" size={13} />
                   </span>
                   <span>{t("writing.workspace.proposals.rewrite")}</span>
+                </button>
+              </span>
+            )}
+            {onCommentSelection !== undefined && (
+              <span className="relative inline-flex">
+                <button
+                  type="button"
+                  data-testid="comment-on-passage"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={captureCommentSelection}
+                  className="editor-float-toggle"
+                >
+                  <span>{t("writing.comments.commentOnPassage")}</span>
                 </button>
               </span>
             )}

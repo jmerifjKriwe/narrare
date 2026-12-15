@@ -726,6 +726,19 @@ p.zen-dim-block:hover {
   transition: opacity 300ms;
 }
 
+/* The comment anchors (2.4 Task 4): inline spans at the checked offsets
+   for current/shifted passage comments -- a soft primary wash plus an
+   underline, so the anchored words read as remarked without hiding the
+   prose beneath. Stale/ambiguous anchors draw nothing (panel badge
+   only). Token washes only; the span's text keeps full ink. */
+.scene-comment-anchor {
+  background: color-mix(in srgb, var(--primary) 16%, transparent);
+  text-decoration-line: underline;
+  text-decoration-color: color-mix(in srgb, var(--primary) 55%, transparent);
+  text-underline-offset: 3px;
+  border-radius: 2px;
+}
+
 /* The sink proposal's struck original (stage 2, spec 8.3 tile 2): the range
  * a replace would consume stays readable under its strike — muted ink,
  * never removed text, so a reader still hears what would be replaced

@@ -43,7 +43,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { client } from "@shell/lib/api/client";
 import { setSaveStatus, unsavedStatus, type SaveStatus } from "@shell/lib/saveStatus";
 
-import { invalidateSceneReads } from "./workspace";
+import { invalidateSceneReads, invalidateSceneVersionReads } from "./workspace";
 
 /** The debounce window. Exported so a test that must prove „past the
  *  debounce, nothing happened" waits on this constant instead of a copy of
@@ -203,6 +203,12 @@ export function useAutosave(
       }
       if (chapter.current !== null && novel.current !== null) {
         invalidateSceneReads(chapter.current, novel.current);
+      }
+      // A landed save re-resolves comment anchors server-side (2.4):
+      // the decorations and panels must refetch, not keep the offsets
+      // and is_live flags of the pre-save text (PR #1435 F1).
+      if (target !== null) {
+        invalidateSceneVersionReads(target);
       }
       return "saved";
     } catch {

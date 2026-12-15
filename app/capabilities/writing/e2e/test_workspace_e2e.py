@@ -182,13 +182,13 @@ def test_the_workspace_reads_the_seeded_book(page: Page, installed: Stack) -> No
     )
 
     # Every unbuilt door stays disabled with its note — the ribbon's
-    # history/export (#875/#876) and the layout tune (#881); the ⌘J chip
+    # export (#876) and the layout tune (#881); the ⌘J chip
     # is the live door to the chat dock (#869, no soon badge). The wiki door retired with #867
     # (W5 Task 2 — the dossier is the entity's expanded view, Tasks 3/5).
     # The CRUD doors are LIVE (Task 13) — the create suite drives them;
-    # Fokus is LIVE (Task 18) — the zen suite drives it.
+    # Fokus is LIVE (Task 18) — the zen suite drives it. The ribbon's
+    # history door is LIVE since contract 2.4 (the version-history face).
     for name in (
-        t("writing.workspace.ribbon.history"),
         t("writing.workspace.ribbon.export"),
         t("writing.workspace.dock.layout"),
     ):
@@ -197,6 +197,7 @@ def test_the_workspace_reads_the_seeded_book(page: Page, installed: Stack) -> No
         t("writing.workspace.tree.newChapter"),
         t("writing.workspace.tree.newScene"),
         t("writing.workspace.ribbon.focus"),
+        t("writing.workspace.ribbon.history"),
     ):
         expect(page.get_by_role("button", name=name, exact=True)).to_be_enabled()
     expect(page.get_by_test_id("dock-soon-badge")).to_have_count(0)
@@ -307,6 +308,19 @@ def test_the_lore_graph_tab_centres_the_entity_and_opens_the_graph(
     expect(contexts).to_be_visible()
     attach = contexts.get_by_role("button", name=t("writing.loreDock.attachSource"))
     expect(attach).to_be_enabled()
+    attach.click()
+    picker = page.get_by_role("dialog")
+    expect(picker.get_by_text(t("writing.loreDock.pickPassageTitle"))).to_be_visible()
+
+    # Issue #1397 Task 8: the picker lands on its search field, its panel
+    # carries the computed overscroll containment (§3(e)), and Escape
+    # returns focus to the attach door that opened it.
+    expect(picker.get_by_label(t("writing.loreDock.passageSearchLabel"))).to_be_focused()
+    assert picker.evaluate("el => getComputedStyle(el).overscrollBehavior") == "contain"
+    page.keyboard.press("Escape")
+    expect(picker).to_be_hidden()
+    expect(attach).to_be_focused()
+
     attach.click()
     picker = page.get_by_role("dialog")
     expect(picker.get_by_text(t("writing.loreDock.pickPassageTitle"))).to_be_visible()

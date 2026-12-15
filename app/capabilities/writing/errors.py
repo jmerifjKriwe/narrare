@@ -215,3 +215,35 @@ class FieldRefusedError(DomainError, ValueError):
 
     def response_detail(self) -> list[dict[str, object]]:
         return field_refusal_detail(self.fields, lambda field: str(self))
+
+
+class CommentPassageNotFoundError(DomainError):
+    """The passage quote is not in the saved text the comment would cite.
+
+    The race answer, not a client bug: with the editor's flush gate the
+    words were saved before the quote was sent, so a miss means the saved
+    prose moved (or never carried the passage). Creation writes nothing.
+    """
+
+    status = 422
+
+    def __init__(self, message: str = "passage not in saved text") -> None:
+        super().__init__(message)
+
+
+class CommentAmbiguousError(DomainError):
+    """The quote matches several places even with the client's context.
+
+    ``candidates`` is how many places survived the context filter -- the
+    count the refusal names, so the door is "select more text around the
+    passage", never a guess (design 6.3). Creation writes nothing.
+    """
+
+    status = 422
+
+    def __init__(self, candidates: int) -> None:
+        super().__init__(f"ambiguous passage: {candidates} candidates match")
+        self.candidates = candidates
+
+    def response_detail(self) -> dict[str, object]:
+        return {"detail": str(self), "candidates": self.candidates}

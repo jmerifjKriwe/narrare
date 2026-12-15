@@ -6,11 +6,11 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { RemapRead, StoryboardChapter } from "@shell/lib/api/client";
 import { useTranslation, type MessageKey } from "@shell/lib/i18n";
 import { useRemapStoryboard } from "./planningQuery";
-import { FOCUS } from "@shell/ui/card";
 import { Icon } from "@shell/ui/icons";
 import { useEscapeRefusal } from "@shell/ui/modalKeys";
-import { Spinner } from "@shell/ui/spinner";
-import { ErrorLine, FormHeader, Modal, REMAP_PANEL } from "./storyboardPrimitives";
+import { Button } from "@shell/ui/button";
+import { Dialog } from "@shell/ui/dialog";
+import { ErrorLine, FORM_HEADING_CLASS, REMAP_PANEL, formCrossClassName } from "./storyboardPrimitives";
 
 
 // --- The remap dialog -------------------------------------------------------
@@ -100,27 +100,24 @@ export function RemapDialog({
   const escapeRefusal = useEscapeRefusal(busy, false);
 
   return (
-    <Modal
-      openerId={openerId}
-      role="dialog"
+    <Dialog
+      title={t("planning.storyboard.remapDialogTitle")}
       headingId={headingId}
-      bodyId={bodyId}
-      onDismiss={() => {
+      headingClassName={FORM_HEADING_CLASS}
+      descriptionId={bodyId}
+      closeLabel={t("planning.crud.close")}
+      closeDisabled={busy}
+      crossClassName={formCrossClassName(busy)}
+      openerId={openerId}
+      onClose={() => {
         if (!busy) onClose();
       }}
       {...(escapeRefusal !== undefined ? { refusal: escapeRefusal } : {})}
       scrimDismiss
-      focusRef={closeRef}
-      panelClassName={REMAP_PANEL}
+      initialFocusRef={closeRef}
       scrimTestId="modal-scrim-remap"
+      panelClassName={`${REMAP_PANEL} [overscroll-behavior:contain]`}
     >
-      <FormHeader
-        headingId={headingId}
-        title={t("planning.storyboard.remapDialogTitle")}
-        busy={busy}
-        dirty={false}
-        onClose={onClose}
-      />
       <p id={bodyId} className="text-meta leading-snug text-muted">
         {structureLabel} · {t("planning.storyboard.remapDialogBody")}
       </p>
@@ -165,31 +162,30 @@ export function RemapDialog({
       {failed !== null && !unknownStructure && (
         <ErrorLine message={t("planning.storyboard.remapError")} onRetry={() => run(failedConfirm)} />
       )}
+      {/* The footer pair on the shared Button at sm: bespoke row 31.04px
+          (bordered cancel) -> 32px; the borderless confirm overshoots
+          +2.96px on that rung, the mixed-border reading §3(a) sanctions.
+          The confirm door is busy-labelled only while a CONFIRM write
+          runs: `busy` rides the shared spinner and the busy word then,
+          while the preview phase keeps the plain word, disabled. */}
       <div className="flex items-center justify-end gap-2 border-t border-rule pt-3">
-        <button
-          type="button"
-          ref={closeRef}
-          disabled={busy}
-          onClick={onClose}
-          className={`rounded-[var(--radius-sm)] border border-border px-2.5 py-1.5 text-meta text-muted transition-colors hover:bg-surface-container-low ${FOCUS} ${busy ? "cursor-not-allowed opacity-50" : ""}`}
-        >
+        <Button variant="secondary" size="sm" ref={closeRef} disabled={busy} onClick={onClose}>
           {t("planning.crud.cancel")}
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
+          variant="primary"
+          size="sm"
+          busy={busy && confirming}
+          busyLabel={t("planning.storyboard.remapBusy")}
           disabled={busy || preview === null}
           onClick={() => {
             setConfirming(true);
             run(true);
           }}
-          className={`inline-flex items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-card transition-[opacity,background-color] hover:opacity-95 ${FOCUS} ${
-            busy || preview === null ? "cursor-not-allowed opacity-60" : ""
-          }`}
         >
-          {busy && confirming && <Spinner />}
-          {busy && confirming ? t("planning.storyboard.remapBusy") : t("planning.storyboard.remapConfirm")}
-        </button>
+          {t("planning.storyboard.remapConfirm")}
+        </Button>
       </div>
-    </Modal>
+    </Dialog>
   );
 }

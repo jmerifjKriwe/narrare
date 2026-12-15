@@ -32,7 +32,9 @@ itself is the vitest suite's pin). Every face the page shows also clears the
 axe WCAG A/AA floor, light and dark, the standing menu included.
 """
 
+import contextlib
 import re
+import threading
 from typing import TYPE_CHECKING
 
 import pytest
@@ -165,7 +167,37 @@ def test_the_profile_round_trip_lands_on_the_row(page: Page, installed: Stack) -
     _author(page).fill("Erika Quell")
     expect(page.get_by_text(PROFILE_DIRTY)).to_be_visible()
     _goal(page).fill("1.000")
-    page.get_by_role("button", name=SAVE).click()
+    # Task 6 (settings leg): the save door shows the busy word + shared
+    # spinner while the PATCH is held at the route, discard held beside it.
+    held: list[Route] = []
+    reached = threading.Event()
+
+    def _hold_patch(route: Route) -> None:
+        if route.request.method != "PATCH":
+            route.continue_()
+            return
+        reached.set()
+        held.append(route)
+
+    page.route("**/api/settings*", _hold_patch)
+    try:
+        page.get_by_role("button", name=SAVE).click()
+        busy_save = page.get_by_role("button", name=t("settings.saving"))
+        expect(busy_save).to_be_visible()
+        expect(busy_save).to_be_disabled()
+        expect(busy_save.locator(".animate-spin")).to_have_count(1)
+        expect(page.get_by_role("button", name=DISCARD, exact=True)).to_be_disabled()
+        assert reached.wait(timeout=10), "the PATCH never reached the route handler"
+        with page.expect_response(
+            lambda answer: answer.request.method == "PATCH" and "/api/settings" in answer.url
+        ) as answered:
+            held.pop(0).continue_()
+        assert answered.value.status == 200
+    finally:
+        page.unroute("**/api/settings*", _hold_patch)
+        for route in held:
+            with contextlib.suppress(Exception):
+                route.continue_()
     expect(page.get_by_text(PROFILE_DIRTY)).to_have_count(0)
     # The saved truth stands in the fields: the goal reads back the grouped
     # figure — the local PATCH answers inside one frame, so a busy-window

@@ -13,6 +13,7 @@ from uuid import UUID  # noqa: TC003
 
 from sqlalchemy import and_, func, literal, select, update
 
+from app.capabilities.writing.models import SceneComment, SceneVersion
 from app.capabilities.writing.repository_helpers import apply_changes, word_count_expression
 from app.kernel.contracts.models import Chapter, Novel, Scene
 from app.kernel.contracts.positions import next_scene_position
@@ -229,3 +230,157 @@ class SceneRepository(ScopedRepository[Scene]):
         )
         if novel is not None:
             novel.updated_at = datetime.now(UTC)
+
+
+class SceneVersionRepository(ScopedRepository[SceneVersion]):
+    """One scene's append-only versions, scoped to one user.
+
+    History order is the model's composite index order -- created_at
+    descending, id descending as the tiebreak -- so the list read and
+    the writer's latest-row dedup read the same newest row. ``scene_id``
+    is a value on the row: the scope predicate is the repository's
+    ``user_id`` plus the caller's scene id, which is also how a version
+    addressed under the wrong scene answers as absent.
+    """
+
+    model = SceneVersion
+
+    async def latest_for_scene(self, scene_id: UUID) -> SceneVersion | None:
+        """The newest version row of a scene, or None when none stands."""
+        return await self.session.scalar(
+            self.query()
+            .where(SceneVersion.scene_id == scene_id)
+            .order_by(SceneVersion.created_at.desc(), SceneVersion.id.desc())
+            .limit(1)
+        )
+
+    async def list_for_scene(self, scene_id: UUID) -> Sequence[SceneVersion]:
+        """Every version of a scene, newest first (the history order)."""
+        result = await self.session.scalars(
+            self.query()
+            .where(SceneVersion.scene_id == scene_id)
+            .order_by(SceneVersion.created_at.desc(), SceneVersion.id.desc())
+        )
+        return result.all()
+
+    async def get(self, scene_id: UUID, version_id: UUID) -> SceneVersion | None:
+        """One version under its scene, scoped: another user's row, or a
+        row of another scene, answers as absent."""
+        return await self.session.scalar(
+            self.query().where(SceneVersion.id == version_id, SceneVersion.scene_id == scene_id)
+        )
+
+    async def get_by_id(self, version_id: UUID) -> SceneVersion | None:
+        """One version by id alone, scoped to the user.
+
+        The comment read model looks its cited version up this way: a
+        comment parked on a surviving scene (undo-split, design 6.6)
+        keeps citing a version of the scene it stranded on, and the
+        derived facts (scene_moved) still need that row's hash.
+        """
+        return await self.session.scalar(self.query().where(SceneVersion.id == version_id))
+
+    async def create(
+        self,
+        novel_id: UUID,
+        scene_id: UUID,
+        content_hash: str,
+        text: str,
+        char_count: int,
+        kind: str,
+        label: str | None,
+        restored_from_version_id: UUID | None,
+    ) -> SceneVersion:
+        """Flush a new version row without committing; the caller commits."""
+        version = SceneVersion(
+            user_id=self.user_id,
+            novel_id=novel_id,
+            scene_id=scene_id,
+            content_hash=content_hash,
+            text=text,
+            char_count=char_count,
+            kind=kind,
+            label=label,
+            restored_from_version_id=restored_from_version_id,
+        )
+        self.session.add(version)
+        await self.session.flush()
+        return version
+
+
+class SceneCommentRepository(ScopedRepository[SceneComment]):
+    """One scene's comments, scoped to one user.
+
+    ``scene_id`` is a value on the row: the scope predicate is the
+    repository's ``user_id`` plus the caller's scene id, which is also
+    how a comment addressed under the wrong scene answers as absent.
+    """
+
+    model = SceneComment
+
+    async def list_for_scene(self, scene_id: UUID) -> Sequence[SceneComment]:
+        """Every comment of a scene, oldest first (creation order)."""
+        result = await self.session.scalars(
+            self.query()
+            .where(SceneComment.scene_id == scene_id)
+            .order_by(SceneComment.created_at, SceneComment.id)
+        )
+        return result.all()
+
+    async def get(self, scene_id: UUID, comment_id: UUID) -> SceneComment | None:
+        """One comment under its scene, scoped: another user's row, or a
+        row of another scene, answers as absent."""
+        return await self.session.scalar(
+            self.query().where(SceneComment.id == comment_id, SceneComment.scene_id == scene_id)
+        )
+
+    async def create(
+        self,
+        *,
+        novel_id: UUID,
+        scene_id: UUID,
+        scene_version_id: UUID,
+        body: str,
+        quote: str | None,
+        prefix: str | None,
+        suffix: str | None,
+        start_n: int | None,
+        end_n: int | None,
+        anchor_state: str | None,
+    ) -> SceneComment:
+        """Flush a new comment row without committing; the caller commits.
+
+        A passage comment starts ``current`` with its checked half at the
+        cited offsets (the caller passes them through ``start_n``); a
+        scene-level comment carries NULL anchor fields throughout.
+        """
+        comment = SceneComment(
+            user_id=self.user_id,
+            novel_id=novel_id,
+            scene_id=scene_id,
+            scene_version_id=scene_version_id,
+            body=body,
+            state="open",
+            quote=quote,
+            prefix=prefix,
+            suffix=suffix,
+            start_n=start_n,
+            end_n=end_n,
+            anchor_state=anchor_state,
+            checked_start_n=start_n,
+            checked_end_n=end_n,
+        )
+        self.session.add(comment)
+        await self.session.flush()
+        return comment
+
+    async def save(self, comment: SceneComment, changes: dict[str, Any]) -> SceneComment:
+        """Apply an edit (body or editorial state) and flush; caller commits."""
+        apply_changes(comment, changes)
+        await self.session.flush()
+        return comment
+
+    async def delete(self, comment: SceneComment) -> None:
+        """Delete one comment row and flush; the cited version stands."""
+        await self.session.delete(comment)
+        await self.session.flush()

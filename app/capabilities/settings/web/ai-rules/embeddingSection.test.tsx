@@ -569,6 +569,55 @@ describe("the endpoint form — probe by value, create once", () => {
       api.GET.mock.calls.filter(([callPath]) => callPath === "/api/settings/embedding-profiles").length,
     ).toBeGreaterThan(asksBefore));
   });
+
+  it("Task 6 delta pins: endpoint pair rides xs (row 27.94px -> 28px; submit 25.94px -> 28px), busy words + spinner + aria-busy", async () => {
+    let releaseProbe: () => void = () => {};
+    const probeGate = new Promise<void>((resolve) => {
+      releaseProbe = resolve;
+    });
+    let releaseCreate: () => void = () => {};
+    const createGate = new Promise<void>((resolve) => {
+      releaseCreate = resolve;
+    });
+    const created = profile({ id: "prof-9", name: "Lokaler Ollama-Server", kind: "openai-compatible", base_url: "http://127.0.0.1:11434/v1", model: "nomic-embed-text", is_active: false, embedded_documents: 0 });
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === "/api/settings/embedding-profiles/probe") {
+        await probeGate;
+        return reply.post("/api/settings/embedding-profiles/probe", 200, { ok: true, dimension: 768, latency_ms: 240, error: null });
+      }
+      if (path === "/api/settings/embedding-profiles") {
+        await createGate;
+        return reply.post("/api/settings/embedding-profiles", 201, created);
+      }
+      throw new Error(`unexpected POST: ${path}`);
+    });
+    await renderSection();
+    await screen.findByTestId("embedding-section");
+    const probeDoor = screen.getByTestId("endpoint-probe") as HTMLButtonElement;
+    expect(probeDoor.className).toContain("border-border bg-card");
+    expect(probeDoor.className).toContain("h-7 px-2.5 text-meta");
+    expect(probeDoor.disabled).toBe(false);
+    const submitDoor = screen.getByTestId("endpoint-submit") as HTMLButtonElement;
+    expect(submitDoor.className).toContain("bg-primary");
+    expect(submitDoor.className).toContain("hover:bg-primary/90");
+    expect(submitDoor.className).toContain("h-7 px-2.5 text-meta");
+    expect(submitDoor.disabled).toBe(false);
+    fillForm();
+    fireEvent.click(probeDoor);
+    const busyProbe = await screen.findByRole("button", { name: catalogText(de, "settings.ai.embedding.profiles.testing") });
+    expect((busyProbe as HTMLButtonElement).disabled).toBe(true);
+    expect(busyProbe.getAttribute("aria-busy")).toBe("true");
+    expect(busyProbe.querySelector(".animate-spin")).not.toBeNull();
+    releaseProbe();
+    await screen.findByTestId("endpoint-probe-result");
+    fireEvent.click(submitDoor);
+    const busySubmit = await screen.findByRole("button", { name: catalogText(de, "settings.saving") });
+    expect((busySubmit as HTMLButtonElement).disabled).toBe(true);
+    expect(busySubmit.getAttribute("aria-busy")).toBe("true");
+    expect(busySubmit.querySelector(".animate-spin")).not.toBeNull();
+    releaseCreate();
+    await waitFor(() => expect(screen.queryByText(catalogText(de, "settings.saving"))).toBeNull());
+  });
 });
 
 describe("the active faces", () => {
@@ -1120,5 +1169,150 @@ describe("Task 9 — endpoint form on the shared Input", () => {
     await renderSection();
     const licenceLink = screen.getAllByRole("link").find((link) => link.className.includes("underline"));
     expect(licenceLink?.className).toContain("min-h-6");
+  });
+});
+
+describe("the busy-label doors ride the shared Button at xs (issue #1425)", () => {
+  const xs = "h-7 px-2.5 text-meta";
+
+  it("the catalogue activate door: idle name, xs rung; busy carries the activating word, spinner, aria-busy and disabled", async () => {
+    catalog = [entry({ state: "ready", license_accepted_at: "2026-12-05T10:00:00Z", downloaded_bytes: 329_781_810 })];
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === "/api/settings/embedding-catalog/{entry_id}/activate") {
+        await gate;
+        return reply.post("/api/settings/embedding-catalog/{entry_id}/activate", 200, { profile: profile(), stale_documents: 0 });
+      }
+      throw new Error(`unexpected POST: ${path}`);
+    });
+    await renderSection();
+    const card = screen.getByTestId("embedding-catalog-gemma-test");
+    const door = within(card).getByTestId("embedding-activate-gemma-test") as HTMLButtonElement;
+    expect(door.textContent).toBe(catalogText(de, "settings.ai.embedding.catalog.activate"));
+    expect(door.disabled).toBe(false);
+    expect(door.className).toContain(xs);
+    expect(door.className).toContain("bg-primary");
+    fireEvent.click(door);
+    const busy = (await within(card).findByRole("button", { name: catalogText(de, "settings.ai.embedding.catalog.activating") })) as HTMLButtonElement;
+    expect(busy.getAttribute("data-testid")).toBe("embedding-activate-gemma-test");
+    expect(busy.disabled).toBe(true);
+    expect(busy.getAttribute("aria-busy")).toBe("true");
+    expect(busy.querySelector(".animate-spin")).not.toBeNull();
+    expect(busy.className).toContain(xs);
+    release();
+    await waitFor(() => expect(within(card).queryByRole("button", { name: catalogText(de, "settings.ai.embedding.catalog.activating") })).toBeNull());
+  });
+
+  it("the profile-row test door: idle test word, xs rung; busy carries the testing word, spinner, aria-busy and disabled", async () => {
+    profiles = [profile({ id: "prof-1", is_active: false, last_checked_at: null, last_check_ok: null })];
+    embeddingState = freshState({ source: "none" });
+    scriptReads();
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === "/api/settings/embedding-profiles/{profile_id}/test") {
+        await gate;
+        return reply.post("/api/settings/embedding-profiles/{profile_id}/test", 200, { ok: true, dimension: 768, latency_ms: 120, error: null });
+      }
+      throw new Error(`unexpected POST: ${path}`);
+    });
+    await renderSection();
+    const row = screen.getByTestId("embedding-profile-prof-1");
+    const door = within(row).getByTestId("embedding-test-prof-1") as HTMLButtonElement;
+    expect(door.textContent).toBe(catalogText(de, "settings.ai.embedding.profiles.test"));
+    expect(door.disabled).toBe(false);
+    expect(door.className).toContain(xs);
+    expect(door.className).toContain("border-border bg-card");
+    fireEvent.click(door);
+    const busy = (await within(row).findByRole("button", { name: catalogText(de, "settings.ai.embedding.profiles.testing") })) as HTMLButtonElement;
+    expect(busy.getAttribute("data-testid")).toBe("embedding-test-prof-1");
+    expect(busy.disabled).toBe(true);
+    expect(busy.getAttribute("aria-busy")).toBe("true");
+    expect(busy.querySelector(".animate-spin")).not.toBeNull();
+    expect(busy.className).toContain(xs);
+    release();
+    await waitFor(() => expect(within(row).queryByRole("button", { name: catalogText(de, "settings.ai.embedding.profiles.testing") })).toBeNull());
+  });
+
+  it("the profile-row activate door: idle word, xs rung; busy carries the catalogue activating word, spinner, aria-busy and disabled", async () => {
+    profiles = [profile({ id: "prof-1", is_active: false, embedded_documents: 0 })];
+    embeddingState = freshState({ source: "none" });
+    scriptReads();
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    api.PATCH.mockImplementation(async (path: string) => {
+      if (path === "/api/settings/embedding-profiles/{profile_id}") {
+        await gate;
+        return reply.patch("/api/settings/embedding-profiles/{profile_id}", 200, profile({ id: "prof-1", is_active: true }));
+      }
+      throw new Error(`unexpected PATCH: ${path}`);
+    });
+    await renderSection();
+    const row = screen.getByTestId("embedding-profile-prof-1");
+    const door = within(row).getByTestId("embedding-profile-activate-prof-1") as HTMLButtonElement;
+    expect(door.textContent).toBe(catalogText(de, "settings.ai.embedding.profiles.activate"));
+    expect(door.disabled).toBe(false);
+    expect(door.className).toContain(xs);
+    expect(door.className).toContain("border-border bg-card");
+    fireEvent.click(door);
+    const busy = (await within(row).findByRole("button", { name: catalogText(de, "settings.ai.embedding.catalog.activating") })) as HTMLButtonElement;
+    expect(busy.getAttribute("data-testid")).toBe("embedding-profile-activate-prof-1");
+    expect(busy.disabled).toBe(true);
+    expect(busy.getAttribute("aria-busy")).toBe("true");
+    expect(busy.querySelector(".animate-spin")).not.toBeNull();
+    expect(busy.className).toContain(xs);
+    release();
+    await waitFor(() => expect(within(row).queryByRole("button", { name: catalogText(de, "settings.ai.embedding.catalog.activating") })).toBeNull());
+  });
+
+  it("the active-card test door: idle test word, xs rung; busy carries the testing word, spinner, aria-busy and disabled", async () => {
+    profiles = [profile({ last_checked_at: null, last_check_ok: null })];
+    embeddingState = freshState({ source: "profile", profile_id: "prof-1", profile_name: "Lokales Modell", generation: "g-1" });
+    scriptReads();
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === "/api/settings/embedding-profiles/{profile_id}/test") {
+        await gate;
+        return reply.post("/api/settings/embedding-profiles/{profile_id}/test", 200, { ok: true, dimension: 768, latency_ms: 90, error: null });
+      }
+      throw new Error(`unexpected POST: ${path}`);
+    });
+    await renderSection();
+    const card = screen.getByTestId("embedding-active-card");
+    const door = within(card).getByTestId("embedding-active-test") as HTMLButtonElement;
+    expect(door.textContent).toBe(catalogText(de, "settings.ai.embedding.profiles.test"));
+    expect(door.disabled).toBe(false);
+    expect(door.className).toContain(xs);
+    expect(door.className).toContain("border-border bg-card");
+    fireEvent.click(door);
+    const busy = (await within(card).findByRole("button", { name: catalogText(de, "settings.ai.embedding.profiles.testing") })) as HTMLButtonElement;
+    expect(busy.getAttribute("data-testid")).toBe("embedding-active-test");
+    expect(busy.disabled).toBe(true);
+    expect(busy.getAttribute("aria-busy")).toBe("true");
+    expect(busy.querySelector(".animate-spin")).not.toBeNull();
+    expect(busy.className).toContain(xs);
+    release();
+    await waitFor(() => expect(within(card).queryByRole("button", { name: catalogText(de, "settings.ai.embedding.profiles.testing") })).toBeNull());
+  });
+
+  it("the test doors keep the retest idle word after a failed check", async () => {
+    profiles = [profile({ last_checked_at: new Date(Date.now() - 60_000).toISOString(), last_check_ok: false })];
+    embeddingState = freshState({ source: "profile", profile_id: "prof-1", profile_name: "Lokales Modell", generation: "g-1" });
+    scriptReads();
+    await renderSection();
+    expect(screen.getByTestId("embedding-active-test").textContent).toBe(catalogText(de, "settings.ai.embedding.profiles.retest"));
+    expect(within(screen.getByTestId("embedding-profile-prof-1")).getByTestId("embedding-test-prof-1").textContent).toBe(
+      catalogText(de, "settings.ai.embedding.profiles.retest"),
+    );
   });
 });

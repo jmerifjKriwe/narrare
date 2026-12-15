@@ -6,6 +6,7 @@ implemented by the chapters and scenes mixins; the facade's MRO puts the
 mixins first, so the stubs never answer.
 """
 
+from collections.abc import Awaitable, Callable  # noqa: TC003
 from uuid import UUID  # noqa: TC003
 
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
@@ -17,13 +18,16 @@ from app.capabilities.writing.repository import (
     NovelRepository,
     ProposalHunkRepository,
     ProposalRepository,
+    SceneCommentRepository,
     ScenePassageRepository,
     SceneRepository,
+    SceneVersionRepository,
     SeriesRepository,
 )
 from app.capabilities.writing.schemas import SceneRead  # noqa: TC001
 from app.kernel.auth import SetupRequiredError
 from app.kernel.contracts.models import Chapter, Scene, User
+from app.kernel.interchange.report import ImportReport  # noqa: TC001  the hooks' annotations
 
 
 class WritingServiceBase:
@@ -33,6 +37,8 @@ class WritingServiceBase:
         self.novels = NovelRepository(session, user_id)
         self.chapters = ChapterRepository(session, user_id)
         self.scenes = SceneRepository(session, user_id)
+        self.scene_versions = SceneVersionRepository(session, user_id)
+        self.scene_comments = SceneCommentRepository(session, user_id)
         self.entities = EntityRepository(session, user_id)
         self.series = SeriesRepository(session, user_id)
         self.daily_words = DailyWordsRepository(session, user_id)
@@ -57,4 +63,16 @@ class WritingServiceBase:
         raise NotImplementedError
 
     def _scene_with_words(self, scene: Scene, word_count: int) -> SceneRead:
+        raise NotImplementedError
+
+    def _import_lifecycle_hooks(
+        self,
+    ) -> tuple[
+        Callable[[AsyncSession, UUID, Chapter], Awaitable[None]],
+        Callable[[AsyncSession, UUID, Chapter, ImportReport], Awaitable[None]],
+    ]:
+        """The comment anchor hooks around an import chapter replace
+        (design 6.6), implemented by the scenes mixin like the getters
+        above: handed to the kernel engine, which knows nothing of
+        writing rows."""
         raise NotImplementedError
