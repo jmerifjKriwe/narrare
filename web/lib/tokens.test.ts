@@ -888,8 +888,13 @@ describe("the foundation tokens (D7)", () => {
 const RATCHET_PATTERNS: Record<string, RegExp> = {
   // Arbitrary px text sizes: DESIGN steps + cover tokens only (D7/D11).
   "micro-type": /text-\[\d+(?:\.\d+)?px\]/g,
-  // Shadow vocabulary outside the card/overlay/floating tiers (D7).
-  "banned-shadow": /\bshadow-(?:sm|md|lg|xl|2xl|inner|xs|none)\b/g,
+  // Shadow vocabulary outside the card/overlay/floating tiers (D7), bare
+  // `shadow` included (#1414): the bare utility paints Tailwind's
+  // non-token default (the deprecated shadow-sm alias), not a tier. The
+  // bare alternative's anchors are load-bearing — shadow-card and the
+  // suffixed scale, box-shadow and --shadow-* must not match — and the
+  // suffixed alternative keeps their hits single-counted.
+  "banned-shadow": /\bshadow-(?:sm|md|lg|xl|2xl|inner|xs|none)\b|(?:^|[^A-Za-z0-9-])shadow(?![A-Za-z0-9-])/g,
   "arbitrary-shadow": /shadow-\[|\[box-shadow:(?!var\()/g,
   // Bare `rounded` and the Tailwind radius scale: radii spell their role
   // token -- rounded-[var(--radius-*)] / rounded-[var(--cover-radius-*)] --
