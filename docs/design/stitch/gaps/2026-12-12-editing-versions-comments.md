@@ -143,10 +143,11 @@ each with its E2E leg:
 - **Contract 2.2**: rows 17–18 name it as the trigger for hunk-level
   and auto-diff acceptance; 2.4's read-only diff and whole-version
   restore stay until 2.2 lands its own model.
-- **Feature inventory**: `docs/features/INDEX.md:152-153` keeps
-  revision history and editorial comments at `designed` (phase 3)
-  until the landed tree supports more — 2.4's minimal faces do not
-  promote the rows by themselves.
+- **Feature inventory**: `docs/features/INDEX.md:152-153` records
+  revision history and editorial comments as `live` (phase 3) —
+  2.4's minimal faces plus their E2E legs meet the inventory's own
+  definition (surface, backend, end-to-end test in the tree); the
+  full faces remain Phase 3.
 
 ## How a row becomes real
 
