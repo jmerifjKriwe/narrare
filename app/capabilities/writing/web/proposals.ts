@@ -72,7 +72,9 @@ export function proposalErrorKey(error: unknown): MessageKey {
   if (code === "scene_conflict") return "writing.workspace.proposals.errorSceneConflict";
   if (code === "proposal-stale") return "writing.workspace.proposals.staleBody";
   if (code === "hunk_already_decided") return "writing.workspace.proposals.errorAlreadyDecided";
-  if (code === "llm-not-configured" || code === "ai-disabled" || code === "key-unavailable") {
+  if (code === "ai-disabled") return "errors.aiDisabled";
+  if (code === "key-unavailable") return "errors.keyUnavailable";
+  if (code === "llm-not-configured") {
     return "writing.workspace.proposals.errorNotConfigured";
   }
   if (code === "provider-error" || code === "provider-unavailable" || code === "provider-auth") {

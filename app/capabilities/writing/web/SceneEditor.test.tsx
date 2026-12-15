@@ -4201,17 +4201,67 @@ describe("the rewrite door — selection-bar entry and instruction popover (2.2)
     expect(screen.getByTestId("rewrite-tone-neutral")).toBeTruthy();
   });
 
-  it("a mark-shared selection serializes its fragment honestly (the server refuses it)", async () => {
+  it("a mark-shared selection opens the refusal face at the door — nothing sent (2.2 H2)", async () => {
+    const onRewrite = vi.fn(async (): Promise<RewriteOutcome> => ({ kind: "created" }));
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const editor = await mountRewrite("**fett** und klar.", { onRewrite });
+    // Inside the bold run: serializing the fragment would invent the
+    // delimiters around "et" — the door refuses client-side instead.
+    act(() => {
+      editor.commands.setTextSelection({ from: 2, to: 4 });
+    });
+    await user.click(screen.getByTestId("rewrite-door"));
+    const popover = await screen.findByTestId("rewrite-popover");
+    expect(
+      within(popover).getByText(catalogText(de, "writing.workspace.proposals.errorSelection")),
+    ).toBeTruthy();
+    expect(
+      within(popover).queryByRole("button", {
+        name: catalogText(de, "writing.workspace.proposals.generate"),
+      }),
+    ).toBeNull();
+    expect(onRewrite).not.toHaveBeenCalled();
+  });
+
+  it("a word cut from a longer marked run refuses even when the fragment exists elsewhere (H2a/H2b)", async () => {
+    const onRewrite = vi.fn(async (): Promise<RewriteOutcome> => ({ kind: "created" }));
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    // (a) "red" cut from "**red fox**" while "**red**" stands later in the
+    // body: the invented-delimiter passage "**red**" would resolve at the
+    // wrong place — refused at the door, nothing sent.
+    const a = await mountRewrite("**red fox** und **red**.", { onRewrite });
+    act(() => {
+      a.commands.setTextSelection({ from: 1, to: 4 });
+    });
+    await user.click(screen.getByTestId("rewrite-door"));
+    const popoverA = await screen.findByTestId("rewrite-popover");
+    expect(
+      within(popoverA).getByText(catalogText(de, "writing.workspace.proposals.errorSelection")),
+    ).toBeTruthy();
+    expect(onRewrite).not.toHaveBeenCalled();
+    cleanup();
+
+    // (b) "win" cut from "**winter**" with "**win**" later in the body.
+    const b = await mountRewrite("**winter** kam. **win** stand.", { onRewrite });
+    act(() => {
+      b.commands.setTextSelection({ from: 1, to: 4 });
+    });
+    await user.click(screen.getByTestId("rewrite-door"));
+    const popoverB = await screen.findByTestId("rewrite-popover");
+    expect(
+      within(popoverB).getByText(catalogText(de, "writing.workspace.proposals.errorSelection")),
+    ).toBeTruthy();
+    expect(onRewrite).not.toHaveBeenCalled();
+  });
+
+  it("the whole marked run is allowed and passes byte-exact (H2c); plain cuts pass untouched (H2d)", async () => {
     const onRewrite = vi.fn(async (_request: RewriteRequest): Promise<RewriteOutcome> => ({
       kind: "created",
     }));
     const user = userEvent.setup({ pointerEventsCheck: 0 });
-    const editor = await mountRewrite("**fett** und klar.", { onRewrite });
-    // Inside the bold run: the fragment "et" with its mark — "**et**" is
-    // not a substring of the body, so the create door's server answer is
-    // the honest selection refusal, never a silent wrong passage.
+    const editor = await mountRewrite("**red** und mehr.", { onRewrite });
     act(() => {
-      editor.commands.setTextSelection({ from: 2, to: 4 });
+      editor.commands.setTextSelection({ from: 1, to: 4 });
     });
     await user.click(screen.getByTestId("rewrite-door"));
     const popover = await screen.findByTestId("rewrite-popover");
@@ -4222,13 +4272,32 @@ describe("the rewrite door — selection-bar entry and instruction popover (2.2)
     );
     await waitFor(() =>
       expect(onRewrite).toHaveBeenCalledWith({
-        passage: "**et**",
+        passage: "**red**",
+        tone: "neutral",
+        instruction: null,
+      }),
+    );
+    cleanup();
+
+    const plain = await mountRewrite("winter ist kalt.", { onRewrite });
+    act(() => {
+      plain.commands.setTextSelection({ from: 1, to: 4 });
+    });
+    await user.click(screen.getByTestId("rewrite-door"));
+    const plainPopover = await screen.findByTestId("rewrite-popover");
+    await user.click(
+      within(plainPopover).getByRole("button", {
+        name: catalogText(de, "writing.workspace.proposals.generate"),
+      }),
+    );
+    await waitFor(() =>
+      expect(onRewrite).toHaveBeenCalledWith({
+        passage: "win",
         tone: "neutral",
         instruction: null,
       }),
     );
   });
-
   it("a whole multi-block selection (list included) passes as one canonical passage", async () => {
     const onRewrite = vi.fn(async (_request: RewriteRequest): Promise<RewriteOutcome> => ({
       kind: "created",
@@ -4300,5 +4369,17 @@ describe("the rewrite popover's seat — flip geometry (2.2 fix)", () => {
     // seated at z-40 over the bar's z-30, it never covers a bar button.
     expect(top + args.popoverHeight).toBe(barTop - 10);
     expect(top + args.popoverHeight).toBeLessThan(barTop);
+  });
+
+  it("neither seat fits: clamps at the 8px viewport margin instead of going negative", () => {
+    const top = rewritePopoverTop({
+      anchorTop: 120,
+      anchorBottom: 550,
+      barHeight: 36,
+      popoverHeight: 240,
+      viewportHeight: 600,
+    });
+    expect(top).toBeGreaterThanOrEqual(8);
+    expect(top).toBe(8);
   });
 });

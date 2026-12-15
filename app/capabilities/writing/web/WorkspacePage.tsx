@@ -889,7 +889,16 @@ export function WorkspacePage() {
     queryClient.setQueryData<Scene[]>(["scenes", scene.chapter_id], (previous) =>
       previous?.map((row) => (row.id === scene.id ? scene : row)),
     );
-    setSceneEpoch((epoch) => epoch + 1);
+    // The epoch bump remounts the ACTIVE editor — only when the accepted
+    // scene is still the active one at answer time (the ref mirror, never
+    // a stale closure): a late accept for a scene the writer has left must
+    // not remount the scene now showing and retire its unsaved draft with
+    // the autosave's key change. The cache write above stands either way;
+    // the refetch below only refreshes reads (no remount, no stamp
+    // adoption), so it may run unconditionally.
+    if (activeEntryRef.current?.scene.id === scene.id) {
+      setSceneEpoch((epoch) => epoch + 1);
+    }
     invalidateSceneReads(scene.chapter_id, novelId);
   }
   /** The editor's confirm — one atomic split. The source body is FLUSHED

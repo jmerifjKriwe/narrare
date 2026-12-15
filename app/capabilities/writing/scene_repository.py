@@ -46,6 +46,20 @@ class SceneRepository(ScopedRepository[Scene]):
     async def get(self, scene_id: UUID) -> Scene | None:
         return await self.session.scalar(self.query().where(Scene.id == scene_id))
 
+    async def get_fresh(self, scene_id: UUID) -> Scene | None:
+        """One scene, scoped, re-read past the identity map.
+
+        The scoped reload the proposal refusals build their SceneRead from:
+        the instance the session loaded earlier may predate the committed
+        body (or the row's deletion), and ``populate_existing`` re-reads
+        the row instead of trusting it — through :meth:`query`, so the
+        user scope rides along. ``None`` when the row is gone or foreign;
+        the caller answers ``scene not found``.
+        """
+        return await self.session.scalar(
+            self.query().where(Scene.id == scene_id).execution_options(populate_existing=True)
+        )
+
     async def counts(self, chapter_ids: Sequence[UUID]) -> dict[UUID, tuple[int, int]]:
         """Scene and word counts per chapter, one grouped query — the
         chapter read's derived figures. The words are tokens separated by

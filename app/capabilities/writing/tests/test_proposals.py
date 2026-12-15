@@ -699,6 +699,71 @@ async def test_a_save_landing_mid_generation_refuses_the_creation(
         assert "scene changed" in audit.error
 
 
+class _DeletingProvider(_ScriptedProvider):
+    """Answers a rewrite but deletes the scene itself mid-stream first.
+
+    Phase two's re-check finds no committed body: the creation refuses
+    404 — and the paid-for call is booked before it raises. The audit row
+    carries no scene reference, so the booking stands without the row.
+    """
+
+    def __init__(self, answer: str, holder: dict[str, str]) -> None:
+        super().__init__(answer)
+        self.holder = holder
+
+    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+        self.request = request
+        async with Session() as session:
+            await session.execute(
+                text("DELETE FROM scenes WHERE id = :scene_id"),
+                {"scene_id": self.holder["scene_id"]},
+            )
+            await session.commit()
+        yield Delta(text=self.answer)
+        yield DONE
+
+
+async def test_a_scene_deleted_mid_generation_404s_and_books_the_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    holder: dict[str, str] = {}
+    provider = _DeletingProvider(PROPOSED, holder)
+    resolved = ResolvedProvider(
+        provider=provider,
+        profile_id=None,
+        kind="fake",
+        model="stub",
+        context_window=None,
+        max_output_tokens=None,
+        temperature=None,
+        request_timeout=None,
+        base_url=None,
+        api_key=None,
+    )
+
+    async def _resolve(session: AsyncSession, user_id: UUID, task_key: str) -> ResolvedProvider:
+        return resolved
+
+    monkeypatch.setattr(proposals_module, "require_provider", _resolve)
+    async with _client() as client:
+        novel_id, _c, scene_id, read = await _setup_scene(client)
+        holder["scene_id"] = scene_id
+        response = await client.post(
+            _proposals_path(novel_id, scene_id),
+            json={"passage": read["body"], "expected_version": read["body_version"]},
+        )
+        assert response.status_code == 404, response.text
+        assert response.json()["detail"] == "scene not found"
+    async with Session() as session:
+        audit = (
+            await session.execute(
+                text("SELECT status, error FROM llm_calls WHERE task_key = 'writing.rewrite'")
+            )
+        ).one()
+    assert audit.status == "error"
+    assert "disappeared" in audit.error
+
+
 class _DyingProvider(_ScriptedProvider):
     """Yields a partial answer, then dies: the booked-error path's witness."""
 

@@ -120,6 +120,7 @@
 
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import { type Editor, type JSONContent } from "@tiptap/core";
+import type { Node as PMNode } from "@tiptap/pm/model";
 import { TextSelection, type Transaction } from "@tiptap/pm/state";
 import { EditorState } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
@@ -240,19 +241,48 @@ export function rewritePopoverTop(args: {
 }): number {
   const below = args.anchorBottom + BAR_GAP + 10;
   if (below + args.popoverHeight <= args.viewportHeight - 8) return below;
-  return args.anchorTop - BAR_GAP - args.barHeight - 10 - args.popoverHeight;
+  // Neither seat fits (short viewport, tall popover): clamp at the top
+  // margin instead of going negative — the popover's own max-height +
+  // scroll carries the rest (its className), so nothing sits offscreen.
+  return Math.max(8, args.anchorTop - BAR_GAP - args.barHeight - 10 - args.popoverHeight);
 }
 
+
+/** Whether `pos` falls strictly inside one marked text node — a selection
+ *  boundary that cuts a mark in half. Serializing the fragment would invent
+ *  delimiters around it ("**red**" out of "**red fox**", "**win**" out of
+ *  "**winter**"), and that invented spelling can resolve at ANOTHER place
+ *  in the body, so the create door refuses it client-side instead of
+ *  sending a passage the server will happily match at the wrong spot.
+ *  Whole-node boundaries (offset 0 or at the node's end) and unmarked text
+ *  pass: the mark then starts or ends exactly with the selection. */
+function cutsMarkedText(doc: PMNode, pos: number): boolean {
+  const $pos = doc.resolve(pos);
+  if (!$pos.parent.isTextblock) return false;
+  let offset = pos - $pos.start();
+  for (let index = 0; index < $pos.parent.childCount; index += 1) {
+    const child = $pos.parent.child(index);
+    if (offset > 0 && offset < child.nodeSize) {
+      return child.isText && child.marks.length > 0;
+    }
+    offset -= child.nodeSize;
+  }
+  return false;
+}
 
 /** The selection as canonical scene-prose/2 text — the slice serialized
  *  through the document's own serializer, so the passage the create door
  *  sends is byte-identical to the scene body's own spelling of it (the
  *  split draft's serializeBlocks discipline). A selection that cuts a
- *  mark in half serializes with the mark around the fragment, which the
- *  server then honestly refuses as unresolved. */
+ *  mark in half is refused below ("") before it serializes: the invented
+ *  delimiters around the fragment could resolve at another place in the
+ *  body, which no server-side check on the plain passage can catch. */
 function canonicalSelectionText(instance: Editor): string {
   const { from, to } = instance.state.selection;
   if (from === to) return "";
+  if (cutsMarkedText(instance.state.doc, from) || cutsMarkedText(instance.state.doc, to)) {
+    return "";
+  }
   const sliced = instance.state.doc.slice(from, to).content.toJSON();
   if (sliced.length === 0) return "";
   // A slice cut inside one paragraph carries bare inline nodes (text,
@@ -1465,7 +1495,7 @@ export function SceneEditor({
               closeRewrite(true);
             }
           }}
-          className="fixed z-40 w-[280px] max-w-[calc(100vw-1rem)] rounded-[var(--radius-control)] border border-border bg-panel p-3 text-left shadow-overlay"
+          className="fixed z-40 max-h-[calc(100dvh_-_16px)] w-[280px] max-w-[calc(100vw-1rem)] overflow-y-auto rounded-[var(--radius-control)] border border-border bg-panel p-3 text-left shadow-overlay"
           style={{
             left: `clamp(148px, ${format.anchor.midX}px, calc(100vw - 148px))`,
             top: rewritePopoverTop({

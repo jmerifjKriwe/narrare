@@ -116,30 +116,14 @@ class ProposalHunkRepository(ScopedRepository[ProposalHunk]):
         )
         return result.all()
 
-    async def create(
-        self,
-        *,
-        proposal_id: UUID,
-        ordinal: int,
-        base_start: int,
-        base_end: int,
-        replacement: str,
-        quote: str,
-        prefix: str,
-        suffix: str,
-    ) -> ProposalHunk:
-        """Flush a new pending hunk without committing; the commit is the caller's."""
-        hunk = ProposalHunk(
-            user_id=self.user_id,
-            proposal_id=proposal_id,
-            ordinal=ordinal,
-            base_start=base_start,
-            base_end=base_end,
-            replacement=replacement,
-            quote=quote,
-            prefix=prefix,
-            suffix=suffix,
-        )
-        self.session.add(hunk)
+    async def create_many(self, hunks: Sequence[ProposalHunk]) -> list[ProposalHunk]:
+        """Flush a batch of new pending hunks in ONE flush; the commit is the caller's.
+
+        The creation path builds the whole hunk set before anything is
+        stored, under the novel lock — one ``add_all`` + flush keeps that
+        lock's hold to a single round-trip instead of one per hunk. The
+        returned list preserves the caller's order (the ordinal order).
+        """
+        self.session.add_all(hunks)
         await self.session.flush()
-        return hunk
+        return list(hunks)

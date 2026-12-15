@@ -40,6 +40,7 @@ from app.capabilities.writing.errors import (
     SceneConflictError,
     SelectionUnresolvedError,
 )
+from app.capabilities.writing.models import ProposalHunk
 from app.capabilities.writing.scenes import body_version
 from app.capabilities.writing.schemas import (
     ProposalCreate,
@@ -65,7 +66,7 @@ from app.kernel.llm.contract import (
 from app.kernel.llm.resolution import require_provider
 
 if TYPE_CHECKING:
-    from app.capabilities.writing.models import Proposal, ProposalHunk
+    from app.capabilities.writing.models import Proposal
     from app.kernel.contracts.models import Chapter, Novel, Scene
     from app.kernel.llm.resolution import ResolvedProvider
 
@@ -243,6 +244,20 @@ class ProposalMixin(WritingServiceBase):
         if hunk.status != "pending":
             raise HunkAlreadyDecidedError(hunk.proposal_id, hunk.id)
 
+    async def _reload_scene(self, scene: Scene) -> Scene:
+        """The scene re-read scoped and fresh, or ``scene not found``.
+
+        The refusal faces build their SceneRead from the committed row, not
+        the instance this session loaded before its locks: the scoped
+        repository query (user scope, ``populate_existing``) re-reads it,
+        and a row deleted mid-flight answers the same scoped 404 every
+        other door gives — never a refresh of a dead instance.
+        """
+        fresh = await self.scenes.get_fresh(scene.id)
+        if fresh is None:
+            raise NotFoundError("scene not found")
+        return fresh
+
     async def _stale_refusal(self, proposal: Proposal, scene: Scene) -> ProposalStaleError:
         """Record ``stale`` in its own commit and build the refusal it raises.
 
@@ -252,7 +267,7 @@ class ProposalMixin(WritingServiceBase):
         """
         proposal.status = "stale"
         await self.session.commit()
-        await self.session.refresh(scene)
+        scene = await self._reload_scene(scene)
         (words,) = await self.scenes.count_words(scene.body)
         return ProposalStaleError(proposal.id, self._scene_with_words(scene, words))
 
@@ -294,7 +309,7 @@ class ProposalMixin(WritingServiceBase):
         if body_version(body) != payload.expected_version:
             # The conflict face shows the stored scene, re-read: the
             # pre-read instance may predate the committed body just read.
-            await self.session.refresh(scene)
+            scene = await self._reload_scene(scene)
             (words,) = await self.scenes.count_words(scene.body)
             raise SceneConflictError(self._scene_with_words(scene, words))
         first = body.find(payload.passage)
@@ -351,6 +366,21 @@ class ProposalMixin(WritingServiceBase):
         await lock_novel(self.session, user_id=self.user_id, novel_id=novel_id)
         current = await self.scenes.committed_body(scene.id)
         if current is None:
+            # Deleted under the generation: the call still happened and is
+            # booked first (its own short commit, the neighbour branch's
+            # rule) — the audit row carries no scene reference, so the
+            # booking stands without the row it raced.
+            await self._record_rewrite_call(
+                resolved,
+                prompt=prompt,
+                response_text=proposed,
+                latency_ms=latency_ms,
+                usage=usage,
+                status="error",
+                novel_id=novel_id,
+                error="the scene disappeared while the rewrite was generating",
+            )
+            await self.session.commit()
             raise NotFoundError("scene not found")
         if body_version(current) != payload.expected_version or (
             current[base_start : base_start + len(payload.passage)] != payload.passage
@@ -369,7 +399,7 @@ class ProposalMixin(WritingServiceBase):
                 error="the scene changed while the rewrite was generating",
             )
             await self.session.commit()
-            await self.session.refresh(scene)
+            scene = await self._reload_scene(scene)
             (words,) = await self.scenes.count_words(scene.body)
             raise SceneConflictError(self._scene_with_words(scene, words))
         specs = paragraph_hunks(payload.passage, proposed)
@@ -401,19 +431,25 @@ class ProposalMixin(WritingServiceBase):
             run_id=None,
             source_version_id=None,
         )
-        hunks = [
-            await self.proposal_hunks.create(
-                proposal_id=proposal.id,
-                ordinal=spec.ordinal,
-                base_start=spec.base_start,
-                base_end=spec.base_end,
-                replacement=spec.replacement,
-                quote=spec.quote,
-                prefix=spec.prefix,
-                suffix=spec.suffix,
-            )
-            for spec in specs
-        ]
+        # One batch flush for the whole hunk set: the creation already
+        # holds the novel lock, and a flush per hunk would only stretch
+        # it. The list order is the ordinal order the specs came in.
+        hunks = await self.proposal_hunks.create_many(
+            [
+                ProposalHunk(
+                    user_id=self.user_id,
+                    proposal_id=proposal.id,
+                    ordinal=spec.ordinal,
+                    base_start=spec.base_start,
+                    base_end=spec.base_end,
+                    replacement=spec.replacement,
+                    quote=spec.quote,
+                    prefix=spec.prefix,
+                    suffix=spec.suffix,
+                )
+                for spec in specs
+            ]
+        )
         await self.session.commit()
         return self._proposal_read(proposal, hunks)
 
@@ -479,7 +515,7 @@ class ProposalMixin(WritingServiceBase):
             # later returned to the stamped text: staleness was recorded
             # honestly and the writer discards or regenerates (D5).
             if proposal.status == "stale":
-                await self.session.refresh(scene)
+                scene = await self._reload_scene(scene)
                 (words,) = await self.scenes.count_words(committed)
                 raise ProposalStaleError(proposal.id, self._scene_with_words(scene, words))
             raise await self._stale_refusal(proposal, scene)
