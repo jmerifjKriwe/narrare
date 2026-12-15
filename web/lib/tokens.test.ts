@@ -745,6 +745,10 @@ describe("the foundation tokens (D7)", () => {
     // The utility aliases: shadow-overlay (existing) and shadow-floating (D7)
     // point at their :root tokens, never at a second spelling of the value.
     expect(theme["shadow-overlay"]).toBe("var(--overlay-shadow)");
+    // The card tier registers the same way (self-alias on the :root
+    // token): without it Tailwind reads `shadow-card` as a shadow-color
+    // utility and paints no resting elevation (HeyDeer G, PR #1418).
+    expect(theme["shadow-card"]).toBe("var(--shadow-card)");
     expect(theme["shadow-floating"]).toBe("var(--floating-shadow)");
     expect(painted(tokens, "shadow-floating", "light")).toBe(
       painted(tokens, "floating-shadow", "light"),

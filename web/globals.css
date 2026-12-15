@@ -509,6 +509,12 @@ body {
   --color-scrim: var(--scrim);
   --shadow-overlay: var(--overlay-shadow);
   --shadow-floating: var(--floating-shadow);
+  /* The card tier's utility registration (HeyDeer G on PR #1418): the
+     :root token alone generates NO shadow-card utility — unregistered,
+     Tailwind reads the class as a shadow-COLOR utility (var(--card))
+     and paints no elevation at all. The self-alias registers the
+     box-shadow utility against the :root token's own name. */
+  --shadow-card: var(--shadow-card);
   /* The theme's sans IS the UI voice: every `text-*` step and every element
    * without a family of its own speaks in Plus Jakarta Sans. */
   --font-sans: var(--font-ui);
