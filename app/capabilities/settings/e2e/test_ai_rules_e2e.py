@@ -233,8 +233,9 @@ def test_the_model_test_face_answers_through_the_fake(page: Page, installed: Sta
 
 def test_the_delete_asks_first_and_cancel_writes_nothing(page: Page, installed: Stack) -> None:
     """The provider remove opens the calm confirm before any write: the
-    dialog names the provider, the safe answer holds the focus, Escape closes
-    it with the provider still listed."""
+    dialog names the provider, the safe answer holds the focus, a press on
+    the scrim is no answer, and Escape closes it with the provider still
+    listed."""
     # A fake provider holds no models, so a stray DELETE would land — this
     # leg's "no write" is a real absence, not the 409 guard's refusal.
     provider_id = create_fake_provider()
@@ -250,6 +251,12 @@ def test_the_delete_asks_first_and_cancel_writes_nothing(page: Page, installed: 
     expect(dialog).to_contain_text("Lokal-E2E")
     expect(dialog.get_by_role("button", name=t("settings.ai.cancel"))).to_be_focused()
     assert_accessible(page)
+
+    # A press outside the question is not an answer: the scrim click leaves
+    # the dialog standing and writes nothing (Issue #1397 Task 5).
+    page.mouse.click(10, 10)
+    expect(page.get_by_role("alertdialog")).to_have_count(1)
+    expect(dialog).to_be_visible()
 
     # Escape is the same calm answer: no write, the focus returns to the
     # button that asked.
