@@ -50,12 +50,16 @@ import { capitalizedWord } from "@shell/lib/numberWords";
 import { unsavedStatus, type SaveStatus } from "@shell/lib/saveStatus";
 import { countWords } from "@shell/lib/words";
 import { Icon } from "@shell/ui/icons";
-import { useCallback, useState } from "react";
+import { TextSelection } from "@tiptap/pm/state";
+import { useCallback, useMemo, useRef, useState, type ComponentProps } from "react";
 
 import { PromptBar } from "./PromptBar";
 import { VersionHistory } from "./VersionHistory";
 import type { FlushOutcome } from "./useAutosave";
-import { SceneEditor } from "./SceneEditor";
+import { buildAnchorIndex, normalSpanToEditorRange } from "./anchorMap";
+import { CommentPanel } from "./CommentPanel";
+import { SceneEditor, type CommentSelectionText } from "./SceneEditor";
+import { useSceneCommentsQuery, type SceneComment } from "./structure";
 import type { SceneSplitRequest } from "./SceneSplit";
 import { Spinner } from "./TreeDialogs";
 import type { Continuation, SceneEntry, SinkController } from "./workspace";
@@ -307,6 +311,31 @@ function SaveFoot({
   );
 }
 
+/** The editor with its comment anchors (2.4 Task 4): the comments
+ *  query lives here so the paper mounts it only when the comments
+ *  doors stand -- a paper without them (the read-only faces) needs no
+ *  query client and draws no anchors. Checked offsets only; the
+ *  decorations plugin filters verdicts itself. */
+function AnchoredSceneEditor({
+  sceneId,
+  ...props
+}: ComponentProps<typeof SceneEditor> & { sceneId: string }) {
+  const commentsQuery = useSceneCommentsQuery(sceneId);
+  const commentAnchors = useMemo(
+    () =>
+      (commentsQuery.data ?? [])
+        .filter((c) => c.checked_start_n !== null && c.checked_end_n !== null)
+        .map((c) => ({
+          id: c.id,
+          anchorState: c.anchor_state,
+          checkedStartN: c.checked_start_n,
+          checkedEndN: c.checked_end_n,
+        })),
+    [commentsQuery.data],
+  );
+  return <SceneEditor {...props} commentAnchors={commentAnchors} />;
+}
+
 /** The paper card's scene face — the draft's anatomy, the row's own data,
  *  the live prose. Keyed per scene by the column: the word count resets with
  *  the document, the editor initializes once. */
@@ -329,6 +358,7 @@ function ScenePaper({
   versions,
   historyOpen,
   onToggleHistory,
+  comments,
 }: {
   novel: Novel;
   entry: SceneEntry;
@@ -360,6 +390,10 @@ function ScenePaper({
    *  ribbon door and the scene-header door toggle one panel. */
   historyOpen?: boolean;
   onToggleHistory?: () => void;
+  /** The comment doors (2.4 Task 4): absent, the scene header carries
+   *  no comments door and the editor draws no anchors -- the page
+   *  passes its autosave flush so creation rides the flush gate. */
+  comments?: { flush: () => Promise<FlushOutcome> };
 }) {
   const t = useTranslation();
   const code = sceneCodeNumbers(entry);
@@ -374,6 +408,59 @@ function ScenePaper({
   // The foot's live count: the shared whitespace rule on the document as it
   // stands — moves with the writing, agrees with the server after a save.
   const [words, setWords] = useState(() => countWords(entry.scene.body));
+  // The comments face local state (2.4 Task 4): the live editor for
+  // jump-to-passage, the panel toggle, and the bar captured passage.
+  // The paper remounts per scene, so all three reset with the scene.
+  const editorRef = useRef<Editor | null>(null);
+  const [commentsOpen, setCommentsOpen] = useState(false);
+  const [commentSelection, setCommentSelection] = useState<CommentSelectionText | null>(null);
+  const jumpToPassage = useCallback((comment: SceneComment) => {
+    const instance = editorRef.current;
+    if (instance === null || comment.checked_start_n === null || comment.checked_end_n === null) {
+      return;
+    }
+    const index = buildAnchorIndex(instance.getJSON());
+    const range = normalSpanToEditorRange(index, comment.checked_start_n, comment.checked_end_n);
+    if (range === null) return;
+    instance.view.dispatch(
+      instance.state.tr.setSelection(TextSelection.create(instance.state.doc, range.from, range.to)),
+    );
+    instance.commands.focus();
+  }, []);
+  const sceneEditorProps = {
+    body: entry.scene.body,
+    label: t("writing.workspace.editor.proseLabel"),
+    continuation,
+    overlayOpen,
+    language: novel.language ?? null,
+    editable: !zenBusy,
+    ...(onSplit !== undefined ? { onSplit } : {}),
+    ...(splitRequest !== undefined ? { splitRequest } : {}),
+    onReady: (instance: Editor | null) => {
+      editorRef.current = instance;
+      onReady?.(instance);
+    },
+    ...(comments !== undefined
+      ? {
+          onCommentSelection: (sel: CommentSelectionText) => {
+            setCommentSelection(sel);
+            setCommentsOpen(true);
+          },
+        }
+      : {}),
+    ...(onSplitPanel !== undefined ? { onSplitPanel } : {}),
+    ...(sink !== undefined ? { sink } : {}),
+    onChange: (body: string) => {
+      setWords(countWords(body));
+      onBodyChange(body);
+    },
+  };
+  const editorElement =
+    comments !== undefined ? (
+      <AnchoredSceneEditor {...sceneEditorProps} sceneId={entry.scene.id} />
+    ) : (
+      <SceneEditor {...sceneEditorProps} />
+    );
   const failed = status === "failed";
   const dotTone = failed ? "bg-danger" : status === "saving" ? "bg-warning" : "bg-success";
   return (
@@ -407,18 +494,32 @@ function ScenePaper({
             <span className="h-px w-12 bg-primary/40" />
           </div>
         </div>
-        {versions !== undefined && (
-          <div className="mb-4 flex justify-end">
-            <button
-              type="button"
-              data-testid="version-history-door"
-              aria-expanded={historyOpen ?? false}
-              onClick={onToggleHistory}
-              className={`flex items-center gap-1 rounded-[var(--radius-control)] border border-border/70 bg-surface-container-low/40 px-2.5 py-1 text-meta text-muted transition-colors hover:text-foreground ${FOCUS}`}
-            >
-              <Icon name="clock" size={12} />
-              <span>{t("writing.versions.door")}</span>
-            </button>
+        {(versions !== undefined || comments !== undefined) && (
+          <div className="mb-4 flex justify-end gap-2">
+            {versions !== undefined && (
+              <button
+                type="button"
+                data-testid="version-history-door"
+                aria-expanded={historyOpen ?? false}
+                onClick={onToggleHistory}
+                className={`flex items-center gap-1 rounded-[var(--radius-control)] border border-border/70 bg-surface-container-low/40 px-2.5 py-1 text-meta text-muted transition-colors hover:text-foreground ${FOCUS}`}
+              >
+                <Icon name="clock" size={12} />
+                <span>{t("writing.versions.door")}</span>
+              </button>
+            )}
+            {comments !== undefined && (
+              <button
+                type="button"
+                data-testid="comment-panel-door"
+                aria-expanded={commentsOpen}
+                onClick={() => setCommentsOpen((open) => !open)}
+                className={`flex items-center gap-1 rounded-[var(--radius-control)] border border-border/70 bg-surface-container-low/40 px-2.5 py-1 text-meta text-muted transition-colors hover:text-foreground ${FOCUS}`}
+              >
+                <Icon name="chat" size={12} />
+                <span>{t("writing.comments.door")}</span>
+              </button>
+            )}
           </div>
         )}
         {versions !== undefined && historyOpen === true && (
@@ -432,28 +533,19 @@ function ScenePaper({
             {...(versions.onRestored !== undefined ? { onRestored: versions.onRestored } : {})}
           />
         )}
+        {comments !== undefined && commentsOpen && (
+          <CommentPanel
+            sceneId={entry.scene.id}
+            flush={comments.flush}
+            selection={commentSelection}
+            onSelectionConsumed={() => setCommentSelection(null)}
+            onJumpToPassage={jumpToPassage}
+          />
+        )}
         {/* The prose — the active scene's body, editable through TipTap.
             The drop cap and editorial face ride globals.css, inherited from
             the read-only port unchanged. */}
-        <div data-testid="workspace-prose">
-          <SceneEditor
-            body={entry.scene.body}
-            label={t("writing.workspace.editor.proseLabel")}
-            continuation={continuation}
-            overlayOpen={overlayOpen}
-            language={novel.language ?? null}
-            editable={!zenBusy}
-            {...(onSplit !== undefined ? { onSplit } : {})}
-            {...(splitRequest !== undefined ? { splitRequest } : {})}
-            {...(onReady !== undefined ? { onReady } : {})}
-            {...(onSplitPanel !== undefined ? { onSplitPanel } : {})}
-            {...(sink !== undefined ? { sink } : {})}
-            onChange={(body) => {
-              setWords(countWords(body));
-              onBodyChange(body);
-            }}
-          />
-        </div>
+        <div data-testid="workspace-prose">{editorElement}</div>
       </div>
       {/* The card foot — the scene's own live count and the autosave face
           (one status owner with the topbar and the rail). KACHEL 9's failure
@@ -504,6 +596,7 @@ export function EditorColumn({
   onSplitPanel,
   sink,
   versions,
+  comments,
 }: {
   novel: Novel;
   /** The active scene — null on the empty faces. */
@@ -566,6 +659,10 @@ export function EditorColumn({
     documentVersion: () => string | null;
     onRestored?: (scene: Scene) => void;
   };
+  /** The comment doors (2.4 Task 4): absent, the scene header carries
+   *  no comments door -- the page passes its autosave flush so the
+   *  panel's create rides the split's own flush guard. */
+  comments?: { flush: () => Promise<FlushOutcome> };
 }) {
   const t = useTranslation();
   // An absent door stays inert rather than falling back to a retry that
@@ -620,6 +717,7 @@ export function EditorColumn({
             {...(onSplitPanel !== undefined ? { onSplitPanel } : {})}
             {...(sink !== undefined ? { sink } : {})}
             {...(versions !== undefined ? { versions } : {})}
+            {...(comments !== undefined ? { comments } : {})}
             historyOpen={historyOpen}
             onToggleHistory={toggleHistory}
           />

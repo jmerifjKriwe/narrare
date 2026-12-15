@@ -1285,6 +1285,7 @@ export function WorkspacePage() {
                 documentVersion: autosave.documentVersion,
                 onRestored: (scene) => void handleVersionRestored(scene),
               }}
+              comments={{ flush: autosave.flush }}
             />
             <div
               id="workspace-dock-panel"

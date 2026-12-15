@@ -9,6 +9,9 @@ from fastapi import APIRouter
 
 from app.capabilities.writing.deps import ServiceDep  # noqa: TC001
 from app.capabilities.writing.schemas import (
+    SceneCommentCreate,
+    SceneCommentRead,
+    SceneCommentUpdate,
     SceneConflictRead,
     SceneCreate,
     SceneDiffRead,
@@ -207,6 +210,102 @@ async def restore_scene_version(
     no existing row.
     """
     return await service.restore_scene_version(scene_id, version_id, payload)
+
+
+@router.get(
+    "/scenes/{scene_id}/comments",
+    response_model=list[SceneCommentRead],
+    responses={404: {"model": WritingErrorRead, "description": "Scene not found"}},
+)
+async def list_scene_comments(scene_id: UUID, service: ServiceDep) -> list[SceneCommentRead]:
+    """List an owned scene's comments in creation order, each with both
+    state axes and its derived ``scene_moved``; respond with HTTP 404
+    when the scene is not found."""
+    return list(await service.list_scene_comments(scene_id))
+
+
+@router.post(
+    "/scenes/{scene_id}/comments",
+    response_model=SceneCommentRead,
+    status_code=201,
+    responses={
+        404: {"model": WritingErrorRead, "description": "Scene not found"},
+        422: {
+            "description": (
+                "The passage is not in the saved text, or it is ambiguous "
+                "even with the sent context (detail names the candidate "
+                "count) -- select more text around the passage"
+            )
+        },
+    },
+)
+async def create_scene_comment(
+    scene_id: UUID, payload: SceneCommentCreate, service: ServiceDep
+) -> SceneCommentRead:
+    """Create a comment on an owned scene, citing its latest snapshot.
+
+    A passage comment resolves its quote in the cited normal form with
+    the sent context as disambiguation inputs; an absent quote is a
+    scene-level comment. Respond with HTTP 404 when the scene is absent
+    or unowned, or HTTP 422 when the passage is not in the saved text or
+    stays ambiguous -- nothing is written then.
+    """
+    return await service.create_scene_comment(scene_id, payload)
+
+
+@router.patch(
+    "/scenes/{scene_id}/comments/{comment_id}",
+    response_model=SceneCommentRead,
+    responses={404: {"model": WritingErrorRead, "description": "Scene or comment not found"}},
+)
+async def update_scene_comment(
+    scene_id: UUID,
+    comment_id: UUID,
+    payload: SceneCommentUpdate,
+    service: ServiceDep,
+) -> SceneCommentRead:
+    """Rewrite a comment's body; its cited anchor never moves. Respond
+    with HTTP 404 when the scene or comment is absent, unowned, or the
+    comment belongs to another scene."""
+    return await service.update_scene_comment(scene_id, comment_id, payload)
+
+
+@router.delete(
+    "/scenes/{scene_id}/comments/{comment_id}",
+    status_code=204,
+    responses={404: {"model": WritingErrorRead, "description": "Scene or comment not found"}},
+)
+async def delete_scene_comment(scene_id: UUID, comment_id: UUID, service: ServiceDep) -> None:
+    """Delete an owned comment of an owned scene; its cited version
+    stands. Respond with HTTP 404 when the scene or comment is absent,
+    unowned, or the comment belongs to another scene."""
+    await service.delete_scene_comment(scene_id, comment_id)
+
+
+@router.post(
+    "/scenes/{scene_id}/comments/{comment_id}/resolve",
+    response_model=SceneCommentRead,
+    responses={404: {"model": WritingErrorRead, "description": "Scene or comment not found"}},
+)
+async def resolve_scene_comment(
+    scene_id: UUID, comment_id: UUID, service: ServiceDep
+) -> SceneCommentRead:
+    """Mark a comment editorially resolved -- only ``state`` flips;
+    the anchor verdict stands. Respond with HTTP 404 as the patch door."""
+    return await service.set_scene_comment_state(scene_id, comment_id, "resolved")
+
+
+@router.post(
+    "/scenes/{scene_id}/comments/{comment_id}/reopen",
+    response_model=SceneCommentRead,
+    responses={404: {"model": WritingErrorRead, "description": "Scene or comment not found"}},
+)
+async def reopen_scene_comment(
+    scene_id: UUID, comment_id: UUID, service: ServiceDep
+) -> SceneCommentRead:
+    """Reopen a resolved comment -- only ``state`` flips back to open.
+    Respond with HTTP 404 as the patch door."""
+    return await service.set_scene_comment_state(scene_id, comment_id, "open")
 
 
 @router.post(

@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.kernel.contracts.models import WORD_GOAL_MAX, WORD_GOAL_MIN
 from app.kernel.errors import ErrorCode
+from app.kernel.evidence.quotes import MAX_QUOTE_LENGTH
 
 
 class WritingErrorRead(BaseModel):
@@ -443,6 +444,66 @@ class SceneDiffRead(BaseModel):
     paragraphs_added: int | None
     paragraphs_removed: int | None
     too_large: bool = False
+
+
+class SceneCommentCreate(BaseModel):
+    """The comment-create body: the remark, and for a passage comment the
+    selected plain text plus its surrounding context.
+
+    ``quote`` absent (or blank) is a scene-level comment: only the cited
+    version binds it. ``context_before``/``context_after`` are
+    disambiguation inputs only -- the resolver folds them against the
+    cited text, and the server cuts and stores its own 32-char context;
+    the client's words are never stored truth. The caps are the schema's:
+    ``quote`` at the kernel's ``MAX_QUOTE_LENGTH`` (2000), ``body`` at
+    10000 chars, an empty body refused.
+    """
+
+    body: str = Field(min_length=1, max_length=10000)
+    quote: str | None = Field(default=None, max_length=MAX_QUOTE_LENGTH)
+    context_before: str | None = None
+    context_after: str | None = None
+
+
+class SceneCommentUpdate(BaseModel):
+    """The comment-edit body: the remark's new wording, nothing else.
+
+    The cited half (version, quote, context, offsets) never moves on a
+    patch -- only ``body`` rides here.
+    """
+
+    body: str = Field(min_length=1, max_length=10000)
+
+
+class SceneCommentRead(BaseModel):
+    """One scene comment as the panel reads it: both state axes, the
+    cited anchor, and the derived ``scene_moved``.
+
+    ``anchor_state``/``checked_*`` are NULL for a scene-level comment.
+    ``scene_moved`` is derived on read for scene-level comments (live
+    hash beside the cited hash) -- never a stored verdict, and always
+    false for a passage comment, whose anchor verdict is its own axis.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    scene_id: UUID
+    novel_id: UUID
+    scene_version_id: UUID
+    body: str
+    state: str
+    quote: str | None
+    prefix: str | None
+    suffix: str | None
+    start_n: int | None
+    end_n: int | None
+    anchor_state: str | None
+    checked_start_n: int | None
+    checked_end_n: int | None
+    scene_moved: bool = False
+    created_at: datetime
+    updated_at: datetime
 
 
 class ScenePassageCreate(BaseModel):

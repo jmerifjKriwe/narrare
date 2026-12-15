@@ -15,14 +15,25 @@ from sqlalchemy import delete
 
 from app.capabilities.writing.base import WritingServiceBase
 from app.capabilities.writing.errors import (
+    CommentAmbiguousError,
+    CommentPassageNotFoundError,
+    FieldRefusedError,
     NotFoundError,
     OrderMismatchError,
     SceneConflictError,
 )
-from app.capabilities.writing.models import SCENE_VERSION_KINDS, SceneVersion
+from app.capabilities.writing.models import (
+    SCENE_COMMENT_STATES,
+    SCENE_VERSION_KINDS,
+    SceneComment,
+    SceneVersion,
+)
 from app.capabilities.writing.schemas import (
     DiffHunkRead,
     DiffWordPairRead,
+    SceneCommentCreate,
+    SceneCommentRead,
+    SceneCommentUpdate,
     SceneCreate,
     SceneDiffRead,
     SceneRead,
@@ -34,12 +45,18 @@ from app.capabilities.writing.schemas import (
     SceneVersionDetailRead,
     SceneVersionRead,
 )
-from app.kernel.content import canonicalize, parse_document, project_document, serialize_document
+from app.kernel.content import (
+    canonicalize,
+    parse_document,
+    project_document,
+    project_text,
+    serialize_document,
+)
 from app.kernel.content.ast import Document
 from app.kernel.content.profiles import SCENE_PROFILE_ID
 from app.kernel.contracts.models import Scene
 from app.kernel.contracts.positions import lock_novel
-from app.kernel.evidence import content_hash
+from app.kernel.evidence import CONTEXT_CHARACTERS, Ambiguous, NotFound, content_hash, resolve_quote
 
 
 def body_version(body: str) -> str:
@@ -604,6 +621,148 @@ class SceneMixin(WritingServiceBase):
                 raise NotFoundError("scene version not found")
             other_text = other.text
         return self._diff_texts(subject.text, other_text)
+
+    async def _comment_reads(
+        self, scene: Scene, rows: Sequence[SceneComment]
+    ) -> list[SceneCommentRead]:
+        """Comment rows as reads, ``scene_moved`` derived for scene-level.
+
+        The derivation is a hash comparison -- live ``body_version``
+        against the cited version's hash -- never a stored verdict: a
+        scene-level note is not stale because the scene was edited, it
+        merely moved since its note. Passage comments always read
+        ``scene_moved`` false here; their anchor verdict is the other
+        axis (re-resolution is Task 5's writer, not this read).
+        """
+        live_hash = body_version(scene.body)
+        cited_hashes: dict[UUID, str | None] = {}
+        for row in rows:
+            if row.scene_version_id not in cited_hashes:
+                cited = await self.scene_versions.get(scene.id, row.scene_version_id)
+                cited_hashes[row.scene_version_id] = cited.content_hash if cited else None
+        reads: list[SceneCommentRead] = []
+        for row in rows:
+            cited_hash = cited_hashes.get(row.scene_version_id)
+            moved = row.quote is None and cited_hash is not None and cited_hash != live_hash
+            reads.append(
+                SceneCommentRead.model_validate(row).model_copy(update={"scene_moved": moved})
+            )
+        return reads
+
+    async def _get_scene_comment(
+        self, scene_id: UUID, comment_id: UUID
+    ) -> tuple[Scene, SceneComment]:
+        """One comment under its scene and owner; anything else is absent."""
+        scene = await self.get_scene(scene_id)
+        row = await self.scene_comments.get(scene.id, comment_id)
+        if row is None:
+            raise NotFoundError("scene comment not found")
+        return scene, row
+
+    async def list_scene_comments(self, scene_id: UUID) -> Sequence[SceneCommentRead]:
+        """The scene's comments in creation order. Raise NotFoundError
+        for an absent or unowned scene."""
+        scene = await self.get_scene(scene_id)
+        rows = await self.scene_comments.list_for_scene(scene.id)
+        return await self._comment_reads(scene, rows)
+
+    async def create_scene_comment(
+        self, scene_id: UUID, payload: SceneCommentCreate
+    ) -> SceneCommentRead:
+        """Create a comment against the cited latest snapshot, one commit.
+
+        Under the book lock the committed body is refreshed, the Task 2
+        writer answers the cited version (``comment-anchor``, consulting
+        only the latest row), and a passage quote resolves in the cited
+        normal form with the client's context as disambiguation inputs
+        only -- the stored quote/context are the server's own cut. A
+        refused resolution (not found, ambiguous after context) raises
+        before the commit, so no comment and no snapshot row land.
+        Raise NotFoundError for an absent scene, FieldRefusedError for a
+        blank body.
+        """
+        scene = await self.get_scene(scene_id)
+        chapter = await self.get_chapter(scene.chapter_id, message="scene not found")
+        if not payload.body.strip():
+            raise FieldRefusedError(("body",), "comment body must not be empty")
+        await lock_novel(self.session, user_id=self.user_id, novel_id=chapter.novel_id)
+        committed = await self.scenes.committed_body(scene_id)
+        if committed is None:
+            raise NotFoundError("scene not found")
+        await self.session.refresh(scene)
+        cited = await self.append_scene_version(scene, kind="comment-anchor")
+        quote_raw = payload.quote
+        if quote_raw is None or not quote_raw.strip():
+            row = await self.scene_comments.create(
+                novel_id=chapter.novel_id,
+                scene_id=scene.id,
+                scene_version_id=cited.id,
+                body=payload.body,
+                quote=None,
+                prefix=None,
+                suffix=None,
+                start_n=None,
+                end_n=None,
+                anchor_state=None,
+            )
+        else:
+            normal = project_text(cited.text, SCENE_PROFILE_ID)
+            verdict = resolve_quote(
+                normal, quote_raw, payload.context_before, payload.context_after
+            )
+            if isinstance(verdict, Ambiguous):
+                raise CommentAmbiguousError(len(verdict.hits))
+            if isinstance(verdict, NotFound):
+                raise CommentPassageNotFoundError()
+            start, end = verdict.start_n, verdict.end_n
+            row = await self.scene_comments.create(
+                novel_id=chapter.novel_id,
+                scene_id=scene.id,
+                scene_version_id=cited.id,
+                body=payload.body,
+                quote=normal[start:end],
+                prefix=normal[max(0, start - CONTEXT_CHARACTERS) : start],
+                suffix=normal[end : end + CONTEXT_CHARACTERS],
+                start_n=start,
+                end_n=end,
+                anchor_state="current",
+            )
+        read = (await self._comment_reads(scene, [row]))[0]
+        await self.session.commit()
+        return read
+
+    async def update_scene_comment(
+        self, scene_id: UUID, comment_id: UUID, payload: SceneCommentUpdate
+    ) -> SceneCommentRead:
+        """Rewrite a comment's body; the cited half never moves. Raise
+        NotFoundError for an absent scene or comment under it."""
+        if not payload.body.strip():
+            raise FieldRefusedError(("body",), "comment body must not be empty")
+        scene, row = await self._get_scene_comment(scene_id, comment_id)
+        row = await self.scene_comments.save(row, {"body": payload.body})
+        read = (await self._comment_reads(scene, [row]))[0]
+        await self.session.commit()
+        return read
+
+    async def set_scene_comment_state(
+        self, scene_id: UUID, comment_id: UUID, state: str
+    ) -> SceneCommentRead:
+        """Flip only the editorial state (``open``/``resolved``); the
+        anchor verdict and offsets stand. Raise NotFoundError likewise."""
+        if state not in SCENE_COMMENT_STATES:
+            raise ValueError(f"unknown scene comment state: {state}")
+        scene, row = await self._get_scene_comment(scene_id, comment_id)
+        row = await self.scene_comments.save(row, {"state": state})
+        read = (await self._comment_reads(scene, [row]))[0]
+        await self.session.commit()
+        return read
+
+    async def delete_scene_comment(self, scene_id: UUID, comment_id: UUID) -> None:
+        """Delete one comment; its cited version row stands. Raise
+        NotFoundError for an absent scene or comment under it."""
+        _scene, row = await self._get_scene_comment(scene_id, comment_id)
+        await self.scene_comments.delete(row)
+        await self.session.commit()
 
     async def split_scene(
         self, scene_id: UUID, payload: SceneSplitCreate

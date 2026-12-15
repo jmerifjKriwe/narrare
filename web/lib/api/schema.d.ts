@@ -2012,6 +2012,108 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/writing/scenes/{scene_id}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Scene Comments
+         * @description List an owned scene's comments in creation order, each with both
+         *     state axes and its derived ``scene_moved``; respond with HTTP 404
+         *     when the scene is not found.
+         */
+        get: operations["list_scene_comments_api_writing_scenes__scene_id__comments_get"];
+        put?: never;
+        /**
+         * Create Scene Comment
+         * @description Create a comment on an owned scene, citing its latest snapshot.
+         *
+         *     A passage comment resolves its quote in the cited normal form with
+         *     the sent context as disambiguation inputs; an absent quote is a
+         *     scene-level comment. Respond with HTTP 404 when the scene is absent
+         *     or unowned, or HTTP 422 when the passage is not in the saved text or
+         *     stays ambiguous -- nothing is written then.
+         */
+        post: operations["create_scene_comment_api_writing_scenes__scene_id__comments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/writing/scenes/{scene_id}/comments/{comment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Scene Comment
+         * @description Delete an owned comment of an owned scene; its cited version
+         *     stands. Respond with HTTP 404 when the scene or comment is absent,
+         *     unowned, or the comment belongs to another scene.
+         */
+        delete: operations["delete_scene_comment_api_writing_scenes__scene_id__comments__comment_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Scene Comment
+         * @description Rewrite a comment's body; its cited anchor never moves. Respond
+         *     with HTTP 404 when the scene or comment is absent, unowned, or the
+         *     comment belongs to another scene.
+         */
+        patch: operations["update_scene_comment_api_writing_scenes__scene_id__comments__comment_id__patch"];
+        trace?: never;
+    };
+    "/api/writing/scenes/{scene_id}/comments/{comment_id}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reopen Scene Comment
+         * @description Reopen a resolved comment -- only ``state`` flips back to open.
+         *     Respond with HTTP 404 as the patch door.
+         */
+        post: operations["reopen_scene_comment_api_writing_scenes__scene_id__comments__comment_id__reopen_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/writing/scenes/{scene_id}/comments/{comment_id}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resolve Scene Comment
+         * @description Mark a comment editorially resolved -- only ``state`` flips;
+         *     the anchor verdict stands. Respond with HTTP 404 as the patch door.
+         */
+        post: operations["resolve_scene_comment_api_writing_scenes__scene_id__comments__comment_id__resolve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/writing/scenes/{scene_id}/continue": {
         parameters: {
             query?: never;
@@ -4935,6 +5037,107 @@ export interface components {
             expected_version?: string | null;
             /** Scenes */
             scenes?: components["schemas"]["SceneUpsert"][];
+        };
+        /**
+         * SceneCommentCreate
+         * @description The comment-create body: the remark, and for a passage comment the
+         *     selected plain text plus its surrounding context.
+         *
+         *     ``quote`` absent (or blank) is a scene-level comment: only the cited
+         *     version binds it. ``context_before``/``context_after`` are
+         *     disambiguation inputs only -- the resolver folds them against the
+         *     cited text, and the server cuts and stores its own 32-char context;
+         *     the client's words are never stored truth. The caps are the schema's:
+         *     ``quote`` at the kernel's ``MAX_QUOTE_LENGTH`` (2000), ``body`` at
+         *     10000 chars, an empty body refused.
+         */
+        SceneCommentCreate: {
+            /** Body */
+            body: string;
+            /** Context After */
+            context_after?: string | null;
+            /** Context Before */
+            context_before?: string | null;
+            /** Quote */
+            quote?: string | null;
+        };
+        /**
+         * SceneCommentRead
+         * @description One scene comment as the panel reads it: both state axes, the
+         *     cited anchor, and the derived ``scene_moved``.
+         *
+         *     ``anchor_state``/``checked_*`` are NULL for a scene-level comment.
+         *     ``scene_moved`` is derived on read for scene-level comments (live
+         *     hash beside the cited hash) -- never a stored verdict, and always
+         *     false for a passage comment, whose anchor verdict is its own axis.
+         */
+        SceneCommentRead: {
+            /** Anchor State */
+            anchor_state: string | null;
+            /** Body */
+            body: string;
+            /** Checked End N */
+            checked_end_n: number | null;
+            /** Checked Start N */
+            checked_start_n: number | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** End N */
+            end_n: number | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Novel Id
+             * Format: uuid
+             */
+            novel_id: string;
+            /** Prefix */
+            prefix: string | null;
+            /** Quote */
+            quote: string | null;
+            /**
+             * Scene Id
+             * Format: uuid
+             */
+            scene_id: string;
+            /**
+             * Scene Moved
+             * @default false
+             */
+            scene_moved: boolean;
+            /**
+             * Scene Version Id
+             * Format: uuid
+             */
+            scene_version_id: string;
+            /** Start N */
+            start_n: number | null;
+            /** State */
+            state: string;
+            /** Suffix */
+            suffix: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * SceneCommentUpdate
+         * @description The comment-edit body: the remark's new wording, nothing else.
+         *
+         *     The cited half (version, quote, context, offsets) never moves on a
+         *     patch -- only ``body`` rides here.
+         */
+        SceneCommentUpdate: {
+            /** Body */
+            body: string;
         };
         /** SceneConflictDetail */
         SceneConflictDetail: {
@@ -11198,6 +11401,254 @@ export interface operations {
                 content?: never;
             };
             /** @description Scene not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_scene_comments_api_writing_scenes__scene_id__comments_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneCommentRead"][];
+                };
+            };
+            /** @description Scene not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_scene_comment_api_writing_scenes__scene_id__comments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SceneCommentCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneCommentRead"];
+                };
+            };
+            /** @description Scene not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description The passage is not in the saved text, or it is ambiguous even with the sent context (detail names the candidate count) -- select more text around the passage */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    delete_scene_comment_api_writing_scenes__scene_id__comments__comment_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+                comment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Scene or comment not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_scene_comment_api_writing_scenes__scene_id__comments__comment_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+                comment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SceneCommentUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneCommentRead"];
+                };
+            };
+            /** @description Scene or comment not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reopen_scene_comment_api_writing_scenes__scene_id__comments__comment_id__reopen_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+                comment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneCommentRead"];
+                };
+            };
+            /** @description Scene or comment not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resolve_scene_comment_api_writing_scenes__scene_id__comments__comment_id__resolve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+                comment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneCommentRead"];
+                };
+            };
+            /** @description Scene or comment not found */
             404: {
                 headers: {
                     [name: string]: unknown;

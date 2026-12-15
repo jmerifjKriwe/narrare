@@ -5553,6 +5553,228 @@
         "title": "SceneAggregateUpdate",
         "type": "object"
       },
+      "SceneCommentCreate": {
+        "description": "The comment-create body: the remark, and for a passage comment the\nselected plain text plus its surrounding context.\n\n``quote`` absent (or blank) is a scene-level comment: only the cited\nversion binds it. ``context_before``/``context_after`` are\ndisambiguation inputs only -- the resolver folds them against the\ncited text, and the server cuts and stores its own 32-char context;\nthe client's words are never stored truth. The caps are the schema's:\n``quote`` at the kernel's ``MAX_QUOTE_LENGTH`` (2000), ``body`` at\n10000 chars, an empty body refused.",
+        "properties": {
+          "body": {
+            "maxLength": 10000,
+            "minLength": 1,
+            "title": "Body",
+            "type": "string"
+          },
+          "context_after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context After"
+          },
+          "context_before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context Before"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote"
+          }
+        },
+        "required": [
+          "body"
+        ],
+        "title": "SceneCommentCreate",
+        "type": "object"
+      },
+      "SceneCommentRead": {
+        "description": "One scene comment as the panel reads it: both state axes, the\ncited anchor, and the derived ``scene_moved``.\n\n``anchor_state``/``checked_*`` are NULL for a scene-level comment.\n``scene_moved`` is derived on read for scene-level comments (live\nhash beside the cited hash) -- never a stored verdict, and always\nfalse for a passage comment, whose anchor verdict is its own axis.",
+        "properties": {
+          "anchor_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anchor State"
+          },
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "checked_end_n": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked End N"
+          },
+          "checked_start_n": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked Start N"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "end_n": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End N"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "novel_id": {
+            "format": "uuid",
+            "title": "Novel Id",
+            "type": "string"
+          },
+          "prefix": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prefix"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote"
+          },
+          "scene_id": {
+            "format": "uuid",
+            "title": "Scene Id",
+            "type": "string"
+          },
+          "scene_moved": {
+            "default": false,
+            "title": "Scene Moved",
+            "type": "boolean"
+          },
+          "scene_version_id": {
+            "format": "uuid",
+            "title": "Scene Version Id",
+            "type": "string"
+          },
+          "start_n": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start N"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "suffix": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suffix"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "scene_id",
+          "novel_id",
+          "scene_version_id",
+          "body",
+          "state",
+          "quote",
+          "prefix",
+          "suffix",
+          "start_n",
+          "end_n",
+          "anchor_state",
+          "checked_start_n",
+          "checked_end_n",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "SceneCommentRead",
+        "type": "object"
+      },
+      "SceneCommentUpdate": {
+        "description": "The comment-edit body: the remark's new wording, nothing else.\n\nThe cited half (version, quote, context, offsets) never moves on a\npatch -- only ``body`` rides here.",
+        "properties": {
+          "body": {
+            "maxLength": 10000,
+            "minLength": 1,
+            "title": "Body",
+            "type": "string"
+          }
+        },
+        "required": [
+          "body"
+        ],
+        "title": "SceneCommentUpdate",
+        "type": "object"
+      },
       "SceneConflictDetail": {
         "properties": {
           "code": {
@@ -15357,6 +15579,376 @@
           }
         },
         "summary": "Update Scene",
+        "tags": [
+          "writing"
+        ]
+      }
+    },
+    "/api/writing/scenes/{scene_id}/comments": {
+      "get": {
+        "description": "List an owned scene's comments in creation order, each with both\nstate axes and its derived ``scene_moved``; respond with HTTP 404\nwhen the scene is not found.",
+        "operationId": "list_scene_comments_api_writing_scenes__scene_id__comments_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SceneCommentRead"
+                  },
+                  "title": "Response List Scene Comments Api Writing Scenes  Scene Id  Comments Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Scene not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Scene Comments",
+        "tags": [
+          "writing"
+        ]
+      },
+      "post": {
+        "description": "Create a comment on an owned scene, citing its latest snapshot.\n\nA passage comment resolves its quote in the cited normal form with\nthe sent context as disambiguation inputs; an absent quote is a\nscene-level comment. Respond with HTTP 404 when the scene is absent\nor unowned, or HTTP 422 when the passage is not in the saved text or\nstays ambiguous -- nothing is written then.",
+        "operationId": "create_scene_comment_api_writing_scenes__scene_id__comments_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SceneCommentCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SceneCommentRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Scene not found"
+          },
+          "422": {
+            "description": "The passage is not in the saved text, or it is ambiguous even with the sent context (detail names the candidate count) -- select more text around the passage"
+          }
+        },
+        "summary": "Create Scene Comment",
+        "tags": [
+          "writing"
+        ]
+      }
+    },
+    "/api/writing/scenes/{scene_id}/comments/{comment_id}": {
+      "delete": {
+        "description": "Delete an owned comment of an owned scene; its cited version\nstands. Respond with HTTP 404 when the scene or comment is absent,\nunowned, or the comment belongs to another scene.",
+        "operationId": "delete_scene_comment_api_writing_scenes__scene_id__comments__comment_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "comment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Comment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Scene or comment not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Scene Comment",
+        "tags": [
+          "writing"
+        ]
+      },
+      "patch": {
+        "description": "Rewrite a comment's body; its cited anchor never moves. Respond\nwith HTTP 404 when the scene or comment is absent, unowned, or the\ncomment belongs to another scene.",
+        "operationId": "update_scene_comment_api_writing_scenes__scene_id__comments__comment_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "comment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Comment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SceneCommentUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SceneCommentRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Scene or comment not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Scene Comment",
+        "tags": [
+          "writing"
+        ]
+      }
+    },
+    "/api/writing/scenes/{scene_id}/comments/{comment_id}/reopen": {
+      "post": {
+        "description": "Reopen a resolved comment -- only ``state`` flips back to open.\nRespond with HTTP 404 as the patch door.",
+        "operationId": "reopen_scene_comment_api_writing_scenes__scene_id__comments__comment_id__reopen_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "comment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Comment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SceneCommentRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Scene or comment not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reopen Scene Comment",
+        "tags": [
+          "writing"
+        ]
+      }
+    },
+    "/api/writing/scenes/{scene_id}/comments/{comment_id}/resolve": {
+      "post": {
+        "description": "Mark a comment editorially resolved -- only ``state`` flips;\nthe anchor verdict stands. Respond with HTTP 404 as the patch door.",
+        "operationId": "resolve_scene_comment_api_writing_scenes__scene_id__comments__comment_id__resolve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "comment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Comment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SceneCommentRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Scene or comment not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resolve Scene Comment",
         "tags": [
           "writing"
         ]
