@@ -12,6 +12,7 @@ repository is what the resolution step (T3) reads: the novel's row first,
 the global one behind it.
 """
 
+import hashlib
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
@@ -29,6 +30,15 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.kernel.db.base import ScopedRepository, UserOwned
+
+
+def content_hash(content: str) -> str:
+    """The SHA-256 of one prompt text's UTF-8 bytes — that text alone.
+
+    Deliberately not the closure fingerprint (fingerprint.py): a
+    revision names its own text, a run names everything it ran under.
+    """
+    return hashlib.sha256(content.encode("utf-8")).hexdigest()
 
 
 class PromptTemplate(UserOwned):
@@ -76,6 +86,40 @@ class PromptTemplate(UserOwned):
     )
 
 
+class PromptRevision(UserOwned):
+    """One immutable save of an override: the text history of a scope.
+
+    Keyed by scope values (user, prompt key, novel tier), never by a
+    foreign key to the override row — deleting the override (a reset)
+    must leave the history readable and restorable. Rows are only ever
+    inserted; restore writes a new row, never rewrites one.
+    """
+
+    __tablename__ = "prompt_revisions"
+    __table_args__ = (
+        Index(
+            "ix_prompt_revisions_user_id_prompt_key_novel_id_created_at",
+            "user_id",
+            "prompt_key",
+            "novel_id",
+            "created_at",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    novel_id: Mapped[UUID | None] = mapped_column(Uuid, ForeignKey("novels.id", ondelete="CASCADE"))
+    prompt_key: Mapped[str] = mapped_column(String(80))
+    content: Mapped[str] = mapped_column(Text)
+    content_hash: Mapped[str] = mapped_column(String(64))
+    source: Mapped[str] = mapped_column(String(16))
+    restored_from: Mapped[UUID | None] = mapped_column(
+        Uuid, ForeignKey("prompt_revisions.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC)
+    )
+
+
 class PromptTemplateRepository(ScopedRepository[PromptTemplate]):
     """A user's prompt overrides, through the narrowed base.
 
@@ -104,6 +148,10 @@ class PromptTemplateRepository(ScopedRepository[PromptTemplate]):
             statement = statement.execution_options(populate_existing=True)
         return await self.session.scalar(statement)
 
+    async def row(self, prompt_key: str, novel_id: UUID | None) -> PromptTemplate | None:
+        """The override row for exactly this scope, or None (public exact-scope read)."""
+        return await self._row(prompt_key, novel_id, fresh=True)
+
     async def effective(self, prompt_key: str, novel_id: UUID | None) -> PromptTemplate | None:
         """The override in force for the scope: the novel's row, else the global one.
 
@@ -128,7 +176,15 @@ class PromptTemplateRepository(ScopedRepository[PromptTemplate]):
             return novel_row
         return next((row for row in rows if row.novel_id is None), None)
 
-    async def save(self, prompt_key: str, content: str, novel_id: UUID | None) -> PromptTemplate:
+    async def save(
+        self,
+        prompt_key: str,
+        content: str,
+        novel_id: UUID | None,
+        *,
+        source: str = "save",
+        restored_from: UUID | None = None,
+    ) -> PromptTemplate:
         """Write the override for the scope, replacing its row in place.
 
         One statement: ``insert ... on_conflict_do_update`` against the
@@ -140,6 +196,8 @@ class PromptTemplateRepository(ScopedRepository[PromptTemplate]):
         is one saved row, never a 500. The commit stays with the caller, as
         everywhere.
         """
+        previous = await self._row(prompt_key, novel_id, fresh=True)
+        previous_content = previous.content if previous is not None else None
         values: dict[str, object] = {
             "user_id": self.user_id,
             "prompt_key": prompt_key,
@@ -172,6 +230,14 @@ class PromptTemplateRepository(ScopedRepository[PromptTemplate]):
         row = await self._row(prompt_key, novel_id, fresh=True)
         if row is None:  # the upsert wrote the scope; the read cannot miss
             raise RuntimeError("the prompt override upsert wrote no readable row")
+        if previous_content != content:
+            await PromptRevisionRepository(self.session, self.user_id).record(
+                prompt_key,
+                content,
+                novel_id,
+                source,
+                restored_from=restored_from,
+            )
         return row
 
     async def delete(self, prompt_key: str, novel_id: UUID | None) -> bool:
@@ -182,3 +248,56 @@ class PromptTemplateRepository(ScopedRepository[PromptTemplate]):
         await self.session.delete(row)
         await self.session.flush()
         return True
+
+
+class PromptRevisionRepository(ScopedRepository[PromptRevision]):
+    """A user's prompt revisions, through the narrowed base.
+
+    Append-only by construction: the only write is record(). Reads are
+    user-scoped by the base query, and the commit stays with the caller.
+    """
+
+    model = PromptRevision
+
+    async def record(
+        self,
+        prompt_key: str,
+        content: str,
+        novel_id: UUID | None,
+        source: str,
+        restored_from: UUID | None = None,
+        created_at: datetime | None = None,
+    ) -> PromptRevision:
+        """Append one revision of the scope, hashed over its text alone."""
+        revision = PromptRevision(
+            user_id=self.user_id,
+            prompt_key=prompt_key,
+            novel_id=novel_id,
+            content=content,
+            content_hash=content_hash(content),
+            source=source,
+            restored_from=restored_from,
+            created_at=created_at if created_at is not None else datetime.now(UTC),
+        )
+        self.session.add(revision)
+        await self.session.flush()
+        return revision
+
+    async def list_for(self, prompt_key: str, novel_id: UUID | None) -> list[PromptRevision]:
+        """The scope's revisions, newest first (id breaks timestamp ties)."""
+        statement = (
+            self.query()
+            .where(
+                PromptRevision.prompt_key == prompt_key,
+                PromptRevision.novel_id.is_(None)
+                if novel_id is None
+                else PromptRevision.novel_id == novel_id,
+            )
+            .order_by(PromptRevision.created_at.desc(), PromptRevision.id.desc())
+        )
+        return list((await self.session.scalars(statement)).all())
+
+    async def get(self, revision_id: UUID) -> PromptRevision | None:
+        """One revision by id, narrowed to the repository's user."""
+        statement = self.query().where(PromptRevision.id == revision_id)
+        return await self.session.scalar(statement)

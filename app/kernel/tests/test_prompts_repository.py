@@ -19,7 +19,13 @@ from app.kernel.contracts.models import Novel
 from app.kernel.db.base import Base
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
-from app.kernel.prompts.models import PromptTemplate, PromptTemplateRepository
+from app.kernel.prompts.models import (
+    PromptRevision,
+    PromptRevisionRepository,
+    PromptTemplate,
+    PromptTemplateRepository,
+    content_hash,
+)
 
 OWNER = uuid4()
 OTHER = uuid4()
@@ -248,3 +254,90 @@ def test_the_prompt_templates_table_is_registered_with_exactly_these_columns() -
     """Verify model registration exposes exactly the override contract's columns."""
     table = Base.metadata.tables[PromptTemplate.__tablename__]
     assert set(table.columns.keys()) == PROMPT_TEMPLATE_COLUMNS
+
+
+@pytest.mark.usefixtures("two_users")
+async def test_save_snapshots_a_revision_and_a_second_change_snapshots_another() -> None:
+    """Verify every content-changing save appends one immutable revision."""
+    async with Session() as session:
+        repo = PromptTemplateRepository(session, OWNER)
+        revisions = PromptRevisionRepository(session, OWNER)
+        await repo.save("chat.ask", "A", None)
+        first = await revisions.list_for("chat.ask", None)
+        assert [row.content for row in first] == ["A"]
+        assert first[0].source == "save"
+        assert first[0].content_hash == content_hash("A")
+        assert first[0].restored_from is None
+        await repo.save("chat.ask", "B", None)
+        both = await revisions.list_for("chat.ask", None)
+        assert [row.content for row in both] == ["B", "A"]
+        assert await revisions.get(both[1].id) is not None
+        await session.commit()
+
+
+@pytest.mark.usefixtures("two_users")
+async def test_identical_save_creates_no_revision() -> None:
+    """Verify history records changes: rewriting the same text adds nothing."""
+    async with Session() as session:
+        repo = PromptTemplateRepository(session, OWNER)
+        await repo.save("chat.ask", "A", None)
+        await repo.save("chat.ask", "A", None)
+        revisions = await PromptRevisionRepository(session, OWNER).list_for("chat.ask", None)
+        assert len(revisions) == 1
+        await session.commit()
+
+
+@pytest.mark.usefixtures("two_users")
+async def test_revision_rows_are_scoped_to_their_user_and_scope() -> None:
+    """Verify revisions stay narrowed per user and independent per scope."""
+    async with Session() as session:
+        novel = await seed_novel(session, OWNER, "Scoped")
+        novel_id = novel.id
+        repo = PromptTemplateRepository(session, OWNER)
+        await repo.save("chat.ask", "global words", None)
+        await repo.save("chat.ask", "novel words", novel_id)
+        await session.commit()
+
+    async with Session() as session:
+        assert await PromptRevisionRepository(session, OTHER).list_for("chat.ask", None) == []
+        global_rows = await PromptRevisionRepository(session, OWNER).list_for("chat.ask", None)
+        assert [row.content for row in global_rows] == ["global words"]
+        novel_rows = await PromptRevisionRepository(session, OWNER).list_for("chat.ask", novel_id)
+        assert [row.content for row in novel_rows] == ["novel words"]
+        novel_row = novel_rows[0]
+        assert await PromptRevisionRepository(session, OTHER).get(novel_row.id) is None
+
+
+@pytest.mark.usefixtures("two_users")
+async def test_save_with_restore_source_records_provenance() -> None:
+    """Verify a restore-shaped save stamps source and restored_from on its revision."""
+    async with Session() as session:
+        repo = PromptTemplateRepository(session, OWNER)
+        await repo.save("chat.ask", "A", None)
+        origin = (await PromptRevisionRepository(session, OWNER).list_for("chat.ask", None))[0]
+        await repo.save("chat.ask", "B", None)
+        await repo.save("chat.ask", "A", None, source="restore", restored_from=origin.id)
+        rows = await PromptRevisionRepository(session, OWNER).list_for("chat.ask", None)
+        assert rows[0].source == "restore"
+        assert rows[0].restored_from == origin.id
+        await session.commit()
+
+
+PROMPT_REVISION_COLUMNS = {
+    "id",
+    "user_id",
+    "novel_id",
+    "prompt_key",
+    "content",
+    "content_hash",
+    "source",
+    "restored_from",
+    "created_at",
+}
+
+
+@pytest.mark.usefixtures("schema")
+def test_the_prompt_revisions_table_is_registered_with_exactly_these_columns() -> None:
+    """Verify model registration exposes exactly the revision contract's columns."""
+    table = Base.metadata.tables[PromptRevision.__tablename__]
+    assert set(table.columns.keys()) == PROMPT_REVISION_COLUMNS
