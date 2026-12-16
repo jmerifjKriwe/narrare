@@ -50,6 +50,11 @@ Each screen is a pair in `screens/<area>/`:
   dark; git history keeps them. The assistant carries the owner-set name
   Narratrix (2026-12-11). The round's checkpoint decisions and gap ledger:
   [`gaps/2026-12-11-free-chat.md`](gaps/2026-12-11-free-chat.md).
+  The 2026-12-16 interchange correction round adds the import door's state
+  faces (`shelf-import-door-states`, incl. report with named loss lines and
+  the error line) and the export menu's format choices
+  (`shelf-quick-menu-export-formats`, incl. DOCX and busy), light only; the
+  audit ledger: [`gaps/2026-12-12-import-export-states.md`](gaps/2026-12-12-import-export-states.md).
   The 2026-11-14 `cover-system` sheet is a clarification of the cover object, not
   a screen template: Stitch offers it only as a downscaled export (412×1600 of a
   2560×9934 desktop canvas), so its preview is a thumbnail and the HTML is the
@@ -115,6 +120,7 @@ Documents from the same project are under [`documents/`](documents/):
 |  | [`cover-system`](screens/library/cover-system.webp) | Prozedurales Buchcover-System (Spezifikation) | 1600 px |
 |  | [`new-book-dialog`](screens/library/new-book-dialog.webp) | Neues Buch anlegen — Der schnelle Weg (Dialog) | 1280 px |
 |  | [`shelf-quick-menu`](screens/library/shelf-quick-menu.webp) | Zustands-Referenz: Schnellmenü im Bücherregal | 2672 px |
+|  | [`shelf-quick-menu-export-formats`](screens/library/shelf-quick-menu-export-formats.webp) | Zustands-Referenz: Schnellmenü Export mit Formatwahl — Narrare | 2420 px |
 |  | [`shelf-hero-menu`](screens/library/shelf-hero-menu.webp) | Zustands-Referenz: Schnellmenü der Hero-Karte | 3128 px |
 | Writing | [`workspace`](screens/writing/workspace.webp) | Schreib-Workspace (kapitelzentrierte Basis — überholt durch `workspace-scene-centric`) | 3434 px |
 |  | [`workspace-ai-dock`](screens/writing/workspace-ai-dock.webp) | Schreib-Workspace & KI-Dock (überholt durch `writing-chat-dock`) | 4410 px |
@@ -186,6 +192,7 @@ Documents from the same project are under [`documents/`](documents/):
 |  | [`series-architecture-dark`](screens/production/series-architecture-dark.webp) | Serien- & Mehrbänder-Architektur (Dark Mode) | 3340 px |
 |  | [`agency-submission-manager`](screens/production/agency-submission-manager.webp) | Agentur-, Verlags- & Einreichungs-Manager | 3698 px |
 | Import and capture | [`manuscript-lore-import`](screens/io/manuscript-lore-import.webp) | Manuskript- & Lore-Import Studio | 2048 px |
+|  | [`shelf-import-door-states`](screens/io/shelf-import-door-states.webp) | Zustands-Referenz: Import-Tür im Bücherregal — Narrare | 3516 px |
 |  | [`audio-dictation-voice-to-lore`](screens/io/audio-dictation-voice-to-lore.webp) | Audio- & Diktat-Studio (Voice-to-Lore) | 2988 px |
 | Shell and settings | [`command-palette`](screens/shell/command-palette.webp) | Befehlspalette & Universalsuche (⌘K) | 2048 px |
 |  | [`settings-ai-rules`](screens/shell/settings-ai-rules.webp) | Atelier-Einstellungen (Neuentwurf 2026-11-15) | 2048 px |
