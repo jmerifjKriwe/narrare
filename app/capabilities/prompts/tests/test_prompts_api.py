@@ -15,7 +15,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import text
+from sqlalchemy import select, text
 
 from app.api.main import app
 from app.capabilities.prompts.service import (
@@ -30,7 +30,11 @@ from app.kernel.contracts.models import Novel
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
 from app.kernel.prompts import get_registry
-from app.kernel.prompts.models import PromptRevisionRepository, content_hash
+from app.kernel.prompts.models import (
+    PromptRevision,
+    PromptRevisionRepository,
+    content_hash,
+)
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -500,10 +504,21 @@ async def _race_two_saves(
 
 
 async def _revision_contents() -> list[str]:
-    """The continuation key's global revision texts, newest first."""
+    """The continuation key's global revision texts, newest first.
+
+    The history list leaves the texts unloaded, so this reads them itself.
+    """
     async with Session() as session:
-        rows = await PromptRevisionRepository(session, LOCAL_USER_ID).list_for(CONTINUATION, None)
-    return [row.content for row in rows]
+        rows = await session.scalars(
+            select(PromptRevision.content)
+            .where(
+                PromptRevision.user_id == LOCAL_USER_ID,
+                PromptRevision.prompt_key == CONTINUATION,
+                PromptRevision.novel_id.is_(None),
+            )
+            .order_by(PromptRevision.created_at.desc(), PromptRevision.id.desc())
+        )
+    return list(rows.all())
 
 
 async def test_two_saves_racing_on_an_empty_scope_land_in_order_and_leave_two_revisions(

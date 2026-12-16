@@ -17,6 +17,7 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
+    ColumnElement,
     DateTime,
     ForeignKey,
     Index,
@@ -27,7 +28,7 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, defer, mapped_column
 
 from app.kernel.db.base import ScopedRepository, UserOwned
 
@@ -305,19 +306,38 @@ class PromptRevisionRepository(ScopedRepository[PromptRevision]):
         await self.session.flush()
         return revision
 
-    async def list_for(self, prompt_key: str, novel_id: UUID | None) -> list[PromptRevision]:
-        """The scope's revisions, newest first (id breaks timestamp ties)."""
-        statement = (
+    def _scope(self, prompt_key: str, novel_id: UUID | None) -> list[ColumnElement[bool]]:
+        """The WHERE parts naming one exact scope: a novel, or the global tier."""
+        return [
+            PromptRevision.prompt_key == prompt_key,
+            PromptRevision.novel_id.is_(None)
+            if novel_id is None
+            else PromptRevision.novel_id == novel_id,
+        ]
+
+    def _newest_first(self, prompt_key: str, novel_id: UUID | None):
+        """The scope's revisions, newest first (id breaks timestamp ties), the
+        texts unloaded: a summary needs the hash, not the body."""
+        return (
             self.query()
-            .where(
-                PromptRevision.prompt_key == prompt_key,
-                PromptRevision.novel_id.is_(None)
-                if novel_id is None
-                else PromptRevision.novel_id == novel_id,
-            )
+            .options(defer(PromptRevision.content))
+            .where(*self._scope(prompt_key, novel_id))
             .order_by(PromptRevision.created_at.desc(), PromptRevision.id.desc())
         )
+
+    async def list_for(self, prompt_key: str, novel_id: UUID | None) -> list[PromptRevision]:
+        """The scope's revisions, newest first; the texts stay unloaded."""
+        statement = self._newest_first(prompt_key, novel_id)
         return list((await self.session.scalars(statement)).all())
+
+    async def newest(self, prompt_key: str, novel_id: UUID | None) -> PromptRevision | None:
+        """The scope's latest revision — the one the active marker names.
+
+        One row, never the whole history: the compare read needs the newest
+        revision's id and hash beside the two texts it was asked for.
+        """
+        statement = self._newest_first(prompt_key, novel_id).limit(1)
+        return await self.session.scalar(statement)
 
     async def get(self, revision_id: UUID) -> PromptRevision | None:
         """One revision by id, narrowed to the repository's user."""

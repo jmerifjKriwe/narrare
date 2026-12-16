@@ -375,21 +375,19 @@ class PromptService:
         await self._repository().delete(key, novel_id)
         await self.session.commit()
 
-    async def _active_id(
-        self, key: str, novel_id: UUID | None, rows: list[PromptRevision]
-    ) -> UUID | None:
+    async def _active_id(self, key: str, novel_id: UUID | None) -> UUID | None:
         """The newest revision's id when its text is the override in force.
 
-        ``rows`` is the scope's history newest first, as ``list_for``
-        answers it; the marker needs the override row of exactly this
-        scope beside the newest revision's hash.
+        One newest revision beside the override row of exactly this scope:
+        the marker needs their two facts, never the whole history.
         """
-        if not rows:
+        newest = await self._revision_repository().newest(key, novel_id)
+        if newest is None:
             return None
         current = await self._repository().row(key, novel_id)
-        if current is None or content_hash(current.content) != rows[0].content_hash:
+        if current is None or content_hash(current.content) != newest.content_hash:
             return None
-        return rows[0].id
+        return newest.id
 
     async def revisions(self, key: str, novel_id: UUID | None) -> list[PromptRevisionSummary]:
         """The scope's revision history, newest first, summaries only.
@@ -403,7 +401,7 @@ class PromptService:
         if novel_id is not None:
             await self._require_novel(novel_id)
         rows = await self._revision_repository().list_for(key, novel_id)
-        active_id = await self._active_id(key, novel_id, rows)
+        active_id = await self._active_id(key, novel_id)
         return [_revision_summary(row, is_active=row.id == active_id) for row in rows]
 
     async def compare_revisions(
@@ -428,9 +426,7 @@ class PromptService:
             raise PromptRefusedError(
                 "revision-scope", "compare two different revisions of one scope"
             )
-        active_id = await self._active_id(
-            key, first.novel_id, await repository.list_for(key, first.novel_id)
-        )
+        active_id = await self._active_id(key, first.novel_id)
         return PromptRevisionCompare(
             first=_revision_text(first, is_active=first.id == active_id),
             second=_revision_text(second, is_active=second.id == active_id),
