@@ -80,10 +80,10 @@ import { FOCUS, SERIF } from "../ui/card";
 const LABEL =
   "w-0 overflow-hidden whitespace-nowrap opacity-0 transition-[width] duration-200 group-hover/rail:w-auto group-hover/rail:opacity-100 group-focus-within/rail:w-auto group-focus-within/rail:opacity-100 pointer-coarse:w-auto pointer-coarse:opacity-100 max-lg:w-auto max-lg:opacity-100";
 
-/** The nav's five entries in the draft's order. The shelf has its route;
+/** The nav's six entries in the draft's order. The shelf has its route;
  *  the editor, Wissen and Planung doors resolve the active book's surface
- *  at render (workspace, lore graph, chronology); Einstellungen is the one
- *  global door (W7 Task 3) — the settings surface is its own target. */
+ *  at render (workspace, lore graph, chronology); Notizen and Einstellungen
+ *  are global doors (W7 Task 3; 2.7) — their surfaces need no active book. */
 const NAV: readonly {
   label: MessageKey;
   icon: IconName;
@@ -94,6 +94,7 @@ const NAV: readonly {
   { label: "shell.nav.editor", icon: "editNote", note: "shell.nav.editor.note" },
   { label: "shell.nav.knowledge", icon: "hub", note: "shell.nav.knowledge.note" },
   { label: "shell.nav.planning", icon: "schema", note: "shell.nav.planning.note" },
+  { label: "shell.nav.notes", icon: "document", to: "/notes" },
   { label: "shell.nav.settings", icon: "settings", to: "/settings" },
 ];
 
