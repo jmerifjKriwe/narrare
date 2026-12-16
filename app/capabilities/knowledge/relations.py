@@ -138,6 +138,7 @@ class RelationMixin(KnowledgeServiceBase):
         to_entity_id: UUID,
         relation_type: str,
         note: str | None,
+        locked_novels: dict[UUID, Novel | None] | None = None,
     ) -> EntityRelation:
         """Validate one edge from this entity and flush it; no commit.
 
@@ -164,7 +165,17 @@ class RelationMixin(KnowledgeServiceBase):
         an end folded away between that read and this lock is the scoped
         absence.
         """
-        locked_novels = await self._lock_touch_novels([entity.id, to_entity_id])
+        # Batch doors pass their pre-locked map (fix round 3, L1): the
+        # whole touch set is already held, so this line pays no novel-
+        # lock statements beyond acquiring a novel the batch peek
+        # missed (ascending, before this line's end locks). Standalone
+        # writes acquire the set here, as before.
+        if locked_novels is None:
+            locked_novels = await self._lock_touch_novels([entity.id, to_entity_id])
+        else:
+            locked_novels = await self._ensure_touch_locked(
+                [entity.id, to_entity_id], locked_novels
+            )
         ends = await self._lock_ends([entity.id, to_entity_id])
         source = ends.get(entity.id)
         target = ends.get(to_entity_id)

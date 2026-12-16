@@ -102,6 +102,20 @@ class KnowledgeServiceBase:
         overlay/promote/demote order would otherwise close into a
         40P01. The dict answers the locked novels for scope rechecks.
         """
+        return await self._lock_novels(
+            sorted(await self._touch_novel_ids(entity_ids, extra_novel_ids))
+        )
+
+    async def _touch_novel_ids(
+        self, entity_ids: Sequence[UUID], extra_novel_ids: Sequence[UUID] = ()
+    ) -> set[UUID]:
+        """The touch-set novel ids for the named entities, peeked unlocked.
+
+        A volume entity names its novel; a canon entity names every
+        member volume of its series (the touch policy's set). Absent
+        peeks contribute nothing — the locked re-reads downstream
+        answer absence, never this peek.
+        """
         novel_ids: set[UUID] = set(extra_novel_ids)
         for entity_id in entity_ids:
             peek = await self.entities.get(entity_id)
@@ -111,7 +125,30 @@ class KnowledgeServiceBase:
                 novel_ids.add(peek.novel_id)
             elif peek.series_id is not None:
                 novel_ids.update(await member_novel_ids(self.session, self.user_id, peek.series_id))
-        return await self._lock_novels(sorted(novel_ids))
+        return novel_ids
+
+    async def _ensure_touch_locked(
+        self,
+        entity_ids: Sequence[UUID],
+        locked_novels: dict[UUID, Novel | None],
+        extra_novel_ids: Sequence[UUID] = (),
+    ) -> dict[UUID, Novel | None]:
+        """Lock any touch-set novel not already in the map, ascending.
+
+        The batch doors' reuse seam (fix round 3, L1): callers that
+        pre-locked the whole touch set pass their map in and pay no
+        further novel-lock statements per line — the map is a superset
+        by construction at those call sites (computed from the same
+        targets before the first lock). A novel outside the set (a
+        target whose owner moved under the batch peek) is acquired
+        here, ascending among the newly acquired, before any further
+        entity lock this call makes; the merged map is returned.
+        """
+        wanted = await self._touch_novel_ids(entity_ids, extra_novel_ids)
+        missing = sorted(wanted - set(locked_novels))
+        if not missing:
+            return locked_novels
+        return {**locked_novels, **await self._lock_novels(missing)}
 
     async def _touch_series_volumes(self, series_id: UUID) -> None:
         """Touch every member volume of a series (D8, Contract 2.6).
@@ -148,5 +185,6 @@ class KnowledgeServiceBase:
         to_entity_id: UUID,
         relation_type: str,
         note: str | None,
+        locked_novels: dict[UUID, Novel | None] | None = None,
     ) -> EntityRelation:
         raise NotImplementedError

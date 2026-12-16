@@ -176,6 +176,30 @@ class EntityMixin(KnowledgeServiceBase):
             raise NotFoundError("suggestion not found")
         if suggestion.status != PENDING:
             raise AlreadyReviewedError
+        # Plan, lock, then insert (fix round 3, M1/#1463): the flush's
+        # foreign-key check would otherwise take KEY SHARE on the novel
+        # row before any FOR UPDATE lock, and two concurrent accepts or
+        # creates in one novel would deadlock upgrading. The suggestion
+        # row lock above is kept first (exactly-once); placements are
+        # planned against the candidate read (a self-name proposal
+        # resolves to the not-yet-inserted entity, marked None), their
+        # touch novels are locked ascending, and only then does the
+        # entity row insert land. Name/type validation stays first, as
+        # the insert's did, so refusal precedence is unchanged.
+        validate_entity_name(suggestion.name)
+        validate_entity_type(suggestion.type)
+        planned, skipped = await self._planned_proposals(suggestion)
+        touch_ids: set[UUID] = {suggestion.novel_id}
+        for _index, target, _target_name, _relation_type in planned:
+            if target is None:
+                continue
+            if target.novel_id is not None:
+                touch_ids.add(target.novel_id)
+            elif target.series_id is not None:
+                touch_ids.update(
+                    await member_novel_ids(self.session, self.user_id, target.series_id)
+                )
+        locked_novels = await self._lock_novels(sorted(touch_ids))
         entity = await self._create_entity_row(
             suggestion.novel_id,
             suggestion.name,
@@ -184,43 +208,28 @@ class EntityMixin(KnowledgeServiceBase):
             aliases=[],
             tags=[],
         )
-        skipped = await self._resolve_proposals(entity, suggestion)
+        skipped.extend(await self._place_proposals(entity, planned, locked_novels))
         suggestion.status = ACCEPTED
         # the canon gained a row (D8): the accept is a write to the book
         await touch_novel(self.session, self.user_id, suggestion.novel_id)
         await self.session.commit()
-        return entity, skipped
+        return entity, [relation for _, relation in sorted(skipped)]
 
-    async def _resolve_proposals(
-        self, entity: Entity, suggestion: EntitySuggestion
-    ) -> list[SkippedRelation]:
-        """Place the suggestion's proposals as edges from the new entity.
+    async def _planned_proposals(
+        self, suggestion: EntitySuggestion
+    ) -> tuple[list[tuple[int, Entity | None, str, str]], list[tuple[int, SkippedRelation]]]:
+        """Resolve the suggestion's proposals before the entity exists.
 
-        Every target resolves against the novel's existing entities — names
-        and aliases, trimmed and case-insensitively, the just-created entity
-        included, so a proposal may name its own origin. Exactly one match
-        places the edge (a repeated proposal folds into the look-before-write);
-        several matches are ambiguous and none is absent — both skip with the
-        proposal's own words. The type goes through the manual path's
-        validation, so the stored form is the same stripped identity an edge
-        added by hand would carry.
-
-        The candidate read is unlocked. The whole end set — the new entity
-        and every proposal's target — is locked once, ascending, before the
-        first edge is placed: a proposal order that names the higher end
-        first would otherwise hold it while a merge holds the lower one,
-        and the two would wait on each other across pairs. A target a merge
-        folded away before the lock is then simply absent: the placement
-        refuses it as the scoped absence and the proposal skips.
-
-        Each insert rides its own savepoint, so a refusal keeps the
-        transaction — the entity, the edges already placed — alive and the
-        proposal skips with its note like any other target the novel cannot
-        resolve. A committed merge or delete cannot fail the edge's foreign
-        key under the end lock; that branch stays the defensive backstop.
-        A unique violation cannot survive the dedupe; if the constraint's
-        race catches one anyway, the answer is add_relation's duplicate
-        refusal.
+        Every target resolves against the novel's existing entities —
+        names and aliases, trimmed and case-insensitively — plus the
+        would-be entity itself: a proposal naming the new entity's own
+        name matches it (encoded as target None until the insert gives
+        it an id), exactly as the post-insert pool did. Exactly one
+        match plans the edge (a repeated proposal folds later, in the
+        look-before-write); several matches are ambiguous and none is
+        absent — both skip. The candidate read stays unlocked; the
+        novel locks and end locks that follow recheck under lock, and
+        a target folded away meanwhile skips at placement.
         """
         # The candidate pool is the novel's effective canon (Contract
         # 2.6): a proposal may name series canon, and the overlay
@@ -233,29 +242,57 @@ class EntityMixin(KnowledgeServiceBase):
             by_name.setdefault(candidate.name.strip().casefold(), []).append(candidate)
             for alias in candidate.aliases:
                 by_alias.setdefault(alias.strip().casefold(), []).append(candidate)
+        self_key = suggestion.name.strip().casefold()
         skipped: list[tuple[int, SkippedRelation]] = []
-        placements: list[tuple[int, Entity, str, str]] = []
+        planned: list[tuple[int, Entity | None, str, str]] = []
         for index, proposal in enumerate(suggestion.relations):
             target_name = str(proposal.get("target", ""))
             key = target_name.strip().casefold()
             relation_type = validate_relation_type(str(proposal.get("type", "")))
-            matches = {row.id: row for row in [*by_name.get(key, []), *by_alias.get(key, [])]}
-            if len(matches) != 1:
+            matched = {row.id: row for row in [*by_name.get(key, []), *by_alias.get(key, [])]}
+            self_match = key == self_key
+            if len(matched) + (1 if self_match else 0) != 1:
                 skipped.append((index, SkippedRelation(target_name, relation_type)))
                 continue
-            placements.append((index, next(iter(matches.values())), target_name, relation_type))
-        # Touch-set novels before the end set (fix round 2): placements
-        # recheck scope under these locks per line, and the accept's
-        # touch rides them.
-        await self._lock_touch_novels(
-            [entity.id, *(target.id for _, target, _, _ in placements)],
-            extra_novel_ids=[suggestion.novel_id],
-        )
-        await self._lock_ends([entity.id, *(target.id for _, target, _, _ in placements)])
-        for index, target, target_name, relation_type in placements:
+            target = None if self_match else next(iter(matched.values()))
+            planned.append((index, target, target_name, relation_type))
+        return planned, skipped
+
+    async def _place_proposals(
+        self,
+        entity: Entity,
+        planned: list[tuple[int, Entity | None, str, str]],
+        locked_novels: dict[UUID, Novel | None],
+    ) -> list[tuple[int, SkippedRelation]]:
+        """Lock the planned end set once, then place each planned edge.
+
+        The whole end set — the new entity and every planned target —
+        is locked once, ascending, before the first edge is placed: a
+        proposal order that names the higher end first would otherwise
+        hold it while a merge holds the lower one, and the two would
+        wait on each other across pairs. A target a merge folded away
+        since planning is then simply absent: the placement refuses
+        it as the scoped absence and the proposal skips.
+
+        Each insert rides its own savepoint, so a refusal keeps the
+        transaction — the entity, the edges already placed — alive and
+        the proposal skips with its note like any other target the novel
+        cannot resolve. A committed merge or delete cannot fail the
+        edge's foreign key under the end lock; that branch stays the
+        defensive backstop. A unique violation cannot survive the
+        dedupe; if the constraint's race catches one anyway, the answer
+        is add_relation's duplicate refusal.
+        """
+        target_ids = [entity.id if target is None else target.id for _, target, _, _ in planned]
+        await self._lock_ends([entity.id, *target_ids])
+        skipped: list[tuple[int, SkippedRelation]] = []
+        for index, target, target_name, relation_type in planned:
+            resolved_id = entity.id if target is None else target.id
             try:
                 async with self.session.begin_nested():
-                    await self._place_relation(entity, target.id, relation_type, None)
+                    await self._place_relation(
+                        entity, resolved_id, relation_type, None, locked_novels
+                    )
             except NotFoundError:
                 # The target vanished before the end lock was taken: the
                 # scoped absence's own semantics — one skip, the rest go on.
@@ -283,7 +320,7 @@ class EntityMixin(KnowledgeServiceBase):
                 if sqlstate == UNIQUE_VIOLATION:
                     raise RelationExistsError from None
                 raise
-        return [relation for _, relation in sorted(skipped)]
+        return skipped
 
     async def discard_suggestion(self, suggestion_id: UUID) -> EntitySuggestion:
         """Discard: consume without creating, with accept's exactly-once.
@@ -462,6 +499,20 @@ class EntityMixin(KnowledgeServiceBase):
             raise NovelNotFoundError from None
         if len(payload.relations) > MAX_RELATIONS:
             raise RelationLimitError(MAX_RELATIONS)
+        # Touch-set novels BEFORE the insert (fix round 3, M1/#1463):
+        # the flush's foreign-key check would otherwise take KEY SHARE
+        # on the novel row first, and two concurrent creates in one
+        # novel would both hold key-share and deadlock upgrading to
+        # FOR UPDATE. The peeked target novels plus the payload novel
+        # are a superset of every line's touch set by construction
+        # (the per-line ensure in _place_relation is the fallback).
+        locked_novels = await self._lock_touch_novels(
+            [line.to_entity_id for line in payload.relations],
+            extra_novel_ids=[payload.novel_id],
+        )
+        if locked_novels.get(payload.novel_id) is None:
+            # Vanished between the ownership peek and the lock.
+            raise NovelNotFoundError from None
         try:
             entity = await self._create_entity_row(
                 payload.novel_id,
@@ -487,16 +538,12 @@ class EntityMixin(KnowledgeServiceBase):
         # low end, and the two wait on each other across pairs. The
         # whole set is the merge's own order; the per-line locks below
         # are then already held.
-        await self._lock_touch_novels(
-            [entity.id, *(line.to_entity_id for line in payload.relations)],
-            extra_novel_ids=[payload.novel_id],
-        )
         await self._lock_ends([entity.id, *(line.to_entity_id for line in payload.relations)])
         try:
             for index, line in enumerate(payload.relations):
                 try:
                     await self._place_relation(
-                        entity, line.to_entity_id, line.relation_type, line.note
+                        entity, line.to_entity_id, line.relation_type, line.note, locked_novels
                     )
                 except NotFoundError:
                     # A target the end lock did not find — deleted, foreign,
@@ -790,6 +837,16 @@ class EntityMixin(KnowledgeServiceBase):
             raise NotFoundError("series not found")
         if len(payload.relations) > MAX_RELATIONS:
             raise RelationLimitError(MAX_RELATIONS)
+        # Member novels, then the series row, BEFORE the insert (fix
+        # round 3, M1/#1463): the flush's foreign-key check would
+        # otherwise take KEY SHARE on the series row first and meet a
+        # concurrent series deletion's member locks halfway. The order
+        # is the deletion's own — novels ascending, then the series
+        # row — so the two serialize instead of deadlocking.
+        member_ids = await member_novel_ids(self.session, self.user_id, series_id)
+        locked_novels = await self._lock_novels(member_ids)
+        if await self.canon.locked_series(series_id) is None:
+            raise NotFoundError("series not found")
         entity = await self.entities.create(
             None,
             validate_entity_name(payload.name),
@@ -799,19 +856,19 @@ class EntityMixin(KnowledgeServiceBase):
             tags=clean_labels(list(payload.tags), "tag"),
             series_id=series_id,
         )
-        # Member novels before the end set (fix round 2): every member
-        # volume is touched below, and each line rechecks scope under
-        # the novels its touch set locks — the global order.
-        await self._lock_touch_novels(
-            [entity.id, *(line.to_entity_id for line in payload.relations)],
-            extra_novel_ids=await member_novel_ids(self.session, self.user_id, series_id),
+        # Any target novel outside the member set is ensured now (the
+        # members themselves are already locked above, round 3):
+        # every line then rechecks scope under the held novels and
+        # pays no further novel-lock statements (round 3, L1).
+        locked_novels = await self._ensure_touch_locked(
+            [entity.id, *(line.to_entity_id for line in payload.relations)], locked_novels
         )
         await self._lock_ends([entity.id, *(line.to_entity_id for line in payload.relations)])
         try:
             for index, line in enumerate(payload.relations):
                 try:
                     await self._place_relation(
-                        entity, line.to_entity_id, line.relation_type, line.note
+                        entity, line.to_entity_id, line.relation_type, line.note, locked_novels
                     )
                 except NotFoundError, RelationScopeError:
                     raise RelationTargetInvalidError(index) from None

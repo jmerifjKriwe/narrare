@@ -29,6 +29,7 @@ from app.capabilities.knowledge.service import (
     RelationTargetInvalidError,
 )
 from app.kernel.auth import LOCAL_USER_ID
+from app.kernel.canon import EffectiveCanonRepository
 from app.kernel.contracts.models import Chapter, Entity, EntityRelation, EntitySuggestion, Novel
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
@@ -911,16 +912,12 @@ async def test_a_multi_target_accept_locks_its_whole_end_set_before_placing(
     is locked in one ascending walk and the edges are placed. Per proposal
     the order was {new, high} then {new, low}, the merge's opposite, and the
     same deadlock as the multi-edge create. After the fold the proposal that
-    named the merged-away end resolve against the folded canon (below).
-    Round 2 adaptation: the merge now locks the novel before its pair,
-    so the accept serializes at its first novel-touching step and
-    resolves against the post-fold canon — the folded name rides the
-    survivor as an alias, both proposals resolve to the survivor, and
-    the repeat folds as the duplicate instead of skipping. (Round 1
-    awaited the end locks after resolving against pre-fold names.)
-    The pin's core stands: the whole set locks once, ascending,
-    before any edge is placed, and the accept waits out the merge
-    instead of deadlocking across pairs.
+    named the merged-away end skips like any target the novel cannot resolve.
+    Round 3: planning now precedes the insert (M1), so proposals
+    resolve against the pre-fold names exactly as round 1 — the
+    merged-away proposal skips at its end lock, while the accept
+    still waits out the merge at the novel lock and locks the whole
+    end set once, ascending, before placing.
     """
     novel, low, high = await _seed_merge_pair()
     async with Session() as session:
@@ -943,6 +940,7 @@ async def test_a_multi_target_accept_locks_its_whole_end_set_before_placing(
         session.add(suggestion)
         await session.commit()
     suggestion_id = suggestion.id
+    low_name = low.name
 
     async with Session() as session_a, Session() as session_b:
         service_a = KnowledgeService(session_a, LOCAL_USER_ID, FakeEmbeddingProvider())
@@ -975,10 +973,7 @@ async def test_a_multi_target_accept_locks_its_whole_end_set_before_placing(
         await service_a.merge_entities(low.id, high.id)
         assert task is not None, "the merge never took its first lock"
         entity, skipped = await task
-        # Post-fold resolution (see docstring): nothing skips — the
-        # low-named proposal resolves to the survivor by its new alias
-        # and folds into the first proposal's edge as the duplicate.
-        assert skipped == []
+        assert [item.target_name for item in skipped] == [low_name]
         placed = (await session_b.scalars(select(EntityRelation))).all()
         assert [(edge.from_entity_id, edge.to_entity_id) for edge in placed] == [
             (entity.id, high.id)
@@ -1211,6 +1206,109 @@ async def test_list_for_both_ends_binds_the_set_as_bounded_array_parameters() ->
         # User scope + one array per end, whatever the set size. An IN
         # list would bind one parameter per id per end instead.
         assert len(parameters) <= 3  # type: ignore[arg-type]
+
+
+async def test_two_concurrent_creates_in_one_novel_both_succeed_serially(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Round 3 M1/#1463 pin: two creates in one novel serialize on the
+    novel lock taken BEFORE either insert. The second create waits on
+    FOR UPDATE (never holding KEY SHARE from its insert's FK check),
+    lands after the first commits, and both rows stand — where the
+    insert-first order deadlocked both upgrading (40P01 abort)."""
+    novel, _targets = await _seed("Station", "Chen")
+    async with Session() as session_a, Session() as session_b:
+        service_a = KnowledgeService(session_a, LOCAL_USER_ID, FakeEmbeddingProvider())
+        service_b = KnowledgeService(session_b, LOCAL_USER_ID, FakeEmbeddingProvider())
+        pid = await session_b.scalar(text("SELECT pg_backend_pid()"))
+        task: asyncio.Task[Entity] | None = None
+        triggered = [False]
+        original_locked_novel = EffectiveCanonRepository.locked_novel
+
+        async def racing_locked_novel(
+            self: EffectiveCanonRepository, novel_id: UUID
+        ) -> Novel | None:
+            nonlocal task
+            row = await original_locked_novel(self, novel_id)
+            if self.session is not session_a or triggered[0]:
+                return row
+            triggered[0] = True
+            task = asyncio.create_task(
+                service_b.create_entity(
+                    EntityCreate(novel_id=novel.id, name="Zweite", type="character", content="")
+                )
+            )
+            assert await _backend_is_waiting_on_a_lock(pid, task), (
+                "the second create never waited on the first create's novel lock"
+            )
+            assert not task.done(), "the second create completed inside the first create's lock"
+            return row
+
+        monkeypatch.setattr(EffectiveCanonRepository, "locked_novel", racing_locked_novel)
+        first = await service_a.create_entity(
+            EntityCreate(novel_id=novel.id, name="Erste", type="character", content="")
+        )
+        assert task is not None, "the first create never took the novel lock"
+        second = await task
+        assert first.id != second.id
+
+    async with Session() as session:
+        names = (
+            await session.scalars(select(Entity.name).where(Entity.novel_id == novel.id))
+        ).all()
+        assert {"Erste", "Zweite"} <= set(names)
+
+
+async def test_batch_create_locks_its_novel_once_for_all_relation_lines() -> None:
+    """Round 3 L1 pin: a batch create with relation lines issues one
+    novel-lock statement for the whole create — the pre-locked map is
+    threaded through every line, so locking costs O(novels), not
+    O(lines x series), while still holding write locks."""
+    novel, [station, chen] = await _seed("Station", "Chen")
+    async with Session() as session:
+        engine = session.get_bind()
+        statements: list[str] = []
+
+        def record(
+            conn: object,
+            cursor: object,
+            statement: str,
+            parameters: object,
+            context: object,
+            executemany: bool,
+        ) -> None:
+            statements.append(statement)
+
+        event.listen(engine, "before_cursor_execute", record)
+        try:
+            service = KnowledgeService(session, LOCAL_USER_ID, FakeEmbeddingProvider())
+            created = await service.create_entity(
+                EntityCreate(
+                    novel_id=novel.id,
+                    name="Feld",
+                    type="location",
+                    content="",
+                    relations=[
+                        RelationLine(to_entity_id=station.id, relation_type="liegt_in"),
+                        RelationLine(to_entity_id=chen.id, relation_type="kennt"),
+                    ],
+                )
+            )
+        finally:
+            event.remove(engine, "before_cursor_execute", record)
+
+    novel_locks = [s for s in statements if "FROM novels" in s and "FOR UPDATE" in s]
+    assert len(novel_locks) == 1
+    async with Session() as session:
+        edges = (
+            await session.scalars(
+                select(EntityRelation).where(EntityRelation.from_entity_id == created.id)
+            )
+        ).all()
+        assert {(e.to_entity_id, e.relation_type) for e in edges} == {
+            (station.id, "liegt_in"),
+            (chen.id, "kennt"),
+        }
 
 
 async def test_a_retype_restarts_when_a_merge_moves_the_edge_before_its_lock(

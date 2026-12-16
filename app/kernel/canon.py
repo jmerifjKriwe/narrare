@@ -194,6 +194,24 @@ class EffectiveCanonRepository(ScopedRepository[Entity]):
             .execution_options(populate_existing=True)
         )
 
+    async def locked_series(self, series_id: UUID) -> Series | None:
+        """The series row locked FOR UPDATE (scoped), refreshed under it.
+
+        The series-create door's lock (fix round 3, M1/#1463): taken
+        after the member novels and before the canon insert, so a
+        concurrent series deletion — which locks members, then touched
+        and unlinked novels, and only then deletes this row — serializes
+        in the same novels-then-series order instead of meeting the
+        insert's foreign-key KEY SHARE halfway. Another user's series
+        reads absent, lock and all.
+        """
+        return await self.session.scalar(
+            select(Series)
+            .where(Series.id == series_id, Series.user_id == self.user_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+
     async def locked(self, entity_id: UUID) -> Entity | None:
         """The row with its row lock taken (``SELECT ... FOR UPDATE``), scoped.
 
