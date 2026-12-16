@@ -111,13 +111,13 @@ export function markdownComponents(headingOffset: 1 | 2): Components {
         </INSIDE_LINK.Provider>
       ),
     code: ({ children }) => (
-      <code className="rounded bg-surface-container-low px-1 py-0.5 font-mono text-meta text-foreground">
+      <code className="rounded-[var(--radius-sm)] bg-surface-container-low px-1 py-0.5 font-mono text-meta text-foreground">
         {children}
       </code>
     ),
     img: MarkdownImage,
     pre: ({ children }) => (
-      <pre className="mb-3 overflow-x-auto rounded bg-surface-container-low p-3 font-mono text-meta text-foreground">
+      <pre className="mb-3 overflow-x-auto rounded-[var(--radius-sm)] bg-surface-container-low p-3 font-mono text-meta text-foreground">
         {children}
       </pre>
     ),

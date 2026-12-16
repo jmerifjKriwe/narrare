@@ -177,6 +177,7 @@
   "settings.ai.profile.custom": "Personnalisé (valeur propre)",
   "settings.ai.profile.customHint": "Nombre entier entre 1 et 2 147 483 647. S'il dépasse le plafond enregistré du modèle, l'atelier refuse de le stocker.",
   "settings.ai.profile.customInput": "Nombre de tokens personnel",
+  "settings.ai.profile.customInvalid": "Le nombre de tokens personnel doit être un nombre entier entre 1 et 2 147 483 647.",
   "settings.ai.profile.customOverLimit": "Au-dessus du plafond de sortie connu du modèle ({tokens} tokens) — le fournisseur refuserait l'appel. L'atelier ne bride pas : choisis un nombre jusqu'au plafond ou un profil nommé.",
   "settings.ai.profile.customPlaceholder": "p. ex. 2 000",
   "settings.ai.profile.knownMax": "Plafond de sortie catalogué du modèle : {tokens} tokens.",

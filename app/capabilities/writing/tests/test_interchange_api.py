@@ -276,6 +276,7 @@ async def test_import_zip_as_new_novel() -> None:
             "entities_already_current",
             "relations_created",
             "relations_already_current",
+            "unanchored_comments",
             "conflicts",
             "metadata_conflicts",
             "normalizations",
@@ -283,6 +284,7 @@ async def test_import_zip_as_new_novel() -> None:
         novel_id = UUID(report["novel_id"])
         assert report["chapters_new"] == 1
         assert report["entities_new"] == 1
+        assert report["unanchored_comments"] == 0
         assert report["conflicts"] == []
         assert report["metadata_conflicts"] == []
         assert report["normalizations"] == []

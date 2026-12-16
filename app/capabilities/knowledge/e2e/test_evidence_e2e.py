@@ -291,3 +291,63 @@ def test_a_deleted_scene_reads_stale(page: Page, installed: Stack) -> None:
     assert resolutions == {"Mira ist 34": "current", "Mira ist 37": "stale"}
     assert rows(DATABASE, "SELECT count(*) FROM source_versions") == [(2,)]
     assert rows(DATABASE, "SELECT count(*) FROM evidence_spans") == [(2,)]
+
+
+def _run_detail(run_id: str) -> dict[str, Any]:
+    """One run through the runs read (contract 2.1), over HTTP."""
+    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+        response = client.get(f"/api/knowledge/runs/{run_id}")
+    response.raise_for_status()
+    detail: dict[str, Any] = response.json()
+    return detail
+
+
+def _runs_of(novel_id: str) -> list[dict[str, Any]]:
+    """The novel's runs list (contract 2.1), over HTTP."""
+    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+        response = client.get(f"/api/knowledge/novels/{novel_id}/runs")
+    response.raise_for_status()
+    runs: list[dict[str, Any]] = response.json()
+    return runs
+
+
+def test_the_check_run_is_readable_through_the_runs_read(page: Page, installed: Stack) -> None:
+    """Contract 2.1: the dock's check leaves a run that one query reads —
+    list and detail over HTTP, with the one usage record cross-checked
+    against the audit rows in SQL."""
+    novel_id, _scenes = _seed_two_chapter_novel("Mira ist 34.", "Mira ist 37.")
+    _open_dock(page, novel_id)
+    assert_accessible(page)
+    result = _job_result(_run_check(page))
+    run_id = result["run_id"]
+    expect(page.get_by_test_id("knowledge-finding")).to_have_count(1, timeout=SETTLE_TIMEOUT)
+
+    runs = _runs_of(novel_id)
+    assert [run["id"] for run in runs] == [run_id]
+    assert runs[0]["analysis"] == "knowledge.check-consistency"
+    assert runs[0]["status"] == "done"
+    assert len(runs[0]["prompt_version"]) == 64
+    assert runs[0]["findings_count"] == 1
+
+    detail = _run_detail(str(run_id))
+    assert detail["sources_count"] == 2 and len(detail["sources"]) == 2
+    assert all(
+        set(source) == {"scene_id", "content_hash", "char_count"} for source in detail["sources"]
+    )
+    [finding] = _findings(novel_id)
+    assert [ref["id"] for ref in detail["findings"]] == [finding["id"]]
+    [(call_count, latency_sum, in_sum, out_sum, cost_sum)] = rows(
+        DATABASE,
+        "SELECT count(*), sum(latency_ms), sum(input_tokens), sum(output_tokens),"
+        " sum(cost_usd) FROM llm_calls WHERE run_id = :run_id",
+        {"run_id": UUID(str(run_id))},
+    )
+    usage = detail["usage"]
+    assert usage["calls"] == call_count
+    assert usage["latency_ms"] == latency_sum
+    assert usage["input_tokens"] == in_sum
+    assert usage["output_tokens"] == out_sum
+    assert usage["cost_usd"] == cost_sum
+    assert usage["errors"] == 0
+    assert len(detail["calls"]) == call_count
+    assert all("prompt_text" not in call for call in detail["calls"])

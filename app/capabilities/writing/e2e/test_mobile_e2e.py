@@ -161,6 +161,36 @@ def _rail_box(page: Page) -> dict[str, Any]:
     return cast("dict[str, Any]", measured)
 
 
+def _switcher_row_geometry(page: Page, title_fragment: str) -> dict[str, Any]:
+    """One switcher row's measured geometry (Task 11 fix leg): the active
+    dot's right edge against the row's inner right edge, and the row's own
+    scroll/client widths — the spill a non-shrinking row shows here."""
+    measured: object = page.evaluate(
+        """(fragment) => {
+          const rows = [...document.querySelectorAll('[role="menuitem"]')];
+          const row = rows.find((candidate) => candidate.textContent.includes(fragment));
+          if (row === undefined) return null;
+          const dot = row.querySelector('span[class*="rounded-full"]');
+          const rowRect = row.getBoundingClientRect();
+          const style = getComputedStyle(row);
+          const innerRight =
+            rowRect.right -
+            parseFloat(style.borderRightWidth) -
+            parseFloat(style.paddingRight);
+          return {
+            dotRight: dot === null ? null : dot.getBoundingClientRect().right,
+            innerRight,
+            scrollWidth: row.scrollWidth,
+            clientWidth: row.clientWidth,
+          };
+        }""",
+        title_fragment,
+    )
+    if not isinstance(measured, dict):
+        pytest.fail(f"the switcher row measurement came back malformed: {measured!r}")
+    return cast("dict[str, Any]", measured)
+
+
 def _geometry(page: Page) -> dict[str, Any]:
     """The editor and prose boxes in one layout read: a zero-width editor is
     the defect this leg exists to catch, so it is measured, not inferred."""
@@ -358,6 +388,23 @@ def test_the_switcher_menu_escapes_the_drawer(phone: Page, installed: Stack) -> 
     assert box is not None, "the switcher menu did not render"
     # The whole menu is inside the phone's viewport — not a clipped sliver.
     assert box["x"] >= 0 and box["x"] + box["width"] <= 390, box
+    # Task 11: the menu docks beside the switcher chip — the rect-based
+    # 4px gap off the trigger's right edge, clamped into the viewport on
+    # both axes (the shared Menu's portal-right measure).
+    trigger_box = rail.get_by_role("button", name=re.compile("Aktives Buch")).bounding_box()
+    assert trigger_box is not None, "the switcher trigger did not render"
+    viewport = phone.viewport_size
+    assert viewport is not None, "the phone viewport did not measure"
+    expected_left = max(
+        8,
+        min(
+            trigger_box["x"] + trigger_box["width"] + 4,
+            viewport["width"] - 8 - box["width"],
+        ),
+    )
+    assert abs(box["x"] - expected_left) < 2, (box, trigger_box, expected_left)
+    expected_top = max(8, min(trigger_box["y"], viewport["height"] - 8 - box["height"]))
+    assert abs(box["y"] - expected_top) < 2, (box, trigger_box, expected_top)
 
     row = menu.get_by_role("menuitem", name=re.compile("Der schmale Raum"))
     row_box = row.bounding_box()
@@ -374,11 +421,50 @@ def test_the_switcher_menu_escapes_the_drawer(phone: Page, installed: Stack) -> 
     )
     assert hit is True, (box, row_box)
 
+    # Task 11 fix: the active dot pins to the row's inner right edge and
+    # the row never overflows its own box — both need the min-w-0 flex-1
+    # text container as a direct row child (a non-shrinking wrapper span
+    # leaves the dot ~28px inside and lets long titles spill).
+    geometry = _switcher_row_geometry(phone, "Der schmale Raum")
+    assert geometry["dotRight"] is not None, geometry
+    assert abs(geometry["dotRight"] - geometry["innerRight"]) <= 1, geometry
+    assert geometry["scrollWidth"] <= geometry["clientWidth"], geometry
+
     # Choosing the active book closes the menu and folds the sheet.
     row.click()
     expect(menu).to_have_count(0)
     expect(rail).to_be_hidden()
     expect(door).to_be_focused()
+
+
+def test_the_switcher_menu_truncates_a_long_book_title(phone: Page, installed: Stack) -> None:
+    """Task 11 fix: a book title longer than the 240 px menu truncates
+    inside its switcher row — the row's scrollWidth never exceeds its
+    clientWidth, so no title text spills past the panel — and the active
+    row's dot still pins to the row's inner right edge."""
+    long_title = "Ein sehr langer Buchtitel der die ganze Menuebreite sprengt"
+    novel = create_novel(long_title)
+    chapter = create_chapter(str(novel["id"]), "Erstes Kapitel")
+    write_scene(str(chapter["id"]), "Ein Wort hier.", title="Erste Szene")
+    phone.goto(f"{BASE}/novels/{novel['id']}")
+    expect(phone.get_by_role("textbox", name=PROSE)).to_be_visible()
+
+    door = phone.get_by_role("button", name=t("shell.nav.label"), exact=True)
+    door.click()
+    rail = phone.locator("#shell-rail")
+    expect(rail).to_be_visible()
+    rail.get_by_role("button", name=re.compile("Aktives Buch")).click()
+    menu = phone.get_by_role("menu", name=t("shell.rail.menu.title"))
+    expect(menu).to_be_visible()
+
+    row = menu.get_by_role("menuitem", name=re.compile("Ein sehr langer Buchtitel"))
+    expect(row).to_be_visible()
+    geometry = _switcher_row_geometry(phone, "Ein sehr langer Buchtitel")
+    assert geometry["scrollWidth"] <= geometry["clientWidth"], geometry
+    # The long title was just written, so its row is the active one: the
+    # dot pins to the inner right edge there too.
+    assert geometry["dotRight"] is not None, geometry
+    assert abs(geometry["dotRight"] - geometry["innerRight"]) <= 1, geometry
 
 
 def test_the_small_tablet_drawers_the_rail_and_folds_the_chips(

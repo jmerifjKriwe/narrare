@@ -24,7 +24,7 @@ export function StatisticsWindowSwitch({
     <div
       role="group"
       aria-label={t("writing.statistics.window.label")}
-      className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-surface-container-lowest p-1 sm:flex"
+      className="grid grid-cols-2 gap-1 rounded-[var(--radius-control)] border border-border bg-surface-container-lowest p-1 sm:flex"
     >
       {WINDOWS.map((window) => {
         const active = window === days;
@@ -34,7 +34,7 @@ export function StatisticsWindowSwitch({
             type="button"
             aria-pressed={active}
             onClick={() => onPick(window)}
-            className={`rounded-md px-3 py-1.5 text-label transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus ${
+            className={`rounded-[var(--radius-control)] px-3 py-1.5 text-label transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus ${
               active
                 ? "bg-surface-container-high font-semibold text-foreground"
                 : "text-muted hover:text-foreground"

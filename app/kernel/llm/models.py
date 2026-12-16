@@ -230,6 +230,10 @@ class LlmCall(UserOwned):
     # #749), which is why this table carries no ix_llm_calls_user_id.
     __table_args__ = (
         Index("ix_llm_calls_user_id_profile_id_created_at", "user_id", "profile_id", "created_at"),
+        # The per-run usage aggregation (contract 2.1): calls by run and by
+        # the job fallback, each led by the owner.
+        Index("ix_llm_calls_user_id_run_id", "user_id", "run_id"),
+        Index("ix_llm_calls_user_id_job_id", "user_id", "job_id"),
     )
 
     # Overrides ``UserOwned.user_id`` to drop the inherited ``index=True``:

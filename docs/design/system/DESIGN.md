@@ -165,11 +165,9 @@ spacing:
 > decision parenthetical carried the pre-D15 prose (control 4 / surface 8);
 > D15 rules this drift item prose-to-code with no code-to-prose reversal,
 > so the ladder is the gated code's sm/control/surface 4/8/12 and `xl`
-> aliases the surface tier. This reading is recorded here and flagged in
-> the Task 3 report for the lead. No token values were changed in
-> Task 3; adopting the D7 reading would change the definitions themselves
-> (control 4 / surface 8) and would be a code-to-prose reversal requiring
-> a new owner decision.
+> aliases the surface tier. This reading was flagged in the Task 3 report
+> for the lead and is settled (2026-12-14, owner-approved) in the Radius
+> rule below; no token values were changed in Task 3.
 
 > **Canonical design reference.** This file is the tool-neutral source of design
 > intent for Narrare. The implementation truth for tokens is `web/globals.css`
@@ -210,7 +208,8 @@ The typography operates on a deliberate dual-engine architecture:
 2. **The Shell & Chrome Engine (`Plus Jakarta Sans`):** High-precision, modern humanist sans delivering razor-sharp clarity across dense data cards, chapter trees, docks, and command interfaces.
 
 ### Hierarchy Rules
-- **Type floor (D7):** the smallest step is `eyebrow-tracked` at 11px — nothing renders below it in the UI. Arbitrary px text sizes (`text-[10px]` and kin) are banned by the corpus ratchet; the steps are eyebrow 11 / meta 12 / label 13 / body 14 / emph 15 / title 20 / hero 30. The one below-floor surface is the printed cover object, whose micro-type rides the `--cover-font-*` tokens (D11), never an arbitrary size.
+- **Type floor (D7):** the smallest step is `eyebrow-tracked` at 11px — nothing renders below it in the UI. Arbitrary px text sizes (`text-[10px]` and kin) are banned by the corpus ratchet (asserted at zero corpus-wide since 2026-12-14); the steps are eyebrow 11 / meta 12 / label 13 / body 14 / emph 15 / title 20 / hero 30. The one below-floor surface is the printed cover object, whose micro-type rides the `--cover-font-*` tokens (D11), never an arbitrary size.
+- **Word spacing (D7's ladder):** the small ladder (eyebrow 11px through emph 15px) carries a minimum `word-spacing` of `0.06em` via `--word-space-min` in `web/globals.css`, because Plus Jakarta Sans's space glyph measures ≈0.19em and reads glued at 1x DPI; title and hero are unchanged; `pre`/`code` keep normal word spacing, because alignment spaces in code are content (e.g. fenced blocks via `markdownComponents`). Tailwind has no word-spacing sub-token, so one unlayered rule binds the five small steps, gated by `web/lib/tokens.test.ts`.
 - Every typographic step binds its leading directly to eliminate unwanted vertical shifts.
 - Micro-labels, book spine genres, and panel section indicators use `eyebrow-tracked` with forced uppercase styling and expanded tracking.
 - Numerals in metadata tables, token counts, and chapter words must utilize tabular figures (`font-variant-numeric: tabular-nums`) to prevent jitter across editing sessions.
@@ -246,7 +245,7 @@ Visual hierarchy is constructed through subtle tonal transitions, refined border
   `box-shadow: 0 20px 25px -5px rgba(36, 33, 28, 0.12), 0 8px 10px -6px rgba(36, 33, 28, 0.08)`.
 
 ### Border Discipline
-The tiers spell their tokens: Tier 2 is `--shadow-card`, Tier 3 is `--shadow-overlay`, and `--shadow-floating` sits above the overlay for floating bars and the command palette. The rest of the shadow vocabulary (`shadow-sm`, `shadow-md`, `shadow-lg`, `shadow-2xl`, `shadow-inner`, `shadow-xs`, `shadow-none`, arbitrary shadows) is banned by the corpus ratchet — a new elevation enters as a tier token with a gate case, never as a utility at the call site.
+The tiers spell their tokens: Tier 2 is `--shadow-card`, Tier 3 is `--shadow-overlay`, and `--shadow-floating` sits above the overlay for floating bars and the command palette. The rest of the shadow vocabulary (`shadow-sm`, `shadow-md`, `shadow-lg`, `shadow-2xl`, `shadow-inner`, `shadow-xs`, `shadow-none`, bare `shadow`, arbitrary shadows) is banned by the corpus ratchet (asserted at zero corpus-wide since 2026-12-14) — a new elevation enters as a tier token with a gate case, never as a utility at the call site. The explorer's drag-insertion edges are inset rules, not elevation: `--drop-edge-top` / `--drop-edge-bottom` paint 2 px of primary inside the target row's own box so drop math never shifts, gated beside the tiers in `tokens.test.ts`.
 
 Decorative box-shadows are strictly forbidden on standard list items and form elements. Structural definition is always asserted via hairline 1px borders and selective background washes (`bg-soft`).
 
@@ -257,7 +256,7 @@ The design system employs a disciplined, slightly rounded shape geometry (Level 
 - **Small controls:** 4px (`--radius-sm`, aliased `--radius`) — the ladder's bottom rung.
 - **Controls (Buttons, Inputs, Selects):** 8px (`--radius-control`, aliased `--radius-lg`). Delivers clean, purposeful corners that harmonize with dense UI layouts.
 - **Surfaces & Cards:** 12px (`--radius-surface`) for book cards, dialog frames, and dock panels — the `xl` rung; `--radius-xl` is the same 12px tier under its Tailwind scale name, so the scale utility and the surface token agree.
-- **Radius rule (D7):** call sites spell the role token (`rounded-[var(--radius-...)]`) or `rounded-full` for pills; bare `rounded`, the Tailwind radius scale (`rounded-lg` and kin) and arbitrary px radii are banned by the corpus ratchet in `web/lib/tokens.test.ts` (upper-bound baseline retained at Task 11; transition-all alone asserted at zero, see Motion). Cover edge radii ride `--cover-radius-*`.
+- **Radius rule (D7):** call sites spell the role token (`rounded-[var(--radius-...)]`) or `rounded-full` for pills; bare `rounded`, the Tailwind radius scale (`rounded-lg` and kin) and arbitrary px radii are banned by the corpus ratchet in `web/lib/tokens.test.ts` (asserted at zero corpus-wide since 2026-12-14, STOP item 5; no baseline retained, see Motion). **Radii reconciliation D7 vs D15 (settled 2026-12-14, owner-approved):** D7's decision parenthetical (control 4 / surface 8) carried the pre-D15 prose; D15 of 2026-12-13 rules the radii drift prose-to-code with no code-to-prose reversal, so the ladder stays the gated code's sm/control/surface 4/8/12 px with `xl` aliasing the surface tier, and no token definition moves. The micro-type, shadow and radii patterns reached corpus-wide zero with the follow-up (#1406, STOP item 5 on #1403) burned down on 2026-12-14 — every pattern is asserted at zero (BookCover at zero on every pattern). Cover edge radii ride `--cover-radius-*`.
 - **Chips, Badges & Avatars:** Fully rounded pill shapes (`9999px`) to create clear differentiation between interactive containers and contextual metadata pills.
 - **Book Cover Geometry:** Hard-edged physical proportion adhering to an authentic `3:4` vertical aspect ratio with an embossed 5px left spine treatment and 1px inset margin.
 
@@ -335,8 +334,8 @@ properties it animates — `transition-colors`, `transition-shadow`,
 `transition-[width,translate,visibility]` — never `transition-all`,
 which would also animate whatever a later edit adds to the same class
 list, silently and usually at layout cost. The corpus ratchet in
-`web/lib/tokens.test.ts` holds the existing sites at their Task 4
-baseline (upper-bound: cleaning a site never fails, adding one does),
+`web/lib/tokens.test.ts` held the existing sites at their Task 4
+baseline (upper-bound: cleaning a site never failed, adding one did),
 and each seam burns its own sites down in Tasks 5-10 — 16 sites in
 13 files remained after the Task 10 setup seam on 2026-12-14 (34 sites in
 19 files after the Task 9 settings seam, 38 sites in
@@ -346,10 +345,11 @@ sites in 38 files after the Task 6 writing seam, 71 sites in 43 files
 after the Task 5 shell seam); Task 11 (2026-12-14) burned the remaining 16 sites in 13 writing
 files to zero, deleted the transition-all baseline entries and
 asserts zero corpus-wide — any new transition-all fails the
-ratchet. The other ratchet patterns (micro-type, shadows, radii)
-keep their upper-bound baselines: the seams migrated the files they
-touched and corpus-wide zero was not reached for them (recorded at
-branch close). There is no standing exception. The two IconRail
+ratchet. The other ratchet patterns (micro-type, shadows, radii, rgba-literals)
+reached corpus-wide zero in the 2026-12-14 follow-up ordered at this
+wave's merge STOP gate (item 5): the retained upper-bound baseline
+was burned down and deleted, and every pattern is now asserted at
+zero in `web/lib/tokens.test.ts` — any new occurrence fails. There is no standing exception. The two IconRail
 layout-morph sites (the brand tile and the initials chip, whose width,
 height and colour morph together on rail state) were baselined until
 the Task 5 shell seam replaced `transition-all` with the enumerated
@@ -396,6 +396,36 @@ one spinner and one empty/error family. Capability
 surfaces consume them; a new hand-rolled scrim, menu walk or pulse-loader
 spelling is drift against this norm, caught at seam review.
 
+Migration record (#1397): the Dialog gained per-string replacement class
+slots (panel, scrim, heading, cross, header, footer, children, beside-group
+and leading column), width-by-panel-string, a disableable cross, badge
+placements (`above`/`beside`/`leading`), a discriminated heading contract
+(custom heading = `ReactElement` + required `headingId`; explicit
+`descriptionId` honoured for caller-rendered bodies), pinned layout, a
+`suspended`/inert contract, pick-dependent `returnFocusId`, and
+`closeContent`; the Menu gained portal placement (`below`/`right` with
+viewport clamps), busy and checked rows, staged confirm (door walk, busy
+phase, controlled stage), selection semantics (`keepOpenOnSelect`,
+focus-loss to trigger) and `role="menu" | "dialog"`; Button gained opt-in
+`busyLabel`. Every bespoke scrim dialog and trigger-opened menu in
+knowledge, planning, settings, writing and the shell now rides these
+primitives, faces preserved class-for-class via the replacement slots
+(sanctioned deltas are recorded in the migration spec, section 3).
+
+Retained bespoke surfaces, by name — these are not drift, and each reopens
+only on its trigger: the knowledge graph edge popover (anchored non-modal
+dialog card, focus own to the edge; revisit if the graph gains a modal edge
+editor); SceneSplit's in-editor panel and ShelfSearch's filter popover
+(non-modal, no scrim exists to own; revisit if either becomes modal);
+ZenMode (full-screen room swap, no scrim or panel; revisit if it gains a
+scrim); the prompts inline reset span (not a dialog surface; revisit if
+reset becomes modal); the rail drawer and the workspace mobile drawer
+(edge-anchored side drawers with caller-owned trap composition; revisit if
+either becomes a centered modal); the setup continue doors
+(validation-gated faces, no busy swap; revisit if a continue door gains a
+busy state); and BookSettings' LoadingPanel (loading face binds no keys
+today, so no Dialog is mounted while loading).
+
 ### Contrast bound (D10)
 
 Muted text on the soft wash (4.46:1 light, 3.99:1 dark) and the outline
@@ -423,7 +453,7 @@ never a silent moat.
 - Select elements: custom chevron SVG aligned right, uniform 28px height, structured option menus matching palette surfaces.
 
 ### Book Covers & Shelf Cards
-- **Fully tokenised (D11, no exception):** grounds and inks, the spine creases (`--cover-crease` / `--cover-crease-pale`), the dark rim (`--cover-rim`), the tactile shadow (`--cover-shadow`), the micro-type scale (`--cover-font-*`) and the right-edge radii (`--cover-radius-*`) all live in `web/globals.css`; `BookCover.tsx` carries no literal colour-mixing or arbitrary type or radius utility. The values are the cover-system spec's, tokenised — appearance is preserved, with one recorded deviation: the tactile shadow's offsets are theme-constant (the light spec values) because per-theme offsets inside light-dark() are invalid CSS browsers rejected wholesale; the colours carry the per-theme switch.
+- **Fully tokenised (D11, no exception):** grounds and inks, the spine creases (`--cover-crease` / `--cover-crease-pale`), the dark rim (`--cover-rim`), the tactile shadow (`--cover-shadow`), the micro-type scale (`--cover-font-*`) and the right-edge radii (`--cover-radius-*`) all live in `web/globals.css`; `BookCover.tsx` carries no literal colour-mixing or arbitrary type or radius utility. The values are the cover-system spec's colours, tokenised — appearance is preserved. **Cover-shadow alignment (2026-12-14, owner-approved):** `--cover-shadow` follows the standard shadow mechanism `--shadow-card` uses — `light-dark()` carries each layer's colour only (CSS Color 5) — generalised with transparent halves: each theme's spec geometry (light `0 1px 2px` / `0 4px 12px`; dark `0 2px 4px` / `0 8px 24px`) rides its own layers, transparent in the other half, so the spec's per-theme geometry renders in both themes with valid CSS and no deviation remains. The colours are the spec's verbatim; the light appearance is unchanged and dark gains the spec's deeper contact shadow. Pinned in `web/lib/tokens.test.ts`.
 - Procedural styling based on tone:
   - **Sepia:** Deep terracotta ground, 1px gold inset frame at 5px offset, 5px left embossed spine strip, bottom-aligned title in EB Garamond.
   - **Pale:** Stone linen ground, top-left uppercase tracked eyebrow, bottom-aligned title.

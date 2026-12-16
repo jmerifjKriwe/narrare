@@ -35,6 +35,7 @@ import { codeOf } from "@shell/lib/api/errors";
 import { formatNumber } from "@shell/lib/format";
 import { useTranslation } from "@shell/lib/i18n";
 import type { MessageKey } from "@shell/lib/i18n";
+import { Button } from "@shell/ui/button";
 import { Icon } from "@shell/ui/icons";
 
 import {
@@ -59,17 +60,14 @@ function discoverFamily(status: number | undefined): MessageKey {
   return familyKey(status);
 }
 
-const BUTTON =
-  `inline-flex items-center gap-1.5 rounded-[var(--radius-control)] bg-soft px-3 py-1 text-label text-foreground transition-colors hover:bg-surface-container-high ${FOCUS}`;
-
 const PRIMARY_BUTTON =
-  `inline-flex items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-4 py-1.5 text-label font-semibold text-primary-foreground shadow-sm transition-colors hover:opacity-95 ${FOCUS}`;
+  `inline-flex items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-4 py-1.5 text-label font-semibold text-primary-foreground shadow-card transition-colors hover:opacity-95 ${FOCUS}`;
 
 /** One tile of the draft's four-cell grid: the eyebrow label over the
  *  stored value, the honest unset where the row answers none. */
 function Stat({ label, value, tone }: { label: string; value: string; tone?: "ok" }) {
   return (
-    <div className="rounded bg-surface p-2">
+    <div className="rounded-[var(--radius-sm)] bg-surface p-2">
       <span className="block text-eyebrow uppercase tracking-wider text-muted">{label}</span>
       <span className={`font-semibold ${tone === "ok" ? "text-success" : "text-foreground"}`}>{value}</span>
     </div>
@@ -230,7 +228,7 @@ export function ModelsSection({
       </div>
 
       {models.length === 0 ? (
-        <p className="rounded-lg border border-border bg-card p-4 text-meta text-muted">
+        <p className="rounded-[var(--radius-control)] border border-border bg-card p-4 text-meta text-muted">
           {t("settings.ai.models.empty")}
         </p>
       ) : (
@@ -248,7 +246,7 @@ export function ModelsSection({
               <article
                 key={model.id}
                 data-testid="model-card"
-                className="flex flex-col justify-between space-y-4 rounded-lg border border-border bg-card p-5 shadow-sm"
+                className="flex flex-col justify-between space-y-4 rounded-[var(--radius-control)] border border-border bg-card p-5 shadow-card"
               >
                 <div className="space-y-3">
                   <div className="flex items-start justify-between gap-2">
@@ -266,7 +264,7 @@ export function ModelsSection({
                       </p>
                     </div>
                     {isDefault ? (
-                      <span className="rounded bg-primary px-2 py-0.5 text-eyebrow uppercase tracking-wider text-primary-foreground">
+                      <span className="rounded-[var(--radius-sm)] bg-primary px-2 py-0.5 text-eyebrow uppercase tracking-wider text-primary-foreground">
                         {t("settings.ai.models.default")}
                       </span>
                     ) : (
@@ -284,7 +282,7 @@ export function ModelsSection({
                   </div>
 
                   <div
-                    className="truncate rounded bg-background px-2 py-1 font-mono text-meta text-muted"
+                    className="truncate rounded-[var(--radius-sm)] bg-background px-2 py-1 font-mono text-meta text-muted"
                     title={model.model}
                   >
                     {model.model}
@@ -349,22 +347,34 @@ export function ModelsSection({
                         : t("settings.ai.models.unbound")}
                     </span>
                     <span className="flex items-center gap-2">
-                      <button
+                      {/* Task 6 (§3(a)): shared Button secondary at dense —
+                          bespoke 25.94px (text-label 17.94 + py-1 8) -> 24px;
+                          the radar/refresh lead stands per face, the spinner
+                          joins it while running. */}
+                      <Button
                         type="button"
+                        variant="secondary"
+                        size="dense"
+                        busy={runningId === model.id}
+                        busyLabel={
+                          <>
+                            <Icon name="refresh" size={14} />
+                            {t("settings.ai.models.testing")}
+                          </>
+                        }
                         disabled={runningId === model.id}
                         onClick={() => runTest(model.id)}
-                        className={`${BUTTON} ${runningId === model.id ? "cursor-wait text-muted" : ""}`}
                       >
-                        <Icon name={runningId === model.id ? "refresh" : "radar"} size={14} />
-                        {runningId === model.id ? t("settings.ai.models.testing") : t("settings.ai.models.test")}
-                      </button>
+                        <Icon name="radar" size={14} />
+                        {t("settings.ai.models.test")}
+                      </Button>
                       {!isDefault && (
                         <button
                           type="button"
                           id={`model-remove-${model.id}`}
                           title={t("settings.ai.models.removeNote")}
                           onClick={() => setDeleteTarget(model)}
-                          className={`rounded px-2.5 py-1 text-label text-danger transition-colors hover:bg-danger/10 ${FOCUS}`}
+                          className={`rounded-[var(--radius-sm)] px-2.5 py-1 text-label text-danger transition-colors hover:bg-danger/10 ${FOCUS}`}
                         >
                           {t("settings.ai.models.remove")}
                         </button>
@@ -384,7 +394,7 @@ export function ModelsSection({
           door and the catalog datalist beside the provider select. */}
       {open && (
         <form
-          className="space-y-4 rounded-lg border border-border bg-panel p-5 shadow-sm"
+          className="space-y-4 rounded-[var(--radius-control)] border border-border bg-panel p-5 shadow-card"
           onSubmit={submitRegister}
         >
           <div className="space-y-0.5">
@@ -427,10 +437,25 @@ export function ModelsSection({
                   ))}
                 </datalist>
                 <div className="flex items-center gap-2 pt-1">
-                  <button type="button" onClick={askEndpoint} disabled={discover.isPending} className={BUTTON}>
-                    <Icon name={discover.isPending ? "refresh" : "radar"} size={14} />
-                    {discover.isPending ? t("settings.ai.models.discovering") : t("settings.ai.models.discover")}
-                  </button>
+                  {/* Task 6 (§3(a)): shared Button secondary at dense — bespoke
+                      25.94px -> 24px; radar/refresh lead per face as beside. */}
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="dense"
+                    busy={discover.isPending}
+                    busyLabel={
+                      <>
+                        <Icon name="refresh" size={14} />
+                        {t("settings.ai.models.discovering")}
+                      </>
+                    }
+                    disabled={discover.isPending}
+                    onClick={askEndpoint}
+                  >
+                    <Icon name="radar" size={14} />
+                    {t("settings.ai.models.discover")}
+                  </Button>
                 </div>
                 {vendorPreset !== null && vendorPreset.snapshot_date !== null && (
                   <span className="block text-meta text-muted">
@@ -461,17 +486,29 @@ export function ModelsSection({
           )}
           {formError !== null && <FamilyFace error={formError} />}
           <div className="flex items-center justify-end gap-2 pt-2">
-            <button type="button" onClick={() => setOpen(false)} className={BUTTON}>
+            {/* Task 6 (§3(a)): the pair rides the shared Button at xs — row
+                29.94px (submit py-1.5) -> 28px; the cancel door 25.94px -> 28px
+                (+2.06 mixed-pair overshoot), its historic soft face as
+                secondary, its never-disabled gating unchanged. */}
+            <Button type="button" variant="secondary" size="xs" onClick={() => setOpen(false)}>
               {t("settings.ai.cancel")}
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
+              variant="primary"
+              size="xs"
+              busy={registerBusy}
+              busyLabel={
+                <>
+                  <Icon name="plus" size={15} />
+                  {t("settings.saving")}
+                </>
+              }
               disabled={registerBusy || providers.length === 0}
-              className={`${PRIMARY_BUTTON} ${registerBusy ? "cursor-not-allowed opacity-60" : ""}`}
             >
               <Icon name="plus" size={15} />
-              {registerBusy ? t("settings.saving") : t("settings.ai.models.registerSubmit")}
-            </button>
+              {t("settings.ai.models.registerSubmit")}
+            </Button>
           </div>
         </form>
       )}

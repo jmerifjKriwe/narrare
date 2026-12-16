@@ -29,13 +29,17 @@
  * outage. Every close returns focus to the opener; a trigger the write itself
  * retired (a deleted row) is simply not focused, the shelf's own rule.
  *
- * New-entity creation (W9) moved to `entityCreate/` in Task 11; this module
- * keeps the shared modal frame it rides (`Modal`, `FormHeader`, `Spinner`,
- * the schema's bounds) beside the edit, delete and merge family.
+ * New-entity creation (W9) moved to `entityCreate/` in Task 11. The modal
+ * frame itself is the shared Dialog (`web/ui/dialog`): the dialogs hand it
+ * their exact panel strings, the serif heading face
+ * (`FORM_HEADING_CLASS`), the source badge (`FORM_BADGE_CLASS`) and the
+ * cross face (`formCrossClassName`) from `dialogPrimitives`, and their
+ * footers ride the shared Button — no bespoke shell remains here beside
+ * the schema's bounds (`NAME_MAX`, `RELATION_TYPE_MAX`).
  *
- * The module imports no other capability (rule 1): the busy spinner and the
- * error line are re-owned here on the shell's tokens, the writing family's
- * geometry, speaking the knowledge catalog's own words.
+ * The module imports no other capability (rule 1): the error line is
+ * re-owned here on the shell's tokens, the writing family's geometry,
+ * speaking the knowledge catalog's own words.
  *
  * Test seams: the create dialog's stable hooks are `entity-create-…`
  * `data-testid`s, the house convention; they live beside the dialog in
@@ -44,5 +48,5 @@
 
 export { DeleteDocumentDialog } from "./documentDialogs";
 export { DeleteEntityDialog, EditEntityDialog } from "./entityDialogs";
-export { FormHeader, Modal, NAME_MAX, RELATION_TYPE_MAX, Spinner } from "./dialogPrimitives";
+export { NAME_MAX, RELATION_TYPE_MAX } from "./dialogPrimitives";
 export { CreateRelationDialog, DeleteRelationDialog, EditRelationDialog, MergeDialog } from "./relationDialogs";

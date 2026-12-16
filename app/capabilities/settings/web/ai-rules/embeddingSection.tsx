@@ -37,6 +37,7 @@ import { queryClient } from "@shell/lib/query";
 import { useLocalizedError } from "@shell/lib/api/errors";
 import { formatDate, formatNumber } from "@shell/lib/format";
 import { useTranslation } from "@shell/lib/i18n";
+import { Button } from "@shell/ui/button";
 import { Icon } from "@shell/ui/icons";
 import { Spinner } from "@shell/ui/spinner";
 import {
@@ -121,7 +122,7 @@ export function EmbeddingSection() {
 
       {data === null ? (
         catalog.isError || profiles.isError || state.isError ? (
-          <div role="alert" data-testid="embedding-error" className="flex items-center justify-between gap-3 rounded-lg border border-danger/40 bg-panel px-4 py-3">
+          <div role="alert" data-testid="embedding-error" className="flex items-center justify-between gap-3 rounded-[var(--radius-control)] border border-danger/40 bg-panel px-4 py-3">
             <p className="text-meta text-danger">{t("settings.loadFailed")}</p>
             <button type="button" onClick={retry} className={BUTTON}>
               {t("settings.retry")}
@@ -167,7 +168,7 @@ export function EmbeddingSection() {
             </div>
           )}
           {job !== null && (job.status === "running" || job.status === "queued") && (
-            <div data-testid="embedding-job-running" className="space-y-2.5 rounded-[var(--radius-surface)] border border-border bg-card p-5 shadow-sm">
+            <div data-testid="embedding-job-running" className="space-y-2.5 rounded-[var(--radius-surface)] border border-border bg-card p-5 shadow-card">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
                   <span className="text-primary">
@@ -185,7 +186,7 @@ export function EmbeddingSection() {
             </div>
           )}
           {job !== null && job.status === "done" && jobTotal > 0 && (
-            <div data-testid="embedding-job-done" className="space-y-1 rounded-[var(--radius-surface)] border border-border bg-card p-5 shadow-sm">
+            <div data-testid="embedding-job-done" className="space-y-1 rounded-[var(--radius-surface)] border border-border bg-card p-5 shadow-card">
               <div className="flex items-center gap-2.5">
                 <span className="text-success">
                   <Icon name="checkCircle" size={20} />
@@ -196,7 +197,7 @@ export function EmbeddingSection() {
             </div>
           )}
           {job !== null && job.status === "failed" && (
-            <div data-testid="embedding-job-stopped" className="space-y-3 rounded-[var(--radius-surface)] border border-danger/40 border-t-2 border-t-danger bg-card p-5 shadow-sm">
+            <div data-testid="embedding-job-stopped" className="space-y-3 rounded-[var(--radius-surface)] border border-danger/40 border-t-2 border-t-danger bg-card p-5 shadow-card">
               <div className="flex items-center gap-2.5">
                 <span className="text-danger">
                   <Icon name="warning" size={20} />
@@ -238,7 +239,7 @@ export function EmbeddingSection() {
 
           {/* 1. The active card — or its honest empty and environment faces. */}
           {data.state.source === "profile" && active !== null ? (
-            <div data-testid="embedding-active-card" className="flex flex-col justify-between gap-4 rounded-[var(--radius-surface)] border border-border bg-card p-6 shadow-sm sm:flex-row sm:items-center">
+            <div data-testid="embedding-active-card" className="flex flex-col justify-between gap-4 rounded-[var(--radius-surface)] border border-border bg-card p-6 shadow-card sm:flex-row sm:items-center">
               <div className="space-y-1.5">
                 <span className="block text-eyebrow uppercase tracking-wider text-muted">{t("settings.ai.embedding.active.title")}</span>
                 <h3 className="text-emph font-semibold text-foreground">{data.state.profile_name ?? active.name}</h3>
@@ -263,9 +264,13 @@ export function EmbeddingSection() {
                 </div>
               </div>
               <div className="flex shrink-0 flex-wrap items-center gap-2">
-                <button
+                <Button
                   type="button"
+                  variant="secondary"
+                  size="xs"
                   data-testid="embedding-active-test"
+                  busy={test.isPending && test.variables?.id === active.id}
+                  busyLabel={t("settings.ai.embedding.profiles.testing")}
                   disabled={test.isPending && test.variables?.id === active.id}
                   onClick={() => {
                     setTestError(null);
@@ -274,15 +279,11 @@ export function EmbeddingSection() {
                       { onError: (cause) => setTestError({ id: active.id, surface: "card", error: cause }) },
                     );
                   }}
-                  className={BUTTON}
                 >
-                  {test.isPending && test.variables?.id === active.id && <Spinner />}
-                  {test.isPending && test.variables?.id === active.id
-                    ? t("settings.ai.embedding.profiles.testing")
-                    : active.last_checked_at !== null && active.last_check_ok === false
-                      ? t("settings.ai.embedding.profiles.retest")
-                      : t("settings.ai.embedding.profiles.test")}
-                </button>
+                  {active.last_checked_at !== null && active.last_check_ok === false
+                    ? t("settings.ai.embedding.profiles.retest")
+                    : t("settings.ai.embedding.profiles.test")}
+                </Button>
                 <CheckStamp profile={active} />
               </div>
               {testError?.id === active.id && testError.surface === "card" && (
@@ -292,7 +293,7 @@ export function EmbeddingSection() {
               )}
             </div>
           ) : data.state.source === "environment" ? (
-            <div data-testid="embedding-active-environment" className="space-y-2 rounded-[var(--radius-surface)] border border-outline-variant bg-card p-5 shadow-sm">
+            <div data-testid="embedding-active-environment" className="space-y-2 rounded-[var(--radius-surface)] border border-outline-variant bg-card p-5 shadow-card">
               <div className="flex flex-wrap items-center gap-3">
                 <h3 className="text-emph font-semibold text-foreground">{t("settings.ai.embedding.profiles.environment")}</h3>
                 <span className={`${CHIP} border border-outline-variant/60 bg-surface-container text-muted`}>
@@ -338,7 +339,7 @@ export function EmbeddingSection() {
               <div
                 role="alert"
                 data-testid="embedding-activation-refusal"
-                className="rounded border border-danger/40 bg-panel px-3 py-2"
+                className="rounded-[var(--radius-sm)] border border-danger/40 bg-panel px-3 py-2"
               >
                 <p className="text-meta text-danger">{nameRefusal(activationRefusal)}</p>
               </div>

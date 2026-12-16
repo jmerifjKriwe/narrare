@@ -885,6 +885,33 @@ export function WorkspacePage() {
     }
   }
 
+  /** A landed version restore (2.4): the returned live scene replaces
+   *  its cache row and the epoch remounts the editor on the restored
+   *  body -- the undo's own landing, so the next save's stamp is the
+   *  restored prose's, never the pre-restore body's. The in-flight
+   *  refetch is cancelled first, or its pre-restore rows would land
+   *  over the restored copy. */
+  async function handleVersionRestored(restored: Scene) {
+    // Belt to the editor lock's braces: any draft typed in the window
+    // before the lock took effect is dropped with its debounce timer,
+    // so it can never land over the restored text under the new stamp.
+    // Only when the restored scene is still the active one: the shared
+    // autosave may already hold another scene's pending draft (the
+    // writer switched scenes while the restore flew), and discarding
+    // that would silently lose its words (PR #1435 G2).
+    if (restored.id === (activeEntryRef.current?.scene.id ?? null)) {
+      autosave.discard();
+    }
+    await queryClient.cancelQueries({ queryKey: ["scenes", restored.chapter_id] });
+    queryClient.setQueryData<Scene[]>(["scenes", restored.chapter_id], (rows) =>
+      rows === undefined ? rows : rows.map((row) => (row.id === restored.id ? restored : row)),
+    );
+    void queryClient.invalidateQueries({ queryKey: ["scenes", restored.chapter_id] });
+    if (restored.id === (activeEntryRef.current?.scene.id ?? null)) {
+      setSceneEpoch((epoch) => epoch + 1);
+    }
+  }
+
   /** The offer's one door: the undo endpoint restores the original body and
    *  removes the created row. A refusal is honest — both scenes stay, the
    *  offer clears, and the alert names the truth. */
@@ -1124,7 +1151,7 @@ export function WorkspacePage() {
               aria-expanded={mobilePanel === "explorer"}
               aria-controls="workspace-explorer-panel"
               onClick={(event) => openMobilePanel("explorer", event.currentTarget)}
-              className={`flex items-center gap-1.5 rounded border border-border/70 bg-surface-container-low/40 px-2.5 py-1 text-meta text-muted transition-colors hover:text-foreground ${FOCUS}`}
+              className={`flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-border/70 bg-surface-container-low/40 px-2.5 py-1 text-meta text-muted transition-colors hover:text-foreground ${FOCUS}`}
             >
               <Icon name="viewList" size={13} />
               <span>{t("writing.workspace.mobile.structure")}</span>
@@ -1134,7 +1161,7 @@ export function WorkspacePage() {
               aria-expanded={mobilePanel === "dock"}
               aria-controls="workspace-dock-panel"
               onClick={(event) => openMobilePanel("dock", event.currentTarget)}
-              className={`flex items-center gap-1.5 rounded border border-border/70 bg-surface-container-low/40 px-2.5 py-1 text-meta text-muted transition-colors hover:text-foreground ${FOCUS}`}
+              className={`flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-border/70 bg-surface-container-low/40 px-2.5 py-1 text-meta text-muted transition-colors hover:text-foreground ${FOCUS}`}
             >
               <Icon name="checkCircle" size={13} />
               <span>{t("writing.workspace.mobile.inspector")}</span>
@@ -1175,7 +1202,7 @@ export function WorkspacePage() {
                   data-drawer-close
                   onClick={closeMobilePanel}
                   aria-label={t("writing.workspace.mobile.close")}
-                  className={`flex h-7 w-7 items-center justify-center rounded border border-border text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
+                  className={`flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] border border-border text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
                 >
                   <Icon name="cross" size={15} />
                 </button>
@@ -1263,6 +1290,12 @@ export function WorkspacePage() {
               }}
               onSplitPanel={setSplitLocked}
               sink={deskSink}
+              versions={{
+                flush: autosave.flush,
+                documentVersion: autosave.documentVersion,
+                onRestored: (scene) => void handleVersionRestored(scene),
+              }}
+              comments={{ flush: autosave.flush }}
             />
             <div
               id="workspace-dock-panel"
@@ -1287,7 +1320,7 @@ export function WorkspacePage() {
                   data-drawer-close
                   onClick={closeMobilePanel}
                   aria-label={t("writing.workspace.mobile.close")}
-                  className={`flex h-7 w-7 items-center justify-center rounded border border-border text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
+                  className={`flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] border border-border text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
                 >
                   <Icon name="cross" size={15} />
                 </button>
@@ -1373,21 +1406,21 @@ export function WorkspacePage() {
         <div
           role="status"
           data-testid="split-undo"
-          className="fixed bottom-6 right-4 z-[60] flex max-w-[22rem] flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-border bg-card/95 px-3 py-2 text-meta text-foreground shadow-overlay backdrop-blur-md"
+          className="fixed bottom-6 right-4 z-[60] flex max-w-[22rem] flex-wrap items-center gap-x-3 gap-y-2 rounded-[var(--radius-control)] border border-border bg-card/95 px-3 py-2 text-meta text-foreground shadow-overlay backdrop-blur-md"
         >
           <span className="min-w-0 flex-1">{t("writing.workspace.split.undoBody")}</span>
           <button
             type="button"
             onClick={() => void handleUndoSplit()}
             disabled={undoSplit.isPending}
-            className={`rounded bg-primary px-2.5 py-1 text-[11px] font-semibold text-primary-foreground transition-[opacity] hover:opacity-95 ${FOCUS} ${undoSplit.isPending ? "cursor-not-allowed opacity-60" : ""}`}
+            className={`rounded-[var(--radius-sm)] bg-primary px-2.5 py-1 text-eyebrow font-semibold text-primary-foreground transition-[opacity] hover:opacity-95 ${FOCUS} ${undoSplit.isPending ? "cursor-not-allowed opacity-60" : ""}`}
           >
             {t("writing.workspace.split.undoAction")}
           </button>
           <button
             type="button"
             onClick={() => setSplitUndo(null)}
-            className={`rounded border border-border px-2.5 py-1 text-[11px] font-medium text-muted transition-colors hover:text-foreground ${FOCUS}`}
+            className={`rounded-[var(--radius-sm)] border border-border px-2.5 py-1 text-eyebrow font-medium text-muted transition-colors hover:text-foreground ${FOCUS}`}
           >
             {t("writing.workspace.split.dismiss")}
           </button>
@@ -1397,13 +1430,13 @@ export function WorkspacePage() {
         <div
           role="alert"
           data-testid="split-undo-error"
-          className="fixed bottom-6 right-4 z-[60] flex max-w-[22rem] flex-wrap items-center gap-3 rounded-lg border border-danger/40 bg-card/95 px-3 py-2 text-meta text-danger shadow-overlay backdrop-blur-md"
+          className="fixed bottom-6 right-4 z-[60] flex max-w-[22rem] flex-wrap items-center gap-3 rounded-[var(--radius-control)] border border-danger/40 bg-card/95 px-3 py-2 text-meta text-danger shadow-overlay backdrop-blur-md"
         >
           <span className="min-w-0 flex-1">{t("writing.workspace.split.undoFailed")}</span>
           <button
             type="button"
             onClick={() => setSplitUndoError(false)}
-            className={`rounded border border-danger/40 px-2.5 py-1 text-[11px] font-medium text-danger transition-colors hover:bg-danger/10 ${FOCUS}`}
+            className={`rounded-[var(--radius-sm)] border border-danger/40 px-2.5 py-1 text-eyebrow font-medium text-danger transition-colors hover:bg-danger/10 ${FOCUS}`}
           >
             {t("writing.workspace.split.dismiss")}
           </button>
