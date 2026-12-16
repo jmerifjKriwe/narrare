@@ -11,14 +11,14 @@
 
 ## Verification
 
-<!-- The gate you actually ran: command and result. A checkbox without a read result is not verification. -->
+<!-- The checks you actually ran (TESTING.md, "Local feedback"): command and result. A checkbox without a read result is not verification. -->
 
 | Ran | Command | Result |
 | --- | --- | --- |
 | fast gate | `just check` | |
-| tests | `just test` or `just test-file <path>` | |
+| tests | `just test-file <path>`, `just test-frontend-changed`, `just test-docs` or `just test` | |
 | capability E2E | `app/capabilities/<name>/e2e/` | |
-| full gate | `just verify` | |
+| full local gate (optional) | `just verify` | |
 
 ## Commit standard
 
