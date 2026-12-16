@@ -6,7 +6,8 @@ dossiers, stands badged in Volume 2's dossiers and lore graph, takes a
 volume overlay that leaves Volume 1 reading the base canon, refuses a
 demote while the overlay stands, refuses the series delete the same way
 on the canvas - and once the overlay is removed, the series deletes
-with the canon demoted into Volume 1, both books standalone.
+with the canon demoted into Volume 2. The character's voice survives
+deleting the original volume.
 """
 
 from typing import TYPE_CHECKING, Any
@@ -84,9 +85,20 @@ def test_shared_series_canon_promote_override_demote_and_safe_delete(
     hero = create_entity(vol1_id, name=NAME, entity_type="character", content=BASE_TEXT)
     hero_id = str(hero["id"])
 
-    # Promote from Volume 1's dossiers: the row stands as series canon.
+    # Save the voice in Volume 1 before promoting its character.
     _goto_dossiers(page, vol1_id)
     _select_card(page, NAME)
+    voice = page.get_by_test_id("entity-dossier").get_by_label(t("knowledge.voiceProfile.want"))
+    voice.fill("Den Weg nach Hause finden")
+    with page.expect_response(
+        lambda response: (
+            response.request.method == "PATCH" and response.url.endswith("/voice-profile")
+        )
+    ) as saved:
+        page.get_by_test_id("dossier-voice-profile-save").click()
+    assert saved.value.ok
+
+    # Promote from Volume 1's dossiers: the row stands as series canon.
     page.get_by_test_id("dossier-promote").click()
     expect(page.get_by_test_id("dossier-series-badge")).to_contain_text(SERIES_BADGE)
 
@@ -147,15 +159,15 @@ def test_shared_series_canon_promote_override_demote_and_safe_delete(
     still_there = _api("GET", f"/api/writing/series/{series_id}")
     assert still_there.status_code == 200, still_there.text
 
-    # Clear the overlay, then the delete demotes the canon into Volume 1.
+    # Clear the overlay, then delete the series and move the canon to Volume 2.
     removed = _api("DELETE", f"/api/knowledge/entities/{overlay_id}")
     removed.raise_for_status()
 
     page.goto(f"{BASE}/series/{series_id}")
     page.get_by_role("button", name=t("writing.series.delete"), exact=True).click()
-    page.get_by_role("alertdialog").get_by_role(
-        "button", name=t("writing.series.deleteConfirm"), exact=True
-    ).click()
+    dialog = page.get_by_role("alertdialog")
+    dialog.get_by_test_id("series-delete-demote-target").select_option(vol2_id)
+    dialog.get_by_role("button", name=t("writing.series.deleteConfirm"), exact=True).click()
     page.wait_for_url(f"{BASE}/", timeout=BOOT_TIMEOUT)
 
     gone = _api("GET", f"/api/writing/series/{series_id}")
@@ -163,10 +175,15 @@ def test_shared_series_canon_promote_override_demote_and_safe_delete(
     vol1 = _api("GET", f"/api/writing/novels/{vol1_id}")
     vol1.raise_for_status()
     assert vol1.json()["series_id"] is None
-    preserved = [row for row in list_entities(vol1_id) if row["name"] == NAME]
+    preserved = [row for row in list_entities(vol2_id) if row["name"] == NAME]
     assert len(preserved) == 1
     assert preserved[0]["scope"] == "volume"
-    assert preserved[0]["novel_id"] == vol1_id
+    assert preserved[0]["novel_id"] == vol2_id
+
+    _api("DELETE", f"/api/writing/novels/{vol1_id}").raise_for_status()
+    _goto_dossiers(page, vol2_id)
+    _select_card(page, NAME)
+    expect(voice).to_have_value("Den Weg nach Hause finden")
 
 
 def test_cross_volume_continuation_and_consistency_check_against_series_canon(

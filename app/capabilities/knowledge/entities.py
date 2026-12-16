@@ -975,6 +975,7 @@ class EntityMixin(KnowledgeServiceBase):
         series_id = novel.series_id
         entity.novel_id = None
         entity.series_id = series_id
+        await self.voice_profiles.move_character_profiles([entity.id], None)
         await self._touch_series_volumes(series_id)
         await self.session.commit()
         return entity
@@ -1042,6 +1043,7 @@ class EntityMixin(KnowledgeServiceBase):
         series_id = entity.series_id
         entity.series_id = None
         entity.novel_id = target.id
+        await self.voice_profiles.move_character_profiles([entity.id], target.id)
         await self._touch_series_volumes(series_id)
         await self.session.commit()
         return entity
@@ -1182,7 +1184,7 @@ class EntityMixin(KnowledgeServiceBase):
     ) -> VoiceProfile:
         """Create or update the character row from the carried fields only.
 
-        novel_id is copied from the entity at creation and never moves;
+        novel_id follows the entity's current scope (NULL for series canon);
         a user PATCH records origin="user"; list fields normalise (trim,
         drop blanks, dedupe keep-first); blank text clears to NULL.
         Narrative-extension fields are refused through the kernel
@@ -1196,76 +1198,58 @@ class EntityMixin(KnowledgeServiceBase):
         # the retype's profile delete then takes the row just written —
         # or waits here and refuses 400 on the retyped entity. A
         # character profile never stands on a non-character entity.
-        # Novel row(s) first, then the entity row (the Contract 2.6
-        # global order): the touch below rides novels already held, so
-        # its UPDATE can never wait on a novel lock while this write
-        # holds the entity lock — the cycle a retype (which locks
-        # novels before the entity, see update_entity) would close
-        # into a 40P01.
-        await self._lock_touch_novels([entity_id])
-        entity = await self.entities.locked(entity_id)
-        if entity is None:
-            raise NotFoundError("entity not found")
-        if entity.type != "character":
-            raise InvalidVoiceProfileError("voice profiles exist only for character entities")
-        # Captured now: the race recovery below rolls the session back,
-        # which expires the entity instance.
-        entity_pk = entity.id
-        novel_pk = entity.novel_id
-        series_pk = entity.series_id
-        provided = changes.model_fields_set
-        try:
-            validate_subject_fields("character", provided)
-        except ValueError as error:
-            raise InvalidVoiceProfileError(str(error)) from None
-        row = await self.voice_profiles.by_entity(entity.id)
-        if row is None:
-            candidate = VoiceProfile(
-                user_id=self.user_id,
-                subject_kind="character",
-                entity_id=entity.id,
-                novel_id=entity.novel_id,
-                origin="user",
-                shape_version=VOICE_PROFILE_SHAPE_VERSION,
-            )
-            self.session.add(candidate)
-            try:
-                async with self.session.begin_nested():
-                    await self.session.flush()
-            except IntegrityError:
-                # A concurrent first PATCH created the row between the
-                # read above and this insert (UNIQUE(entity_id)): roll
-                # the failed flush back, and the winner — committed,
-                # hence visible to the re-read — takes the update below
-                # instead of a 500. One row, both PATCHes' fields,
-                # origin user either way. Under the entity lock above a
-                # competing first PATCH waits before it can insert at
-                # all, so this is the backstop — kept with the author
-                # seam's twin, which has no entity lock to serialise on.
+        while True:
+            novel_locks = await self._lock_touch_novels([entity_id])
+            entity = await self.entities.locked(entity_id)
+            if entity is None:
+                raise NotFoundError("entity not found")
+            if entity.type != "character":
+                raise InvalidVoiceProfileError("voice profiles exist only for character entities")
+            # A move can win after the scope peek. An insert into a volume
+            # takes a novel FK lock, so validate the refreshed owner first.
+            if entity.novel_id is not None and novel_locks.get(entity.novel_id) is None:
                 await self.session.rollback()
-                row = await self.voice_profiles.by_entity(entity_pk)
-                if row is None:
-                    raise
-                # The rollback released the entity and novel locks:
-                # re-take them in the global order (novels first) and
-                # re-read the type fresh, so a retype that landed in the
-                # window refuses here (400) instead of this apply writing
-                # onto a row the retype already deleted.
-                await self._lock_touch_novels([entity_pk])
-                fresh = await self.entities.locked(entity_pk)
-                if fresh is None:
-                    raise NotFoundError("entity not found") from None
-                if fresh.type != "character":
-                    raise InvalidVoiceProfileError(
-                        "voice profiles exist only for character entities"
-                    ) from None
-            else:
-                row = candidate
-        apply_voice_changes(row, provided, changes)
-        row.origin = "user"
-        # the canon gained a voice statement (D8): the book was written in —
-        # by the row's own scope (Contract 2.6): its own novel for a volume
-        # character, every member volume for a series canon character.
-        await self._touch_scope(novel_pk, series_pk)
-        await self.session.commit()
-        return row
+                continue
+
+            provided = changes.model_fields_set
+            try:
+                validate_subject_fields("character", provided)
+            except ValueError as error:
+                raise InvalidVoiceProfileError(str(error)) from None
+            row = await self.voice_profiles.by_entity(entity.id)
+            if row is None:
+                candidate = VoiceProfile(
+                    user_id=self.user_id,
+                    subject_kind="character",
+                    entity_id=entity.id,
+                    novel_id=entity.novel_id,
+                    origin="user",
+                    shape_version=VOICE_PROFILE_SHAPE_VERSION,
+                )
+                try:
+                    async with self.session.begin_nested():
+                        self.session.add(candidate)
+                        await self.session.flush()
+                except IntegrityError:
+                    # First PATCHes serialize on the entity. If the unique
+                    # backstop does fire, roll back only the insert savepoint:
+                    # the novel and entity locks still protect the scope.
+                    row = await self.voice_profiles.by_entity(entity.id)
+                    if row is None:
+                        raise
+                else:
+                    row = candidate
+            apply_voice_changes(row, provided, changes)
+            row.origin = "user"
+
+            # A standalone novel can join the series while the profile
+            # is being written. Touch the live scope (D8), but restart
+            # the entire patch if it needs a novel lock we don't hold.
+            touch_novel_ids = await self._touch_novel_ids([entity.id])
+            if any(novel_locks.get(novel_id) is None for novel_id in touch_novel_ids):
+                await self.session.rollback()
+                continue
+            for novel_id in sorted(touch_novel_ids):
+                await touch_novel(self.session, self.user_id, novel_id)
+            await self.session.commit()
+            return row

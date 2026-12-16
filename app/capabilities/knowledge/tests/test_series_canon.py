@@ -25,7 +25,7 @@ from app.capabilities.knowledge.errors import (
     RelationScopeError,
 )
 from app.capabilities.knowledge.repository import EntityRepository
-from app.capabilities.knowledge.schemas import EntityOverrideCreate
+from app.capabilities.knowledge.schemas import EntityOverrideCreate, VoiceProfileUpdate
 from app.capabilities.knowledge.service import KnowledgeService
 from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.canon import EffectiveCanonRepository
@@ -37,6 +37,7 @@ from app.kernel.contracts.models import (
     Novel,
     Series,
 )
+from app.kernel.contracts.voice_profile import VoiceProfile
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
 from app.kernel.embeddings import FakeEmbeddingProvider
@@ -1337,6 +1338,196 @@ async def test_bulk_demote_on_series_delete_touches_target_volume() -> None:
         assert seen["novel_id"] == ids["vol1_id"]
         async with Session() as session:
             assert await session.get(Series, UUID(ids["series_id"])) is None
+
+
+async def test_promoted_character_keeps_its_voice_when_the_source_volume_is_deleted() -> None:
+    async with _client() as client:
+        ids = await _series_with_volumes(client)
+        source_id = ids["vol1_id"]
+        novel_url = f"/api/writing/novels/{source_id}"
+        hero = await _create_entity(client, source_id, "Mira")
+        entity_url = f"/api/knowledge/entities/{hero['id']}"
+        profile_url = f"{entity_url}/voice-profile"
+        author_url = "/api/settings/voice-profile"
+        character = await client.patch(
+            profile_url, json={"want": "Find home", "catchphrases": ["Listen."]}
+        )
+        default = await client.patch(author_url, json={"diction": "Default"})
+        override = await client.patch(
+            author_url, params={"novel_id": source_id}, json={"diction": "Source only"}
+        )
+        assert character.status_code == default.status_code == override.status_code == 200
+        assert character.json()["novel_id"] == source_id
+
+        promoted = await client.post(f"{entity_url}/promote")
+        assert promoted.status_code == 200, promoted.text
+        assert (await client.get(f"{author_url}?novel_id={source_id}")).json() == override.json()
+        assert (await client.delete(novel_url)).status_code == 204
+
+        listed = await _entities(client, ids["vol2_id"])
+        assert _by_name(listed, "Mira")["id"] == hero["id"]
+        preserved = await client.get(profile_url)
+        assert preserved.status_code == 200, preserved.text
+        assert preserved.json() == {**character.json(), "novel_id": None}
+        assert (await client.get(author_url)).json() == default.json()
+        assert (await client.get(f"{author_url}?novel_id={source_id}")).status_code == 404
+        async with Session() as session:
+            assert await session.get(VoiceProfile, UUID(override.json()["id"])) is None
+
+
+@pytest.mark.parametrize("bulk", [False, True], ids=["single", "series-delete"])
+async def test_demoted_character_voices_follow_their_entities_to_another_volume(
+    bulk: bool,
+) -> None:
+    async with _client() as client:
+        ids = await _series_with_volumes(client)
+        source_id, target_id = ids["vol1_id"], ids["vol2_id"]
+        profiles: dict[str, dict[str, object]] = {}
+        names = ("Mira", "Kavic", "Unvoiced") if bulk else ("Mira", "Unvoiced")
+        for name in names:
+            entity = await _create_entity(client, source_id, name)
+            entity_url = f"/api/knowledge/entities/{entity['id']}"
+            if name != "Unvoiced":
+                saved = await client.patch(
+                    f"{entity_url}/voice-profile",
+                    json={"diction": f"{name}'s voice", "example_lines": [f"I am {name}."]},
+                )
+                assert saved.status_code == 200, saved.text
+                profiles[entity_url] = saved.json()
+            promoted = await client.post(f"{entity_url}/promote")
+            assert promoted.status_code == 200, promoted.text
+            if not bulk:
+                demoted = await client.post(
+                    f"{entity_url}/demote", json={"target_novel_id": target_id}
+                )
+                assert demoted.status_code == 200, demoted.text
+        if bulk:
+            demoted = await client.request(
+                "DELETE",
+                f"/api/writing/series/{ids['series_id']}",
+                json={"canon_action": "demote", "demote_to_novel_id": target_id},
+            )
+            assert demoted.status_code == 204, demoted.text
+
+        assert (await client.delete(f"/api/writing/novels/{source_id}")).status_code == 204
+        rows = await _entities(client, target_id)
+        for name in names:
+            assert _by_name(rows, name)["novel_id"] == target_id
+        for entity_url, original in profiles.items():
+            saved = await client.get(f"{entity_url}/voice-profile")
+            assert saved.status_code == 200, saved.text
+            assert saved.json() == {**original, "novel_id": target_id}
+        unvoiced = _by_name(rows, "Unvoiced")
+        assert (
+            await client.get(f"/api/knowledge/entities/{unvoiced['id']}/voice-profile")
+        ).status_code == 404
+        # The target now owns the profiles along with their entities.
+        assert (await client.delete(f"/api/writing/novels/{target_id}")).status_code == 204
+        async with Session() as session:
+            for original in profiles.values():
+                assert await session.get(VoiceProfile, UUID(str(original["id"]))) is None
+
+
+async def test_first_voice_patch_relocks_the_new_volume_before_locking_a_moved_character(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async with _client() as client, Session() as writer, Session() as blocker:
+        ids = await _series_with_volumes(client)
+        source_id, target_id = UUID(ids["vol1_id"]), UUID(ids["vol2_id"])
+        hero = await _create_entity(client, str(source_id), "Mira")
+        hero_id = UUID(str(hero["id"]))
+        entity_url = f"/api/knowledge/entities/{hero_id}"
+        service = KnowledgeService(writer, LOCAL_USER_ID, FakeEmbeddingProvider())
+        # Pause this writer between its unlocked scope peek and the novel locks.
+        original_lock = service._lock_novels  # pyright: ignore[reportPrivateUsage]
+        blocker_pid = await blocker.scalar(text("SELECT pg_backend_pid()"))
+
+        async def move_after_peek(novel_ids: list[UUID]) -> dict[UUID, Novel | None]:
+            if novel_ids == [source_id]:
+                assert (await client.post(f"{entity_url}/promote")).status_code == 200
+                assert (
+                    await client.post(
+                        f"{entity_url}/demote", json={"target_novel_id": str(target_id)}
+                    )
+                ).status_code == 200
+                assert (
+                    await EffectiveCanonRepository(blocker, LOCAL_USER_ID).locked_novel(target_id)
+                    is not None
+                )
+            return await original_lock(novel_ids)
+
+        monkeypatch.setattr(service, "_lock_novels", move_after_peek)
+        task = asyncio.create_task(
+            service.upsert_voice_profile(hero_id, VoiceProfileUpdate(want="Find home"))
+        )
+        try:
+            assert await _backend_waits_on_writer(blocker_pid, task)
+            # The PATCH is waiting for the new novel. It must not be holding
+            # the entity yet: that would deadlock another entity writer.
+            entity_locked = await blocker.scalar(
+                text("SELECT id FROM entities WHERE id = :id FOR UPDATE SKIP LOCKED"),
+                {"id": hero_id},
+            )
+            assert entity_locked == hero_id, "PATCH holds the entity before locking its new novel"
+        finally:
+            await blocker.rollback()
+            profile = await task
+        assert profile.novel_id == target_id
+        assert profile.want == "Find home"
+
+
+async def test_first_canon_voice_patch_touches_a_volume_joined_during_the_profile_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async with _client() as client, Session() as writer, Session() as blocker:
+        ids = await _series_with_volumes(client)
+        canon = await _create_canon(client, ids["series_id"], "Mira")
+        entity_id = UUID(str(canon["id"]))
+        joined_id = ids["solo_id"]
+        service = KnowledgeService(writer, LOCAL_USER_ID, FakeEmbeddingProvider())
+        original_read = service.voice_profiles.by_entity
+        blocker_pid = await blocker.scalar(text("SELECT pg_backend_pid()"))
+        joined_stamp: datetime | None = None
+
+        async def join_before_read(profile_entity_id: UUID) -> VoiceProfile | None:
+            nonlocal joined_stamp
+            if joined_stamp is None:
+                joined = await client.patch(
+                    f"/api/writing/novels/{joined_id}",
+                    json={"series_id": ids["series_id"], "series_volume": 3},
+                )
+                assert joined.status_code == 200, joined.text
+                novel = await EffectiveCanonRepository(blocker, LOCAL_USER_ID).locked_novel(
+                    UUID(joined_id)
+                )
+                assert novel is not None
+                joined_stamp = novel.updated_at
+            row = await original_read(profile_entity_id)
+            assert row is None, "the abandoned insert must not survive the retry"
+            return row
+
+        monkeypatch.setattr(service.voice_profiles, "by_entity", join_before_read)
+        task = asyncio.create_task(
+            service.upsert_voice_profile(entity_id, VoiceProfileUpdate(want="Find home"))
+        )
+        try:
+            waiting = await _backend_waits_on_writer(blocker_pid, task)
+            if waiting:
+                locked = await blocker.scalar(
+                    text("SELECT id FROM entities WHERE id = :id FOR UPDATE SKIP LOCKED"),
+                    {"id": entity_id},
+                )
+                assert locked == entity_id, "PATCH holds the entity while waiting for the new novel"
+        finally:
+            await blocker.rollback()
+            profile = await task
+
+        assert joined_stamp is not None
+        assert (await _timestamps(joined_id))[joined_id] > joined_stamp
+        assert waiting, "PATCH never locked the volume that joined while it was paused"
+        assert profile.novel_id is None
+        assert profile.want == "Find home"
+        assert profile.origin == "user"
 
 
 async def test_graph_relations_follow_the_both_ends_rule() -> None:

@@ -13250,7 +13250,7 @@
         ]
       },
       "patch": {
-        "description": "Upsert the character's voice profile from the carried fields.\n\nnovel_id is copied from the entity and immutable; meta is read-only\nand a user PATCH records origin=\"user\". Raise HTTP 404 for an absent\nor unowned entity, or HTTP 400 for a non-character entity or a\nnarrative-extension field on the character subject.",
+        "description": "Upsert the character's voice profile from the carried fields.\n\nnovel_id follows the entity's current novel and is null for series\ncanon; clients cannot set it. Meta is read-only and a user PATCH\nrecords origin=\"user\". Raise HTTP 404 for an absent or unowned\nentity, or HTTP 400 for a non-character entity or a\nnarrative-extension field on the character subject.",
         "operationId": "update_voice_profile_api_knowledge_entities__entity_id__voice_profile_patch",
         "parameters": [
           {

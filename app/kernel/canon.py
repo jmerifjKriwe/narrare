@@ -28,6 +28,7 @@ from sqlalchemy import any_, func, or_, select
 from app.kernel.contracts.knowledge import Entity, EntityRelation
 from app.kernel.contracts.novel import Novel
 from app.kernel.contracts.series import Series
+from app.kernel.contracts.voice_profile import VoiceProfileRepository
 from app.kernel.db.base import ScopedRepository
 
 CanonScope = Literal["series", "volume"]
@@ -503,6 +504,9 @@ class EffectiveCanonRepository(ScopedRepository[Entity]):
             entity.novel_id = target_novel_id
             entity.series_id = None
         await self.session.flush()
+        await VoiceProfileRepository(self.session, self.user_id).move_character_profiles(
+            [entity.id for entity in rows], target_novel_id
+        )
         return len(rows)
 
     async def delete_all_series_canon(self, series_id: UUID) -> int:

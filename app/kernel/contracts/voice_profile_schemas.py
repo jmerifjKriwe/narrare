@@ -20,9 +20,9 @@ class VoiceProfileReadBase(BaseModel):
     """The row as both subjects read it: core, both extensions, provenance.
 
     The subject's own scope fields ride along (``entity_id`` for a
-    character row, ``novel_id`` for either the copied or the addressed
-    scope); the other subject's extension fields stand as their stored
-    NULLs — the shape is the kernel's one row shape (spec 5.1-5.3).
+    character row, ``novel_id`` for the character's current novel or
+    the addressed author tier); the other subject's extension fields
+    stand as their stored NULLs (spec 5.1-5.3).
     """
 
     model_config = ConfigDict(from_attributes=True)

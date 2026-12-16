@@ -269,9 +269,10 @@ async def update_voice_profile(
 ) -> VoiceProfileRead:
     """Upsert the character's voice profile from the carried fields.
 
-    novel_id is copied from the entity and immutable; meta is read-only
-    and a user PATCH records origin="user". Raise HTTP 404 for an absent
-    or unowned entity, or HTTP 400 for a non-character entity or a
+    novel_id follows the entity's current novel and is null for series
+    canon; clients cannot set it. Meta is read-only and a user PATCH
+    records origin="user". Raise HTTP 404 for an absent or unowned
+    entity, or HTTP 400 for a non-character entity or a
     narrative-extension field on the character subject.
     """
     profile = await service.upsert_voice_profile(entity_id, payload)

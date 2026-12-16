@@ -468,9 +468,10 @@ export interface paths {
          * Update Voice Profile
          * @description Upsert the character's voice profile from the carried fields.
          *
-         *     novel_id is copied from the entity and immutable; meta is read-only
-         *     and a user PATCH records origin="user". Raise HTTP 404 for an absent
-         *     or unowned entity, or HTTP 400 for a non-character entity or a
+         *     novel_id follows the entity's current novel and is null for series
+         *     canon; clients cannot set it. Meta is read-only and a user PATCH
+         *     records origin="user". Raise HTTP 404 for an absent or unowned
+         *     entity, or HTTP 400 for a non-character entity or a
          *     narrative-extension field on the character subject.
          */
         patch: operations["update_voice_profile_api_knowledge_entities__entity_id__voice_profile_patch"];
