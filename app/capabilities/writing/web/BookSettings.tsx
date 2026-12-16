@@ -65,13 +65,12 @@ import {
   parseVolume,
   parseWordGoal,
   sameNovelBaseline,
-  seriesIdForTitle,
   type NovelBaseline,
 } from "./bookSettings";
 import { GENRE_PILL_DEFS, GENRE_CAP, wordBand, wouldOverflow, type Band } from "./newBook";
 import { progress } from "./shelf";
 import { ErrorLine } from "./TreeDialogs";
-import { useCreateSeries, useSeriesQuery, useUpdateNovel } from "./workspace";
+import { canonBlockerCount, useCreateSeries, useSeriesQuery, useUpdateNovel } from "./workspace";
 import { FOCUS, SERIF } from "@shell/ui/card";
 
 /* The text fields ride the shared Input/Select primitives (Task 6, D8):
@@ -306,9 +305,11 @@ function SettingsForm({
   const [form, setForm] = useState(baseline.dramatic_form ?? "");
   const [role, setRole] = useState<string | null>(baseline.ai_role);
   const [canon, setCanon] = useState<number | null>(baseline.canon_strictness);
-  const [seriesId, setSeriesId] = useState<string | null>(
-    seriesIdForTitle(series.data ?? [], novel.series_title ?? null),
-  );
+  const [seriesId, setSeriesId] = useState<string | null>(novel.series_id ?? null);
+  // The series-voice opt-out (Contract 2.6 Task 5): seeded from the
+  // frozen baseline like every other answer; the switch stands in
+  // section 4 and rides the PATCH only when it moves.
+  const [inheritVoice, setInheritVoice] = useState(baseline.inherit_series_voice);
   // The link's baseline — the select's value at mount (or the adoption
   // below when the list arrives late). The diff compares against it, so
   // a late list never reads as a typed change.
@@ -318,15 +319,16 @@ function SettingsForm({
     baseline.series_volume != null ? String(baseline.series_volume) : "",
   );
 
-  // The series list may land after the form mounted (a retry after a
-  // refusal): adopt the book's link once, until the writer touches the
-  // select — then the choice is theirs alone.
+  // The link binds by the novel's own series_id (NovelRead carries it
+  // since Contract 2.6): adopt a refetched link until the writer touches
+  // the select — then the choice is theirs alone. A series renamed
+  // elsewhere keeps the link, because the id never moved.
   useEffect(() => {
-    if (seriesTouched.current || series.data === undefined) return;
-    const resolved = seriesIdForTitle(series.data, novel.series_title ?? null);
+    if (seriesTouched.current) return;
+    const resolved = novel.series_id ?? null;
     seriesBaseline.current = resolved;
     setSeriesId(resolved);
-  }, [series.data, novel.series_title]);
+  }, [novel.series_id]);
 
   // --- The inline series create -----------------------------------------
   const [creating, setCreating] = useState(false);
@@ -340,6 +342,7 @@ function SettingsForm({
   const updateNovel = useUpdateNovel(novel.id);
   const busy = updateNovel.isPending || createSeries.isPending;
   const [error, setError] = useState(false);
+  const [unlinkBlockedCount, setUnlinkBlockedCount] = useState<number | null>(null);
   const [fieldErrors, setFieldErrors] = useState<{ title?: boolean; target?: boolean; volume?: boolean }>({});
 
   const targetValue = parseWordGoal(targetRaw);
@@ -360,6 +363,7 @@ function SettingsForm({
     role !== baseline.ai_role ||
     canon !== baseline.canon_strictness ||
     seriesId !== seriesBaseline.current ||
+    inheritVoice !== baseline.inherit_series_voice ||
     (seriesId !== null && volumeValue !== baseline.series_volume);
 
   // A refetch that lands while the dialog stands (#1360): adopt the newer
@@ -384,6 +388,10 @@ function SettingsForm({
     setRole(arriving.ai_role);
     setCanon(arriving.canon_strictness);
     setVolumeRaw(arriving.series_volume != null ? String(arriving.series_volume) : "");
+    seriesBaseline.current = arriving.series_id;
+    seriesTouched.current = false;
+    setSeriesId(arriving.series_id);
+    setInheritVoice(arriving.inherit_series_voice);
   }
 
   const titleRef = useRef<HTMLInputElement | null>(null);
@@ -449,6 +457,9 @@ function SettingsForm({
     } else if (seriesId !== null && volume !== baseline.series_volume) {
       changes.series_volume = volume;
     }
+    if (inheritVoice !== baseline.inherit_series_voice) {
+      changes.inherit_series_voice = inheritVoice;
+    }
 
     // Nothing carried is no write — the pristine save closes honestly.
     if (Object.keys(changes).length === 0) {
@@ -456,11 +467,17 @@ function SettingsForm({
       return;
     }
     setError(false);
+    setUnlinkBlockedCount(null);
     try {
       await updateNovel.mutateAsync(changes);
       onClose();
-    } catch {
-      setError(true);
+    } catch (failure) {
+      // A canon-blocked unlink names its blockers (the 409 body's shape);
+      // every other refusal - the duplicate volume included - keeps the
+      // family's honest generic line below.
+      const blocked = canonBlockerCount(failure);
+      if (blocked > 0) setUnlinkBlockedCount(blocked);
+      else setError(true);
     }
   }
 
@@ -513,7 +530,15 @@ function SettingsForm({
   // check icon drops while busy).
   const footerNode = (
     <div className="shrink-0 border-t border-border bg-panel">
-      {error && (
+      {unlinkBlockedCount !== null && (
+        <div className="px-7 pt-3">
+          <ErrorLine
+            message={t("writing.settings.seriesUnlinkBlocked", { count: unlinkBlockedCount })}
+            onRetry={() => void save()}
+          />
+        </div>
+      )}
+      {unlinkBlockedCount === null && error && (
         <div className="px-7 pt-3">
           <ErrorLine message={t("writing.settings.error")} onRetry={() => void save()} />
         </div>
@@ -1030,7 +1055,67 @@ function SettingsForm({
                 ) : (
                   <p className="text-meta text-muted">{t("writing.settings.seriesNote")}</p>
                 )}
-
+                {seriesId !== null && (
+                  <p className="mt-2">
+                    {/* The canvas door held like every close path (busy or
+                        dirty): leaving through here must never discard a
+                        typed draft or close mid-write — the profile door's
+                        rule, mirrored. */}
+                    <button
+                      type="button"
+                      disabled={busy || dirty}
+                      onClick={() => {
+                        onClose();
+                        void navigate({ to: "/series/$seriesId", params: { seriesId } });
+                      }}
+                      className={`inline-flex h-9 items-center gap-1.5 rounded-[var(--radius-sm)] border border-border bg-surface-container px-3 text-label font-medium text-primary transition-colors hover:bg-surface-container ${FOCUS} ${busy || dirty ? "cursor-not-allowed opacity-50" : ""}`}
+                    >
+                      {t("writing.series.open")}
+                      <Icon name="arrowRight" size={14} />
+                    </button>
+                  </p>
+                )}
+              </div>
+              {/* The series-voice inheritance switch (Contract 2.6
+                  Task 5): while it stands, this volume's continuation
+                  reads the series prompt tier behind its own row;
+                  switched off, the series tier is skipped outright.
+                  A standalone book has no series voice to inherit —
+                  the switch rests disabled until the link stands. */}
+              <div className="border-t border-rule pt-4 md:col-span-12">
+                <div className="flex items-center justify-between gap-4">
+                  <span
+                    id={`${headingId}-inherit-label`}
+                    className="text-label font-medium text-foreground"
+                  >
+                    {t("writing.settings.inheritSeriesVoice")}
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={inheritVoice}
+                    aria-labelledby={`${headingId}-inherit-label`}
+                    disabled={seriesId === null}
+                    onClick={() => setInheritVoice((value) => !value)}
+                    className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${
+                      inheritVoice ? "bg-cover-sepia" : "bg-surface-container-highest"
+                    } ${seriesId === null ? "cursor-not-allowed opacity-50" : "cursor-pointer"} ${FOCUS}`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-cover-sepia-ink transition-transform ${
+                        inheritVoice ? "translate-x-4" : ""
+                      }`}
+                    />
+                  </button>
+                </div>
+                <p className="mt-1.5 text-meta text-muted">
+                  {t(
+                    seriesId === null
+                      ? "writing.settings.inheritSeriesVoiceStandalone"
+                      : "writing.settings.inheritSeriesVoiceNote",
+                  )}
+                </p>
               </div>
             </div>
           </section>

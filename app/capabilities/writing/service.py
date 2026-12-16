@@ -13,6 +13,7 @@ from app.capabilities.writing.errors import (
     ArchiveInvalidError,
     ArchiveTooLargeError,
     DuplicateSeriesError,
+    DuplicateSeriesVolumeError,
     FieldRefusedError,
     HunkAlreadyDecidedError,
     NotFoundError,
@@ -23,6 +24,8 @@ from app.capabilities.writing.errors import (
     ProposalStaleError,
     SceneConflictError,
     SelectionUnresolvedError,
+    SeriesCanonConflictError,
+    SeriesNotFoundError,
     TargetNotEmptyError,
 )
 from app.capabilities.writing.interchange import MAX_ARCHIVE_BYTES, InterchangeMixin
@@ -38,6 +41,7 @@ __all__ = [
     "ArchiveInvalidError",
     "ArchiveTooLargeError",
     "DuplicateSeriesError",
+    "DuplicateSeriesVolumeError",
     "FieldRefusedError",
     "HunkAlreadyDecidedError",
     "NotFoundError",
@@ -48,6 +52,8 @@ __all__ = [
     "ProposalStaleError",
     "SceneConflictError",
     "SelectionUnresolvedError",
+    "SeriesCanonConflictError",
+    "SeriesNotFoundError",
     "TargetNotEmptyError",
     "WritingService",
     "body_version",

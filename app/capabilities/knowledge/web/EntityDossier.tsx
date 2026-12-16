@@ -38,6 +38,7 @@ import {
   EditEntityDialog,
   EditRelationDialog,
 } from "./crudDialogs";
+import { useCreateOverlay, useDemoteEntity, usePromoteEntity } from "./knowledgeQuery";
 import { DossierBody, dossierPlainText } from "./DossierBody";
 import { entityTypeLabel, typeTheme } from "./entityTypes";
 import { relationTypeLabel } from "./relations";
@@ -91,6 +92,8 @@ export function EntityDossier({
   entity,
   relations,
   entities,
+  novelId,
+  novelSeriesId,
   onClose,
   onSelectEntity,
   focusFallbackId,
@@ -99,6 +102,15 @@ export function EntityDossier({
   entity: Entity;
   relations: readonly Relation[];
   entities: readonly Entity[];
+  /** The page's novel - the demote target and the dialogs' invalidation
+   *  home. A canon row's own novel_id is null, so the page names its
+   *  novel here. Defaults to the entity's own novel when the home does
+   *  not pass one. */
+  novelId?: string;
+  /** The page novel's series (null = standalone): gates the promote
+   *  door. Undefined leaves the inference to the row itself (a canon
+   *  row proves its series; a volume row alone cannot). */
+  novelSeriesId?: string | null | undefined;
   onClose: () => void;
   onSelectEntity: (id: string) => void;
   /** The home's surviving container, for focus when a delete folds this
@@ -114,6 +126,26 @@ export function EntityDossier({
   const theme = typeTheme(entity.type);
   const nameById = new Map(entities.map((row) => [row.id, row]));
   const [dialog, setDialog] = useState<DossierDialog | null>(null);
+  // The series-canon doors (Contract 2.6): promote a volume row, or
+  // customize/demote a canon row. The conflict sentence stands until
+  // the selection itself moves - a stale refusal never outlives its row.
+  const dossierNovelId = novelId ?? entity.novel_id ?? "";
+  const inSeries =
+    novelSeriesId !== undefined
+      ? novelSeriesId !== null
+      : entity.series_id != null || entity.scope === "series";
+  const promote = usePromoteEntity(dossierNovelId);
+  const demote = useDemoteEntity(dossierNovelId);
+  const customize = useCreateOverlay(dossierNovelId);
+  const [canonError, setCanonError] = useState<string | null>(null);
+  const [canonErrorFor, setCanonErrorFor] = useState(entity.id);
+  if (canonErrorFor !== entity.id) {
+    // Render-phase reset (the selection moved): a stale refusal from
+    // the previous row never stands under the new one.
+    setCanonErrorFor(entity.id);
+    setCanonError(null);
+  }
+  const canonBusy = promote.isPending || demote.isPending || customize.isPending;
   const closeDialog = () => setDialog(null);
 
   return (
@@ -173,14 +205,119 @@ export function EntityDossier({
           </div>
           <div className="min-w-0 flex-1">
             <h2 className={`${SERIF} truncate text-title font-bold text-foreground`}>{entity.name}</h2>
-            <div className="mt-1 flex items-center gap-2">
+            <div className="mt-1 flex flex-wrap items-center gap-2">
               <span className={`inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] px-2 py-0.5 text-eyebrow font-bold uppercase tracking-wider text-foreground ${theme.tint}`}>
                 <span aria-hidden="true" className={`h-2 w-2 rounded-full ${theme.dot}`} />
                 {entityTypeLabel(t, entity.type)}
               </span>
+              {/* The tier badges (Contract 2.6): canon rows read as the
+                  series' shared text, overlays as this volume's own
+                  shadow of one - never shown for plain volume rows. */}
+              {entity.scope === "series" && (
+                <span
+                  data-testid="dossier-series-badge"
+                  className="inline-flex items-center rounded-[var(--radius-sm)] bg-secondary/15 px-2 py-0.5 text-eyebrow font-bold uppercase tracking-wider text-foreground"
+                >
+                  {t("knowledge.canon.seriesBadge")}
+                </span>
+              )}
+              {entity.overrides_entity_id != null && (
+                <span
+                  data-testid="dossier-overlay-badge"
+                  className="inline-flex items-center rounded-[var(--radius-sm)] bg-surface-container-high px-2 py-0.5 text-eyebrow font-bold uppercase tracking-wider text-foreground"
+                >
+                  {t("knowledge.canon.overlayBadge")}
+                </span>
+              )}
             </div>
           </div>
         </div>
+
+        {/* The series-canon doors (Contract 2.6): promote offers a volume
+            row to the series; a canon row offers this volume's own
+            overlay and the demote back into this volume. A demote the
+            other volumes block answers with their reference count, in
+            the open - never a silent no-op. */}
+        {entity.scope !== "series" && entity.overrides_entity_id == null && inSeries && dossierNovelId !== "" && (
+          <div className="flex flex-col gap-2">
+            <button
+              type="button"
+              data-testid="dossier-promote"
+              disabled={canonBusy}
+              onClick={() =>
+                promote.mutate(entity.id, {
+                  onSuccess: () => setCanonError(null),
+                  onError: () => setCanonError(t("knowledge.canon.actionFailed")),
+                })
+              }
+              className={`flex w-full items-center justify-center gap-1.5 rounded-[var(--radius-control)] bg-surface-container-high px-3 py-1.5 text-meta font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS}`}
+            >
+              <span>{t("knowledge.canon.promote")}</span>
+            </button>
+          </div>
+        )}
+        {entity.scope === "series" && dossierNovelId !== "" && (
+          <div className="flex flex-col gap-2">
+            <button
+              type="button"
+              data-testid="dossier-customize"
+              disabled={canonBusy}
+              onClick={() =>
+                customize.mutate(entity.id, {
+                  onSuccess: (overlay) => {
+                    setCanonError(null);
+                    onSelectEntity(overlay.id);
+                  },
+                  onError: () => setCanonError(t("knowledge.canon.actionFailed")),
+                })
+              }
+              className={`flex w-full items-center justify-center gap-1.5 rounded-[var(--radius-control)] bg-surface-container-high px-3 py-1.5 text-meta font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS}`}
+            >
+              <span>{t("knowledge.canon.customize")}</span>
+            </button>
+            <button
+              type="button"
+              data-testid="dossier-demote"
+              disabled={canonBusy}
+              onClick={() =>
+                demote.mutate(entity.id, {
+                  onSuccess: () => setCanonError(null),
+                  onError: (error) => {
+                    const blockers = (
+                      error as { extra?: { blockers?: { novel_id?: string; count: number }[] } }
+                    ).extra?.blockers;
+                    const count = blockers?.reduce((sum, row) => sum + row.count, 0) ?? 0;
+                    // Target-only blockers read the target catalog line
+                    // (Greptile round 2 NEW-2, localized round 3; HeyDeer
+                    // N1): it names this volume's own overlay(s) — plural
+                    // by count — where the mixed case renders the neutral
+                    // count line covering every blocking volume. Rule 5:
+                    // catalog copy, never the API's English detail.
+                    const targetOnly =
+                      blockers !== undefined &&
+                      blockers.length > 0 &&
+                      blockers.every((row) => row.novel_id === dossierNovelId);
+                    setCanonError(
+                      count > 0
+                        ? targetOnly
+                          ? t("knowledge.canon.demoteBlockedTarget", { count })
+                          : t("knowledge.canon.demoteBlocked", { count })
+                        : t("knowledge.canon.actionFailed"),
+                    );
+                  },
+                })
+              }
+              className={`flex w-full items-center justify-center gap-1.5 rounded-[var(--radius-control)] border border-rule px-3 py-1.5 text-meta font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS}`}
+            >
+              <span>{t("knowledge.canon.demote")}</span>
+            </button>
+          </div>
+        )}
+        {canonError !== null && (
+          <p role="alert" data-testid="dossier-canon-conflict" className="text-meta text-danger">
+            {canonError}
+          </p>
+        )}
 
         {/* The invented status — no model carries it, so the neutral gap row
             stands in the draft's place, never a fake „Aktiv". */}
@@ -362,11 +499,12 @@ export function EntityDossier({
         A delete folds the dossier (onClose) once the write lands; the graph
         and the dossiers refetch the server's truth through the mutations. */}
     {dialog?.kind === "edit" && (
-      <EditEntityDialog entity={entity} openerId="dossier-edit" onClose={closeDialog} />
+      <EditEntityDialog entity={entity} novelId={dossierNovelId} openerId="dossier-edit" onClose={closeDialog} />
     )}
     {dialog?.kind === "delete" && (
       <DeleteEntityDialog
         entity={entity}
+        novelId={dossierNovelId}
         relationCount={relations.length}
         openerId="dossier-delete"
         onClose={closeDialog}
@@ -376,7 +514,7 @@ export function EntityDossier({
     )}
     {dialog?.kind === "addRelation" && (
       <CreateRelationDialog
-        novelId={entity.novel_id}
+        novelId={dossierNovelId}
         entities={entities}
         from={entity}
         openerId="dossier-add-relation"

@@ -39,6 +39,7 @@ function entityRow(overrides: Partial<Entity> & { id: string; name: string }): E
     created_at: "2026-11-18T10:00:00Z",
     updated_at: "2026-11-18T10:00:00Z",
     ...overrides,
+    scope: overrides.scope ?? "volume",
   };
 }
 

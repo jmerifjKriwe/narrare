@@ -44,6 +44,7 @@ function row(id: string, extra: Partial<Novel> = {}): Novel {
     status: null,
     series_title: null,
     series_volume: null,
+    inherit_series_voice: true,
     archived_at: null,
     target_words: null,
     ...extra,

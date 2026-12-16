@@ -34,7 +34,9 @@ CHAPTERS = [(CHAPTER_TITLE, CHAPTER_BODY), (LATER_TITLE, LATER_BODY)]
 DERIVED_NAMES = ["Mira", "Haus", "See", "Der", "Leuchtturm", "Nebel", "Dorf"]
 
 # Today's outputs for the inputs above, captured before the docking: the
-# regression pins the rewrite must hold byte for byte.
+# regression pins the rewrite must hold byte for byte. The consistency
+# golden's grounding lines carry their canon tier since Contract 2.6
+# Task 4 ([Volume] here — the fixture's pairs are volume entities).
 EXTRACTION_GOLDEN = (
     "PURPOSE: extract-entities\n"
     "\n"
@@ -69,8 +71,8 @@ CONSISTENCY_GOLDEN = (
     'commentary. Answer with {"items": []} when the chapters agree.\n'
     "\n"
     "The story's accepted entities, as grounding:\n"
-    "Mira (character)\n"
-    "Haus (location)\n"
+    "[Volume] Mira (character)\n"
+    "[Volume] Haus (location)\n"
     "\n"
     f"Chapter: {CHAPTER_TITLE}\n"
     f"Text:\nSOURCE: {CHAPTER_BODY}\n"
@@ -281,6 +283,64 @@ async def test_a_global_override_revoices_the_frame_and_the_fake_still_derives_t
     assert row.prompt_text.startswith("List every entity")
     assert "PURPOSE: extract-entities" in row.prompt_text
     assert f"SOURCE: {CHAPTER_BODY}" in row.prompt_text
+
+
+async def test_a_series_override_revoices_extraction_for_a_volume_of_the_series() -> None:
+    """Contract 2.6 fix round: the extraction job threads the novel's series.
+
+    A series-level override of the extraction key reaches the job for a
+
+    chapter of a member volume - unconditionally, as the consistency job
+
+    rides its series tier: opting the volume out of the series voice does
+
+    not skip it here (unlike the chat keys). The audit rows' prompt_text
+
+    proves the series text reached the provider boundary both times.
+
+    """
+    from uuid import UUID
+
+    from app.kernel.db.session import Session
+    from app.kernel.prompts.models import PromptTemplateRepository
+
+    override = (
+        "SERIENEXTRAKT\n\n{{ purpose_line }}\n\nChapter: {{ chapter_title }}\n{{ sources }}\n"
+    )
+    async with _client() as client:
+        series = await client.post("/api/writing/series", json={"title": "Echo"})
+        assert series.status_code == 201, series.text
+        series_id = series.json()["id"]
+        novel_id, chapter_id = await _chapter(client)
+        linked = await client.patch(
+            f"/api/writing/novels/{novel_id}",
+            json={"series_id": series_id, "series_volume": 1},
+        )
+        assert linked.status_code == 200, linked.text
+        async with Session() as session:
+            await PromptTemplateRepository(session, LOCAL_USER_ID).save(
+                "knowledge.extract-entities", override, None, series_id=UUID(series_id)
+            )
+            await session.commit()
+        first_job = await _enqueue_extraction(client, novel_id, chapter_id)
+        assert await _run_lane_once() is True
+        first_done = (await client.get(f"/api/jobs/{first_job}")).json()
+        assert first_done["status"] == "done", first_done
+
+        opted = await client.patch(
+            f"/api/writing/novels/{novel_id}",
+            json={"inherit_series_voice": False},
+        )
+        assert opted.status_code == 200, opted.text
+        second_job = await _enqueue_extraction(client, novel_id, chapter_id)
+        assert await _run_lane_once() is True
+        second_done = (await client.get(f"/api/jobs/{second_job}")).json()
+        assert second_done["status"] == "done", second_done
+
+    async with Session() as session:
+        rows = (await session.execute(text("SELECT prompt_text FROM llm_calls ORDER BY id"))).all()
+    assert len(rows) == 2
+    assert all(row.prompt_text is not None and "SERIENEXTRAKT" in row.prompt_text for row in rows)
 
 
 def test_the_extraction_contract_refuses_a_render_that_loses_purpose_or_payload() -> None:

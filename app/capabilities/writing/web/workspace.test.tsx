@@ -51,7 +51,7 @@ vi.mock("@shell/lib/api/sse", async (importOriginal) => {
 });
 
 import type { Editor } from "@tiptap/core";
-import type { Chapter, Scene, Storyboard } from "@shell/lib/api/client";
+import type { Chapter, Novel, Scene, Storyboard } from "@shell/lib/api/client";
 import type { Catalog } from "@shell/lib/generated/catalogs";
 import { queryClient } from "@shell/lib/query";
 import { apiMock, reply } from "@shell/lib/test/api";
@@ -85,6 +85,7 @@ import {
   useSessionWords,
   useStoryboardQuery,
   useUpdateChapter,
+  useUpdateNovel,
   useUpdateScene,
   useZenTimer,
 } from "./workspace";
@@ -116,6 +117,24 @@ function sceneRow(overrides: Partial<Scene> & { id: string; chapter_id: string }
     body_version: "v-default",
     created_at: "2026-11-01T10:00:00Z",
     updated_at: "2026-11-10T10:00:00Z",
+    ...overrides,
+  };
+}
+
+function novelRow(overrides: Partial<Novel> = {}): Novel {
+  return {
+    id: "n1",
+    title: "Band Eins",
+    genre: null,
+    blurb: null,
+    author: null,
+    language: null,
+    chapter_count: 1,
+    word_count: 0,
+    created_at: "2026-11-01T10:00:00Z",
+    updated_at: "2026-11-10T10:00:00Z",
+    last_exported_at: null,
+    inherit_series_voice: true,
     ...overrides,
   };
 }
@@ -510,6 +529,31 @@ describe("the CRUD mutations", () => {
     expect(invalidated).toContainEqual(["chapters", "n1"]);
     expect(invalidated).toContainEqual(["planning", "scenes", "c1"]);
     expect(invalidated).toContainEqual(["planning", "storyboard", "n1"]);
+  });
+
+  it("a membership change refreshes the series family beside novels and knowledge (HeyDeer H5)", async () => {
+    api.PATCH.mockResolvedValue(
+      reply.patch("/api/writing/novels/{novel_id}", 200, novelRow({ series_id: "se1", series_volume: 1 })),
+    );
+    const { result } = renderHook(() => useUpdateNovel("n1"), { wrapper });
+    await result.current.mutateAsync({ series_id: "se1", series_volume: 1 });
+    expect(api.PATCH).toHaveBeenCalledWith("/api/writing/novels/{novel_id}", {
+      params: { path: { novel_id: "n1" } },
+      body: { series_id: "se1", series_volume: 1 },
+    });
+    expect(invalidated).toContainEqual(["novels"]);
+    expect(invalidated).toContainEqual(["knowledge", "entities"]);
+    expect(invalidated).toContainEqual(["series"]);
+  });
+
+  it("a plain metadata edit never reaches the series family (HeyDeer H5)", async () => {
+    api.PATCH.mockResolvedValue(
+      reply.patch("/api/writing/novels/{novel_id}", 200, novelRow({ title: "Neu" })),
+    );
+    const { result } = renderHook(() => useUpdateNovel("n1"), { wrapper });
+    await result.current.mutateAsync({ title: "Neu" });
+    expect(invalidated).toContainEqual(["novels"]);
+    expect(invalidated).not.toContainEqual(["series"]);
   });
 
   it("deleteChapter removes the row, asks the structure family and retires the dead scene list", async () => {

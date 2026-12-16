@@ -21,6 +21,7 @@ gain.
 import json
 from collections.abc import Sequence  # noqa: TC003
 from typing import Final
+from uuid import UUID  # noqa: TC003
 
 from app.capabilities.chat.repository import EntityRosterRepository, NovelRepository
 from app.kernel.contracts.models import Entity  # noqa: TC001
@@ -360,12 +361,20 @@ async def _assemble_interview(context: LiveTestContext) -> AssembledContext:
         shown = entities[:ROSTER_LIMIT]
         variables["roster"] = roster_for_prompt(shown, cut)
         roster_count = len(shown)
+    derived: UUID | None = None
+    if context.novel_id is not None:
+        voice = await NovelRepository(context.session, context.user_id).series_voice(
+            context.novel_id
+        )
+        derived = voice[0] if voice is not None and voice[1] else None
+    series_id = context.series_id if context.series_id is not None else derived
     prompt = await render(
         context.session,
         context.user_id,
         INTERVIEW_KEY,
         variables,
         novel_id=context.novel_id,
+        series_id=series_id,
         source=context.source,
     )
     return AssembledContext(
@@ -458,12 +467,20 @@ async def _assemble_free(context: LiveTestContext) -> AssembledContext:
         vector, RETRIEVAL_LIMIT, generation
     )
     variables["sources"] = sources_block(passages)
+    free_derived: UUID | None = None
+    if context.novel_id is not None:
+        free_voice = await NovelRepository(context.session, context.user_id).series_voice(
+            context.novel_id
+        )
+        free_derived = free_voice[0] if free_voice is not None and free_voice[1] else None
+    free_series_id = context.series_id if context.series_id is not None else free_derived
     prompt = await render(
         context.session,
         context.user_id,
         FREE_CHAT_KEY,
         variables,
         novel_id=context.novel_id,
+        series_id=free_series_id,
         source=context.source,
     )
     return AssembledContext(

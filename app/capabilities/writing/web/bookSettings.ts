@@ -6,9 +6,10 @@ import { GENRE_PILLS, joinGenres, TARGET_WORDS_MAX } from "./newBook";
  * The book-settings dialog's pure model (W4 Task 19) — the parsing and
  * joining the form rides, beside the new-book dialog's own model
  * (newBook.ts): the word-goal fields accept the locale's thousands
- * separators and answer to the column's shared bounds, the genre pills
- * round-trip the one joined string without losing a free-text part, and
- * the series select resolves the book's link against the user's list.
+ * separators and answer to the column's shared bounds, and the genre pills
+ * round-trip the one joined string without losing a free-text part. The
+ * series link binds by the novel's own series_id (NovelRead carries it
+ * since Contract 2.6); no title lookup stands here anymore.
  *
  * Pure: no React, no state, no server writes. The dialog holds its
  * answers in component state — the dirty rule compares them against the
@@ -62,17 +63,6 @@ export function joinGenresWithRest(pills: readonly string[], rest: string): stri
   return joined === "" ? null : joined;
 }
 
-/** The book's series link as the select's value: the list row whose title
- *  the novel carries (NovelRead joins the title, not the id). A link whose
- *  series is gone — or no link at all — is the standalone option (null). */
-export function seriesIdForTitle(
-  series: readonly { id: string; title: string }[],
-  seriesTitle: string | null,
-): string | null {
-  if (seriesTitle === null) return null;
-  return series.find((row) => row.title === seriesTitle)?.id ?? null;
-}
-
 /** A volume input's answer: empty is the honest unset, a whole number
  *  from one up to the Integer column's ceiling (WORD_GOAL_MAX, the
  *  target's bound — the service refuses the same range) the volume,
@@ -106,6 +96,8 @@ export type NovelBaseline = {
   ai_role: string | null;
   canon_strictness: number | null;
   series_volume: number | null;
+  series_id: string | null;
+  inherit_series_voice: boolean;
 };
 
 /** What a baseline is read from — the novel row's shape (NovelRead), the
@@ -123,6 +115,8 @@ export type NovelBaselineSource = {
   ai_role?: string | null;
   canon_strictness?: number | null;
   series_volume?: number | null;
+  series_id?: string | null;
+  inherit_series_voice?: boolean | null;
 };
 
 /** The stored answers as one snapshot — the form's mount seed and the
@@ -141,6 +135,8 @@ export function novelBaseline(row: NovelBaselineSource): NovelBaseline {
     ai_role: row.ai_role ?? null,
     canon_strictness: row.canon_strictness ?? null,
     series_volume: row.series_volume ?? null,
+    series_id: row.series_id ?? null,
+    inherit_series_voice: row.inherit_series_voice ?? true,
   };
 }
 
@@ -166,6 +162,8 @@ export function sameNovelBaseline(a: NovelBaseline, b: NovelBaseline): boolean {
     a.dramatic_form === b.dramatic_form &&
     a.ai_role === b.ai_role &&
     a.canon_strictness === b.canon_strictness &&
-    a.series_volume === b.series_volume
+    a.series_volume === b.series_volume &&
+    a.series_id === b.series_id &&
+    a.inherit_series_voice === b.inherit_series_voice
   );
 }

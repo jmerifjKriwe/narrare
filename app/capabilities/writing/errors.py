@@ -247,3 +247,52 @@ class CommentAmbiguousError(DomainError):
 
     def response_detail(self) -> dict[str, object]:
         return {"detail": str(self), "candidates": self.candidates}
+
+
+class SeriesNotFoundError(NotFoundError):
+    """The series does not exist or belongs to another user — one answer,
+    the novel's absence rule (404)."""
+
+    def __init__(self, message: str = "series not found") -> None:
+        super().__init__(message)
+
+
+class DuplicateSeriesVolumeError(DomainError):
+    """Another volume of this series already carries that number —
+    one number per series (Contract 2.6, Decision 4 = A). The database's
+    partial unique index is the backstop; this is its named 409."""
+
+    status = 409
+
+    def __init__(self, message: str = "series volume already exists") -> None:
+        super().__init__(message)
+
+
+class SeriesCanonConflictError(DomainError):
+    """Deleting a series that still owns shared canon needs the caller's
+    explicit choice (Contract 2.6, Decision 3 = A): the 409 body carries
+    the real count and the blockers (the kernel's per-volume counts) so
+    the surface can name what stands in the way instead of guessing.
+    The delete path refuses while the count stands, and the unlink door
+    answers with the same body while this novel's overlays or edges into
+    the old series' canon stand."""
+
+    status = 409
+
+    def __init__(
+        self,
+        canon_count: int = 0,
+        *,
+        blockers: list[dict[str, object]] | None = None,
+        message: str = "series still owns canon",
+    ) -> None:
+        super().__init__(message)
+        self.canon_count = canon_count
+        self.blockers = blockers or []
+
+    def response_body(self) -> dict[str, object]:
+        return {
+            "detail": str(self),
+            "canon_count": self.canon_count,
+            "blockers": self.blockers,
+        }

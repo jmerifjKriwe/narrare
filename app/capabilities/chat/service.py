@@ -11,6 +11,7 @@ from app.capabilities.chat.prompts import (
     novel_variables,
     sources_block,
 )
+from app.capabilities.chat.repository import NovelRepository
 from app.kernel.embeddings import (
     AiDisabled,
     EmbeddingProvider,
@@ -75,13 +76,17 @@ class ChatService:
         question — for a regenerate, the stored question it answers again —
         and retrieval rides the shared default limit. The render walks the
         effective chain at the novel's scope, so a novel override re-voices
-        the free chat for that novel alone; a refused render raises
+        the free chat for that novel alone, and the series tier (Contract
+        2.6) stands behind it while the novel inherits the series voice;
+        a refused render raises
         `PromptRenderError` for the lane's prompt-refused frame.
         """
         embeddings = require_embedding_provider(self.embeddings)
         generation = await active_generation(self.session, self.user_id)
         [vector] = await embeddings.embed([question], role="query")
         passages = await self.passages.search(vector, RETRIEVAL_LIMIT, generation)
+        voice = await NovelRepository(self.session, self.user_id).series_voice(novel_id)
+        series_id = voice[0] if voice is not None and voice[1] else None
         prompt = await render(
             self.session,
             self.user_id,
@@ -93,5 +98,6 @@ class ChatService:
                 "transcript": transcript,
             },
             novel_id=novel_id,
+            series_id=series_id,
         )
         return prompt, passages

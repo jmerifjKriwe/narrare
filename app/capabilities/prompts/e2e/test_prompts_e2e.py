@@ -24,6 +24,7 @@ clears the axe WCAG A/AA floor, light and dark.
 import re
 from typing import TYPE_CHECKING
 
+import httpx
 import pytest
 from playwright.sync_api import Locator, Page, expect
 
@@ -38,7 +39,7 @@ from app.capabilities.prompts.e2e.helpers import (
     write_scene,
 )
 from app.kernel.testing.a11y import assert_accessible
-from app.kernel.testing.stack import WEB_URL
+from app.kernel.testing.stack import API_URL, WEB_URL
 from app.kernel.testing.texts import t
 from app.kernel.testing.viewport import assert_page_fits
 
@@ -55,6 +56,8 @@ GLOBAL_STANDARD = t("prompts.catalog.globalStandard")
 GLOBAL_OVERRIDE = t("prompts.catalog.globalOverride")
 ONLY_GLOBAL = t("prompts.catalog.globalOnly")
 INHERITS = "Dead Signal: erbt Global"
+INHERITS_SERIES = "Serienband: erbt Reihe"
+SERIES_STATE = t("prompts.editor.overrideActive.series")
 NOVEL_OVERRIDE = "Dead Signal: Eigener Override aktiv"
 BADGE_ONE = "1 roman-spezifischer Override aktiv"
 SCOPE_GLOBAL = t("prompts.scope.global")
@@ -472,3 +475,34 @@ def test_the_prompts_page_holds_one_main_landmark(page: Page, installed: Stack) 
     # row wrap instead of widening the page (the audit's clipped cells).
     page.set_viewport_size({"width": 320, "height": 900})
     assert_page_fits(page)
+
+
+def test_a_member_volume_inherits_the_series_face_in_the_editor(
+    page: Page, installed: Stack
+) -> None:
+    """Fix round 1 (I-1): a volume that inherits its series' voice reads the
+    series tier in the prompts editor — the catalog mark says it inherits
+    the series and the editor's state card names the series override in
+    force, instead of claiming the global tier or no deviation."""
+    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+        series = client.post("/api/writing/series", json={"title": "Reihenname"})
+        assert series.status_code == 201, series.text
+        series_id = str(series.json()["id"])
+        saved = client.put(
+            "/api/prompts/writing.continuation",
+            json={"content": HONEST_DRAFT, "series_id": series_id},
+        )
+        assert saved.status_code == 200, saved.text
+    novel_id = create_novel("Serienband")
+    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+        linked = client.patch(
+            f"/api/writing/novels/{novel_id}",
+            json={"series_id": series_id, "series_volume": 1},
+        )
+        assert linked.status_code == 200, linked.text
+
+    goto_prompts(page)
+    _select_novel(page, novel_id)
+    expect(_card(page, "writing.continuation").get_by_text(INHERITS_SERIES)).to_be_visible()
+    expect(_editor(page).get_by_test_id("editor-state")).to_contain_text(SERIES_STATE)
+    assert_accessible(page)

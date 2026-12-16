@@ -6,7 +6,8 @@ override is replaced in place (:meth:`PromptTemplateRepository.save`), so no
 row id or timestamp survives a save. The fingerprint is therefore SHA-256
 over the canonical JSON of the key's include closure's ``(key, effective
 source)`` pairs, each source picked by the same chain the render walks —
-the novel's override, else the global one, else the bundled template
+the novel's override, else the series one in a series context, else the
+global one, else the bundled template
 (:func:`app.kernel.prompts.rendering.render`). The closure follows the
 template's own ``{% include %}`` targets through the Jinja AST, cycle-safe,
 so an included key's override moves the including key's fingerprint — the
@@ -88,12 +89,14 @@ async def _closure_pairs(
     key: str,
     novel_id: UUID | None,
     seen: set[str],
+    series_id: UUID | None = None,
 ) -> list[tuple[str, str]]:
     """The key's ``(key, effective source)`` pairs, includes walked depth-first.
 
     The effective source is the same pick
     :func:`app.kernel.prompts.rendering.render` makes — the novel's override,
-    else the global one, else the bundled template. ``seen`` keeps the walk
+    else the series one when a series context rides, else the global one,
+    else the bundled template. ``seen`` keeps the walk
     cycle-safe: a key that includes itself (directly or through a chain)
     contributes its pair once and recurses no further, the guard's
     ``include-cycle`` at fingerprint time instead of render time.
@@ -114,19 +117,21 @@ async def _closure_pairs(
         return []
     seen.add(key)
     repository = PromptTemplateRepository(session, user_id)
-    override = await repository.effective(key, novel_id)
+    override = await repository.effective(key, novel_id, series_id=series_id)
     # The same pick :func:`app.kernel.prompts.rendering.render` makes.
     source = override.content if override is not None else get_registry().spec(key).template
     pairs = [(key, source)]
     for name in _include_targets(source):
         try:
-            override = await repository.effective(name, novel_id)
+            override = await repository.effective(name, novel_id, series_id=series_id)
             if override is None:
                 # The pick the loader's callback makes: the registry's
                 # KeyError for a name the chain has no source for is the
                 # refusal's underlying cause.
                 get_registry().spec(name)
-            pairs.extend(await _closure_pairs(session, user_id, name, novel_id, seen))
+            pairs.extend(
+                await _closure_pairs(session, user_id, name, novel_id, seen, series_id=series_id)
+            )
         except KeyError as error:
             raise PromptRenderError(
                 "include-missing",
@@ -137,18 +142,24 @@ async def _closure_pairs(
 
 
 async def prompt_sources(
-    session: AsyncSession, user_id: UUID, key: str, novel_id: UUID | None
+    session: AsyncSession,
+    user_id: UUID,
+    key: str,
+    novel_id: UUID | None,
+    series_id: UUID | None = None,
 ) -> dict[str, str]:
     """The closure's effective sources as one map: key → the chain's pick.
 
     The same walk :func:`prompt_fingerprint` hashes — the novel's override,
-    else the global one, else the bundled template, includes followed and
-    cycle-safe. Built once, it is the snapshot a run can both fingerprint and
-    render from, so an override saved after the snapshot cannot move the
-    provider prompt away from the recorded ``prompt_version``. Read-only: no
-    write here, the caller owns the transaction.
+    else the series one when a series context rides, else the global one,
+    else the bundled template, includes followed and cycle-safe. Built
+    once, it is the snapshot a run can both fingerprint and render from,
+    so an override saved after the snapshot cannot move the provider
+    prompt away from the recorded ``prompt_version`` (Rule 7: a series
+    override a versioned run asked under is in its fingerprint).
+    Read-only: no write here, the caller owns the transaction.
     """
-    return dict(await _closure_pairs(session, user_id, key, novel_id, set()))
+    return dict(await _closure_pairs(session, user_id, key, novel_id, set(), series_id=series_id))
 
 
 async def prompt_fingerprint(
@@ -156,6 +167,7 @@ async def prompt_fingerprint(
     user_id: UUID,
     key: str,
     novel_id: UUID | None,
+    series_id: UUID | None = None,
     *,
     sources: Mapping[str, str] | None = None,
 ) -> str:
@@ -169,7 +181,7 @@ async def prompt_fingerprint(
     the transaction.
     """
     if sources is None:
-        sources = await prompt_sources(session, user_id, key, novel_id)
+        sources = await prompt_sources(session, user_id, key, novel_id, series_id=series_id)
     ordered = sorted(sources.items(), key=lambda pair: pair[0])
     # The canonical-JSON rule the run record's other fingerprints share
     # (app.kernel.evidence.hashing._sha256_json), applied to the pair list.

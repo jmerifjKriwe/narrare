@@ -532,8 +532,11 @@ export function useUpdateEntity(
       if (!response.ok || !data) throw refused("update refused", response, error);
       return data;
     },
-    onSettled: (_data, _error, input) => {
-      void invalidateEntities(novelId);
+    onSettled: (data, _error, input) => {
+      // A canon-row correction moves every member volume (IMPORTANT 1:
+      // family-wide on the series tier, per-novel otherwise; the family
+      // width subsumes the per-novel invalidation the voice profile rode).
+      invalidateCanonWrite(novelId, isSeriesTier(data));
       // A retype may have deleted the profile: its read must re-ask.
       void queryClient.invalidateQueries({
         queryKey: ["knowledge", "voice-profile", input.entityId],
@@ -543,17 +546,27 @@ export function useUpdateEntity(
   });
 }
 
-/** Delete an entity and invalidate the novel's entity list on success or failure. */
+/** Delete an entity and invalidate on success or failure: the novel's
+ *  list, family-wide when the row stood in the series tier (its other
+ *  volumes showed it too). The typed 409's blockers ride the throw, so
+ *  the delete dialog names what still references a canon row. */
 export function useDeleteEntity(novelId: string): UseMutationResult<void, Error, string> {
   return useMutation({
     mutationFn: async (entityId: string) => {
       const { error, response } = await client.DELETE("/api/knowledge/entities/{entity_id}", {
         params: { path: { entity_id: entityId } },
       });
-      if (!response.ok) throw refused("delete refused", response, error);
+      if (!response.ok) {
+        const body = error as { blockers?: unknown; canon_count?: unknown } | null;
+        throw new ApiError("delete refused", {
+          status: response.status,
+          detail: (error as { detail?: unknown } | null | undefined)?.detail,
+          extra: { blockers: body?.blockers, canonCount: body?.canon_count },
+        });
+      }
     },
-    onSettled: () => {
-      void invalidateEntities(novelId);
+    onSettled: (_data, _error, entityId) => {
+      invalidateCanonWrite(novelId, cachedRowIsSeriesTier(entityId));
       // The deleted row's edges cascade: every card that showed one of
       // them must ask again, whoever's end it stood on.
       void queryClient.invalidateQueries({ queryKey: ["knowledge", "relations"] });
@@ -575,8 +588,11 @@ export function useMergeEntities(
       if (!response.ok || !data) throw refused("merge refused", response, error);
       return data;
     },
-    onSettled: (_data, _error, input) => {
-      void invalidateEntities(novelId);
+    onSettled: (data, _error, input) => {
+      invalidateCanonWrite(
+        novelId,
+        isSeriesTier(data) || cachedRowIsSeriesTier(input.sourceId),
+      );
       // The merge re-points the source's edges to the target: cards on
       // either end of a moved edge must ask again.
       void queryClient.invalidateQueries({ queryKey: ["knowledge", "relations"] });
@@ -587,6 +603,110 @@ export function useMergeEntities(
       });
       void queryClient.invalidateQueries({
         queryKey: ["knowledge", "voice-profile", input.targetId],
+      });
+      void invalidateNovelShelf();
+    },
+  });
+}
+
+/**
+ * Promote a volume entity into its novel's series canon (Contract 2.6).
+ * The settle invalidates the entity and relation families plus the
+ * shelf — the row changes tier in every member volume's effective
+ * canon, so no surface may keep reading the volume face. A 409 (the
+ * novel stands alone, the row is canon or an overlay) rides the throw.
+ */
+export function usePromoteEntity(
+  novelId: string,
+): UseMutationResult<Entity, Error, string> {
+  return useMutation({
+    mutationFn: async (entityId: string) => {
+      const { data, error, response } = await client.POST(
+        "/api/knowledge/entities/{entity_id}/promote",
+        { params: { path: { entity_id: entityId } } },
+      );
+      if (!response.ok || !data) throw refused("promote refused", response, error);
+      return data;
+    },
+    onSettled: () => {
+      // Promote is series-tier by definition: family-wide, so a sibling
+      // volume never reads its pre-promote face from cache.
+      invalidateCanonWrite(novelId, true);
+      void queryClient.invalidateQueries({ queryKey: ["knowledge", "relations"] });
+      void invalidateNovelShelf();
+    },
+  });
+}
+
+/**
+ * Demote a series canon row into this volume (Contract 2.6). The 409
+ * conflict body — blockers per volume — rides the throw in its extra
+ * facts (blockers and canonCount beside the status), not in detail,
+ * so the dossier names what still references the canon instead
+ * of a generic failure.
+ */
+export function useDemoteEntity(
+  novelId: string,
+): UseMutationResult<Entity, Error, string> {
+  return useMutation({
+    mutationFn: async (entityId: string) => {
+      const { data, error, response } = await client.POST(
+        "/api/knowledge/entities/{entity_id}/demote",
+        {
+          params: { path: { entity_id: entityId } },
+          body: { target_novel_id: novelId },
+        },
+      );
+      if (!response.ok || !data) {
+        // The 409's blockers ride the throw as facts: the dossier names
+        // the referencing volumes' count instead of a generic failure.
+        const body = error as { blockers?: unknown; canon_count?: unknown } | null;
+        throw new ApiError("demote refused", {
+          status: response.status,
+          detail: (error as { detail?: unknown } | null | undefined)?.detail,
+          extra: { blockers: body?.blockers, canonCount: body?.canon_count },
+        });
+      }
+      return data;
+    },
+    onSettled: () => {
+      // Demote leaves every member volume's effective canon: family-wide.
+      invalidateCanonWrite(novelId, true);
+      void queryClient.invalidateQueries({ queryKey: ["knowledge", "relations"] });
+      void invalidateNovelShelf();
+    },
+  });
+}
+
+/**
+ * Customize series canon for this volume: create the overlay shadowing
+ * the canon row (Contract 2.6). The overlay starts as a copy of the
+ * canon; the dossier selects it on success so the writer edits the
+ * volume's own text from there.
+ */
+export function useCreateOverlay(
+  novelId: string,
+): UseMutationResult<Entity, Error, string> {
+  return useMutation({
+    mutationFn: async (canonEntityId: string) => {
+      const { data, error, response } = await client.POST(
+        "/api/knowledge/novels/{novel_id}/entities/{canon_entity_id}/override",
+        {
+          params: { path: { novel_id: novelId, canon_entity_id: canonEntityId } },
+          body: {},
+        },
+      );
+      if (!response.ok || !data) throw refused("customize refused", response, error);
+      return data;
+    },
+    onSettled: () => {
+      void invalidateEntities(novelId);
+      // The overlay hides the canon row in this volume, so the novel's
+      // graph edges into that row must re-read too (HeyDeer H6): the
+      // exact novel-relations key useNovelRelationsQuery reads under,
+      // beside the shelf — dossiers stop showing the hidden canon.
+      void queryClient.invalidateQueries({
+        queryKey: ["knowledge", "relations", "novel", novelId],
       });
       void invalidateNovelShelf();
     },
@@ -716,6 +836,39 @@ export function useUpdateVoiceProfile(): UseMutationResult<
  *  out of it, so one invalidation refreshes both. */
 function invalidateEntities(novelId: string): void {
   void queryClient.invalidateQueries({ queryKey: ["knowledge", "entities", novelId] });
+}
+
+/** Whether a row stands in the series tier: canon rows carry scope
+ *  "series" (and a series_id) on every read since Contract 2.6. */
+function isSeriesTier(row: Entity | undefined): boolean {
+  return row != null && (row.scope === "series" || row.series_id != null);
+}
+
+/** The tier of a cached row across every novel's entity list - the
+ *  delete door's only tier read, its 204 carrying no body (fix round 1,
+ *  IMPORTANT 1): a series-tier delete must reach the other volumes
+ *  whose caches still show the row. */
+function cachedRowIsSeriesTier(entityId: string): boolean {
+  const lists = queryClient.getQueriesData<Entity[]>({ queryKey: ["knowledge", "entities"] });
+  return lists.some(([, rows]) =>
+    (rows ?? []).some((row) => row.id === entityId && isSeriesTier(row)),
+  );
+}
+
+/** Invalidate a canon write at its family's width (fix round 1,
+ *  IMPORTANT 1): a series-tier mutation moves every member volume's
+ *  effective canon, so the whole entities family (per-novel keys) and
+ *  the series family (the canvas's canon list rides it) go stale
+ *  together - a per-novel key would leave a sibling volume reading its
+ *  pre-promote face for the cache's staleTime. A volume-tier write
+ *  stays per-novel. */
+function invalidateCanonWrite(novelId: string, seriesTier: boolean): void {
+  if (seriesTier) {
+    void queryClient.invalidateQueries({ queryKey: ["knowledge", "entities"] });
+    void queryClient.invalidateQueries({ queryKey: ["series"] });
+  } else {
+    invalidateEntities(novelId);
+  }
 }
 
 /** The three knowledge views of a novel go stale together: a review

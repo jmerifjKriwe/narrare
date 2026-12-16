@@ -286,8 +286,9 @@ subject additionally needs:
 
 `id`, `user_id` (UserOwned), `subject_kind` (`author`|`character`, check
 constraint), `entity_id` FK→entities CASCADE (character only, `NOT NULL`
-there), `novel_id` FK→novels CASCADE (character: copied from the entity,
-immutable; author: `NULL` = user-wide default), `origin`
+there), `novel_id` FK→novels CASCADE (character: follows the entity's
+current novel, or `NULL` while it belongs to series canon under Contract
+2.6; author: `NULL` = user-wide default), `origin`
 (`user`|`ai`|`derived`, default `user`), `prompt_key`, `prompt_version`,
 `shape_version` (`String(64)`, `NOT NULL`, default `voice-profile/1`; the
 row-shape id — never the response-schema fingerprint a run records,

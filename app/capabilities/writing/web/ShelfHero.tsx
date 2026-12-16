@@ -41,7 +41,7 @@ import { progress } from "./shelf";
 import { ProgressTrack, StatusPill } from "./ShelfBookCard";
 import { ShelfQuickMenu } from "./ShelfQuickMenu";
 import { lastEditedEntry, orderedSceneEntries, scenesByChapterFrom, useChapterScenes } from "./workspace";
-import { SERIF } from "@shell/ui/card";
+import { FOCUS, SERIF } from "@shell/ui/card";
 
 export function ShelfHero({ novel }: { novel: Novel }) {
   const t = useTranslation();
@@ -58,6 +58,15 @@ export function ShelfHero({ novel }: { novel: Novel }) {
     scenesByChapterFrom(chapters.data ?? [], sceneResults),
   );
   const lastEdited = lastEditedEntry(entries);
+  const seriesLabel =
+    novel.series_title == null
+      ? null
+      : novel.series_volume != null
+        ? t("writing.shelf.hero.series", {
+            series: novel.series_title,
+            volume: novel.series_volume,
+          })
+        : novel.series_title;
   const writeLabel =
     lastEdited !== null
       ? t("writing.shelf.hero.writeScene", {
@@ -94,15 +103,18 @@ export function ShelfHero({ novel }: { novel: Novel }) {
               </h2>
               {/* The series line when the book belongs to one; the genre
                   when it stands alone; nothing when neither is answered. */}
-              {novel.series_title != null ? (
-                <span className="text-label text-muted">
-                  {novel.series_volume != null
-                    ? t("writing.shelf.hero.series", {
-                        series: novel.series_title,
-                        volume: novel.series_volume,
-                      })
-                    : novel.series_title}
-                </span>
+              {seriesLabel !== null ? (
+                novel.series_id != null ? (
+                  <Link
+                    to="/series/$seriesId"
+                    params={{ seriesId: novel.series_id }}
+                    className={`text-label text-muted underline-offset-2 transition-colors hover:text-foreground hover:underline ${FOCUS} rounded-[var(--radius-sm)]`}
+                  >
+                    {seriesLabel}
+                  </Link>
+                ) : (
+                  <span className="text-label text-muted">{seriesLabel}</span>
+                )
               ) : novel.genre != null ? (
                 <span className="text-label text-muted">{novel.genre}</span>
               ) : null}

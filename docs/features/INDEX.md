@@ -179,7 +179,8 @@ roadmap's design-debt section.
 | Cover, blurb and marketing | The selling surface of a finished book | `designed` | `3` |
 | Exposé and pitch | The book pitched to agents and publishers | `designed` | `3` |
 | Agency submissions | Track who has what, and when | `designed` | `3` |
-| Series (SERIES-001…004) | Volumes as one work: shared canon, voice, drift check | `designed` | `3` |
+| Series (SERIES-001…004) | Volumes as one work: shared canon and voice inheritance | `live` | `2` |
+| Series drift check | Cross-volume drift check against the series voice baseline | `designed` | `3` |
 
 ## Settings, prompts and shell
 

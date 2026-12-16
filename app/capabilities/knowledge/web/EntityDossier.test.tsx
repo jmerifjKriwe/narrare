@@ -66,6 +66,7 @@ function entityRow(overrides: Partial<Entity> & { id: string; name: string }): E
     created_at: "2026-11-18T10:00:00Z",
     updated_at: "2026-11-18T10:00:00Z",
     ...overrides,
+    scope: overrides.scope ?? "volume",
   };
 }
 
@@ -327,5 +328,126 @@ describe("Task 7 fix round 1: the relation-row door keeps its hit area without a
     const door = [...dossier.querySelectorAll("button")].find((button) => button.className.includes("flex-1"));
     expect(door).toBeTruthy();
     expect(door!.className).toContain("min-h-6");
+  });
+});
+
+describe("the demote refusal names its target when only this volume blocks (round 2)", () => {
+  it("renders the localized target line over the other-volumes count line", async () => {
+    const canon = entityRow({
+      id: "c1",
+      name: "Alpha",
+      novel_id: null,
+      series_id: "se1",
+      scope: "series",
+    });
+    api.POST.mockResolvedValue(
+      reply.post("/api/knowledge/entities/{entity_id}/demote", 409, {
+        detail: "series canon is still referenced by the demote target volume",
+        canon_count: 1,
+        blockers: [
+          { novel_id: NOVEL_ID, count: 1, overlay_count: 1, relation_count: 0 },
+        ],
+      }),
+    );
+    render(
+      <QueryClientProvider client={queryClient}>
+        <EntityDossier
+          entity={canon}
+          relations={[]}
+          entities={[canon]}
+          novelId={NOVEL_ID}
+          onClose={vi.fn()}
+          onSelectEntity={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByTestId("dossier-demote"));
+    const conflict = await screen.findByTestId("dossier-canon-conflict");
+    // Localized target copy (Rule 5), never the API's English detail
+    // sentence the mock still carries.
+    // HeyDeer N1: the de catalog renders the target line's singular
+    // ICU branch at count 1.
+    expect(conflict.textContent).toBe(
+      "Herabstufen blockiert: die eigene Fassung dieses Bands auf dem Kanon. Entferne sie zuerst.",
+    );
+    expect(conflict.textContent).not.toContain("demote target volume");
+    expect(conflict.textContent).not.toContain("anderen Bänden");
+  });
+
+  it("renders the plural target line when this volume's overlays alone block (HeyDeer N1)", async () => {
+    const canon = entityRow({
+      id: "c1",
+      name: "Alpha",
+      novel_id: null,
+      series_id: "se1",
+      scope: "series",
+    });
+    api.POST.mockResolvedValue(
+      reply.post("/api/knowledge/entities/{entity_id}/demote", 409, {
+        detail: "series canon is still referenced by the demote target volume",
+        canon_count: 1,
+        blockers: [
+          { novel_id: NOVEL_ID, count: 2, overlay_count: 2, relation_count: 0 },
+        ],
+      }),
+    );
+    render(
+      <QueryClientProvider client={queryClient}>
+        <EntityDossier
+          entity={canon}
+          relations={[]}
+          entities={[canon]}
+          novelId={NOVEL_ID}
+          onClose={vi.fn()}
+          onSelectEntity={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByTestId("dossier-demote"));
+    const conflict = await screen.findByTestId("dossier-canon-conflict");
+    expect(conflict.textContent).toBe(
+      "Herabstufen blockiert: die eigenen Fassungen dieses Bands auf dem Kanon. Entferne sie zuerst.",
+    );
+  });
+
+  it("renders the neutral count line when the target and another volume both block (HeyDeer N1)", async () => {
+    const canon = entityRow({
+      id: "c1",
+      name: "Alpha",
+      novel_id: null,
+      series_id: "se1",
+      scope: "series",
+    });
+    api.POST.mockResolvedValue(
+      reply.post("/api/knowledge/entities/{entity_id}/demote", 409, {
+        detail: "series canon is still referenced by the demote target volume and other volumes",
+        canon_count: 1,
+        blockers: [
+          { novel_id: NOVEL_ID, count: 1, overlay_count: 1, relation_count: 0 },
+          { novel_id: "99999999-9999-9999-9999-999999999999", count: 2, overlay_count: 0, relation_count: 2 },
+        ],
+      }),
+    );
+    render(
+      <QueryClientProvider client={queryClient}>
+        <EntityDossier
+          entity={canon}
+          relations={[]}
+          entities={[canon]}
+          novelId={NOVEL_ID}
+          onClose={vi.fn()}
+          onSelectEntity={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByTestId("dossier-demote"));
+    const conflict = await screen.findByTestId("dossier-canon-conflict");
+    // Neutral over all three references: the target's own overlay is
+    // inside the count, never attributed to "other volumes" alone.
+    expect(conflict.textContent).toBe(
+      "Herabstufen blockiert: 3 Verweise zeigen noch auf diesen Kanon. Entferne sie zuerst.",
+    );
+    expect(conflict.textContent).not.toContain("anderen Bänden");
+    expect(conflict.textContent).not.toContain("eigene Fassung");
   });
 });

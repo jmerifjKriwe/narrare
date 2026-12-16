@@ -64,6 +64,7 @@ function novelRow(overrides: Partial<Novel> = {}): Novel {
     status: "draft",
     series_title: null,
     series_volume: null,
+    inherit_series_voice: true,
     archived_at: null,
     target_words: 85000,
     ...overrides,

@@ -381,6 +381,68 @@ async def test_prepare_free_embeds_the_question_and_renders_at_novel_scope() -> 
     assert PASSAGE in prompt
 
 
+async def test_prepare_free_uses_the_series_override_only_while_the_volume_inherits() -> None:
+    """Contract 2.6 fix round: chat.free-chat threads the series tier.
+
+    A series-level override reaches prepare_free for a volume that
+
+    inherits the series voice, behind any novel override; once the
+
+    volume opts out the series tier is skipped and the bundled frame
+
+    stands again - the chat keys honour inherit_series_voice.
+
+    """
+    from app.capabilities.chat.prompts import FREE_CHAT_KEY as KEY
+    from app.capabilities.chat.service import ChatService
+    from app.kernel.contracts.models import Series
+
+    await _seed_passage()
+    novel = await _seed_novel()
+    async with Session() as session:
+        series = Series(user_id=LOCAL_USER_ID, title="Echo")
+        session.add(series)
+        await session.flush()
+        await session.execute(
+            text(
+                "UPDATE novels SET series_id = :series_id, inherit_series_voice = true "
+                "WHERE id = :novel_id"
+            ),
+            {"series_id": series.id, "novel_id": novel.id},
+        )
+        await PromptTemplateRepository(session, LOCAL_USER_ID).save(
+            KEY, "SERIENCHAT {{ question }} {{ transcript }}", None, series_id=series.id
+        )
+        await session.commit()
+
+    async def prepare() -> str:
+        async with Session() as session:
+            prompt, _passages = await ChatService(
+                session, LOCAL_USER_ID, RecordingEmbeddings()
+            ).prepare_free(
+                question=QUESTION,
+                transcript="USER: Earlier question",
+                novel_id=novel.id,
+                novel_title="The Fog",
+                novel_genre="Mystery",
+            )
+        return prompt
+
+    first = await prepare()
+    assert "SERIENCHAT" in first
+    assert QUESTION in first
+
+    async with Session() as session:
+        await session.execute(
+            text("UPDATE novels SET inherit_series_voice = false WHERE id = :novel_id"),
+            {"novel_id": novel.id},
+        )
+        await session.commit()
+    second = await prepare()
+    assert "SERIENCHAT" not in second
+    assert second.startswith("PURPOSE: free-chat")
+
+
 async def test_a_send_streams_sources_deltas_done_and_stores_the_pair() -> None:
     """(a) Sources prelude, deltas, one done; the pair stored; the audit committed.
 

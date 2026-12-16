@@ -4,7 +4,7 @@ from datetime import datetime  # noqa: TC003  Pydantic resolves these at runtime
 from typing import Any, Literal
 from uuid import UUID  # noqa: TC003
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, computed_field
 
 from app.kernel.contracts.voice_profile_schemas import (
     VoiceProfileReadBase,
@@ -321,7 +321,11 @@ class EntityRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
-    novel_id: UUID
+    # Exactly one owner (Contract 2.6): a volume row names its novel, a
+    # series canon row names its series instead - one of the two is null.
+    novel_id: UUID | None
+    series_id: UUID | None = None
+    overrides_entity_id: UUID | None = None
     name: str
     type: str
     aliases: list[str]
@@ -329,6 +333,53 @@ class EntityRead(BaseModel):
     content: str
     created_at: datetime
     updated_at: datetime
+
+    @computed_field
+    @property
+    def scope(self) -> Literal["series", "volume"]:
+        """The tier the row stands in, derived from its owner: series
+        canon rows (series_id set) read series, every novel row - plain
+        or overlay - reads volume."""
+        return "series" if self.series_id is not None else "volume"
+
+
+class EntityDemoteRequest(BaseModel):
+    """The demote's whole ask: the volume the canon row moves into. The
+    target must belong to the canon row's series, else the service
+    refuses by name (422) before any blocker arithmetic."""
+
+    target_novel_id: UUID
+
+
+class EntityOverrideCreate(BaseModel):
+    """The overlay's initial body: every field optional, an absent one
+    copies the canon row it shadows, so a bare customize starts from the
+    canon text and edits from there."""
+
+    content: str | None = None
+    aliases: list[str] | None = None
+    tags: list[str] | None = None
+
+
+class KnowledgeCanonBlockerRead(BaseModel):
+    """One volume holding against a canon move: its id, the total count
+    and the overlay/relation split behind it (the kernel CanonBlockers
+    wire shape)."""
+
+    novel_id: UUID
+    count: int
+    overlay_count: int
+    relation_count: int
+
+
+class KnowledgeCanonConflictRead(BaseModel):
+    """The 409 body of a canon conflict (demote, referenced-canon
+    delete/merge): the sentence, how much canon stands in play, and the
+    volumes whose overlays or edges reference it."""
+
+    detail: str
+    canon_count: int = 0
+    blockers: list[KnowledgeCanonBlockerRead] = []
 
 
 class EntityUpdate(BaseModel):
@@ -410,6 +461,20 @@ class EntityCreate(BaseModel):
     """
 
     novel_id: UUID
+    name: str
+    type: str
+    aliases: list[str] = Field(default_factory=list)
+    tags: list[str] = Field(default_factory=list)
+    content: str = ""
+    relations: list[RelationLine] = Field(default_factory=list)  # pyright: ignore[reportUnknownVariableType]
+
+
+class SeriesEntityCreate(BaseModel):
+    """The POST body of a series canon row: its fields and the relation
+    lines to place, the volume create's shape without a novel. The
+    values are checked by the service exactly as a volume create's are,
+    and every relation line must land inside the series' scope."""
+
     name: str
     type: str
     aliases: list[str] = Field(default_factory=list)

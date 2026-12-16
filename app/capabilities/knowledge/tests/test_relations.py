@@ -29,6 +29,7 @@ from app.capabilities.knowledge.service import (
     RelationTargetInvalidError,
 )
 from app.kernel.auth import LOCAL_USER_ID
+from app.kernel.canon import EffectiveCanonRepository
 from app.kernel.contracts.models import Chapter, Entity, EntityRelation, EntitySuggestion, Novel
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
@@ -270,12 +271,14 @@ async def test_a_relation_needs_both_ends_present_owned_and_local() -> None:
         )
         assert theirs.status_code == 404
 
-        # and so is an entity from another novel of mine
+        # an entity from another novel of mine exists but shares no story
+        # world: the scope invariant refuses it by name (422, spec 7.3) -
+        # only a missing or foreign row answers the absence's 404
         other_story = await client.post(
             f"/api/knowledge/entities/{mira.id}/relations",
             json={"to_entity_id": str(elsewhere.id), "relation_type": "kennt"},
         )
-        assert other_story.status_code == 404
+        assert other_story.status_code == 422
 
         unknown_source = await client.post(
             f"/api/knowledge/entities/{uuid4()}/relations",
@@ -910,6 +913,11 @@ async def test_a_multi_target_accept_locks_its_whole_end_set_before_placing(
     the order was {new, high} then {new, low}, the merge's opposite, and the
     same deadlock as the multi-edge create. After the fold the proposal that
     named the merged-away end skips like any target the novel cannot resolve.
+    Round 3: planning now precedes the insert (M1), so proposals
+    resolve against the pre-fold names exactly as round 1 — the
+    merged-away proposal skips at its end lock, while the accept
+    still waits out the merge at the novel lock and locks the whole
+    end set once, ascending, before placing.
     """
     novel, low, high = await _seed_merge_pair()
     async with Session() as session:
@@ -956,7 +964,7 @@ async def test_a_multi_target_accept_locks_its_whole_end_set_before_placing(
                 _rollback_on_failure(session_b, service_b.accept_suggestion(suggestion_id))
             )
             assert await _backend_is_waiting_on_a_lock(pid, task), (
-                "the accept never waited on the merge's end lock"
+                "the accept never waited on the merge's locks"
             )
             assert not task.done(), "the accept completed inside the merge's locks"
             return row
@@ -1126,6 +1134,183 @@ async def test_an_end_lock_is_key_share_not_a_key_update(monkeypatch: pytest.Mon
     assert not any("FOR NO KEY UPDATE" in statement for statement in locking)
 
 
+async def test_list_for_both_ends_binds_the_set_as_bounded_array_parameters() -> None:
+    """HeyDeer H4: list_for_both_ends binds the id set as one array per
+    end (ANY), never one parameter per id twice over. The set here is
+    67 ids — small as data, large enough that the old double IN list
+    would already show 135 parameters; the captured statement must
+    carry a bounded count (user scope plus the two arrays) while the
+    both-ends semantics and the empty-set shortcut stay identical."""
+    _novel, [anna, bert, clara] = await _seed("Anna", "Bert", "Clara")
+    async with Session() as session:
+        session.add_all(
+            [
+                EntityRelation(
+                    user_id=LOCAL_USER_ID,
+                    from_entity_id=anna.id,
+                    to_entity_id=bert.id,
+                    relation_type="kennt",
+                ),
+                EntityRelation(
+                    user_id=LOCAL_USER_ID,
+                    from_entity_id=anna.id,
+                    to_entity_id=clara.id,
+                    relation_type="kennt",
+                ),
+                EntityRelation(
+                    user_id=LOCAL_USER_ID,
+                    from_entity_id=clara.id,
+                    to_entity_id=bert.id,
+                    relation_type="kennt",
+                ),
+            ]
+        )
+        await session.commit()
+
+    async with Session() as session:
+        engine = session.get_bind()
+        captured: list[tuple[str, object]] = []
+
+        def record(
+            conn: object,
+            cursor: object,
+            statement: str,
+            parameters: object,
+            context: object,
+            executemany: bool,
+        ) -> None:
+            if "FROM entity_relations" in statement:
+                captured.append((statement, parameters))
+
+        event.listen(engine, "before_cursor_execute", record)
+        try:
+            repo = RelationRepository(session, LOCAL_USER_ID)
+            both = await repo.list_for_both_ends(
+                [anna.id, bert.id, clara.id, *[uuid4() for _ in range(64)]]
+            )
+            only_pair = await repo.list_for_both_ends([anna.id, bert.id])
+            empty = await repo.list_for_both_ends([])
+        finally:
+            event.remove(engine, "before_cursor_execute", record)
+
+    assert {(row.from_entity_id, row.to_entity_id) for row in both} == {
+        (anna.id, bert.id),
+        (anna.id, clara.id),
+        (clara.id, bert.id),
+    }
+    assert [(row.from_entity_id, row.to_entity_id) for row in only_pair] == [(anna.id, bert.id)]
+    assert empty == []
+    assert len(captured) == 2
+    for statement, parameters in captured:
+        assert "ANY" in statement
+        # User scope + one array per end, whatever the set size. An IN
+        # list would bind one parameter per id per end instead.
+        assert len(parameters) <= 3  # type: ignore[arg-type]
+
+
+async def test_two_concurrent_creates_in_one_novel_both_succeed_serially(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Round 3 M1/#1463 pin: two creates in one novel serialize on the
+    novel lock taken BEFORE either insert. The second create waits on
+    FOR UPDATE (never holding KEY SHARE from its insert's FK check),
+    lands after the first commits, and both rows stand — where the
+    insert-first order deadlocked both upgrading (40P01 abort)."""
+    novel, _targets = await _seed("Station", "Chen")
+    async with Session() as session_a, Session() as session_b:
+        service_a = KnowledgeService(session_a, LOCAL_USER_ID, FakeEmbeddingProvider())
+        service_b = KnowledgeService(session_b, LOCAL_USER_ID, FakeEmbeddingProvider())
+        pid = await session_b.scalar(text("SELECT pg_backend_pid()"))
+        task: asyncio.Task[Entity] | None = None
+        triggered = [False]
+        original_locked_novel = EffectiveCanonRepository.locked_novel
+
+        async def racing_locked_novel(
+            self: EffectiveCanonRepository, novel_id: UUID
+        ) -> Novel | None:
+            nonlocal task
+            row = await original_locked_novel(self, novel_id)
+            if self.session is not session_a or triggered[0]:
+                return row
+            triggered[0] = True
+            task = asyncio.create_task(
+                service_b.create_entity(
+                    EntityCreate(novel_id=novel.id, name="Zweite", type="character", content="")
+                )
+            )
+            assert await _backend_is_waiting_on_a_lock(pid, task), (
+                "the second create never waited on the first create's novel lock"
+            )
+            assert not task.done(), "the second create completed inside the first create's lock"
+            return row
+
+        monkeypatch.setattr(EffectiveCanonRepository, "locked_novel", racing_locked_novel)
+        first = await service_a.create_entity(
+            EntityCreate(novel_id=novel.id, name="Erste", type="character", content="")
+        )
+        assert task is not None, "the first create never took the novel lock"
+        second = await task
+        assert first.id != second.id
+
+    async with Session() as session:
+        names = (
+            await session.scalars(select(Entity.name).where(Entity.novel_id == novel.id))
+        ).all()
+        assert {"Erste", "Zweite"} <= set(names)
+
+
+async def test_batch_create_locks_its_novel_once_for_all_relation_lines() -> None:
+    """Round 3 L1 pin: a batch create with relation lines issues one
+    novel-lock statement for the whole create — the pre-locked map is
+    threaded through every line, so locking costs O(novels), not
+    O(lines x series), while still holding write locks."""
+    novel, [station, chen] = await _seed("Station", "Chen")
+    async with Session() as session:
+        engine = session.get_bind()
+        statements: list[str] = []
+
+        def record(
+            conn: object,
+            cursor: object,
+            statement: str,
+            parameters: object,
+            context: object,
+            executemany: bool,
+        ) -> None:
+            statements.append(statement)
+
+        event.listen(engine, "before_cursor_execute", record)
+        try:
+            service = KnowledgeService(session, LOCAL_USER_ID, FakeEmbeddingProvider())
+            created = await service.create_entity(
+                EntityCreate(
+                    novel_id=novel.id,
+                    name="Feld",
+                    type="location",
+                    content="",
+                    relations=[
+                        RelationLine(to_entity_id=station.id, relation_type="liegt_in"),
+                        RelationLine(to_entity_id=chen.id, relation_type="kennt"),
+                    ],
+                )
+            )
+        finally:
+            event.remove(engine, "before_cursor_execute", record)
+
+    novel_locks = [s for s in statements if "FROM novels" in s and "FOR UPDATE" in s]
+    assert len(novel_locks) == 1
+    async with Session() as session:
+        edges = (
+            await session.scalars(
+                select(EntityRelation).where(EntityRelation.from_entity_id == created.id)
+            )
+        ).all()
+        assert {(e.to_entity_id, e.relation_type) for e in edges} == {
+            (station.id, "liegt_in"),
+            (chen.id, "kennt"),
+        }
+
+
 async def test_a_retype_restarts_when_a_merge_moves_the_edge_before_its_lock(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1168,17 +1353,20 @@ async def test_a_retype_restarts_when_a_merge_moves_the_edge_before_its_lock(
         service_a = KnowledgeService(session_a, LOCAL_USER_ID, FakeEmbeddingProvider())
         service_b = KnowledgeService(session_b, LOCAL_USER_ID, FakeEmbeddingProvider())
         second_merge: asyncio.Task[Entity] | None = None
-        original_lock_end = EntityRepository.lock_end
+        original_get = RelationRepository.get
         original_edge = RelationRepository.edge
         moved_merge_done = [False]
 
-        async def racing_lock_end(self: EntityRepository, entity_id: UUID) -> Entity | None:
-            # First end lock of the retype: merge A into B first, so the
-            # retype's read (A→C) is stale before it locks anything.
+        async def racing_get(self: RelationRepository, relation_id: UUID) -> EntityRelation | None:
+            # The retype's plain read (round 2: the moved merge can no
+            # longer commit inside the lock walk — novels lock before
+            # ends — so it commits right after the read, leaving the
+            # A→C read stale before any lock is taken).
+            found = await original_get(self, relation_id)
             if self.session is session_b and not moved_merge_done[0]:
                 moved_merge_done[0] = True
                 await service_a.merge_entities(a.id, b.id)
-            return await original_lock_end(self, entity_id)
+            return found
 
         async def racing_edge(
             self: RelationRepository, from_id: UUID, to_id: UUID, relation_type: str
@@ -1202,7 +1390,7 @@ async def test_a_retype_restarts_when_a_merge_moves_the_edge_before_its_lock(
                 )
             return found
 
-        monkeypatch.setattr(EntityRepository, "lock_end", racing_lock_end)
+        monkeypatch.setattr(RelationRepository, "get", racing_get)
         monkeypatch.setattr(RelationRepository, "edge", racing_edge)
         retyped = await service_b.update_relation(moved_id, RelationPatch(relation_type="y"))
         assert second_merge is not None, "the second merge never started"
@@ -1260,17 +1448,20 @@ async def test_a_delete_restarts_when_a_merge_moves_the_edge_before_its_lock(
         service_a = KnowledgeService(session_a, LOCAL_USER_ID, FakeEmbeddingProvider())
         service_b = KnowledgeService(session_b, LOCAL_USER_ID, FakeEmbeddingProvider())
         second_merge: asyncio.Task[Entity] | None = None
-        original_lock_end = EntityRepository.lock_end
+        original_get = RelationRepository.get
         original_relation_locked = RelationRepository.locked
         moved_merge_done = [False]
 
-        async def racing_lock_end(self: EntityRepository, entity_id: UUID) -> Entity | None:
-            # First end lock of the delete: merge A into B first, so the
-            # delete's read (A→C) is stale before it locks anything.
+        async def racing_get(self: RelationRepository, relation_id: UUID) -> EntityRelation | None:
+            # The delete's plain read (round 2: the moved merge can no
+            # longer commit inside the lock walk — novels lock before
+            # ends — so it commits right after the read, leaving the
+            # A→C read stale before any lock is taken).
+            found = await original_get(self, relation_id)
             if self.session is session_b and not moved_merge_done[0]:
                 moved_merge_done[0] = True
                 await service_a.merge_entities(a.id, b.id)
-            return await original_lock_end(self, entity_id)
+            return found
 
         async def racing_relation_locked(
             self: RelationRepository, relation_id: UUID
@@ -1288,7 +1479,7 @@ async def test_a_delete_restarts_when_a_merge_moves_the_edge_before_its_lock(
                 )
             return found
 
-        monkeypatch.setattr(EntityRepository, "lock_end", racing_lock_end)
+        monkeypatch.setattr(RelationRepository, "get", racing_get)
         monkeypatch.setattr(RelationRepository, "locked", racing_relation_locked)
         await service_b.delete_relation(moved_id)
         assert second_merge is not None, "the second merge never started"

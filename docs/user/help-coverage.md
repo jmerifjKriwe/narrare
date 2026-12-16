@@ -64,6 +64,7 @@ One row per topic under each capability that ships help. Every UI capability mus
 | ai-assistant | ✓ | — | — |
 | book-settings | ✓ | — | — |
 | bookshelf | ✓ | — | — |
+| series | ✓ | — | — |
 | statistics | ✓ | — | — |
 | workspace | ✓ | — | — |
 | zen-mode | ✓ | — | — |
