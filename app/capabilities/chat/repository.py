@@ -384,3 +384,22 @@ class NovelRepository(ScopedRepository[Novel]):
         if row is None:
             return None
         return row.title, row.genre
+
+    async def series_voice(self, novel_id: UUID) -> tuple[UUID | None, bool] | None:
+        """The novel's series link and its voice opt-in, scoped to this user.
+
+        None covers an absent or foreign novel, like heading.
+        The pair is the series-tier scope a novel-scoped prompt resolves
+        under: the series id rides only while inherit_series_voice
+        stands (Contract 2.6); callers compute that one rule from the pair.
+        """
+        row = (
+            await self.session.execute(
+                select(Novel.series_id, Novel.inherit_series_voice).where(
+                    self.owned(), Novel.id == novel_id
+                )
+            )
+        ).one_or_none()
+        if row is None:
+            return None
+        return row.series_id, bool(row.inherit_series_voice)

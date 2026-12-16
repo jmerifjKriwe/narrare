@@ -50,7 +50,7 @@ type LivePhase =
   | { phase: "refused"; failure: WireError };
 
 
-export function LiveTest({ promptKey, novelId, dirty, draft, disabled }: { promptKey: string; novelId: string | null; dirty: boolean; draft: string | null; disabled: boolean }) {
+export function LiveTest({ promptKey, novelId, seriesId, dirty, draft, disabled }: { promptKey: string; novelId: string | null; seriesId: string | null; dirty: boolean; draft: string | null; disabled: boolean }) {
   const t = useTranslation();
   const [phase, setPhase] = useState<LivePhase>({ phase: "idle" });
   const controllerRef = useRef<AbortController | null>(null);
@@ -64,7 +64,11 @@ export function LiveTest({ promptKey, novelId, dirty, draft, disabled }: { promp
     setPhase({ phase: "running", context: null, answer: "" });
     void startLiveTest(
       promptKey,
-      { content: dirty ? draft : null, novel_id: novelId },
+      {
+        content: dirty ? draft : null,
+        novel_id: novelId,
+        ...(seriesId ? { series_id: seriesId } : {}),
+      },
       controller.signal,
       {
         context: (context) =>

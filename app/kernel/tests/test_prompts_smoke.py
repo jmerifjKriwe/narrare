@@ -91,8 +91,8 @@ GOLDENS: dict[str, str] = {
         'commentary. Answer with {"items": []} when the chapters agree.\n'
         "\n"
         "The story's accepted entities, as grounding:\n"
-        "Mira (character)\n"
-        "House (location)\n"
+        "[Volume] Mira (character)\n"
+        "[Volume] House (location)\n"
         "\n"
         "Chapter: Arrival\n"
         "Text:\n"

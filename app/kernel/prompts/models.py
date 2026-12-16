@@ -2,14 +2,16 @@
 
 The registry (:mod:`app.kernel.prompts.registry`) owns the bundled
 templates; these rows are the per-user delta on top of them (plan WP4 T2).
-One override lives per ``prompt_key`` either for a single novel or for the
-user at large — two scopes, two rows, never a sentinel. The scope
-constraint keeps one row per novel, and the database is the last word on
-the global tier: ``novel_id`` NULL is distinct in the constraint, so a
-partial unique index (the provider-profiles pattern) is what stops two
-global rows for one key — two concurrent saves cannot both commit. The
-repository is what the resolution step (T3) reads: the novel's row first,
-the global one behind it.
+One override lives per ``prompt_key`` for a single novel, for a single
+series (Contract 2.6), or for the user at large — three scopes, three
+rows at most, never a sentinel. The scope constraint keeps one row per
+scope, and the database is the last word on the global and series
+tiers: ``novel_id``/``series_id`` NULL is distinct in the plain
+constraint, so partial unique indexes (the provider-profiles pattern)
+stop two global or two series rows for one key — two concurrent saves
+cannot both commit. The repository is what the resolution step (T3)
+reads: the novel's row first, the series row behind it (when the caller
+carries a series context), the global one behind that.
 """
 
 import hashlib
@@ -17,6 +19,7 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
+    CheckConstraint,
     ColumnElement,
     DateTime,
     ForeignKey,
@@ -43,12 +46,13 @@ def content_hash(content: str) -> str:
 
 
 class PromptTemplate(UserOwned):
-    """One user's override for one bundled prompt key, global or per novel.
+    """One user's override for one bundled prompt key, in one scope.
 
-    ``novel_id`` NULL is the global tier: the override stands for every
-    novel the user has. A deleted novel cascades its rows at the database,
-    and what remains is the global tier — the override chain's story (T3),
-    not the table's.
+    ``novel_id`` set is the per-novel tier, ``series_id`` set the
+    per-series tier (Contract 2.6), both NULL the global tier: the
+    override stands for every novel the user has. A deleted novel or
+    series cascades its rows at the database, and what remains is the
+    override chain's story (T3), not the table's.
     """
 
     __tablename__ = "prompt_templates"
@@ -56,22 +60,46 @@ class PromptTemplate(UserOwned):
         UniqueConstraint(
             "user_id", "novel_id", "prompt_key", name="uq_prompt_templates_novel_scope"
         ),
+        # At most one scope per row (Contract 2.6): a novel override is
+        # never also a series override — the naming convention expands
+        # the suffix to ``ck_prompt_templates_at_most_one_scope``.
+        CheckConstraint(
+            "novel_id IS NULL OR series_id IS NULL",
+            name="at_most_one_scope",
+        ),
         # One global override per key, decided by the database: the
         # constraint above cannot see two NULLs as equal, so this partial
         # index is the last word — two concurrent creates cannot both
-        # commit (F-11's shape at app/kernel/llm/models.py).
+        # commit (F-11's shape at app/kernel/llm/models.py). Global
+        # means no scope at all: a series row is never the global tier.
         Index(
             "uq_prompt_templates_one_global_per_key",
             "user_id",
             "prompt_key",
             unique=True,
-            postgresql_where=text("novel_id IS NULL"),
+            postgresql_where=text("novel_id IS NULL AND series_id IS NULL"),
+        ),
+        # One series override per key per series, the same database
+        # word for the middle tier.
+        Index(
+            "uq_prompt_templates_series_scope",
+            "user_id",
+            "series_id",
+            "prompt_key",
+            unique=True,
+            postgresql_where=text("series_id IS NOT NULL"),
         ),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     novel_id: Mapped[UUID | None] = mapped_column(
         Uuid, ForeignKey("novels.id", ondelete="CASCADE"), index=True
+    )
+    # The series tier (Contract 2.6): an override shared by every volume
+    # of the series. CASCADE: a series going away takes its overrides
+    # with it; the volumes and their own rows stand.
+    series_id: Mapped[UUID | None] = mapped_column(
+        Uuid, ForeignKey("series.id", ondelete="CASCADE"), index=True
     )
     # A registry key ("chat.ask" and friends); free text to the database —
     # validating a key is the caller's gate, not the schema's.
@@ -124,60 +152,97 @@ class PromptRevision(UserOwned):
 class PromptTemplateRepository(ScopedRepository[PromptTemplate]):
     """A user's prompt overrides, through the narrowed base.
 
-    Every method takes the scope explicitly — ``novel_id=None`` is the
-    global tier — and the commit always stays with the caller.
+    Every method names its scope explicitly — ``novel_id`` for one book,
+    ``series_id`` for one series, both ``None`` for the global tier —
+    and the commit always stays with the caller. Resolution
+    (:meth:`effective`) is the one multi-scope read: it carries every
+    scope the caller resolved with (a novel and its series at once)
+    and answers by precedence.
     """
 
     model = PromptTemplate
 
     async def _row(
-        self, prompt_key: str, novel_id: UUID | None, *, fresh: bool = False
+        self,
+        prompt_key: str,
+        novel_id: UUID | None = None,
+        *,
+        series_id: UUID | None = None,
+        fresh: bool = False,
     ) -> PromptTemplate | None:
-        """The user's row for exactly this scope: one novel, or the global tier.
+        """The user's row for exactly this scope: novel, series, or global.
 
         ``fresh`` overwrites an instance the session already holds, so a
         caller that loaded the row earlier in its transaction cannot answer
         from its pre-write state.
         """
-        statement = self.query().where(
-            PromptTemplate.prompt_key == prompt_key,
-            PromptTemplate.novel_id.is_(None)
-            if novel_id is None
-            else PromptTemplate.novel_id == novel_id,
-        )
+        statement = self.query().where(PromptTemplate.prompt_key == prompt_key)
+        if novel_id is not None:
+            statement = statement.where(PromptTemplate.novel_id == novel_id)
+        elif series_id is not None:
+            statement = statement.where(PromptTemplate.series_id == series_id)
+        else:
+            statement = statement.where(
+                PromptTemplate.novel_id.is_(None), PromptTemplate.series_id.is_(None)
+            )
         if fresh:
             statement = statement.execution_options(populate_existing=True)
         return await self.session.scalar(statement)
 
-    async def row(self, prompt_key: str, novel_id: UUID | None) -> PromptTemplate | None:
+    async def row(
+        self,
+        prompt_key: str,
+        novel_id: UUID | None = None,
+        *,
+        series_id: UUID | None = None,
+    ) -> PromptTemplate | None:
         """The override row for exactly this scope, or None (public exact-scope read)."""
-        return await self._row(prompt_key, novel_id, fresh=True)
+        return await self._row(prompt_key, novel_id, series_id=series_id, fresh=True)
 
-    async def effective(self, prompt_key: str, novel_id: UUID | None) -> PromptTemplate | None:
-        """The override in force for the scope: the novel's row, else the global one.
+    async def effective(
+        self,
+        prompt_key: str,
+        novel_id: UUID | None = None,
+        *,
+        series_id: UUID | None = None,
+    ) -> PromptTemplate | None:
+        """The override in force for the scopes carried: novel, else series,
+        else global.
 
-        Both tiers are read in a single statement so a concurrent save cannot
-        make the novel-tier and global-tier reads disagree on the snapshot.
+        Every tier is read in a single statement so a concurrent save
+        cannot make the tier reads disagree on the snapshot. The
+        bundled template is not this method's tier: ``None`` here is
+        :func:`app.kernel.prompts.rendering.render`'s bundled fallback.
+        A caller with no series context passes ``series_id=None`` and
+        the series tier is skipped outright — ``writing.continuation``'s
+        opt-out seam (``Novel.inherit_series_voice``).
         """
-        if novel_id is None:
-            return await self._row(prompt_key, None)
-        # One statement for both tiers; pick the novel row when it exists.
         from sqlalchemy import or_
 
-        statement = self.query().where(
-            PromptTemplate.prompt_key == prompt_key,
-            or_(
-                PromptTemplate.novel_id == novel_id,
-                PromptTemplate.novel_id.is_(None),
-            ),
-        )
+        conditions: list[ColumnElement[bool]] = [
+            PromptTemplate.novel_id.is_(None) & PromptTemplate.series_id.is_(None)
+        ]
+        if series_id is not None:
+            conditions.append(PromptTemplate.series_id == series_id)
+        if novel_id is not None:
+            conditions.append(PromptTemplate.novel_id == novel_id)
+        statement = self.query().where(PromptTemplate.prompt_key == prompt_key, or_(*conditions))
         rows = (await self.session.scalars(statement)).all()
-        novel_row = next((row for row in rows if row.novel_id == novel_id), None)
+        novel_row = next(
+            (row for row in rows if novel_id is not None and row.novel_id == novel_id), None
+        )
         if novel_row is not None:
             return novel_row
-        return next((row for row in rows if row.novel_id is None), None)
+        series_row = next(
+            (row for row in rows if series_id is not None and row.series_id == series_id), None
+        )
+        if series_row is not None:
+            return series_row
+        return next((row for row in rows if row.novel_id is None and row.series_id is None), None)
 
-    async def _lock_scope(self, prompt_key: str, novel_id: UUID | None) -> None:
+    async def _lock_scope(
+        self, prompt_key: str, novel_id: UUID | None, series_id: UUID | None
+    ) -> None:
         """Serialize the scope's saves for the rest of the caller's transaction.
 
         The lock is transaction-scoped: the caller's commit or rollback
@@ -192,7 +257,7 @@ class PromptTemplateRepository(ScopedRepository[PromptTemplate]):
             {
                 "lane": (
                     f"prompt-override:{self.user_id}:"
-                    f"{novel_id if novel_id is not None else 'global'}:{prompt_key}"
+                    f"novel={novel_id}:series={series_id}:{prompt_key}"
                 )
             },
         )
@@ -201,46 +266,43 @@ class PromptTemplateRepository(ScopedRepository[PromptTemplate]):
         self,
         prompt_key: str,
         content: str,
-        novel_id: UUID | None,
+        novel_id: UUID | None = None,
         *,
+        series_id: UUID | None = None,
         source: str = "save",
         restored_from: UUID | None = None,
     ) -> PromptTemplate:
         """Write the override for the scope, replacing its row in place.
 
         One statement: ``insert ... on_conflict_do_update`` against the
-        scope's constraint — the three-column constraint for a novel, the
-        partial index for the global tier, where NULL is distinct, so a
-        double submit or a true race is one saved row, never a 500. The
-        scope's read, the upsert and the revision decision run under the
-        scope's advisory lock (``_lock_scope``): two saves take turns, and
-        the later one records its revision against the text the earlier one
-        committed. The commit stays with the caller, as everywhere — and it
-        is what releases the lock.
+        scope's constraint — the three-column constraint for a novel,
+        the series partial index for a series, the global partial index
+        for the global tier, where NULL is distinct, so a double submit
+        or a true race is one saved row, never a 500. A row lives in at
+        most one scope (the table's check is the last word; this guard
+        names the programming error first). The scope's read, the upsert
+        and the revision decision run under the scope's advisory lock
+        (``_lock_scope``): two saves take turns, and the later one records
+        its revision against the text the earlier one committed. The
+        commit stays with the caller, as everywhere — and it is what
+        releases the lock.
         """
-        await self._lock_scope(prompt_key, novel_id)
-        previous = await self._row(prompt_key, novel_id, fresh=True)
+        if novel_id is not None and series_id is not None:
+            raise ValueError("a prompt override lives in at most one scope: novel or series")
+        await self._lock_scope(prompt_key, novel_id, series_id)
+        previous = await self._row(prompt_key, novel_id, series_id=series_id, fresh=True)
         previous_content = previous.content if previous is not None else None
         values: dict[str, object] = {
             "user_id": self.user_id,
             "prompt_key": prompt_key,
             "novel_id": novel_id,
+            "series_id": series_id,
             "content": content,
         }
         # The ORM's onupdate does not fire on the DO UPDATE arm, so the
         # timestamp rides the set_ explicitly.
         update = {"content": content, "updated_at": datetime.now(UTC)}
-        if novel_id is None:
-            statement = (
-                insert(PromptTemplate)
-                .values(values)
-                .on_conflict_do_update(
-                    index_elements=["user_id", "prompt_key"],
-                    index_where=text("novel_id IS NULL"),
-                    set_=update,
-                )
-            )
-        else:
+        if novel_id is not None:
             statement = (
                 insert(PromptTemplate)
                 .values(values)
@@ -249,8 +311,28 @@ class PromptTemplateRepository(ScopedRepository[PromptTemplate]):
                     set_=update,
                 )
             )
+        elif series_id is not None:
+            statement = (
+                insert(PromptTemplate)
+                .values(values)
+                .on_conflict_do_update(
+                    index_elements=["user_id", "series_id", "prompt_key"],
+                    index_where=text("series_id IS NOT NULL"),
+                    set_=update,
+                )
+            )
+        else:
+            statement = (
+                insert(PromptTemplate)
+                .values(values)
+                .on_conflict_do_update(
+                    index_elements=["user_id", "prompt_key"],
+                    index_where=text("novel_id IS NULL AND series_id IS NULL"),
+                    set_=update,
+                )
+            )
         await self.session.execute(statement)
-        row = await self._row(prompt_key, novel_id, fresh=True)
+        row = await self._row(prompt_key, novel_id, series_id=series_id, fresh=True)
         if row is None:  # the upsert wrote the scope; the read cannot miss
             raise RuntimeError("the prompt override upsert wrote no readable row")
         if previous_content != content:
@@ -263,9 +345,15 @@ class PromptTemplateRepository(ScopedRepository[PromptTemplate]):
             )
         return row
 
-    async def delete(self, prompt_key: str, novel_id: UUID | None) -> bool:
+    async def delete(
+        self,
+        prompt_key: str,
+        novel_id: UUID | None = None,
+        *,
+        series_id: UUID | None = None,
+    ) -> bool:
         """Remove the override for the scope; True when a row went."""
-        row = await self._row(prompt_key, novel_id)
+        row = await self._row(prompt_key, novel_id, series_id=series_id)
         if row is None:
             return False
         await self.session.delete(row)

@@ -23,7 +23,8 @@ from app.capabilities.knowledge.models import (  # noqa: TC001  the NamedTuples'
 from app.capabilities.knowledge.parsing import parse_findings
 from app.capabilities.knowledge.prompts import CONSISTENCY_KEY, ParsedFinding, consistency_variables
 from app.capabilities.knowledge.prose import chapter_groups, owner, projected_prose
-from app.capabilities.knowledge.repository import ConsistencyFindingRepository, EntityRepository
+from app.capabilities.knowledge.repository import ConsistencyFindingRepository
+from app.kernel.canon import EffectiveCanonRepository
 from app.kernel.content import project_text
 from app.kernel.content.profiles import SCENE_PROFILE_ID
 from app.kernel.contracts.models import Chapter, Novel, Scene
@@ -200,9 +201,9 @@ async def check_consistency(
             .order_by(Chapter.position)
         )
     ).all()
-    entities = await EntityRepository(session, owner(job)).list_for_novel(novel_id)
+    effective = await EffectiveCanonRepository(session, owner(job)).list_for_novel(novel_id)
 
-    canon = [(entity.name, entity.type) for entity in entities]
+    canon = [(item.entity.name, item.entity.type, item.scope) for item in effective]
 
     # The scenes are read ONCE, scoped and in reading order, and both views
     # derive from that one result: the projected join the prompt carries (the
@@ -255,10 +256,22 @@ async def check_consistency(
     # saved between groups cannot move the provider prompt away from the
     # recorded ``prompt_version`` (READ COMMITTED — the re-read would land on
     # the newer row). The hash is computed over the same map the renders use.
-    sources = await prompt_sources(session, owner(job), CONSISTENCY_KEY, novel_id)
+    # The series tier rides every versioned walk for a series novel
+    # (Contract 2.6 Task 5, Rule 7): a series override the run asked
+    # under is inside the recorded fingerprint and the snapshot below.
+    sources = await prompt_sources(
+        session, owner(job), CONSISTENCY_KEY, novel_id, series_id=novel.series_id
+    )
     identity = PromptIdentity(
         CONSISTENCY_KEY,
-        await prompt_fingerprint(session, owner(job), CONSISTENCY_KEY, novel_id, sources=sources),
+        await prompt_fingerprint(
+            session,
+            owner(job),
+            CONSISTENCY_KEY,
+            novel_id,
+            series_id=novel.series_id,
+            sources=sources,
+        ),
     )
     run = await start_run(
         session,

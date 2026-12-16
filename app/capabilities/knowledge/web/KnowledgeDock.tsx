@@ -87,6 +87,7 @@ import { Icon } from "@shell/ui/icons";
 
 import { entityTypeIcon, entityTypeLabel } from "./entityTypes";
 import { relationTypeLabel } from "./relations";
+import { RunHistory } from "./RunHistory";
 
 /** The job a lane-busy refusal names, or null for any other failure. The
  *  coded 409 carries the id, so the dock can watch that job without
@@ -188,25 +189,36 @@ function FindingCard({
   ackBusy,
   dismissBusy,
   failed,
+  highlighted,
   onAcknowledge,
   onDismiss,
+  onViewRun,
 }: {
   finding: Finding;
   t: ReturnType<typeof useTranslation>;
   ackBusy: boolean;
   dismissBusy: boolean;
   failed: boolean;
+  highlighted?: boolean;
   onAcknowledge: (findingId: string) => void;
   onDismiss: (findingId: string) => void;
+  onViewRun?: (runId: string) => void;
 }) {
   // One outstanding decision locks BOTH doors on its card: the server
   // consumes the finding once, so the sibling click would race the same
   // row into a 409. The busy ink stays on the door whose ask is in flight.
   const busy = ackBusy || dismissBusy;
+  // The provenance door: only a finding its run recorded carries one.
+  const runDoor =
+    finding.run_id !== null && onViewRun !== undefined
+      ? () => onViewRun(finding.run_id as string)
+      : null;
   return (
     <li
       data-testid="knowledge-finding"
-      className="relative overflow-hidden rounded-[var(--radius-control)] border border-border bg-panel p-3 shadow-card"
+      data-finding-id={finding.id}
+      data-highlighted={highlighted === true ? "true" : undefined}
+      className={`relative overflow-hidden rounded-[var(--radius-control)] border ${highlighted === true ? "border-primary" : "border-border"} bg-panel p-3 shadow-card`}
     >
       {/* The draft's severity rail: the conflict's warning ink. No
           severity field exists — the tone is the finding kind's own. */}
@@ -248,6 +260,15 @@ function FindingCard({
         >
           {t("knowledge.dock.dismiss")}
         </button>
+        {runDoor !== null && (
+          <button
+            type="button"
+            onClick={runDoor}
+            className={`min-h-6 rounded-[var(--radius-sm)] px-2 py-1 text-eyebrow font-medium text-primary transition-colors hover:text-foreground ${FOCUS}`}
+          >
+            {t("knowledge.dock.viewRun")}
+          </button>
+        )}
       </div>
       {failed && (
         <p role="alert" className="mt-1.5 pl-2 text-eyebrow text-danger">
@@ -421,6 +442,36 @@ export function KnowledgeDock() {
   const ackRows = useDecisionRows();
   const dismissRows = useDecisionRows();
 
+  // The run detail's selection lives with the dock: the history list and
+  // the finding cards' door open the same view, and the detail fetches
+  // by run id alone — wherever the list stands.
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  const [highlightedFindingId, setHighlightedFindingId] = useState<string | null>(null);
+
+  /** The door's answer: select the run and bring its section into view. */
+  function viewRun(runId: string): void {
+    setSelectedRunId(runId);
+    requestAnimationFrame(() => {
+      document
+        .querySelector('[data-testid="knowledge-run-detail"]')
+        ?.scrollIntoView({ block: "start" });
+    });
+  }
+
+  /** A findings reference's jump: the card scrolls into view and stands
+   *  highlighted a moment; a card already decided away jumps nowhere. */
+  function jumpToFinding(findingId: string): void {
+    const card = document.querySelector(
+      '[data-testid="knowledge-finding"][data-finding-id="' + findingId + '"]',
+    );
+    if (card === null) return;
+    card.scrollIntoView({ block: "center" });
+    setHighlightedFindingId(findingId);
+    window.setTimeout(() => {
+      setHighlightedFindingId((current) => (current === findingId ? null : current));
+    }, 2000);
+  }
+
   /** Acknowledge one finding — the row's face enters before the ask
    *  leaves and settles when its own answer lands. */
   async function acknowledgeFinding(findingId: string): Promise<void> {
@@ -499,6 +550,7 @@ export function KnowledgeDock() {
     void (async () => {
       if (settled) {
         await queryClient.invalidateQueries({ queryKey: ["knowledge", "findings", novelId] });
+        await queryClient.invalidateQueries({ queryKey: ["knowledge", "runs", novelId] });
         if (cancelled) return;
       }
       setCheckBlockedJobId(null);
@@ -527,6 +579,7 @@ export function KnowledgeDock() {
     let cancelled = false;
     void (async () => {
       await queryClient.invalidateQueries({ queryKey: ["knowledge", "findings", novelId] });
+      await queryClient.invalidateQueries({ queryKey: ["knowledge", "runs", novelId] });
       if (cancelled) return;
       setCheckJobFailed(status === "failed");
       setCheckJobFailure(status === "failed" ? (checkJob.data?.error ?? null) : null);
@@ -658,6 +711,7 @@ export function KnowledgeDock() {
     void (async () => {
       if (settled) {
         await queryClient.invalidateQueries({ queryKey: ["knowledge", "suggestions", novelId] });
+        await queryClient.invalidateQueries({ queryKey: ["knowledge", "runs", novelId] });
         if (cancelled) return;
       }
       setExtractBlockedJobId(null);
@@ -680,6 +734,7 @@ export function KnowledgeDock() {
     let cancelled = false;
     void (async () => {
       await queryClient.invalidateQueries({ queryKey: ["knowledge", "suggestions", novelId] });
+      await queryClient.invalidateQueries({ queryKey: ["knowledge", "runs", novelId] });
       if (cancelled) return;
       setExtractJobFailed(status === "failed");
       setExtractJobFailure(status === "failed" ? (extractJob.data?.error ?? null) : null);
@@ -816,8 +871,10 @@ export function KnowledgeDock() {
               ackBusy={ackRows.pending.has(finding.id)}
               dismissBusy={dismissRows.pending.has(finding.id)}
               failed={ackRows.refused.has(finding.id) || dismissRows.refused.has(finding.id)}
+              highlighted={highlightedFindingId === finding.id}
               onAcknowledge={(findingId) => void acknowledgeFinding(findingId)}
               onDismiss={(findingId) => void dismissFinding(findingId)}
+              onViewRun={(runId) => viewRun(runId)}
             />
           ))}
         </ul>
@@ -885,6 +942,22 @@ export function KnowledgeDock() {
                   <span className="text-eyebrow text-foreground/80">
                     {entityTypeLabel(t, entity.type)}
                   </span>
+                  {entity.scope === "series" && (
+                    <span
+                      data-testid="knowledge-chip-series-badge"
+                      className="rounded-full bg-secondary/15 px-1.5 py-0.5 text-eyebrow font-bold uppercase tracking-wider text-foreground"
+                    >
+                      {t("knowledge.canon.seriesBadge")}
+                    </span>
+                  )}
+                  {entity.overrides_entity_id != null && (
+                    <span
+                      data-testid="knowledge-chip-overlay-badge"
+                      className="rounded-full bg-surface-container-highest px-1.5 py-0.5 text-eyebrow font-bold uppercase tracking-wider text-foreground"
+                    >
+                      {t("knowledge.canon.overlayBadge")}
+                    </span>
+                  )}
                 </button>
               </li>
             ))}
@@ -978,6 +1051,17 @@ export function KnowledgeDock() {
           </p>
         )}
       </section>
+
+      {/* The run history — the fifth section: every check and extraction
+          run this novel recorded, its detail on selection, and the
+          finding cards' door landing in the same view. */}
+      <RunHistory
+        novelId={novelId}
+        selectedRunId={selectedRunId}
+        onSelectRun={(runId) => setSelectedRunId(runId)}
+        onJumpToFinding={(findingId) => jumpToFinding(findingId)}
+        presentFindingIds={new Set(findings.data?.map((finding) => finding.id) ?? [])}
+      />
     </div>
   );
 }

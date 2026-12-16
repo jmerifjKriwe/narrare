@@ -36,6 +36,7 @@ configure({ asyncUtilTimeout: 5000 });
 const ENTITY: Entity = {
   id: "e1",
   novel_id: "n1",
+  scope: "volume",
   name: "Dr. Mira Chen",
   type: "character",
   aliases: [],

@@ -48,6 +48,11 @@ vi.mock("./chat/ChatDock", () => ({
 // The statistics page's face, mocked for the same reason (Task 4):
 // this file pins the gate, StatisticsPage.test pins the page.
 vi.mock("./StatisticsPage", () => ({ StatisticsPage: () => <p>statistics placeholder</p> }));
+// The series canvas's face, mocked for the same reason (Contract 2.6
+// Task 1): this file pins the gate, SeriesCanvasPage.test pins the page.
+vi.mock("./SeriesCanvasPage", () => ({
+  SeriesCanvasPage: () => <p>series canvas placeholder</p>,
+}));
 
 import { capabilityRoutes } from "@shell/lib/generated/routes";
 import { dockRoutes, workspaceRoute } from "./routes";
@@ -223,5 +228,26 @@ describe("the /statistics gate", () => {
     renderTree("/statistics");
 
     expect(await screen.findByText("statistics placeholder")).toBeTruthy();
+  });
+});
+
+describe("the /series/$seriesId canvas gate (Contract 2.6 Task 1)", () => {
+  it("shows the canvas once setup is complete", async () => {
+    scriptStatus(async () => reply.get("/api/setup/status", 200, { complete: true }));
+    renderTree("/series/se1");
+
+    expect(await screen.findByText("series canvas placeholder")).toBeTruthy();
+    expect(screen.queryByText("shelf placeholder")).toBeNull();
+  });
+
+  it("hands an unconfigured instance to the welcome — the same gate as the shelf", async () => {
+    scriptStatus(async () => reply.get("/api/setup/status", 200, { complete: false }));
+    const router = renderTree("/series/se1");
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: t("setup.welcome.heroTitle") }),
+    ).toBeTruthy();
+    expect(router.state.location.pathname).toBe("/setup");
+    expect(screen.queryByText("series canvas placeholder")).toBeNull();
   });
 });

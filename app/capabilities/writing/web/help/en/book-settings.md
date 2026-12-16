@@ -23,6 +23,6 @@ How the AI partner and the causality checks behave for this book: the **Author t
 
 ### 4. Series & cycle context
 
-Where this volume sits in its series or cycle, so continuations and cross-references know their neighbours.
+Where this volume sits in its series or cycle, so continuations and cross-references know their neighbours. **Inherit the series voice** decides whether this book's continuations read the series prompt rules (set on the series page) behind its own prompt override: on, the volumes share one voice; off, this volume skips the series prompt entirely. A standalone book has no series to inherit from, so the switch rests until you link it to a series.
 
 The novel title cannot be empty; an empty title is refused with an explanation rather than saved. New books created on the bookshelf start from your atelier standards and can be adjusted here at any time.

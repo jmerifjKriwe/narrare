@@ -6,7 +6,7 @@ base.py.
 
 from collections.abc import Sequence  # noqa: TC003
 from datetime import UTC, date, datetime, timedelta
-from uuid import UUID  # noqa: TC003
+from uuid import UUID
 
 from sqlalchemy import delete
 from sqlalchemy.exc import IntegrityError
@@ -14,8 +14,11 @@ from sqlalchemy.exc import IntegrityError
 from app.capabilities.writing.base import WritingServiceBase
 from app.capabilities.writing.errors import (
     DuplicateSeriesError,
+    DuplicateSeriesVolumeError,
     FieldRefusedError,
     NotFoundError,
+    SeriesCanonConflictError,
+    SeriesNotFoundError,
 )
 from app.capabilities.writing.metadata import (
     InvalidNovelUpdateError,
@@ -28,6 +31,16 @@ from app.capabilities.writing.schemas import (
     ActivityRead,
     NovelRead,
     NovelUpdate,
+    SeriesDeleteRequest,
+    SeriesDetailRead,
+    SeriesRead,
+    SeriesUpdate,
+    SeriesVolumeRead,
+)
+from app.kernel.canon import (
+    CanonBlockedError,
+    EffectiveCanonRepository,
+    demote_blocked_detail,
 )
 from app.kernel.contracts.models import Novel, Series, User
 from app.kernel.db.sqlstate import UNIQUE_VIOLATION
@@ -152,19 +165,67 @@ class NovelShelfMixin(WritingServiceBase):
         if novel is None:
             raise NotFoundError("novel not found")
         updates = normalized_novel_updates(changes)
+        # Membership and voice-tier changes serialize with canon-reference
+        # creation (HeyDeer H2): the novel row is locked FOR UPDATE before
+        # the series-membership and unlink-blocker rechecks below, under
+        # the one global order novel row(s) ascending, then canon row.
+        # An overlay creation either committed before this lock (the
+        # recount sees it and refuses the unlink) or waits for this
+        # commit and answers against the book's new series — never the
+        # stale-blocker unlink that commits past a landed overlay.
+        if "series_id" in updates or "inherit_series_voice" in updates:
+            locked = await EffectiveCanonRepository(self.session, self.user_id).locked_novel(
+                novel_id
+            )
+            if locked is None:
+                raise NotFoundError("novel not found")
+            novel = locked
         if changes.series_id is not None and await self.series.get(changes.series_id) is None:
             raise InvalidNovelUpdateError("series_id")
         if changes.series_volume is not None:
             linked = updates.get("series_id", novel.series_id)
             if linked is None:
                 raise InvalidNovelUpdateError("series_volume")
+        # The unlink invariant (Contract 2.6 Task 2): leaving the old
+        # series — clearing the link or moving to another — refuses with
+        # the named 409 while this novel's overlays on the old series'
+        # canon or its edges into that canon stand. Nothing is mutated:
+        # the check runs before any write, and the kernel counts the
+        # blockers (``app/kernel/canon.py``) so the refusal lists them.
+        old_series_id = novel.series_id
+        if old_series_id is not None and "series_id" in updates:
+            carried = updates["series_id"]
+            new_series_id = carried if isinstance(carried, UUID) else None
+            if new_series_id != old_series_id:
+                canon = EffectiveCanonRepository(self.session, self.user_id)
+                blockers = await canon.novel_unlink_blockers(novel.id, old_series_id)
+                if blockers:
+                    raise SeriesCanonConflictError(
+                        await canon.count_for_series(old_series_id),
+                        blockers=blockers.to_dicts(),
+                        message="novel still references series canon",
+                    )
         if "series_id" in updates and updates["series_id"] is None:
             updates["series_volume"] = None
         # An empty body carries no field and must not advance updated_at:
         # save nothing, commit nothing, so "last written" stays where it was.
         if updates:
-            novel = await self.novels.save(novel, updates)
-            await self.session.commit()
+            try:
+                novel = await self.novels.save(novel, updates)
+                await self.session.commit()
+            except IntegrityError as error:
+                # The volume index's backstop (Contract 2.6, Decision 4):
+                # a second book claiming a series' number is the named
+                # 409, never a bare integrity failure. Only that index's
+                # verdict maps — any other violation surfaces as itself.
+                await self.session.rollback()
+                constraint = getattr(error.orig, "constraint_name", None)
+                if getattr(error.orig, "sqlstate", None) == UNIQUE_VIOLATION and (
+                    constraint == "uq_novels_series_volume"
+                    or "uq_novels_series_volume" in str(error)
+                ):
+                    raise DuplicateSeriesVolumeError from None
+                raise
         titles = await self.novels.series_titles([novel])
         return self._with_counts(
             novel,
@@ -206,9 +267,200 @@ class NovelShelfMixin(WritingServiceBase):
         await self.session.commit()
         return series
 
-    async def list_series(self) -> Sequence[Series]:
-        """The user's own series, alphabetical — the settings select's list."""
-        return await self.series.list()
+    async def list_series(self) -> Sequence[SeriesRead]:
+        """The user's own series, alphabetical — the settings select's list,
+        each row carrying its derived volume count (one grouped query)."""
+        counts = await self.novels.series_volume_counts()
+        rows = await self.series.list()
+        canon_counts = await EffectiveCanonRepository(self.session, self.user_id).counts_for_series(
+            [row.id for row in rows]
+        )
+        return [
+            SeriesRead.model_validate(row).model_copy(
+                update={
+                    "volume_count": counts.get(row.id, 0),
+                    "canon_count": canon_counts.get(row.id, 0),
+                }
+            )
+            for row in rows
+        ]
+
+    async def _series_read(self, series: Series, volume_count: int) -> SeriesRead:
+        """One series row as the response shape, its derived facts filled in:
+        the real canon count through the kernel's canon repository."""
+        canon_count = await EffectiveCanonRepository(self.session, self.user_id).count_for_series(
+            series.id
+        )
+        return SeriesRead.model_validate(series).model_copy(
+            update={"volume_count": volume_count, "canon_count": canon_count}
+        )
+
+    async def get_series(self, series_id: UUID) -> SeriesDetailRead:
+        """One owned series with its volumes in number order (Contract 2.6
+        Task 1): each volume carries its status, word count, target and
+        blurb for the shelf-adjacent canvas. Raise SeriesNotFoundError
+        for an absent or unowned series — another user's row reads as
+        absent, never as an empty shell."""
+        found = await self.series.get_with_volumes(series_id)
+        if found is None:
+            raise SeriesNotFoundError()
+        series, volumes = found
+        counts = await self.novels.counts()
+        detail = SeriesDetailRead.model_validate(series).model_copy(
+            update={
+                "volume_count": len(volumes),
+                "canon_count": await EffectiveCanonRepository(
+                    self.session, self.user_id
+                ).count_for_series(series_id),
+                "volumes": [
+                    SeriesVolumeRead(
+                        id=volume.id,
+                        title=volume.title,
+                        series_volume=volume.series_volume,
+                        status=volume.status,
+                        word_count=counts.get(volume.id, (0, 0))[1],
+                        target_words=volume.target_words,
+                        blurb=volume.blurb,
+                        inherit_series_voice=volume.inherit_series_voice,
+                    )
+                    for volume in volumes
+                ],
+            }
+        )
+        return detail
+
+    async def update_series(self, series_id: UUID, payload: SeriesUpdate) -> SeriesRead:
+        """Rename or describe an owned series: only the carried fields change.
+
+        The title is trimmed like a book's and refused by field when
+        nameless; renaming onto another series' name (case-insensitively)
+        is the duplicate 409, while naming itself again in another case
+        (echo -> Echo) stands — the conflict check skips the series'
+        own row. A carried null description clears it. The table's
+        unique index is the race backstop, mapped to the same 409.
+        Raise SeriesNotFoundError for an absent or unowned series.
+        """
+        series = await self.series.get(series_id)
+        if series is None:
+            raise SeriesNotFoundError()
+        title = series.title
+        description = series.description
+        provided = payload.model_fields_set
+        if "title" in provided and payload.title is not None:
+            trimmed = payload.title.strip()
+            if not trimmed:
+                raise FieldRefusedError(("title",), "a series needs a name")
+            found = await self.series.find_by_title(trimmed)
+            if found is not None and found.id != series_id:
+                raise DuplicateSeriesError
+            title = trimmed
+        if "description" in provided:
+            description = (payload.description or "").strip() or None
+        if "title" in provided or "description" in provided:
+            try:
+                series = await self.series.update(series, title=title, description=description)
+            except IntegrityError as error:
+                await self.session.rollback()
+                if getattr(error.orig, "sqlstate", None) != UNIQUE_VIOLATION:
+                    raise
+                raise DuplicateSeriesError from None
+            await self.session.commit()
+        return await self._series_read(series, await self.series.volume_count(series_id))
+
+    async def delete_series(
+        self, series_id: UUID, payload: SeriesDeleteRequest | None = None
+    ) -> None:
+        """Delete an owned series and ungroup its books in one transaction.
+
+        The canon choice is explicit (Contract 2.6, Decision 3 = A): while
+        the series owns canon, a bare delete refuses with the named 409
+        carrying the real count; ``canon_action="demote"`` needs a target
+        volume of this series (else the field refusal, 422) and refuses
+        again with blockers while another volume's overlay or edge
+        references the canon — the kernel helper refuses the same way and
+        nothing is mutated or silently cleared; ``canon_action="delete"``
+        takes the canon (overlays keep their content standalone). Only
+        then do the books ungroup — one bulk UPDATE clearing link and
+        number together — and the row go, all in this one transaction.
+        Raise SeriesNotFoundError for an absent or unowned series.
+        """
+        series = await self.series.get(series_id)
+        if series is None:
+            raise SeriesNotFoundError()
+        request = payload or SeriesDeleteRequest()
+        canon = EffectiveCanonRepository(self.session, self.user_id)
+        canon_count = await canon.count_for_series(series_id)
+        canon_moved = 0
+        if request.canon_action == "demote":
+            target_id = request.demote_to_novel_id
+            if target_id is None:
+                raise FieldRefusedError(
+                    ("demote_to_novel_id",),
+                    "demoting series canon needs a volume of this series",
+                )
+            # Every member novel locked ascending before the target
+            # recheck, the blocker recount and the kernel's canon locks
+            # (HeyDeer H2 global order): the touch and unlink below ride
+            # these rows, so an overlay creation on any member serializes
+            # against the whole move instead of deadlocking on the touch.
+            members = await self.novels.list_for_series(series_id)
+            locked_novels: dict[UUID, Novel | None] = {}
+            for member_id in sorted({member.id for member in members} | {target_id}):
+                locked_novels[member_id] = await canon.locked_novel(member_id)
+            target = locked_novels.get(target_id)
+            if target is None or target.series_id != series_id:
+                raise FieldRefusedError(
+                    ("demote_to_novel_id",),
+                    "demoting series canon needs a volume of this series",
+                )
+            blockers = await canon.series_canon_blockers(series_id, target.id)
+            if blockers:
+                raise SeriesCanonConflictError(
+                    canon_count,
+                    blockers=blockers.to_dicts(),
+                    message=demote_blocked_detail(
+                        [novel_id for novel_id, _count in blockers.pairs],
+                        target.id,
+                        fallback="series still owns canon",
+                    ),
+                )
+            try:
+                canon_moved = await canon.demote_all_series_canon(series_id, target.id)
+            except CanonBlockedError as blocked:
+                # A blocker landed between the check and the move: the
+                # kernel refused and moved nothing; answer the same 409.
+                await self.session.rollback()
+                raise SeriesCanonConflictError(
+                    canon_count,
+                    blockers=blocked.blockers.to_dicts(),
+                    message=demote_blocked_detail(
+                        [novel_id for novel_id, _count in blocked.blockers.pairs],
+                        target.id,
+                        fallback="series still owns canon",
+                    ),
+                ) from None
+        elif canon_count > 0:
+            if request.canon_action != "delete":
+                raise SeriesCanonConflictError(canon_count)
+            # Member novels locked ascending before the canon delete
+            # (HeyDeer H2 global order, as the demote branch above): the
+            # touch and unlink below ride these rows.
+            members = await self.novels.list_for_series(series_id)
+            for member_id in sorted(member.id for member in members):
+                await canon.locked_novel(member_id)
+            canon_moved = await canon.delete_all_series_canon(series_id)
+        if canon_moved:
+            # The touch policy's bulk arm (Contract 2.6 Task 3): the canon
+            # leaving every member's effective canon is a write to every
+            # member book - the demote target included, first of all - so
+            # each volume's updated_at advances inside this transaction
+            # before the books ungroup below.
+            members = await self.novels.list_for_series(series_id)
+            for member in members:
+                member.updated_at = datetime.now(UTC)
+        await self.series.unlink_all_volumes(series_id)
+        await self.series.delete(series)
+        await self.session.commit()
 
     async def delete_novel(self, novel_id: UUID) -> None:
         """Delete a novel: the row goes, and everything it carried goes with it.

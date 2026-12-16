@@ -24,6 +24,7 @@ const REASONS: ReadonlySet<string> = new Set([
   "include-depth",
   "include-missing",
   "novel-scope",
+  "series-scope",
   "runtime",
   "syntax",
   "undefined-variable",

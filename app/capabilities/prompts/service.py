@@ -42,6 +42,7 @@ from app.capabilities.prompts.schemas import (
     PromptVariable,
     PromptVariableProvenance,
 )
+from app.kernel.canon import EffectiveCanonRepository
 from app.kernel.context import BudgetImpossibleError
 from app.kernel.contracts.models import Novel
 from app.kernel.embeddings.contract import EmbeddingProvider  # noqa: TC001  the live test's param
@@ -79,11 +80,20 @@ from app.kernel.prompts.models import (
 
 REFUSAL_REASONS: Final[tuple[str, ...]] = (
     "novel-scope",
+    "series-scope",
+    "novel-scope",
     "unknown-novel",
     "contract",
     "revision-scope",
 )
 """The gate's own refusals, beside the render's vocabulary (``REASONS``)."""
+
+# The series-tier split is declared per key on its PromptSpec
+# (series_inheritance, HeyDeer N3) — no key set lives here any more:
+# the owning capability declares unconditional keys at registration
+# (knowledge extract-entities + check-consistency), every other key
+# inherits by default, and the editor reads the policy off the list
+# row. One declaration, two derivations.
 
 LIVE_TEST_COOLDOWN_SECONDS: Final[float] = 30.0
 """The per-user live-test window: one test, then the wait.
@@ -123,6 +133,18 @@ class LiveTestRateLimitedError(CodedError, RuntimeError):
 
 class PromptNotFoundError(DomainError, LookupError):
     """No bundled prompt carries the key."""
+
+    status = 404
+
+
+class PromptSeriesNotFoundError(DomainError, LookupError):
+    """No series of the caller's carries the id (Contract 2.6).
+
+    The series scope's ownership read is the kernel's
+    ``EffectiveCanonRepository.get_series``: another user's series and
+    an invented id read absent alike, and the answer is the 404 — the
+    scope names nothing the caller may write into.
+    """
 
     status = 404
 
@@ -171,13 +193,45 @@ def _bundled_include(name: str) -> str:
     return get_registry().spec(name).template  # unknown -> include-missing
 
 
+def _read_series_scope(
+    spec: PromptSpec,
+    novel: Novel | None,
+    novel_id: UUID | None,
+    series_id: UUID | None,
+) -> UUID | None:
+    """The series scope one editor read resolves under, per key (Greptile F3).
+
+    The production rule, read-side: a bare series ask (no novel) and an
+    explicit series that is not the volume's own series resolve as
+    asked — the caller named that scope. The volume's own series
+    resolves by the key's declared rule (``spec.series_inheritance``):
+    unconditional keys always, the inheriting keys only while the volume
+    inherits the series voice. An opted-out volume's writing key then
+    reads novel -> global exactly as its continuation renders, while
+    its knowledge keys still show the series tier production executes.
+    """
+    if series_id is None:
+        return None
+    if novel_id is None or novel is None:
+        return series_id
+    if novel.series_id != series_id:
+        return series_id
+    if spec.series_inheritance == "unconditional" or novel.inherit_series_voice:
+        return series_id
+    return None
+
+
 def _override_of(row: PromptTemplate | None) -> PromptOverride | None:
     """The row as a read shows it: which tier answered, and its content."""
     if row is None:
         return None
-    return PromptOverride(
-        scope="novel" if row.novel_id is not None else "global", content=row.content
-    )
+    if row.novel_id is not None:
+        scope = "novel"
+    elif row.series_id is not None:
+        scope = "series"
+    else:
+        scope = "global"
+    return PromptOverride(scope=scope, content=row.content)
 
 
 def _revision_summary(row: PromptRevision, *, is_active: bool) -> PromptRevisionSummary:
@@ -237,22 +291,90 @@ class PromptService:
                 f"no novel '{novel_id}' of yours; an override's novel must be one of yours",
             )
 
-    def _refuse_scope(self, spec: PromptSpec, novel_id: UUID | None) -> None:
-        """A ``novel_id`` is only legal where the key carries the scope.
+    async def _require_series(self, series_id: UUID) -> None:
+        """The authorized read behind every ``series_id``: the caller's series.
+
+        The kernel's scoped ``get_series`` is the one ownership read
+        (Rule 1 — no import of writing's series repository): a foreign
+        or invented id is the 404, never a trusted foreign key.
+        """
+        series = await EffectiveCanonRepository(self.session, self.user_id).get_series(series_id)
+        if series is None:
+            raise PromptSeriesNotFoundError(f"no series '{series_id}' of yours")
+
+    async def _require_series_context(
+        self, spec: PromptSpec, novel_id: UUID | None, series_id: UUID
+    ) -> None:
+        """The live test's series scope (fix round 1, I-1; per key, Greptile F3):
+        the request's series context must be the volume's own series,
+        admitted by the key's production rule.
+
+        A series context rides a novel context, only where the key
+        carries the scope, and only for the series the volume belongs
+        to — anything else is the named 422, refused before any
+        provider call, so the executed template can never ride a scope
+        the editor did not show. A foreign series id is the 404, like
+        every series read. The inherit opt-out gates only the keys
+        production gates (unconditional keys excepted):
+        an opted-out volume tests its knowledge keys at their real
+        series scope and is refused the rest.
+        """
+        if novel_id is None:
+            raise PromptRefusedError(
+                "series-scope",
+                "a series live test names its volume; test it at a novel scope",
+            )
+        if not spec.novel_scopable:
+            raise PromptRefusedError(
+                "series-scope",
+                f"'{spec.key}' carries no series scope; test it without a series",
+            )
+        await self._require_series(series_id)
+        novel = await EffectiveCanonRepository(self.session, self.user_id).owned_novel(novel_id)
+        if novel is None or novel.series_id != series_id:
+            raise PromptRefusedError(
+                "series-scope",
+                "this volume does not inherit that series; test it at the volume's own scope",
+            )
+        if spec.series_inheritance != "unconditional" and not novel.inherit_series_voice:
+            raise PromptRefusedError(
+                "series-scope",
+                "this volume does not inherit that series; test it at the volume's own scope",
+            )
+
+    def _refuse_scope(
+        self, spec: PromptSpec, novel_id: UUID | None, series_id: UUID | None = None
+    ) -> None:
+        """A ``novel_id``/``series_id`` is only legal where the key carries it.
 
         Deliberate asymmetry (WP4 follow-up #392): ``detail`` and ``diff`` accept
         a ``novel_id`` for any key and fall back to the global tier when the key
         is not novel-scopable, so a page can render in a novel context; ``save``
         and ``delete`` refuse a novel scope for such a key, because there is no
-        per-novel row to write or remove. No override leaks either way.
+        per-novel row to write or remove. The series scope rides the same
+        rule (Contract 2.6): a series override exists only where a novel
+        override could, and a write names at most one scope. No override
+        leaks either way.
         """
+        if novel_id is not None and series_id is not None:
+            raise PromptRefusedError(
+                "series-scope",
+                "an override lives in one scope: name a novel or a series, not both",
+            )
         if novel_id is not None and not spec.novel_scopable:
             raise PromptRefusedError(
                 "novel-scope",
                 f"'{spec.key}' carries no novel scope; save it without a novel",
             )
+        if series_id is not None and not spec.novel_scopable:
+            raise PromptRefusedError(
+                "series-scope",
+                f"'{spec.key}' carries no series scope; save it without a series",
+            )
 
-    async def validate(self, key: str, content: str, novel_id: UUID | None) -> None:
+    async def validate(
+        self, key: str, content: str, novel_id: UUID | None = None, *, series_id: UUID | None = None
+    ) -> None:
         """The save-time gate: refuse by name, store nothing.
 
         Design note (WP4 follow-up #389): the gate resolves ``{% include %}``
@@ -271,9 +393,11 @@ class PromptService:
         answers with a 422 naming the reason.
         """
         spec = self._spec(key)
-        self._refuse_scope(spec, novel_id)
+        self._refuse_scope(spec, novel_id, series_id)
         if novel_id is not None:
             await self._require_novel(novel_id)
+        if series_id is not None:
+            await self._require_series(series_id)
 
         def include(name: str) -> str:
             # The chain at sample scope: this key's chain resolves to the
@@ -295,10 +419,19 @@ class PromptService:
                 "the frame the caller depends on did not survive the re-voice",
             )
 
-    async def list(self, novel_id: UUID | None) -> list[PromptSummary]:
-        """Every bundled key with its facts and its two override tiers."""
+    async def list(
+        self, novel_id: UUID | None, *, series_id: UUID | None = None
+    ) -> list[PromptSummary]:
+        """Every bundled key with its facts and its override tiers."""
         if novel_id is not None:
             await self._require_novel(novel_id)
+        if series_id is not None:
+            await self._require_series(series_id)
+        novel = (
+            await EffectiveCanonRepository(self.session, self.user_id).owned_novel(novel_id)
+            if novel_id is not None
+            else None
+        )
         registry = get_registry()
         registered = registry.keys()
         repository = self._repository()
@@ -307,24 +440,47 @@ class PromptService:
             spec = registry.spec(key)
             global_row = await repository.effective(key, None)
             novel_row = await repository.effective(key, novel_id) if novel_id is not None else None
+            # One list ask carries every key: the series tier resolves per
+            # key by the production rule (Greptile F3), so an opted-out
+            # volume's catalog marks its knowledge keys' series face and
+            # its writing key's inherited face in the same answer.
+            scoped_series_id = _read_series_scope(spec, novel, novel_id, series_id)
+            series_row = (
+                await repository.effective(key, None, series_id=scoped_series_id)
+                if scoped_series_id is not None
+                else None
+            )
             summaries.append(
                 PromptSummary(
                     key=key,
                     novel_scopable=spec.novel_scopable,
+                    series_inheritance=spec.series_inheritance,
                     override_global=global_row is not None,
                     override_novel=novel_row is not None and novel_row.novel_id is not None,
+                    override_series=series_row is not None and series_row.series_id is not None,
                     bundled_summary=_bundled_summary(spec),
                 )
             )
         return summaries
 
-    async def detail(self, key: str, novel_id: UUID | None) -> PromptDetail:
+    async def detail(
+        self, key: str, novel_id: UUID | None, *, series_id: UUID | None = None
+    ) -> PromptDetail:
         """One key as the editor shows it: the bundled source, the legend,
         the override in force, the source a render would use."""
         spec = self._spec(key)
         if novel_id is not None:
             await self._require_novel(novel_id)
-        row = await self._repository().effective(key, novel_id)
+        if series_id is not None:
+            await self._require_series(series_id)
+        novel = (
+            await EffectiveCanonRepository(self.session, self.user_id).owned_novel(novel_id)
+            if novel_id is not None
+            else None
+        )
+        row = await self._repository().effective(
+            key, novel_id, series_id=_read_series_scope(spec, novel, novel_id, series_id)
+        )
         return PromptDetail(
             bundled_content=spec.template,
             variables=[
@@ -335,18 +491,31 @@ class PromptService:
             effective_content=row.content if row is not None else spec.template,
         )
 
-    async def diff(self, key: str, novel_id: UUID | None) -> PromptDiff:
+    async def diff(
+        self, key: str, novel_id: UUID | None, *, series_id: UUID | None = None
+    ) -> PromptDiff:
         """The bundled template against the override in force for the scope."""
         spec = self._spec(key)
         if novel_id is not None:
             await self._require_novel(novel_id)
-        row = await self._repository().effective(key, novel_id)
+        if series_id is not None:
+            await self._require_series(series_id)
+        novel = (
+            await EffectiveCanonRepository(self.session, self.user_id).owned_novel(novel_id)
+            if novel_id is not None
+            else None
+        )
+        row = await self._repository().effective(
+            key, novel_id, series_id=_read_series_scope(spec, novel, novel_id, series_id)
+        )
         return PromptDiff(
             bundled_content=spec.template,
             override_content=row.content if row is not None else None,
         )
 
-    async def save(self, key: str, content: str, novel_id: UUID | None) -> PromptDetail:
+    async def save(
+        self, key: str, content: str, novel_id: UUID | None, *, series_id: UUID | None = None
+    ) -> PromptDetail:
         """Validate, then upsert the scope's row; the fresh detail answers.
 
         The gate runs first — a refusal stores nothing. The accepted write
@@ -355,24 +524,28 @@ class PromptService:
         loser becomes the update, never an ``IntegrityError``; the commit is
         here, inside the request's own transaction.
         """
-        await self.validate(key, content, novel_id)
-        await self._repository().save(key, content, novel_id)
+        await self.validate(key, content, novel_id, series_id=series_id)
+        await self._repository().save(key, content, novel_id, series_id=series_id)
         await self.session.commit()
-        return await self.detail(key, novel_id)
+        return await self.detail(key, novel_id, series_id=series_id)
 
-    async def delete(self, key: str, novel_id: UUID | None) -> None:
+    async def delete(
+        self, key: str, novel_id: UUID | None, *, series_id: UUID | None = None
+    ) -> None:
         """Remove the override for the scope; a scope with no row stays a 204.
 
         The key and the scope rules are checked like every write: an unknown
-        key is the 404, a foreign or impossible ``novel_id`` the named 422 —
-        the reset never acts on an id nobody authorized. The other tier is
-        untouched.
+        key is the 404, a foreign ``series_id`` the 404, a foreign or
+        impossible ``novel_id`` the named 422 — the reset never acts on an
+        id nobody authorized. The other tier is untouched.
         """
         spec = self._spec(key)
-        self._refuse_scope(spec, novel_id)
+        self._refuse_scope(spec, novel_id, series_id)
         if novel_id is not None:
             await self._require_novel(novel_id)
-        await self._repository().delete(key, novel_id)
+        if series_id is not None:
+            await self._require_series(series_id)
+        await self._repository().delete(key, novel_id, series_id=series_id)
         await self.session.commit()
 
     async def _active_id(self, key: str, novel_id: UUID | None) -> UUID | None:
@@ -463,7 +636,14 @@ class PromptService:
         await self.session.commit()
         return await self.detail(key, revision.novel_id)
 
-    async def preview(self, key: str, novel_id: UUID | None, content: str | None) -> PromptPreview:
+    async def preview(
+        self,
+        key: str,
+        novel_id: UUID | None,
+        content: str | None,
+        *,
+        series_id: UUID | None = None,
+    ) -> PromptPreview:
         """Render a source at sample scope through the save gate's sandbox.
 
         The scope's saved effective is the source when no draft is carried
@@ -480,8 +660,16 @@ class PromptService:
         spec = self._spec(key)
         if novel_id is not None:
             await self._require_novel(novel_id)
+        if series_id is not None:
+            await self._require_series(series_id)
+        novel = (
+            await EffectiveCanonRepository(self.session, self.user_id).owned_novel(novel_id)
+            if novel_id is not None
+            else None
+        )
+        scoped_series_id = _read_series_scope(spec, novel, novel_id, series_id)
         if content is None:
-            row = await self._repository().effective(key, novel_id)
+            row = await self._repository().effective(key, novel_id, series_id=scoped_series_id)
             source = row.content if row is not None else spec.template
         else:
             source = content
@@ -519,6 +707,8 @@ class PromptService:
         content: str | None,
         novel_id: UUID | None,
         embeddings: EmbeddingProvider | AiDisabled | None,
+        *,
+        series_id: UUID | None = None,
     ) -> LiveTestPrepared:
         """Gate the draft, resolve the key's task, assemble the real context.
 
@@ -544,12 +734,14 @@ class PromptService:
         self._refuse_scope(spec, novel_id)
         if novel_id is not None:
             await self._require_novel(novel_id)
+        if series_id is not None:
+            await self._require_series_context(spec, novel_id, series_id)
         source: str | None
         if content is not None:
             await self.validate(key, content, novel_id)
             source, mode = content, "draft"
         else:
-            row = await self._repository().effective(key, novel_id)
+            row = await self._repository().effective(key, novel_id, series_id=series_id)
             # The pick at the REQUEST's scope, the bundled template as its
             # fallback: `None` would let the assembly resolve the chain at a
             # scope of its own choosing (the writing test's latest scene
@@ -585,6 +777,7 @@ class PromptService:
             source=source,
             resolved=resolved,
             embeddings=embeddings,
+            series_id=series_id,
         )
         try:
             assembled = await assemble(context)
@@ -607,6 +800,7 @@ class PromptService:
             key=key,
             task_key=spec.task_key,
             novel_id=novel_id,
+            series_id=series_id,
             source_mode=mode,
             facts=assembled.facts,
             prompt=assembled.prompt,
@@ -631,6 +825,7 @@ class LiveTestPrepared:
     key: str
     task_key: str
     novel_id: UUID | None
+    series_id: UUID | None
     source_mode: str
     facts: dict[str, str]
     prompt: str

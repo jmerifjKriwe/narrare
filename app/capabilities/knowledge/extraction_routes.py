@@ -78,13 +78,16 @@ async def list_entities(
     type: str | None = None,  # pylint: disable=redefined-builtin
     tag: str | None = None,
     q: str | None = None,
+    include_overridden: bool = False,
 ) -> list[EntityRead]:
     """The novel's entities: filtered by type and tag, or fuzzy-found by q
     (the trigram tier); unfiltered, oldest first.
 
     Raise HTTP 404 for an absent or unowned novel.
     """
-    entities = await service.list_entities(novel_id, type=type, tag=tag, q=q)
+    entities = await service.list_entities(
+        novel_id, type=type, tag=tag, q=q, include_overridden=include_overridden
+    )
     return [EntityRead.model_validate(entity) for entity in entities]
 
 

@@ -60,6 +60,11 @@ export interface EditorScope {
   tier: "novel" | "global";
   /** The novel the novel tier names; null on the global tier. */
   novelId: string | null;
+  /** The series context the reads ride, derived per key (Greptile
+   *  round 2): the filtered volume's series unconditionally for the
+   *  knowledge keys, only while it inherits the series voice for the
+   *  gated keys — the page's per-key derivation, matching production. */
+  seriesId: string | null;
   /** The novel's display name; null on the global tier. */
   novelTitle: string | null;
   /** Whether the novel chip stands at all: a scopable key AND a novel
@@ -113,7 +118,8 @@ export function PromptEditor(props: {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   const novelId = scope.tier === "novel" ? scope.novelId : null;
-  const diff = usePromptDiff(promptKey, novelId, diffOpen);
+  const seriesId = scope.tier === "novel" ? scope.seriesId : null;
+  const diff = usePromptDiff(promptKey, novelId, seriesId, diffOpen);
   const save = useSavePrompt();
   const preview = usePreviewPrompt();
   const revisions = usePromptRevisions(promptKey, novelId, historyOpen);
@@ -175,7 +181,7 @@ export function PromptEditor(props: {
 
   function runPreview(): void {
     if (resetPending) return;
-    preview.mutate({ key: promptKey, novelId, draft: dirty ? draft : null });
+    preview.mutate({ key: promptKey, novelId, seriesId, draft: dirty ? draft : null });
   }
 
   function toggleCompareSelection(id: string): void {
@@ -279,6 +285,8 @@ export function PromptEditor(props: {
         <div className="mt-3 rounded-[var(--radius-sm)] border border-border bg-surface p-3 text-meta text-foreground" data-testid="editor-state">
           {detail.override !== null && detail.override.scope === "novel" ? (
             <p>{t("prompts.editor.overrideActive.novel", { novel: scope.novelTitle ?? "" })}</p>
+          ) : detail.override !== null && detail.override.scope === "series" ? (
+            <p>{t("prompts.editor.overrideActive.series")}</p>
           ) : detail.override !== null ? (
             <p>{t("prompts.editor.overrideActive.global")}</p>
           ) : scope.tier === "novel" ? (
@@ -439,7 +447,7 @@ export function PromptEditor(props: {
           the trigger in every phase, exactly where the states reference
           draws Werkzeug 02. The overrides draft's extra toolbar button folds
           into this card's trigger: one door per action. */}
-      <LiveTest promptKey={promptKey} novelId={novelId} dirty={dirty} draft={dirty ? draft : null} disabled={resetPending} />
+      <LiveTest promptKey={promptKey} novelId={novelId} seriesId={seriesId} dirty={dirty} draft={dirty ? draft : null} disabled={resetPending} />
 
       {/* The preview card: the provider-free render and its diagnostics. */}
       {(preview.isPending || preview.data !== undefined || preview.isError) && (
