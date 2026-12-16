@@ -5,6 +5,7 @@
   "knowledge.canon.deleteBlockedPlain": "This series canon is still referenced by other canon rows. Remove those relations first.",
   "knowledge.canon.demote": "Demote to this volume",
   "knowledge.canon.demoteBlocked": "Demote blocked: {count, plural, one {# reference in other volumes. Remove it first.} other {# references in other volumes. Remove them first.}}",
+  "knowledge.canon.demoteBlockedTarget": "Demote blocked: this volume's own overlay on the canon. Remove it first.",
   "knowledge.canon.overlayBadge": "Volume Overlay",
   "knowledge.canon.promote": "Promote to series canon",
   "knowledge.canon.seriesBadge": "Series Canon",

@@ -332,7 +332,7 @@ describe("Task 7 fix round 1: the relation-row door keeps its hit area without a
 });
 
 describe("the demote refusal names its target when only this volume blocks (round 2)", () => {
-  it("renders the server detail over the other-volumes count line", async () => {
+  it("renders the localized target line over the other-volumes count line", async () => {
     const canon = entityRow({
       id: "c1",
       name: "Alpha",
@@ -363,11 +363,10 @@ describe("the demote refusal names its target when only this volume blocks (roun
     );
     fireEvent.click(screen.getByTestId("dossier-demote"));
     const conflict = await screen.findByTestId("dossier-canon-conflict");
-    expect(conflict.textContent).toBe(
-      "series canon is still referenced by the demote target volume",
-    );
-    expect(conflict.textContent).not.toContain(
-      catalogText(de, "knowledge.canon.demoteBlocked").split(":")[0],
-    );
+    // Localized target copy (Rule 5), never the API's English detail
+    // sentence the mock still carries.
+    expect(conflict.textContent).toBe(catalogText(de, "knowledge.canon.demoteBlockedTarget"));
+    expect(conflict.textContent).not.toContain("demote target volume");
+    expect(conflict.textContent).not.toContain("anderen Bänden");
   });
 });

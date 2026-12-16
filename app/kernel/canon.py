@@ -109,6 +109,25 @@ class CanonBlockers:
         ]
 
 
+def demote_blocked_detail(
+    blocker_novel_ids: Sequence[UUID], target_novel_id: UUID, *, fallback: str
+) -> str:
+    """The 409 detail sentence for a demote refusal (Greptile round 3).
+
+    One wording for both demote doors — knowledge's single-row demote
+    and writing's bulk demote on series delete: when the sole blocking
+    volume is the demote target itself, the sentence names the target
+    volume (its own overlay is what stands in the way); every other
+    shape answers the caller's ``fallback`` sentence unchanged. The
+    sentence lives here so the two capabilities cannot drift apart —
+    neither may import the other (Rule 1), and the kernel is the seam
+    both already ride. API bodies carry it; catalogs localize the UI.
+    """
+    if len(blocker_novel_ids) == 1 and blocker_novel_ids[0] == target_novel_id:
+        return "series canon is still referenced by the demote target volume"
+    return fallback
+
+
 class CanonBlockedError(RuntimeError):
     """A bulk demote found blockers standing: the kernel's refusal, which
     the writing service answers as its named 409. Carries the blockers so

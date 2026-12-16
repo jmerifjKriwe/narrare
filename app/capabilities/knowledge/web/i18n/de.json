@@ -5,6 +5,7 @@
   "knowledge.canon.deleteBlockedPlain": "Dieser Reihen-Kanon wird noch von anderen Kanon-Zeilen referenziert. Entferne zuerst diese Relationen.",
   "knowledge.canon.demote": "Zu diesem Band herabstufen",
   "knowledge.canon.demoteBlocked": "Herabstufen blockiert: {count, plural, one {# Verweis aus anderen Bänden} other {# Verweise aus anderen Bänden}}. Entferne sie zuerst.",
+  "knowledge.canon.demoteBlockedTarget": "Herabstufen blockiert: die eigene Fassung dieses Bands auf dem Kanon. Entferne sie zuerst.",
   "knowledge.canon.overlayBadge": "Band-Fassung",
   "knowledge.canon.promote": "Zum Reihen-Kanon befördern",
   "knowledge.canon.seriesBadge": "Reihen-Kanon",

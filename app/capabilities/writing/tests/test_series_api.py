@@ -548,3 +548,56 @@ async def test_unlinking_a_novel_that_references_series_canon_returns_409() -> N
         assert unlinked.status_code == 200
         assert unlinked.json()["series_id"] is None
         assert unlinked.json()["series_volume"] is None
+
+
+async def test_delete_series_demoted_into_its_overlaying_target_names_the_target() -> None:
+    """Greptile round 3 minor 1: the bulk analogue of knowledge's
+    single-demote pin. Demoting the series canon into the very volume
+    whose overlay shadows it refuses 409 with the shared target
+    sentence (kernel ``demote_blocked_detail``) and the target paired
+    in the blockers; clearing the overlay lets the same demote land
+    the canon in that volume."""
+    async with _client() as client:
+        series_id = (await client.post("/api/writing/series", json={"title": "Echo"})).json()["id"]
+        vol1 = await _create_novel(client, "Band Eins")
+        vol2 = await _create_novel(client, "Band Zwei")
+        assert (await _link_volume(client, vol1["id"], series_id, 1)).status_code == 200
+        assert (await _link_volume(client, vol2["id"], series_id, 2)).status_code == 200
+        canon_id = await _seed_entity(name="Alpha Canon", series_id=UUID(str(series_id)))
+        overlay_id = await _seed_entity(
+            name="Alpha Canon (Band 2)",
+            novel_id=UUID(str(vol2["id"])),
+            overrides_entity_id=canon_id,
+            content="Verletzt.\n",
+        )
+
+        blocked = await client.request(
+            "DELETE",
+            f"/api/writing/series/{series_id}",
+            json={"canon_action": "demote", "demote_to_novel_id": vol2["id"]},
+        )
+        assert blocked.status_code == 409, blocked.text
+        assert blocked.json()["detail"] == (
+            "series canon is still referenced by the demote target volume"
+        )
+        assert blocked.json()["blockers"] == [
+            {
+                "novel_id": vol2["id"],
+                "count": 1,
+                "overlay_count": 1,
+                "relation_count": 0,
+            }
+        ]
+        assert (await client.get(f"/api/writing/series/{series_id}")).status_code == 200
+
+        await _delete_row(Entity, overlay_id)
+        demoted = await client.request(
+            "DELETE",
+            f"/api/writing/series/{series_id}",
+            json={"canon_action": "demote", "demote_to_novel_id": vol2["id"]},
+        )
+        assert demoted.status_code == 204, demoted.text
+        canon = await _entity_row(canon_id)
+        assert canon is not None
+        assert canon.novel_id == UUID(str(vol2["id"]))
+        assert canon.series_id is None

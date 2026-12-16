@@ -6,7 +6,7 @@ in base.py.
 
 from collections.abc import Sequence  # noqa: TC003
 from typing import NamedTuple
-from uuid import UUID  # noqa: TC003
+from uuid import UUID
 
 from sqlalchemy.exc import IntegrityError
 
@@ -47,6 +47,7 @@ from app.capabilities.knowledge.validation import (
     validate_entity_type,
     validate_relation_type,
 )
+from app.kernel.canon import demote_blocked_detail
 from app.kernel.contracts.models import MAX_RELATIONS, Entity, EntitySuggestion
 from app.kernel.db.sqlstate import FOREIGN_KEY_VIOLATION, UNIQUE_VIOLATION
 
@@ -847,14 +848,16 @@ class EntityMixin(KnowledgeServiceBase):
             # the (or a) blocker. The target's relations stay valid - an
             # edge into the row lands in the same book either way.
             target_blocked = any(blocker["novel_id"] == str(target.id) for blocker in blockers)
-            if target_blocked and len(blockers) == 1:
-                message = "series canon is still referenced by the demote target volume"
-            elif target_blocked:
-                message = (
-                    "series canon is still referenced by the demote target volume and other volumes"
-                )
-            else:
-                message = "series canon is still referenced by other volumes"
+            fallback = (
+                "series canon is still referenced by the demote target volume and other volumes"
+                if target_blocked
+                else "series canon is still referenced by other volumes"
+            )
+            message = demote_blocked_detail(
+                [UUID(str(blocker["novel_id"])) for blocker in blockers],
+                target.id,
+                fallback=fallback,
+            )
             raise CanonConflictError(message, canon_count=1, blockers=blockers)
         series_id = entity.series_id
         entity.series_id = None

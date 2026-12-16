@@ -583,18 +583,11 @@ export function useDemoteEntity(
       if (!response.ok || !data) {
         // The 409's blockers ride the throw as facts: the dossier names
         // the referencing volumes' count instead of a generic failure.
-        const body = error as { blockers?: unknown; canon_count?: unknown; detail?: unknown } | null;
+        const body = error as { blockers?: unknown; canon_count?: unknown } | null;
         throw new ApiError("demote refused", {
           status: response.status,
           detail: (error as { detail?: unknown } | null | undefined)?.detail,
-          // The server's sentence rides in extra too (Greptile round 2,
-          // NEW-2): a target-only refusal names the demote target volume
-          // there, and the dossier renders it over its count line.
-          extra: {
-            blockers: body?.blockers,
-            canonCount: body?.canon_count,
-            detail: typeof body?.detail === "string" ? body.detail : null,
-          },
+          extra: { blockers: body?.blockers, canonCount: body?.canon_count },
         });
       }
       return data;

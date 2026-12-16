@@ -528,12 +528,12 @@ describe("the series canvas", () => {
       within(dialog).getByRole("button", { name: catalogText(de, "writing.series.deleteConfirm") }),
     );
     const blocked = await screen.findByTestId("series-delete-blocked");
-    // The server's target-naming sentence stands where the count line
-    // would falsely claim other volumes.
-    expect(blocked.textContent).toBe(
-      "series canon is still referenced by the demote target volume",
-    );
+    // The localized target line stands where the count line would
+    // falsely claim other volumes (Rule 5: catalog copy, never the
+    // API's English detail sentence the mock still carries).
+    expect(blocked.textContent).toBe(catalogText(de, "writing.series.delete.blockedTarget"));
     expect(blocked.textContent).not.toContain("anderen Bänden");
+    expect(blocked.textContent).not.toContain("demote target volume");
     expect(screen.getByRole("alertdialog")).toBeTruthy();
   });
 

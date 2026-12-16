@@ -268,15 +268,11 @@ export function useDeleteSeries(): UseMutationResult<
         // The 409's blockers ride the throw: the canvas names the
         // referencing volumes' count instead of a generic failure.
         const body = error as
-          | { blockers?: { count: number }[]; canon_count?: number; detail?: unknown }
+          | { blockers?: { novel_id?: string; count: number }[]; canon_count?: number }
           | null;
         throw Object.assign(refused("series delete refused", response.status), {
           blockers: body?.blockers ?? [],
           canonCount: body?.canon_count ?? 0,
-          // The server's own sentence rides along (Greptile round 2,
-          // NEW-2): when the sole blocker is the demote target itself,
-          // the dialog renders it instead of claiming other volumes.
-          detail: typeof body?.detail === "string" ? body.detail : null,
         });
       }
     },
