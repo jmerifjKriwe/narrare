@@ -48,6 +48,9 @@ dev = [
   # e2e setup, because `browser_context_args` depends on `base_url` and every
   # `page` depends on that.
   "pytest-playwright[base-url]>=0.8.0",
+  # The shell held-chunk E2E hangs on orphaned route pauses before 1.65
+  # (microsoft/playwright#43619); the floor keeps CI off that bug.
+  "playwright>=1.65",
   "pytest-randomly>=5.0.0",
   "pytest-timeout>=2.4.0",
   "pip-audit>=2.10.1",
