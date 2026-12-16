@@ -83,7 +83,9 @@ def _totals(groups: list[TaskUsage]) -> UsageTotals:
             if all(group.output_tokens is None for group in groups)
             else sum(group.output_tokens or 0 for group in groups)
         ),
-        cost_usd=(None if priced == 0 else sum(group.cost_usd or 0.0 for group in groups)),
+        cost_usd=(
+            None if priced == 0 else round(sum(group.cost_usd or 0.0 for group in groups), 6)
+        ),
         priced_calls=priced,
         unpriced_calls=sum(group.unpriced_calls for group in groups),
     )

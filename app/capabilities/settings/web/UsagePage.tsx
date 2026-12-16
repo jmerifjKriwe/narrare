@@ -169,7 +169,7 @@ export function UsagePage() {
 
         {query.isPending ? (
           <div className="space-y-6" role="status">
-            <p className="text-body text-muted">{t("settings.loading")}</p>
+            <p className="text-body text-muted">{t("settings.usage.loading")}</p>
             <div aria-hidden="true" className="space-y-3">
               <div className="h-10 w-72 animate-pulse rounded-[var(--radius-sm)] bg-soft" />
               <div className="h-48 animate-pulse rounded-[var(--radius-sm)] bg-soft" />

@@ -242,8 +242,9 @@ const settingsRoute = createRoute({
     </>
   ),
 });
-/** The hub's two subpages (#981): the gear door marks the settings area, so
- *  its active face stands on them too — never the shelf's. */
+/** The hub's three subpages (#981; Usage joined with contract 2.8): the gear
+ *  door marks the settings area, so its active face stands on them too —
+ *  never the shelf's. */
 const aiRulesRoute = createRoute({
   getParentRoute: () => testRoot,
   path: "/settings/ai-regeln",
@@ -260,6 +261,16 @@ const promptsRoute = createRoute({
   component: () => (
     <>
       <p>prompts</p>
+      <IconRail />
+    </>
+  ),
+});
+const usageRoute = createRoute({
+  getParentRoute: () => testRoot,
+  path: "/settings/usage",
+  component: () => (
+    <>
+      <p>usage</p>
       <IconRail />
     </>
   ),
@@ -293,6 +304,7 @@ function renderRail(path = "/rail-test") {
       settingsRoute,
       aiRulesRoute,
       promptsRoute,
+      usageRoute,
       statisticsRoute,
     ]),
     history: createMemoryHistory({ initialEntries: [path] }),
@@ -583,7 +595,7 @@ describe("the rail — nav", () => {
   });
 
   it("the gear door marks the settings area on the hub's subpages too (#981)", async () => {
-    for (const path of ["/settings/ai-regeln", "/settings/prompts"]) {
+    for (const path of ["/settings/ai-regeln", "/settings/prompts", "/settings/usage"]) {
       renderRail(path);
       const current = await screen.findByRole("link", { name: catalogText(de, "shell.nav.settings") });
       expect(current.getAttribute("aria-current")).toBe("page");

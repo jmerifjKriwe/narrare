@@ -349,6 +349,7 @@
   "settings.usage.last30": "30 derniers jours",
   "settings.usage.last7": "7 derniers jours",
   "settings.usage.last90": "90 derniers jours",
+  "settings.usage.loading": "Chargement de l'utilisation …",
   "settings.usage.outputTokens": "Tokens de sortie",
   "settings.usage.period": "Période",
   "settings.usage.task": "Tâche",

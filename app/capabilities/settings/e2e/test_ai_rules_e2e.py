@@ -17,7 +17,7 @@ wire and the answers kept. ``settings.test`` renders as the audit row it is:
 never a dropdown. The pointer door walks to the book's workspace with the
 dialog's deep link and the Buch-Einstellungen dialog stands open — the
 ruling-1 record, no second editor. The hub chrome carries the settings
-area's three routes on BOTH settings pages, the active face exact, and the
+area's four routes on every settings page, the active face exact, and the
 direct AI-Regeln load names Atelier / Einstellungen in the topbar, never the
 shelf crumb. Every rendered face also clears the axe WCAG A/AA floor, light
 and dark.

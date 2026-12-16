@@ -146,9 +146,9 @@ const settingsRoute = createRoute({
     </>
   ),
 });
-/** The hub's two subpages (#981): the settings capability's own routes — the
- *  crumb must keep naming the settings location on them too, never fall back
- *  to the shelf face. */
+/** The hub's three subpages (#981; Usage joined with contract 2.8): the
+ *  settings area's own routes — the crumb must keep naming the settings
+ *  location on them too, never fall back to the shelf face. */
 const aiRulesRoute = createRoute({
   getParentRoute: () => testRoot,
   path: "/settings/ai-regeln",
@@ -165,6 +165,16 @@ const promptsRoute = createRoute({
   component: () => (
     <>
       <p>prompts</p>
+      <TopBar />
+    </>
+  ),
+});
+const usageRoute = createRoute({
+  getParentRoute: () => testRoot,
+  path: "/settings/usage",
+  component: () => (
+    <>
+      <p>usage</p>
       <TopBar />
     </>
   ),
@@ -225,6 +235,7 @@ function renderTopBar(path = "/", { overlay = false }: { overlay?: boolean } = {
       settingsRoute,
       aiRulesRoute,
       promptsRoute,
+      usageRoute,
       statisticsRoute,
       publishedShelfRoute,
       publishedSettingsRoute,
@@ -464,11 +475,12 @@ describe("the topbar — save, search, language", () => {
 // --- The user block menu (W7 Task 3) — the drafted tile, wired --------------
 
 describe("the topbar — the settings face (W7)", () => {
-  it("reads Atelier / Einstellungen on the hub and on both subpages (#981)", async () => {
+  it("reads Atelier / Einstellungen on the hub and on its subpages (#981)", async () => {
     const markers: Record<string, string> = {
       "/settings": "settings",
       "/settings/ai-regeln": "ai-rules",
       "/settings/prompts": "prompts",
+      "/settings/usage": "usage",
     };
     for (const [path, marker] of Object.entries(markers)) {
       renderTopBar(path);

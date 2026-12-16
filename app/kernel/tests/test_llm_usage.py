@@ -13,8 +13,10 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
+from app.api.main import app as real_app
 from app.kernel.auth import current_user_id
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
@@ -84,7 +86,9 @@ async def test_summary_totals_and_by_task_sum_recorded_cost_with_coverage() -> N
     assert summary.totals.errors == 1
     assert summary.totals.input_tokens == 61_000
     assert summary.totals.output_tokens == 40_500
-    assert summary.totals.cost_usd == pytest.approx(0.9)
+    # Exact, not approx: totals round to the catalog's 6 decimals, so a
+    # 0.6 + 0.3 payload can never carry 0.8999999999999999.
+    assert summary.totals.cost_usd == 0.9
     assert summary.totals.priced_calls == 3
     assert summary.totals.unpriced_calls == 1
 
@@ -170,21 +174,42 @@ def test_summary_rejects_unknown_days() -> None:
 async def test_summary_route_answers_a_valid_period_through_the_real_app() -> None:
     """Verify the wire path: a valid period answers 200 with the caller's
     totals (the query string arrives as text; the route coerces it)."""
-    from httpx import ASGITransport, AsyncClient
-
-    from app.api.main import app
-
     async with Session() as session:
         await _call(session, input_tokens=100, output_tokens=50, cost_usd=0.1)
-    app.dependency_overrides[current_user_id] = lambda: USER_A
+    real_app.dependency_overrides[current_user_id] = lambda: USER_A
     try:
-        transport = ASGITransport(app=app)
+        transport = ASGITransport(app=real_app)
         async with AsyncClient(transport=transport, base_url="http://localhost") as client:
             response = await client.get("/api/llm-calls/summary", params={"days": 30})
     finally:
-        app.dependency_overrides.pop(current_user_id, None)
+        real_app.dependency_overrides.pop(current_user_id, None)
     assert response.status_code == 200, response.text
+    # The seeded rows carry prompt/response texts; neither ever leaves
+    # the audit through this read.
+    assert "SECRET PROMPT" not in response.text
+    assert "SECRET ANSWER" not in response.text
     body = response.json()
     assert body["period_days"] == 30
     assert body["totals"]["calls"] == 1
-    assert body["totals"]["cost_usd"] == pytest.approx(0.1)
+    assert body["totals"]["cost_usd"] == 0.1
+
+
+@pytest.mark.usefixtures("users")
+async def test_summary_groups_order_calls_desc_then_task_key_asc() -> None:
+    """Verify the ordering tiebreak: equal-call groups sort by task key asc,
+    below the busiest group (calls DESC first)."""
+    async with Session() as session:
+        await _call(session, task_key="b.task", input_tokens=10, output_tokens=5, cost_usd=0.1)
+        await _call(session, task_key="b.task", input_tokens=10, output_tokens=5, cost_usd=0.1)
+        await _call(session, task_key="a.task", input_tokens=10, output_tokens=5, cost_usd=0.1)
+        await _call(session, task_key="a.task", input_tokens=10, output_tokens=5, cost_usd=0.1)
+        await _call(session, task_key="z.task", input_tokens=10, output_tokens=5, cost_usd=0.1)
+        await _call(session, task_key="z.task", input_tokens=10, output_tokens=5, cost_usd=0.1)
+        await _call(session, task_key="z.task", input_tokens=10, output_tokens=5, cost_usd=0.1)
+        summary = await summarise(session, USER_A, days=30)
+
+    assert [(group.task_key, group.calls) for group in summary.by_task] == [
+        ("z.task", 3),
+        ("a.task", 2),
+        ("b.task", 2),
+    ]

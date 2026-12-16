@@ -89,6 +89,33 @@ const empty: UsageSummary = {
   by_task: [],
 };
 
+/** One group whose calls reported neither tokens nor cost: every figure
+ *  is NULL on the wire and must read as the dash, never as zero. */
+const unreported: UsageSummary = {
+  period_days: 30,
+  totals: {
+    calls: 2,
+    errors: 2,
+    input_tokens: null,
+    output_tokens: null,
+    cost_usd: null,
+    priced_calls: 0,
+    unpriced_calls: 2,
+  },
+  by_task: [
+    {
+      task_key: "chat.ask",
+      calls: 2,
+      errors: 2,
+      input_tokens: null,
+      output_tokens: null,
+      cost_usd: null,
+      priced_calls: 0,
+      unpriced_calls: 2,
+    },
+  ],
+};
+
 let payload: UsageSummary;
 
 function summaryCalls(): Array<[string, { params?: { query?: { days?: number } } } | undefined]> {
@@ -178,6 +205,33 @@ describe("the populated page", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("renders the dash — never a zero — for a group that reported no tokens or cost", async () => {
+    payload = unreported;
+    renderPage();
+
+    const taskRow = (await screen.findByText("chat.ask")).closest("tr");
+    expect(taskRow).not.toBeNull();
+    expect(cellsOf(taskRow as HTMLElement)).toEqual([
+      "chat.ask",
+      formatNumber(2),
+      formatNumber(2),
+      "—",
+      "—",
+      "—",
+      formatNumber(2),
+    ]);
+
+    const totalRow = screen.getByTestId("usage-total-row");
+    expect(cellsOf(totalRow)).toEqual([
+      catalogText(de, "settings.usage.total"),
+      formatNumber(2),
+      formatNumber(2),
+      "—",
+      "—",
+      "—",
+      formatNumber(2),
+    ]);
+  });
   it("switching the period to 7 days refetches with days=7", async () => {
     renderPage();
     await screen.findByText("writing.continuation");
@@ -202,5 +256,22 @@ describe("the empty page", () => {
     expect(await screen.findByText(catalogText(de, "settings.usage.empty"))).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByText(catalogText(de, "settings.usage.error"))).toBeNull();
+  });
+});
+
+describe("the refused read", () => {
+  it("names the outage and offers the retry — no table, no empty text", async () => {
+    api.GET.mockImplementation(async (path: string) =>
+      reply.get("/api/llm-calls/summary", 422, {
+        detail: [{ loc: ["query", "days"], msg: "down", type: "value_error" }],
+      }),
+    );
+    renderPage();
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(catalogText(de, "settings.usage.error"));
+    expect(screen.getByRole("button", { name: catalogText(de, "settings.retry") })).toBeTruthy();
+    expect(screen.queryByTestId("usage-task-row")).toBeNull();
+    expect(screen.queryByText(catalogText(de, "settings.usage.empty"))).toBeNull();
   });
 });

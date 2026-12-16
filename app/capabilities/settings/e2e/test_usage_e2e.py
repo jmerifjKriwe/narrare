@@ -41,8 +41,9 @@ PROBE_PROMPT = "Reply with a single word: ok."
 
 
 def goto_usage(page: Page) -> Page:
-    """Open the Usage surface and wait for its ready face: the empty-state
-    text or the by-task table — the strict read answered either way."""
+    """Open the Usage surface. The page testid stands on mount, before the
+    strict read answers — callers assert the read's own face (the
+    empty-state text or the by-task table) after this returns."""
     page.goto(f"{BASE}/settings/usage")
     expect(page.get_by_test_id("usage-page")).to_be_visible()
     return page
@@ -86,6 +87,15 @@ def test_the_usage_page_shows_the_empty_state_then_the_model_test_call(
     assert "—" not in (row.text_content() or "")
     assert PROBE_PROMPT not in page.content()
 
-    page.get_by_role("button", name=LAST7).click()
+    with page.expect_response(
+        lambda answer: (
+            answer.request.method == "GET"
+            and "/api/llm-calls/summary" in answer.url
+            and "days=7" in answer.url
+        )
+    ) as answered:
+        page.get_by_role("button", name=LAST7).click()
+    assert answered.value.status == 200
+    expect(page.get_by_test_id("usage-period-7")).to_have_attribute("aria-pressed", "true")
     expect(_task_row(page, "settings.test")).to_be_visible()
     assert_accessible(page)

@@ -23,14 +23,18 @@ SessionDep = Annotated[AsyncSession, Depends(get_session)]
 UserDep = Annotated[UUID, Depends(current_user_id)]
 
 
+_PERIODS = {"0": 0, "7": 7, "30": 30, "90": 90}
+
+
 def _coerce_days(value: object) -> object:
     """Query values arrive as strings; the period vocabulary is integers.
 
     A literal-int query parameter refuses the raw string before any
-    coercion, so the digits become the int the literal then checks.
+    coercion, so the exact spellings of the vocabulary become the ints
+    the literal then checks — anything else passes through to refuse.
     """
-    if isinstance(value, str) and value.lstrip("-").isdigit():
-        return int(value)
+    if isinstance(value, str):
+        return _PERIODS.get(value, value)
     return value
 
 
