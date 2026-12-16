@@ -44,5 +44,5 @@ async def get_usage_summary(
     user_id: UserDep,
     days: Annotated[UsageDays, BeforeValidator(_coerce_days), Query()] = 30,
 ) -> UsageSummary:
-    """Return the caller's model-call totals and per-task spend for the period."""
+    """Return the caller's model-call totals and per-task/per-model spend."""
     return await summarise(session, user_id, days=days)

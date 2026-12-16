@@ -3573,6 +3573,81 @@
         "title": "ModelUpdate",
         "type": "object"
       },
+      "ModelUsage": {
+        "description": "One model's measures under one provider kind, tokens and cost included.",
+        "properties": {
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "errors": {
+            "title": "Errors",
+            "type": "integer"
+          },
+          "input_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Tokens"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
+          },
+          "priced_calls": {
+            "title": "Priced Calls",
+            "type": "integer"
+          },
+          "provider_kind": {
+            "title": "Provider Kind",
+            "type": "string"
+          },
+          "unpriced_calls": {
+            "title": "Unpriced Calls",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "calls",
+          "errors",
+          "input_tokens",
+          "output_tokens",
+          "cost_usd",
+          "priced_calls",
+          "unpriced_calls",
+          "model",
+          "provider_kind"
+        ],
+        "title": "ModelUsage",
+        "type": "object"
+      },
       "NormalizationRead": {
         "description": "One construct the content profile changed on import, and what it became.\n\n`file` is the archive-side path, `surface` names the profile (`scene` or\n`entity`), and `construct`/`action` are the pipeline's stable keys.",
         "properties": {
@@ -9242,8 +9317,15 @@
         "type": "object"
       },
       "UsageSummary": {
-        "description": "The summary payload: the period, its totals and the per-task groups.\n\nTotals are summed in Python from the groups, so\n``sum(by_task.calls) == totals.calls`` holds by construction.",
+        "description": "The summary payload: the period, its totals and the grouped rows.\n\nTotals are summed in Python from the by-task groups, so\n``sum(by_task.calls) == totals.calls`` holds by construction (and,\nthe groups partitioning the same rows, ``sum(by_model.calls)`` too).",
         "properties": {
+          "by_model": {
+            "items": {
+              "$ref": "#/components/schemas/ModelUsage"
+            },
+            "title": "By Model",
+            "type": "array"
+          },
           "by_task": {
             "items": {
               "$ref": "#/components/schemas/TaskUsage"
@@ -9262,7 +9344,8 @@
         "required": [
           "period_days",
           "totals",
-          "by_task"
+          "by_task",
+          "by_model"
         ],
         "title": "UsageSummary",
         "type": "object"
@@ -12054,7 +12137,7 @@
     },
     "/api/llm-calls/summary": {
       "get": {
-        "description": "Return the caller's model-call totals and per-task spend for the period.",
+        "description": "Return the caller's model-call totals and per-task/per-model spend.",
         "operationId": "get_usage_summary_api_llm_calls_summary_get",
         "parameters": [
           {

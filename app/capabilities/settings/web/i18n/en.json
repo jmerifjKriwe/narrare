@@ -338,6 +338,7 @@
   "settings.update.unit": "days",
   "settings.usage": "Usage",
   "settings.usage.allTime": "All time",
+  "settings.usage.byModel": "By model",
   "settings.usage.byTask": "By task",
   "settings.usage.calls": "Calls",
   "settings.usage.cost": "Cost (USD)",
@@ -350,8 +351,10 @@
   "settings.usage.last7": "Last 7 days",
   "settings.usage.last90": "Last 90 days",
   "settings.usage.loading": "Loading usage …",
+  "settings.usage.model": "Model",
   "settings.usage.outputTokens": "Output tokens",
   "settings.usage.period": "Period",
+  "settings.usage.provider": "Provider",
   "settings.usage.task": "Task",
   "settings.usage.total": "Total",
   "settings.usage.unpriced": "Unpriced calls"

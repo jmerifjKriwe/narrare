@@ -5,8 +5,10 @@ The page opens empty on a fresh instance (the empty-state text, the hub
 door current, the document title naming the page). A fake-kind provider's
 model test lands a real audit row (``settings.test``, the fake answers
 locally — no network ever leaves), and the page then shows the row with
-its fake-zero cost as a real figure. The period switch to 7 days refetches
-and the row remains. No prompt or response text ever appears: the probe
+its fake-zero cost as a real figure, in the by-task table and in the
+by-model table under the fake profile's model id. The period switch to
+7 days refetches and the rows remain. No prompt or response text ever
+appears: the probe
 prompt the test call audits is absent from the page.
 """
 
@@ -37,6 +39,7 @@ EMPTY = t("settings.usage.empty")
 TEST_BUTTON = t("settings.ai.models.test")
 TEST_OK = re.compile(r"Test bestanden · \d[\d.]* ms")
 LAST7 = t("settings.usage.last7")
+BY_MODEL = t("settings.usage.byModel")
 PROBE_PROMPT = "Reply with a single word: ok."
 
 
@@ -51,6 +54,10 @@ def goto_usage(page: Page) -> Page:
 
 def _task_row(page: Page, task_key: str):
     return page.locator(f'[data-testid="usage-task-row"][data-task-key="{task_key}"]')
+
+
+def _model_row(page: Page, model: str):
+    return page.locator(f'[data-testid="usage-model-row"][data-model="{model}"]')
 
 
 def test_the_usage_page_shows_the_empty_state_then_the_model_test_call(
@@ -79,6 +86,12 @@ def test_the_usage_page_shows_the_empty_state_then_the_model_test_call(
     row = _task_row(page, "settings.test")
     expect(row).to_be_visible()
     expect(page.get_by_test_id("usage-total-row")).to_be_visible()
+    # The by-model table shows the fake profile's own model (the id the
+    # test call audited) under its fake provider kind.
+    expect(page.get_by_role("heading", name=BY_MODEL)).to_be_visible()
+    model_row = _model_row(page, "llama3:8b")
+    expect(model_row).to_be_visible()
+    expect(model_row).to_contain_text("fake")
     calls_text = row.locator("td").nth(0).inner_text().replace(".", "").replace(",", "")
     assert int(calls_text) >= 1
     # The fake's priced-at-zero cost renders as a real figure — no empty
@@ -98,4 +111,5 @@ def test_the_usage_page_shows_the_empty_state_then_the_model_test_call(
     assert answered.value.status == 200
     expect(page.get_by_test_id("usage-period-7")).to_have_attribute("aria-pressed", "true")
     expect(_task_row(page, "settings.test")).to_be_visible()
+    expect(_model_row(page, "llama3:8b")).to_be_visible()
     assert_accessible(page)

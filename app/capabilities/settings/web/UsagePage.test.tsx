@@ -3,9 +3,10 @@
  * The Usage page (contract 2.8) — rendered in isolation over the mocked API
  * client, the query real.
  *
- * The pins: the populated payload renders the by-task row and the totals
- * row (calls, errors, input/output tokens, cost and the unpriced count)
- * with the cost-coverage footnote; switching the period to 7 days refetches
+ * The pins: the populated payload renders the by-task row, the by-model
+ * rows and the totals row (calls, errors, input/output tokens, cost and
+ * the unpriced count) with the cost-coverage footnote; switching the
+ * period to 7 days refetches
  * with `days=7`; the empty payload renders the empty-state text with no
  * error face.
  */
@@ -73,6 +74,30 @@ const populated: UsageSummary = {
       unpriced_calls: 0,
     },
   ],
+  by_model: [
+    {
+      model: "model-alpha",
+      provider_kind: "fake",
+      calls: 2,
+      errors: 0,
+      input_tokens: 31000,
+      output_tokens: 20500,
+      cost_usd: 0.6,
+      priced_calls: 2,
+      unpriced_calls: 0,
+    },
+    {
+      model: "model-beta",
+      provider_kind: "openai",
+      calls: 2,
+      errors: 1,
+      input_tokens: 30000,
+      output_tokens: 20000,
+      cost_usd: 0.3,
+      priced_calls: 1,
+      unpriced_calls: 1,
+    },
+  ],
 };
 
 const empty: UsageSummary = {
@@ -87,6 +112,7 @@ const empty: UsageSummary = {
     unpriced_calls: 0,
   },
   by_task: [],
+  by_model: [],
 };
 
 /** One group whose calls reported neither tokens nor cost: every figure
@@ -105,6 +131,19 @@ const unreported: UsageSummary = {
   by_task: [
     {
       task_key: "chat.ask",
+      calls: 2,
+      errors: 2,
+      input_tokens: null,
+      output_tokens: null,
+      cost_usd: null,
+      priced_calls: 0,
+      unpriced_calls: 2,
+    },
+  ],
+  by_model: [
+    {
+      model: "model-alpha",
+      provider_kind: "fake",
       calls: 2,
       errors: 2,
       input_tokens: null,
@@ -173,7 +212,7 @@ afterEach(() => {
 });
 
 describe("the populated page", () => {
-  it("renders the by-task row, the totals row with its unpriced count, and the cost footnote", async () => {
+  it("renders the by-task row, the by-model rows, the totals row with its unpriced count, and the cost footnote", async () => {
     renderPage();
 
     const taskRow = (await screen.findByText("writing.continuation")).closest("tr");
@@ -198,6 +237,32 @@ describe("the populated page", () => {
       formatNumber(61000),
       formatNumber(40500),
       cost(0.9),
+      formatNumber(1),
+    ]);
+
+    expect(
+      screen.getByRole("heading", { name: catalogText(de, "settings.usage.byModel") }),
+    ).toBeTruthy();
+    const modelRows = screen.getAllByTestId("usage-model-row");
+    expect(modelRows).toHaveLength(2);
+    expect(cellsOf(modelRows[0] as HTMLElement)).toEqual([
+      "model-alpha",
+      "fake",
+      formatNumber(2),
+      formatNumber(0),
+      formatNumber(31000),
+      formatNumber(20500),
+      cost(0.6),
+      formatNumber(0),
+    ]);
+    expect(cellsOf(modelRows[1] as HTMLElement)).toEqual([
+      "model-beta",
+      "openai",
+      formatNumber(2),
+      formatNumber(1),
+      formatNumber(30000),
+      formatNumber(20000),
+      cost(0.3),
       formatNumber(1),
     ]);
 
@@ -231,6 +296,19 @@ describe("the populated page", () => {
       "—",
       formatNumber(2),
     ]);
+
+    const modelRows = screen.getAllByTestId("usage-model-row");
+    expect(modelRows).toHaveLength(1);
+    expect(cellsOf(modelRows[0] as HTMLElement)).toEqual([
+      "model-alpha",
+      "fake",
+      formatNumber(2),
+      formatNumber(2),
+      "—",
+      "—",
+      "—",
+      formatNumber(2),
+    ]);
   });
   it("switching the period to 7 days refetches with days=7", async () => {
     renderPage();
@@ -254,6 +332,7 @@ describe("the empty page", () => {
     renderPage();
 
     expect(await screen.findByText(catalogText(de, "settings.usage.empty"))).toBeTruthy();
+    expect(screen.queryByTestId("usage-model-row")).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByText(catalogText(de, "settings.usage.error"))).toBeNull();
   });
@@ -272,6 +351,7 @@ describe("the refused read", () => {
     expect(alert.textContent).toContain(catalogText(de, "settings.usage.error"));
     expect(screen.getByRole("button", { name: catalogText(de, "settings.retry") })).toBeTruthy();
     expect(screen.queryByTestId("usage-task-row")).toBeNull();
+    expect(screen.queryByTestId("usage-model-row")).toBeNull();
     expect(screen.queryByText(catalogText(de, "settings.usage.empty"))).toBeNull();
   });
 });

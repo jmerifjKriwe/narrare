@@ -735,7 +735,7 @@ export interface paths {
         };
         /**
          * Get Usage Summary
-         * @description Return the caller's model-call totals and per-task spend for the period.
+         * @description Return the caller's model-call totals and per-task/per-model spend.
          */
         get: operations["get_usage_summary_api_llm_calls_summary_get"];
         put?: never;
@@ -4195,6 +4195,30 @@ export interface components {
             temperature?: number | null;
         };
         /**
+         * ModelUsage
+         * @description One model's measures under one provider kind, tokens and cost included.
+         */
+        ModelUsage: {
+            /** Calls */
+            calls: number;
+            /** Cost Usd */
+            cost_usd: number | null;
+            /** Errors */
+            errors: number;
+            /** Input Tokens */
+            input_tokens: number | null;
+            /** Model */
+            model: string;
+            /** Output Tokens */
+            output_tokens: number | null;
+            /** Priced Calls */
+            priced_calls: number;
+            /** Provider Kind */
+            provider_kind: string;
+            /** Unpriced Calls */
+            unpriced_calls: number;
+        };
+        /**
          * NormalizationRead
          * @description One construct the content profile changed on import, and what it became.
          *
@@ -6717,12 +6741,15 @@ export interface components {
         };
         /**
          * UsageSummary
-         * @description The summary payload: the period, its totals and the per-task groups.
+         * @description The summary payload: the period, its totals and the grouped rows.
          *
-         *     Totals are summed in Python from the groups, so
-         *     ``sum(by_task.calls) == totals.calls`` holds by construction.
+         *     Totals are summed in Python from the by-task groups, so
+         *     ``sum(by_task.calls) == totals.calls`` holds by construction (and,
+         *     the groups partitioning the same rows, ``sum(by_model.calls)`` too).
          */
         UsageSummary: {
+            /** By Model */
+            by_model: components["schemas"]["ModelUsage"][];
             /** By Task */
             by_task: components["schemas"]["TaskUsage"][];
             /** Period Days */

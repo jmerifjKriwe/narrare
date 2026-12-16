@@ -1,6 +1,6 @@
 """The model-call usage summary (contract 2.8): one user-scoped aggregate
-read over the ``llm_calls`` audit — totals and per-task groups for a
-selectable period.
+read over the ``llm_calls`` audit — totals, per-task groups and per-model
+groups for a selectable period.
 
 Kernel machinery beside the table it reads, like the jobs lane's read
 route: every surface that wants spend history reads the same numbers
@@ -54,16 +54,25 @@ class TaskUsage(UsageTotals):
     task_key: str
 
 
-class UsageSummary(BaseModel):
-    """The summary payload: the period, its totals and the per-task groups.
+class ModelUsage(UsageTotals):
+    """One model's measures under one provider kind, tokens and cost included."""
 
-    Totals are summed in Python from the groups, so
-    ``sum(by_task.calls) == totals.calls`` holds by construction.
+    model: str
+    provider_kind: str
+
+
+class UsageSummary(BaseModel):
+    """The summary payload: the period, its totals and the grouped rows.
+
+    Totals are summed in Python from the by-task groups, so
+    ``sum(by_task.calls) == totals.calls`` holds by construction (and,
+    the groups partitioning the same rows, ``sum(by_model.calls)`` too).
     """
 
     period_days: int
     totals: UsageTotals
     by_task: list[TaskUsage]
+    by_model: list[ModelUsage]
 
 
 def _totals(groups: list[TaskUsage]) -> UsageTotals:
@@ -92,13 +101,16 @@ def _totals(groups: list[TaskUsage]) -> UsageTotals:
 
 
 async def summarise(session: AsyncSession, user_id: UUID, *, days: UsageDays) -> UsageSummary:
-    """The requesting user's audit totals and per-task groups for the period.
+    """The requesting user's audit totals and grouped rows for the period.
 
     ``days=0`` is all time; otherwise the window opens at
     ``now(UTC) - days``, computed here in Python. Groups order busiest
-    first, then by task key.
+    first, then by their key (task key, or model then provider kind).
+    Totals stay summed from the by-task groups, unchanged by the
+    by-model grouping.
     """
     repository = LlmCallRepository(session, user_id)
+    cutoff = None if days == 0 else datetime.now(UTC) - timedelta(days=days)
     statement = (
         select(
             LlmCall.task_key,
@@ -113,8 +125,7 @@ async def summarise(session: AsyncSession, user_id: UUID, *, days: UsageDays) ->
         .group_by(LlmCall.task_key)
         .order_by(func.count().desc(), LlmCall.task_key.asc())
     )
-    if days != 0:
-        cutoff = datetime.now(UTC) - timedelta(days=days)
+    if cutoff is not None:
         statement = statement.where(LlmCall.created_at >= cutoff)
     rows = (await session.execute(statement)).all()
     by_task = [
@@ -130,4 +141,47 @@ async def summarise(session: AsyncSession, user_id: UUID, *, days: UsageDays) ->
         )
         for task_key, calls, errors, input_tokens, output_tokens, cost_usd, priced_calls in rows
     ]
-    return UsageSummary(period_days=days, totals=_totals(by_task), by_task=by_task)
+    model_statement = (
+        select(
+            LlmCall.model,
+            LlmCall.provider_kind,
+            func.count().label("calls"),
+            func.count().filter(LlmCall.status == ERROR).label("errors"),
+            func.sum(LlmCall.input_tokens).label("input_tokens"),
+            func.sum(LlmCall.output_tokens).label("output_tokens"),
+            func.sum(LlmCall.cost_usd).label("cost_usd"),
+            func.count(LlmCall.cost_usd).label("priced_calls"),
+        )
+        .where(repository.owned())
+        .group_by(LlmCall.model, LlmCall.provider_kind)
+        .order_by(func.count().desc(), LlmCall.model.asc(), LlmCall.provider_kind.asc())
+    )
+    if cutoff is not None:
+        model_statement = model_statement.where(LlmCall.created_at >= cutoff)
+    model_rows = (await session.execute(model_statement)).all()
+    by_model = [
+        ModelUsage(
+            model=model,
+            provider_kind=provider_kind,
+            calls=int(calls),
+            errors=int(errors),
+            input_tokens=None if input_tokens is None else int(input_tokens),
+            output_tokens=None if output_tokens is None else int(output_tokens),
+            cost_usd=None if cost_usd is None else float(cost_usd),
+            priced_calls=int(priced_calls),
+            unpriced_calls=int(calls) - int(priced_calls),
+        )
+        for (
+            model,
+            provider_kind,
+            calls,
+            errors,
+            input_tokens,
+            output_tokens,
+            cost_usd,
+            priced_calls,
+        ) in model_rows
+    ]
+    return UsageSummary(
+        period_days=days, totals=_totals(by_task), by_task=by_task, by_model=by_model
+    )

@@ -1,5 +1,5 @@
-"""The llm_calls usage summary (contract 2.8): totals and by-task aggregates
-over the audit, user-scoped, period-filtered.
+"""The llm_calls usage summary (contract 2.8): totals, by-task and by-model
+aggregates over the audit, user-scoped, period-filtered.
 
 Seeded by direct rows (the ``test_llm_audit`` pattern): figures are what's
 under test, no provider runs. Cost semantics are O2's settled reading:
@@ -45,6 +45,8 @@ async def _call(
     output_tokens: int | None = None,
     cost_usd: float | None = None,
     age_days: int = 0,
+    model: str = "fake",
+    provider_kind: str = "fake",
 ) -> None:
     """One direct audit row at the given age, committed inside the helper."""
     session.add(
@@ -52,8 +54,8 @@ async def _call(
             user_id=user_id,
             task_key=task_key,
             prompt_key=None,
-            provider_kind="fake",
-            model="fake",
+            provider_kind=provider_kind,
+            model=model,
             input_tokens=input_tokens,
             output_tokens=output_tokens,
             cost_usd=cost_usd,
@@ -152,6 +154,7 @@ async def test_summary_periods_and_empty() -> None:
         everything = await summarise(session, USER_A, days=0)
 
     assert week.by_task == []
+    assert week.by_model == []
     assert week.totals.calls == 0
     assert week.totals.input_tokens is None
     assert week.totals.cost_usd is None
@@ -212,4 +215,90 @@ async def test_summary_groups_order_calls_desc_then_task_key_asc() -> None:
         ("z.task", 3),
         ("a.task", 2),
         ("b.task", 2),
+    ]
+
+
+@pytest.mark.usefixtures("users")
+async def test_summary_by_model_groups_and_never_counts_another_user() -> None:
+    """Verify the per-model groups: two models under one task carry exact
+    calls/cost/coverage, the other user's row on the same model string is
+    absent, and the model groups sum to the totals' calls."""
+    async with Session() as session:
+        await _call(
+            session,
+            model="model-alpha",
+            provider_kind="fake",
+            input_tokens=100,
+            output_tokens=50,
+            cost_usd=0.1,
+        )
+        await _call(
+            session,
+            model="model-alpha",
+            provider_kind="fake",
+            input_tokens=200,
+            output_tokens=60,
+            cost_usd=0.2,
+        )
+        await _call(
+            session,
+            model="model-beta",
+            provider_kind="openai",
+            input_tokens=1_000,
+            output_tokens=500,
+            cost_usd=None,
+        )
+        await _call(
+            session,
+            user_id=USER_B,
+            model="model-alpha",
+            provider_kind="fake",
+            input_tokens=99_000,
+            output_tokens=99_000,
+            cost_usd=9.99,
+        )
+        summary = await summarise(session, USER_A, days=30)
+
+    assert [(group.model, group.provider_kind) for group in summary.by_model] == [
+        ("model-alpha", "fake"),
+        ("model-beta", "openai"),
+    ]
+    alpha, beta = summary.by_model
+    assert alpha.calls == 2
+    assert alpha.errors == 0
+    assert alpha.input_tokens == 300
+    assert alpha.output_tokens == 110
+    assert alpha.cost_usd == pytest.approx(0.3)
+    assert alpha.priced_calls == 2
+    assert alpha.unpriced_calls == 0
+    assert beta.calls == 1
+    assert beta.input_tokens == 1_000
+    assert beta.output_tokens == 500
+    assert beta.cost_usd is None
+    assert beta.priced_calls == 0
+    assert beta.unpriced_calls == 1
+    assert sum(group.calls for group in summary.by_model) == summary.totals.calls == 3
+
+
+@pytest.mark.usefixtures("users")
+async def test_summary_by_model_orders_calls_desc_then_model_then_provider_asc() -> None:
+    """Verify the by-model ordering tiebreaks: equal-call groups sort by
+    model asc, then provider kind asc, below the busiest group."""
+    async with Session() as session:
+        await _call(
+            session, model="same-model", provider_kind="zeta", cost_usd=0.1, input_tokens=10
+        )
+        await _call(
+            session, model="same-model", provider_kind="alpha", cost_usd=0.1, input_tokens=10
+        )
+        await _call(session, model="a-model", provider_kind="zeta", cost_usd=0.1, input_tokens=10)
+        await _call(session, model="z-model", provider_kind="zeta", cost_usd=0.1, input_tokens=10)
+        await _call(session, model="z-model", provider_kind="zeta", cost_usd=0.1, input_tokens=10)
+        summary = await summarise(session, USER_A, days=30)
+
+    assert [(group.model, group.provider_kind, group.calls) for group in summary.by_model] == [
+        ("z-model", "zeta", 2),
+        ("a-model", "zeta", 1),
+        ("same-model", "alpha", 1),
+        ("same-model", "zeta", 1),
     ]
