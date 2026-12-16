@@ -150,32 +150,45 @@ export function NotesPage() {
     setForm(creating || snapshot === null ? blankForm() : formFromNote(snapshot));
   }
 
+  // The list is a trustworthy source only when the last answer succeeded
+  // and is not the previous filter's placeholder: after a failed refetch
+  // the cache still holds the pre-save rows, and adopting one would roll
+  // the editor back over a successful edit (the round-2 H1 finding).
+  const listSettledOk =
+    notesQuery.isSuccess && !notesQuery.isPlaceholderData && !notesQuery.isFetching;
+
   // An untouched page opens on the newest note, like the draft's face —
-  // but only from settled data: adopting a row while its query refetches
-  // would open the cached (stale) version and blind-save over the fresh
-  // one (the H1 stale-snapshot shape).
+  // but only from a trustworthy list: adopting a row while its query
+  // refetches (or after it failed) would open the cached (stale) version
+  // and blind-save over the fresh one (the H1 stale-snapshot shape).
   useEffect(() => {
-    if (!creating && selectedId === null && !notesQuery.isFetching && notes.length > 0) {
+    if (!creating && selectedId === null && listSettledOk && notes.length > 0) {
       const first = notes[0]!;
       setSelectedId(first.id);
       setSnapshot(first);
     }
-  }, [creating, notes, notesQuery.isFetching, selectedId]);
+  }, [creating, listSettledOk, notes, selectedId]);
 
   // A clean editor reconciles with the refreshed row: if the server's
   // version moved (another tab, a settle after a save), the snapshot —
   // and through formKey the form — follows it. A dirty editor is never
   // clobbered; its writer's text wins until they save or discard.
   useEffect(() => {
-    // Settled data only: during the invalidate refetch after a save the
-    // list still carries the pre-save row, and reconciling against it
-    // would roll the just-saved snapshot back (the re-review's medium).
-    if (creating || snapshot === null || dirty || notesQuery.isFetching) return;
+    // A trustworthy list only, and only forward: during the invalidate
+    // refetch after a save the list still carries the pre-save row, and a
+    // failed refetch keeps it cached indefinitely — reconciling against
+    // either would roll the just-saved snapshot back, and the form reset
+    // would then let the next save overwrite the successful edit (the
+    // round-2 H1 finding). A row is never adopted over a newer snapshot.
+    if (creating || snapshot === null || dirty || !listSettledOk) return;
     const fresh = notes.find((note) => note.id === snapshot.id);
-    if (fresh !== undefined && fresh.updated_at !== snapshot.updated_at) {
+    if (
+      fresh !== undefined &&
+      new Date(fresh.updated_at).getTime() > new Date(snapshot.updated_at).getTime()
+    ) {
       setSnapshot(fresh);
     }
-  }, [creating, dirty, notes, notesQuery.isFetching, snapshot]);
+  }, [creating, dirty, listSettledOk, notes, snapshot]);
 
   // The route-leave guard: any navigation away (rail door, back button)
   // with a dirty editor asks first, and the browser's own beforeunload
@@ -183,14 +196,20 @@ export function NotesPage() {
   // The blocker reads dirtiness through a ref so its callbacks stay stable.
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
+  // Never disabled: the guard (and its beforeunload) must hold while the
+  // delete confirm stands too, or Back/refresh could discard the edits
+  // before the writer decided. The dialogs serialize instead: the leave
+  // dialog renders only once the delete confirm is gone (round-2 M).
   const blocker = useBlocker({
     shouldBlockFn: () => dirtyRef.current,
     enableBeforeUnload: () => dirtyRef.current,
     withResolver: true,
-    // Never two focus traps at once: while the delete confirm stands,
-    // a held leave waits behind it (the dialogs queue, one at a time).
-    disabled: deleting !== null,
   });
+  // The delete dialog binds its callbacks at click time, so a leave held
+  // while the DELETE flies would read a stale idle state; the ref is the
+  // live blocker (review round 2, low).
+  const blockerRef = useRef(blocker);
+  blockerRef.current = blocker;
 
   const filtered =
     typeFilter !== "" || tagText.trim() !== "" || searchText.trim() !== "";
@@ -258,7 +277,14 @@ export function NotesPage() {
   // A queued select applies once the refetch settles, through the guard.
   // biome-ignore lint/correctness/useExhaustiveDependencies: requestSelect reads live render state (dirty, selection, fetching) on purpose — the queue must apply through the current guard, never a stale closure.
   useEffect(() => {
-    if (queuedSelect === null || notesQuery.isFetching) return;
+    if (queuedSelect === null) return;
+    if (notesQuery.isError) {
+      // A failed refresh leaves only cached rows: the queued intent is
+      // dropped rather than opening stale text.
+      setQueuedSelect(null);
+      return;
+    }
+    if (!listSettledOk) return;
     const queued = queuedSelect;
     setQueuedSelect(null);
     // Resolve against the settled list: the queued row is a placeholder
@@ -267,7 +293,7 @@ export function NotesPage() {
     // instead of opening stale text.
     const fresh = notes.find((note) => note.id === queued.id);
     if (fresh !== undefined) requestSelect(fresh);
-  }, [notes, notesQuery.isFetching, queuedSelect]);
+  }, [listSettledOk, notes, notesQuery.isError, queuedSelect]);
 
   function save() {
     setSaveError(false);
@@ -607,7 +633,7 @@ export function NotesPage() {
           onCancel={() => setPendingSwitch(null)}
           onConfirm={performSwitch}
         />
-      ) : blocker.status === "blocked" ? (
+      ) : blocker.status === "blocked" && deleting === null ? (
         <DiscardNoteDialog
           openerId="notes-page"
           onCancel={() => blocker.reset()}
@@ -623,6 +649,10 @@ export function NotesPage() {
           onDeleted={() => {
             setQueuedSelect(null);
             setDeleting(null);
+            // The edits are gone with the row: a leave held while the
+            // delete was open has nothing left to protect, so it proceeds
+            // rather than silently evaporating.
+            if (blockerRef.current.status === "blocked") blockerRef.current.proceed();
             setCreating(false);
             setSelectedId(null);
             setSnapshot(null);

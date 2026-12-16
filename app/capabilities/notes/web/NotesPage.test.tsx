@@ -52,6 +52,8 @@ let counter: number;
 /** A deferred failure gate for the next GET: armed by a test, released by hand. */
 let holdNextGet = false;
 let releaseHeldGet: (() => void) | null = null;
+/** The next GET answers the declared 422 instead of the list. */
+let failNextGet = false;
 
 function serve() {
   api.GET.mockImplementation(
@@ -72,6 +74,14 @@ function serve() {
       }
         return rows;
       };
+      if (failNextGet) {
+        failNextGet = false;
+        return Promise.resolve(
+          reply.get("/api/notes", 422, {
+            detail: [{ loc: ["query"], msg: "refresh failed", type: "value_error" }],
+          }),
+        );
+      }
       if (holdNextGet) {
         holdNextGet = false;
         return new Promise((resolve) => {
@@ -114,7 +124,12 @@ function serve() {
       const body = init?.body ?? {};
       const updated: Note = {
         ...found,
-        ...(Object.hasOwn(body, "title") ? { title: body.title ?? null } : {}),
+        // The server's own normalization and stamp, so the mock never lies
+        // about a save: trim/lowercase the fields, move updated_at.
+        ...(Object.hasOwn(body, "title")
+          ? { title: body.title !== null && body.title !== undefined && body.title.trim() !== "" ? body.title.trim() : null }
+          : {}),
+        updated_at: "2026-11-16T10:00:00Z",
         ...(Object.hasOwn(body, "note_type") ? { note_type: body.note_type ?? found.note_type } : {}),
         ...(Object.hasOwn(body, "body") ? { body: body.body ?? found.body } : {}),
         ...(Object.hasOwn(body, "tags") ? { tags: body.tags ?? found.tags } : {}),
@@ -165,6 +180,7 @@ beforeEach(() => {
   counter = 0;
   holdNextGet = false;
   releaseHeldGet = null;
+  failNextGet = false;
   serve();
 });
 
@@ -453,6 +469,53 @@ describe("the scratchpad page", () => {
       catalogText(de, "notes.bodyLabel"),
     )) as HTMLTextAreaElement;
     await waitFor(() => expect(reopened.value).toBe("second body"));
+  });
+
+  it("keeps the saved snapshot when the list refresh fails (round-2 H1)", async () => {
+    store = [noteRow({ id: "n1", body: "version one" })];
+    await renderNotes();
+    const body = (await screen.findByLabelText(
+      catalogText(de, "notes.bodyLabel"),
+    )) as HTMLTextAreaElement;
+    await waitFor(() => expect(body.value).toBe("version one"));
+
+    // The save succeeds, its invalidation refetch fails: the cache keeps
+    // the pre-save row while the editor holds the saved one.
+    failNextGet = true;
+    fireEvent.change(body, { target: { value: "saved edit" } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "notes.save") }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: catalogText(de, "notes.retry") })).toBeTruthy(),
+    );
+    expect(body.value).toBe("saved edit");
+    // A retry that succeeds reconciles to the server row, never backwards:
+    // the server moved on meanwhile and the editor follows it.
+    store[0] = { ...store[0]!, body: "server moved on", updated_at: "2026-11-17T10:00:00Z" };
+    (screen.getByRole("button", { name: catalogText(de, "notes.retry") }) as HTMLElement).click();
+    await waitFor(() => expect(body.value).toBe("server moved on"));
+  });
+
+  it("keeps the leave guard armed while the delete confirm stands (round-2 M)", async () => {
+    store = [noteRow({ id: "n1", body: "first body" })];
+    const router = await renderNotes();
+    const body = (await screen.findByLabelText(
+      catalogText(de, "notes.bodyLabel"),
+    )) as HTMLTextAreaElement;
+    await waitFor(() => expect(body.value).toBe("first body"));
+
+    fireEvent.change(body, { target: { value: "unsaved edits" } });
+    fireEvent.click(screen.getByTestId("notes-delete"));
+    expect(await screen.findByRole("alertdialog")).toBeTruthy();
+
+    // Back/refresh while the delete is undecided: the blocker holds the
+    // leave, and its own dialog waits behind the delete confirm.
+    router.history.push("/standby");
+    expect(screen.queryByText(catalogText(de, "notes.discardTitle"))).toBeNull();
+    expect(screen.getByText(catalogText(de, "notes.deleteTitle"))).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "notes.cancel") }));
+    expect(await screen.findByText(catalogText(de, "notes.discardTitle"))).toBeTruthy();
   });
 
   it("applies a queued select against the settled row, not the placeholder (review low)", async () => {
