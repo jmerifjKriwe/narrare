@@ -1170,6 +1170,43 @@
         "title": "ChunkRead",
         "type": "object"
       },
+      "CodedErrorDetailRead": {
+        "description": "One coded refusal detail: the closed code, and its sentence when it has one.",
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "CodedErrorDetailRead",
+        "type": "object"
+      },
+      "CodedErrorRead": {
+        "description": "The coded refusals' body create inherits from the kernel (409/502/503).\n\nThe shape carries the create door's coded refusals:\n``NotConfiguredError`` (409 ``llm-not-configured``/``ai-disabled``, no\nprovider call ran), ``ProposalProviderError`` (502 ``provider-error``)\nand ``KeyUnavailableError`` (503 ``key-unavailable``, the saved key\ncould not be retrieved — likewise no call ran). The proposal-specific\n409s carry their own detail models above.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/CodedErrorDetailRead"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "CodedErrorRead",
+        "type": "object"
+      },
       "CodedSentenceDetail": {
         "description": "The coded refusal's facts with their sentence: the code and, when\nthe refusal carries one, its sentence — the search door's other\nrefusals (not-configured, the user's own AI switch, the lost key).\nThe code set is closed so the mismatch answer cannot slip through\nthis branch without its widths.",
         "properties": {
@@ -2870,6 +2907,7 @@
           "entity-type-required",
           "entity-type-unknown",
           "extraction-failed",
+          "hunk_already_decided",
           "job-lane-busy",
           "key-unavailable",
           "llm-not-configured",
@@ -2880,6 +2918,7 @@
           "order_mismatch",
           "output-profile",
           "prompt-refused",
+          "proposal-stale",
           "provider-auth",
           "provider-error",
           "provider-has-models",
@@ -3193,6 +3232,43 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HunkAlreadyDecidedDetail": {
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode",
+            "default": "hunk_already_decided"
+          },
+          "hunk_id": {
+            "format": "uuid",
+            "title": "Hunk Id",
+            "type": "string"
+          },
+          "proposal_id": {
+            "format": "uuid",
+            "title": "Proposal Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "proposal_id",
+          "hunk_id"
+        ],
+        "title": "HunkAlreadyDecidedDetail",
+        "type": "object"
+      },
+      "HunkAlreadyDecidedRead": {
+        "description": "The 409 body for a second decision on a decided hunk (exactly-once).",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/HunkAlreadyDecidedDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "HunkAlreadyDecidedRead",
         "type": "object"
       },
       "ImportRefusalsRead": {
@@ -5154,6 +5230,352 @@
           }
         },
         "title": "Proposal",
+        "type": "object"
+      },
+      "ProposalCreate": {
+        "description": "The rewrite-creation body: the selection, the instruction, the stamp.\n\n``passage`` is the canonical selection text exactly as it stands in the\nscene body — the server resolves it to its unique occurrence and stores\nthat occurrence as the proposal's base, so a passage that moved or now\noccurs twice refuses (409) instead of generating over a guess.\n``instruction`` is the writer's optional rewrite instruction (the chat\nquestion's 1-2000 bound, ``SceneContinue``'s own) — the explicit user\norigin the proposal records. ``expected_version`` is the flush-first\nscene stamp (the read's ``body_version``): creation is a\ncompare-and-swap at generation time. Accept, by contrast, carries no\nclient stamp — the proposal's stored stamp is the compare value there.",
+        "properties": {
+          "expected_version": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Expected Version",
+            "type": "string"
+          },
+          "instruction": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instruction"
+          },
+          "passage": {
+            "minLength": 1,
+            "title": "Passage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "passage",
+          "expected_version"
+        ],
+        "title": "ProposalCreate",
+        "type": "object"
+      },
+      "ProposalCreateResult": {
+        "description": "The creation answer: the stored proposal, or ``None`` for no change.\n\nA generation that returns the base passage unchanged diffs to zero\nhunks, and a proposal with no hunks is never stored (design section\n6): ``proposal`` is then null and the surface says so honestly instead\nof opening an empty panel.",
+        "properties": {
+          "proposal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProposalRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "proposal"
+        ],
+        "title": "ProposalCreateResult",
+        "type": "object"
+      },
+      "ProposalHunkRead": {
+        "description": "One hunk as the panel reads it: its region, replacement and decision.\n\n``base_start``/``base_end`` offset into the proposal's ``base_passage``;\n``quote`` is that exact base segment (empty for a pure insertion), so\nthe base face needs no second derivation. ``replacement`` is the\nproposed canonical text, markers included, applied opaque on accept.",
+        "properties": {
+          "base_end": {
+            "title": "Base End",
+            "type": "integer"
+          },
+          "base_start": {
+            "title": "Base Start",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "ordinal": {
+            "title": "Ordinal",
+            "type": "integer"
+          },
+          "prefix": {
+            "title": "Prefix",
+            "type": "string"
+          },
+          "proposal_id": {
+            "format": "uuid",
+            "title": "Proposal Id",
+            "type": "string"
+          },
+          "quote": {
+            "title": "Quote",
+            "type": "string"
+          },
+          "replacement": {
+            "title": "Replacement",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "accepted",
+              "discarded"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "suffix": {
+            "title": "Suffix",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "proposal_id",
+          "ordinal",
+          "base_start",
+          "base_end",
+          "replacement",
+          "quote",
+          "prefix",
+          "suffix",
+          "status",
+          "decided_at",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "ProposalHunkRead",
+        "type": "object"
+      },
+      "ProposalRead": {
+        "description": "One proposal with its hunks: the panel's read model (contract 2.2).\n\n``body_version`` is the proposal's running compare-and-swap stamp — the\nscene stamp at generation, advanced by every accept this proposal\nmade. ``job_id``/``run_id``/``source_version_id`` ride as values (the\n2.1/2.4 seams) and are null until those contracts cover writing runs.",
+        "properties": {
+          "base_passage": {
+            "title": "Base Passage",
+            "type": "string"
+          },
+          "base_start": {
+            "title": "Base Start",
+            "type": "integer"
+          },
+          "body_version": {
+            "title": "Body Version",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "hunks": {
+            "items": {
+              "$ref": "#/components/schemas/ProposalHunkRead"
+            },
+            "title": "Hunks",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "instruction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instruction"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "model_config_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Config Hash"
+          },
+          "novel_id": {
+            "format": "uuid",
+            "title": "Novel Id",
+            "type": "string"
+          },
+          "prompt_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Version"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "scene_id": {
+            "format": "uuid",
+            "title": "Scene Id",
+            "type": "string"
+          },
+          "schema_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schema Version"
+          },
+          "source_version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Version Id"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "partially_applied",
+              "applied",
+              "discarded",
+              "stale"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "novel_id",
+          "scene_id",
+          "kind",
+          "status",
+          "body_version",
+          "base_passage",
+          "base_start",
+          "instruction",
+          "prompt_version",
+          "schema_version",
+          "model_config_hash",
+          "job_id",
+          "run_id",
+          "source_version_id",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "ProposalRead",
+        "type": "object"
+      },
+      "ProposalStaleDetail": {
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode",
+            "default": "proposal-stale"
+          },
+          "proposal_id": {
+            "format": "uuid",
+            "title": "Proposal Id",
+            "type": "string"
+          },
+          "scene": {
+            "$ref": "#/components/schemas/app__capabilities__writing__schemas__SceneRead"
+          }
+        },
+        "required": [
+          "proposal_id",
+          "scene"
+        ],
+        "title": "ProposalStaleDetail",
+        "type": "object"
+      },
+      "ProposalStaleRead": {
+        "description": "The 409 body for a stale accept: the stored scene the proposal raced.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/ProposalStaleDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "ProposalStaleRead",
         "type": "object"
       },
       "ProposedRelation": {
@@ -17359,6 +17781,474 @@
           }
         },
         "summary": "Export Novel",
+        "tags": [
+          "writing"
+        ]
+      }
+    },
+    "/api/writing/novels/{novel_id}/scenes/{scene_id}/proposals": {
+      "get": {
+        "description": "One scene's proposals in the requested state (default ``pending``), hunks included.",
+        "operationId": "list_proposals_api_writing_novels__novel_id__scenes__scene_id__proposals_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "novel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Novel Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "default": "pending",
+              "enum": [
+                "pending",
+                "partially_applied",
+                "applied",
+                "discarded",
+                "stale"
+              ],
+              "title": "Status",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProposalRead"
+                  },
+                  "title": "Response List Proposals Api Writing Novels  Novel Id  Scenes  Scene Id  Proposals Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Novel, scene, proposal or hunk not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Proposals",
+        "tags": [
+          "writing"
+        ]
+      },
+      "post": {
+        "description": "Generate a rewrite proposal over a passage and store its hunks.\n\nThe body carries the canonical selection text, the optional instruction\nand the flush-first ``expected_version`` stamp. Responds 201 with the\nstored proposal — or ``proposal: null`` when the generation returned\nthe passage unchanged (no hunks, nothing stored). HTTP 404 when the\nnovel or scene is absent or unowned (or the scene is not the novel's),\nHTTP 409 when the stamp moved or the passage does not resolve to\nexactly one occurrence, the coded 409 when no provider serves, and\nthe coded 503 when the saved provider key cannot be retrieved.",
+        "operationId": "create_proposal_api_writing_novels__novel_id__scenes__scene_id__proposals_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "novel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Novel Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposalCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalCreateResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Novel, scene, proposal or hunk not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SceneConflictRead"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WritingErrorRead"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CodedErrorRead"
+                    }
+                  ],
+                  "title": "Response 409 Create Proposal Api Writing Novels  Novel Id  Scenes  Scene Id  Proposals Post"
+                }
+              }
+            },
+            "description": "Three coded/plain refusals share this status: a moved stamp (scene_conflict, detail.scene carries the stored copy); a passage that does not resolve to exactly one place in the scene body (plain detail sentence, no generation run); and no provider serving or AI switched off (coded llm-not-configured / ai-disabled)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorRead"
+                }
+              }
+            },
+            "description": "The rewrite provider died or refused mid-answer (provider-error)"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorRead"
+                }
+              }
+            },
+            "description": "The saved provider key cannot be retrieved (key-unavailable); no call ran and nothing was booked"
+          }
+        },
+        "summary": "Create Proposal",
+        "tags": [
+          "writing"
+        ]
+      }
+    },
+    "/api/writing/novels/{novel_id}/scenes/{scene_id}/proposals/{proposal_id}/discard": {
+      "post": {
+        "description": "Discard the whole proposal: every pending hunk discarded at once.\n\nHousekeeping only — no scene text moves. The proposal lands ``applied``\nwhen at least one hunk was accepted, else ``discarded``.",
+        "operationId": "discard_proposal_api_writing_novels__novel_id__scenes__scene_id__proposals__proposal_id__discard_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "novel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Novel Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Proposal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Novel, scene, proposal or hunk not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Discard Proposal",
+        "tags": [
+          "writing"
+        ]
+      }
+    },
+    "/api/writing/novels/{novel_id}/scenes/{scene_id}/proposals/{proposal_id}/hunks/{hunk_id}/accept": {
+      "post": {
+        "description": "Accept one pending hunk: apply it to the scene under the proposal's stamp.\n\nThe request carries no client stamp — the server compares the\nproposal's stored stamp and writes through the scene's own\ncompare-and-swap. Responds with the updated scene read (new body and\nstamp). A decided hunk refuses 409 ``hunk_already_decided``; a stale\nproposal refuses 409 ``proposal-stale`` and changes no prose.",
+        "operationId": "accept_proposal_hunk_api_writing_novels__novel_id__scenes__scene_id__proposals__proposal_id__hunks__hunk_id__accept_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "novel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Novel Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Proposal Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "hunk_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Hunk Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/app__capabilities__writing__schemas__SceneRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Novel, scene, proposal or hunk not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProposalStaleRead"
+                    },
+                    {
+                      "$ref": "#/components/schemas/HunkAlreadyDecidedRead"
+                    }
+                  ],
+                  "title": "Response 409 Accept Proposal Hunk Api Writing Novels  Novel Id  Scenes  Scene Id  Proposals  Proposal Id  Hunks  Hunk Id  Accept Post"
+                }
+              }
+            },
+            "description": "Two coded refusals share this status: the proposal is stale (proposal-stale — recorded stale, no scene text written, detail.scene carries the stored scene), or the hunk was already decided (hunk_already_decided — exactly-once)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Accept Proposal Hunk",
+        "tags": [
+          "writing"
+        ]
+      }
+    },
+    "/api/writing/novels/{novel_id}/scenes/{scene_id}/proposals/{proposal_id}/hunks/{hunk_id}/discard": {
+      "post": {
+        "description": "Discard one pending hunk and return the proposal with its recomputed status.\n\nA decided hunk refuses 409 ``hunk_already_decided``, the same rule as\naccept. Discard writes no scene text, so it stays allowed on a stale\nproposal.",
+        "operationId": "discard_proposal_hunk_api_writing_novels__novel_id__scenes__scene_id__proposals__proposal_id__hunks__hunk_id__discard_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "novel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Novel Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Proposal Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "hunk_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Hunk Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Novel, scene, proposal or hunk not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HunkAlreadyDecidedRead"
+                }
+              }
+            },
+            "description": "This hunk was already accepted or discarded — review is exactly-once"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Discard Proposal Hunk",
         "tags": [
           "writing"
         ]

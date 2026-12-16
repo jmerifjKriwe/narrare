@@ -90,6 +90,81 @@ class SceneConflictError(CodedError):
         return coded(self.code, scene=self.current.model_dump(mode="json"))
 
 
+class ProposalStaleError(CodedError):
+    """An accept arrived after the scene moved under its proposal.
+
+    The proposal's stored stamp no longer equals the scene's — an edit the
+    proposal did not make landed first. The service records the proposal
+    ``stale`` in its own commit before raising, writes no scene text, and
+    carries the stored scene here so the surface can show the prose the
+    proposal raced. Accept stays refused on a stale proposal; discard
+    remains allowed (design section 7).
+    """
+
+    status = 409
+    code = ErrorCode.PROPOSAL_STALE
+
+    def __init__(self, proposal_id: UUID, current: SceneRead) -> None:
+        super().__init__("proposal stale")
+        self.proposal_id = proposal_id
+        self.current = current
+
+    def payload(self) -> dict[str, object]:
+        return coded(
+            self.code, proposal_id=str(self.proposal_id), scene=self.current.model_dump(mode="json")
+        )
+
+
+class HunkAlreadyDecidedError(CodedError):
+    """An accept or discard arrived for a hunk that was already decided.
+
+    Review is exactly-once (the ``EntitySuggestion`` rule): the second
+    decision on either door refuses as the named 409 and changes nothing,
+    whoever won the first decision.
+    """
+
+    status = 409
+    code = ErrorCode.HUNK_ALREADY_DECIDED
+
+    def __init__(self, proposal_id: UUID, hunk_id: UUID) -> None:
+        super().__init__("hunk already decided")
+        self.proposal_id = proposal_id
+        self.hunk_id = hunk_id
+
+    def payload(self) -> dict[str, object]:
+        return coded(self.code, proposal_id=str(self.proposal_id), hunk_id=str(self.hunk_id))
+
+
+class SelectionUnresolvedError(DomainError):
+    """The carried passage does not resolve to exactly one place in the scene.
+
+    Absent (the body moved since the selection was taken) and ambiguous (the
+    passage occurs more than once, so no single ``base_start`` is honest)
+    are one refusal: the writer narrows the selection or refreshes the
+    scene and tries again. Nothing is generated and nothing stored.
+    """
+
+    status = 409
+
+    def __init__(self, message: str = "selection does not match the scene exactly once") -> None:
+        super().__init__(message)
+
+
+class ProposalProviderError(CodedError):
+    """The rewrite generation could not run: the provider died or refused.
+
+    The JSON face's provider failure (the streaming faces answer frames):
+    the coded 502 names the failure without leaking provider text into the
+    response beyond the exception's own sentence.
+    """
+
+    status = 502
+    code = ErrorCode.PROVIDER_ERROR
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+
+
 class ArchiveTooLargeError(DomainError):
     """The archive is larger than MAX_ARCHIVE_BYTES."""
 
