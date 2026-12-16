@@ -118,8 +118,9 @@ function promptDetailScopeQueryKey(key: string | null, novelId: string | null) {
 }
 
 /** The scope query both reads ride: the novel when one is filtered, the
- *  series beside it only when the volume inherits that series' voice
- *  (fix round 1) — absent segments name the global tier, one shape. */
+ *  series beside it per the caller's per-key derivation (Greptile
+ *  round 2: knowledge keys unconditional, gated keys inherit-only) —
+ *  absent segments name the global tier, one shape. */
 function scopeQuery(novelId: string | null, seriesId: string | null) {
   return {
     ...(novelId ? { novel_id: novelId } : {}),

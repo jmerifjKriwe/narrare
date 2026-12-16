@@ -289,6 +289,11 @@ async def test_demote_into_the_overlaying_target_is_refused_409_naming_the_targe
             json={"target_novel_id": ids["vol2_id"]},
         )
         assert blocked.status_code == 409, blocked.text
+        # The detail sentence names the target volume (round 2 minor):
+        # the surface renders it instead of an "other volumes" line.
+        assert blocked.json()["detail"] == (
+            "series canon is still referenced by the demote target volume"
+        )
         assert blocked.json()["blockers"] == [
             {
                 "novel_id": ids["vol2_id"],
@@ -482,6 +487,114 @@ async def test_an_overlay_create_blocks_a_concurrent_demote(
             await session.scalars(select(Entity).where(Entity.overrides_entity_id == canon_id))
         ).all()
         assert len(overlays) == 1 and overlays[0].novel_id == vol2_id
+
+
+async def _seed_volume_entity_race() -> tuple[UUID, UUID, UUID, UUID]:
+    """One series, two volumes and one volume entity of the first (round 2)."""
+    async with Session() as session:
+        series = Series(user_id=LOCAL_USER_ID, title="Echo")
+        vol1 = Novel(user_id=LOCAL_USER_ID, title="Band Eins")
+        vol2 = Novel(user_id=LOCAL_USER_ID, title="Band Zwei")
+        session.add_all([series, vol1, vol2])
+        await session.flush()
+        vol1.series_id = series.id
+        vol1.series_volume = 1
+        vol2.series_id = series.id
+        vol2.series_volume = 2
+        entity = Entity(
+            user_id=LOCAL_USER_ID,
+            novel_id=vol1.id,
+            name="Heldin",
+            type="character",
+            content="Mutig.",
+        )
+        session.add(entity)
+        await session.commit()
+        return series.id, vol1.id, vol2.id, entity.id
+
+
+async def test_a_promote_blocks_a_concurrent_overlay_create(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Greptile round 2 pin: a promote holding the row lock serializes a
+    concurrent overlay create on the same row. The create waits (never
+    completes inside the promote's lock), then rechecks under its own
+    lock: the row is series canon now, so the overlay lawfully shadows
+    the promotee — created after the move, never stranded by it."""
+    _series_id, _vol1_id, vol2_id, entity_id = await _seed_volume_entity_race()
+    async with Session() as session_a, Session() as session_b:
+        service_a = KnowledgeService(session_a, LOCAL_USER_ID, FakeEmbeddingProvider())
+        service_b = KnowledgeService(session_b, LOCAL_USER_ID, FakeEmbeddingProvider())
+        pid = await session_b.scalar(text("SELECT pg_backend_pid()"))
+        task: asyncio.Task[Entity] | None = None
+        original_locked = EntityRepository.locked
+
+        async def racing_locked(self: EntityRepository, entity_id: UUID) -> Entity | None:
+            nonlocal task
+            row = await original_locked(self, entity_id)
+            if self.session is not session_a or task is not None:
+                return row
+            task = asyncio.create_task(
+                service_b.create_volume_overlay(
+                    vol2_id, entity_id, EntityOverrideCreate(content="Band zwei.")
+                )
+            )
+            assert await _backend_waits_on_a_lock(pid, task), (
+                "the overlay create never waited on the promote's row lock"
+            )
+            assert not task.done(), "the overlay create completed inside the promote's lock"
+            return row
+
+        monkeypatch.setattr(EntityRepository, "locked", racing_locked)
+        await service_a.promote_entity(entity_id)
+        assert task is not None, "the promote never took the row lock"
+        overlay = await task
+        assert overlay.overrides_entity_id == entity_id and overlay.novel_id == vol2_id
+
+    async with Session() as session:
+        promoted = await session.get(Entity, entity_id)
+        assert promoted is not None
+        assert promoted.series_id is not None and promoted.novel_id is None
+
+
+async def test_an_overlay_create_blocks_a_concurrent_canon_delete(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Greptile round 2 pin: an overlay create holding the canon lock
+    serializes a concurrent canon delete. The delete waits, then
+    recounts under its lock and refuses — the overlay stands and the
+    canon row survives, never deleted past a landed reference."""
+    _series_id, _vol1_id, vol2_id, canon_id = await _seed_race()
+    async with Session() as session_a, Session() as session_b:
+        service_a = KnowledgeService(session_a, LOCAL_USER_ID, FakeEmbeddingProvider())
+        service_b = KnowledgeService(session_b, LOCAL_USER_ID, FakeEmbeddingProvider())
+        pid = await session_b.scalar(text("SELECT pg_backend_pid()"))
+        task: asyncio.Task[None] | None = None
+        original_locked = EntityRepository.locked
+
+        async def racing_locked(self: EntityRepository, entity_id: UUID) -> Entity | None:
+            nonlocal task
+            row = await original_locked(self, entity_id)
+            if self.session is not session_a or task is not None:
+                return row
+            task = asyncio.create_task(service_b.delete_entity(canon_id))
+            assert await _backend_waits_on_a_lock(pid, task), (
+                "the delete never waited on the overlay create's canon lock"
+            )
+            assert not task.done(), "the delete completed inside the overlay create's lock"
+            return row
+
+        monkeypatch.setattr(EntityRepository, "locked", racing_locked)
+        await service_a.create_volume_overlay(
+            vol2_id, canon_id, EntityOverrideCreate(content="Band zwei.")
+        )
+        assert task is not None, "the overlay create never took the canon lock"
+        with pytest.raises(CanonConflictError):
+            await task
+
+    async with Session() as session:
+        canon = await session.get(Entity, canon_id)
+        assert canon is not None and canon.series_id is not None
 
 
 async def test_relation_scope_invariant_blocks_cross_series_links() -> None:

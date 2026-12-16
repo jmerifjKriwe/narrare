@@ -276,6 +276,70 @@ async def test_demote_all_series_canon_refuses_while_blockers_and_moves_when_cle
         assert by_id[seed.canon_id].entity.series_id is None
 
 
+async def test_a_row_demoted_concurrently_is_not_reowned_by_the_bulk_move(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Greptile round 2 NEW-1: the bulk move reads its candidates
+    unlocked, so a single demote committing before a row's lock lands
+    must win for that row — the locked re-read no longer stands in the
+    series, the row keeps its new owner (never the bulk target), and
+    the returned count is what actually moved. The interleave rides
+    the lock seam like the knowledge F1 races (test_relations.py): the
+    competing demote commits inside the first lock call, after the
+    candidate read and before the original lock runs."""
+    seed = await _seed()
+    async with Session() as session:
+        overlay = await session.get(Entity, seed.overlay_id)
+        relation = await session.get(EntityRelation, seed.vol2_relation_id)
+        assert overlay is not None and relation is not None
+        await session.delete(overlay)
+        await session.delete(relation)
+        # The canon-canon edge goes too: once the raced row lands in Vol 2
+        # its edge into the remaining canon would block the recount on
+        # its own — the pin here is the re-ownership, not that blocker.
+        canon_edges = (
+            await session.scalars(
+                select(EntityRelation).where(EntityRelation.from_entity_id == seed.canon_id)
+            )
+        ).all()
+        for edge in canon_edges:
+            await session.delete(edge)
+        await session.commit()
+
+    async with Session() as session_a:
+        repo_a = EffectiveCanonRepository(session_a, OWNER)
+        original_locked = EffectiveCanonRepository.locked
+        raced = False
+        first_id: UUID | None = None
+
+        async def racing_locked(self: EffectiveCanonRepository, entity_id: UUID) -> Entity | None:
+            nonlocal raced, first_id
+            if self.session is session_a and not raced:
+                raced = True
+                first_id = entity_id
+                async with Session() as session_b:
+                    row = await session_b.get(Entity, entity_id)
+                    assert row is not None and row.series_id == seed.series_id
+                    row.novel_id = seed.vol2_id
+                    row.series_id = None
+                    await session_b.commit()
+            return await original_locked(self, entity_id)
+
+        monkeypatch.setattr(EffectiveCanonRepository, "locked", racing_locked)
+        moved = await repo_a.demote_all_series_canon(seed.series_id, seed.vol1_id)
+        await session_a.commit()
+
+    assert raced and first_id is not None
+    assert moved == 1
+    raced_row = await _entity(first_id)
+    assert raced_row is not None
+    assert raced_row.novel_id == seed.vol2_id and raced_row.series_id is None
+    other_id = seed.second_canon_id if first_id == seed.canon_id else seed.canon_id
+    other = await _entity(other_id)
+    assert other is not None
+    assert other.novel_id == seed.vol1_id and other.series_id is None
+
+
 async def test_delete_all_series_canon_keeps_overlays_as_standalone_volume_entities() -> None:
     seed = await _seed()
     async with Session() as session:

@@ -156,6 +156,26 @@ class EffectiveCanonRepository(ScopedRepository[Entity]):
         """
         return await self._owned_novel(novel_id)
 
+    async def locked(self, entity_id: UUID) -> Entity | None:
+        """The row with its row lock taken (``SELECT ... FOR UPDATE``), scoped.
+
+        The bulk moves' lock seam (Greptile F1, round 2 NEW-1): one
+        statement per row, walked ascending by the caller — the house
+        order every knowledge write also takes, so the kernel's locks
+        and knowledge's ``EntityRepository.locked`` serialize against
+        each other instead of deadlocking. ``populate_existing`` is the
+        point: the bulk move's unlocked candidate read may already hold
+        the instance, and the locked re-read must answer what the row
+        says now — including an owner a concurrent single demote
+        committed meanwhile.
+        """
+        return await self.session.scalar(
+            self.query()
+            .where(Entity.id == entity_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+
     async def get_series(self, series_id: UUID) -> Series | None:
         """The series row scoped to this user, canon or no canon.
 
@@ -373,19 +393,21 @@ class EffectiveCanonRepository(ScopedRepository[Entity]):
         move, or waits for this transaction's commit and answers
         against a volume row. A lock taken after the recount would
         change nothing.
+
+        The candidates are read unlocked, so a concurrent single demote
+        can commit before a row's lock lands (Greptile round 2, NEW-1):
+        only rows whose locked re-read still stands in this series
+        move — a row demoted meanwhile keeps its new owner and never
+        re-enters the bulk target, and the count returned is what
+        actually moved.
         """
         candidates = (
             await self.session.scalars(self.query().where(Entity.series_id == series_id))
         ).all()
         rows: list[Entity] = []
         for candidate in sorted(candidates, key=lambda row: row.id):
-            locked = await self.session.scalar(
-                self.query()
-                .where(Entity.id == candidate.id)
-                .with_for_update()
-                .execution_options(populate_existing=True)
-            )
-            if locked is not None:
+            locked = await self.locked(candidate.id)
+            if locked is not None and locked.series_id == series_id:
                 rows.append(locked)
         blockers = await self.series_canon_blockers(series_id, target_novel_id)
         if blockers:

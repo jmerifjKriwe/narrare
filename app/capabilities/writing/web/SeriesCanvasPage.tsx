@@ -120,7 +120,9 @@ function SeriesCanvas({ detail }: { detail: SeriesDetail }) {
   const canon = useSeriesCanonQuery(detail.id);
   const [canonChoice, setCanonChoice] = useState<"demote" | "delete">("demote");
   const [demoteTargetId, setDemoteTargetId] = useState(detail.volumes?.[0]?.id ?? "");
-  const [deleteBlocked, setDeleteBlocked] = useState<number | null>(null);
+  const [deleteBlocked, setDeleteBlocked] = useState<{ count: number; detail: string | null } | null>(
+    null,
+  );
   const cancelRef = useRef<HTMLButtonElement | null>(null);
 
   const trimmedTitle = title.trim();
@@ -176,12 +178,28 @@ function SeriesCanvas({ detail }: { detail: SeriesDetail }) {
         setConfirmOpen(false);
         void navigate({ to: "/" });
       },
-      onError: (error) => {
-        const blockers = (error as { blockers?: { count: number }[] }).blockers;
+      onError: (error, variables) => {
+        const blockers = (
+          error as { blockers?: { novel_id?: string; count: number }[] }
+        ).blockers;
         const count = blockers?.reduce((sum, row) => sum + row.count, 0) ?? 0;
         const canonCount = (error as { canonCount?: number }).canonCount ?? 0;
         if (count > 0) {
-          setDeleteBlocked(count);
+          // Target-only blockers render the server's detail sentence
+          // (Greptile round 2, NEW-2): the count line claims other
+          // volumes, which is false when the chosen target's own
+          // overlay is the only thing standing in the way.
+          const targetId = variables.demoteToNovelId ?? demoteTargetId;
+          const targetOnly =
+            targetId !== "" &&
+            blockers !== undefined &&
+            blockers.length > 0 &&
+            blockers.every((row) => row.novel_id === targetId);
+          const detail = (error as { detail?: unknown }).detail;
+          setDeleteBlocked({
+            count,
+            detail: targetOnly && typeof detail === "string" ? detail : null,
+          });
         } else if (canonCount > 0) {
           // A bare delete met canon this detail did not show: refetch so
           // the demote-or-delete choice appears in this same dialog.
@@ -424,7 +442,8 @@ function SeriesCanvas({ detail }: { detail: SeriesDetail }) {
           )}
           {deleteBlocked !== null && (
             <p role="alert" data-testid="series-delete-blocked" className="mt-3 text-meta text-danger">
-              {t("writing.series.delete.blocked", { count: deleteBlocked })}
+              {deleteBlocked.detail ??
+                t("writing.series.delete.blocked", { count: deleteBlocked.count })}
             </p>
           )}
           {deleteError && (

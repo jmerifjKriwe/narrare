@@ -90,7 +90,10 @@ to a series (their prompts are fingerprinted per run, Rule 7), while
 ``knowledge.entity-interview``) ride it only while the volume inherits
 the series voice. Every editor read and the live test resolve the series
 scope per key by this split, so the template a surface shows or tests is
-the template production would execute (Greptile F3)."""
+the template production would execute (Greptile F3). The frontend
+twin is ``UNCONDITIONAL_SERIES_KEYS`` in ``PromptsPage.tsx`` — keep the
+two sets in step (Greptile round 2 drift guard): a key added here must
+be added there, or the editor will show a scope production never runs."""
 
 LIVE_TEST_COOLDOWN_SECONDS: Final[float] = 30.0
 """The per-user live-test window: one test, then the wait.

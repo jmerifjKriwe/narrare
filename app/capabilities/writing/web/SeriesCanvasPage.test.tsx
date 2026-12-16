@@ -95,6 +95,7 @@ let canonRows: Entity[] = [];
 let deleteStatus = 204;
 let patchNovelBlocked = false;
 let deleteBareCanon = false;
+let deleteTargetOnly = false;
 let canonGetStatus = 200;
 
 function canonRow(overrides: Partial<Entity> & { id: string; name: string }): Entity {
@@ -237,6 +238,15 @@ function mockApi() {
         });
       }
       if (deleteStatus === 409) {
+        if (deleteTargetOnly) {
+          return reply.delete("/api/writing/series/{series_id}", 409, {
+            detail: "series canon is still referenced by the demote target volume",
+            canon_count: 2,
+            blockers: [
+              { novel_id: "n1", count: 1, overlay_count: 1, relation_count: 0 },
+            ],
+          });
+        }
         return reply.delete("/api/writing/series/{series_id}", 409, {
           detail: "series still owns canon",
           canon_count: 2,
@@ -308,6 +318,7 @@ beforeEach(() => {
   deleteStatus = 204;
   patchNovelBlocked = false;
   deleteBareCanon = false;
+  deleteTargetOnly = false;
   canonGetStatus = 200;
 });
 
@@ -505,6 +516,27 @@ describe("the series canvas", () => {
     expect(screen.getByRole("alertdialog")).toBeTruthy();
   });
 
+  it("names the demote target itself when only its overlay blocks (round 2)", async () => {
+    detailState = { ...freshDetail(), canon_count: 2 };
+    deleteStatus = 409;
+    deleteTargetOnly = true;
+    renderCanvas();
+    await screen.findByLabelText(catalogText(de, "writing.series.titleLabel"));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.series.delete") }));
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: catalogText(de, "writing.series.deleteConfirm") }),
+    );
+    const blocked = await screen.findByTestId("series-delete-blocked");
+    // The server's target-naming sentence stands where the count line
+    // would falsely claim other volumes.
+    expect(blocked.textContent).toBe(
+      "series canon is still referenced by the demote target volume",
+    );
+    expect(blocked.textContent).not.toContain("anderen Bänden");
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
+  });
+
   it("names the blockers when the unlink refuses with a canon 409", async () => {
     patchNovelBlocked = true;
     renderCanvas();
@@ -638,5 +670,26 @@ describe("the series canvas", () => {
     expect(await screen.findByText(catalogText(de, "writing.series.voice.replacesNote"))).toBeTruthy();
     fireEvent.change(field, { target: { value: `${promptEffective} Mehr.` } });
     expect(save.disabled).toBe(false);
+  });
+
+  it("returns to the inherited effective template after a reset (round 2)", async () => {
+    promptOverride = "Series {{ tail }}";
+    promptEffective = "Global {{ tail }}";
+    renderCanvas();
+    const field = (await screen.findByLabelText(
+      catalogText(de, "writing.series.voice.label"),
+    )) as HTMLTextAreaElement;
+    expect(field.value).toBe("Series {{ tail }}");
+    fireEvent.click(
+      screen.getByRole("button", { name: catalogText(de, "writing.series.voice.reset") }),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("series-voice-state").textContent).toBe(
+        catalogText(de, "writing.series.voice.none"),
+      ),
+    );
+    // The series override is gone and the draft cleared: the field
+    // stands on the inherited effective template, not the reset text.
+    expect(field.value).toBe("Global {{ tail }}");
   });
 });

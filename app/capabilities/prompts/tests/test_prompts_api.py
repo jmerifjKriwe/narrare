@@ -30,6 +30,7 @@ from app.kernel.contracts.models import Novel
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
 from app.kernel.prompts import get_registry
+from app.kernel.prompts.models import PromptTemplateRepository
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -601,3 +602,60 @@ async def test_naming_both_scopes_in_one_write_is_a_named_422() -> None:
         assert saved.status_code == 422
         assert saved.json()["detail"]["reason"] == "series-scope"
     assert await _rows() == []
+
+
+async def test_editor_reads_resolve_the_series_tier_per_key_for_an_opted_out_volume() -> None:
+    """Greptile round 2 minor: every editor read resolves the series
+    tier by the key's production rule. For an opted-out volume the
+    knowledge key reads its series override (list mark, detail scope,
+    diff content, preview render) while the gated continuation key
+    reads straight past the series tier on all four."""
+    series_id = await _series()
+    async with Session() as session:
+        volume = Novel(
+            user_id=LOCAL_USER_ID,
+            title="Opt-out",
+            series_id=series_id,
+            inherit_series_voice=False,
+        )
+        session.add(volume)
+        await session.commit()
+        volume_id = volume.id
+    async with Session() as session:
+        templates = PromptTemplateRepository(session, LOCAL_USER_ID)
+        await templates.save(
+            CONTINUATION, "SeriesCont: {{ novel_title }}", None, series_id=series_id
+        )
+        await templates.save(
+            EXTRACT, "SERIES-EXTRACT {{ chapter_title }}", None, series_id=series_id
+        )
+        await session.commit()
+
+    scope = {"novel_id": str(volume_id), "series_id": str(series_id)}
+    async with _client() as client:
+        listed = await client.get("/api/prompts", params=scope)
+        assert listed.status_code == 200, listed.text
+        by_key = {row["key"]: row for row in listed.json()}
+        assert by_key[EXTRACT]["override_series"] is True
+        assert by_key[CONTINUATION]["override_series"] is False
+
+        extract_detail = await client.get(f"/api/prompts/{EXTRACT}", params=scope)
+        assert extract_detail.status_code == 200, extract_detail.text
+        assert extract_detail.json()["override"]["scope"] == "series"
+        cont_detail = await client.get(f"/api/prompts/{CONTINUATION}", params=scope)
+        assert cont_detail.status_code == 200, cont_detail.text
+        assert cont_detail.json()["override"] is None
+
+        extract_diff = await client.get(f"/api/prompts/{EXTRACT}/diff", params=scope)
+        assert extract_diff.status_code == 200, extract_diff.text
+        assert extract_diff.json()["override_content"] == "SERIES-EXTRACT {{ chapter_title }}"
+        cont_diff = await client.get(f"/api/prompts/{CONTINUATION}/diff", params=scope)
+        assert cont_diff.status_code == 200, cont_diff.text
+        assert cont_diff.json()["override_content"] is None
+
+        extract_preview = await client.post(f"/api/prompts/{EXTRACT}/preview", params=scope)
+        assert extract_preview.status_code == 200, extract_preview.text
+        assert "SERIES-EXTRACT" in extract_preview.json()["rendered"]
+        cont_preview = await client.post(f"/api/prompts/{CONTINUATION}/preview", params=scope)
+        assert cont_preview.status_code == 200, cont_preview.text
+        assert "SeriesCont" not in cont_preview.json()["rendered"]

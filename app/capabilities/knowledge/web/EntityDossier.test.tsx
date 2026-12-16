@@ -330,3 +330,44 @@ describe("Task 7 fix round 1: the relation-row door keeps its hit area without a
     expect(door!.className).toContain("min-h-6");
   });
 });
+
+describe("the demote refusal names its target when only this volume blocks (round 2)", () => {
+  it("renders the server detail over the other-volumes count line", async () => {
+    const canon = entityRow({
+      id: "c1",
+      name: "Alpha",
+      novel_id: null,
+      series_id: "se1",
+      scope: "series",
+    });
+    api.POST.mockResolvedValue(
+      reply.post("/api/knowledge/entities/{entity_id}/demote", 409, {
+        detail: "series canon is still referenced by the demote target volume",
+        canon_count: 1,
+        blockers: [
+          { novel_id: NOVEL_ID, count: 1, overlay_count: 1, relation_count: 0 },
+        ],
+      }),
+    );
+    render(
+      <QueryClientProvider client={queryClient}>
+        <EntityDossier
+          entity={canon}
+          relations={[]}
+          entities={[canon]}
+          novelId={NOVEL_ID}
+          onClose={vi.fn()}
+          onSelectEntity={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByTestId("dossier-demote"));
+    const conflict = await screen.findByTestId("dossier-canon-conflict");
+    expect(conflict.textContent).toBe(
+      "series canon is still referenced by the demote target volume",
+    );
+    expect(conflict.textContent).not.toContain(
+      catalogText(de, "knowledge.canon.demoteBlocked").split(":")[0],
+    );
+  });
+});

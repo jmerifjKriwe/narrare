@@ -282,13 +282,31 @@ export function EntityDossier({
                 demote.mutate(entity.id, {
                   onSuccess: () => setCanonError(null),
                   onError: (error) => {
-                    const blockers = (
-                      error as { extra?: { blockers?: { count: number }[] } }
-                    ).extra?.blockers;
+                    const carrier = error as {
+                      detail?: unknown;
+                      extra?: { blockers?: { novel_id?: string; count: number }[]; detail?: unknown };
+                    };
+                    const blockers = carrier.extra?.blockers;
                     const count = blockers?.reduce((sum, row) => sum + row.count, 0) ?? 0;
+                    const detail =
+                      typeof carrier.extra?.detail === "string"
+                        ? carrier.extra.detail
+                        : typeof carrier.detail === "string"
+                          ? carrier.detail
+                          : null;
+                    // Target-only blockers render the server's sentence
+                    // (Greptile round 2, NEW-2): the count line claims
+                    // other volumes, false when this volume's own overlay
+                    // is the only blocker.
+                    const targetOnly =
+                      blockers !== undefined &&
+                      blockers.length > 0 &&
+                      blockers.every((row) => row.novel_id === dossierNovelId);
                     setCanonError(
                       count > 0
-                        ? t("knowledge.canon.demoteBlocked", { count })
+                        ? targetOnly && detail !== null
+                          ? detail
+                          : t("knowledge.canon.demoteBlocked", { count })
                         : t("knowledge.canon.actionFailed"),
                     );
                   },

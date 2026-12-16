@@ -57,8 +57,10 @@ export interface EditorScope {
   tier: "novel" | "global";
   /** The novel the novel tier names; null on the global tier. */
   novelId: string | null;
-  /** The series context the reads ride: the filtered volume's series
-   *  while it inherits the series voice, else null (fix round 1). */
+  /** The series context the reads ride, derived per key (Greptile
+   *  round 2): the filtered volume's series unconditionally for the
+   *  knowledge keys, only while it inherits the series voice for the
+   *  gated keys — the page's per-key derivation, matching production. */
   seriesId: string | null;
   /** The novel's display name; null on the global tier. */
   novelTitle: string | null;

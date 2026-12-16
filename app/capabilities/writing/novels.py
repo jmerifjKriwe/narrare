@@ -41,6 +41,21 @@ from app.kernel.canon import CanonBlockedError, EffectiveCanonRepository
 from app.kernel.contracts.models import Novel, Series, User
 from app.kernel.db.sqlstate import UNIQUE_VIOLATION
 
+
+def _demote_blocked_message(pairs: Sequence[tuple[UUID, int]], target_id: UUID) -> str:
+    """The series-delete 409's sentence for a bulk demote refusal.
+
+    The sole blocker being the chosen target's own overlay names the
+    target volume (Greptile round 2, NEW-2) — the delete dialog renders
+    this detail instead of its other-volumes count line when the
+    blockers are target-only; every other shape keeps the generic
+    sentence the error class carries by default.
+    """
+    if len(pairs) == 1 and pairs[0][0] == target_id:
+        return "series canon is still referenced by the demote target volume"
+    return "series still owns canon"
+
+
 MIN_ACTIVITY_DAYS = 1
 
 MAX_ACTIVITY_DAYS = 365
@@ -387,7 +402,11 @@ class NovelShelfMixin(WritingServiceBase):
                 )
             blockers = await canon.series_canon_blockers(series_id, target.id)
             if blockers:
-                raise SeriesCanonConflictError(canon_count, blockers=blockers.to_dicts())
+                raise SeriesCanonConflictError(
+                    canon_count,
+                    blockers=blockers.to_dicts(),
+                    message=_demote_blocked_message(blockers.pairs, target.id),
+                )
             try:
                 canon_moved = await canon.demote_all_series_canon(series_id, target.id)
             except CanonBlockedError as blocked:
@@ -395,7 +414,9 @@ class NovelShelfMixin(WritingServiceBase):
                 # kernel refused and moved nothing; answer the same 409.
                 await self.session.rollback()
                 raise SeriesCanonConflictError(
-                    canon_count, blockers=blocked.blockers.to_dicts()
+                    canon_count,
+                    blockers=blocked.blockers.to_dicts(),
+                    message=_demote_blocked_message(blocked.blockers.pairs, target.id),
                 ) from None
         elif canon_count > 0:
             if request.canon_action != "delete":
