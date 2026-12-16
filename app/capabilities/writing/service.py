@@ -15,11 +15,15 @@ from app.capabilities.writing.errors import (
     DuplicateSeriesError,
     DuplicateSeriesVolumeError,
     FieldRefusedError,
+    HunkAlreadyDecidedError,
     NotFoundError,
     OrderMismatchError,
     PassageAlreadyAttachedError,
     PassageNotFoundError,
+    ProposalProviderError,
+    ProposalStaleError,
     SceneConflictError,
+    SelectionUnresolvedError,
     SeriesCanonConflictError,
     SeriesNotFoundError,
     TargetNotEmptyError,
@@ -27,6 +31,7 @@ from app.capabilities.writing.errors import (
 from app.capabilities.writing.interchange import MAX_ARCHIVE_BYTES, InterchangeMixin
 from app.capabilities.writing.novels import MAX_ACTIVITY_DAYS, MIN_ACTIVITY_DAYS, NovelShelfMixin
 from app.capabilities.writing.passages import ScenePassageMixin
+from app.capabilities.writing.proposals import ProposalMixin
 from app.capabilities.writing.scenes import SceneMixin, body_version
 
 __all__ = [
@@ -38,11 +43,15 @@ __all__ = [
     "DuplicateSeriesError",
     "DuplicateSeriesVolumeError",
     "FieldRefusedError",
+    "HunkAlreadyDecidedError",
     "NotFoundError",
     "OrderMismatchError",
     "PassageAlreadyAttachedError",
     "PassageNotFoundError",
+    "ProposalProviderError",
+    "ProposalStaleError",
     "SceneConflictError",
+    "SelectionUnresolvedError",
     "SeriesCanonConflictError",
     "SeriesNotFoundError",
     "TargetNotEmptyError",
@@ -57,6 +66,7 @@ class WritingService(
     ContinuationMixin,
     SceneMixin,
     ScenePassageMixin,
+    ProposalMixin,
     InterchangeMixin,
     WritingServiceBase,
 ):

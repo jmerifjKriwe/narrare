@@ -21,6 +21,8 @@ import {
   type Hit,
   type Novel,
   type NovelCreate,
+  type ProposalRead,
+  type Scene,
   type ScenePassage,
 } from "@shell/lib/api/client";
 import {
@@ -396,6 +398,216 @@ export function useDocumentChunksQuery(
       );
       if (!response.ok) throw refused("document chunks unavailable", response, error);
       return data ?? [];
+    },
+  });
+}
+
+// --- The proposals reads and writes (contract 2.2) --------------------------
+
+/** One proposal list's status word (the list door's enum). */
+export type ProposalStatus = ProposalRead["status"];
+
+/** The proposals cache key home: one novel+scene prefix the writes
+ *  invalidate whole (every status refetches together — a decision moves a
+ *  proposal between lists, and the panel reads three of them). */
+export function proposalsQueryKey(
+  novelId: string,
+  sceneId: string,
+  status: ProposalStatus,
+): readonly unknown[] {
+  return ["writing-proposals", novelId, sceneId, status];
+}
+
+function invalidateProposals(novelId: string, sceneId: string): void {
+  void queryClient.invalidateQueries({
+    queryKey: ["writing-proposals", novelId, sceneId],
+  });
+}
+
+/**
+ * One scene's proposals in one state (default pending): the panel reads
+ * pending, partially_applied and stale through three of these and merges.
+ * A null scene asks nothing; a refusal throws with its status and code, so
+ * the panel names the honest failure instead of an invented empty list.
+ */
+export function useProposalsQuery(
+  novelId: string | null,
+  sceneId: string | null,
+  status: ProposalStatus,
+): UseQueryResult<ProposalRead[]> {
+  return useQuery({
+    queryKey: proposalsQueryKey(novelId ?? "", sceneId ?? "", status),
+    enabled: novelId !== null && sceneId !== null,
+    queryFn: async () => {
+      const { data, error, response } = await client.GET(
+        "/api/writing/novels/{novel_id}/scenes/{scene_id}/proposals",
+        {
+          params: {
+            path: { novel_id: novelId as string, scene_id: sceneId as string },
+            query: { status },
+          },
+        },
+      );
+      if (!response.ok) throw refused("proposals unavailable", response, error);
+      return data ?? [];
+    },
+  });
+}
+
+export interface CreateProposalInput {
+  novelId: string;
+  sceneId: string;
+  passage: string;
+  instruction: string | null;
+  expectedVersion: string;
+}
+
+/**
+ * Generating a rewrite proposal (the popover's Generate, flush-first at the
+ * page): the passage and the flush-first stamp ride the body, the answer's
+ * proposal unwraps — null when the generation returned the passage
+ * unchanged and nothing was stored. Success invalidates the scene's
+ * proposal lists; a refusal throws with status and code (the page maps it
+ * to its localized face).
+ */
+export function useCreateProposal(): UseMutationResult<
+  ProposalRead | null,
+  Error,
+  CreateProposalInput
+> {
+  return useMutation({
+    mutationFn: async (input: CreateProposalInput) => {
+      const { data, error, response } = await client.POST(
+        "/api/writing/novels/{novel_id}/scenes/{scene_id}/proposals",
+        {
+          params: {
+            path: { novel_id: input.novelId, scene_id: input.sceneId },
+          },
+          body: {
+            passage: input.passage,
+            ...(input.instruction !== null ? { instruction: input.instruction } : {}),
+            expected_version: input.expectedVersion,
+          },
+        },
+      );
+      if (!response.ok || !data) throw refused("proposal create refused", response, error);
+      return data.proposal ?? null;
+    },
+    onSuccess: (_data, variables) => {
+      invalidateProposals(variables.novelId, variables.sceneId);
+    },
+  });
+}
+
+export interface ProposalHunkInput {
+  novelId: string;
+  sceneId: string;
+  proposalId: string;
+  hunkId: string;
+}
+
+/**
+ * Accepting one pending hunk: no client stamp rides the call (the server
+ * compares the proposal's stored stamp). The answer is the updated scene —
+ * the page adopts its body and stamp through the editor's remount path.
+ * Success invalidates the proposal lists (the hunk's decision moves the
+ * proposal's own state); a stale or already-decided refusal throws with
+ * its code, changing no prose.
+ */
+export function useAcceptProposalHunk(): UseMutationResult<Scene, Error, ProposalHunkInput> {
+  return useMutation({
+    mutationFn: async (input: ProposalHunkInput) => {
+      const { data, error, response } = await client.POST(
+        "/api/writing/novels/{novel_id}/scenes/{scene_id}/proposals/{proposal_id}/hunks/{hunk_id}/accept",
+        {
+          params: {
+            path: {
+              novel_id: input.novelId,
+              scene_id: input.sceneId,
+              proposal_id: input.proposalId,
+              hunk_id: input.hunkId,
+            },
+          },
+        },
+      );
+      if (!response.ok || !data) throw refused("proposal hunk accept refused", response, error);
+      return data;
+    },
+    onSuccess: (_data, variables) => {
+      invalidateProposals(variables.novelId, variables.sceneId);
+    },
+  });
+}
+
+/**
+ * Discarding one pending hunk: exactly-once like accept, but it writes no
+ * scene text, so it stays allowed on a stale proposal. The answer is the
+ * proposal with its recomputed status.
+ */
+export function useDiscardProposalHunk(): UseMutationResult<
+  ProposalRead,
+  Error,
+  ProposalHunkInput
+> {
+  return useMutation({
+    mutationFn: async (input: ProposalHunkInput) => {
+      const { data, error, response } = await client.POST(
+        "/api/writing/novels/{novel_id}/scenes/{scene_id}/proposals/{proposal_id}/hunks/{hunk_id}/discard",
+        {
+          params: {
+            path: {
+              novel_id: input.novelId,
+              scene_id: input.sceneId,
+              proposal_id: input.proposalId,
+              hunk_id: input.hunkId,
+            },
+          },
+        },
+      );
+      if (!response.ok || !data) throw refused("proposal hunk discard refused", response, error);
+      return data;
+    },
+    onSuccess: (_data, variables) => {
+      invalidateProposals(variables.novelId, variables.sceneId);
+    },
+  });
+}
+
+export interface DiscardProposalInput {
+  novelId: string;
+  sceneId: string;
+  proposalId: string;
+}
+
+/**
+ * Discarding a whole proposal (every pending hunk at once, housekeeping
+ * only): the answer lands applied when a hunk was accepted, else
+ * discarded — the server's recompute, shown as-is.
+ */
+export function useDiscardProposal(): UseMutationResult<
+  ProposalRead,
+  Error,
+  DiscardProposalInput
+> {
+  return useMutation({
+    mutationFn: async (input: DiscardProposalInput) => {
+      const { data, error, response } = await client.POST(
+        "/api/writing/novels/{novel_id}/scenes/{scene_id}/proposals/{proposal_id}/discard",
+        {
+          params: {
+            path: {
+              novel_id: input.novelId,
+              scene_id: input.sceneId,
+              proposal_id: input.proposalId,
+            },
+          },
+        },
+      );
+      if (!response.ok || !data) throw refused("proposal discard refused", response, error);
+      return data;
+    },
+    onSuccess: (_data, variables) => {
+      invalidateProposals(variables.novelId, variables.sceneId);
     },
   });
 }

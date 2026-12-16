@@ -77,7 +77,14 @@ vi.mock("./SceneEditor", async (importOriginal) => {
   };
 });
 
-import type { Activity, Chapter, Novel, Scene, Storyboard } from "@shell/lib/api/client";
+import type {
+  Activity,
+  Chapter,
+  Novel,
+  ProposalRead,
+  Scene,
+  Storyboard,
+} from "@shell/lib/api/client";
 import { capabilityRoutes } from "@shell/lib/generated/routes";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
@@ -287,12 +294,34 @@ let undoSplitAnswer: (
   | ReturnType<typeof reply.post<"/api/writing/scenes/{scene_id}/split/undo", 404>>
 >;
 
+let proposalsAnswer: (
+  sceneId: string,
+  status: string,
+) => Promise<
+  ReturnType<typeof reply.get<"/api/writing/novels/{novel_id}/scenes/{scene_id}/proposals", 200>>
+>;
+let acceptHunkAnswer: () => Promise<
+  ReturnType<
+    typeof reply.post<
+      "/api/writing/novels/{novel_id}/scenes/{scene_id}/proposals/{proposal_id}/hunks/{hunk_id}/accept",
+      200
+    >
+  >
+>;
+/** Chapter c1's rows as the server holds them — a test's accept lands here
+ *  before its answer resolves, exactly like the real write. */
+let liveScenes: Scene[];
+
 const CH3: Chapter = { ...CH2, id: "c3", position: 2, title: "Drittes Kapitel", scene_count: 0, word_count: 0 };
 const NEW_CHAPTER: Chapter = { ...CH1, id: "c-new", position: 0, title: "", scene_count: 0, word_count: 0 };
 const NEW_SCENE: Scene = { ...S11, id: "s-new", chapter_id: "c-new", position: 1, title: "", body: "", word_count: 0 };
 
 function scriptApi() {
-  api.GET.mockImplementation(async (path: string, init?: { params?: { path?: Record<string, string> } }) => {
+  api.GET.mockImplementation(
+    async (
+      path: string,
+      init?: { params?: { path?: Record<string, string>; query?: Record<string, string> } },
+    ) => {
     if (path === "/api/settings") {
       return reply.get("/api/settings", 200, settings({ locale: "de", daily_goal_words: 500 }));
     }
@@ -304,13 +333,20 @@ function scriptApi() {
     if (path === "/api/writing/chapters/{chapter_id}/scenes") {
       return scenesAnswer(init?.params?.path?.chapter_id ?? "");
     }
+    if (path === "/api/writing/novels/{novel_id}/scenes/{scene_id}/proposals") {
+      return proposalsAnswer(
+        init?.params?.path?.scene_id ?? "",
+        init?.params?.query?.status ?? "pending",
+      );
+    }
     if (path === "/api/writing/activity") return activityAnswer();
     if (path === "/api/planning/novels/{novel_id}/storyboard") return storyboardAnswer();
     // The dock header badge's findings read (W5 Task 2) — the shell's
     // seam, answered quiet so the workspace pins stay about the workspace.
     if (path === "/api/knowledge/novels/{novel_id}/findings") return reply.get("/api/knowledge/novels/{novel_id}/findings", 200, []);
     throw new Error(`unexpected request: ${path}`);
-  });
+    },
+  );
   api.POST.mockImplementation(async (path: string, init?: { params?: { path?: Record<string, string> }; body?: Record<string, unknown> }) => {
     if (path === "/api/writing/novels/{novel_id}/chapters") return postChapterAnswer();
     if (path === "/api/writing/chapters/{chapter_id}/scenes") {
@@ -321,6 +357,12 @@ function scriptApi() {
         init?.params?.path?.scene_id ?? "",
         (init?.body ?? {}) as { title: string; before: string; after: string; expected_version?: string },
       );
+    }
+    if (
+      path ===
+      "/api/writing/novels/{novel_id}/scenes/{scene_id}/proposals/{proposal_id}/hunks/{hunk_id}/accept"
+    ) {
+      return acceptHunkAnswer();
     }
     if (path === "/api/writing/scenes/{scene_id}/split/undo") {
       return undoSplitAnswer(
@@ -412,11 +454,20 @@ beforeEach(() => {
   setupComplete = true;
   novelAnswer = async () => reply.get("/api/writing/novels/{novel_id}", 200, NOVEL);
   chaptersAnswer = async () => reply.get("/api/writing/novels/{novel_id}/chapters", 200, [CH1, CH2]);
+  liveScenes = [S11, S12];
   scenesAnswer = async (chapterId) =>
     reply.get(
       "/api/writing/chapters/{chapter_id}/scenes",
       200,
-      chapterId === "c1" ? [S11, S12] : chapterId === "c2" ? [S21] : [],
+      chapterId === "c1" ? liveScenes : chapterId === "c2" ? [S21] : [],
+    );
+  proposalsAnswer = async () =>
+    reply.get("/api/writing/novels/{novel_id}/scenes/{scene_id}/proposals", 200, []);
+  acceptHunkAnswer = async () =>
+    reply.post(
+      "/api/writing/novels/{novel_id}/scenes/{scene_id}/proposals/{proposal_id}/hunks/{hunk_id}/accept",
+      200,
+      S12,
     );
   activityAnswer = async () => reply.get("/api/writing/activity", 200, ACTIVITY);
   storyboardAnswer = async () => reply.get("/api/planning/novels/{novel_id}/storyboard", 200, STORYBOARD);
@@ -2774,4 +2825,312 @@ describe("the chat door (Ctrl+J)", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     expect(await screen.findByTestId("workspace-ribbon")).toBeTruthy();
   }, 25000);
+});
+
+describe("a late hunk accept lands without remounting the scene now showing (2.2 H1)", () => {
+  const ACCEPTED_S12: Scene = {
+    ...S12,
+    body: "Ich kalibrierte die Sensoren. Ersetzt.",
+    body_version: "v-s12-2",
+  };
+
+  function pendingProposal(): ProposalRead {
+    return {
+      id: "p1",
+      novel_id: NOVEL_ID,
+      scene_id: "s12",
+      kind: "rewrite",
+      status: "pending",
+      body_version: "v-s12",
+      base_passage: "Ich kalibrierte die Sensoren.",
+      base_start: 0,
+      instruction: null,
+      prompt_version: "p1",
+      schema_version: "s1",
+      model_config_hash: "h1",
+      job_id: null,
+      run_id: null,
+      source_version_id: null,
+      created_at: "2026-11-01T10:00:00Z",
+      updated_at: "2026-11-01T10:00:00Z",
+      hunks: [
+        {
+          id: "h1",
+          proposal_id: "p1",
+          ordinal: 0,
+          base_start: 0,
+          base_end: 29,
+          replacement: "Ersetzt",
+          quote: "Ich kalibrierte die Sensoren.",
+          prefix: "",
+          suffix: "",
+          status: "pending",
+          decided_at: null,
+          created_at: "2026-11-01T10:00:00Z",
+          updated_at: "2026-11-01T10:00:00Z",
+        },
+      ],
+    };
+  }
+
+  function servePendingForS12() {
+    proposalsAnswer = async (sceneId, status) =>
+      reply.get(
+        "/api/writing/novels/{novel_id}/scenes/{scene_id}/proposals",
+        200,
+        sceneId === "s12" && status === "pending" ? [pendingProposal()] : [],
+      );
+  }
+
+  it("an accept for scene A resolving while B is active updates A's cache and leaves B's draft and editor untouched", async () => {
+    servePendingForS12();
+    let releaseAccept: (() => void) | null = null;
+    let acceptRequested = false;
+    acceptHunkAnswer = () =>
+      new Promise((resolve) => {
+        acceptRequested = true;
+        releaseAccept = () => {
+          liveScenes = liveScenes.map((row) => (row.id === "s12" ? ACCEPTED_S12 : row));
+          resolve(
+            reply.post(
+              "/api/writing/novels/{novel_id}/scenes/{scene_id}/proposals/{proposal_id}/hunks/{hunk_id}/accept",
+              200,
+              ACCEPTED_S12,
+            ),
+          );
+        };
+      });
+
+    await renderWorkspace();
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const card = await screen.findByTestId("proposal-hunk-card");
+    await user.click(within(card).getByTestId("proposal-hunk-accept"));
+    await waitFor(() => expect(acceptRequested).toBe(true));
+
+    // The writer moves to scene B and types an unsaved draft there.
+    fireEvent.click(screen.getByRole("button", { name: /Szene 1 · An Bord der Vanguard/ }));
+    expect(await screen.findByRole("heading", { level: 1, name: "An Bord der Vanguard" })).toBeTruthy();
+    const proseLabel = catalogText(de, "writing.workspace.editor.proseLabel");
+    const textbox = await screen.findByRole("textbox", { name: proseLabel });
+    const instanceBefore = editorProps.instance;
+    textbox.focus();
+    await user.keyboard(" Entwurf.");
+
+    // The late accept for A resolves now.
+    act(() => releaseAccept?.());
+    await waitFor(() =>
+      expect(
+        queryClient.getQueryData<Scene[]>(["scenes", "c1"])?.find((row) => row.id === "s12")
+          ?.body_version,
+      ).toBe("v-s12-2"),
+    );
+    // No epoch bump for B: same editor instance, draft still in the prose.
+    expect(editorProps.instance).toBe(instanceBefore);
+    expect(textbox.textContent).toContain("Entwurf");
+    // The draft lands on the wire under B's own stamp — never lost, never
+    // written under A's accepted stamp.
+    await waitFor(() => {
+      const hit = api.PUT.mock.calls.find(
+        (call) =>
+          call[0] === "/api/writing/scenes/{scene_id}" &&
+          call[1]?.params?.path?.scene_id === "s11" &&
+          String(call[1]?.body?.body ?? "").includes("Entwurf"),
+      );
+      expect(hit).toBeDefined();
+      expect(hit![1].body.expected_version).toBe("v-s11");
+    });
+  });
+
+  it("an accept for the active scene remounts it as before (counter-probe)", async () => {
+    servePendingForS12();
+    acceptHunkAnswer = async () => {
+      liveScenes = liveScenes.map((row) => (row.id === "s12" ? ACCEPTED_S12 : row));
+      return reply.post(
+        "/api/writing/novels/{novel_id}/scenes/{scene_id}/proposals/{proposal_id}/hunks/{hunk_id}/accept",
+        200,
+        ACCEPTED_S12,
+      );
+    };
+    await renderWorkspace();
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const card = await screen.findByTestId("proposal-hunk-card");
+    const instanceBefore = editorProps.instance;
+    await user.click(within(card).getByTestId("proposal-hunk-accept"));
+    expect(await screen.findByText(/Ersetzt\./)).toBeTruthy();
+    await waitFor(() => expect(editorProps.instance).not.toBe(instanceBefore));
+  });
+});
+
+describe("a restore landing beside another scene's draft (PR #1435 G2)", () => {
+  it("test_restore_landing_keeps_other_scene_pending_draft", async () => {
+    // The versions read is the one path this test overrides (the
+    // default mock would throw on it); the restore POST is held
+    // unresolved so the landing can be timed after the switch.
+    const baseGet = api.GET.getMockImplementation();
+    api.GET.mockImplementation(async (path, init) => {
+      if (path === "/api/writing/scenes/{scene_id}/versions") {
+        return reply.get("/api/writing/scenes/{scene_id}/versions", 200, [
+          {
+            id: "v-s12",
+            scene_id: "s12",
+            novel_id: NOVEL_ID,
+            kind: "manual",
+            label: null,
+            restored_from_version_id: null,
+            char_count: 42,
+            content_hash: "hash-s12",
+            created_at: "2026-12-14T10:00:00Z",
+            is_live: false,
+          },
+        ]);
+      }
+      return baseGet!(path, init);
+    });
+    let resolveRestore!: (value: unknown) => void;
+    const basePost = api.POST.getMockImplementation();
+    api.POST.mockImplementation(async (path, init) => {
+      if (path === "/api/writing/scenes/{scene_id}/versions/{version_id}/restore") {
+        return new Promise((resolve) => {
+          resolveRestore = resolve;
+        });
+      }
+      return basePost!(path, init);
+    });
+
+    await renderWorkspace();
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
+
+    // Start the restore on the active scene and hold its answer.
+    fireEvent.click(await screen.findByTestId("version-history-door"));
+    fireEvent.click(await screen.findByTestId("version-restore-door"));
+    fireEvent.click(await screen.findByTestId("version-restore-confirm-button"));
+
+    // Switch to the neighbour and type there: its draft sits pending
+    // behind the debounce while the restore is still in flight.
+    fireEvent.click(screen.getByRole("button", { name: /Szene 1 · An Bord der Vanguard/ }));
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "An Bord der Vanguard" }),
+    ).toBeTruthy();
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal("jest", { advanceTimersByTime: vi.advanceTimersByTime.bind(vi) });
+      const user = userEvent.setup({
+        pointerEventsCheck: 0,
+        advanceTimers: vi.advanceTimersByTime.bind(vi),
+      });
+      screen
+        .getByRole("textbox", { name: catalogText(de, "writing.workspace.editor.proseLabel") })
+        .focus();
+      await user.keyboard(DRAFT_WORDS);
+      expect(
+        await screen.findByText(catalogText(de, "writing.workspace.ribbon.unsaved")),
+      ).toBeTruthy();
+
+      // The restore for the OTHER scene lands now. Its landing must
+      // not discard this scene's pending draft.
+      await act(async () => {
+        resolveRestore(
+          await reply.post("/api/writing/scenes/{scene_id}/versions/{version_id}/restore", 200, {
+            ...S12,
+            body_version: "v-restored",
+          }),
+        );
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS + 1);
+      });
+
+      const puts = api.PUT.mock.calls.filter(
+        (call) =>
+          call[0] === "/api/writing/scenes/{scene_id}" &&
+          call[1]?.params?.path?.scene_id === "s11",
+      );
+      expect(puts.length, "the s11 draft PUT").toBeGreaterThan(0);
+      expect(JSON.stringify(puts.at(-1)?.[1]?.body ?? "")).toContain(DRAFT_NEEDLE);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("test_restore_landing_discards_same_scene_pending_draft", async () => {
+    // The true branch of the same predicate: a draft queued on the
+    // scene being restored (here inserted past the editor lock, the
+    // sub-render window the F2 lock cannot fully close) is dropped
+    // at landing and never PUTs over the restored text.
+    const baseGet = api.GET.getMockImplementation();
+    api.GET.mockImplementation(async (path, init) => {
+      if (path === "/api/writing/scenes/{scene_id}/versions") {
+        return reply.get("/api/writing/scenes/{scene_id}/versions", 200, [
+          {
+            id: "v-s12",
+            scene_id: "s12",
+            novel_id: NOVEL_ID,
+            kind: "manual",
+            label: null,
+            restored_from_version_id: null,
+            char_count: 42,
+            content_hash: "hash-s12",
+            created_at: "2026-12-14T10:00:00Z",
+            is_live: false,
+          },
+        ]);
+      }
+      return baseGet!(path, init);
+    });
+    let resolveRestore: ((value: unknown) => void) | undefined;
+    const basePost = api.POST.getMockImplementation();
+    api.POST.mockImplementation(async (path, init) => {
+      if (path === "/api/writing/scenes/{scene_id}/versions/{version_id}/restore") {
+        return new Promise((resolve) => {
+          resolveRestore = resolve;
+        });
+      }
+      return basePost!(path, init);
+    });
+
+    await renderWorkspace();
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
+    fireEvent.click(await screen.findByTestId("version-history-door"));
+    fireEvent.click(await screen.findByTestId("version-restore-door"));
+    fireEvent.click(await screen.findByTestId("version-restore-confirm-button"));
+    // Hold until the restore POST is actually in flight (the flush
+    // gate landed first), then queue the draft past the lock.
+    await waitFor(() => expect(resolveRestore).toBeDefined());
+
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal("jest", { advanceTimersByTime: vi.advanceTimersByTime.bind(vi) });
+      const instance = editorProps.instance as {
+        commands: { insertContent: (content: string) => void };
+      } | null;
+      expect(instance, "the live editor instance").toBeTruthy();
+      instance!.commands.insertContent(DRAFT_WORDS);
+      const putsAtLanding = api.PUT.mock.calls.length;
+
+      await act(async () => {
+        resolveRestore!(
+          await reply.post("/api/writing/scenes/{scene_id}/versions/{version_id}/restore", 200, {
+            ...S12,
+            body_version: "v-restored",
+          }),
+        );
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS + 1);
+      });
+
+      const needlePutsAfterLanding = api.PUT.mock.calls
+        .slice(putsAtLanding)
+        .filter((call) => JSON.stringify(call[1]?.body ?? "").includes(DRAFT_NEEDLE));
+      expect(needlePutsAfterLanding, "no PUT carries the pre-restore draft").toEqual([]);
+      expect(
+        screen.getByRole("textbox", { name: catalogText(de, "writing.workspace.editor.proseLabel") })
+          .textContent,
+      ).not.toContain(DRAFT_NEEDLE);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
 });

@@ -15,7 +15,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.kernel.db.base import UserOwned
+from app.kernel.db.base import ScopedRepository, UserOwned
 from app.kernel.language_tag import LANGUAGE_TAG_MAX_LENGTH
 
 AUTHOR_TYPOLOGIES = ("plotter", "pantser", "plantser")
@@ -109,6 +109,19 @@ class Novel(UserOwned):
     # When the book left the main grid; None is on the shelf. A timestamp,
     # not a flag, so the archive view can say when.
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class NovelRepository(ScopedRepository[Novel]):
+    """Novels through the narrowed base: every read is user-scoped.
+
+    The commit always stays with the caller, as everywhere.
+    """
+
+    model = Novel
+
+    async def get(self, novel_id: UUID) -> Novel | None:
+        """The row, scoped: another user's novel answers as absent."""
+        return await self.session.scalar(self.query().where(Novel.id == novel_id))
 
 
 class Chapter(UserOwned):

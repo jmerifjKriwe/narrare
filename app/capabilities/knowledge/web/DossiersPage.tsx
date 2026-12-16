@@ -15,10 +15,10 @@
  * - A card opens the shared EntityDossier (Task 3's component, one component
  *   two homes) in the detail column; the selection rides the URL's `entity`
  *   search param, so deep links and the back button work. The page injects
- *   the draft's two profile gap areas (psychological, linguistic — the
+ *   the draft's two profile cards (psychological, linguistic — the
  *   Want/Need/Lie geometry and the dialogue patterns) through the dossier's
- *   children slot: honest disabled areas with their gap note, never fake
- *   content.
+ *   children slot: for characters the editable voice-profile cards
+ *   (contract 2.3, blank until the writer fills them), absent otherwise.
  * - The overview rail names the selection's REAL model fields (name, type,
  *   relation count). The draft's disabled graph area is a LIVE door here:
  *   the lore graph went live this wave (Task 3), so „comes later" would be a
@@ -50,6 +50,7 @@ import { SubBar } from "@shell/ui/subBar";
 import { useToast } from "@shell/ui/toast";
 
 import { EntityDossier } from "./EntityDossier";
+import { VoiceProfileCard } from "./VoiceProfileCard";
 import { dossierExcerpt, dossierPlainText } from "./DossierBody";
 import { EntityCreateDialog } from "./entityCreate/EntityCreateDialog";
 import { TYPE_KEYS, entityTypeIcon, entityTypeLabel, typeTheme } from "./entityTypes";
@@ -365,7 +366,7 @@ export function DossiersPage() {
           </aside>
 
           {/* The detail — the shared dossier, one component two homes. The
-              page's own profile gap areas ride its children slot. */}
+              page's own voice-profile cards ride its children slot. */}
           <section className="lg:col-span-6 lg:min-h-0 lg:overflow-y-auto">
             {selected !== null ? (
               <EntityDossier
@@ -378,22 +379,9 @@ export function DossiersPage() {
                 onSelectEntity={(id) => select(id)}
                 focusFallbackId="dossiers-page"
               >
-                <div data-testid="dossier-psych-gap" aria-disabled="true" className="flex flex-col gap-2">
-                  <h3 className={`${CARD_EYEBROW} flex items-center gap-1.5`}>
-                    <Icon name="person" size={13} /> {t("knowledge.dossiers.psychProfile")}
-                  </h3>
-                  <div className="rounded-[var(--radius-control)] border border-dashed border-border bg-surface-container-low/50 p-3 opacity-70">
-                    <p className="text-meta italic text-muted">{t("knowledge.dossiers.laterWaveNote")}</p>
-                  </div>
-                </div>
-                <div data-testid="dossier-linguistic-gap" aria-disabled="true" className="flex flex-col gap-2">
-                  <h3 className={`${CARD_EYEBROW} flex items-center gap-1.5`}>
-                    <Icon name="chat" size={13} /> {t("knowledge.dossiers.linguisticProfile")}
-                  </h3>
-                  <div className="rounded-[var(--radius-control)] border border-dashed border-border bg-surface-container-low/50 p-3 opacity-70">
-                    <p className="text-meta italic text-muted">{t("knowledge.dossiers.laterWaveNote")}</p>
-                  </div>
-                </div>
+                {selected.type === "character" && (
+                  <VoiceProfileCard key={selected.id} entity={selected} />
+                )}
               </EntityDossier>
             ) : (
               <div data-testid="dossiers-no-selection" className="flex h-full items-center justify-center p-6 lg:border-l lg:border-border">

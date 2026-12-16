@@ -252,3 +252,15 @@ class RelationTargetInvalidError(CodedError, ValueError):
 
     def payload(self) -> dict[str, object]:
         return coded_detail(self.code, str(self), row=self.index)
+
+
+class InvalidVoiceProfileError(DomainError):
+    """The voice-profile PATCH breaks the subject contract: the entity is
+    not a character, or the body carries fields the character subject may
+    not hold. The kernel rule names the fields; this refusal answers 400
+    (contract 2.3, spec 5.2/D9), never a silent ignore."""
+
+    status = 400
+
+    def __init__(self, message: str = "invalid voice profile") -> None:
+        super().__init__(message)

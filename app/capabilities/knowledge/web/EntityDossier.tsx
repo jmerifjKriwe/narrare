@@ -20,7 +20,7 @@
  * shell's tokens and the capability's own type/relation vocabulary.
  *
  * The optional `children` slot (Task 5) is the home's own addition to the
- * detail's flow — the dossiers page injects the draft's two profile gap
+ * detail's flow — the dossiers page injects the draft's two profile cards
  * areas (psychological, linguistic) between the excerpts gap and the action
  * footer. The graph passes nothing: its render is unchanged.
  */
@@ -117,8 +117,9 @@ export function EntityDossier({
    *  dossier — each home passes its focusable page root (the graph
    *  `graph-page`, the dossiers page `dossiers-page`). */
   focusFallbackId?: string;
-  /** The home's own gap areas, rendered in the detail's flow after the
-   *  excerpts gap (the dossiers page's profile areas; the graph passes none). */
+  /** The home's own addition, rendered in the detail's flow after the
+   *  excerpts gap (the dossiers page's voice-profile cards, characters
+   *  only; the graph passes none). */
   children?: ReactNode;
 }) {
   const t = useTranslation();

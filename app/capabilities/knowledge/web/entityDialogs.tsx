@@ -18,6 +18,7 @@ import {
   LabelledInput,
   LabelledSelect,
   LabelledTextarea,
+  VoiceLossNote,
   formCrossClassName,
 } from "./dialogPrimitives";
 
@@ -90,6 +91,9 @@ export function EditEntityDialog({
           </option>
         ))}
       </LabelledSelect>
+      {entity.type === "character" && type !== "character" && (
+        <VoiceLossNote messageKey="knowledge.crud.editRetypeVoiceNote" />
+      )}
       <LabelledTextarea label={t("knowledge.crud.descriptionLabel")} value={content} onChange={setContent} />
       {error && <ErrorLine message={t("knowledge.crud.error")} onRetry={save} />}
       <FormFooter busy={busy} onClose={onClose} onSave={save} />
@@ -159,8 +163,17 @@ export function DeleteEntityDialog({
   return (
     <KnowledgeDeleteConfirm
       title={t("knowledge.crud.deleteEntityTitle")}
-      body={t("knowledge.crud.deleteEntityBody", { name: entity.name, count: relationCount })}
-      confirmTitle={t("knowledge.crud.deleteEntityNote")}
+      body={t(
+        entity.type === "character"
+          ? "knowledge.crud.deleteEntityBodyWithProfile"
+          : "knowledge.crud.deleteEntityBody",
+        { name: entity.name, count: relationCount },
+      )}
+      confirmTitle={t(
+        entity.type === "character"
+          ? "knowledge.crud.deleteEntityNoteWithProfile"
+          : "knowledge.crud.deleteEntityNote",
+      )}
       openerId={openerId}
       busy={busy}
       error={error !== null}

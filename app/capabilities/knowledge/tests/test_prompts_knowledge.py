@@ -272,6 +272,7 @@ async def test_a_global_override_revoices_the_frame_and_the_fake_still_derives_t
         pending = await client.get(f"/api/knowledge/novels/{novel_id}/suggestions")
 
     assert done["status"] == "done"
+    _run_id = done["result"].pop("run_id")
     assert done["result"] == {"suggestions": len(DERIVED_NAMES), "truncated": False}
     assert [suggestion["name"] for suggestion in pending.json()] == DERIVED_NAMES
 

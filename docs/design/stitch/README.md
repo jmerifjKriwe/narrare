@@ -145,6 +145,11 @@ Documents from the same project are under [`documents/`](documents/):
 |  | [`writing-statistics-empty-dark`](screens/writing/writing-statistics-empty-dark.webp) | Schreibstatistik — Leerzustand (Midnight Ink) | 2048 px |
 |  | [`writing-statistics-book-dark`](screens/writing/writing-statistics-book-dark.webp) | Schreibstatistik — ein Buch gewählt (Midnight Ink) | 2048 px |
 |  | [`writing-statistics-phone-dark`](screens/writing/writing-statistics-phone-dark.webp) | Schreibstatistik — Handybreite 390 px, 365 Tage (Midnight Ink) | 2272 px |
+|  | [`workspace-proposals`](screens/writing/workspace-proposals.webp) | Schreib-Workspace — Rewrite & Proposals — Narrare | 2048 px |
+|  | [`workspace-proposals-states`](screens/writing/workspace-proposals-states.webp) | Zustände: Proposals (Stale & Empty) — Narrare | 2048 px |
+|  | [`workspace-proposals-dark`](screens/writing/workspace-proposals-dark.webp) | Schreib-Workspace — Rewrite & Proposals (Midnight Ink) — Narrare | 2048 px |
+|  | [`workspace-proposals-states-dark`](screens/writing/workspace-proposals-states-dark.webp) | Zustände: Proposals (Stale & Empty, Midnight Ink) — Narrare | 2048 px |
+
 |  | [`writing-chat-dock`](screens/writing/writing-chat-dock.webp) | Schreib-Workspace — Narratrix-Dock mit Quellen — Narrare, maßgeblich Free-Chat-Runde 2026-12-11 | 2048 px |
 |  | [`writing-chat-dock-dark`](screens/writing/writing-chat-dock-dark.webp) | Schreib-Workspace — Narratrix-Dock mit Quellen (Midnight Ink) — Narrare, maßgeblich Free-Chat-Runde 2026-12-11 | 2048 px |
 |  | [`writing-chat-dock-states`](screens/writing/writing-chat-dock-states.webp) | Zustandsübersicht: KI-Chat-Assistent „Narratrix“ — Narrare, maßgeblich Free-Chat-Runde 2026-12-11 | 11354 px |
@@ -189,7 +194,7 @@ Documents from the same project are under [`documents/`](documents/):
 |  | [`audio-dictation-voice-to-lore`](screens/io/audio-dictation-voice-to-lore.webp) | Audio- & Diktat-Studio (Voice-to-Lore) | 2988 px |
 | Shell and settings | [`command-palette`](screens/shell/command-palette.webp) | Befehlspalette & Universalsuche (⌘K) | 2048 px |
 |  | [`settings-ai-rules`](screens/shell/settings-ai-rules.webp) | Atelier-Einstellungen (Neuentwurf 2026-11-15) | 2048 px |
-|  | [`settings-allgemein-2`](screens/shell/settings-allgemein-2.html) | Atelier-Einstellungen — Allgemein & Profil (W7-Split 2026-11-21; Hub-Chrome 2026-11-22 — nur HTML, keine Webp) | — |
+|  | [`settings-allgemein-2`](screens/shell/settings-allgemein-2.html) | Atelier-Einstellungen — Allgemein, Profil & Stimmprofil (Hub-Chrome; W7-Split 2026-11-21; Stimmprofil-Fassung owner-approved 2026-12-15 — nur HTML, keine Webp) | — |
 |  | [`settings-ai-rules-2`](screens/shell/settings-ai-rules-2.html) | KI-Regeln & Modell-Architektur (W7-Split 2026-11-21; Hub-Chrome + Ausgabe-Profile 2026-11-22 — nur HTML, keine Webp) | — |
 |  | [`ai-prompts-overrides`](screens/shell/ai-prompts-overrides.webp) | KI-Prompts anpassen (Neuentwurf 2026-11-15; Hub-Chrome-Runde 2026-11-22 ersetzt das HTML — Webp zeigt den Stand 2026-11-15) | 2048 px |
 |  | [`settings-ai-rules-dark`](screens/shell/settings-ai-rules-dark.webp) | Atelier-Einstellungen — Midnight Ink (2026-11-15) | 2048 px |

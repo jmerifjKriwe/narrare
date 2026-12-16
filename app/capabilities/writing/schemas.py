@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.kernel.contracts.models import WORD_GOAL_MAX, WORD_GOAL_MIN
 from app.kernel.errors import ErrorCode
+from app.kernel.evidence.quotes import MAX_QUOTE_LENGTH
 
 
 class WritingErrorRead(BaseModel):
@@ -410,6 +411,314 @@ class SceneRead(BaseModel):
     body_version: str = ""
 
 
+class ProposalCreate(BaseModel):
+    """The rewrite-creation body: the selection, the instruction, the stamp.
+
+    ``passage`` is the canonical selection text exactly as it stands in the
+    scene body — the server resolves it to its unique occurrence and stores
+    that occurrence as the proposal's base, so a passage that moved or now
+    occurs twice refuses (409) instead of generating over a guess.
+    ``instruction`` is the writer's optional rewrite instruction (the chat
+    question's 1-2000 bound, ``SceneContinue``'s own) — the explicit user
+    origin the proposal records. ``expected_version`` is the flush-first
+    scene stamp (the read's ``body_version``): creation is a
+    compare-and-swap at generation time. Accept, by contrast, carries no
+    client stamp — the proposal's stored stamp is the compare value there.
+    """
+
+    passage: str = Field(min_length=1)
+    instruction: str | None = Field(default=None, min_length=1, max_length=2000)
+    expected_version: str = Field(min_length=1, max_length=64)
+
+
+class ProposalHunkRead(BaseModel):
+    """One hunk as the panel reads it: its region, replacement and decision.
+
+    ``base_start``/``base_end`` offset into the proposal's ``base_passage``;
+    ``quote`` is that exact base segment (empty for a pure insertion), so
+    the base face needs no second derivation. ``replacement`` is the
+    proposed canonical text, markers included, applied opaque on accept.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    proposal_id: UUID
+    ordinal: int
+    base_start: int
+    base_end: int
+    replacement: str
+    quote: str
+    prefix: str
+    suffix: str
+    status: Literal["pending", "accepted", "discarded"]
+    decided_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ProposalRead(BaseModel):
+    """One proposal with its hunks: the panel's read model (contract 2.2).
+
+    ``body_version`` is the proposal's running compare-and-swap stamp — the
+    scene stamp at generation, advanced by every accept this proposal
+    made. ``job_id``/``run_id``/``source_version_id`` ride as values (the
+    2.1/2.4 seams) and are null until those contracts cover writing runs.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    novel_id: UUID
+    scene_id: UUID
+    kind: str
+    status: Literal["pending", "partially_applied", "applied", "discarded", "stale"]
+    body_version: str
+    base_passage: str
+    base_start: int
+    instruction: str | None
+    prompt_version: str | None
+    schema_version: str | None
+    model_config_hash: str | None
+    job_id: UUID | None
+    run_id: UUID | None
+    source_version_id: UUID | None
+    created_at: datetime
+    updated_at: datetime
+    hunks: list[ProposalHunkRead] = Field(default_factory=list[ProposalHunkRead])
+
+
+class ProposalCreateResult(BaseModel):
+    """The creation answer: the stored proposal, or ``None`` for no change.
+
+    A generation that returns the base passage unchanged diffs to zero
+    hunks, and a proposal with no hunks is never stored (design section
+    6): ``proposal`` is then null and the surface says so honestly instead
+    of opening an empty panel.
+    """
+
+    proposal: ProposalRead | None
+
+
+class ProposalStaleDetail(BaseModel):
+    code: ErrorCode = ErrorCode.PROPOSAL_STALE
+    proposal_id: UUID
+    scene: SceneRead
+
+
+class ProposalStaleRead(BaseModel):
+    """The 409 body for a stale accept: the stored scene the proposal raced."""
+
+    detail: ProposalStaleDetail
+
+
+class HunkAlreadyDecidedDetail(BaseModel):
+    code: ErrorCode = ErrorCode.HUNK_ALREADY_DECIDED
+    proposal_id: UUID
+    hunk_id: UUID
+
+
+class HunkAlreadyDecidedRead(BaseModel):
+    """The 409 body for a second decision on a decided hunk (exactly-once)."""
+
+    detail: HunkAlreadyDecidedDetail
+
+
+class CodedErrorDetailRead(BaseModel):
+    """One coded refusal detail: the closed code, and its sentence when it has one."""
+
+    code: ErrorCode
+    detail: str | None = None
+
+
+class CodedErrorRead(BaseModel):
+    """The coded refusals' body create inherits from the kernel (409/502/503).
+
+    The shape carries the create door's coded refusals:
+    ``NotConfiguredError`` (409 ``llm-not-configured``/``ai-disabled``, no
+    provider call ran), ``ProposalProviderError`` (502 ``provider-error``)
+    and ``KeyUnavailableError`` (503 ``key-unavailable``, the saved key
+    could not be retrieved — likewise no call ran). The proposal-specific
+    409s carry their own detail models above.
+    """
+
+    detail: CodedErrorDetailRead
+
+
+class SceneVersionCreate(BaseModel):
+    """The manual-snapshot body: the author's optional word on the moment."""
+
+    label: str | None = Field(default=None, max_length=120)
+
+
+class SceneRestore(BaseModel):
+    """The restore body: the flushed live prose stamp as the CAS guard.
+
+    ``expected_version`` is the live scene's ``body_version`` the caller
+    flushed its document to (design 6.2): carried, a moved stamp refuses
+    the restore as a 409 carrying the stored scene; absent is the
+    explicit overwrite, the update door's own rule.
+    """
+
+    expected_version: str | None = Field(default=None, max_length=64)
+
+
+class SceneVersionRead(BaseModel):
+    """One version's history metadata -- the list shape, without its text.
+
+    ``is_live`` is derived by hash equality against the live scene,
+    never by list position: several rows may carry the live text
+    (A-B-A), and only the hash says which text the scene holds now.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    scene_id: UUID
+    novel_id: UUID
+    kind: str
+    label: str | None
+    restored_from_version_id: UUID | None
+    char_count: int
+    content_hash: str
+    created_at: datetime
+    is_live: bool = False
+
+
+class SceneVersionDetailRead(SceneVersionRead):
+    """One version whole: its metadata plus the stored text it keeps."""
+
+    text: str
+
+
+class DiffWordPairRead(BaseModel):
+    """One token pair inside a changed paragraph pair (design 5.3A).
+
+    ``kind`` is the token opcode the NORMAL-form diff decided
+    (equal/replace/insert/delete) -- the face marks from it, never from
+    stored-token equality, so a marker change on an unchanged word
+    (``goodbye*`` -> ``goodbye`` inside an equal span) stays unmarked.
+    The tokens are the stored ones, markers included; an empty side is
+    a pure insertion/deletion token. ``*_sep_before`` is the stored
+    whitespace immediately before the token on that side, so the face
+    renders the paragraph's own line breaks instead of rejoining
+    tokens with single spaces.
+    """
+
+    old: str
+    new: str
+    kind: str
+    old_sep_before: str = ""
+    new_sep_before: str = ""
+
+
+class DiffHunkRead(BaseModel):
+    """One derived paragraph hunk between two texts (design 5.3A).
+
+    ``kind`` is one of equal/delete/insert/replace, over the normal
+    forms; ``old_texts``/``new_texts`` are the stored block texts the
+    hunk covers. ``word_pairs`` carries the token highlight only for a
+    replace hunk: one list per paired paragraph (paired by position
+    inside the hunk), each a list of token pairs. It is null for every
+    other kind, over the per-paragraph token cap, over the total
+    word-diff budget, on a replace run that is not cleanly 1:1, on a
+    dissimilar pair (below the similarity threshold), and where
+    stored and normal token counts cannot be mapped by position (a
+    list block's markers) -- the hunk then reads as an honest
+    paragraph-level replace, never a partial token diff.
+    """
+
+    kind: str
+    old_start: int
+    old_end: int
+    new_start: int
+    new_end: int
+    old_texts: list[str]
+    new_texts: list[str]
+    word_pairs: list[list[DiffWordPairRead]] | None = None
+
+
+class SceneDiffRead(BaseModel):
+    """The derived diff between one version and another text (design 6.2).
+
+    Nothing here is stored: the hunks are computed on read from the two
+    texts. Over the paragraph cap the answer refuses honestly --
+    ``too_large`` with no hunks and null counts, never a truncated
+    diff dressed as a whole one; the counts are null then because they
+    were not measured, not because they measured zero. A replace hunk
+    counts its old paragraphs removed and its new ones added.
+    """
+
+    hunks: list[DiffHunkRead]
+    paragraphs_added: int | None
+    paragraphs_removed: int | None
+    too_large: bool = False
+
+
+class SceneCommentCreate(BaseModel):
+    """The comment-create body: the remark, and for a passage comment the
+    selected plain text plus its surrounding context.
+
+    ``quote`` absent (or blank) is a scene-level comment: only the cited
+    version binds it. ``context_before``/``context_after`` are
+    disambiguation inputs only -- the resolver folds them against the
+    cited text, and the server cuts and stores its own 32-char context;
+    the client's words are never stored truth. The caps are the schema's:
+    ``quote`` at the kernel's ``MAX_QUOTE_LENGTH`` (2000), ``body`` at
+    10000 chars, an empty body refused. The context fields cap at 64
+    chars: exactly the shipped client's selection window
+    (``SELECTION_CONTEXT_CHARACTERS`` in the writing web anchor map),
+    twice the 32-char context the server cuts and stores -- anything
+    longer has no legitimate producer and only costs resolver fold work.
+    """
+
+    body: str = Field(min_length=1, max_length=10000)
+    quote: str | None = Field(default=None, max_length=MAX_QUOTE_LENGTH)
+    context_before: str | None = Field(default=None, max_length=64)
+    context_after: str | None = Field(default=None, max_length=64)
+
+
+class SceneCommentUpdate(BaseModel):
+    """The comment-edit body: the remark's new wording, nothing else.
+
+    The cited half (version, quote, context, offsets) never moves on a
+    patch -- only ``body`` rides here.
+    """
+
+    body: str = Field(min_length=1, max_length=10000)
+
+
+class SceneCommentRead(BaseModel):
+    """One scene comment as the panel reads it: both state axes, the
+    cited anchor, and the derived ``scene_moved``.
+
+    ``anchor_state``/``checked_*`` are NULL for a scene-level comment.
+    ``scene_moved`` is derived on read for scene-level comments (live
+    hash beside the cited hash) -- never a stored verdict, and always
+    false for a passage comment, whose anchor verdict is its own axis.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    scene_id: UUID
+    novel_id: UUID
+    scene_version_id: UUID
+    body: str
+    state: str
+    quote: str | None
+    prefix: str | None
+    suffix: str | None
+    start_n: int | None
+    end_n: int | None
+    anchor_state: str | None
+    checked_start_n: int | None
+    checked_end_n: int | None
+    scene_moved: bool = False
+    created_at: datetime
+    updated_at: datetime
+
+
 class ScenePassageCreate(BaseModel):
     """The attach body: the library passage to link to the scene."""
 
@@ -566,6 +875,7 @@ class ImportReportRead(BaseModel):
     entities_already_current: int
     relations_created: int
     relations_already_current: int
+    unanchored_comments: int
     conflicts: list[ConflictRead]
     metadata_conflicts: list[str]
     normalizations: list[NormalizationRead]

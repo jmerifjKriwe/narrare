@@ -216,6 +216,10 @@ class ConsistencyFinding(UserOwned):
     """
 
     __tablename__ = "consistency_findings"
+    __table_args__ = (
+        # The per-run findings count/read (contract 2.1).
+        Index("ix_consistency_findings_user_id_run_id", "user_id", "run_id"),
+    )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     novel_id: Mapped[UUID] = mapped_column(ForeignKey("novels.id", ondelete="CASCADE"))

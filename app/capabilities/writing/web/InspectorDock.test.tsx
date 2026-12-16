@@ -192,7 +192,11 @@ async function renderDock(
         }
       });
       return (
-        <InspectorDock novel={novel} entry={entryHolder !== undefined ? liveEntry : sceneEntry} />
+        <InspectorDock
+          novel={novel}
+          entry={entryHolder !== undefined ? liveEntry : sceneEntry}
+          flushGate={async () => "v1"}
+        />
       );
     },
   });

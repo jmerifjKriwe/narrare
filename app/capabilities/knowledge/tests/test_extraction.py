@@ -18,7 +18,7 @@ from app.api.main import app
 from app.capabilities.knowledge.repository import EntityRepository
 from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.canon import EffectiveCanonRepository, EffectiveEntity
-from app.kernel.contracts.models import Chapter, Entity, EntitySuggestion, Novel, Scene
+from app.kernel.contracts.models import Chapter, Entity, EntitySuggestion, Novel, Scene, User
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
 from app.kernel.llm.contract import DONE, CompletionEvent, CompletionRequest, Delta, TextProvider
@@ -31,6 +31,14 @@ OTHER_USER = UUID("00000000-0000-0000-0000-000000000002")
 CHAPTER_BODY = (
     "Mira betrat das alte Haus am See. Der Leuchtturm schwieg, und Nebel zog über das Dorf."
 )
+
+
+def rows(statement: str) -> list[tuple[object, ...]]:
+    """The suite database's rows for one statement (committed truth)."""
+    from app.capabilities.knowledge.tests.conftest import DATABASE
+    from app.kernel.testing import db_rows
+
+    return db_rows.rows(DATABASE, statement)
 
 
 def _client() -> AsyncClient:
@@ -193,10 +201,16 @@ async def test_a_long_body_is_cut_at_the_limit_and_reported_truncated(
         assert await _run_lane_once() is True
         done = (await client.get(f"/api/jobs/{job_id}")).json()
 
+    _run_id = done["result"].pop("run_id")
     assert done["result"] == {"suggestions": 0, "truncated": True}
     sent = provider.requests[0].messages[0].content
     assert "x" * 20_000 in sent
     assert "x" * 20_001 not in sent
+    # The run records the scene as read (pre-cut): one version carrying the
+    # full stored body, one link.
+    assert rows("SELECT count(*) FROM source_versions") == [(1,)]
+    assert rows("SELECT count(*) FROM run_sources") == [(1,)]
+    assert rows("SELECT char_count FROM source_versions") == rows("SELECT length(body) FROM scenes")
 
 
 async def test_a_body_at_the_limit_is_sent_whole(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -213,6 +227,7 @@ async def test_a_body_at_the_limit_is_sent_whole(monkeypatch: pytest.MonkeyPatch
         assert await _run_lane_once() is True
         done = (await client.get(f"/api/jobs/{job_id}")).json()
 
+    _run_id = done["result"].pop("run_id")
     assert done["result"] == {"suggestions": 0, "truncated": False}
     assert "x" * 20_000 in provider.requests[0].messages[0].content
 
@@ -231,6 +246,7 @@ async def test_the_limit_counts_characters_not_bytes(monkeypatch: pytest.MonkeyP
         assert await _run_lane_once() is True
         done = (await client.get(f"/api/jobs/{job_id}")).json()
 
+    _run_id = done["result"].pop("run_id")
     assert done["result"] == {"suggestions": 0, "truncated": False}
     assert provider.requests[0].messages[0].content.count("é") == 20_000
 
@@ -335,6 +351,7 @@ async def test_extraction_enqueues_then_the_worker_files_suggestions() -> None:
         # at the top of that scale, never outside it.
         assert 0 <= done["progress"] <= 100
         assert done["progress"] == 100
+        _run_id = done["result"].pop("run_id")
         assert done["result"] == {"suggestions": 7, "truncated": False}
         assert done["error"] is None
 
@@ -429,6 +446,11 @@ async def test_a_malformed_answer_fails_the_job_and_writes_nothing(
     assert suggestions == 0
     assert entities == 0
     assert calls == 0  # a failed job writes no audit row (D3)
+    async with Session() as session:
+        runs = await session.scalar(text("SELECT count(*) FROM analysis_runs"))
+        versions = await session.scalar(text("SELECT count(*) FROM source_versions"))
+    assert runs == 0  # ... and no run row either (contract 2.1)
+    assert versions == 0
 
 
 async def test_an_empty_entity_array_is_a_valid_answer(
@@ -450,6 +472,7 @@ async def test_an_empty_entity_array_is_a_valid_answer(
 
         done = (await client.get(f"/api/jobs/{job_id}")).json()
         assert done["status"] == "done"
+        _run_id = done["result"].pop("run_id")
         assert done["result"] == {"suggestions": 0, "truncated": False}
         assert done["error"] is None
 
@@ -990,3 +1013,163 @@ async def test_enqueueing_an_extraction_whose_key_is_lost_answers_503(
     assert response.json()["detail"]["code"] == "key-unavailable"
     async with Session() as session:
         assert await session.scalar(text("SELECT count(*) FROM jobs")) == 0
+
+
+class _FlakyProvider:
+    """Garbage on the first pass, a valid empty array on the retry."""
+
+    def __init__(self) -> None:
+        self.requests: list[CompletionRequest] = []
+
+    def describe(self) -> str:
+        """Identify the flaky double."""
+        return "flaky"
+
+    def configuration_problems(self) -> list[str]:
+        """Report that this deterministic provider needs no configuration."""
+        return []
+
+    async def stream(self, request: CompletionRequest) -> AsyncIterator[CompletionEvent]:
+        """Fail to parse once, then answer the empty array."""
+        self.requests.append(request)
+        if len(self.requests) == 1:
+            yield Delta(text="kein JSON")
+        else:
+            yield Delta(text='{"items": []}')
+        yield DONE
+
+    async def list_models(self) -> list[str]:
+        """No test exercises discovery through a double."""
+        return []
+
+
+async def test_extraction_records_a_uniform_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Contract 2.1: the extraction records the run the check records —
+    input versions, prompt identity, and the audit naming job, run and
+    prompt key; the stored result is readable through the runs read."""
+    provider = _RecordingProvider()
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.extraction.require_provider", _resolving(provider)
+    )
+    async with _client() as client:
+        novel_id, chapter_id = await _chapter(client)
+        # A second scene: the run links every scene the job read.
+        await client.post(
+            f"/api/writing/chapters/{chapter_id}/scenes", json={"body": "Kavic wartet."}
+        )
+        job_id = await _enqueue_extraction(client, novel_id, chapter_id)
+        assert await _run_lane_once() is True
+        done = (await client.get(f"/api/jobs/{job_id}")).json()
+        run_id_value = done["result"].pop("run_id")
+        detail = await client.get(f"/api/knowledge/runs/{run_id_value}")
+    assert done["result"] == {"suggestions": 0, "truncated": False}
+    [(analysis, prompt_key, plen, slen, kind, model)] = rows(
+        "SELECT analysis, prompt_key, length(prompt_version), length(schema_version),"
+        " provider_kind, model FROM analysis_runs"
+    )
+    assert (analysis, prompt_key, kind) == (
+        "knowledge.extract-entities",
+        "knowledge.extract-entities",
+        "fake",
+    )
+    assert plen == 64 and slen == 64
+    assert kind == "fake" and model == "fake"
+    assert rows("SELECT count(*) FROM run_sources") == [(2,)]
+    # No evidence is created for extraction suggestions (design section 6.2).
+    assert rows("SELECT count(*) FROM evidence_spans") == [(0,)]
+    assert rows("SELECT count(*) FROM finding_evidence") == [(0,)]
+    [(audit_job, audit_run, audit_key, audit_status)] = rows(
+        "SELECT job_id, run_id, prompt_key, status FROM llm_calls"
+    )
+    assert (str(audit_job), str(audit_run), audit_key, audit_status) == (
+        job_id,
+        run_id_value,
+        "knowledge.extract-entities",
+        "ok",
+    )
+    assert detail.status_code == 200, detail.text
+    body = detail.json()
+    assert body["analysis"] == "knowledge.extract-entities"
+    assert body["findings"] == [] and body["findings_count"] == 0
+    assert body["outcome"]["suggestions"] == 0
+    assert body["usage"]["calls"] == 1 and body["usage"]["errors"] == 0
+    assert body["sources_count"] == 2
+
+
+async def test_a_rerun_after_a_dead_outcome_write_makes_no_second_provider_pass(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The terminal commit landed, the lane's outcome write died: the
+    re-run finds the extraction run, returns its outcome, and asks no
+    second provider pass (evidence design section 9.1)."""
+    provider = _RecordingProvider()
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.extraction.require_provider", _resolving(provider)
+    )
+    async with _client() as client:
+        novel_id, chapter_id = await _chapter(client)
+        job_id = await _enqueue_extraction(client, novel_id, chapter_id)
+        assert await _run_lane_once() is True
+        first = (await client.get(f"/api/jobs/{job_id}")).json()["result"]
+
+    async with Session() as session:
+        await session.execute(
+            text("UPDATE jobs SET status = 'queued', result = NULL WHERE id = :id"),
+            {"id": UUID(job_id)},
+        )
+        await session.commit()
+
+    assert await _run_lane_once() is True
+    assert len(provider.requests) == 1
+    assert rows("SELECT count(*) FROM analysis_runs") == [(1,)]
+    assert rows("SELECT count(*) FROM llm_calls") == [(1,)]
+    async with _client() as client:
+        done = (await client.get(f"/api/jobs/{job_id}")).json()
+    assert done["result"] == first
+
+
+async def test_an_ai_switch_flipped_after_enqueue_writes_no_run() -> None:
+    """AI off between enqueue and run is terminal (JobFailed): the job
+    fails naming the switch, and no run, version or audit row lands."""
+    async with _client() as client:
+        novel_id, chapter_id = await _chapter(client)
+        job_id = await _enqueue_extraction(client, novel_id, chapter_id)
+    async with Session() as session:
+        user = await session.get(User, LOCAL_USER_ID)
+        assert user is not None
+        user.ai_disabled = True
+        await session.commit()
+    assert await _run_lane_once() is True
+    async with _client() as client:
+        job = (await client.get(f"/api/jobs/{job_id}")).json()
+    assert job["status"] == "failed"
+    assert rows("SELECT count(*) FROM analysis_runs") == [(0,)]
+    assert rows("SELECT count(*) FROM source_versions") == [(0,)]
+    assert rows("SELECT count(*) FROM llm_calls") == [(0,)]
+
+
+async def test_a_malformed_first_attempt_is_a_recorded_error_beside_the_retry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each attempt audits its own outcome: the malformed first pass is a
+    recorded error (`extraction-failed`), the good retry beside it — the
+    run's usage record reads errors=1 (contract 2.1, design section 8)."""
+    provider = _FlakyProvider()
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.extraction.require_provider", _resolving(provider)
+    )
+    async with _client() as client:
+        novel_id, chapter_id = await _chapter(client)
+        job_id = await _enqueue_extraction(client, novel_id, chapter_id)
+        assert await _run_lane_once() is True
+        done = (await client.get(f"/api/jobs/{job_id}")).json()
+        detail = await client.get(f"/api/knowledge/runs/{done['result']['run_id']}")
+    assert done["status"] == "done"
+    assert rows("SELECT status, error_code FROM llm_calls ORDER BY created_at") == [
+        ("error", "extraction-failed"),
+        ("ok", None),
+    ]
+    assert detail.json()["usage"]["calls"] == 2
+    assert detail.json()["usage"]["errors"] == 1

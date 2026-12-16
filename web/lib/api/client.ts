@@ -81,6 +81,13 @@ export type SeriesCanonConflict = components["schemas"]["SeriesCanonConflictRead
  *  lines to place in the same transaction. The schema's defaults type
  *  `content` as required; the dialog always sends it. */
 export type EntityCreate = components["schemas"]["EntityCreate"];
+/** One character's voice profile row (contract 2.3): the editable dossier
+ *  fields plus the read-only provenance block the server stamps. */
+export type VoiceProfile = components["schemas"]["VoiceProfileRead"];
+/** One author's voice profile row (contract 2.3): the user-wide default or
+ *  a book's override, resolved server-side — the row's own scope rides
+ *  `novel_id` (NULL is the default tier). */
+export type AuthorVoiceProfile = components["schemas"]["AuthorVoiceProfileRead"];
 export type Suggestion = components["schemas"]["SuggestionRead"];
 export type Relation = components["schemas"]["RelationRead"];
 export type Accept = components["schemas"]["AcceptRead"];
@@ -109,6 +116,13 @@ export type AssistantTurnRead = components["schemas"]["TurnRead"];
 export type AssistantTurnCreate = components["schemas"]["TurnCreate"];
 export type AssistantTurnReadback = components["schemas"]["TurnReadback"];
 export type Proposal = components["schemas"]["Proposal"];
+/** The writing proposal read (contract 2.2): one stored rewrite proposal with
+ *  its hunks — the panel's read model. Named against the generated schema
+ *  (never the chat Proposal above, whose bare name the schema already owns). */
+export type ProposalRead = components["schemas"]["ProposalRead"];
+export type ProposalHunkRead = components["schemas"]["ProposalHunkRead"];
+export type ProposalCreateResult = components["schemas"]["ProposalCreateResult"];
+export type ProposalCreate = components["schemas"]["ProposalCreate"];
 /** The prompts surface's reads (W8 Task 12): the catalog row with its two
  *  override tiers' facts, the editor's detail, the provider-free preview
  *  and the saved diff. */

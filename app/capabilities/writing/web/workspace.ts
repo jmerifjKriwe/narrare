@@ -46,7 +46,7 @@ import { refused } from "./structure";
 
 export { sceneTitle, orderedSceneEntries, lastEditedEntry, sceneCodeNumbers, tensionCodes, stageTitleKey } from "./sceneTree";
 export type { SceneEntry, TensionCode } from "./sceneTree";
-export { useChapterScenes, invalidateStructureReads, invalidateSceneReads, useStoryboardQuery, scenesByChapterFrom, movedIds, rowsInOrder, useCreateChapter, useCreateScene, useUpdateChapter, useUpdateScene, useDeleteChapter, useDeleteScene, useSplitScene, useUndoSplit, splitScenesInCache, undoSplitScenesInCache, useReorderChapters, useReorderScenes } from "./structure";
+export { useChapterScenes, invalidateStructureReads, invalidateSceneReads, invalidateSceneVersionReads, useStoryboardQuery, scenesByChapterFrom, movedIds, rowsInOrder, useCreateChapter, useCreateScene, useUpdateChapter, useUpdateScene, useDeleteChapter, useDeleteScene, useSplitScene, useUndoSplit, splitScenesInCache, undoSplitScenesInCache, useReorderChapters, useReorderScenes } from "./structure";
 export type { TreeNotice, SceneChanges, SplitSceneInput, UndoSplitInput } from "./structure";
 export { PROMPT_MAX_LENGTH, promptWithinBound, useContinuation, useProseSink } from "./continuation";
 export type { ContinuationPhase, Continuation, SinkController } from "./continuation";

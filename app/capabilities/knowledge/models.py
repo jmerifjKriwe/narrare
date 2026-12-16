@@ -105,6 +105,15 @@ class AnalysisRun(UserOwned):
     """
 
     __tablename__ = "analysis_runs"
+    __table_args__ = (
+        # The runs list read: one novel's runs, newest first.
+        Index(
+            "ix_analysis_runs_user_id_novel_id_created_at",
+            "user_id",
+            "novel_id",
+            "created_at",
+        ),
+    )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     # No FK on purpose: the run outlives the lane's row (§6.3).

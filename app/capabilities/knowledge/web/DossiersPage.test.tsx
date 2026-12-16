@@ -185,6 +185,9 @@ function baseGet(path: string) {
   if (path === "/api/writing/novels/{novel_id}") {
     return Promise.resolve(reply.get("/api/writing/novels/{novel_id}", 200, novelRow()));
   }
+  if (path === "/api/knowledge/entities/{entity_id}/voice-profile") {
+    return Promise.resolve(reply.get("/api/knowledge/entities/{entity_id}/voice-profile", 404, { detail: "voice profile not found" }));
+  }
   throw new Error(`unexpected GET: ${path}`);
 }
 
@@ -512,19 +515,50 @@ describe("the new-dossier door and the honest gaps", () => {
     expect(toast.parentElement?.getAttribute("aria-live")).toBe("polite");
   });
 
-  it("the draft's profile areas stand disabled inside the dossier, with their gap note", async () => {
+  it("a character dossier carries the editable voice profile — blank form, no gap areas", async () => {
     await renderDossiers();
     const cards = await screen.findAllByTestId("dossier-card");
     fireEvent.click(within(cards[0]!).getByRole("button"));
     const dossier = await screen.findByTestId("entity-dossier");
-    // Want/Need/Lie geometry and the dialogue patterns: no model fields exist.
-    const psych = within(dossier).getByTestId("dossier-psych-gap");
-    expect(psych.getAttribute("aria-disabled")).toBe("true");
+    // The disabled gap areas retire: the profile cards are real fields.
+    expect(within(dossier).queryByTestId("dossier-psych-gap")).toBeNull();
+    expect(within(dossier).queryByTestId("dossier-linguistic-gap")).toBeNull();
+    const psych = await screen.findByTestId("dossier-voice-psych");
     expect(within(psych).getByText(catalogText(de, "knowledge.dossiers.psychProfile"))).toBeTruthy();
-    expect(within(psych).getByText(catalogText(de, "knowledge.dossiers.laterWaveNote"))).toBeTruthy();
-    const linguistic = within(dossier).getByTestId("dossier-linguistic-gap");
-    expect(linguistic.getAttribute("aria-disabled")).toBe("true");
+    const linguistic = await screen.findByTestId("dossier-voice-linguistic");
     expect(within(linguistic).getByText(catalogText(de, "knowledge.dossiers.linguisticProfile"))).toBeTruthy();
+    // No row yet (404): the honest blank form — every field empty, never
+    // example content dressed as the character's own voice.
+    for (const key of [
+      "knowledge.voiceProfile.want",
+      "knowledge.voiceProfile.need",
+      "knowledge.voiceProfile.lie",
+      "knowledge.voiceProfile.diction",
+      "knowledge.voiceProfile.syntaxHabits",
+      "knowledge.voiceProfile.rhythmCadence",
+      "knowledge.voiceProfile.speechHabits",
+      "knowledge.voiceProfile.addressForms",
+      "knowledge.voiceProfile.catchphrases",
+      "knowledge.voiceProfile.tabooWords",
+      "knowledge.voiceProfile.exampleLines",
+    ] as const) {
+      const field = within(dossier).getByLabelText(catalogText(de, key)) as HTMLTextAreaElement;
+      expect(field.value, key).toBe("");
+    }
+    expect(within(dossier).getByTestId("dossier-voice-profile-save")).toBeTruthy();
+  });
+
+  it("a non-character dossier carries no voice profile cards at all (D9)", async () => {
+    await renderDossiers();
+    const cards = await screen.findAllByTestId("dossier-card");
+    // Station 7 (e3) is a location: no Want/Need/Lie, no speech habits.
+    fireEvent.click(within(cards[2]!).getByRole("button"));
+    const dossier = await screen.findByTestId("entity-dossier");
+    expect(within(dossier).getByText("Station 7")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByTestId("dossier-voice-psych")).toBeNull());
+    expect(within(dossier).queryByTestId("dossier-voice-linguistic")).toBeNull();
+    expect(within(dossier).queryByTestId("dossier-psych-gap")).toBeNull();
+    expect(within(dossier).queryByLabelText(catalogText(de, "knowledge.voiceProfile.want"))).toBeNull();
   });
 
   it("the shared dossier keeps its own honesty on the second home — status row, excerpts, export", async () => {
