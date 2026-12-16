@@ -35,6 +35,7 @@ from app.capabilities.knowledge.errors import (
 )
 from app.capabilities.knowledge.findings import FindingMixin
 from app.capabilities.knowledge.relations import RelationMixin
+from app.capabilities.knowledge.runs import RunMixin
 from app.kernel.contracts.models import MAX_RELATIONS
 
 __all__ = [
@@ -66,6 +67,7 @@ class KnowledgeService(
     EntityMixin,
     RelationMixin,
     FindingMixin,
+    RunMixin,
     KnowledgeServiceBase,
 ):
     """Every knowledge write and read, composed from the seam mixins on the shared base."""

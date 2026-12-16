@@ -7,7 +7,7 @@
  * the opener. The daily goal rides the settings PATCH (the locale always
  * carried), the chapter goal the chapter PUT.
  */
-import { cleanup, configure, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 // Full-suite load: see WorkspacePage.test.tsx.
 configure({ asyncUtilTimeout: 5000 });
@@ -281,6 +281,62 @@ describe("the locale the daily save carries — #933", () => {
     await waitFor(() => expect(api.PATCH).toHaveBeenCalledTimes(2));
     const savePatch = api.PATCH.mock.calls.find(([, init]) => "daily_goal_words" in (init?.body ?? {}));
     expect(savePatch?.[1].body).toEqual({ locale: "en", daily_goal_words: 750 });
+  });
+});
+
+describe("Task 8 pins: the goal setter's face (written pre-swap)", () => {
+  it("exact panel/scrim/serif heading, no cross — the two footer doors alone", async () => {
+    renderWithOpener((openerId, onClose) => (
+      <GoalSetterDialog kind="chapter" initial={null} novelId="n1" chapterId="c1" chapterName="Kapitel 1" openerId={openerId} onClose={onClose} />
+    ));
+    const dialog = screen.getByRole("dialog");
+    // Task 8 sanctioned delta (§3(e)): the panel and scrim gain
+    // overscroll-behavior: contain; every other string is byte-identical.
+    expect(dialog.className).toBe(
+      "w-full max-w-sm space-y-3 rounded-[var(--radius-control)] border border-border bg-panel p-5 shadow-overlay [overscroll-behavior:contain]",
+    );
+    expect((dialog.parentElement as HTMLElement).className).toBe(
+      "fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[1px] [overscroll-behavior:contain]",
+    );
+    const heading = screen.getByRole("heading", { name: catalogText(de, "writing.workspace.goal.chapterTitle") });
+    expect(heading.className).toBe("[font-family:var(--font-serif)] text-body font-semibold text-foreground");
+    expect(dialog.getAttribute("aria-labelledby")).toBe(heading.id);
+    expect(screen.getByText("Kapitel 1").className).toBe("mt-0.5 truncate text-meta text-muted");
+    // No cross: Abbrechen and Speichern are the only doors.
+    await waitFor(() => expect((screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }) as HTMLButtonElement).disabled).toBe(false));
+    expect(within(dialog).getAllByRole("button").map((b) => b.textContent)).toEqual([
+      catalogText(de, "writing.workspace.crud.cancel"),
+      catalogText(de, "writing.workspace.crud.save"),
+    ]);
+    // The footer pair already rides the shared Button at sm.
+    expect(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.cancel") }).className.trim()).toBe(
+      "inline-flex items-center justify-center gap-1.5 rounded-[var(--radius-control)] transition-colors disabled:cursor-not-allowed disabled:opacity-60 border border-border bg-card text-foreground hover:bg-soft h-8 px-3 text-meta focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus",
+    );
+    expect(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }).className.trim()).toBe(
+      "inline-flex items-center justify-center gap-1.5 rounded-[var(--radius-control)] transition-colors disabled:cursor-not-allowed disabled:opacity-60 bg-primary font-semibold text-primary-foreground hover:bg-primary/90 h-8 px-3 text-meta focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus",
+    );
+  });
+
+  it("the busy save swaps to the busy word with aria-busy and the spinner leading", async () => {
+    let settle: (answer: ReturnType<typeof reply.patch>) => void = () => {};
+    api.PATCH.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          settle = resolve;
+        }),
+    );
+    renderWithOpener((openerId, onClose) => (
+      <GoalSetterDialog kind="daily" initial={500} openerId={openerId} onClose={onClose} />
+    ));
+    const field = await screen.findByLabelText(catalogText(de, "writing.workspace.goal.dailyLabel"));
+    await waitFor(() => expect((screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.change(field, { target: { value: "600" } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
+    const busy = await screen.findByRole("button", { name: catalogText(de, "writing.workspace.crud.busy") });
+    expect(busy.getAttribute("aria-busy")).toBe("true");
+    expect(busy.querySelector(".animate-spin")).not.toBeNull();
+    settle(reply.patch("/api/settings", 200, settings({ locale: "de", daily_goal_words: 600 })));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 });
 

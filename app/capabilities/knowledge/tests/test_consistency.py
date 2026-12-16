@@ -539,6 +539,33 @@ async def test_a_rerun_after_a_dead_outcome_write_makes_one_run_and_one_call(
     }
 
 
+async def test_a_malformed_first_pass_is_a_recorded_error_beside_the_retry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each pass audits its own outcome (contract 2.1, design section 8):
+    the malformed first pass is a recorded `extraction-failed` error, the
+    good retry beside it — the run's usage record reads errors=1."""
+    provider = _ScriptedProvider(("kein JSON", _findings_json("Mira: 34 vs. 37")))
+    monkeypatch.setattr(
+        "app.capabilities.knowledge.consistency.require_provider", _resolving(provider)
+    )
+    async with _client() as client:
+        novel_id = await _novel_with_chapters(client, CONTRADICTING_BODIES)
+        job_id = await _enqueue_check(client, novel_id)
+        assert await _run_lane_once() is True
+        done = (await client.get(f"/api/jobs/{job_id}")).json()
+        run_id = done["result"]["run_id"]
+        detail = await client.get(f"/api/knowledge/runs/{run_id}")
+    assert done["status"] == "done"
+    assert done["result"]["findings"] == 1
+    assert rows("SELECT status, error_code FROM llm_calls ORDER BY created_at") == [
+        ("error", "extraction-failed"),
+        ("ok", None),
+    ]
+    assert detail.json()["usage"]["calls"] == 2
+    assert detail.json()["usage"]["errors"] == 1
+
+
 async def test_an_agreeing_novel_checks_to_an_empty_queue() -> None:
     """Verify consistent chapters complete successfully without pending findings."""
     async with _client() as client:

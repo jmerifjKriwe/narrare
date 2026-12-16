@@ -35,7 +35,7 @@ export function Composer({
           data-testid="entity-interview-no-idea"
           disabled={disabled}
           onClick={onNoIdea}
-          className={`inline-flex min-h-[max(24px,1.5rem)] items-center rounded border border-rule bg-surface-container-low px-2 py-0.5 text-[10px] text-muted transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
+          className={`inline-flex min-h-[max(24px,1.5rem)] items-center rounded-[var(--radius-sm)] border border-rule bg-surface-container-low px-2 py-0.5 text-eyebrow text-muted transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
         >
           {t("knowledge.interview.noIdea")}
         </button>
@@ -44,7 +44,7 @@ export function Composer({
           data-testid="entity-interview-fill-all"
           disabled={disabled}
           onClick={onFillAll}
-          className={`inline-flex min-h-[max(24px,1.5rem)] items-center rounded border border-rule bg-surface-container-low px-2 py-0.5 text-[10px] text-muted transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
+          className={`inline-flex min-h-[max(24px,1.5rem)] items-center rounded-[var(--radius-sm)] border border-rule bg-surface-container-low px-2 py-0.5 text-eyebrow text-muted transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
         >
           {t("knowledge.interview.fillAll")}
         </button>
@@ -76,7 +76,7 @@ export function Composer({
           <Icon name="arrowRight" size={15} />
         </button>
       </div>
-      <p className="mt-1 text-[10px] text-muted">{t("knowledge.interview.hint")}</p>
+      <p className="mt-1 text-eyebrow text-muted">{t("knowledge.interview.hint")}</p>
     </div>
   );
 }

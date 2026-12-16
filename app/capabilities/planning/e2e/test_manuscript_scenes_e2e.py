@@ -129,6 +129,13 @@ def test_the_drill_in_links_a_plan_to_a_written_scene(page: Page, installed: Sta
     dialog = page.get_by_role("dialog")
     expect(dialog).to_contain_text(t("planning.storyboard.linkSceneTitle"))
     dialog.get_by_role("button", name="Der Ausfall").click()
+    # The pick closes the dialog onto the row's edit door (Task 4
+    # pick-dependent return): the pick changed the row's shape under
+    # its opener, so focus lands on the stable edit control behind it.
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    focused = page.evaluate("document.activeElement.id")
+    assert focused.startswith("drill-scene-") and focused.endswith("-edit")
+    expect(page.locator(f"#{focused}")).to_be_visible()
     dock.get_by_role("button", name=t("planning.storyboard.saveAggregate")).click()
     expect(dock.get_by_role("button", name=t("planning.storyboard.saveAggregate"))).to_have_count(0)
 

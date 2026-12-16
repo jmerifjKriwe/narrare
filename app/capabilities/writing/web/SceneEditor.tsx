@@ -158,6 +158,23 @@ import {
   sinkProposalKey,
 } from "./sinkPlugin";
 import { ZEN_FOCUS, zenFocusExtension } from "./zenFocus";
+import { buildAnchorIndex, editorSelectionToNormal } from "./anchorMap";
+import {
+  COMMENT_ANCHORS,
+  commentAnchorsExtension,
+  commentAnchorsKey,
+  type CommentAnchorInput,
+} from "./commentDecorations";
+
+export type { CommentAnchorInput };
+
+/** The selection a comment action lifts to the page: plain quote and
+ *  surrounding context -- identity never travels as editor offsets. */
+export interface CommentSelectionText {
+  quote: string;
+  contextBefore: string;
+  contextAfter: string;
+}
 import { FOCUS, GhostError, GhostPending, GhostStreaming, SERIF } from "./ghostFaces";
 
 export { buildSinkAccept, sinkCreationFocusBlocked } from "./sinkPlugin";
@@ -243,6 +260,7 @@ const PROSE_EXTENSIONS = [
   }),
   zenFocusExtension,
   sinkExtension,
+  commentAnchorsExtension,
 ];
 
 
@@ -262,6 +280,8 @@ export function SceneEditor({
   onSplit,
   splitRequest,
   onSplitPanel,
+  commentAnchors,
+  onCommentSelection,
 }: {
   /** The scene's plain body — initializes the document once (mount-only). */
   body: string;
@@ -324,6 +344,14 @@ export function SceneEditor({
    *  editor-internal, so the page reads it here — fired beside the
    *  splitOpenRef maintenance in openSplit/closeSplit, nothing else. */
   onSplitPanel?: (open: boolean) => void;
+  /** The scene's comment anchors (2.4 Task 4): checked offsets the
+   *  decorations plugin draws for `current`/`shifted` only. Absent,
+   *  no decoration stands (the read-only faces). */
+  commentAnchors?: readonly CommentAnchorInput[];
+  /** The floating bar's comment action (2.4 Task 4): the selection's
+   *  plain text and context, lifted at click time. Absent, the bar
+   *  carries no comment door. */
+  onCommentSelection?: (selection: CommentSelectionText) => void;
 }) {
   const emit = useRef(onChange);
   emit.current = onChange;
@@ -615,6 +643,37 @@ export function SceneEditor({
     if (sinkProposalKey(current) === sinkProposalKey(sinkProposal)) return;
     editor.view.dispatch(editor.state.tr.setMeta(SINK_PROPOSAL, sinkProposal));
   }, [editor, sinkProposal]);
+  // The comment anchors sync (2.4 Task 4): the checked anchors ride a
+  // meta transaction into the decorations plugin -- dispatched only on
+  // a real key change, so a re-render cannot spam the document (the
+  // zen/sink syncs' own discipline). The plugin draws `current`/
+  // `shifted` at checked offsets only.
+  const anchorsInput = commentAnchors ?? [];
+  useEffect(() => {
+    if (editor === null) return;
+    const current = COMMENT_ANCHORS.getState(editor.state)?.anchors ?? [];
+    if (commentAnchorsKey(current) === commentAnchorsKey(anchorsInput)) return;
+    editor.view.dispatch(editor.state.tr.setMeta(COMMENT_ANCHORS, anchorsInput));
+  }, [editor, anchorsInput]);
+
+  /** The comment action's capture: the standing selection as plain
+   *  normal text with its surrounding context, through the anchor map
+   *  -- never editor offsets as identity. The page's flush gate lands
+   *  the words before the quote is sent (the panel's create). */
+  const captureCommentSelection = useCallback(() => {
+    const instance = editorRef.current;
+    if (instance === null || onCommentSelection === undefined) return;
+    const { from, to } = instance.state.selection;
+    if (from === to) return;
+    const index = buildAnchorIndex(instance.getJSON());
+    const selection = editorSelectionToNormal(index, from, to);
+    if (selection === null) return;
+    onCommentSelection({
+      quote: selection.quote,
+      contextBefore: selection.contextBefore,
+      contextAfter: selection.contextAfter,
+    });
+  }, [onCommentSelection]);
 
   // Creation focus (spec 8.6/R3): a null→standing transition seats the
   // caret at the captured anchor and focuses the prose WITHOUT a position
@@ -1028,7 +1087,7 @@ export function SceneEditor({
             onClick={() => {
               if (editor.isEditable) editor.chain().focus().toggleBulletList().run();
             }}
-            className={`flex h-7 w-7 items-center justify-center rounded text-sm text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
+            className={`flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] text-sm text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
           >
             <span aria-hidden="true">•</span>
           </button>
@@ -1040,7 +1099,7 @@ export function SceneEditor({
             onClick={() => {
               if (editor.isEditable) editor.chain().focus().toggleOrderedList().run();
             }}
-            className={`flex h-7 w-7 items-center justify-center rounded text-sm text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
+            className={`flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] text-sm text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
           >
             <span aria-hidden="true">1.</span>
           </button>
@@ -1050,7 +1109,7 @@ export function SceneEditor({
             onClick={() => {
               if (editor.isEditable) editor.chain().focus().setHorizontalRule().run();
             }}
-            className={`flex h-7 w-7 items-center justify-center rounded text-sm text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
+            className={`flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] text-sm text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
           >
             <span aria-hidden="true">—</span>
           </button>
@@ -1069,7 +1128,7 @@ export function SceneEditor({
       {pasteReport !== null && pasteReport.length > 0 && (
         <div
           data-testid="paste-report"
-          className="mb-2 flex items-start justify-between gap-2 rounded border border-border bg-panel px-3 py-2 font-sans text-meta text-foreground"
+          className="mb-2 flex items-start justify-between gap-2 rounded-[var(--radius-sm)] border border-border bg-panel px-3 py-2 font-sans text-meta text-foreground"
         >
           <p>
             <span className="font-semibold">
@@ -1083,7 +1142,7 @@ export function SceneEditor({
             type="button"
             aria-label={t("writing.workspace.editor.pasteReportDismiss")}
             onClick={() => setPasteReport(null)}
-            className={`flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
+            className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
           >
             <Icon name="cross" size={12} />
           </button>
@@ -1096,7 +1155,7 @@ export function SceneEditor({
         // justify, gap and drop cap ride globals.css (.workspace-prose-live).
         // The focus ring is the shell's own — visible whenever the caret is
         // inside, gone when it leaves (the MarkdownEditor's F18 pattern).
-        className={`workspace-prose-live ${SERIF} rounded text-[1.18rem] leading-[1.85] text-foreground/95 focus-within:ring-2 focus-within:ring-focus md:text-[1.22rem]`}
+        className={`workspace-prose-live ${SERIF} rounded-[var(--radius-sm)] text-[1.18rem] leading-[1.85] text-foreground/95 focus-within:ring-2 focus-within:ring-focus md:text-[1.22rem]`}
       />
       {/* The floating control (D1 — placement A): the RAC toolbar floats
           above the selection while the prose is editable and the selection
@@ -1176,6 +1235,19 @@ export function SceneEditor({
                 {`${t("writing.workspace.editor.italic")} (${modifierKey} + I)`}
               </span>
             </span>
+            {onCommentSelection !== undefined && (
+              <span className="relative inline-flex">
+                <button
+                  type="button"
+                  data-testid="comment-on-passage"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={captureCommentSelection}
+                  className="editor-float-toggle"
+                >
+                  <span>{t("writing.comments.commentOnPassage")}</span>
+                </button>
+              </span>
+            )}
           </Toolbar>
         </div>
       )}
@@ -1205,9 +1277,9 @@ export function SceneEditor({
               onClick={acceptSink}
               disabled={!canEdit}
               aria-keyshortcuts={`Tab ${modShortcutKey()}+Enter`}
-              className={`inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1 text-[11px] font-medium text-primary-foreground shadow-sm transition-[opacity] hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
+              className={`inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1 text-eyebrow font-medium text-primary-foreground shadow-card transition-[opacity] hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS}`}
             >
-              <kbd className="rounded border border-primary-foreground/40 px-1 font-mono text-[10px]">
+              <kbd className="rounded-[var(--radius-sm)] border border-primary-foreground/40 px-1 font-mono text-eyebrow">
                 Tab
               </kbd>
               <span>{t("writing.chat.acceptProposal")}</span>
@@ -1217,9 +1289,9 @@ export function SceneEditor({
               data-testid="sink-reject"
               onClick={rejectSink}
               aria-keyshortcuts="Escape"
-              className={`inline-flex items-center gap-1.5 rounded-full border border-border bg-panel px-3 py-1 text-[11px] font-medium text-foreground shadow-sm transition-[opacity] hover:opacity-95 ${FOCUS}`}
+              className={`inline-flex items-center gap-1.5 rounded-full border border-border bg-panel px-3 py-1 text-eyebrow font-medium text-foreground shadow-card transition-[opacity] hover:opacity-95 ${FOCUS}`}
             >
-              <kbd className="rounded border border-border px-1 font-mono text-[10px]">
+              <kbd className="rounded-[var(--radius-sm)] border border-border px-1 font-mono text-eyebrow">
                 Esc
               </kbd>
               <span>{t("writing.workspace.ghost.discard")}</span>

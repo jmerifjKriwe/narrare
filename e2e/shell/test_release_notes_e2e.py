@@ -91,6 +91,17 @@ def test_the_release_notes_dialog_opens_from_the_shell_banner(
         expect(header_close).to_be_focused()
         assert_accessible(page)
 
+        # The Dialog scrim carries no tab stop (Issue #1397 Task 10): it is
+        # a presentation surface, and the only Close doors are the panel's
+        # own — the header cross and the footer button.
+        scrim = page.get_by_test_id("dialog-scrim")
+        expect(scrim).to_have_count(1)
+        scrim_facts = scrim.evaluate(
+            "element => ({ tag: element.tagName, tabindex: element.getAttribute('tabindex') })"
+        )
+        assert scrim_facts == {"tag": "DIV", "tabindex": None}, scrim_facts
+        expect(page.get_by_role("button", name=CLOSE_DE, exact=True)).to_have_count(2)
+
         page.keyboard.press("Escape")
         expect(dialog).to_have_count(0)
         expect(opener).to_be_focused()

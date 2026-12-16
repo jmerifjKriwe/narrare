@@ -10,15 +10,18 @@
  * trigger's id rides along as the opener, so the dialog's close can return
  * focus to the row that asked.
  *
- * The popover portals to the body and docks under the trigger (fixed,
- * measured — the chapter card clips its overflow and the explorer body
- * scrolls, so an absolute child would be cut or drift): clamped into the
- * viewport, flipped above the trigger near the bottom edge, re-measured on
- * resize and scroll. Opening moves focus to the first row; Escape returns
- * to the trigger; an outside press closes without stealing focus. There is
- * no busy state here — the menu never runs a write itself. The open state
- * is reported to the page (#1012): the menu is one more portaled dialog
- * that owns the keyboard, so the continuation ghost yields its Esc to it.
+ * The popover renders through the shared Menu in its portal form (Task 9):
+ * docked under the trigger (fixed, measured — the chapter card clips its
+ * overflow and the explorer body scrolls, so an absolute child would be
+ * cut or drift), clamped into the viewport, flipped above the trigger
+ * near the bottom edge, re-measured on resize and scroll. Opening moves
+ * focus to the first row; Escape returns to the trigger; an outside press
+ * closes without stealing focus. There is no busy state here — the menu
+ * never runs a write itself. The open state is reported to the page
+ * (#1012): the menu is one more portaled dialog that owns the keyboard,
+ * so the continuation ghost yields its Esc to it. The report stays in
+ * this wrapper (the shared Menu has no unmount report): mount, every
+ * transition and unmount all report through the page's callback here.
  *
  * The trigger keeps the draft's calm: invisible at rest on an inactive
  * row, revealed on hover or keyboard focus (`group-focus-within`), always
@@ -26,13 +29,12 @@
  * wanted, but never hidden from the keyboard.
  */
 
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { useTranslation } from "@shell/lib/i18n";
 import { Icon } from "@shell/ui/icons";
 import { FOCUS } from "@shell/ui/card";
-import { menuWalkIndex } from "@shell/ui/menu";
+import { Menu, type MenuEntry } from "@shell/ui/menu";
 
 /** The popover's width — the shelf menu's w-64 narrowed to the column. */
 const PANEL_WIDTH = 192;
@@ -65,12 +67,7 @@ export function TreeMenu({
 }) {
   const t = useTranslation();
   const [open, setOpen] = useState(false);
-  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const triggerId = useId();
-  const panelId = useId();
-  const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const panelRef = useRef<HTMLDivElement | null>(null);
-  const firstRowRef = useRef<HTMLButtonElement | null>(null);
   const onOpenChangeRef = useRef(onOpenChange);
   onOpenChangeRef.current = onOpenChange;
 
@@ -84,157 +81,79 @@ export function TreeMenu({
     return () => onOpenChangeRef.current?.(false);
   }, []);
 
-  // Dock the panel under the trigger, clamped into the viewport and flipped
-  // above near the bottom edge. Measured before paint; re-measured on
-  // resize and on any scroll (the explorer body scrolls under the panel).
-  useLayoutEffect(() => {
-    if (!open) return;
-    const compute = () => {
-      const rect = triggerRef.current?.getBoundingClientRect();
-      if (!rect) return;
-      const margin = 8;
-      const height = panelRef.current?.offsetHeight ?? 120;
-      const left = Math.max(
-        margin,
-        Math.min(rect.right - PANEL_WIDTH, window.innerWidth - PANEL_WIDTH - margin),
-      );
-      const below = rect.bottom + 4;
-      const top =
-        below + height > window.innerHeight - margin
-          ? Math.max(margin, rect.top - height - 4)
-          : below;
-      setPos({ top, left });
-    };
-    compute();
-    window.addEventListener("resize", compute);
-    window.addEventListener("scroll", compute, true);
-    return () => {
-      window.removeEventListener("resize", compute);
-      window.removeEventListener("scroll", compute, true);
-    };
-  }, [open]);
+  const rowFace = `flex w-full items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-left text-label text-foreground transition-colors hover:bg-surface-container ${FOCUS}`;
 
-  // Opening lands focus on the first row; Escape returns to the trigger,
-  // an outside press closes without stealing focus (the shelf's discipline).
-  useEffect(() => {
-    if (!open) return;
-    firstRowRef.current?.focus();
-    function onKey(event: KeyboardEvent) {
-      // The shared menu walk (Task 6): Arrow keys cycle the rows with
-      // wrap, Home/End jump — the primitive Menu's walk, ported onto
-      // this portaled popover (its measured dock-and-flip positioning
-      // is the bespoke part the primitive does not carry).
-      if (
-        event.key === "ArrowDown" ||
-        event.key === "ArrowUp" ||
-        event.key === "Home" ||
-        event.key === "End"
-      ) {
-        // The walk only owns keys while focus stands inside the panel:
-        // tabbing out must not let a stray Home/End/arrow yank focus back.
-        if (!panelRef.current?.contains(document.activeElement)) return;
-        const rows = Array.from(
-          panelRef.current?.querySelectorAll<HTMLButtonElement>("button:not([disabled])") ?? [],
-        );
-        if (rows.length === 0) return;
-        event.preventDefault();
-        const current = rows.findIndex((row) => row === document.activeElement);
-        const target = menuWalkIndex(rows.length, current, event.key);
-        rows[target]?.focus();
-        return;
-      }
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      setOpen(false);
-      triggerRef.current?.focus();
-    }
-    function onDown(event: MouseEvent) {
-      const target = event.target as Node;
-      if (panelRef.current?.contains(target) || triggerRef.current?.contains(target)) return;
-      setOpen(false);
-    }
-    document.addEventListener("keydown", onKey);
-    document.addEventListener("mousedown", onDown);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.removeEventListener("mousedown", onDown);
-    };
-  }, [open]);
-
-  function handoff(action: (openerId: string) => void) {
-    setOpen(false);
-    action(triggerId);
-  }
-
-  return (
-    <>
-      <button
-        type="button"
-        id={triggerId}
-        ref={triggerRef}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-controls={open ? panelId : undefined}
-        aria-label={label}
-        onClick={() => setOpen((previous) => !previous)}
-        className={`flex h-6 min-w-6 shrink-0 items-center justify-center rounded text-muted transition-colors hover:text-foreground ${FOCUS} ${
-          open ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
-        }`}
-      >
-        <Icon name="moreVert" size={14} />
-      </button>
-      {open &&
-        createPortal(
-          <div
-            id={panelId}
-            ref={panelRef}
-            role="dialog"
-            aria-label={label}
-            style={{ position: "fixed", top: pos?.top ?? 0, left: pos?.left ?? 0, width: PANEL_WIDTH }}
-            className="z-50 rounded-xl border border-outline-variant bg-surface-container-lowest p-1.5 shadow-lg"
-          >
-            <div className="mb-1 border-b border-rule px-2.5 py-1 text-eyebrow font-semibold uppercase tracking-wider text-muted">
-              {label}
-            </div>
-            <button
-              type="button"
-              ref={firstRowRef}
-              onClick={() => handoff(onEdit)}
-              className={`flex w-full items-center gap-2.5 rounded px-2.5 py-1.5 text-left text-label text-foreground transition-colors hover:bg-surface-container ${FOCUS}`}
-            >
-              <span className="text-muted">
-                <Icon name="write" size={16} />
-              </span>
-              {editLabel}
-            </button>
-            {onSplit !== undefined && (
-              <button
-                type="button"
-                onClick={() => {
-                  setOpen(false);
-                  onSplit();
-                }}
-                className={`flex w-full items-center gap-2.5 rounded px-2.5 py-1.5 text-left text-label text-foreground transition-colors hover:bg-surface-container ${FOCUS}`}
-              >
+  const items: MenuEntry[] = [
+    { type: "header", key: "eyebrow", content: label },
+    {
+      key: "edit",
+      label: (
+        <span className="flex items-center gap-2.5">
+          <span className="text-muted">
+            <Icon name="write" size={16} />
+          </span>
+          {editLabel}
+        </span>
+      ),
+      onSelect: () => onEdit(triggerId),
+    },
+    ...(onSplit !== undefined
+      ? [
+          {
+            key: "split",
+            label: (
+              <span className="flex items-center gap-2.5">
                 <span className="text-muted">
                   <Icon name="arrowRight" size={16} />
                 </span>
                 {t("writing.workspace.tree.splitScene")}
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => handoff(onDelete)}
-              className={`flex w-full items-center gap-2.5 rounded px-2.5 py-1.5 text-left text-label text-danger transition-colors hover:bg-danger/10 ${FOCUS}`}
-            >
-              <span>
-                <Icon name="trash" size={16} />
               </span>
-              {t("writing.workspace.tree.delete")}
-            </button>
-          </div>,
-          document.body,
-        )}
-    </>
+            ),
+            onSelect: () => onSplit(),
+          } satisfies MenuEntry,
+        ]
+      : []),
+    {
+      key: "delete",
+      label: (
+        <span className="flex items-center gap-2.5">
+          <span>
+            <Icon name="trash" size={16} />
+          </span>
+          {t("writing.workspace.tree.delete")}
+        </span>
+      ),
+      onSelect: () => onDelete(triggerId),
+    },
+  ];
+
+  return (
+    <Menu
+      role="dialog"
+      portal
+      align="end"
+      label={label}
+      triggerLabel={label}
+      triggerId={triggerId}
+      triggerContent={<Icon name="moreVert" size={14} />}
+      showTriggerIndicator={false}
+      triggerClassName={({ open: menuOpen }) =>
+        `flex h-6 min-w-6 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:text-foreground ${FOCUS} ${
+          menuOpen ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
+        }`
+      }
+      panelClassName="z-50 rounded-[var(--radius-surface)] border border-outline-variant bg-surface-container-lowest p-1.5 shadow-overlay"
+      panelStyle={{ width: PANEL_WIDTH }}
+      wrapperClassName="contents"
+      headerEntryClassName="mb-1 border-b border-rule px-2.5 py-1 text-eyebrow font-semibold uppercase tracking-wider text-muted"
+      itemClassName={({ key }) =>
+        key === "delete"
+          ? `flex w-full items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-left text-label text-danger transition-colors hover:bg-danger/10 ${FOCUS}`
+          : rowFace
+      }
+      open={open}
+      onOpenChange={setOpen}
+      items={items}
+    />
   );
 }

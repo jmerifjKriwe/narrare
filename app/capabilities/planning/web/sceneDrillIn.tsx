@@ -342,7 +342,7 @@ export function SceneDrillIn({
         aria-label={t("planning.storyboard.drillInTitle")}
         className="flex w-full flex-col gap-3 rounded-[var(--radius-surface)] border border-rule bg-panel p-4 shadow-card xl:w-[22rem] xl:shrink-0"
       >
-        <span className="text-[10px] font-bold uppercase tracking-wider text-muted">
+        <span className="text-eyebrow font-bold uppercase tracking-wider text-muted">
           {t("planning.storyboard.drillInTitle")}
         </span>
         <p className="text-meta leading-relaxed text-muted">{t("planning.storyboard.drillInNone")}</p>
@@ -380,7 +380,7 @@ export function SceneDrillIn({
   <article
     key={scene.id}
     data-testid="drill-in-scene"
-    className="flex flex-col gap-1.5 rounded-[var(--radius-control)] border border-rule bg-card p-3 shadow-sm"
+    className="flex flex-col gap-1.5 rounded-[var(--radius-control)] border border-rule bg-card p-3 shadow-card"
   >
     <div className="flex items-center justify-between gap-2">
       <span className="text-label font-semibold leading-snug text-foreground">
@@ -390,29 +390,29 @@ export function SceneDrillIn({
           title: displayTitleOf(scene),
         })}
       </span>
-      <span className={`shrink-0 rounded-[var(--radius-control)] px-1.5 py-0.5 font-mono text-[11px] font-medium ${STATUS_CHIP[scene.status] ?? STATUS_CHIP.planned}`}>
+      <span className={`shrink-0 rounded-[var(--radius-control)] px-1.5 py-0.5 font-mono text-eyebrow font-medium ${STATUS_CHIP[scene.status] ?? STATUS_CHIP.planned}`}>
         {t(`planning.sceneStatus.${scene.status}` as MessageKey)}
       </span>
     </div>
     {scene.scene_id === null && (
-      <span className="w-fit rounded-[var(--radius-control)] bg-surface-container px-1.5 py-0.5 text-[11px] font-medium text-muted">
+      <span className="w-fit rounded-[var(--radius-control)] bg-surface-container px-1.5 py-0.5 text-eyebrow font-medium text-muted">
         {t("planning.storyboard.plannedOnly")}
       </span>
     )}
     {(scene.scene_id !== null && backfillLinks.get(scene.id) === scene.scene_id) && (
       <div className="rounded-[var(--radius-control)] border border-rule bg-surface-container-low px-2 py-1.5">
-        <span className="flex items-center gap-1 text-[11px] font-semibold text-foreground">
+        <span className="flex items-center gap-1 text-eyebrow font-semibold text-foreground">
           <span aria-hidden="true" className="text-primary">
             <Icon name="spark" size={12} />
           </span>
           {t("planning.storyboard.autoLinked")}
         </span>
-        <p className="mt-0.5 text-[11px] leading-snug text-muted">
+        <p className="mt-0.5 text-eyebrow leading-snug text-muted">
           {t("planning.storyboard.autoLinkedNote")}
         </p>
       </div>
     )}
-    <div className="flex flex-col gap-0.5 text-[13px] leading-snug text-muted">
+    <div className="flex flex-col gap-0.5 text-label leading-snug text-muted">
       <div>
         <strong className="font-semibold text-primary">{t("planning.storyboard.purpose")}:</strong>{" "}
         {scene.purpose.trim() === "" ? "—" : scene.purpose}
@@ -427,7 +427,7 @@ export function SceneDrillIn({
       </div>
     </div>
     <div className="border-t border-rule/60 pt-1">
-      <span className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-muted">
+      <span className="mb-1 block text-eyebrow font-bold uppercase tracking-wider text-muted">
         {t("planning.storyboard.beats")}
       </span>
       <ul className="flex flex-col gap-0.5">
@@ -550,13 +550,13 @@ export function SceneDrillIn({
   <article
     key={scene.id}
     data-testid={`drill-in-unplanned-${scene.id}`}
-    className="flex flex-col gap-1.5 rounded-[var(--radius-control)] border border-dashed border-rule bg-card p-3 shadow-sm"
+    className="flex flex-col gap-1.5 rounded-[var(--radius-control)] border border-dashed border-rule bg-card p-3 shadow-card"
   >
     <div className="flex items-start justify-between gap-2">
       <span className="text-label font-semibold leading-snug text-foreground">
         {scene.title.trim() === "" ? t("planning.storyboard.untitledScene") : scene.title}
       </span>
-      <span className="shrink-0 rounded-[var(--radius-control)] bg-surface-container px-1.5 py-0.5 text-[11px] font-medium text-muted">
+      <span className="shrink-0 rounded-[var(--radius-control)] bg-surface-container px-1.5 py-0.5 text-eyebrow font-medium text-muted">
         {t("planning.storyboard.unplannedScene")}
       </span>
     </div>
@@ -582,7 +582,7 @@ export function SceneDrillIn({
             },
           ]);
         }}
-        className={`inline-flex min-h-6 items-center gap-1 rounded-[var(--radius-control)] bg-primary px-2 py-0.5 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
+        className={`inline-flex min-h-6 items-center gap-1 rounded-[var(--radius-control)] bg-primary px-2 py-0.5 text-meta font-medium text-primary-foreground shadow-card transition-[opacity,background-color] hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
       >
         <Icon name="plus" size={12} /> {t("planning.storyboard.addPlanForScene")}
       </button>
@@ -618,10 +618,10 @@ export function SceneDrillIn({
       {/* The header — the draft's eyebrow row, chip, serif title and meta. */}
       <div className="flex flex-col gap-1 border-b border-rule pb-3">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-muted">
+          <span className="text-eyebrow font-bold uppercase tracking-wider text-muted">
             {t("planning.storyboard.drillInTitle")}
           </span>
-          <span className="rounded-full bg-secondary/15 px-2 py-0.5 font-mono text-[10px] font-bold text-foreground">
+          <span className="rounded-full bg-secondary/15 px-2 py-0.5 font-mono text-eyebrow font-bold text-foreground">
             {t("planning.storyboard.drillInChip", { position: chapterNumber, count: aggregate?.counts.written ?? 0 })}
           </span>
         </div>
@@ -687,7 +687,7 @@ export function SceneDrillIn({
                 { id: mintSceneId(), scene_id: null, confirm_link: false, title: "", purpose: "", conflict: "", resolution: "", beats: [], status: "planned" },
               ]);
             }}
-            className={`flex w-full items-center justify-center gap-1.5 rounded-[var(--radius-control)] border border-rule bg-card py-2 text-label text-primary shadow-sm transition-colors hover:bg-surface-container ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
+            className={`flex w-full items-center justify-center gap-1.5 rounded-[var(--radius-control)] border border-rule bg-card py-2 text-label text-primary shadow-card transition-colors hover:bg-surface-container ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
           >
             <Icon name="plus" size={15} />
             {t("planning.storyboard.addScene", { position: chapterNumber })}
@@ -699,7 +699,7 @@ export function SceneDrillIn({
       {(dirty || conflict || failed) && draft !== null && (
         <div className="mt-auto flex flex-col gap-2 border-t border-rule pt-2">
           {conflict && (
-            <div data-testid="drill-in-conflict" role="alert" className="space-y-1.5 rounded-lg border border-warning/50 bg-surface-container-low p-2.5">
+            <div data-testid="drill-in-conflict" role="alert" className="space-y-1.5 rounded-[var(--radius-control)] border border-warning/50 bg-surface-container-low p-2.5">
               <div className="flex items-center gap-1.5 text-meta font-semibold text-foreground">
                 <span aria-hidden="true" className="text-warning">
                   <Icon name="warning" size={14} />
@@ -718,7 +718,7 @@ export function SceneDrillIn({
                     setDraft(null);
                     saveScenes.reset();
                   }}
-                  className={`rounded border border-border px-2 py-1 text-meta font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS}`}
+                  className={`rounded-[var(--radius-sm)] border border-border px-2 py-1 text-meta font-medium text-foreground transition-colors hover:bg-surface-container ${FOCUS}`}
                 >
                   {t("planning.storyboard.conflictReload")}
                 </button>
@@ -726,7 +726,7 @@ export function SceneDrillIn({
                   type="button"
                   disabled={busy}
                   onClick={() => save(true)}
-                  className={`rounded-[var(--radius-control)] bg-primary px-2 py-1 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
+                  className={`rounded-[var(--radius-control)] bg-primary px-2 py-1 text-meta font-medium text-primary-foreground shadow-card transition-[opacity,background-color] hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
                 >
                   {t("planning.storyboard.conflictOverwrite")}
                 </button>
@@ -734,7 +734,7 @@ export function SceneDrillIn({
             </div>
           )}
           {failed && (
-            <div role="alert" className="rounded-lg border border-rule border-l-2 border-l-danger bg-surface-container-lowest p-2.5">
+            <div role="alert" className="rounded-[var(--radius-control)] border border-rule border-l-2 border-l-danger bg-surface-container-lowest p-2.5">
               <p className="text-meta leading-tight text-foreground">{t("planning.crud.error")}</p>
               <button
                 type="button"
@@ -752,7 +752,7 @@ export function SceneDrillIn({
                 type="button"
                 disabled={busy}
                 onClick={() => setDraft(null)}
-                className={`rounded border border-border px-2.5 py-1.5 text-meta text-muted transition-colors hover:bg-surface-container-low ${FOCUS} ${busy ? "cursor-not-allowed opacity-50" : ""}`}
+                className={`rounded-[var(--radius-sm)] border border-border px-2.5 py-1.5 text-meta text-muted transition-colors hover:bg-surface-container-low ${FOCUS} ${busy ? "cursor-not-allowed opacity-50" : ""}`}
               >
                 {t("planning.storyboard.discardAggregate")}
               </button>
@@ -760,7 +760,7 @@ export function SceneDrillIn({
                 type="button"
                 disabled={busy}
                 onClick={() => save()}
-                className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
+                className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-3 py-1.5 text-meta font-medium text-primary-foreground shadow-card transition-[opacity,background-color] hover:opacity-95 ${FOCUS} ${busy ? "cursor-not-allowed opacity-60" : ""}`}
               >
                 {busy && <Spinner />}
                 {t("planning.storyboard.saveAggregate")}
@@ -774,7 +774,7 @@ export function SceneDrillIn({
       <Link
         to="/novels/$novelId"
         params={{ novelId }}
-        className={`flex w-full items-center justify-center gap-2 rounded-[var(--radius-control)] bg-primary py-2 text-label font-semibold text-primary-foreground shadow-sm transition-[opacity,background-color] hover:opacity-95 ${FOCUS}`}
+        className={`flex w-full items-center justify-center gap-2 rounded-[var(--radius-control)] bg-primary py-2 text-label font-semibold text-primary-foreground shadow-card transition-[opacity,background-color] hover:opacity-95 ${FOCUS}`}
       >
         <Icon name="editNote" size={16} /> {t("planning.storyboard.openWorkspace")}
       </Link>

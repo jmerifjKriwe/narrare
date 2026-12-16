@@ -41,6 +41,7 @@ the dark face clears the same axe WCAG A/AA floor the setup suite rides
 
 import json
 import re
+import time
 import zipfile
 from typing import TYPE_CHECKING, TypedDict
 
@@ -812,6 +813,13 @@ def test_the_new_book_dialog_creates_the_hero_end_to_end(
     expect(dialog).to_be_visible()
     expect(dialog).to_have_attribute("aria-modal", "true")
 
+    # Issue #1397 Task 8 (§3(e)): the migrated panel and its scrim carry
+    # overscroll-behavior: contain in their computed styles.
+    assert dialog.evaluate("el => getComputedStyle(el).overscrollBehavior") == "contain"
+    assert (
+        dialog.evaluate("el => getComputedStyle(el.parentElement).overscrollBehavior") == "contain"
+    )
+
     # No title, no create: the drafted message and the disabled CTA.
     title = dialog.get_by_label(TITLE_LABEL)
     expect(title).to_have_attribute("aria-invalid", "true")
@@ -1373,4 +1381,79 @@ def test_the_dark_shelf_face_clears_the_axe_floor(page: Page, installed: Stack) 
     ).to_be_visible()
     page.locator("header").get_by_role("button", name=re.compile("Sprache")).click()
     expect(page.get_by_role("menu", name=t("shell.language"))).to_be_visible()
+    assert_accessible(page)
+
+
+def test_quick_menu_tab_advances_past_the_trigger_and_the_busy_confirm_holds(
+    page: Page, installed: Stack
+) -> None:
+    """Task 9 (#1397, spec §3c/§5): the shared Menu's walk completion on the
+    shelf leg — Tab from a menu row closes the menu and focus advances past
+    the trigger to the browser's next tabbable (the hero's write door, the
+    next tabbable after the hero trigger in DOM order), never back onto the
+    trigger; and while the archive write is held in flight, the confirm
+    stage holds with both doors disabled (Escape included) until it
+    settles. The error-retry-reopens-at-confirm assertion rides
+    test_archive_confirm_leaves_and_wiederherstellen_returns above."""
+    novel = _seed_klang_with_chapter(1200)  # the hero, with a scene to write
+
+    _goto_shelf(page)
+    hero = _hero(page)
+    expect(page.get_by_role("heading", name=KLANG, exact=True)).to_be_visible()
+    write_door = hero.locator(f'a[href="/novels/{novel["id"]}"]')
+    expect(write_door).to_be_visible()
+
+    # Tab from the first row: the menu closes and the browser's final
+    # focus is the next tabbable past the trigger — the write door.
+    hero.get_by_role("button", name=CARD_OPTIONS).click()
+    menu = page.get_by_role("dialog", name=MENU_TITLE)
+    expect(menu).to_be_visible()
+    expect(menu.get_by_role("button", name=t("writing.shelf.menu.duplicate"))).to_be_focused()
+    page.keyboard.press("Tab")
+    expect(page.get_by_role("dialog", name=MENU_TITLE)).to_have_count(0)
+    expect(write_door).to_be_focused()
+
+    # The busy confirm holds: hold the archive PATCH in flight (the mobile
+    # leg's route-hold pattern — keep the Route, answer nothing, release
+    # from the test), and both doors stand disabled until it settles.
+    held: list[Route] = []
+
+    def hold_patch(route: Route) -> None:
+        if route.request.method == "PATCH":
+            held.append(route)
+            return
+        route.continue_()
+
+    page.route("**/api/writing/novels/*", hold_patch)
+    try:
+        hero.get_by_role("button", name=CARD_OPTIONS).click()
+        menu = page.get_by_role("dialog", name=MENU_TITLE)
+        expect(menu).to_be_visible()
+        menu.get_by_role("button", name=t("writing.shelf.menu.archive")).click()
+        confirm = page.get_by_role("dialog", name=CONFIRM_TITLE)
+        expect(confirm).to_be_visible()
+        confirm.get_by_role("button", name=t("writing.shelf.menu.archive"), exact=True).click()
+        deadline = time.monotonic() + 10
+        while not held and time.monotonic() < deadline:
+            page.wait_for_timeout(50)
+        assert held, "the archive PATCH never reached the route handler"
+        expect(
+            confirm.get_by_role("button", name=t("writing.shelf.menu.confirm.cancel"))
+        ).to_be_disabled()
+        expect(
+            confirm.get_by_role("button", name=t("writing.shelf.menu.archive"), exact=True)
+        ).to_be_disabled()
+        # Escape cannot stage back or close while the write is in flight.
+        page.keyboard.press("Escape")
+        expect(page.get_by_role("dialog", name=CONFIRM_TITLE)).to_be_visible()
+    finally:
+        for route in held:
+            route.continue_()
+        page.unroute("**/api/writing/novels/*", hold_patch)
+
+    # Settled: the archive lands and the confirm is gone.
+    expect(page.get_by_role("dialog", name=CONFIRM_TITLE)).to_have_count(0)
+    assert _rows("SELECT archived_at IS NOT NULL FROM novels WHERE title = :t", {"t": KLANG}) == [
+        (True,)
+    ]
     assert_accessible(page)

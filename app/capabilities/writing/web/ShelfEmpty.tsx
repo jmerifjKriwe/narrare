@@ -34,13 +34,13 @@ function BlankBook() {
   return (
     <div
       aria-hidden="true"
-      className={`relative my-6 flex h-72 w-48 shrink-0 flex-col justify-between overflow-hidden rounded-l-sm rounded-r-lg bg-cover-sepia p-5 text-cover-sepia-ink shadow-2xl ${RIM}`}
+      className={`relative my-6 flex h-72 w-48 shrink-0 flex-col justify-between overflow-hidden rounded-l-[var(--radius-sm)] rounded-r-[var(--radius-control)] bg-cover-sepia p-5 text-cover-sepia-ink [box-shadow:var(--cover-shadow)] ${RIM}`}
     >
       {/* The spine crease and the ribbon, the draft's own geometry. */}
       <div className="absolute inset-y-0 left-0 w-4 [background-image:var(--cover-crease-blank)]" />
-      <div className="absolute right-8 top-0 h-14 w-4 rounded-b-sm border-b border-primary/20 bg-secondary-container shadow-md" />
+      <div className="absolute right-8 top-0 h-14 w-4 rounded-b-[var(--radius-sm)] border-b border-primary/20 bg-secondary-container shadow-card" />
       <div className="relative z-10 pl-2 text-left">
-        <span className="mb-1 block text-[9px] uppercase tracking-widest opacity-70">
+        <span className="mb-1 block text-eyebrow uppercase tracking-widest opacity-70">
           {t("writing.shelf.empty.book.eyebrow")}
         </span>
         <div className="mb-3 h-0.5 w-8 bg-focus/80" />
@@ -75,7 +75,7 @@ export function ShelfEmpty({
 }) {
   const t = useTranslation();
   return (
-    <section className="relative flex flex-col items-center justify-center overflow-hidden rounded-xl border border-rule bg-surface-container-low p-6 text-center shadow-sm lg:p-8">
+    <section className="relative flex flex-col items-center justify-center overflow-hidden rounded-[var(--radius-surface)] border border-rule bg-surface-container-low p-6 text-center shadow-card lg:p-8">
       {/* The two soft glows — the draft's ambient depth, token pigments. */}
       <div
         aria-hidden="true"
@@ -100,7 +100,7 @@ export function ShelfEmpty({
         <button
           type="button"
           onClick={onNewBook}
-          className={`inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-5 text-label font-semibold text-primary-foreground shadow-sm transition-opacity hover:opacity-95 ${FOCUS}`}
+          className={`inline-flex h-10 items-center gap-2 rounded-[var(--radius-control)] bg-primary px-5 text-label font-semibold text-primary-foreground shadow-card transition-opacity hover:opacity-95 ${FOCUS}`}
         >
           <Icon name="plus" size={18} />
           <span>{t("writing.shelf.newBook")}</span>
@@ -111,7 +111,7 @@ export function ShelfEmpty({
           type="button"
           disabled
           aria-describedby={noteId}
-          className="inline-flex h-10 cursor-not-allowed items-center gap-2 rounded-lg border border-rule bg-surface px-4 text-label text-foreground opacity-50 shadow-sm"
+          className="inline-flex h-10 cursor-not-allowed items-center gap-2 rounded-[var(--radius-control)] border border-rule bg-surface px-4 text-label text-foreground opacity-50 shadow-card"
         >
           <span className="text-area-writing">
             <Icon name="uploadFile" size={18} />
@@ -140,7 +140,7 @@ export function ShelfEmpty({
           <button
             type="button"
             onClick={onBrowseArchive}
-            className={`inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-label font-medium text-primary transition-colors hover:text-foreground hover:underline ${FOCUS}`}
+            className={`inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] px-3 py-1.5 text-label font-medium text-primary transition-colors hover:text-foreground hover:underline ${FOCUS}`}
           >
             <Icon name="archive" size={16} />
             <span>{t("writing.shelf.empty.archiveDoor")}</span>

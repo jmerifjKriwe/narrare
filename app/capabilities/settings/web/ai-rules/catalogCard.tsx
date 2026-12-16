@@ -8,6 +8,7 @@ import { queryClient } from "@shell/lib/query";
 import { useLocalizedError } from "@shell/lib/api/errors";
 import { formatNumber } from "@shell/lib/format";
 import { useTranslation } from "@shell/lib/i18n";
+import { Button } from "@shell/ui/button";
 import { Icon } from "@shell/ui/icons";
 import { Spinner } from "@shell/ui/spinner";
 import {
@@ -18,7 +19,7 @@ import {
   type CatalogEntry,
   type WireError,
 } from "../embeddingQuery";
-import { BUTTON, CHIP, FOCUS, PRIMARY_BUTTON, entryName, isCatalogKey } from "./embeddingShared";
+import { BUTTON, CHIP, FOCUS, entryName, isCatalogKey } from "./embeddingShared";
 
 
 /** One catalogue card: the entry's facts, its state's footer, and the
@@ -92,7 +93,7 @@ export function CatalogCard({
   return (
     <article
       data-testid={`embedding-catalog-${entry.id}`}
-      className={`flex flex-col justify-between gap-3 rounded-[var(--radius-surface)] border bg-card p-5 shadow-sm ${
+      className={`flex flex-col justify-between gap-3 rounded-[var(--radius-surface)] border bg-card p-5 shadow-card ${
         position === 0 ? "border-primary" : "border-border"
       }`}
     >
@@ -208,15 +209,18 @@ export function CatalogCard({
               <span className={`${CHIP} bg-surface-container text-muted`}>{t("settings.ai.embedding.catalog.notDownloaded")}</span>
             )}
             {isActive ? (
-              <button type="button" disabled className={`cursor-not-allowed rounded bg-surface-container px-3.5 py-1 text-label text-muted opacity-70 ${FOCUS}`}>
+              <button type="button" disabled className={`cursor-not-allowed rounded-[var(--radius-sm)] bg-surface-container px-3.5 py-1 text-label text-muted opacity-70 ${FOCUS}`}>
                 {t("settings.ai.embedding.catalog.active")}
               </button>
             ) : entry.state === "ready" ? (
-              <button
+              <Button
                 type="button"
+                variant="primary"
+                size="xs"
                 data-testid={`embedding-activate-${entry.id}`}
+                busy={busy}
+                busyLabel={t("settings.ai.embedding.catalog.activating")}
                 disabled={busy}
-                aria-busy={busy}
                 onClick={() => {
                   // The new ask retires the standing refusal before the wire
                   // answers it — a refusal names THE attempt, the next
@@ -227,11 +231,9 @@ export function CatalogCard({
                     { onSuccess: () => setAdopted(false), onError: (cause) => onActivateAsk(cause) },
                   );
                 }}
-                className={PRIMARY_BUTTON}
               >
-                {busy && <Spinner />}
-                {busy ? t("settings.ai.embedding.catalog.activating") : t("settings.ai.embedding.catalog.activate")}
-              </button>
+                {t("settings.ai.embedding.catalog.activate")}
+              </Button>
             ) : (
               <button
                 type="button"
@@ -260,7 +262,7 @@ export function CatalogCard({
         <div
           role="alert"
           data-testid={`embedding-download-refusal-${entry.id}`}
-          className="rounded border border-danger/40 bg-panel px-3 py-2"
+          className="rounded-[var(--radius-sm)] border border-danger/40 bg-panel px-3 py-2"
         >
           <p className="text-meta text-danger">{nameRefusal(download.error)}</p>
         </div>
