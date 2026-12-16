@@ -107,7 +107,7 @@ HELP_CONTENT_SEGMENT: str = "/web/help/"
 # works same day, not next nightly.
 SMOKE: str = "settings"
 # Settings was fastest in the pre-rebuild PR #594 measurement. The tree now
-# carries seven capability suites plus the shell suite; those old per-suite
+# carries eight capability suites plus the shell suite; those old per-suite
 # timings are history, not a table.
 HARNESS: tuple[str, ...] = (".github/workflows/", ".github/actions/")
 

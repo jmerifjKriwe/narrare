@@ -131,7 +131,7 @@ roadmap's design-debt section.
 
 | Feature | What it is | State | Phase |
 |---|---|---|---|
-| Notes (NOTES-001) | A scratchpad outside every novel: capture, tag and find thoughts that belong to no book yet | `designed` | `2` |
+| Notes (NOTES-001) | A scratchpad outside every novel: capture, tag and find thoughts that belong to no book yet | `live` | `2` |
 
 ## Analysis and feedback
 

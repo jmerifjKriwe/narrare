@@ -53,7 +53,9 @@ Each screen is a pair in `screens/<area>/`:
   The 2026-12-16 notes round adds the global scratchpad draft — `scratchpad`,
   each light and dark (`screens/notes/`): a novel-free home for thoughts
   (list, type/tag filters, Markdown editor with Write/Preview toggle). The
-  draft's invented top-bar badge is not part of the production shell. Spec:
+  draft's invented top-bar badge is not part of the production shell (screens
+  `3632fb91781946fdba3517c78fc7c06b` light, `4aaef4ee1a7c43bb8a9694f73a468f0c`
+  dark, after the type-select clip fix; owner checkpoint outstanding). Spec:
   [`2026-12-12-notes-scratchpad-design.md`](../../superpowers/specs/2026-12-12-notes-scratchpad-design.md).
   The 2026-11-14 `cover-system` sheet is a clarification of the cover object, not
   a screen template: Stitch offers it only as a downscaled export (412×1600 of a

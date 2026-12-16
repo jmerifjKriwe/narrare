@@ -7,6 +7,7 @@
 // `just generate`.
 import en_central from "../../../i18n/en.json";
 import en_knowledge from "../../../app/capabilities/knowledge/web/i18n/en.json";
+import en_notes from "../../../app/capabilities/notes/web/i18n/en.json";
 import en_planning from "../../../app/capabilities/planning/web/i18n/en.json";
 import en_prompts from "../../../app/capabilities/prompts/web/i18n/en.json";
 import en_settings from "../../../app/capabilities/settings/web/i18n/en.json";
@@ -20,6 +21,7 @@ export type Locale = (typeof locales)[number];
 const en_merged = {
   ...en_central,
   ...en_knowledge,
+  ...en_notes,
   ...en_planning,
   ...en_prompts,
   ...en_settings,
