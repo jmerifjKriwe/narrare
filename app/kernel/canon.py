@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from typing import Literal
 from uuid import UUID  # noqa: TC003
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import any_, func, or_, select
 
 from app.kernel.contracts.knowledge import Entity, EntityRelation
 from app.kernel.contracts.novel import Novel
@@ -175,6 +175,25 @@ class EffectiveCanonRepository(ScopedRepository[Entity]):
         """
         return await self._owned_novel(novel_id)
 
+    async def locked_novel(self, novel_id: UUID) -> Novel | None:
+        """The novel row locked FOR UPDATE (scoped), refreshed under the lock.
+
+        The one novel-lock seam beside :meth:`owned_novel` (fix round 2:
+        writing's and knowledge's former per-capability copies route
+        here): the first lock of the global order — novel row(s)
+        ascending, then entity/canon rows ascending — that serializes
+        membership and tier changes against canon-reference creation
+        and every canon move. ``populate_existing`` answers the row as
+        it stands after the wait, never the instance a peek cached.
+        Another user's row reads absent, lock and all.
+        """
+        return await self.session.scalar(
+            select(Novel)
+            .where(Novel.id == novel_id, Novel.user_id == self.user_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+
     async def locked(self, entity_id: UUID) -> Entity | None:
         """The row with its row lock taken (``SELECT ... FOR UPDATE``), scoped.
 
@@ -195,40 +214,28 @@ class EffectiveCanonRepository(ScopedRepository[Entity]):
             .execution_options(populate_existing=True)
         )
 
-    async def _lock_target_novel(self, target_novel_id: UUID) -> Novel | None:
-        """The demote target row locked FOR UPDATE (scoped), refreshed.
-
-        The bulk moves' first lock (HeyDeer H2): the target novel precedes
-        every canon row lock, the one global order novel row(s) ascending,
-        then canon row ascending — the order knowledge's single demote and
-        overlay create take, so the bulk and single moves serialize
-        instead of deadlocking. ``populate_existing`` answers the row as
-        it stands after the wait (the caller may already hold it).
-        """
-        return await self.session.scalar(
-            select(Novel)
-            .where(Novel.id == target_novel_id, Novel.user_id == self.user_id)
-            .with_for_update()
-            .execution_options(populate_existing=True)
-        )
-
     async def locked_candidates(self, candidate_ids: Sequence[UUID]) -> list[Entity]:
         """Lock every candidate row in ONE statement, ascending by id.
 
-        The bulk moves' batched lock (HeyDeer N2): one ``SELECT ... FOR
-        UPDATE`` over the candidate ids ordered by id, ``populate_existing``
-        so a row a concurrent single demote already moved answers with
-        its new owner — the caller rechecks the series per locked row
-        and skips rows that left it while the statement waited. An empty
-        candidate set locks nothing and asks nothing. Kept as the one
-        seam the NEW-1 interleave pin rides (see test_canon.py).
+        The bulk moves' batched lock (HeyDeer N2, bounded in round 2):
+        one ``SELECT ... FOR UPDATE`` over the candidate ids as a single
+        ANY array bind — never one parameter per row — ordered by id,
+        ``populate_existing`` so a row a concurrent single demote already
+        moved answers with its new owner; the caller rechecks the series
+        per locked row and skips rows that left it while the statement
+        waited. Postgres sorts before locking (LockRows sits above the
+        sort), so the ORDER BY id is the lock acquisition order. An
+        empty candidate set locks nothing and asks nothing. Kept as the
+        one seam the NEW-1 interleave pin rides (see test_canon.py).
         """
         if not candidate_ids:
             return []
         rows = (
             await self.session.scalars(
                 self.query()
-                .where(Entity.id.in_(list(candidate_ids)))
+                .where(
+                    Entity.id == any_(list(candidate_ids))  # pyright: ignore[reportArgumentType]  # sequence binds as one array
+                )
                 .order_by(Entity.id)
                 .with_for_update()
                 .execution_options(populate_existing=True)
@@ -463,7 +470,7 @@ class EffectiveCanonRepository(ScopedRepository[Entity]):
         and never re-enters the bulk target, and the count returned is
         what actually moved.
         """
-        await self._lock_target_novel(target_novel_id)
+        await self.locked_novel(target_novel_id)
         candidates = (
             await self.session.scalars(self.query().where(Entity.series_id == series_id))
         ).all()

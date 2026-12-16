@@ -174,7 +174,9 @@ class NovelShelfMixin(WritingServiceBase):
         # commit and answers against the book's new series — never the
         # stale-blocker unlink that commits past a landed overlay.
         if "series_id" in updates or "inherit_series_voice" in updates:
-            locked = await self.novels.locked(novel_id)
+            locked = await EffectiveCanonRepository(self.session, self.user_id).locked_novel(
+                novel_id
+            )
             if locked is None:
                 raise NotFoundError("novel not found")
             novel = locked
@@ -404,7 +406,7 @@ class NovelShelfMixin(WritingServiceBase):
             members = await self.novels.list_for_series(series_id)
             locked_novels: dict[UUID, Novel | None] = {}
             for member_id in sorted({member.id for member in members} | {target_id}):
-                locked_novels[member_id] = await self.novels.locked(member_id)
+                locked_novels[member_id] = await canon.locked_novel(member_id)
             target = locked_novels.get(target_id)
             if target is None or target.series_id != series_id:
                 raise FieldRefusedError(
@@ -445,7 +447,7 @@ class NovelShelfMixin(WritingServiceBase):
             # touch and unlink below ride these rows.
             members = await self.novels.list_for_series(series_id)
             for member_id in sorted(member.id for member in members):
-                await self.novels.locked(member_id)
+                await canon.locked_novel(member_id)
             canon_moved = await canon.delete_all_series_canon(series_id)
         if canon_moved:
             # The touch policy's bulk arm (Contract 2.6 Task 3): the canon

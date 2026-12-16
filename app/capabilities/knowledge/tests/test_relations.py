@@ -911,7 +911,16 @@ async def test_a_multi_target_accept_locks_its_whole_end_set_before_placing(
     is locked in one ascending walk and the edges are placed. Per proposal
     the order was {new, high} then {new, low}, the merge's opposite, and the
     same deadlock as the multi-edge create. After the fold the proposal that
-    named the merged-away end skips like any target the novel cannot resolve.
+    named the merged-away end resolve against the folded canon (below).
+    Round 2 adaptation: the merge now locks the novel before its pair,
+    so the accept serializes at its first novel-touching step and
+    resolves against the post-fold canon — the folded name rides the
+    survivor as an alias, both proposals resolve to the survivor, and
+    the repeat folds as the duplicate instead of skipping. (Round 1
+    awaited the end locks after resolving against pre-fold names.)
+    The pin's core stands: the whole set locks once, ascending,
+    before any edge is placed, and the accept waits out the merge
+    instead of deadlocking across pairs.
     """
     novel, low, high = await _seed_merge_pair()
     async with Session() as session:
@@ -934,7 +943,6 @@ async def test_a_multi_target_accept_locks_its_whole_end_set_before_placing(
         session.add(suggestion)
         await session.commit()
     suggestion_id = suggestion.id
-    low_name = low.name
 
     async with Session() as session_a, Session() as session_b:
         service_a = KnowledgeService(session_a, LOCAL_USER_ID, FakeEmbeddingProvider())
@@ -958,7 +966,7 @@ async def test_a_multi_target_accept_locks_its_whole_end_set_before_placing(
                 _rollback_on_failure(session_b, service_b.accept_suggestion(suggestion_id))
             )
             assert await _backend_is_waiting_on_a_lock(pid, task), (
-                "the accept never waited on the merge's end lock"
+                "the accept never waited on the merge's locks"
             )
             assert not task.done(), "the accept completed inside the merge's locks"
             return row
@@ -967,7 +975,10 @@ async def test_a_multi_target_accept_locks_its_whole_end_set_before_placing(
         await service_a.merge_entities(low.id, high.id)
         assert task is not None, "the merge never took its first lock"
         entity, skipped = await task
-        assert [item.target_name for item in skipped] == [low_name]
+        # Post-fold resolution (see docstring): nothing skips — the
+        # low-named proposal resolves to the survivor by its new alias
+        # and folds into the first proposal's edge as the duplicate.
+        assert skipped == []
         placed = (await session_b.scalars(select(EntityRelation))).all()
         assert [(edge.from_entity_id, edge.to_entity_id) for edge in placed] == [
             (entity.id, high.id)
@@ -1244,17 +1255,20 @@ async def test_a_retype_restarts_when_a_merge_moves_the_edge_before_its_lock(
         service_a = KnowledgeService(session_a, LOCAL_USER_ID, FakeEmbeddingProvider())
         service_b = KnowledgeService(session_b, LOCAL_USER_ID, FakeEmbeddingProvider())
         second_merge: asyncio.Task[Entity] | None = None
-        original_lock_end = EntityRepository.lock_end
+        original_get = RelationRepository.get
         original_edge = RelationRepository.edge
         moved_merge_done = [False]
 
-        async def racing_lock_end(self: EntityRepository, entity_id: UUID) -> Entity | None:
-            # First end lock of the retype: merge A into B first, so the
-            # retype's read (A→C) is stale before it locks anything.
+        async def racing_get(self: RelationRepository, relation_id: UUID) -> EntityRelation | None:
+            # The retype's plain read (round 2: the moved merge can no
+            # longer commit inside the lock walk — novels lock before
+            # ends — so it commits right after the read, leaving the
+            # A→C read stale before any lock is taken).
+            found = await original_get(self, relation_id)
             if self.session is session_b and not moved_merge_done[0]:
                 moved_merge_done[0] = True
                 await service_a.merge_entities(a.id, b.id)
-            return await original_lock_end(self, entity_id)
+            return found
 
         async def racing_edge(
             self: RelationRepository, from_id: UUID, to_id: UUID, relation_type: str
@@ -1278,7 +1292,7 @@ async def test_a_retype_restarts_when_a_merge_moves_the_edge_before_its_lock(
                 )
             return found
 
-        monkeypatch.setattr(EntityRepository, "lock_end", racing_lock_end)
+        monkeypatch.setattr(RelationRepository, "get", racing_get)
         monkeypatch.setattr(RelationRepository, "edge", racing_edge)
         retyped = await service_b.update_relation(moved_id, RelationPatch(relation_type="y"))
         assert second_merge is not None, "the second merge never started"
@@ -1336,17 +1350,20 @@ async def test_a_delete_restarts_when_a_merge_moves_the_edge_before_its_lock(
         service_a = KnowledgeService(session_a, LOCAL_USER_ID, FakeEmbeddingProvider())
         service_b = KnowledgeService(session_b, LOCAL_USER_ID, FakeEmbeddingProvider())
         second_merge: asyncio.Task[Entity] | None = None
-        original_lock_end = EntityRepository.lock_end
+        original_get = RelationRepository.get
         original_relation_locked = RelationRepository.locked
         moved_merge_done = [False]
 
-        async def racing_lock_end(self: EntityRepository, entity_id: UUID) -> Entity | None:
-            # First end lock of the delete: merge A into B first, so the
-            # delete's read (A→C) is stale before it locks anything.
+        async def racing_get(self: RelationRepository, relation_id: UUID) -> EntityRelation | None:
+            # The delete's plain read (round 2: the moved merge can no
+            # longer commit inside the lock walk — novels lock before
+            # ends — so it commits right after the read, leaving the
+            # A→C read stale before any lock is taken).
+            found = await original_get(self, relation_id)
             if self.session is session_b and not moved_merge_done[0]:
                 moved_merge_done[0] = True
                 await service_a.merge_entities(a.id, b.id)
-            return await original_lock_end(self, entity_id)
+            return found
 
         async def racing_relation_locked(
             self: RelationRepository, relation_id: UUID
@@ -1364,7 +1381,7 @@ async def test_a_delete_restarts_when_a_merge_moves_the_edge_before_its_lock(
                 )
             return found
 
-        monkeypatch.setattr(EntityRepository, "lock_end", racing_lock_end)
+        monkeypatch.setattr(RelationRepository, "get", racing_get)
         monkeypatch.setattr(RelationRepository, "locked", racing_relation_locked)
         await service_b.delete_relation(moved_id)
         assert second_merge is not None, "the second merge never started"

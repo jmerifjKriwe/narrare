@@ -18,18 +18,23 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select, text
 
 from app.api.main import app
-from app.capabilities.knowledge.errors import CanonConflictError, EntityConflictError
+from app.capabilities.knowledge.errors import (
+    CanonConflictError,
+    EntityConflictError,
+    RelationScopeError,
+)
 from app.capabilities.knowledge.repository import EntityRepository
 from app.capabilities.knowledge.schemas import EntityOverrideCreate
 from app.capabilities.knowledge.service import KnowledgeService
 from app.capabilities.writing.errors import SeriesCanonConflictError
-from app.capabilities.writing.novel_repository import NovelRepository
 from app.capabilities.writing.schemas import NovelRead, NovelUpdate
 from app.capabilities.writing.service import WritingService
 from app.kernel.auth import LOCAL_USER_ID
+from app.kernel.canon import EffectiveCanonRepository
 from app.kernel.contracts.models import (
     Chapter,
     Entity,
+    EntityRelation,
     EntitySuggestion,
     Novel,
     Series,
@@ -670,9 +675,9 @@ async def test_an_overlay_create_waits_for_a_concurrent_unlink(
         service_b = KnowledgeService(session_b, LOCAL_USER_ID, FakeEmbeddingProvider())
         pid = await session_b.scalar(text("SELECT pg_backend_pid()"))
         task: asyncio.Task[Entity] | None = None
-        original_locked = NovelRepository.locked
+        original_locked = EffectiveCanonRepository.locked_novel
 
-        async def racing_locked(self: NovelRepository, novel_id: UUID) -> Novel | None:
+        async def racing_locked(self: EffectiveCanonRepository, novel_id: UUID) -> Novel | None:
             nonlocal task
             row = await original_locked(self, novel_id)
             if self.session is not session_a or task is not None:
@@ -688,7 +693,7 @@ async def test_an_overlay_create_waits_for_a_concurrent_unlink(
             assert not task.done(), "the overlay create completed inside the unlink's lock"
             return row
 
-        monkeypatch.setattr(NovelRepository, "locked", racing_locked)
+        monkeypatch.setattr(EffectiveCanonRepository, "locked_novel", racing_locked)
         updated = await writing_a.update_novel(vol2_id, NovelUpdate(series_id=None))
         assert task is not None, "the unlink never took the novel lock"
         with pytest.raises(EntityConflictError):
@@ -750,6 +755,253 @@ async def test_a_voice_tier_toggle_waits_for_a_concurrent_overlay_create(
             await session.scalars(select(Entity).where(Entity.overrides_entity_id == canon_id))
         ).all()
         assert len(overlays) == 1 and overlays[0].novel_id == vol2_id
+
+
+async def test_a_merge_serializes_with_a_concurrent_overlay_create_without_deadlock(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Round 2 NEW-1 pin: a merge holding the series novels and its pair
+    serializes a concurrent overlay create on the survivor. The create
+    waits on the novel lock (never inside the merge), the fold's touch
+    rides novels already held, and the create then lands on the
+    survivor — no 40P01 cycle between the merge's touch UPDATE and the
+    create's novel lock."""
+    async with Session() as session:
+        series = Series(user_id=LOCAL_USER_ID, title="Echo")
+        vol1 = Novel(user_id=LOCAL_USER_ID, title="Band Eins")
+        vol2 = Novel(user_id=LOCAL_USER_ID, title="Band Zwei")
+        session.add_all([series, vol1, vol2])
+        await session.flush()
+        vol1.series_id = series.id
+        vol1.series_volume = 1
+        vol2.series_id = series.id
+        vol2.series_volume = 2
+        source = Entity(
+            user_id=LOCAL_USER_ID, series_id=series.id, name="Alpha", type="character", content="A."
+        )
+        target = Entity(
+            user_id=LOCAL_USER_ID, series_id=series.id, name="Beta", type="character", content="B."
+        )
+        session.add_all([source, target])
+        await session.commit()
+        source_id, target_id, vol2_id = source.id, target.id, vol2.id
+
+    async with Session() as session_a, Session() as session_b:
+        service_a = KnowledgeService(session_a, LOCAL_USER_ID, FakeEmbeddingProvider())
+        service_b = KnowledgeService(session_b, LOCAL_USER_ID, FakeEmbeddingProvider())
+        pid = await session_b.scalar(text("SELECT pg_backend_pid()"))
+        task: asyncio.Task[Entity] | None = None
+        original_locked = EntityRepository.locked
+        locks = [0]
+
+        async def racing_locked(self: EntityRepository, entity_id: UUID) -> Entity | None:
+            nonlocal task
+            row = await original_locked(self, entity_id)
+            if self.session is not session_a:
+                return row
+            locks[0] += 1
+            if locks[0] != 1:
+                return row
+            task = asyncio.create_task(
+                service_b.create_volume_overlay(
+                    vol2_id, target_id, EntityOverrideCreate(content="Band zwei.")
+                )
+            )
+            assert await _backend_waits_on_a_lock(pid, task), (
+                "the overlay create never waited on the merge's novel lock"
+            )
+            assert not task.done(), "the overlay create completed inside the merge's locks"
+            return row
+
+        monkeypatch.setattr(EntityRepository, "locked", racing_locked)
+        await service_a.merge_entities(source_id, target_id)
+        assert task is not None, "the merge never took its first entity lock"
+        overlay = await task
+        assert overlay.overrides_entity_id == target_id and overlay.novel_id == vol2_id
+
+    async with Session() as session:
+        assert await session.get(Entity, source_id) is None
+        survivor = await session.get(Entity, target_id)
+        assert survivor is not None
+        assert survivor.series_id is not None and survivor.novel_id is None
+        overlays = (
+            await session.scalars(select(Entity).where(Entity.overrides_entity_id == target_id))
+        ).all()
+        assert len(overlays) == 1 and overlays[0].novel_id == vol2_id
+
+
+async def test_a_relation_create_serializes_with_a_concurrent_overlay_create(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Round 2 NEW-1 pin, the relation arm: an edge write holding its
+    touch novels serializes a concurrent overlay create on the same
+    canon. The create waits on the novel lock, the edge commits, and
+    the create then lands — both references stand, in order, with no
+    deadlock abort on either side."""
+    _series_id, vol1_id, vol2_id, canon_id = await _seed_race()
+    async with Session() as session:
+        plain = Entity(
+            user_id=LOCAL_USER_ID,
+            novel_id=vol1_id,
+            name="Heldin",
+            type="character",
+            content="Mutig.",
+        )
+        session.add(plain)
+        await session.commit()
+        plain_id = plain.id
+
+    async with Session() as session_a, Session() as session_b:
+        service_a = KnowledgeService(session_a, LOCAL_USER_ID, FakeEmbeddingProvider())
+        service_b = KnowledgeService(session_b, LOCAL_USER_ID, FakeEmbeddingProvider())
+        pid = await session_b.scalar(text("SELECT pg_backend_pid()"))
+        task: asyncio.Task[Entity] | None = None
+        original_lock_end = EntityRepository.lock_end
+        triggered = [False]
+
+        async def racing_lock_end(self: EntityRepository, entity_id: UUID) -> Entity | None:
+            nonlocal task
+            row = await original_lock_end(self, entity_id)
+            if self.session is not session_a or triggered[0]:
+                return row
+            triggered[0] = True
+            task = asyncio.create_task(
+                service_b.create_volume_overlay(
+                    vol2_id, canon_id, EntityOverrideCreate(content="Band zwei.")
+                )
+            )
+            assert await _backend_waits_on_a_lock(pid, task), (
+                "the overlay create never waited on the relation write's novel lock"
+            )
+            assert not task.done(), "the overlay create completed inside the relation write"
+            return row
+
+        monkeypatch.setattr(EntityRepository, "lock_end", racing_lock_end)
+        await service_a.add_relation(plain_id, canon_id, "kennt", None)
+        assert task is not None, "the relation write never took an end lock"
+        overlay = await task
+        assert overlay.overrides_entity_id == canon_id and overlay.novel_id == vol2_id
+
+    async with Session() as session:
+        edges = (await session.scalars(select(EntityRelation))).all()
+        assert [(e.from_entity_id, e.to_entity_id) for e in edges] == [(plain_id, canon_id)]
+
+
+async def test_a_relation_create_waits_for_a_concurrent_unlink(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Round 2 GAP-1 pin: an unlink holding the novel row lock
+    serializes a concurrent edge creation into the series canon. The
+    edge waits, then rechecks scope under the lock it finally takes:
+    the book has left the series, so the placement refuses — no edge
+    commits past the unlink recount into foreign canon."""
+    _series_id, _vol1_id, vol2_id, canon_id = await _seed_race()
+    async with Session() as session:
+        plain = Entity(
+            user_id=LOCAL_USER_ID,
+            novel_id=vol2_id,
+            name="Gamma",
+            type="character",
+            content="Band 2.",
+        )
+        session.add(plain)
+        await session.commit()
+        plain_id = plain.id
+
+    async with Session() as session_a, Session() as session_b:
+        writing_a = WritingService(session_a, LOCAL_USER_ID)
+        service_b = KnowledgeService(session_b, LOCAL_USER_ID, FakeEmbeddingProvider())
+        pid = await session_b.scalar(text("SELECT pg_backend_pid()"))
+        task: asyncio.Task[EntityRelation] | None = None
+        original_locked = EffectiveCanonRepository.locked_novel
+
+        async def racing_locked(self: EffectiveCanonRepository, novel_id: UUID) -> Novel | None:
+            nonlocal task
+            row = await original_locked(self, novel_id)
+            if self.session is not session_a or task is not None:
+                return row
+            task = asyncio.create_task(service_b.add_relation(plain_id, canon_id, "kennt", None))
+            assert await _backend_waits_on_a_lock(pid, task), (
+                "the relation create never waited on the unlink's novel lock"
+            )
+            assert not task.done(), "the relation create completed inside the unlink's lock"
+            return row
+
+        monkeypatch.setattr(EffectiveCanonRepository, "locked_novel", racing_locked)
+        updated = await writing_a.update_novel(vol2_id, NovelUpdate(series_id=None))
+        assert task is not None, "the unlink never took the novel lock"
+        with pytest.raises(RelationScopeError):
+            await task
+        assert updated.series_id is None and updated.series_volume is None
+
+    async with Session() as session:
+        novel = await session.get(Novel, vol2_id)
+        assert novel is not None and novel.series_id is None
+        assert (await session.scalars(select(EntityRelation))).all() == []
+
+
+async def test_an_unlink_waits_for_a_concurrent_relation_create(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Round 2 GAP-1, the other direction: an edge creation holding the
+    novels serializes a concurrent unlink. The unlink waits, then
+    recounts under its novel lock and refuses 409 naming the landed
+    edge as a relation blocker — the standalone novel with an edge
+    into foreign canon can no longer be produced."""
+    _series_id, _vol1_id, vol2_id, canon_id = await _seed_race()
+    async with Session() as session:
+        plain = Entity(
+            user_id=LOCAL_USER_ID,
+            novel_id=vol2_id,
+            name="Gamma",
+            type="character",
+            content="Band 2.",
+        )
+        session.add(plain)
+        await session.commit()
+        plain_id = plain.id
+
+    async with Session() as session_a, Session() as session_b:
+        service_a = KnowledgeService(session_a, LOCAL_USER_ID, FakeEmbeddingProvider())
+        writing_b = WritingService(session_b, LOCAL_USER_ID)
+        pid = await session_b.scalar(text("SELECT pg_backend_pid()"))
+        task: asyncio.Task[object] | None = None
+        original_lock_end = EntityRepository.lock_end
+        triggered = [False]
+
+        async def racing_lock_end(self: EntityRepository, entity_id: UUID) -> Entity | None:
+            nonlocal task
+            row = await original_lock_end(self, entity_id)
+            if self.session is not session_a or triggered[0]:
+                return row
+            triggered[0] = True
+            task = asyncio.create_task(writing_b.update_novel(vol2_id, NovelUpdate(series_id=None)))
+            assert await _backend_waits_on_a_lock(pid, task), (
+                "the unlink never waited on the relation create's novel lock"
+            )
+            assert not task.done(), "the unlink completed inside the relation create's lock"
+            return row
+
+        monkeypatch.setattr(EntityRepository, "lock_end", racing_lock_end)
+        await service_a.add_relation(plain_id, canon_id, "kennt", None)
+        assert task is not None, "the relation create never took an end lock"
+        with pytest.raises(SeriesCanonConflictError) as refused:
+            await task
+        assert refused.value.blockers == [
+            {
+                "novel_id": str(vol2_id),
+                "count": 1,
+                "overlay_count": 0,
+                "relation_count": 1,
+            }
+        ]
+
+    async with Session() as session:
+        novel = await session.get(Novel, vol2_id)
+        assert novel is not None
+        assert novel.series_id == _series_id and novel.series_volume == 2
+        edges = (await session.scalars(select(EntityRelation))).all()
+        assert [(e.from_entity_id, e.to_entity_id) for e in edges] == [(plain_id, canon_id)]
 
 
 async def test_relation_scope_invariant_blocks_cross_series_links() -> None:

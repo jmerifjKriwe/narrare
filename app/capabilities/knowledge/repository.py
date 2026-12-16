@@ -82,44 +82,6 @@ async def novel_series_id(session: AsyncSession, user_id: UUID, novel_id: UUID) 
     return novel.series_id if novel is not None else None
 
 
-async def locked_novel(session: AsyncSession, user_id: UUID, novel_id: UUID) -> Novel | None:
-    """The novel row locked FOR UPDATE (scoped), refreshed under the lock.
-
-    The membership seam's lock (HeyDeer H2): canon-reference creation and
-    the canon moves take the novel row(s) before the canon row — the one
-    global order, novel row(s) ascending, then canon row ascending — so a
-    concurrent series-link or voice-tier change (writing locks the same
-    row FOR UPDATE) either committed before the lock, and the membership
-    recheck answers against its committed series, or waits for this
-    commit. ``populate_existing`` is the point where the caller peeked
-    the novel or entity unlocked to choose the lock set: the locked
-    re-read answers what the row says after the wait, never the cached
-    pre-wait instance. Locks are taken one statement per row, ascending,
-    never one IN query whose sort need not be the lock order.
-    """
-    return await session.scalar(
-        select(Novel)
-        .where(Novel.id == novel_id, Novel.user_id == user_id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
-
-
-async def locked_novels(
-    session: AsyncSession, user_id: UUID, novel_ids: Sequence[UUID]
-) -> dict[UUID, Novel | None]:
-    """Lock each named novel row FOR UPDATE, ascending by id, scoped.
-
-    The dict carries every asked id (``None`` where the row is absent or
-    another user's), so the caller's membership recheck under the locks
-    distinguishes absent from present without a second unlocked read.
-    """
-    locked: dict[UUID, Novel | None] = {}
-    for novel_id in sorted(set(novel_ids)):
-        locked[novel_id] = await locked_novel(session, user_id, novel_id)
-    return locked
-
-
 async def member_novel_ids(session: AsyncSession, user_id: UUID, series_id: UUID) -> list[UUID]:
     """Every volume id of one series, scoped - the touch policy's member
     list (Contract 2.6, base.py ``_touch_series_volumes``)."""
@@ -384,13 +346,19 @@ class EntityRepository(ScopedRepository[Entity]):
         """The row with its end lock taken (SELECT ... FOR KEY SHARE), scoped.
 
         Every knowledge relation write locks an edge's two ends through
-        this method, one statement per row in ascending id order — not one ``IN`` query
-        with an ``ORDER BY``: above a locking clause the sort decides the
-        output, not the order the row locks are taken in. The merge walks
-        the same pair ascending with ``FOR UPDATE``, which conflicts with
-        this mode; two walks in one order wait for each other instead of
-        deadlocking, and the insert's own foreign-key check finds each end
-        already held at the strength it needs.
+        this method, one statement per row in ascending id order. (One
+        ordered ``ORDER BY id ... FOR UPDATE`` statement would also lock
+        in sorted order — Postgres sorts before locking, the rule the
+        kernel bulk move's batched lock relies on — but these callers
+        need the per-row scoped answer, absent ends included.) The
+        merge walks the same pair ascending with ``FOR UPDATE``, which
+        conflicts with this mode; two walks in one order wait for each
+        other instead of deadlocking, and the insert's own foreign-key
+        check finds each end already held at the strength it needs.
+        ``populate_existing`` is the recheck edge of the novel-first
+        order: callers peeked the ends unlocked to choose their novel
+        lock set, so this re-read must answer what the rows say under
+        the locks, not the cached peek.
 
         Key share, not update: two edge writes that share an end take
         compatible locks and still run together, and a merge or a delete of
@@ -403,7 +371,10 @@ class EntityRepository(ScopedRepository[Entity]):
         with itself, and only ``FOR KEY SHARE`` when both flags ride along.
         """
         return await self.session.scalar(
-            self.query().where(Entity.id == entity_id).with_for_update(read=True, key_share=True)
+            self.query()
+            .where(Entity.id == entity_id)
+            .with_for_update(read=True, key_share=True)
+            .execution_options(populate_existing=True)
         )
 
 

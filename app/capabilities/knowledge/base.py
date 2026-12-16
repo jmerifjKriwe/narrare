@@ -20,7 +20,6 @@ from app.capabilities.knowledge.repository import (
     EntityRepository,
     EntitySuggestionRepository,
     RelationRepository,
-    locked_novels,
     member_novel_ids,
     touch_novel,
 )
@@ -73,9 +72,46 @@ class KnowledgeServiceBase:
         locked here, before any entity row lock, so a concurrent
         membership or tier change either committed before the locks and
         is seen by the recheck, or waits for this commit. One statement
-        per row, ascending — the house lock order.
+        per row, ascending, through the kernel's one novel-lock seam
+        (``EffectiveCanonRepository.locked_novel``, beside its owned
+        read): per-row reads keep the absent-vs-present answer per id
+        (Postgres would also lock one ordered statement in sorted
+        order — see the kernel bulk lock — but the dict shape is the
+        recheck's evidence). Already-locked rows re-lock at once.
         """
-        return await locked_novels(self.session, self.user_id, novel_ids)
+        locked: dict[UUID, Novel | None] = {}
+        for novel_id in sorted(set(novel_ids)):
+            locked[novel_id] = await self.canon.locked_novel(novel_id)
+        return locked
+
+    async def _lock_touch_novels(
+        self, entity_ids: Sequence[UUID], extra_novel_ids: Sequence[UUID] = ()
+    ) -> dict[UUID, Novel | None]:
+        """Lock the touch-set novels of the named entities, ascending.
+
+        The relation-write, merge and update arm of the novel-first
+        order (fix round 2, completing H2): the peek chooses only the
+        set — a volume entity's own novel, a canon entity's every
+        member volume (the touch policy's set, see ``_touch_scope``),
+        plus any extra novels — and ``_lock_novels`` takes them
+        FOR UPDATE ascending before any entity lock. Every writer that
+        touches a book after locking entities (relation writes, the
+        merge, an entity correction) takes this first, so its touch
+        UPDATE can never wait on a novel lock held by a writer that is
+        itself waiting on the entity locks — the cycle the novel-first
+        overlay/promote/demote order would otherwise close into a
+        40P01. The dict answers the locked novels for scope rechecks.
+        """
+        novel_ids: set[UUID] = set(extra_novel_ids)
+        for entity_id in entity_ids:
+            peek = await self.entities.get(entity_id)
+            if peek is None:
+                continue
+            if peek.novel_id is not None:
+                novel_ids.add(peek.novel_id)
+            elif peek.series_id is not None:
+                novel_ids.update(await member_novel_ids(self.session, self.user_id, peek.series_id))
+        return await self._lock_novels(sorted(novel_ids))
 
     async def _touch_series_volumes(self, series_id: UUID) -> None:
         """Touch every member volume of a series (D8, Contract 2.6).

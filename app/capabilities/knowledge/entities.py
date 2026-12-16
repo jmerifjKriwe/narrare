@@ -244,6 +244,13 @@ class EntityMixin(KnowledgeServiceBase):
                 skipped.append((index, SkippedRelation(target_name, relation_type)))
                 continue
             placements.append((index, next(iter(matches.values())), target_name, relation_type))
+        # Touch-set novels before the end set (fix round 2): placements
+        # recheck scope under these locks per line, and the accept's
+        # touch rides them.
+        await self._lock_touch_novels(
+            [entity.id, *(target.id for _, target, _, _ in placements)],
+            extra_novel_ids=[suggestion.novel_id],
+        )
         await self._lock_ends([entity.id, *(target.id for _, target, _, _ in placements)])
         for index, target, target_name, relation_type in placements:
             try:
@@ -310,7 +317,14 @@ class EntityMixin(KnowledgeServiceBase):
         unowned, or InvalidEntityUpdateError for an invalid name, type, alias
         or tag.
         """
-        entity = await self.entities.get(entity_id)
+        # Novel row(s) before the entity row (fix round 2, completing
+        # the order): the peek chooses the touch set, the entity is then
+        # locked FOR UPDATE and refreshed under it, and only then are
+        # fields assigned — the touch below rides novels already held,
+        # never an autoflush that locks the entity first and waits on
+        # a novel lock held by a writer waiting on this entity.
+        await self._lock_touch_novels([entity_id])
+        entity = await self.entities.locked(entity_id)
         if entity is None:
             raise NotFoundError("entity not found")
         provided = changes.model_fields_set
@@ -464,12 +478,19 @@ class EntityMixin(KnowledgeServiceBase):
             if getattr(error.orig, "sqlstate", None) == FOREIGN_KEY_VIOLATION:
                 raise NovelNotFoundError from None
             raise
-        # Every end the create will touch is locked once, ascending, before
-        # the first line. Per line, the ascending rule is only local: lines
-        # [->high, ->low] would lock the high pair first and hold it while a
-        # merge holds the low end, and the two wait on each other across
-        # pairs. The whole set is the merge's own order; the per-line locks
-        # below are then already held.
+        # Every touch-set novel, then every end the create will touch,
+        # is locked once, ascending, before the first line (fix round 2:
+        # novels before entities, the global order; per line,
+        # _place_relation rechecks scope under those locks). Per line,
+        # the ascending rule is only local: lines [->high, ->low] would
+        # lock the high pair first and hold it while a merge holds the
+        # low end, and the two wait on each other across pairs. The
+        # whole set is the merge's own order; the per-line locks below
+        # are then already held.
+        await self._lock_touch_novels(
+            [entity.id, *(line.to_entity_id for line in payload.relations)],
+            extra_novel_ids=[payload.novel_id],
+        )
         await self._lock_ends([entity.id, *(line.to_entity_id for line in payload.relations)])
         try:
             for index, line in enumerate(payload.relations):
@@ -566,6 +587,12 @@ class EntityMixin(KnowledgeServiceBase):
         # then refused as the scoped absence; an insert naming only the
         # survivor waits on the same lock, lands after the commit, and
         # stands (pinned by the merge race in test_relations.py).
+        # Touch-set novels first (fix round 2): the fold's touch rides
+        # novels locked here, ascending, before the pair below — the
+        # global novels-then-entities order every other writer takes,
+        # so a concurrent overlay create holding a novel lock and
+        # waiting on an end can never cycle with the touch UPDATE.
+        await self._lock_touch_novels([source_id, target_id])
         first_id, second_id = sorted((source_id, target_id))
         first = await self.entities.locked(first_id)
         second = await self.entities.locked(second_id)
@@ -771,6 +798,13 @@ class EntityMixin(KnowledgeServiceBase):
             aliases=clean_labels(list(payload.aliases), "alias"),
             tags=clean_labels(list(payload.tags), "tag"),
             series_id=series_id,
+        )
+        # Member novels before the end set (fix round 2): every member
+        # volume is touched below, and each line rechecks scope under
+        # the novels its touch set locks — the global order.
+        await self._lock_touch_novels(
+            [entity.id, *(line.to_entity_id for line in payload.relations)],
+            extra_novel_ids=await member_novel_ids(self.session, self.user_id, series_id),
         )
         await self._lock_ends([entity.id, *(line.to_entity_id for line in payload.relations)])
         try:

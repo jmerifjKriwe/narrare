@@ -20,7 +20,7 @@ from app.capabilities.knowledge.schemas import RelationPatch  # noqa: TC001
 from app.capabilities.knowledge.validation import (
     validate_relation_type,
 )
-from app.kernel.contracts.models import Entity, EntityRelation  # noqa: TC001
+from app.kernel.contracts.models import Entity, EntityRelation, Novel  # noqa: TC001
 from app.kernel.db.sqlstate import UNIQUE_VIOLATION
 
 
@@ -36,11 +36,15 @@ class RelationMixin(KnowledgeServiceBase):
     async def _lock_ends(self, entity_ids: Sequence[UUID]) -> dict[UUID, Entity]:
         """Lock the given entity ends FOR KEY SHARE, ascending id order.
 
-        One statement per row, because a sort above a locking clause does
-        not decide the order the locks are taken in. The merge walks the
-        same ids ascending with ``FOR UPDATE``; every knowledge relation
-        write walks them through here first, so the two cannot take
-        opposite rows. Absent ends are simply not in the answer.
+        One statement per row, ascending: callers need the per-row
+        answer (absent ends included). (Postgres sorts before locking,
+        so one ``ORDER BY id ... FOR UPDATE`` statement would also lock
+        in sorted order — the kernel bulk lock's shape — but the dict
+        of found ends is this seam's contract.) The merge walks the
+        same ids ascending with ``FOR UPDATE``; every knowledge
+        relation write walks them through here (after its touch-set
+        novel locks), so the two cannot take opposite rows. Absent
+        ends are simply not in the answer.
 
         Callers that touch more than one edge lock their whole end set in
         one call, not one pair per edge: the ascending rule is global, and
@@ -54,7 +58,7 @@ class RelationMixin(KnowledgeServiceBase):
         return found
 
     async def _relation_under_lock(self, relation_id: UUID) -> EntityRelation | None:
-        """The edge, its current ends locked first and its row lock last.
+        """The edge, its touch novels first, its ends next, its row last.
 
         The ends are read before they can be locked, and a merge can commit
         in between: it re-points the edge, so the pair just locked is stale
@@ -66,7 +70,7 @@ class RelationMixin(KnowledgeServiceBase):
 
         A moved pair is therefore discarded through a savepoint, whose
         rollback releases the locks it took, and the walk restarts on the
-        ends the row now carries — still ends first, ascending. Each restart
+        ends the row now carries — still novels, then ends, ascending. Each restart
         needs a merge to have committed inside that narrow window, so the
         walk converges as the merges do.
 
@@ -80,6 +84,12 @@ class RelationMixin(KnowledgeServiceBase):
             ends = sorted({relation.from_entity_id, relation.to_entity_id})
             try:
                 async with self.session.begin_nested():
+                    # Novel row(s) before entity rows (fix round 2): the
+                    # retype/delete touch rides these novels, so they are
+                    # locked ascending before the ends — a concurrent
+                    # overlay create holding a novel lock and waiting on
+                    # an end can then never cycle with the touch UPDATE.
+                    await self._lock_touch_novels(ends)
                     await self._lock_ends(ends)
                     locked = await self.relations.locked(relation_id)
                     if locked is None:
@@ -94,7 +104,9 @@ class RelationMixin(KnowledgeServiceBase):
                 if relation is None:
                     return None
 
-    async def _scope_compatible(self, source: Entity, target: Entity) -> bool:
+    async def _scope_compatible(
+        self, source: Entity, target: Entity, locked_novels: dict[UUID, Novel | None] | None = None
+    ) -> bool:
         """Whether an edge may join these two rows (Contract 2.6, spec
         section 7.3): both ends in the same novel, both series canon of
         the same series, or a volume entity against canon of its own
@@ -110,7 +122,14 @@ class RelationMixin(KnowledgeServiceBase):
         volume, canon = (source, target) if source.novel_id is not None else (target, source)
         if volume.novel_id is None or canon.series_id is None:
             return False
-        series_id = await novel_series_id(self.session, self.user_id, volume.novel_id)
+        # Under the caller's novel locks the locked row answers (fix
+        # round 2, GAP-1): a membership change that committed before
+        # the locks is what this reads, never a stale unlocked peek.
+        if locked_novels is not None and volume.novel_id in locked_novels:
+            novel = locked_novels[volume.novel_id]
+            series_id = novel.series_id if novel is not None else None
+        else:
+            series_id = await novel_series_id(self.session, self.user_id, volume.novel_id)
         return series_id is not None and series_id == canon.series_id
 
     async def _place_relation(
@@ -130,7 +149,13 @@ class RelationMixin(KnowledgeServiceBase):
         hand-made create and accept's proposal placement so the three
         cannot drift.
 
-        Both ends are locked FOR KEY SHARE, ascending, before the insert.
+        The touch-set novel rows are locked FOR UPDATE, ascending,
+        before the ends (fix round 2, GAP-1 + NEW-1): an edge into
+        canon is a reference the unlink recount counts, so it
+        serializes with membership changes exactly like an overlay —
+        the scope recheck below reads the locked novels, and the
+        caller's touch rides locks already held. Both ends are then
+        locked FOR KEY SHARE, ascending, before the insert.
         The insert's own foreign-key check takes the same locks but in the
         insert's column order, which an edge added against the higher id
         would take opposite the merge's lower-id-first ``FOR UPDATE`` — the
@@ -139,6 +164,7 @@ class RelationMixin(KnowledgeServiceBase):
         an end folded away between that read and this lock is the scoped
         absence.
         """
+        locked_novels = await self._lock_touch_novels([entity.id, to_entity_id])
         ends = await self._lock_ends([entity.id, to_entity_id])
         source = ends.get(entity.id)
         target = ends.get(to_entity_id)
@@ -149,7 +175,7 @@ class RelationMixin(KnowledgeServiceBase):
         # there, the relationship is what the invariant refuses. The
         # create-by-hand door maps it to its row refusal, accept skips
         # the proposal, the relation door answers it by name.
-        if not await self._scope_compatible(source, target):
+        if not await self._scope_compatible(source, target, locked_novels):
             raise RelationScopeError
         checked = validate_relation_type(relation_type)
         if await self.relations.edge(source.id, target.id, checked) is not None:
