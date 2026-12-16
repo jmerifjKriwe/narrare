@@ -15,6 +15,12 @@ One row per topic under each capability that ships help. Every UI capability mus
 | lore-graph | ✓ | — | — |
 | sources | ✓ | — | — |
 
+## notes
+
+| Topic | en | de | fr |
+| --- | --- | --- | --- |
+| notes | ✓ | — | — |
+
 ## planning
 
 | Topic | en | de | fr |

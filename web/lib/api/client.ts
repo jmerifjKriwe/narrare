@@ -102,6 +102,10 @@ export type TimelineEventCreate = components["schemas"]["TimelineEventCreate"];
  *  fields as required — the client's all-optional mirror
  *  (`TimelineEventChanges` in query.ts) is the honest edit surface. */
 export type TimelineEventUpdate = components["schemas"]["TimelineEventUpdate"];
+/** One scratchpad note (2.7): the global, novel-free capture surface. */
+export type Note = components["schemas"]["NoteRead"];
+export type NoteCreate = components["schemas"]["NoteCreate"];
+export type NoteUpdate = components["schemas"]["NoteUpdate"];
 /** Planning's scene aggregate (W6): one chapter's scenes in position
  *  order, with the chapter's stamp as the version a drill-in compares. */
 export type SceneAggregate = components["schemas"]["SceneAggregateRead"];

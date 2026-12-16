@@ -57,7 +57,9 @@ BASE = WEB_URL
 # of failing the heading assertion. 480s covers the honest stage sum
 # (goto 30 + door 30 + held 15 + face 30 + axe + release 90 + mount 240
 # + hidden 30 + slack), and the release/mount waits derive from the deadline
-# below so a genuine stall still fails as an assertion first.
+# below so a genuine stall still fails as an assertion first. A request that
+# never answers is not a budget problem (#1467: the held chunk's submodule
+# asks were orphaned by route teardown, see _release).
 _ROUTE_LOADING_TIMEOUT_S = 480
 
 
@@ -112,13 +114,27 @@ def _statistics_chunk_warmed(browser: Browser, stack: Stack) -> None:
 
 
 def _release(page: Page, pattern: str, held: list[Route]) -> None:
-    for route in held:
+    """Drop the hold, then answer every route it kept.
+
+    The drain is a loop over a list the route handler appends to from the
+    dispatcher thread: a one-shot iteration could leave a late ask
+    intercepted forever. Unrouting first stops new matches, and the
+    pop-loop then answers whatever is left.
+
+    The route-loading hang itself was upstream: Chromium request pauses
+    were orphaned when the page's last route went away
+    (microsoft/playwright#43619, fixed in 1.65 and floored in pyproject).
+    This helper is the code that drops that last route, so its release
+    stays a drain rather than a one-shot snapshot.
+    """
+    page.unroute(pattern)
+    while held:
+        route = held.pop()
         # The browser may already have settled this ask (aborted and
         # re-issued while held): nothing is left to release on it, and
         # failing the release would mask the face the test just proved.
         with suppress(Error):
             route.continue_()
-    page.unroute(pattern)
 
 
 def test_the_boot_face_stands_while_the_settings_ask_pends(page: Page, installed: Stack) -> None:
@@ -189,8 +205,8 @@ def test_the_route_loading_face_stands_while_the_chunk_pends(
         assert_accessible(page)
     finally:
         # Synchronise the release on the chunk response itself (the settings
-        # suite's held-route pattern): the resumed download completing is
-        # the signal, not a wall-clock hope.
+        # suite's held-route pattern): the answer to the held ask is the
+        # signal that the hold is gone, not a wall-clock hope.
         with page.expect_response(
             lambda answer: "StatisticsPage" in answer.url and answer.request.method == "GET",
             timeout=min(90_000, remaining_ms(240 + 30)),

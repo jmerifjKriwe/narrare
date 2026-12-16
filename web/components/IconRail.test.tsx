@@ -280,6 +280,19 @@ const statisticsRoute = createRoute({
   ),
 });
 
+/** The scratchpad page (#2.7): the notes door's global target — no book
+ *  param, where the door wears its active face. */
+const notesRoute = createRoute({
+  getParentRoute: () => testRoot,
+  path: "/notes",
+  component: () => (
+    <>
+      <p>notes</p>
+      <IconRail />
+    </>
+  ),
+});
+
 function renderRail(path = "/rail-test") {
   const router = createRouter({
     routeTree: testRoot.addChildren([
@@ -296,6 +309,7 @@ function renderRail(path = "/rail-test") {
       aiRulesRoute,
       promptsRoute,
       statisticsRoute,
+      notesRoute,
     ]),
     history: createMemoryHistory({ initialEntries: [path] }),
   });
@@ -468,6 +482,20 @@ describe("the rail — nav", () => {
     const shelf = await screen.findByRole("link", { name: catalogText(de, "shell.nav.shelf") });
     expect(shelf.getAttribute("href")).toBe("/");
     expect(shelf.getAttribute("aria-current")).toBe("page");
+  });
+
+  it("Notizen links to /notes globally and wears the active face there (2.7)", async () => {
+    renderRail("/notes");
+    const notes = await screen.findByRole("link", { name: catalogText(de, "shell.nav.notes") });
+    expect(notes.getAttribute("href")).toBe("/notes");
+    expect(notes.getAttribute("aria-current")).toBe("page");
+    cleanup();
+    // Global like the gear: it opens with no book standing either.
+    novelsAnswer = async () => reply.get("/api/writing/novels", 200, []);
+    renderRail("/rail-test");
+    const global = await screen.findByRole("link", { name: catalogText(de, "shell.nav.notes") });
+    expect(global.getAttribute("href")).toBe("/notes");
+    expect(global.getAttribute("aria-current")).toBeNull();
   });
 
   it("Bücherregal is not current away from home", async () => {

@@ -97,6 +97,17 @@ export const helpGroups: readonly HelpGroup[] = [
     },
   },
   {
+    id: "notes.notes",
+    capability: "notes",
+    topic: "notes",
+    surfaces: ["help-centre", "notes"],
+    order: 10,
+    locales: {
+      "en": { title: "Notes", load: () => import("../../../app/capabilities/notes/web/help/en/notes.md?raw")
+                  .then((m) => stripFrontmatter(m.default)) },
+    },
+  },
+  {
     id: "planning.causality",
     capability: "planning",
     topic: "causality",
