@@ -240,8 +240,10 @@ class EffectiveCanonRepository(ScopedRepository[Entity]):
     async def _overlay_counts(
         self, canon_ids: set[UUID], *, exclude_novel_id: UUID | None
     ) -> dict[UUID, int]:
-        """Overlays on this canon per owning volume, the excluded volume
-        (a demote's target) left out — its overlays stay valid there."""
+        """Overlays on this canon per owning volume, an excluded volume
+        left out when the caller names one. The demote reads pass no
+        exclusion: a target volume's own overlay blocks the move
+        (Greptile F2), unlike its edges, which stay valid in place."""
         if not canon_ids:
             return {}
         rows = (
@@ -326,13 +328,16 @@ class EffectiveCanonRepository(ScopedRepository[Entity]):
 
     async def series_canon_blockers(self, series_id: UUID, target_novel_id: UUID) -> CanonBlockers:
         """What a bulk demote of this series' canon into ``target_novel_id``
-        would orphan: other volumes' overlays on the canon and their
-        edges into it, as (volume id, count) pairs. The target's own
-        overlays and edges stay valid where the canon lands, and edges
+        would orphan or duplicate: every volume's overlays on the canon
+        — the target's included (Greptile F2: landing a canon row under
+        the target's own overlay would leave both versions effective
+        there, so the pair names the target volume) — and other
+        volumes' edges into it, as (volume id, count) pairs. The
+        target's own edges stay valid where the canon lands, and edges
         between two canon rows move together — neither blocks."""
         canon_ids = await self._canon_ids(series_id)
         return _blockers(
-            await self._overlay_counts(canon_ids, exclude_novel_id=target_novel_id),
+            await self._overlay_counts(canon_ids, exclude_novel_id=None),
             await self._relation_counts(
                 canon_ids, exclude_novel_id=target_novel_id, only_novel_id=None
             ),
@@ -359,11 +364,32 @@ class EffectiveCanonRepository(ScopedRepository[Entity]):
         :class:`CanonBlockedError` carrying them and moves nothing. The
         caller validated the target belongs to the series; this helper
         owns the blocker arithmetic and the move, nothing else.
+
+        Every canon row is locked ``FOR UPDATE``, ascending by id — one
+        statement per row, the house order (Greptile F1) — before the
+        blockers are recounted under the locks: a concurrent overlay
+        create on a canon row (which takes the same lock in knowledge)
+        either committed before the locks, and the recount refuses the
+        move, or waits for this transaction's commit and answers
+        against a volume row. A lock taken after the recount would
+        change nothing.
         """
+        candidates = (
+            await self.session.scalars(self.query().where(Entity.series_id == series_id))
+        ).all()
+        rows: list[Entity] = []
+        for candidate in sorted(candidates, key=lambda row: row.id):
+            locked = await self.session.scalar(
+                self.query()
+                .where(Entity.id == candidate.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+            if locked is not None:
+                rows.append(locked)
         blockers = await self.series_canon_blockers(series_id, target_novel_id)
         if blockers:
             raise CanonBlockedError(blockers)
-        rows = (await self.session.scalars(self.query().where(Entity.series_id == series_id))).all()
         for entity in rows:
             entity.novel_id = target_novel_id
             entity.series_id = None

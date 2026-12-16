@@ -9,13 +9,19 @@ answer as absent everywhere (Rule 4), and a series-canon write touches
 every member volume whose effective canon it moves (D8).
 """
 
+import asyncio
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select, text
 
 from app.api.main import app
+from app.capabilities.knowledge.errors import CanonConflictError, EntityConflictError
+from app.capabilities.knowledge.repository import EntityRepository
+from app.capabilities.knowledge.schemas import EntityOverrideCreate
+from app.capabilities.knowledge.service import KnowledgeService
 from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.contracts.models import (
     Chapter,
@@ -26,6 +32,7 @@ from app.kernel.contracts.models import (
 )
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
+from app.kernel.embeddings import FakeEmbeddingProvider
 
 pytestmark = pytest.mark.timeout(60)
 
@@ -260,6 +267,221 @@ async def test_demote_blocked_409_when_other_volume_overrides_or_links_canon() -
             json={"target_novel_id": ids["vol1_id"]},
         )
         assert refused.status_code == 409
+
+
+async def test_demote_into_the_overlaying_target_is_refused_409_naming_the_target() -> None:
+    """Greptile F2: demoting canon into the volume whose overlay shadows
+    it would leave both versions effective there, so the move refuses
+    with the target paired in the blockers — clearing the overlay first
+    lets the same demote through."""
+    async with _client() as client:
+        ids = await _series_with_volumes(client)
+        canon = await _create_canon(client, ids["series_id"], "Alpha")
+        canon_id = str(canon["id"])
+        overlay = await client.post(
+            f"/api/knowledge/novels/{ids['vol2_id']}/entities/{canon_id}/override",
+            json={"content": "Band zwei Fassung."},
+        )
+        assert overlay.status_code == 201, overlay.text
+
+        blocked = await client.post(
+            f"/api/knowledge/entities/{canon_id}/demote",
+            json={"target_novel_id": ids["vol2_id"]},
+        )
+        assert blocked.status_code == 409, blocked.text
+        assert blocked.json()["blockers"] == [
+            {
+                "novel_id": ids["vol2_id"],
+                "count": 1,
+                "overlay_count": 1,
+                "relation_count": 0,
+            }
+        ]
+        assert _by_name(await _entities(client, ids["vol1_id"]), "Alpha")["scope"] == "series"
+
+        removed = await client.delete(f"/api/knowledge/entities/{overlay.json()['id']}")
+        assert removed.status_code == 204
+        demoted = await client.post(
+            f"/api/knowledge/entities/{canon_id}/demote",
+            json={"target_novel_id": ids["vol2_id"]},
+        )
+        assert demoted.status_code == 200, demoted.text
+        assert demoted.json()["novel_id"] == ids["vol2_id"]
+
+
+async def test_demote_into_a_relation_only_target_stays_allowed() -> None:
+    """Greptile F2's other direction: the target's own edges never block
+    a demote — an edge into the row stays valid where the row lands in
+    the same book, overlay or not standing anywhere."""
+    async with _client() as client:
+        ids = await _series_with_volumes(client)
+        canon = await _create_canon(client, ids["series_id"], "Alpha")
+        canon_id = str(canon["id"])
+        vol2_entity = await _create_entity(client, ids["vol2_id"], "Gamma")
+        linked = await client.post(
+            f"/api/knowledge/entities/{vol2_entity['id']}/relations",
+            json={"to_entity_id": canon_id, "relation_type": "kennt"},
+        )
+        assert linked.status_code == 201, linked.text
+
+        demoted = await client.post(
+            f"/api/knowledge/entities/{canon_id}/demote",
+            json={"target_novel_id": ids["vol2_id"]},
+        )
+        assert demoted.status_code == 200, demoted.text
+        assert demoted.json()["novel_id"] == ids["vol2_id"]
+        relations = await client.get(f"/api/knowledge/novels/{ids['vol2_id']}/relations")
+        assert relations.status_code == 200, relations.text
+        assert [row["id"] for row in relations.json()] == [linked.json()["id"]]
+
+
+async def _seed_race() -> tuple[UUID, UUID, UUID, UUID]:
+    """One series, two volumes and one canon row, direct rows (Greptile F1).
+
+    The race tests drive the service seam on two sessions, like the
+    merge race in test_relations.py: the first writer's canon row lock
+    (``EntityRepository.locked``) is the window the second writer must
+    wait inside.
+    """
+    async with Session() as session:
+        series = Series(user_id=LOCAL_USER_ID, title="Echo")
+        vol1 = Novel(user_id=LOCAL_USER_ID, title="Band Eins")
+        vol2 = Novel(user_id=LOCAL_USER_ID, title="Band Zwei")
+        session.add_all([series, vol1, vol2])
+        await session.flush()
+        vol1.series_id = series.id
+        vol1.series_volume = 1
+        vol2.series_id = series.id
+        vol2.series_volume = 2
+        canon = Entity(
+            user_id=LOCAL_USER_ID,
+            series_id=series.id,
+            name="Alpha",
+            type="character",
+            content="Kanon.",
+        )
+        session.add(canon)
+        await session.commit()
+        return series.id, vol1.id, vol2.id, canon.id
+
+
+async def _backend_waits_on_a_lock(pid: int, task: asyncio.Task[object]) -> bool:
+    """Whether the competing session reached a row-lock wait (the
+    test_relations.py probe): polling the backend's wait event is the
+    deterministic seam — a finished task ends the wait as failure."""
+    async with Session() as probe:
+        for _ in range(300):
+            if task.done():
+                return False
+            waiting = await probe.scalar(
+                text("SELECT wait_event_type FROM pg_stat_activity WHERE pid = :pid"),
+                {"pid": pid},
+            )
+            if waiting == "Lock":
+                return True
+            await asyncio.sleep(0.01)
+    return False
+
+
+async def test_a_demote_blocks_a_concurrent_overlay_create(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Greptile F1: a demote holding the canon row lock serializes a
+    concurrent overlay create on the same row. The create waits (it
+    never completes inside the demote's locks), then rechecks under the
+    lock it finally takes: the row is a volume row now, so the answer
+    is the 409 — no overlay points at a demoted row."""
+    _series_id, vol1_id, vol2_id, canon_id = await _seed_race()
+    async with Session() as session_a, Session() as session_b:
+        service_a = KnowledgeService(session_a, LOCAL_USER_ID, FakeEmbeddingProvider())
+        service_b = KnowledgeService(session_b, LOCAL_USER_ID, FakeEmbeddingProvider())
+        pid = await session_b.scalar(text("SELECT pg_backend_pid()"))
+        task: asyncio.Task[Entity] | None = None
+        original_locked = EntityRepository.locked
+
+        async def racing_locked(self: EntityRepository, entity_id: UUID) -> Entity | None:
+            nonlocal task
+            row = await original_locked(self, entity_id)
+            if self.session is not session_a or task is not None:
+                return row
+            task = asyncio.create_task(
+                service_b.create_volume_overlay(
+                    vol2_id, canon_id, EntityOverrideCreate(content="Band zwei.")
+                )
+            )
+            assert await _backend_waits_on_a_lock(pid, task), (
+                "the overlay create never waited on the demote's canon lock"
+            )
+            assert not task.done(), "the overlay create completed inside the demote's lock"
+            return row
+
+        monkeypatch.setattr(EntityRepository, "locked", racing_locked)
+        await service_a.demote_entity(canon_id, vol1_id)
+        assert task is not None, "the demote never took the canon lock"
+        with pytest.raises(EntityConflictError):
+            await task
+
+    async with Session() as session:
+        canon = await session.get(Entity, canon_id)
+        assert canon is not None
+        assert canon.novel_id == vol1_id and canon.series_id is None
+        overlays = (
+            await session.scalars(select(Entity).where(Entity.overrides_entity_id == canon_id))
+        ).all()
+        assert overlays == []
+
+
+async def test_an_overlay_create_blocks_a_concurrent_demote(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Greptile F1, the other direction: an overlay create holding the
+    canon row lock serializes a concurrent demote. The demote waits,
+    then recounts under its lock and refuses naming the overlay's
+    volume — the overlay stands, the canon stays series canon."""
+    _series_id, vol1_id, vol2_id, canon_id = await _seed_race()
+    async with Session() as session_a, Session() as session_b:
+        service_a = KnowledgeService(session_a, LOCAL_USER_ID, FakeEmbeddingProvider())
+        service_b = KnowledgeService(session_b, LOCAL_USER_ID, FakeEmbeddingProvider())
+        pid = await session_b.scalar(text("SELECT pg_backend_pid()"))
+        task: asyncio.Task[Entity] | None = None
+        original_locked = EntityRepository.locked
+
+        async def racing_locked(self: EntityRepository, entity_id: UUID) -> Entity | None:
+            nonlocal task
+            row = await original_locked(self, entity_id)
+            if self.session is not session_a or task is not None:
+                return row
+            task = asyncio.create_task(service_b.demote_entity(canon_id, vol1_id))
+            assert await _backend_waits_on_a_lock(pid, task), (
+                "the demote never waited on the overlay create's canon lock"
+            )
+            assert not task.done(), "the demote completed inside the overlay create's lock"
+            return row
+
+        monkeypatch.setattr(EntityRepository, "locked", racing_locked)
+        await service_a.create_volume_overlay(
+            vol2_id, canon_id, EntityOverrideCreate(content="Band zwei.")
+        )
+        assert task is not None, "the overlay create never took the canon lock"
+        with pytest.raises(CanonConflictError) as refused:
+            await task
+        assert refused.value.blockers == [
+            {
+                "novel_id": str(vol2_id),
+                "count": 1,
+                "overlay_count": 1,
+                "relation_count": 0,
+            }
+        ]
+
+    async with Session() as session:
+        canon = await session.get(Entity, canon_id)
+        assert canon is not None
+        assert canon.novel_id is None and canon.series_id is not None
+        overlays = (
+            await session.scalars(select(Entity).where(Entity.overrides_entity_id == canon_id))
+        ).all()
+        assert len(overlays) == 1 and overlays[0].novel_id == vol2_id
 
 
 async def test_relation_scope_invariant_blocks_cross_series_links() -> None:

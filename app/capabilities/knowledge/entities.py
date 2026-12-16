@@ -347,7 +347,12 @@ class EntityMixin(KnowledgeServiceBase):
 
         Commit the deletion; raise NotFoundError for an absent or unowned entity.
         """
-        entity = await self.entities.get(entity_id)
+        # The row is locked FOR UPDATE before the canon reference counts
+        # are rechecked under it (Greptile F1): a concurrent overlay create
+        # either committed before the lock - and the recount sees it - or
+        # waits for this commit and answers against the deleted row. A lock
+        # taken after the check would change nothing.
+        entity = await self.entities.locked(entity_id)
         if entity is None:
             raise NotFoundError("entity not found")
         novel_id, series_id = entity.novel_id, entity.series_id
@@ -614,7 +619,11 @@ class EntityMixin(KnowledgeServiceBase):
         return target
 
     async def _canon_reference_counts(
-        self, canon_id: UUID, *, exclude_novel_id: UUID | None = None
+        self,
+        canon_id: UUID,
+        *,
+        exclude_novel_id: UUID | None = None,
+        target_overlay_blocks: bool = False,
     ) -> tuple[list[dict[str, object]], bool, bool, int]:
         """What still references one canon row, counted per volume.
 
@@ -623,13 +632,17 @@ class EntityMixin(KnowledgeServiceBase):
         whether anything references the row at all, whether an overlay
         stands on it, and how many canon-canon relations reference it.
         Overlays count under their owning volume; relations count under
-        the far end's volume. Two exclusions, both from the demote
-        semantics: the excluded volume (a demote target) keeps its own
-        references valid where the row lands, and a canon-canon edge
-        names no volume in the blockers - it never blocks a demote (the
-        far end stays canon of the series) though it does make the row
-        referenced for a delete, counted in the fourth value so the
-        refusal can name what to clear (finding 5). Reads stay scoped.
+        the far end's volume. The excluded volume (a demote target)
+        keeps its own relations valid where the row lands - the edge
+        still joins two rows of that book - while its overlay blocks
+        when ``target_overlay_blocks`` stands (Greptile F2): demoting
+        the canon under its own overlay would leave both versions
+        effective, so the move refuses and names the target volume
+        instead. A canon-canon edge names no volume in the blockers -
+        it never blocks a demote (the far end stays canon of the
+        series) though it does make the row referenced for a delete,
+        counted in the fourth value so the refusal can name what to
+        clear (finding 5). Reads stay scoped.
         """
         overlay_rows = (
             await self.session.scalars(
@@ -643,8 +656,11 @@ class EntityMixin(KnowledgeServiceBase):
         has_overlay = False
         for row in overlay_rows:
             has_overlay = True
-            if row.novel_id is not None and row.novel_id != exclude_novel_id:
-                overlays[row.novel_id] = overlays.get(row.novel_id, 0) + 1
+            if row.novel_id is None:
+                continue
+            if row.novel_id == exclude_novel_id and not target_overlay_blocks:
+                continue
+            overlays[row.novel_id] = overlays.get(row.novel_id, 0) + 1
         relations_count: dict[UUID, int] = {}
         canon_relations = 0
         referenced = has_overlay
@@ -752,7 +768,13 @@ class EntityMixin(KnowledgeServiceBase):
         canon it overrides), or when another volume's overlay already
         stands on it. Raise NotFoundError for an absent or unowned row.
         """
-        entity = await self.entities.get(entity_id)
+        # Locked FOR UPDATE before ownership and the overlay recount are
+        # rechecked under it (Greptile F1): a concurrent overlay create
+        # on this row either committed before the lock (the recount
+        # refuses the promote) or waits for this commit and then shadows
+        # the canon row the promote just made - never a row left stranded
+        # between owners.
+        entity = await self.entities.locked(entity_id)
         if entity is None:
             raise NotFoundError("entity not found")
         if entity.series_id is not None:
@@ -786,15 +808,24 @@ class EntityMixin(KnowledgeServiceBase):
         series is the 422 (absent, foreign, standalone and another
         series' volumes are one answer, leaking nothing); another
         volume's overlay on or edge into the row is the typed 409 with
-        its blockers - the target's own references stay valid where
-        the row lands, and canon-canon edges stay in the series. Every
+        its blockers. The target's own overlay refuses the same way,
+        naming the target volume (Greptile F2): landing the canon under
+        its shadow would leave both versions effective in that book.
+        The target's own edges never block - they stay valid where the
+        row lands - and canon-canon edges stay in the series. Every
         member volume is touched: the canon leaves them all.
 
         Raise NotFoundError for an absent or unowned row,
         EntityConflictError when the row is no canon, or
         CanonConflictError while other volumes reference it.
         """
-        entity = await self.entities.get(entity_id)
+        # Locked FOR UPDATE before the blocker recount (Greptile F1): a
+        # concurrent overlay create on this canon row waits for this
+        # commit and then answers against a volume row, never leaving
+        # ``overrides_entity_id`` pointing into a book it does not shadow
+        # in. The recount under the lock is the point - a lock taken
+        # after the check would change nothing.
+        entity = await self.entities.locked(entity_id)
         if entity is None:
             raise NotFoundError("entity not found")
         if entity.series_id is None:
@@ -806,14 +837,25 @@ class EntityMixin(KnowledgeServiceBase):
         if target.series_id != entity.series_id:
             raise InvalidDemoteTargetError
         blockers, _referenced, _has_overlay, _canon_relations = await self._canon_reference_counts(
-            entity.id, exclude_novel_id=target.id
+            entity.id, exclude_novel_id=target.id, target_overlay_blocks=True
         )
         if blockers:
-            raise CanonConflictError(
-                "series canon is still referenced by other volumes",
-                canon_count=1,
-                blockers=blockers,
-            )
+            # The target's own overlay blocks too (Greptile F2): demoting
+            # the canon into the volume whose overlay shadows it would
+            # leave both versions effective there. The blockers payload
+            # names the target volume; the sentence says so when it is
+            # the (or a) blocker. The target's relations stay valid - an
+            # edge into the row lands in the same book either way.
+            target_blocked = any(blocker["novel_id"] == str(target.id) for blocker in blockers)
+            if target_blocked and len(blockers) == 1:
+                message = "series canon is still referenced by the demote target volume"
+            elif target_blocked:
+                message = (
+                    "series canon is still referenced by the demote target volume and other volumes"
+                )
+            else:
+                message = "series canon is still referenced by other volumes"
+            raise CanonConflictError(message, canon_count=1, blockers=blockers)
         series_id = entity.series_id
         entity.series_id = None
         entity.novel_id = target.id
@@ -838,7 +880,13 @@ class EntityMixin(KnowledgeServiceBase):
         Raise NotFoundError for an absent or unowned novel or canon row.
         """
         novel = await self._own_novel(novel_id)
-        canon_entity = await self.entities.get(canon_entity_id)
+        # The canon row is locked FOR UPDATE before ownership is
+        # rechecked under it (Greptile F1): a concurrent demote,
+        # promote, delete or merge of the row waits for this commit - or
+        # committed first, and the recheck below answers against the
+        # row's new owner. Without the lock both writes succeed and the
+        # overlay points at a row that is no longer series canon.
+        canon_entity = await self.entities.locked(canon_entity_id)
         if canon_entity is None:
             raise NotFoundError("entity not found")
         if canon_entity.series_id is None or novel.series_id != canon_entity.series_id:

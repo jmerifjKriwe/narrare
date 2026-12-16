@@ -221,10 +221,19 @@ async def test_series_canon_blockers_ignore_target_and_series_internal_edges() -
                 "relation_count": 1,
             }
         ]
-        # Demoting into Vol 2 instead: Vol 2's overlay and edge stay valid
-        # there; Vol 1's edge into the canon is the only blocker.
+        # Demoting into Vol 2 instead (Greptile F2): Vol 2's overlay now
+        # blocks too — landing the canon under its own shadow would
+        # leave both versions effective — while Vol 2's edge stays
+        # valid where the row lands; Vol 1's edge blocks as before.
         own = await repo.series_canon_blockers(seed.series_id, seed.vol2_id)
-        assert own.pairs == ((seed.vol1_id, 1),)
+        assert set(own.pairs) == {(seed.vol1_id, 1), (seed.vol2_id, 1)}
+        own_dicts = {str(row["novel_id"]): row for row in own.to_dicts()}
+        assert own_dicts[str(seed.vol2_id)] == {
+            "novel_id": str(seed.vol2_id),
+            "count": 1,
+            "overlay_count": 1,
+            "relation_count": 0,
+        }
 
 
 async def test_demote_all_series_canon_refuses_while_blockers_and_moves_when_clear() -> None:
@@ -234,6 +243,14 @@ async def test_demote_all_series_canon_refuses_while_blockers_and_moves_when_cle
         with pytest.raises(CanonBlockedError) as refused:
             await repo.demote_all_series_canon(seed.series_id, seed.vol1_id)
         assert refused.value.blockers.pairs == ((seed.vol2_id, 2),)
+        # Into Vol 2 the target's own overlay blocks as well (Greptile
+        # F2): the refusal names the target volume beside Vol 1's edge.
+        with pytest.raises(CanonBlockedError) as refused_own:
+            await repo.demote_all_series_canon(seed.series_id, seed.vol2_id)
+        assert set(refused_own.value.blockers.pairs) == {
+            (seed.vol1_id, 1),
+            (seed.vol2_id, 1),
+        }
         # Nothing moved: the canon still stands in the series.
         assert await repo.count_for_series(seed.series_id) == 2
         await session.rollback()
