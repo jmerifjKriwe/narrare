@@ -147,9 +147,10 @@ async def list_prompt_revisions(
     service: ServiceDep,
     key: Annotated[str, Path(min_length=1)],
     novel_id: UUID | None = None,
+    series_id: UUID | None = None,
 ) -> list[PromptRevisionSummary]:
-    """The scope's revision history, newest first, summaries only."""
-    return await service.revisions(key, novel_id)
+    """One scope's revision history, newest first, summaries only."""
+    return await service.revisions(key, novel_id, series_id=series_id)
 
 
 @router.get(

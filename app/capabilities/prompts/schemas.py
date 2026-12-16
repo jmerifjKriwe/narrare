@@ -83,11 +83,14 @@ class PromptRevisionSummary(BaseModel):
     ``is_active`` names the revision whose text the scope currently
     saves — the newest one, and only while its content is the override
     in force. ``restored_from`` is set on a restore's own new revision.
+    ``novel_id``/``series_id`` name the revision's own scope: a novel's,
+    a series', or neither for the global tier.
     """
 
     id: UUID
     prompt_key: str
     novel_id: UUID | None
+    series_id: UUID | None
     content_hash: str
     source: Literal["save", "restore", "backfill"]
     restored_from: UUID | None

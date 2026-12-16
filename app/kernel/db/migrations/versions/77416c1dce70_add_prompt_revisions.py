@@ -12,9 +12,10 @@ the override rows, additive only, plus a backfill.
   ``prompt_templates``, so resetting an override cannot cascade the
   history away with it.
 
-Backfill: every live override becomes one ``backfill`` revision stamped
-with its row's ``updated_at``, so the text current at upgrade time is not
-lost on the first save afterwards.
+The baseline backfill is not here but one step later
+(``dd4b8de714ac``): in the merged history this step can run before or after
+the series tier, and a backfill that knew one scope would file a series
+override under the global tier.
 
 The models carry the same change in the same commit
 (``app/kernel/prompts/models.py``), so the models-vs-history gate stays
@@ -78,20 +79,6 @@ def upgrade() -> None:
         "prompt_revisions",
         ["user_id", "prompt_key", "novel_id", "created_at"],
         unique=False,
-    )
-    # One backfill revision per live override, stamped with the row's own
-    # updated_at; the hash is the text's UTF-8 SHA-256, the same value
-    # content_hash() computes in Python.
-    op.execute(
-        """
-        INSERT INTO prompt_revisions
-            (id, user_id, novel_id, prompt_key, content, content_hash,
-             source, restored_from, created_at)
-        SELECT gen_random_uuid(), user_id, novel_id, prompt_key, content,
-               encode(sha256(convert_to(content, 'UTF8')), 'hex'),
-               'backfill', NULL, updated_at
-        FROM prompt_templates
-        """
     )
 
 

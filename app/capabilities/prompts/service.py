@@ -240,6 +240,7 @@ def _revision_summary(row: PromptRevision, *, is_active: bool) -> PromptRevision
         id=row.id,
         prompt_key=row.prompt_key,
         novel_id=row.novel_id,
+        series_id=row.series_id,
         content_hash=row.content_hash,
         source=cast("Literal['save', 'restore', 'backfill']", row.source),
         restored_from=row.restored_from,
@@ -548,33 +549,46 @@ class PromptService:
         await self._repository().delete(key, novel_id, series_id=series_id)
         await self.session.commit()
 
-    async def _active_id(self, key: str, novel_id: UUID | None) -> UUID | None:
+    async def _active_id(
+        self, key: str, novel_id: UUID | None = None, *, series_id: UUID | None = None
+    ) -> UUID | None:
         """The newest revision's id when its text is the override in force.
 
         One newest revision beside the override row of exactly this scope:
         the marker needs their two facts, never the whole history.
         """
-        newest = await self._revision_repository().newest(key, novel_id)
+        newest = await self._revision_repository().newest(key, novel_id, series_id=series_id)
         if newest is None:
             return None
-        current = await self._repository().row(key, novel_id)
+        current = await self._repository().row(key, novel_id, series_id=series_id)
         if current is None or content_hash(current.content) != newest.content_hash:
             return None
         return newest.id
 
-    async def revisions(self, key: str, novel_id: UUID | None) -> list[PromptRevisionSummary]:
-        """The scope's revision history, newest first, summaries only.
+    async def revisions(
+        self, key: str, novel_id: UUID | None = None, *, series_id: UUID | None = None
+    ) -> list[PromptRevisionSummary]:
+        """One scope's revision history, newest first, summaries only.
 
-        A read like ``detail``/``diff``: the key must exist and a
-        ``novel_id`` must be the user's own, but scopability is not
-        refused — a scope nobody saved into simply has no history, and
-        a reset scope keeps listing what it saved before.
+        The history names the exact tier being edited — a novel's, a
+        series', or the global tier's — never the tier a read would
+        resolve to: both ids at once are the named refusal. Like
+        ``detail``/``diff`` the key must exist and a named scope must be
+        the caller's own, but scopability is not refused: a scope nobody
+        saved into simply has no history, and a reset scope keeps listing
+        what it saved before.
         """
         self._spec(key)
+        if novel_id is not None and series_id is not None:
+            raise PromptRefusedError(
+                "series-scope", "a history names one scope: a novel or a series, not both"
+            )
         if novel_id is not None:
             await self._require_novel(novel_id)
-        rows = await self._revision_repository().list_for(key, novel_id)
-        active_id = await self._active_id(key, novel_id)
+        if series_id is not None:
+            await self._require_series(series_id)
+        rows = await self._revision_repository().list_for(key, novel_id, series_id=series_id)
+        active_id = await self._active_id(key, novel_id, series_id=series_id)
         return [_revision_summary(row, is_active=row.id == active_id) for row in rows]
 
     async def compare_revisions(
@@ -584,8 +598,9 @@ class PromptService:
 
         An unknown or foreign id — or one naming another key's
         revision — reads as not found; two revisions of different
-        scopes, or the same revision twice, are the named
-        ``revision-scope`` refusal.
+        scopes (a novel's against a series' or the global tier's), or
+        the same revision twice, are the named ``revision-scope``
+        refusal.
         """
         self._spec(key)
         repository = self._revision_repository()
@@ -595,11 +610,15 @@ class PromptService:
         second = await repository.get(to_id)
         if second is None or second.prompt_key != key:
             raise PromptNotFoundError(f"unknown prompt revision: '{to_id}'")
-        if from_id == to_id or first.novel_id != second.novel_id:
+        if (
+            from_id == to_id
+            or first.novel_id != second.novel_id
+            or first.series_id != second.series_id
+        ):
             raise PromptRefusedError(
                 "revision-scope", "compare two different revisions of one scope"
             )
-        active_id = await self._active_id(key, first.novel_id)
+        active_id = await self._active_id(key, first.novel_id, series_id=first.series_id)
         return PromptRevisionCompare(
             first=_revision_text(first, is_active=first.id == active_id),
             second=_revision_text(second, is_active=second.id == active_id),
@@ -619,22 +638,23 @@ class PromptService:
         revision = await self._revision_repository().get(revision_id)
         if revision is None or revision.prompt_key != key:
             raise PromptNotFoundError(f"unknown prompt revision: '{revision_id}'")
-        current = await self._repository().row(key, revision.novel_id)
+        current = await self._repository().row(key, revision.novel_id, series_id=revision.series_id)
         if current is not None and current.content == revision.content:
             # The text is already in force: an idempotent no-op. No write, so
             # the override's timestamp stays; no revision, since nothing
             # changed; and no gate run against a text nobody changes.
-            return await self.detail(key, revision.novel_id)
-        await self.validate(key, revision.content, revision.novel_id)
+            return await self.detail(key, revision.novel_id, series_id=revision.series_id)
+        await self.validate(key, revision.content, revision.novel_id, series_id=revision.series_id)
         await self._repository().save(
             key,
             revision.content,
             revision.novel_id,
+            series_id=revision.series_id,
             source="restore",
             restored_from=revision.id,
         )
         await self.session.commit()
-        return await self.detail(key, revision.novel_id)
+        return await self.detail(key, revision.novel_id, series_id=revision.series_id)
 
     async def preview(
         self,

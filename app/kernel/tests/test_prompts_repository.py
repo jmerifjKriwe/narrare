@@ -15,7 +15,7 @@ from sqlalchemy import inspect, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
-from app.kernel.contracts.models import Novel
+from app.kernel.contracts.models import Novel, Series
 from app.kernel.db.base import Base
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
@@ -50,8 +50,20 @@ async def seed_novel(session: AsyncSession, user_id: UUID, title: str) -> Novel:
     return novel
 
 
+async def seed_series(session: AsyncSession, user_id: UUID, title: str) -> Series:
+    """The series row a series-scoped override's foreign key reaches."""
+    series = Series(user_id=user_id, title=title)
+    session.add(series)
+    await session.flush()
+    return series
+
+
 async def revision_texts(
-    session: AsyncSession, user_id: UUID, prompt_key: str, novel_id: UUID | None
+    session: AsyncSession,
+    user_id: UUID,
+    prompt_key: str,
+    novel_id: UUID | None = None,
+    series_id: UUID | None = None,
 ) -> list[str]:
     """The scope's revision texts, newest first.
 
@@ -66,6 +78,9 @@ async def revision_texts(
             PromptRevision.novel_id.is_(None)
             if novel_id is None
             else PromptRevision.novel_id == novel_id,
+            PromptRevision.series_id.is_(None)
+            if series_id is None
+            else PromptRevision.series_id == series_id,
         )
         .order_by(PromptRevision.created_at.desc(), PromptRevision.id.desc())
     )
@@ -384,10 +399,40 @@ async def test_newest_reads_only_the_latest_revision_of_its_scope() -> None:
         assert await PromptRevisionRepository(session, OTHER).newest("chat.ask", None) is None
 
 
+@pytest.mark.usefixtures("two_users")
+async def test_a_series_save_keeps_its_revisions_in_the_series_scope() -> None:
+    """Verify the series tier's history is its own: never the global scope's.
+
+    A series save that filed its revision under ``novel_id`` NULL would
+    read as a global revision — and restoring it would write a global
+    override over every book of the user.
+    """
+    async with Session() as session:
+        series_id = (await seed_series(session, OWNER, "Echo")).id
+        repo = PromptTemplateRepository(session, OWNER)
+        await repo.save("chat.ask", "global words", None)
+        await repo.save("chat.ask", "series words", None, series_id=series_id)
+        await repo.save("chat.ask", "series words two", None, series_id=series_id)
+        await session.commit()
+
+    async with Session() as session:
+        revisions = PromptRevisionRepository(session, OWNER)
+        assert await revision_texts(session, OWNER, "chat.ask") == ["global words"]
+        series_rows = await revisions.list_for("chat.ask", series_id=series_id)
+        assert [row.content_hash for row in series_rows] == [
+            content_hash("series words two"),
+            content_hash("series words"),
+        ]
+        newest = await revisions.newest("chat.ask", series_id=series_id)
+        assert newest is not None
+        assert newest.content_hash == content_hash("series words two")
+
+
 PROMPT_REVISION_COLUMNS = {
     "id",
     "user_id",
     "novel_id",
+    "series_id",
     "prompt_key",
     "content",
     "content_hash",

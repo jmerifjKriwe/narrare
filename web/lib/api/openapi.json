@@ -5589,7 +5589,7 @@
         "type": "object"
       },
       "PromptRevisionSummary": {
-        "description": "One stored revision without its text: the history list's row.\n\n``is_active`` names the revision whose text the scope currently\nsaves — the newest one, and only while its content is the override\nin force. ``restored_from`` is set on a restore's own new revision.",
+        "description": "One stored revision without its text: the history list's row.\n\n``is_active`` names the revision whose text the scope currently\nsaves — the newest one, and only while its content is the override\nin force. ``restored_from`` is set on a restore's own new revision.\n``novel_id``/``series_id`` name the revision's own scope: a novel's,\na series', or neither for the global tier.",
         "properties": {
           "content_hash": {
             "title": "Content Hash",
@@ -5637,6 +5637,18 @@
             ],
             "title": "Restored From"
           },
+          "series_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Id"
+          },
           "source": {
             "enum": [
               "save",
@@ -5651,6 +5663,7 @@
           "id",
           "prompt_key",
           "novel_id",
+          "series_id",
           "content_hash",
           "source",
           "restored_from",
@@ -5713,6 +5726,18 @@
             ],
             "title": "Restored From"
           },
+          "series_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Id"
+          },
           "source": {
             "enum": [
               "save",
@@ -5727,6 +5752,7 @@
           "id",
           "prompt_key",
           "novel_id",
+          "series_id",
           "content_hash",
           "source",
           "restored_from",
@@ -16510,7 +16536,7 @@
     },
     "/api/prompts/{key}/revisions": {
       "get": {
-        "description": "The scope's revision history, newest first, summaries only.",
+        "description": "One scope's revision history, newest first, summaries only.",
         "operationId": "list_prompt_revisions_api_prompts__key__revisions_get",
         "parameters": [
           {
@@ -16538,6 +16564,23 @@
                 }
               ],
               "title": "Novel Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "series_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Series Id"
             }
           }
         ],

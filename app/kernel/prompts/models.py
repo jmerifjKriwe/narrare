@@ -118,14 +118,22 @@ class PromptTemplate(UserOwned):
 class PromptRevision(UserOwned):
     """One immutable save of an override: the text history of a scope.
 
-    Keyed by scope values (user, prompt key, novel tier), never by a
-    foreign key to the override row — deleting the override (a reset)
-    must leave the history readable and restorable. Rows are only ever
-    inserted; restore writes a new row, never rewrites one.
+    Keyed by scope values (user, prompt key, novel or series tier), never
+    by a foreign key to the override row — deleting the override (a
+    reset) must leave the history readable and restorable. Rows are only
+    ever inserted; restore writes a new row, never rewrites one.
+
+    A revision lives in exactly one scope, like the override it saved
+    (Contract 2.6): a series revision under the global scope would
+    restore as a global override over every book of the user.
     """
 
     __tablename__ = "prompt_revisions"
     __table_args__ = (
+        CheckConstraint(
+            "novel_id IS NULL OR series_id IS NULL",
+            name="at_most_one_scope",
+        ),
         Index(
             "ix_prompt_revisions_user_id_prompt_key_novel_id_created_at",
             "user_id",
@@ -136,7 +144,14 @@ class PromptRevision(UserOwned):
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
-    novel_id: Mapped[UUID | None] = mapped_column(Uuid, ForeignKey("novels.id", ondelete="CASCADE"))
+    novel_id: Mapped[UUID | None] = mapped_column(
+        Uuid, ForeignKey("novels.id", ondelete="CASCADE"), index=True
+    )
+    # The series tier (Contract 2.6), the override table's own shape: a
+    # series going away takes its revisions with it.
+    series_id: Mapped[UUID | None] = mapped_column(
+        Uuid, ForeignKey("series.id", ondelete="CASCADE"), index=True
+    )
     prompt_key: Mapped[str] = mapped_column(String(80))
     content: Mapped[str] = mapped_column(Text)
     content_hash: Mapped[str] = mapped_column(String(64))
@@ -339,8 +354,9 @@ class PromptTemplateRepository(ScopedRepository[PromptTemplate]):
             await PromptRevisionRepository(self.session, self.user_id).record(
                 prompt_key,
                 content,
-                novel_id,
                 source,
+                novel_id=novel_id,
+                series_id=series_id,
                 restored_from=restored_from,
             )
         return row
@@ -374,16 +390,24 @@ class PromptRevisionRepository(ScopedRepository[PromptRevision]):
         self,
         prompt_key: str,
         content: str,
-        novel_id: UUID | None,
         source: str,
+        *,
+        novel_id: UUID | None = None,
+        series_id: UUID | None = None,
         restored_from: UUID | None = None,
         created_at: datetime | None = None,
     ) -> PromptRevision:
-        """Append one revision of the scope, hashed over its text alone."""
+        """Append one revision of the scope, hashed over its text alone.
+
+        The scope is the saved override's own: ``novel_id`` for one book,
+        ``series_id`` for one series, neither for the global tier — never
+        a series revision filed under the global scope.
+        """
         revision = PromptRevision(
             user_id=self.user_id,
             prompt_key=prompt_key,
             novel_id=novel_id,
+            series_id=series_id,
             content=content,
             content_hash=content_hash(content),
             source=source,
@@ -394,37 +418,46 @@ class PromptRevisionRepository(ScopedRepository[PromptRevision]):
         await self.session.flush()
         return revision
 
-    def _scope(self, prompt_key: str, novel_id: UUID | None) -> list[ColumnElement[bool]]:
-        """The WHERE parts naming one exact scope: a novel, or the global tier."""
-        return [
-            PromptRevision.prompt_key == prompt_key,
-            PromptRevision.novel_id.is_(None)
-            if novel_id is None
-            else PromptRevision.novel_id == novel_id,
-        ]
+    def _scope(
+        self, prompt_key: str, novel_id: UUID | None, series_id: UUID | None
+    ) -> list[ColumnElement[bool]]:
+        """The WHERE parts naming one exact scope: a novel, a series, or the
+        global tier (the override repository's own rule)."""
+        parts: list[ColumnElement[bool]] = [PromptRevision.prompt_key == prompt_key]
+        if novel_id is not None:
+            parts.append(PromptRevision.novel_id == novel_id)
+        elif series_id is not None:
+            parts.append(PromptRevision.series_id == series_id)
+        else:
+            parts.extend([PromptRevision.novel_id.is_(None), PromptRevision.series_id.is_(None)])
+        return parts
 
-    def _newest_first(self, prompt_key: str, novel_id: UUID | None):
+    def _newest_first(self, prompt_key: str, novel_id: UUID | None, series_id: UUID | None):
         """The scope's revisions, newest first (id breaks timestamp ties), the
         texts unloaded: a summary needs the hash, not the body."""
         return (
             self.query()
             .options(defer(PromptRevision.content))
-            .where(*self._scope(prompt_key, novel_id))
+            .where(*self._scope(prompt_key, novel_id, series_id))
             .order_by(PromptRevision.created_at.desc(), PromptRevision.id.desc())
         )
 
-    async def list_for(self, prompt_key: str, novel_id: UUID | None) -> list[PromptRevision]:
+    async def list_for(
+        self, prompt_key: str, novel_id: UUID | None = None, *, series_id: UUID | None = None
+    ) -> list[PromptRevision]:
         """The scope's revisions, newest first; the texts stay unloaded."""
-        statement = self._newest_first(prompt_key, novel_id)
+        statement = self._newest_first(prompt_key, novel_id, series_id)
         return list((await self.session.scalars(statement)).all())
 
-    async def newest(self, prompt_key: str, novel_id: UUID | None) -> PromptRevision | None:
+    async def newest(
+        self, prompt_key: str, novel_id: UUID | None = None, *, series_id: UUID | None = None
+    ) -> PromptRevision | None:
         """The scope's latest revision — the one the active marker names.
 
         One row, never the whole history: the compare read needs the newest
         revision's id and hash beside the two texts it was asked for.
         """
-        statement = self._newest_first(prompt_key, novel_id).limit(1)
+        statement = self._newest_first(prompt_key, novel_id, series_id).limit(1)
         return await self.session.scalar(statement)
 
     async def get(self, revision_id: UUID) -> PromptRevision | None:

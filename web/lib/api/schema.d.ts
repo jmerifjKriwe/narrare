@@ -1245,7 +1245,7 @@ export interface paths {
         };
         /**
          * List Prompt Revisions
-         * @description The scope's revision history, newest first, summaries only.
+         * @description One scope's revision history, newest first, summaries only.
          */
         get: operations["list_prompt_revisions_api_prompts__key__revisions_get"];
         put?: never;
@@ -5422,6 +5422,8 @@ export interface components {
          *     ``is_active`` names the revision whose text the scope currently
          *     saves — the newest one, and only while its content is the override
          *     in force. ``restored_from`` is set on a restore's own new revision.
+         *     ``novel_id``/``series_id`` name the revision's own scope: a novel's,
+         *     a series', or neither for the global tier.
          */
         PromptRevisionSummary: {
             /** Content Hash */
@@ -5444,6 +5446,8 @@ export interface components {
             prompt_key: string;
             /** Restored From */
             restored_from: string | null;
+            /** Series Id */
+            series_id: string | null;
             /**
              * Source
              * @enum {string}
@@ -5477,6 +5481,8 @@ export interface components {
             prompt_key: string;
             /** Restored From */
             restored_from: string | null;
+            /** Series Id */
+            series_id: string | null;
             /**
              * Source
              * @enum {string}
@@ -11379,6 +11385,7 @@ export interface operations {
         parameters: {
             query?: {
                 novel_id?: string | null;
+                series_id?: string | null;
             };
             header?: never;
             path: {

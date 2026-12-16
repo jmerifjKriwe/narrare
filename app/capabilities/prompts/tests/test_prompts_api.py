@@ -574,13 +574,15 @@ async def test_racing_saves_of_the_same_text_leave_one_new_revision(
 
 
 async def _list_revisions(
-    client: AsyncClient, novel_id: UUID | None = None
+    client: AsyncClient, novel_id: UUID | None = None, series_id: UUID | None = None
 ) -> list[dict[str, Any]]:
-    """The scope's revision summaries, in wire order."""
-    response = await client.get(
-        f"/api/prompts/{CONTINUATION}/revisions",
-        params={"novel_id": str(novel_id)} if novel_id is not None else None,
-    )
+    """The scope's revision summaries, in wire order: a novel's, a series', or the global tier's."""
+    scope: dict[str, str] = {}
+    if novel_id is not None:
+        scope["novel_id"] = str(novel_id)
+    if series_id is not None:
+        scope["series_id"] = str(series_id)
+    response = await client.get(f"/api/prompts/{CONTINUATION}/revisions", params=scope or None)
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -627,7 +629,7 @@ async def test_revisions_are_user_and_scope_scoped() -> None:
     await seed_user(other)
     async with Session() as session:
         await PromptRevisionRepository(session, other).record(
-            CONTINUATION, "Foreign: {{ tail }}", None, "save"
+            CONTINUATION, "Foreign: {{ tail }}", "save"
         )
         await session.commit()
 
@@ -639,6 +641,58 @@ async def test_revisions_are_user_and_scope_scoped() -> None:
         novel_rows = await _list_revisions(client, novel_id)
         assert [row["content_hash"] for row in novel_rows] == [content_hash("Novel: {{ tail }}")]
         assert novel_rows[0]["novel_id"] == str(novel_id)
+
+
+async def test_a_series_override_keeps_its_history_in_the_series_scope() -> None:
+    """Series saves list, restore and outlive their reset in the series scope only.
+
+    The series revision answers with ``series_id`` and no novel; the
+    global tier's history does not list it; restoring writes the series
+    tier back, also after the series reset; and a revision of the global
+    tier does not compare against one of the series tier.
+    """
+    series_id = await _series()
+    async with _client() as client:
+        first = "Series one: {{ novel_title }}"
+        second = "Series two: {{ novel_title }}"
+        for text in (first, second):
+            saved = await client.put(
+                f"/api/prompts/{CONTINUATION}",
+                json={"content": text, "series_id": str(series_id)},
+            )
+            assert saved.status_code == 200, saved.text
+        series_rows = await _list_revisions(client, series_id=series_id)
+        assert [row["content_hash"] for row in series_rows] == [
+            content_hash(second),
+            content_hash(first),
+        ]
+        assert all(
+            row["series_id"] == str(series_id) and row["novel_id"] is None for row in series_rows
+        )
+        assert await _list_revisions(client) == []
+
+        older = series_rows[1]["id"]
+        restored = await client.post(f"/api/prompts/{CONTINUATION}/revisions/{older}/restore")
+        assert restored.status_code == 200, restored.text
+        assert restored.json()["override"] == {"scope": "series", "content": first}
+
+        reset = await client.delete(
+            f"/api/prompts/{CONTINUATION}", params={"series_id": str(series_id)}
+        )
+        assert reset.status_code == 204
+        assert len(await _list_revisions(client, series_id=series_id)) == 3
+        restored = await client.post(f"/api/prompts/{CONTINUATION}/revisions/{older}/restore")
+        assert restored.status_code == 200, restored.text
+        assert restored.json()["override"]["scope"] == "series"
+
+        await _put(client, "Global: {{ tail }}")
+        global_id = (await _list_revisions(client))[0]["id"]
+        crossed = await client.get(
+            f"/api/prompts/{CONTINUATION}/revisions/compare",
+            params={"from": global_id, "to": older},
+        )
+        assert crossed.status_code == 422
+        assert crossed.json()["detail"]["reason"] == "revision-scope"
 
 
 async def test_compare_returns_both_texts_in_parameter_order() -> None:
@@ -666,7 +720,7 @@ async def test_compare_refuses_other_scope_and_unknown_or_foreign_ids() -> None:
     await seed_user(other)
     async with Session() as session:
         foreign = await PromptRevisionRepository(session, other).record(
-            CONTINUATION, "Foreign: {{ tail }}", None, "save"
+            CONTINUATION, "Foreign: {{ tail }}", "save"
         )
         foreign_id = foreign.id
         await session.commit()
@@ -746,7 +800,7 @@ async def test_restore_of_now_invalid_text_is_refused_and_changes_nothing() -> N
     """
     async with Session() as session:
         invalid = await PromptRevisionRepository(session, LOCAL_USER_ID).record(
-            CONTINUATION, "Hello {{ nope }}", None, "save"
+            CONTINUATION, "Hello {{ nope }}", "save"
         )
         invalid_id = invalid.id
         await session.commit()
@@ -816,7 +870,7 @@ async def test_restoring_the_text_in_force_runs_no_gate() -> None:
             )
         )
         stale_revision = await PromptRevisionRepository(session, LOCAL_USER_ID).record(
-            CONTINUATION, stale, None, "save"
+            CONTINUATION, stale, "save"
         )
         stale_id = stale_revision.id
         await session.commit()
