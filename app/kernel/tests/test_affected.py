@@ -1,7 +1,7 @@
 """The resolver's contract: one answer per set of changed paths, and every
 fallback says why. Mapping tests pin the path tables against a fixed
 capability set; one test guards the real checkout's suite discovery (the
-seven capability suites plus the shell suite). The git-backed tests and
+eight capability suites plus the shell suite). The git-backed tests and
 every CLI mode run against a miniature repository built in tmp_path, so the
 fixture, not Narrare, is what changes.
 """
@@ -409,13 +409,14 @@ def test_paths_shell_prints_the_shell_suite_dir(tmp_path: Path) -> None:
     assert "scope shell: e2e/shell/" in run(["--paths", "shell"], stderr=True)
 
 
-def test_the_real_checkout_discovers_all_eight_suites(
+def test_the_real_checkout_discovers_all_nine_suites(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.chdir(REPO_ROOT)
     expected = {
         "chat",
         "knowledge",
+        "notes",
         "planning",
         "prompts",
         "settings",

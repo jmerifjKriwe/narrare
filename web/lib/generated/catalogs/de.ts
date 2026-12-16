@@ -5,6 +5,7 @@
 import type { Catalog } from "../catalogs";
 import de_central from "../../../../i18n/de.json";
 import de_knowledge from "../../../../app/capabilities/knowledge/web/i18n/de.json";
+import de_notes from "../../../../app/capabilities/notes/web/i18n/de.json";
 import de_planning from "../../../../app/capabilities/planning/web/i18n/de.json";
 import de_prompts from "../../../../app/capabilities/prompts/web/i18n/de.json";
 import de_settings from "../../../../app/capabilities/settings/web/i18n/de.json";
@@ -14,6 +15,7 @@ import de_writing from "../../../../app/capabilities/writing/web/i18n/de.json";
 const de_merged = {
   ...de_central,
   ...de_knowledge,
+  ...de_notes,
   ...de_planning,
   ...de_prompts,
   ...de_settings,

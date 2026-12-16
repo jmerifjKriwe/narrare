@@ -118,8 +118,8 @@ change touches and runs in parallel, one runner per capability. A push to
 `main` owes no E2E — the merge tree is the tree the PR tested — and the nightly
 runs every suite, covering direct pushes too, when `main` moved.
 
-**Suite discovery.** All seven capability suites are back: `chat`, `knowledge`,
-`planning`, `prompts`, `settings`, `setup` and `writing`. Chat's suite is not a
+**Suite discovery.** All eight capability suites are back: `chat`, `knowledge`,
+`notes`, `planning`, `prompts`, `settings`, `setup` and `writing`. Chat's suite is not a
 chat screen; it proves the built shell, API, database, retrieval and SSE
 contract. The writing suite carries the chat dock UI leg
 (`app/capabilities/writing/e2e/test_chat_dock_e2e.py`). The shell suite

@@ -1,0 +1,8 @@
+# Facts only (spec §4): every field is read by at least two generated views —
+# app/generated/capabilities.py, web/lib/generated/capabilities.ts and
+# docs/user/INDEX.md. Behaviour, schemas and prompts never go here.
+id: notes
+title: notes.heading # i18n key; add it to web/i18n/<locale>.json for every catalog
+path: /notes
+needs: []
+nav: true # the shell rail's Notes door is the global entry; the generated nav view carries the same fact
