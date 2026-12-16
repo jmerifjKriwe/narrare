@@ -114,8 +114,10 @@ def _stop_the_shared_web() -> Iterator[None]:
     yield
     from app.kernel.testing.stack import stop_capability_stacks, stop_shared_web
 
-    stop_capability_stacks()
-    stop_shared_web()
+    try:
+        stop_capability_stacks()
+    finally:
+        stop_shared_web()
 
 
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
