@@ -91,6 +91,7 @@ def test_the_usage_page_shows_the_empty_state_then_the_model_test_call(
     expect(page.get_by_role("heading", name=BY_MODEL)).to_be_visible()
     model_row = _model_row(page, "llama3:8b")
     expect(model_row).to_be_visible()
+    expect(model_row).to_have_attribute("data-provider-kind", "fake")
     expect(model_row).to_contain_text("fake")
     calls_text = row.locator("td").nth(0).inner_text().replace(".", "").replace(",", "")
     assert int(calls_text) >= 1

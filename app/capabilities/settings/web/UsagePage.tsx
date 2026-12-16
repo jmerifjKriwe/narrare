@@ -265,7 +265,7 @@ export function UsagePage() {
             </div>
           </div>
         ) : data !== undefined ? (
-          data.by_task.length === 0 ? (
+          data.by_task.length === 0 && data.by_model.length === 0 ? (
             <p className="rounded-[var(--radius-surface)] border border-border bg-surface-container-lowest px-4 py-6 text-body text-muted">
               {t("settings.usage.empty")}
             </p>

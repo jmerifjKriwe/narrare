@@ -244,6 +244,7 @@ async def test_summary_by_model_groups_and_never_counts_another_user() -> None:
             session,
             model="model-beta",
             provider_kind="openai",
+            status=ERROR,
             input_tokens=1_000,
             output_tokens=500,
             cost_usd=None,
@@ -272,12 +273,14 @@ async def test_summary_by_model_groups_and_never_counts_another_user() -> None:
     assert alpha.priced_calls == 2
     assert alpha.unpriced_calls == 0
     assert beta.calls == 1
+    assert beta.errors == 1
     assert beta.input_tokens == 1_000
     assert beta.output_tokens == 500
     assert beta.cost_usd is None
     assert beta.priced_calls == 0
     assert beta.unpriced_calls == 1
     assert sum(group.calls for group in summary.by_model) == summary.totals.calls == 3
+    assert summary.totals.errors == 1
 
 
 @pytest.mark.usefixtures("users")

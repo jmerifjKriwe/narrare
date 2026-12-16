@@ -818,8 +818,10 @@ async def usage_for_runs(
 ) -> dict[UUID, UsageFacts]:
     """One usage record per run, derived from the audit in a single read:
     calls counted once under the section 6.3 predicate, errors are rows
-    recorded as failed, and each figure sums under the strict reading
-    (see _sum_or_none)."""
+    recorded as failed, and each figure sums under the ``strict``
+    reading (see _sum_or_none): strict (the default) nulls the figure
+    when any counted call lacks it; ``strict=False`` sums the known
+    values (contract 2.8's O2 reading)."""
     calls = await calls_for_runs(session, user_id, pairs)
     return facts_for_calls(pairs, calls, strict=strict)
 
@@ -851,7 +853,9 @@ def facts_for_calls(
 
 def usage_facts_for(rows: Sequence[RunCallFacts], *, strict: bool = True) -> UsageFacts:
     """One run's usage record from its attributed call facts, summed under
-    the strict reading (see _sum_or_none)."""
+    the ``strict`` reading (see _sum_or_none): strict (the default)
+    nulls the figure when any counted call lacks it; ``strict=False``
+    sums the known values (contract 2.8's O2 reading)."""
     input_tokens = _sum_or_none([row.input_tokens for row in rows], strict=strict)
     output_tokens = _sum_or_none([row.output_tokens for row in rows], strict=strict)
     cost = _sum_or_none([row.cost_usd for row in rows], strict=strict)

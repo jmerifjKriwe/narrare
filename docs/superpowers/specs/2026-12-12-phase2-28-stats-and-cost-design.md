@@ -435,10 +435,12 @@ drift.
   **recommended**. (b) Add `(user_id, created_at)` with a migration in
   this wave (the 2026-11-09 D3, revisited): costs a write-side index
   on the audit hot path and the migration gate, justified only by a
-  measured scan problem. (Single head now `673054bb2970`: 2.1 landed its
+  measured scan problem. (Single head now `673054bb2970`: 2.1's
   `(user_id, run_id)` / `(user_id, job_id)` audit indexes
-  (`models.py:235-236`), and the O5 measurement re-checked against them;
-  a 2.8 revision would revise `673054bb2970`.)
+  (`models.py:235-236`) were present in the measured schema but inert
+  for this query — `summarise` filters by user and `created_at` and
+  groups by task/model, so neither index serves it; a 2.8 revision
+  would revise `673054bb2970`.)
 - **O6 — Neighbour surfaces.** (a) Leave the Shelf banner's statistics
   door — now a link to the writing statistics page — and writing
   activity untouched — **recommended**; the usage page is a cost view,
@@ -495,7 +497,9 @@ drift.
   2.1 §7 also
   proposed `(user_id, run_id)` / `(user_id, job_id)` indexes revising
   head `bed4cdecd2b1`; 2.1 has landed with them (single head now
-  `673054bb2970`), and O5's measurement re-checked against them. The
+  `673054bb2970`). They were present in the measured schema but inert
+  for this query, which filters by user and `created_at` and groups by
+  task/model. The
   evidence spec's deferral of a runs/stats read to
   2.8 (`2026-12-01-…:618,1027-1028`) is honoured by keeping the read
   reusable, not by expanding scope.

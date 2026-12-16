@@ -9317,7 +9317,7 @@
         "type": "object"
       },
       "UsageSummary": {
-        "description": "The summary payload: the period, its totals and the grouped rows.\n\nTotals are summed in Python from the by-task groups, so\n``sum(by_task.calls) == totals.calls`` holds by construction (and,\nthe groups partitioning the same rows, ``sum(by_model.calls)`` too).",
+        "description": "The summary payload: the period, its totals and the grouped rows.\n\nTotals are summed in Python from the by-task groups, so\n``sum(by_task.calls) == totals.calls`` holds by construction.",
         "properties": {
           "by_model": {
             "items": {
