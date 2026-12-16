@@ -59,7 +59,8 @@ async def test_untitled_untagged_capture_round_trips_as_other() -> None:
         assert created["title"] is None
         assert created["note_type"] == "other"
         assert created["tags"] == []
-        assert created["body"] == "a thought on a walk"
+        # Verbatim: surrounding whitespace is the writer's Markdown, kept.
+        assert created["body"] == "  a thought on a walk  "
 
         fetched = await client.get(f"/api/notes/{created['id']}")
         assert fetched.status_code == 200
@@ -162,7 +163,7 @@ async def test_update_normalizes_and_delete_removes() -> None:
         )
         assert updated.status_code == 200
         assert updated.json()["tags"] == ["new", "pacing"]
-        assert updated.json()["body"] == "second wording"
+        assert updated.json()["body"] == "  second wording  "
         assert updated.json()["title"] == "Draft thought"
 
         cleared = await client.patch(f"/api/notes/{created['id']}", json={"title": None})
@@ -188,3 +189,21 @@ async def test_updated_note_sorts_first() -> None:
 
         listed = await client.get("/api/notes")
         assert [row["id"] for row in listed.json()] == [first["id"], second["id"]]
+
+
+async def test_indented_code_block_round_trips_verbatim() -> None:
+    """A body starting with an indented code block keeps its indentation:
+    blankness is refused, meaningful Markdown whitespace is preserved
+    on create and on update (the M3 review finding)."""
+    async with _client() as client:
+        created = await _create(client, body="    example\n\nbody text")
+        assert created["body"] == "    example\n\nbody text"
+
+        fetched = await client.get(f"/api/notes/{created['id']}")
+        assert fetched.json()["body"] == "    example\n\nbody text"
+
+        updated = await client.patch(
+            f"/api/notes/{created['id']}", json={"body": "\n\n    code again"}
+        )
+        assert updated.status_code == 200
+        assert updated.json()["body"] == "\n\n    code again"

@@ -90,3 +90,44 @@ export function DeleteNoteDialog({
     </ConfirmDialog>
   );
 }
+/** The unsaved-changes confirm: switching notes with a dirty editor asks
+ *  first, in the same alertdialog shell as the delete — the safe answer
+ *  (keep writing) holds focus, the discard is the deliberate act. */
+export function DiscardNoteDialog({
+  openerId,
+  onCancel,
+  onConfirm,
+}: {
+  openerId: string;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const t = useTranslation();
+  const cancelRef = useRef<HTMLButtonElement | null>(null);
+  return (
+    <ConfirmDialog
+      title={t("notes.discardTitle")}
+      body={t("notes.discardBody")}
+      headingClassName={FORM_HEADING_CLASS}
+      badge={<ConfirmBadge icon="warning" />}
+      closeLabel={t("notes.closeLabel")}
+      openerId={openerId}
+      busy={false}
+      onClose={onCancel}
+      cancelRef={cancelRef as RefObject<HTMLButtonElement | null>}
+      scrimTestId="modal-scrim-discard-note"
+      panelClassName={`${CONFIRM_PANEL} [overscroll-behavior:contain]`}
+    >
+      <ConfirmFooter
+        busy={false}
+        confirmTitle={t("notes.discardTitle")}
+        busyLabel={t("notes.discardConfirm")}
+        confirmLabel={t("notes.discardConfirm")}
+        cancelLabel={t("notes.cancel")}
+        onCancel={onCancel}
+        onConfirm={onConfirm}
+        cancelRef={cancelRef as RefObject<HTMLButtonElement | null>}
+      />
+    </ConfirmDialog>
+  );
+}

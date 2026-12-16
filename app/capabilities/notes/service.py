@@ -51,10 +51,12 @@ def _validate_type(note_type: str) -> str:
 
 
 def _validate_body(body: str) -> str:
-    trimmed = body.strip()
-    if trimmed == "":
+    """Blank is refused, but the body itself is stored verbatim: leading
+    indentation is Markdown syntax (an indented code block), so trimming
+    here would silently change the document the preview showed."""
+    if body.strip() == "":
         raise NoteRefusedError("note body is empty")
-    return trimmed
+    return body
 
 
 def _normalize_tags(tags: Sequence[str]) -> list[str]:

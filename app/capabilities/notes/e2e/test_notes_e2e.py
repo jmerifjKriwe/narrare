@@ -95,7 +95,12 @@ def test_filters_narrow_through_chips_and_search(page: Page, installed: Stack) -
     expect(page.get_by_test_id(f"note-card-{idea['id']}")).to_be_visible()
 
     page.get_by_test_id("notes-type-all").click()
-    page.get_by_test_id("notes-search").fill("telegraph")
+    # Character-by-character typing: the input must stay mounted and
+    # focused across the refetches it triggers (the M1 review finding).
+    search = page.get_by_test_id("notes-search")
+    search.press_sequentially("telegraph")
+    expect(search).to_be_focused()
+    expect(search).to_have_value("telegraph")
     expect(page.get_by_test_id(f"note-card-{idea['id']}")).to_have_count(0)
     page.locator("[data-testid^='note-card-']").first.wait_for()
     assert len(list_notes(q="telegraph")) == 1

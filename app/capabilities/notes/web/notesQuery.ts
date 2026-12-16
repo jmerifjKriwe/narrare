@@ -7,6 +7,7 @@
  */
 
 import {
+  keepPreviousData,
   useMutation,
   useQuery,
   type UseMutationResult,
@@ -39,6 +40,9 @@ export function useNotes(filters: NoteFilters): UseQueryResult<Note[]> {
   if (filters.text !== undefined) query.q = filters.text;
   return useQuery({
     queryKey: ["notes", query],
+    // The previous page stays mounted while the next filter settles, so
+    // typing in the filters never loses focus to a loading face.
+    placeholderData: keepPreviousData,
     queryFn: async () => {
       const { data, error, response } = await client.GET("/api/notes", {
         params: { query },

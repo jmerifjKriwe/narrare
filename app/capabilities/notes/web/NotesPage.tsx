@@ -11,7 +11,8 @@
  * through this capability's query hooks and imports no other capability
  * (rule 1).
  */
-import { useEffect, useState } from "react";
+import { useBlocker } from "@tanstack/react-router";
+import { useEffect, useRef, useState } from "react";
 
 import { MarkdownPreview } from "@shell/components/MarkdownPreview";
 import type { Note } from "@shell/lib/api/client";
@@ -25,7 +26,7 @@ import { Input } from "@shell/ui/input";
 import { Select } from "@shell/ui/select";
 import { SubBar } from "@shell/ui/subBar";
 
-import { DeleteNoteDialog } from "./notesDialogs";
+import { DeleteNoteDialog, DiscardNoteDialog } from "./notesDialogs";
 import { useCreateNote, useNotes, useUpdateNote } from "./notesQuery";
 
 const NOTE_TYPES = ["idea", "concept", "question", "other"] as const;
@@ -104,14 +105,42 @@ export function NotesPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<Note | null>(null);
   const [deleting, setDeleting] = useState<Note | null>(null);
+  const [pendingSwitch, setPendingSwitch] = useState<
+    | { kind: "select"; note: Note; openerId: string }
+    | { kind: "new"; openerId: string }
+    | null
+  >(null);
+  const [queuedSelect, setQueuedSelect] = useState<Note | null>(null);
   const [preview, setPreview] = useState(false);
   const [saveError, setSaveError] = useState(false);
   const [bodyError, setBodyError] = useState<string | undefined>(undefined);
   const [form, setForm] = useState<NoteForm>(blankForm);
 
+  // Dirty is derived, never stored: the form against the snapshot it was
+  // filled from (or against blank while capturing). It guards switches,
+  // arms the leave warning, and decides whether a refetched row may
+  // reconcile the snapshot (clean) or must leave the typing alone (dirty).
+  const snapshotForm = snapshot !== null ? formFromNote(snapshot) : null;
+  const dirty = creating
+    ? form.title.trim() !== "" ||
+      form.noteType !== "other" ||
+      form.tagsText.trim() !== "" ||
+      form.body.trim() !== ""
+    : snapshotForm !== null &&
+      (form.title !== snapshotForm.title ||
+        form.noteType !== snapshotForm.noteType ||
+        form.tagsText !== snapshotForm.tagsText ||
+        form.body !== snapshotForm.body);
+
   // The form follows the selection, never the refetch: resyncing on a new
-  // list identity would clobber the writer's typing under a settle.
-  const formKey = creating ? "new" : (selectedId ?? "none");
+  // list identity would clobber the writer's typing under a settle. The
+  // key carries the snapshot's stamp, so a reconciled (clean) newer row —
+  // or a just-saved one — resyncs the form, and nothing else does.
+  const formKey = creating
+    ? "new"
+    : selectedId !== null && snapshot !== null
+      ? selectedId + "@" + snapshot.updated_at
+      : "none";
   const [syncedKey, setSyncedKey] = useState(formKey);
   if (syncedKey !== formKey) {
     setSyncedKey(formKey);
@@ -121,14 +150,47 @@ export function NotesPage() {
     setForm(creating || snapshot === null ? blankForm() : formFromNote(snapshot));
   }
 
-  // An untouched page opens on the newest note, like the draft's face.
+  // An untouched page opens on the newest note, like the draft's face —
+  // but only from settled data: adopting a row while its query refetches
+  // would open the cached (stale) version and blind-save over the fresh
+  // one (the H1 stale-snapshot shape).
   useEffect(() => {
-    if (!creating && selectedId === null && notes.length > 0) {
+    if (!creating && selectedId === null && !notesQuery.isFetching && notes.length > 0) {
       const first = notes[0]!;
       setSelectedId(first.id);
       setSnapshot(first);
     }
-  }, [creating, notes, selectedId]);
+  }, [creating, notes, notesQuery.isFetching, selectedId]);
+
+  // A clean editor reconciles with the refreshed row: if the server's
+  // version moved (another tab, a settle after a save), the snapshot —
+  // and through formKey the form — follows it. A dirty editor is never
+  // clobbered; its writer's text wins until they save or discard.
+  useEffect(() => {
+    // Settled data only: during the invalidate refetch after a save the
+    // list still carries the pre-save row, and reconciling against it
+    // would roll the just-saved snapshot back (the re-review's medium).
+    if (creating || snapshot === null || dirty || notesQuery.isFetching) return;
+    const fresh = notes.find((note) => note.id === snapshot.id);
+    if (fresh !== undefined && fresh.updated_at !== snapshot.updated_at) {
+      setSnapshot(fresh);
+    }
+  }, [creating, dirty, notes, notesQuery.isFetching, snapshot]);
+
+  // The route-leave guard: any navigation away (rail door, back button)
+  // with a dirty editor asks first, and the browser's own beforeunload
+  // rides along for a refresh — the storyboard/workspace blocker shape.
+  // The blocker reads dirtiness through a ref so its callbacks stay stable.
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
+  const blocker = useBlocker({
+    shouldBlockFn: () => dirtyRef.current,
+    enableBeforeUnload: () => dirtyRef.current,
+    withResolver: true,
+    // Never two focus traps at once: while the delete confirm stands,
+    // a held leave waits behind it (the dialogs queue, one at a time).
+    disabled: deleting !== null,
+  });
 
   const filtered =
     typeFilter !== "" || tagText.trim() !== "" || searchText.trim() !== "";
@@ -136,6 +198,7 @@ export function NotesPage() {
   const failed = notesQuery.isError;
 
   function startNew() {
+    setQueuedSelect(null);
     setCreating(true);
     setSelectedId(null);
     setSnapshot(null);
@@ -143,15 +206,76 @@ export function NotesPage() {
   }
 
   function select(note: Note) {
+    setQueuedSelect(null);
     setCreating(false);
     setSelectedId(note.id);
     setSnapshot(note);
   }
 
+  // Switching away from a dirty editor asks first — the draft exists only
+  // in this form state, so an unguarded switch silently discards writing.
+  // A click during a refetch queues instead of adopting the placeholder
+  // row: it applies, through the same guard, once the data settles.
+  function requestSelect(note: Note) {
+    if (!creating && note.id === selectedId) {
+      setQueuedSelect(null);
+      return;
+    }
+    if (notesQuery.isFetching) {
+      setQueuedSelect(note);
+      return;
+    }
+    if (dirty) {
+      setPendingSwitch({
+        kind: "select",
+        note,
+        openerId: "note-card-btn-" + note.id,
+      });
+      return;
+    }
+    select(note);
+  }
+
+  function requestNew(openerId: string) {
+    if (creating) return;
+    if (dirty) {
+      setPendingSwitch({ kind: "new", openerId });
+      return;
+    }
+    startNew();
+  }
+
+  function performSwitch() {
+    if (pendingSwitch === null) return;
+    if (pendingSwitch.kind === "new") startNew();
+    else select(pendingSwitch.note);
+    setPendingSwitch(null);
+    // A held route leave asked for the same loss; release it — the next
+    // leave from the folded editor walks clean (the storyboard rule).
+    if (blocker.status === "blocked") blocker.reset();
+  }
+
+  // A queued select applies once the refetch settles, through the guard.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: requestSelect reads live render state (dirty, selection, fetching) on purpose — the queue must apply through the current guard, never a stale closure.
+  useEffect(() => {
+    if (queuedSelect === null || notesQuery.isFetching) return;
+    const queued = queuedSelect;
+    setQueuedSelect(null);
+    // Resolve against the settled list: the queued row is a placeholder
+    // snapshot from during the fetch, and a row the settled list no
+    // longer holds (filtered away, deleted) drops the queued intent
+    // instead of opening stale text.
+    const fresh = notes.find((note) => note.id === queued.id);
+    if (fresh !== undefined) requestSelect(fresh);
+  }, [notes, notesQuery.isFetching, queuedSelect]);
+
   function save() {
     setSaveError(false);
     if (form.body.trim() === "") {
+      // Show the refusal where it can be fixed: back to Write, focused.
       setBodyError(t("notes.bodyRequired"));
+      setPreview(false);
+      window.setTimeout(() => document.getElementById("note-body")?.focus(), 0);
       return;
     }
     setBodyError(undefined);
@@ -161,12 +285,20 @@ export function NotesPage() {
       body: form.body,
       tags: parseTags(form.tagsText),
     };
+    // Resync from the saved row when the form is still what was submitted
+    // (a no-op save can leave updated_at unchanged, which would otherwise
+    // leave the editor falsely dirty against the normalized server row);
+    // typing that landed during the flight is never clobbered.
+    const submittedForm = form;
+    const resyncIfUntouched = (prev: NoteForm, note: Note): NoteForm =>
+      prev === submittedForm ? formFromNote(note) : prev;
     if (creating) {
       create.mutate(fields, {
         onSuccess: (note) => {
           setCreating(false);
           setSelectedId(note.id);
           setSnapshot(note);
+          setForm((prev) => resyncIfUntouched(prev, note));
         },
         onError: () => setSaveError(true),
       });
@@ -174,7 +306,10 @@ export function NotesPage() {
       update.mutate(
         { noteId: selectedId, changes: fields },
         {
-          onSuccess: (note) => setSnapshot(note),
+          onSuccess: (note) => {
+            setSnapshot(note);
+            setForm((prev) => resyncIfUntouched(prev, note));
+          },
           onError: () => setSaveError(true),
         },
       );
@@ -185,8 +320,10 @@ export function NotesPage() {
 
   return (
     <div
+      id="notes-page"
+      tabIndex={-1}
       data-testid="notes-page"
-      className="flex h-full flex-col overflow-hidden bg-surface-container-low/30"
+      className="flex h-full flex-col overflow-hidden bg-surface-container-low/30 focus:outline-none"
     >
       <SubBar
         heading
@@ -199,7 +336,7 @@ export function NotesPage() {
           </>
         }
         actions={
-          <Button data-testid="notes-new" onClick={startNew}>
+          <Button id="notes-new" data-testid="notes-new" onClick={() => requestNew("notes-new")}>
             <Icon name="plus" size={14} /> {t("notes.newNote")}
           </Button>
         }
@@ -208,16 +345,7 @@ export function NotesPage() {
         <div className="mx-auto flex min-h-full max-w-6xl flex-col gap-4">
           <p className="text-meta text-muted">{t("notes.subline")}</p>
 
-          {pending ? (
-            <LoadingState label={t("notes.loading")} testId="notes-loading" />
-          ) : failed ? (
-            <ErrorState
-              title={t("notes.loadFailed")}
-              retryLabel={t("notes.retry")}
-              onRetry={() => void notesQuery.refetch()}
-            />
-          ) : (
-            <div className="flex min-h-0 flex-1 flex-col gap-4 lg:flex-row">
+          <div className="flex min-h-0 flex-1 flex-col gap-4 lg:flex-row">
               <div className="flex min-w-0 flex-1 flex-col gap-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <Input
@@ -256,7 +384,16 @@ export function NotesPage() {
                   ))}
                 </div>
 
-                {notes.length === 0 ? (
+                {pending ||
+                (notesQuery.isPlaceholderData && notesQuery.isFetching && notes.length === 0) ? (
+                  <LoadingState label={t("notes.loading")} testId="notes-loading" />
+                ) : failed ? (
+                  <ErrorState
+                    title={t("notes.loadFailed")}
+                    retryLabel={t("notes.retry")}
+                    onRetry={() => void notesQuery.refetch()}
+                  />
+                ) : notes.length === 0 ? (
                   filtered ? (
                     <EmptyState
                       title={t("notes.noResultsTitle")}
@@ -269,7 +406,9 @@ export function NotesPage() {
                       description={t("notes.emptyDescription")}
                       icon={<Icon name="document" size={24} />}
                     >
-                      <Button onClick={startNew}>{t("notes.emptyDoor")}</Button>
+                      <Button id="notes-empty-door" onClick={() => requestNew("notes-empty-door")}>
+                        {t("notes.emptyDoor")}
+                      </Button>
                     </EmptyState>
                   )
                 ) : (
@@ -277,10 +416,11 @@ export function NotesPage() {
                     {notes.map((note) => (
                       <button
                         key={note.id}
+                        id={"note-card-btn-" + note.id}
                         type="button"
                         data-testid={`note-card-${note.id}`}
                         aria-pressed={selectedId === note.id && !creating}
-                        onClick={() => select(note)}
+                        onClick={() => requestSelect(note)}
                         className={`flex w-full flex-col gap-2 rounded-[var(--radius-surface)] border bg-card p-4 text-left shadow-card transition-colors hover:bg-soft ${FOCUS} ${
                           selectedId === note.id && !creating
                             ? "border-primary"
@@ -328,6 +468,10 @@ export function NotesPage() {
 
               {editorOpen && (
                 <div className="flex w-full shrink-0 flex-col gap-3 rounded-[var(--radius-surface)] border border-border bg-card p-4 shadow-card lg:w-[26rem]">
+                  {/* While a save is in flight the editor is disabled: the
+                      resync on its answer must never clobber typing that
+                      landed mid-flight (the re-review's low). */}
+                  <fieldset disabled={saving} className="contents">
                   <Input
                     id="note-title"
                     label={t("notes.titleLabel")}
@@ -450,12 +594,26 @@ export function NotesPage() {
                       {t("notes.save")}
                     </Button>
                   </div>
+                  </fieldset>
                 </div>
               )}
-            </div>
-          )}
+          </div>
         </div>
       </div>
+
+      {pendingSwitch !== null ? (
+        <DiscardNoteDialog
+          openerId={pendingSwitch.openerId}
+          onCancel={() => setPendingSwitch(null)}
+          onConfirm={performSwitch}
+        />
+      ) : blocker.status === "blocked" ? (
+        <DiscardNoteDialog
+          openerId="notes-page"
+          onCancel={() => blocker.reset()}
+          onConfirm={() => blocker.proceed()}
+        />
+      ) : null}
 
       {deleting !== null && (
         <DeleteNoteDialog
@@ -463,6 +621,7 @@ export function NotesPage() {
           openerId="notes-delete"
           onCancel={() => setDeleting(null)}
           onDeleted={() => {
+            setQueuedSelect(null);
             setDeleting(null);
             setCreating(false);
             setSelectedId(null);

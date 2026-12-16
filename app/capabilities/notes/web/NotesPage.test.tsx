@@ -49,13 +49,17 @@ function noteRow(overrides: Partial<Note> & { id: string }): Note {
 
 let store: Note[];
 let counter: number;
+/** A deferred failure gate for the next GET: armed by a test, released by hand. */
+let holdNextGet = false;
+let releaseHeldGet: (() => void) | null = null;
 
 function serve() {
   api.GET.mockImplementation(
     (path: string, init?: { params?: { query?: { note_type?: string; tag?: string; q?: string } } }) => {
       if (path !== "/api/notes") throw new Error(`unexpected GET: ${path}`);
       const query = init?.params?.query ?? {};
-      let rows = store;
+      const compute = () => {
+        let rows = store;
       if (query.note_type !== undefined) rows = rows.filter((n) => n.note_type === query.note_type);
       if (query.tag !== undefined) rows = rows.filter((n) => n.tags.includes(query.tag!.toLowerCase()));
       if (query.q !== undefined) {
@@ -66,7 +70,15 @@ function serve() {
             (n.title ?? "").toLowerCase().includes(needle),
         );
       }
-      return Promise.resolve(reply.get("/api/notes", 200, rows));
+        return rows;
+      };
+      if (holdNextGet) {
+        holdNextGet = false;
+        return new Promise((resolve) => {
+          releaseHeldGet = () => resolve(reply.get("/api/notes", 200, compute()));
+        });
+      }
+      return Promise.resolve(reply.get("/api/notes", 200, compute()));
     },
   );
   api.POST.mockImplementation(
@@ -128,8 +140,13 @@ async function renderNotes() {
     path: "/notes",
     component: NotesPage,
   });
+  const standby = createRoute({
+    getParentRoute: () => root,
+    path: "/standby",
+    component: () => <p>standby face</p>,
+  });
   const router = createRouter({
-    routeTree: root.addChildren([notes]),
+    routeTree: root.addChildren([notes, standby]),
     history: createMemoryHistory({ initialEntries: ["/notes"] }),
   });
   await router.load();
@@ -138,6 +155,7 @@ async function renderNotes() {
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
+  return router;
 }
 
 beforeEach(() => {
@@ -145,6 +163,8 @@ beforeEach(() => {
   vi.stubGlobal("navigator", { language: "de-DE", languages: ["de-DE"] });
   store = [];
   counter = 0;
+  holdNextGet = false;
+  releaseHeldGet = null;
   serve();
 });
 
@@ -234,5 +254,225 @@ describe("the scratchpad page", () => {
 
     expect(await screen.findByText(catalogText(de, "notes.bodyRequired"))).toBeTruthy();
     expect(api.POST).not.toHaveBeenCalled();
+  });
+
+  it("keeps the search input mounted and focused while typing (M1)", async () => {
+    store = [noteRow({ id: "n1", note_type: "idea", body: "an archive opening" })];
+    await renderNotes();
+    await screen.findByTestId("note-card-n1");
+
+    const search = screen.getByTestId("notes-search");
+    (search as HTMLElement).focus();
+    fireEvent.change(search, { target: { value: "a" } });
+    fireEvent.change(search, { target: { value: "ar" } });
+    fireEvent.change(search, { target: { value: "arc" } });
+
+    expect(document.activeElement).toBe(search);
+    expect((search as HTMLInputElement).value).toBe("arc");
+  });
+
+  it("asks before discarding unsaved edits when switching notes (M2)", async () => {
+    store = [
+      noteRow({ id: "n1", title: "One", body: "first body" }),
+      noteRow({ id: "n2", title: "Two", body: "second body" }),
+    ];
+    await renderNotes();
+    const body = (await screen.findByLabelText(
+      catalogText(de, "notes.bodyLabel"),
+    )) as HTMLTextAreaElement;
+    await waitFor(() => expect(body.value).toBe("first body"));
+
+    fireEvent.change(body, { target: { value: "unsaved edits" } });
+    fireEvent.click(screen.getByTestId("note-card-n2"));
+    expect(await screen.findByRole("alertdialog")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "notes.cancel") }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(body.value).toBe("unsaved edits");
+
+    fireEvent.click(screen.getByTestId("note-card-n2"));
+    fireEvent.click(
+      await screen.findByRole("button", { name: catalogText(de, "notes.discardConfirm") }),
+    );
+    await waitFor(() => expect(body.value).toBe("second body"));
+  });
+
+  it("saving an empty body from Preview returns to Write with the error (L1)", async () => {
+    await renderNotes();
+    await screen.findByText(catalogText(de, "notes.emptyTitle"));
+
+    fireEvent.click(screen.getByTestId("notes-new"));
+    fireEvent.click(await screen.findByTestId("notes-tab-preview"));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "notes.save") }));
+
+    expect(await screen.findByText(catalogText(de, "notes.bodyRequired"))).toBeTruthy();
+    expect(screen.getByTestId("notes-tab-write").getAttribute("aria-pressed")).toBe("true");
+    await waitFor(() => expect(document.activeElement?.id).toBe("note-body"));
+    expect(api.POST).not.toHaveBeenCalled();
+  });
+
+  it("reconciles a clean editor with the refreshed row, preserves dirty typing (H1)", async () => {
+    store = [noteRow({ id: "n1", body: "version one" })];
+    await renderNotes();
+    const body = (await screen.findByLabelText(
+      catalogText(de, "notes.bodyLabel"),
+    )) as HTMLTextAreaElement;
+    await waitFor(() => expect(body.value).toBe("version one"));
+
+    store[0] = { ...store[0]!, body: "version two", updated_at: "2026-11-15T10:00:00Z" };
+    fireEvent.change(screen.getByTestId("notes-search"), { target: { value: "version" } });
+    await waitFor(() => expect(body.value).toBe("version two"));
+
+    fireEvent.change(body, { target: { value: "my unsaved words" } });
+    store[0] = { ...store[0]!, body: "version three", updated_at: "2026-11-16T10:00:00Z" };
+    fireEvent.change(screen.getByTestId("notes-search"), { target: { value: "version t" } });
+    await waitFor(() =>
+      expect(screen.getByTestId("note-card-n1").textContent).toContain("version three"),
+    );
+    expect(body.value).toBe("my unsaved words");
+  });
+
+  it("guards a dirty new-note draft when selecting a card (M2)", async () => {
+    store = [noteRow({ id: "n1", body: "first body" })];
+    await renderNotes();
+    const body = (await screen.findByLabelText(
+      catalogText(de, "notes.bodyLabel"),
+    )) as HTMLTextAreaElement;
+    await waitFor(() => expect(body.value).toBe("first body"));
+
+    fireEvent.click(screen.getByTestId("notes-new"));
+    fireEvent.change(body, { target: { value: "draft text" } });
+    fireEvent.click(screen.getByTestId("note-card-n1"));
+    expect(await screen.findByRole("alertdialog")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "notes.cancel") }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(body.value).toBe("draft text");
+
+    fireEvent.click(screen.getByTestId("note-card-n1"));
+    fireEvent.click(
+      await screen.findByRole("button", { name: catalogText(de, "notes.discardConfirm") }),
+    );
+    await waitFor(() => expect(body.value).toBe("first body"));
+  });
+
+  it("guards New note while editing dirty, and same-card clicks ask nothing (M2)", async () => {
+    store = [
+      noteRow({ id: "n1", body: "first body" }),
+      noteRow({ id: "n2", body: "second body" }),
+    ];
+    await renderNotes();
+    const body = (await screen.findByLabelText(
+      catalogText(de, "notes.bodyLabel"),
+    )) as HTMLTextAreaElement;
+    await waitFor(() => expect(body.value).toBe("first body"));
+
+    fireEvent.change(body, { target: { value: "unsaved edits" } });
+    fireEvent.click(screen.getByTestId("note-card-n1"));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(body.value).toBe("unsaved edits");
+
+    fireEvent.click(screen.getByTestId("notes-new"));
+    expect(await screen.findByRole("alertdialog")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "notes.cancel") }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(body.value).toBe("unsaved edits");
+  });
+
+  it("resyncs after a no-op save so the editor is clean again (review low)", async () => {
+    store = [
+      noteRow({ id: "n1", title: "One", body: "first body" }),
+      noteRow({ id: "n2", title: "Two", body: "second body" }),
+    ];
+    await renderNotes();
+    const title = (await screen.findByLabelText(
+      catalogText(de, "notes.titleLabel"),
+    )) as HTMLInputElement;
+    await waitFor(() => expect(title.value).toBe("One"));
+
+    fireEvent.change(title, { target: { value: "  One  " } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "notes.save") }));
+    await waitFor(() => expect(title.value).toBe("One"));
+
+    fireEvent.click(screen.getByTestId("note-card-n2"));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    const body = screen.getByLabelText(catalogText(de, "notes.bodyLabel")) as HTMLTextAreaElement;
+    await waitFor(() => expect(body.value).toBe("second body"));
+  });
+
+  it("holds a route leave while dirty and asks before discarding (review medium)", async () => {
+    store = [noteRow({ id: "n1", body: "first body" })];
+    const router = await renderNotes();
+    const body = (await screen.findByLabelText(
+      catalogText(de, "notes.bodyLabel"),
+    )) as HTMLTextAreaElement;
+    await waitFor(() => expect(body.value).toBe("first body"));
+
+    fireEvent.change(body, { target: { value: "unsaved edits" } });
+    router.history.push("/standby");
+    expect(await screen.findByRole("alertdialog")).toBeTruthy();
+    expect(screen.getByTestId("notes-page")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "notes.cancel") }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(screen.getByTestId("notes-page")).toBeTruthy();
+
+    router.history.push("/standby");
+    fireEvent.click(
+      await screen.findByRole("button", { name: catalogText(de, "notes.discardConfirm") }),
+    );
+    expect(await screen.findByText("standby face")).toBeTruthy();
+  });
+
+  it("does not adopt a stale row while the post-delete refetch is held (H1 gate)", async () => {
+    store = [
+      noteRow({ id: "n1", body: "first body" }),
+      noteRow({ id: "n2", body: "second body" }),
+    ];
+    await renderNotes();
+    const body = (await screen.findByLabelText(
+      catalogText(de, "notes.bodyLabel"),
+    )) as HTMLTextAreaElement;
+    await waitFor(() => expect(body.value).toBe("first body"));
+
+    holdNextGet = true;
+    fireEvent.click(screen.getByTestId("notes-delete"));
+    fireEvent.click(
+      await screen.findByRole("button", { name: catalogText(de, "notes.deleteConfirm") }),
+    );
+
+    // The selection cleared with the delete; while the refetch is held the
+    // editor must stay closed — adopting the placeholder row would open
+    // the pre-delete list's first entry as if it were current.
+    await waitFor(() =>
+      expect(screen.queryByLabelText(catalogText(de, "notes.bodyLabel"))).toBeNull(),
+    );
+
+    releaseHeldGet?.();
+    const reopened = (await screen.findByLabelText(
+      catalogText(de, "notes.bodyLabel"),
+    )) as HTMLTextAreaElement;
+    await waitFor(() => expect(reopened.value).toBe("second body"));
+  });
+
+  it("applies a queued select against the settled row, not the placeholder (review low)", async () => {
+    store = [
+      noteRow({ id: "n1", body: "first body" }),
+      noteRow({ id: "n2", body: "second body" }),
+    ];
+    await renderNotes();
+    const body = (await screen.findByLabelText(
+      catalogText(de, "notes.bodyLabel"),
+    )) as HTMLTextAreaElement;
+    await waitFor(() => expect(body.value).toBe("first body"));
+
+    holdNextGet = true;
+    fireEvent.change(screen.getByTestId("notes-search"), { target: { value: "body" } });
+    fireEvent.click(screen.getByTestId("note-card-n2"));
+    // The server moved while the click was queued.
+    store[1] = { ...store[1]!, body: "second body, revised", updated_at: "2026-11-15T10:00:00Z" };
+    releaseHeldGet?.();
+
+    await waitFor(() => expect(body.value).toBe("second body, revised"));
   });
 });
