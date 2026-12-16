@@ -32,6 +32,8 @@ from app.capabilities.knowledge.repository import (
     DISCARDED,
     PENDING,
     entity_search_text,
+    member_novel_ids,
+    novel_series_id,
     touch_novel,
 )
 from app.capabilities.knowledge.schemas import (  # noqa: TC001
@@ -48,7 +50,7 @@ from app.capabilities.knowledge.validation import (
     validate_relation_type,
 )
 from app.kernel.canon import demote_blocked_detail
-from app.kernel.contracts.models import MAX_RELATIONS, Entity, EntitySuggestion
+from app.kernel.contracts.models import MAX_RELATIONS, Entity, EntitySuggestion, Novel
 from app.kernel.db.sqlstate import FOREIGN_KEY_VIOLATION, UNIQUE_VIOLATION
 
 
@@ -337,6 +339,38 @@ class EntityMixin(KnowledgeServiceBase):
         await self.session.commit()
         return entity
 
+    async def _lock_entity_scope(
+        self, entity_id: UUID, extra_novel_id: UUID | None = None
+    ) -> dict[UUID, Novel | None]:
+        """Lock every novel the named entity's move rechecks or touches.
+
+        The peek is unlocked and chooses only the lock set: the entity's
+        own novel for a volume row, every member volume of its series for
+        a canon row (the touch policy's set), plus ``extra_novel_id`` (a
+        demote target). The authoritative reads happen after, under the
+        locks (``_lock_novels`` ascending, then the entity row — HeyDeer
+        H2's global order), with ``populate_existing`` re-reads answering
+        what the rows say after any wait. A stale peek can only miss a
+        novel membership changed under the peek; the locked recheck then
+        refuses or falls back to locking that one novel — never a
+        membership answer taken from the peek itself.
+        """
+        novel_ids: set[UUID] = set()
+        if extra_novel_id is not None:
+            novel_ids.add(extra_novel_id)
+        peek = await self.entities.get(entity_id)
+        if peek is not None:
+            if peek.novel_id is not None:
+                novel_ids.add(peek.novel_id)
+                peek_series_id = await novel_series_id(self.session, self.user_id, peek.novel_id)
+                if peek_series_id is not None:
+                    novel_ids.update(
+                        await member_novel_ids(self.session, self.user_id, peek_series_id)
+                    )
+            elif peek.series_id is not None:
+                novel_ids.update(await member_novel_ids(self.session, self.user_id, peek.series_id))
+        return await self._lock_novels(sorted(novel_ids))
+
     async def delete_entity(self, entity_id: UUID) -> None:
         """Delete an entity: the row goes, and its edges go with it.
 
@@ -348,11 +382,15 @@ class EntityMixin(KnowledgeServiceBase):
 
         Commit the deletion; raise NotFoundError for an absent or unowned entity.
         """
-        # The row is locked FOR UPDATE before the canon reference counts
-        # are rechecked under it (Greptile F1): a concurrent overlay create
-        # either committed before the lock - and the recount sees it - or
-        # waits for this commit and answers against the deleted row. A lock
-        # taken after the check would change nothing.
+        # Novel row(s) first, then the entity row (HeyDeer H2 global
+        # order; Greptile F1's lock itself retained): the scope novels —
+        # every member volume for canon, whose touch this delete rides —
+        # are locked ascending before the entity, so a concurrent overlay
+        # create either committed before the locks (the recount below
+        # sees it and refuses) or waits for this commit and answers
+        # against the deleted row. The recount under the locks is the
+        # point - a lock taken after the check would change nothing.
+        await self._lock_entity_scope(entity_id)
         entity = await self.entities.locked(entity_id)
         if entity is None:
             raise NotFoundError("entity not found")
@@ -769,12 +807,17 @@ class EntityMixin(KnowledgeServiceBase):
         canon it overrides), or when another volume's overlay already
         stands on it. Raise NotFoundError for an absent or unowned row.
         """
-        # Locked FOR UPDATE before ownership and the overlay recount are
-        # rechecked under it (Greptile F1): a concurrent overlay create
-        # on this row either committed before the lock (the recount
-        # refuses the promote) or waits for this commit and then shadows
-        # the canon row the promote just made - never a row left stranded
-        # between owners.
+        # Novel row(s) first, then the entity row (HeyDeer H2 global
+        # order; Greptile F1's entity lock retained): the entity's novel
+        # and every member of its peeked series — the volumes this move
+        # touches — are locked ascending before the entity, and ownership
+        # plus the overlay recount are rechecked under those locks. A
+        # concurrent overlay create either committed before the locks
+        # (the recount refuses the promote) or waits for this commit and
+        # then shadows the canon row the promote just made - never a row
+        # left stranded between owners, and never a promote serializing
+        # against a membership change twice.
+        scope_novels = await self._lock_entity_scope(entity_id)
         entity = await self.entities.locked(entity_id)
         if entity is None:
             raise NotFoundError("entity not found")
@@ -784,11 +827,12 @@ class EntityMixin(KnowledgeServiceBase):
             raise EntityConflictError("a volume overlay cannot be promoted to series canon")
         if entity.novel_id is None:
             raise EntityConflictError("the entity's novel is not part of a series")
-        try:
-            novel = await self._own_novel(entity.novel_id)
-        except NotFoundError:
-            raise EntityConflictError("the entity's novel is not part of a series") from None
-        if novel.series_id is None:
+        novel = scope_novels.get(entity.novel_id)
+        if novel is None and entity.novel_id not in scope_novels:
+            # The peek's set missed this novel (its membership moved
+            # under the peek): lock it now and recheck under that lock.
+            novel = (await self._lock_novels([entity.novel_id])).get(entity.novel_id)
+        if novel is None or novel.series_id is None:
             raise EntityConflictError("the entity's novel is not part of a series")
         _blockers, _referenced, has_overlay, _canon_relations = await self._canon_reference_counts(
             entity.id
@@ -820,21 +864,24 @@ class EntityMixin(KnowledgeServiceBase):
         EntityConflictError when the row is no canon, or
         CanonConflictError while other volumes reference it.
         """
-        # Locked FOR UPDATE before the blocker recount (Greptile F1): a
-        # concurrent overlay create on this canon row waits for this
-        # commit and then answers against a volume row, never leaving
-        # ``overrides_entity_id`` pointing into a book it does not shadow
-        # in. The recount under the lock is the point - a lock taken
-        # after the check would change nothing.
+        # Novel row(s) first, then the canon row (HeyDeer H2 global
+        # order; Greptile F1's entity lock retained): every member volume
+        # of the peeked series plus the target are locked ascending
+        # before the entity, and target membership plus the blocker
+        # recount are rechecked under those locks. A concurrent overlay
+        # create waits for this commit and then answers against a volume
+        # row, never leaving ``overrides_entity_id`` pointing into a book
+        # it does not shadow in. The recount under the locks is the
+        # point - a lock taken after the check would change nothing.
+        scope_novels = await self._lock_entity_scope(entity_id, extra_novel_id=target_novel_id)
         entity = await self.entities.locked(entity_id)
         if entity is None:
             raise NotFoundError("entity not found")
         if entity.series_id is None:
             raise EntityConflictError("entity is not series canon")
-        try:
-            target = await self._own_novel(target_novel_id)
-        except NotFoundError:
-            raise InvalidDemoteTargetError from None
+        target = scope_novels.get(target_novel_id)
+        if target is None:
+            raise InvalidDemoteTargetError
         if target.series_id != entity.series_id:
             raise InvalidDemoteTargetError
         blockers, _referenced, _has_overlay, _canon_relations = await self._canon_reference_counts(
@@ -882,13 +929,22 @@ class EntityMixin(KnowledgeServiceBase):
 
         Raise NotFoundError for an absent or unowned novel or canon row.
         """
-        novel = await self._own_novel(novel_id)
-        # The canon row is locked FOR UPDATE before ownership is
-        # rechecked under it (Greptile F1): a concurrent demote,
-        # promote, delete or merge of the row waits for this commit - or
-        # committed first, and the recheck below answers against the
-        # row's new owner. Without the lock both writes succeed and the
-        # overlay points at a row that is no longer series canon.
+        # The novel row first, then the canon row (HeyDeer H2 global
+        # order; Greptile F1's canon lock retained): membership is
+        # rechecked under the novel's FOR UPDATE lock, so a concurrent
+        # unlink or voice-tier change either committed before this lock
+        # (the recheck refuses the overlay against the former series)
+        # or waits for this commit — the overlay can never land against
+        # a series the book has already left, nor past an unlink whose
+        # blocker recount raced it. The canon row lock then serializes
+        # a concurrent demote, promote, delete or merge of the row: it
+        # waits for this commit, or committed first and the recheck
+        # below answers against the row's new owner. Without both locks
+        # both writes succeed and the overlay points at a row that is
+        # no longer series canon.
+        novel = (await self._lock_novels([novel_id])).get(novel_id)
+        if novel is None:
+            raise NotFoundError("novel not found")
         canon_entity = await self.entities.locked(canon_entity_id)
         if canon_entity is None:
             raise NotFoundError("entity not found")

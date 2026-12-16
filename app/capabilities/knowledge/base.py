@@ -20,6 +20,7 @@ from app.capabilities.knowledge.repository import (
     EntityRepository,
     EntitySuggestionRepository,
     RelationRepository,
+    locked_novels,
     member_novel_ids,
     touch_novel,
 )
@@ -61,6 +62,20 @@ class KnowledgeServiceBase:
         if novel is None:
             raise NotFoundError(message)
         return novel
+
+    async def _lock_novels(self, novel_ids: Sequence[UUID]) -> dict[UUID, Novel | None]:
+        """Lock the named novel rows FOR UPDATE, ascending (HeyDeer H2).
+
+        The canon moves' first lock step under the global order — novel
+        row(s) ascending, then canon row ascending: every novel the move
+        membership-rechecks or touches (its own book for a volume row,
+        every member volume for series canon, plus a demote target) is
+        locked here, before any entity row lock, so a concurrent
+        membership or tier change either committed before the locks and
+        is seen by the recheck, or waits for this commit. One statement
+        per row, ascending — the house lock order.
+        """
+        return await locked_novels(self.session, self.user_id, novel_ids)
 
     async def _touch_series_volumes(self, series_id: UUID) -> None:
         """Touch every member volume of a series (D8, Contract 2.6).

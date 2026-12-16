@@ -1128,6 +1128,80 @@ async def test_an_end_lock_is_key_share_not_a_key_update(monkeypatch: pytest.Mon
     assert not any("FOR NO KEY UPDATE" in statement for statement in locking)
 
 
+async def test_list_for_both_ends_binds_the_set_as_bounded_array_parameters() -> None:
+    """HeyDeer H4: list_for_both_ends binds the id set as one array per
+    end (ANY), never one parameter per id twice over. The set here is
+    67 ids — small as data, large enough that the old double IN list
+    would already show 135 parameters; the captured statement must
+    carry a bounded count (user scope plus the two arrays) while the
+    both-ends semantics and the empty-set shortcut stay identical."""
+    _novel, [anna, bert, clara] = await _seed("Anna", "Bert", "Clara")
+    async with Session() as session:
+        session.add_all(
+            [
+                EntityRelation(
+                    user_id=LOCAL_USER_ID,
+                    from_entity_id=anna.id,
+                    to_entity_id=bert.id,
+                    relation_type="kennt",
+                ),
+                EntityRelation(
+                    user_id=LOCAL_USER_ID,
+                    from_entity_id=anna.id,
+                    to_entity_id=clara.id,
+                    relation_type="kennt",
+                ),
+                EntityRelation(
+                    user_id=LOCAL_USER_ID,
+                    from_entity_id=clara.id,
+                    to_entity_id=bert.id,
+                    relation_type="kennt",
+                ),
+            ]
+        )
+        await session.commit()
+
+    async with Session() as session:
+        engine = session.get_bind()
+        captured: list[tuple[str, object]] = []
+
+        def record(
+            conn: object,
+            cursor: object,
+            statement: str,
+            parameters: object,
+            context: object,
+            executemany: bool,
+        ) -> None:
+            if "FROM entity_relations" in statement:
+                captured.append((statement, parameters))
+
+        event.listen(engine, "before_cursor_execute", record)
+        try:
+            repo = RelationRepository(session, LOCAL_USER_ID)
+            both = await repo.list_for_both_ends(
+                [anna.id, bert.id, clara.id, *[uuid4() for _ in range(64)]]
+            )
+            only_pair = await repo.list_for_both_ends([anna.id, bert.id])
+            empty = await repo.list_for_both_ends([])
+        finally:
+            event.remove(engine, "before_cursor_execute", record)
+
+    assert {(row.from_entity_id, row.to_entity_id) for row in both} == {
+        (anna.id, bert.id),
+        (anna.id, clara.id),
+        (clara.id, bert.id),
+    }
+    assert [(row.from_entity_id, row.to_entity_id) for row in only_pair] == [(anna.id, bert.id)]
+    assert empty == []
+    assert len(captured) == 2
+    for statement, parameters in captured:
+        assert "ANY" in statement
+        # User scope + one array per end, whatever the set size. An IN
+        # list would bind one parameter per id per end instead.
+        assert len(parameters) <= 3  # type: ignore[arg-type]
+
+
 async def test_a_retype_restarts_when_a_merge_moves_the_edge_before_its_lock(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

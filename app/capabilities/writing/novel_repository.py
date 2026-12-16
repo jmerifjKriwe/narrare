@@ -89,6 +89,25 @@ class NovelRepository(ScopedRepository[Novel]):
     async def get(self, novel_id: UUID) -> Novel | None:
         return await self.session.scalar(self.query().where(Novel.id == novel_id))
 
+    async def locked(self, novel_id: UUID) -> Novel | None:
+        """The row with its row lock taken (SELECT ... FOR UPDATE), scoped.
+
+        The membership seam's lock (HeyDeer H2): a series link or voice-tier
+        change takes it before the unlink blockers are recounted, so a
+        concurrent canon-reference creation (knowledge locks the novel row
+        before the canon row) either committed before the lock — and the
+        recount sees it — or waits for this commit and answers against the
+        book's new series. ``populate_existing`` is the point: the caller
+        already read the row unlocked, and the locked re-read must answer
+        what it says after the wait, never the instance cached before it.
+        """
+        return await self.session.scalar(
+            self.query()
+            .where(Novel.id == novel_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+
     async def list_for_series(self, series_id: UUID) -> Sequence[Novel]:
         """Every volume of one series, scoped, in volume order
         (unnumbered last by creation) - the bulk canon moves' member

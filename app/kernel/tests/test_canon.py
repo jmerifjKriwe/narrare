@@ -11,15 +11,19 @@ do not own beyond the empty answer itself.
 """
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import event, select
 
 from app.kernel.canon import CanonBlockedError, EffectiveCanonRepository
 from app.kernel.contracts.models import Entity, EntityRelation, Novel, Series
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 pytestmark = pytest.mark.usefixtures("schema", "empty_tables")
 
@@ -284,9 +288,11 @@ async def test_a_row_demoted_concurrently_is_not_reowned_by_the_bulk_move(
     must win for that row — the locked re-read no longer stands in the
     series, the row keeps its new owner (never the bulk target), and
     the returned count is what actually moved. The interleave rides
-    the lock seam like the knowledge F1 races (test_relations.py): the
-    competing demote commits inside the first lock call, after the
-    candidate read and before the original lock runs."""
+    the batched-lock seam like the knowledge F1 races (test_relations.py):
+    the competing demote commits inside the first ``locked_candidates``
+    call, after the candidate read and before the original one-statement
+    lock runs (HeyDeer N2 — the per-row lock calls the pin first rode
+    are gone; the statements are counted below)."""
     seed = await _seed()
     async with Session() as session:
         overlay = await session.get(Entity, seed.overlay_id)
@@ -308,28 +314,49 @@ async def test_a_row_demoted_concurrently_is_not_reowned_by_the_bulk_move(
 
     async with Session() as session_a:
         repo_a = EffectiveCanonRepository(session_a, OWNER)
-        original_locked = EffectiveCanonRepository.locked
+        original_lock = EffectiveCanonRepository.locked_candidates
         raced = False
-        first_id: UUID | None = None
 
-        async def racing_locked(self: EffectiveCanonRepository, entity_id: UUID) -> Entity | None:
-            nonlocal raced, first_id
+        async def racing_lock(
+            self: EffectiveCanonRepository, candidate_ids: Sequence[UUID]
+        ) -> list[Entity]:
+            nonlocal raced
             if self.session is session_a and not raced:
                 raced = True
-                first_id = entity_id
                 async with Session() as session_b:
-                    row = await session_b.get(Entity, entity_id)
+                    row = await session_b.get(Entity, seed.canon_id)
                     assert row is not None and row.series_id == seed.series_id
                     row.novel_id = seed.vol2_id
                     row.series_id = None
                     await session_b.commit()
-            return await original_locked(self, entity_id)
+            return await original_lock(self, candidate_ids)
 
-        monkeypatch.setattr(EffectiveCanonRepository, "locked", racing_locked)
-        moved = await repo_a.demote_all_series_canon(seed.series_id, seed.vol1_id)
+        monkeypatch.setattr(EffectiveCanonRepository, "locked_candidates", racing_lock)
+        statements: list[str] = []
+        engine = session_a.get_bind()
+
+        def record(
+            conn: object,
+            cursor: object,
+            statement: str,
+            parameters: object,
+            context: object,
+            executemany: bool,
+        ) -> None:
+            statements.append(statement)
+
+        event.listen(engine, "before_cursor_execute", record)
+        try:
+            moved = await repo_a.demote_all_series_canon(seed.series_id, seed.vol1_id)
+        finally:
+            event.remove(engine, "before_cursor_execute", record)
         await session_a.commit()
 
-    assert raced and first_id is not None
+    assert raced
+    first_id = seed.canon_id
+    # HeyDeer N2's shape: the whole bulk lock is one canon-row statement.
+    canon_locks = [s for s in statements if "FROM entities" in s and "FOR UPDATE" in s]
+    assert len(canon_locks) == 1
     assert moved == 1
     raced_row = await _entity(first_id)
     assert raced_row is not None
@@ -359,14 +386,14 @@ async def test_delete_all_series_canon_keeps_overlays_as_standalone_volume_entit
         assert relations == []
 
 
-async def test_novel_unlink_refused_409_then_proceeds_once_cleared() -> None:
-    """The 409 is the writing service's refusal; its blockers are the
-    kernel's. Tests legitimately cross folders (the import-boundary gate
-    measures the production tree only)."""
-    from app.capabilities.writing.errors import SeriesCanonConflictError
-    from app.capabilities.writing.schemas import NovelUpdate
-    from app.capabilities.writing.service import WritingService
-
+async def test_novel_unlink_blockers_count_overlay_and_relation() -> None:
+    """The kernel calculation alone (HeyDeer H7): Vol 2's overlay on the
+    canon plus its edge into it are the unlink blockers, counted and
+    split; cleared, the calculation answers empty. The refusal-and-retry
+    workflow — 409 with nothing mutated, then the unlink proceeding once
+    cleared — is the writing suite's HTTP twin
+    (test_unlinking_a_novel_that_references_series_canon_returns_409);
+    no kernel test drives another capability's service."""
     seed = await _seed()
     async with Session() as session:
         repo = EffectiveCanonRepository(session, OWNER)
@@ -382,20 +409,6 @@ async def test_novel_unlink_refused_409_then_proceeds_once_cleared() -> None:
         ]
 
     async with Session() as session:
-        with pytest.raises(SeriesCanonConflictError) as refused:
-            await WritingService(session, OWNER).update_novel(
-                seed.vol2_id, NovelUpdate(series_id=None)
-            )
-        assert refused.value.status == 409
-        assert refused.value.blockers == blockers.to_dicts()
-        await session.rollback()
-    async with Session() as session:
-        novel = await session.get(Novel, seed.vol2_id)
-        assert novel is not None
-        assert novel.series_id == seed.series_id
-        assert novel.series_volume == 2
-
-    async with Session() as session:
         overlay = await session.get(Entity, seed.overlay_id)
         relation = await session.get(EntityRelation, seed.vol2_relation_id)
         assert overlay is not None and relation is not None
@@ -406,15 +419,6 @@ async def test_novel_unlink_refused_409_then_proceeds_once_cleared() -> None:
     async with Session() as session:
         repo = EffectiveCanonRepository(session, OWNER)
         assert not await repo.novel_unlink_blockers(seed.vol2_id, seed.series_id)
-        updated = await WritingService(session, OWNER).update_novel(
-            seed.vol2_id, NovelUpdate(series_id=None)
-        )
-        assert updated.series_id is None
-    async with Session() as session:
-        novel = await session.get(Novel, seed.vol2_id)
-        assert novel is not None
-        assert novel.series_id is None
-        assert novel.series_volume is None
 
 
 async def test_get_series_distinguishes_owned_empty_from_unowned() -> None:

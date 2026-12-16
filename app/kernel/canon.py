@@ -195,6 +195,47 @@ class EffectiveCanonRepository(ScopedRepository[Entity]):
             .execution_options(populate_existing=True)
         )
 
+    async def _lock_target_novel(self, target_novel_id: UUID) -> Novel | None:
+        """The demote target row locked FOR UPDATE (scoped), refreshed.
+
+        The bulk moves' first lock (HeyDeer H2): the target novel precedes
+        every canon row lock, the one global order novel row(s) ascending,
+        then canon row ascending — the order knowledge's single demote and
+        overlay create take, so the bulk and single moves serialize
+        instead of deadlocking. ``populate_existing`` answers the row as
+        it stands after the wait (the caller may already hold it).
+        """
+        return await self.session.scalar(
+            select(Novel)
+            .where(Novel.id == target_novel_id, Novel.user_id == self.user_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+
+    async def locked_candidates(self, candidate_ids: Sequence[UUID]) -> list[Entity]:
+        """Lock every candidate row in ONE statement, ascending by id.
+
+        The bulk moves' batched lock (HeyDeer N2): one ``SELECT ... FOR
+        UPDATE`` over the candidate ids ordered by id, ``populate_existing``
+        so a row a concurrent single demote already moved answers with
+        its new owner — the caller rechecks the series per locked row
+        and skips rows that left it while the statement waited. An empty
+        candidate set locks nothing and asks nothing. Kept as the one
+        seam the NEW-1 interleave pin rides (see test_canon.py).
+        """
+        if not candidate_ids:
+            return []
+        rows = (
+            await self.session.scalars(
+                self.query()
+                .where(Entity.id.in_(list(candidate_ids)))
+                .order_by(Entity.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        ).all()
+        return list(rows)
+
     async def get_series(self, series_id: UUID) -> Series | None:
         """The series row scoped to this user, canon or no canon.
 
@@ -404,30 +445,32 @@ class EffectiveCanonRepository(ScopedRepository[Entity]):
         caller validated the target belongs to the series; this helper
         owns the blocker arithmetic and the move, nothing else.
 
-        Every canon row is locked ``FOR UPDATE``, ascending by id — one
-        statement per row, the house order (Greptile F1) — before the
-        blockers are recounted under the locks: a concurrent overlay
-        create on a canon row (which takes the same lock in knowledge)
-        either committed before the locks, and the recount refuses the
-        move, or waits for this transaction's commit and answers
-        against a volume row. A lock taken after the recount would
-        change nothing.
+        The target novel is locked FOR UPDATE first (HeyDeer H2 global
+        order: novel row(s) ascending, then canon rows), then every
+        candidate canon row is locked in ONE ``SELECT ... FOR UPDATE``
+        over the candidate ids, ordered ascending by id (HeyDeer N2),
+        before the blockers are recounted under the locks: a concurrent
+        overlay create on a canon row (which takes novel-then-canon locks
+        in knowledge) either committed before the locks, and the recount
+        refuses the move, or waits for this transaction's commit and
+        answers against a volume row. A lock taken after the recount
+        would change nothing.
 
         The candidates are read unlocked, so a concurrent single demote
-        can commit before a row's lock lands (Greptile round 2, NEW-1):
-        only rows whose locked re-read still stands in this series
-        move — a row demoted meanwhile keeps its new owner and never
-        re-enters the bulk target, and the count returned is what
-        actually moved.
+        can commit before the lock statement lands (Greptile round 2,
+        NEW-1): only locked rows whose refreshed read still stands in
+        this series move — a row demoted meanwhile keeps its new owner
+        and never re-enters the bulk target, and the count returned is
+        what actually moved.
         """
+        await self._lock_target_novel(target_novel_id)
         candidates = (
             await self.session.scalars(self.query().where(Entity.series_id == series_id))
         ).all()
-        rows: list[Entity] = []
-        for candidate in sorted(candidates, key=lambda row: row.id):
-            locked = await self.locked(candidate.id)
-            if locked is not None and locked.series_id == series_id:
-                rows.append(locked)
+        candidate_ids = sorted(candidate.id for candidate in candidates)
+        rows = [
+            row for row in await self.locked_candidates(candidate_ids) if row.series_id == series_id
+        ]
         blockers = await self.series_canon_blockers(series_id, target_novel_id)
         if blockers:
             raise CanonBlockedError(blockers)
@@ -446,8 +489,21 @@ class EffectiveCanonRepository(ScopedRepository[Entity]):
         the link (the FK's SET NULL makes them standalone volume
         entities), and edges into the canon fall with the relations'
         CASCADE. No surviving volume's entity content is mutated.
+
+        Every candidate row is locked in one ascending ``SELECT ...
+        FOR UPDATE`` over the candidate ids (HeyDeer N2, the demote-all
+        shape) and rechecked against the series under the lock before
+        any delete — a row a concurrent single demote already moved out
+        of the series is left with its new owner. The caller locks the
+        member novels first (HeyDeer H2 global order).
         """
-        rows = (await self.session.scalars(self.query().where(Entity.series_id == series_id))).all()
+        candidates = (
+            await self.session.scalars(self.query().where(Entity.series_id == series_id))
+        ).all()
+        candidate_ids = sorted(candidate.id for candidate in candidates)
+        rows = [
+            row for row in await self.locked_candidates(candidate_ids) if row.series_id == series_id
+        ]
         for entity in rows:
             await self.session.delete(entity)
         await self.session.flush()

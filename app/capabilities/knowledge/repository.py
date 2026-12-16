@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 from uuid import UUID  # noqa: TC003
 
-from sqlalchemy import func, select
+from sqlalchemy import any_, func, select
 
 from app.capabilities.knowledge.models import EvidenceSpan, FindingEvidence
 from app.kernel.contracts.models import (
@@ -80,6 +80,44 @@ async def novel_series_id(session: AsyncSession, user_id: UUID, novel_id: UUID) 
         select(Novel).where(Novel.id == novel_id, Novel.user_id == user_id)
     )
     return novel.series_id if novel is not None else None
+
+
+async def locked_novel(session: AsyncSession, user_id: UUID, novel_id: UUID) -> Novel | None:
+    """The novel row locked FOR UPDATE (scoped), refreshed under the lock.
+
+    The membership seam's lock (HeyDeer H2): canon-reference creation and
+    the canon moves take the novel row(s) before the canon row — the one
+    global order, novel row(s) ascending, then canon row ascending — so a
+    concurrent series-link or voice-tier change (writing locks the same
+    row FOR UPDATE) either committed before the lock, and the membership
+    recheck answers against its committed series, or waits for this
+    commit. ``populate_existing`` is the point where the caller peeked
+    the novel or entity unlocked to choose the lock set: the locked
+    re-read answers what the row says after the wait, never the cached
+    pre-wait instance. Locks are taken one statement per row, ascending,
+    never one IN query whose sort need not be the lock order.
+    """
+    return await session.scalar(
+        select(Novel)
+        .where(Novel.id == novel_id, Novel.user_id == user_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+
+
+async def locked_novels(
+    session: AsyncSession, user_id: UUID, novel_ids: Sequence[UUID]
+) -> dict[UUID, Novel | None]:
+    """Lock each named novel row FOR UPDATE, ascending by id, scoped.
+
+    The dict carries every asked id (``None`` where the row is absent or
+    another user's), so the caller's membership recheck under the locks
+    distinguishes absent from present without a second unlocked read.
+    """
+    locked: dict[UUID, Novel | None] = {}
+    for novel_id in sorted(set(novel_ids)):
+        locked[novel_id] = await locked_novel(session, user_id, novel_id)
+    return locked
 
 
 async def member_novel_ids(session: AsyncSession, user_id: UUID, series_id: UUID) -> list[UUID]:
@@ -331,8 +369,15 @@ class EntityRepository(ScopedRepository[Entity]):
         neither accepted and then cascaded away by the merge, nor slip
         past it unvisited.
         """
+        # ``populate_existing``: the canon moves peek the row unlocked to
+        # choose their novel lock set, then re-read it here under the
+        # locks — the re-read must answer the row as it stands after the
+        # novel-lock wait, not the instance cached at the peek.
         return await self.session.scalar(
-            self.query().where(Entity.id == entity_id).with_for_update()
+            self.query()
+            .where(Entity.id == entity_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
 
     async def lock_end(self, entity_id: UUID) -> Entity | None:
@@ -435,11 +480,23 @@ class RelationRepository(ScopedRepository[EntityRelation]):
         """
         if not entity_ids:
             return []
+        # One array bind per end via ANY (HeyDeer H4), never two IN lists:
+        # an IN list binds one parameter per id, twice over, and past
+        # ~16k effective entities the pair crosses asyncpg's 32767-
+        # argument limit even when no edge exists. ANY binds the whole
+        # set as a single array parameter per end, so the parameter count
+        # stays bounded (user scope + two arrays) whatever the set size,
+        # with semantics identical to the IN pair — both ends in the set,
+        # duplicates and order of the set irrelevant, oldest first. A
+        # subquery over a VALUES list was the alternative: it keeps one
+        # parameter only by inlining the ids as SQL literals and building
+        # a derived set per query, where ANY is the driver's one array.
+        ids = list(entity_ids)
         result = await self.session.scalars(
             self.query()
             .where(
-                EntityRelation.from_entity_id.in_(list(entity_ids)),
-                EntityRelation.to_entity_id.in_(list(entity_ids)),
+                EntityRelation.from_entity_id == any_(ids),  # pyright: ignore[reportArgumentType]  # sequence binds as one array
+                EntityRelation.to_entity_id == any_(ids),  # pyright: ignore[reportArgumentType]
             )
             .order_by(EntityRelation.created_at)
         )

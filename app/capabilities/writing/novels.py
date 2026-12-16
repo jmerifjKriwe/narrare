@@ -165,6 +165,19 @@ class NovelShelfMixin(WritingServiceBase):
         if novel is None:
             raise NotFoundError("novel not found")
         updates = normalized_novel_updates(changes)
+        # Membership and voice-tier changes serialize with canon-reference
+        # creation (HeyDeer H2): the novel row is locked FOR UPDATE before
+        # the series-membership and unlink-blocker rechecks below, under
+        # the one global order novel row(s) ascending, then canon row.
+        # An overlay creation either committed before this lock (the
+        # recount sees it and refuses the unlink) or waits for this
+        # commit and answers against the book's new series — never the
+        # stale-blocker unlink that commits past a landed overlay.
+        if "series_id" in updates or "inherit_series_voice" in updates:
+            locked = await self.novels.locked(novel_id)
+            if locked is None:
+                raise NotFoundError("novel not found")
+            novel = locked
         if changes.series_id is not None and await self.series.get(changes.series_id) is None:
             raise InvalidNovelUpdateError("series_id")
         if changes.series_volume is not None:
@@ -383,7 +396,16 @@ class NovelShelfMixin(WritingServiceBase):
                     ("demote_to_novel_id",),
                     "demoting series canon needs a volume of this series",
                 )
-            target = await self.novels.get(target_id)
+            # Every member novel locked ascending before the target
+            # recheck, the blocker recount and the kernel's canon locks
+            # (HeyDeer H2 global order): the touch and unlink below ride
+            # these rows, so an overlay creation on any member serializes
+            # against the whole move instead of deadlocking on the touch.
+            members = await self.novels.list_for_series(series_id)
+            locked_novels: dict[UUID, Novel | None] = {}
+            for member_id in sorted({member.id for member in members} | {target_id}):
+                locked_novels[member_id] = await self.novels.locked(member_id)
+            target = locked_novels.get(target_id)
             if target is None or target.series_id != series_id:
                 raise FieldRefusedError(
                     ("demote_to_novel_id",),
@@ -418,6 +440,12 @@ class NovelShelfMixin(WritingServiceBase):
         elif canon_count > 0:
             if request.canon_action != "delete":
                 raise SeriesCanonConflictError(canon_count)
+            # Member novels locked ascending before the canon delete
+            # (HeyDeer H2 global order, as the demote branch above): the
+            # touch and unlink below ride these rows.
+            members = await self.novels.list_for_series(series_id)
+            for member_id in sorted(member.id for member in members):
+                await self.novels.locked(member_id)
             canon_moved = await canon.delete_all_series_canon(series_id)
         if canon_moved:
             # The touch policy's bulk arm (Contract 2.6 Task 3): the canon
