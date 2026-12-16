@@ -330,6 +330,9 @@ chapter** reads the active chapter and proposes entities and relations for
 review; each proposal is accepted or discarded, and nothing enters the canon
 until it is accepted. **Run consistency check** looks for contradictions across
 the novel and lists findings; a finding can be acknowledged or dismissed.
+The dock's **Run history** section lists the checks and extractions the
+book recorded; opening a run shows its outcome, sources, model calls
+and cost, and a finding jumps straight to the run that produced it.
 
 The **entity interview** is the guided AI surface. It asks questions that fit
 the entity type, collects a name, aliases, tags, description and relations, and

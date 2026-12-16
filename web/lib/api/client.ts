@@ -92,6 +92,10 @@ export type Suggestion = components["schemas"]["SuggestionRead"];
 export type Relation = components["schemas"]["RelationRead"];
 export type Accept = components["schemas"]["AcceptRead"];
 export type Finding = components["schemas"]["FindingRead"];
+/** One recorded analysis run (contract 2.1): the dock's history list row. */
+export type Run = components["schemas"]["RunRead"];
+/** One run with its sources, calls and findings references (the detail read). */
+export type RunDetail = components["schemas"]["RunDetailRead"];
 /** Planning's timeline event row (W6): the free-text date, the manual
  *  position (null = unordered, listed last) and the free-text character
  *  names — no KB linkage in this slice. */
