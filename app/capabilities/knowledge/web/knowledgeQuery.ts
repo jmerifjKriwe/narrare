@@ -624,6 +624,13 @@ export function useCreateOverlay(
     },
     onSettled: () => {
       void invalidateEntities(novelId);
+      // The overlay hides the canon row in this volume, so the novel's
+      // graph edges into that row must re-read too (HeyDeer H6): the
+      // exact novel-relations key useNovelRelationsQuery reads under,
+      // beside the shelf — dossiers stop showing the hidden canon.
+      void queryClient.invalidateQueries({
+        queryKey: ["knowledge", "relations", "novel", novelId],
+      });
       void invalidateNovelShelf();
     },
   });

@@ -29,6 +29,7 @@ import { isModelChange, type Entity } from "@shell/lib/api/client";
 import { ApiError } from "@shell/lib/api/errors";
 import { queryClient, useDocumentsQuery, useEntitiesQuery } from "@shell/lib/query";
 import {
+  useCreateOverlay,
   useDeleteDocument,
   useDeleteEntity,
   usePromoteEntity,
@@ -214,5 +215,27 @@ describe("series-tier writes invalidate the whole entities family (fix round 1, 
     expect(afterVolumeDelete).toHaveLength(1);
     expect(afterVolumeDelete[0]!.state.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(["series", SERIES])).toBeUndefined();
+  });
+
+  it("an overlay create stales the novel relations key (HeyDeer H6)", async () => {
+    // The dossier graph cache stands warm under the novel-relations key
+    // with an edge into the canon row the overlay now hides.
+    queryClient.setQueryData(["knowledge", "relations", "novel", VOL1], [{ id: "r1" }]);
+    api.POST.mockResolvedValue(
+      reply.post(
+        "/api/knowledge/novels/{novel_id}/entities/{canon_entity_id}/override",
+        201,
+        row({ id: "o1", novel_id: VOL1, overrides_entity_id: "c1" }),
+      ),
+    );
+    const overlay = renderHook(() => useCreateOverlay(VOL1), { wrapper });
+    await overlay.result.current.mutateAsync("c1");
+    expect(api.POST).toHaveBeenCalledWith(
+      "/api/knowledge/novels/{novel_id}/entities/{canon_entity_id}/override",
+      { params: { path: { novel_id: VOL1, canon_entity_id: "c1" } }, body: {} },
+    );
+    expect(
+      queryClient.getQueryState(["knowledge", "relations", "novel", VOL1])?.isInvalidated,
+    ).toBe(true);
   });
 });

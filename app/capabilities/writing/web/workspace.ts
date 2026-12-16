@@ -313,10 +313,17 @@ export function useUpdateNovel(novelId: string): UseMutationResult<Novel, Error,
       }
       return data;
     },
-    onSuccess: () => {
+    onSuccess: (_data, variables) => {
       void queryClient.invalidateQueries({ queryKey: ["novels"] });
       void queryClient.invalidateQueries({ queryKey: ["knowledge", "entities"] });
       void queryClient.invalidateQueries({ queryKey: ["knowledge", "relations"] });
+      // A membership change moves the series canvas too: its detail and
+      // canon reads ride the ["series"] family (HeyDeer H5) — a carried
+      // series_id/series_volume (a clear rides both) stales them, a
+      // plain metadata edit never reaches the canvas.
+      if ("series_id" in variables || "series_volume" in variables) {
+        void queryClient.invalidateQueries({ queryKey: ["series"] });
+      }
     },
   });
 }

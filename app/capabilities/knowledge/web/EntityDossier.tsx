@@ -287,9 +287,10 @@ export function EntityDossier({
                     ).extra?.blockers;
                     const count = blockers?.reduce((sum, row) => sum + row.count, 0) ?? 0;
                     // Target-only blockers read the target catalog line
-                    // (Greptile round 2 NEW-2, localized round 3): the
-                    // count line claims other volumes, false when this
-                    // volume's own overlay is the only blocker. Rule 5:
+                    // (Greptile round 2 NEW-2, localized round 3; HeyDeer
+                    // N1): it names this volume's own overlay(s) — plural
+                    // by count — where the mixed case renders the neutral
+                    // count line covering every blocking volume. Rule 5:
                     // catalog copy, never the API's English detail.
                     const targetOnly =
                       blockers !== undefined &&
@@ -298,7 +299,7 @@ export function EntityDossier({
                     setCanonError(
                       count > 0
                         ? targetOnly
-                          ? t("knowledge.canon.demoteBlockedTarget")
+                          ? t("knowledge.canon.demoteBlockedTarget", { count })
                           : t("knowledge.canon.demoteBlocked", { count })
                         : t("knowledge.canon.actionFailed"),
                     );

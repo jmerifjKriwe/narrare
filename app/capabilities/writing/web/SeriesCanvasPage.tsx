@@ -186,9 +186,10 @@ function SeriesCanvas({ detail }: { detail: SeriesDetail }) {
         const canonCount = (error as { canonCount?: number }).canonCount ?? 0;
         if (count > 0) {
           // Target-only blockers read the target catalog line
-          // (Greptile round 2 NEW-2, localized round 3): the count line
-          // claims other volumes, false when the chosen target's own
-          // overlay is the only thing standing in the way. Rule 5: the
+          // (Greptile round 2 NEW-2, localized round 3; HeyDeer N1): it
+          // names the target's own overlay(s) — plural by count — where
+          // the mixed case renders the neutral count line covering every
+          // blocking volume. Rule 5: the
           // words are catalog copy, never the API's English detail.
           const targetId = variables.demoteToNovelId ?? demoteTargetId;
           const targetOnly =
@@ -440,7 +441,7 @@ function SeriesCanvas({ detail }: { detail: SeriesDetail }) {
           {deleteBlocked !== null && (
             <p role="alert" data-testid="series-delete-blocked" className="mt-3 text-meta text-danger">
               {deleteBlocked.targetOnly
-                ? t("writing.series.delete.blockedTarget")
+                ? t("writing.series.delete.blockedTarget", { count: deleteBlocked.count })
                 : t("writing.series.delete.blocked", { count: deleteBlocked.count })}
             </p>
           )}

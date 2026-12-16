@@ -96,6 +96,8 @@ let deleteStatus = 204;
 let patchNovelBlocked = false;
 let deleteBareCanon = false;
 let deleteTargetOnly = false;
+let deleteMixedBlockers = false;
+let deleteTargetMulti = false;
 let canonGetStatus = 200;
 
 function canonRow(overrides: Partial<Entity> & { id: string; name: string }): Entity {
@@ -247,6 +249,30 @@ function mockApi() {
             ],
           });
         }
+        if (deleteTargetMulti) {
+          return reply.delete("/api/writing/series/{series_id}", 409, {
+            detail: "series canon is still referenced by the demote target volume",
+            canon_count: 2,
+            blockers: [
+              { novel_id: "n1", count: 2, overlay_count: 2, relation_count: 0 },
+            ],
+          });
+        }
+        if (deleteMixedBlockers) {
+          return reply.delete("/api/writing/series/{series_id}", 409, {
+            detail: "series still owns canon",
+            canon_count: 2,
+            blockers: [
+              { novel_id: "n1", count: 1, overlay_count: 1, relation_count: 0 },
+              {
+                novel_id: "22222222-2222-2222-2222-222222222222",
+                count: 2,
+                overlay_count: 0,
+                relation_count: 2,
+              },
+            ],
+          });
+        }
         return reply.delete("/api/writing/series/{series_id}", 409, {
           detail: "series still owns canon",
           canon_count: 2,
@@ -319,6 +345,8 @@ beforeEach(() => {
   patchNovelBlocked = false;
   deleteBareCanon = false;
   deleteTargetOnly = false;
+  deleteMixedBlockers = false;
+  deleteTargetMulti = false;
   canonGetStatus = 200;
 });
 
@@ -510,7 +538,7 @@ describe("the series canvas", () => {
     );
     const blocked = await screen.findByTestId("series-delete-blocked");
     expect(blocked.textContent).toBe(
-      "Blockiert durch 2 Verweise aus anderen Bänden. Entferne sie zuerst oder lösche den Kanon ausdrücklich.",
+      "Blockiert durch 2 Verweise. Entferne sie zuerst oder lösche den Kanon ausdrücklich.",
     );
     // The dialog stays open on the refusal - nothing was silently deleted.
     expect(screen.getByRole("alertdialog")).toBeTruthy();
@@ -531,9 +559,52 @@ describe("the series canvas", () => {
     // The localized target line stands where the count line would
     // falsely claim other volumes (Rule 5: catalog copy, never the
     // API's English detail sentence the mock still carries).
-    expect(blocked.textContent).toBe(catalogText(de, "writing.series.delete.blockedTarget"));
+    // HeyDeer N1: the de catalog renders the target line's singular
+    // ICU branch at count 1.
+    expect(blocked.textContent).toBe(
+      "Blockiert durch die Fassung des Ziel-Bands selbst. Entferne sie zuerst oder lösche den Kanon ausdrücklich.",
+    );
     expect(blocked.textContent).not.toContain("anderen Bänden");
     expect(blocked.textContent).not.toContain("demote target volume");
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
+  });
+
+  it("names the target's own overlays in the plural when only they block (HeyDeer N1)", async () => {
+    detailState = { ...freshDetail(), canon_count: 2 };
+    deleteStatus = 409;
+    deleteTargetMulti = true;
+    renderCanvas();
+    await screen.findByLabelText(catalogText(de, "writing.series.titleLabel"));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.series.delete") }));
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: catalogText(de, "writing.series.deleteConfirm") }),
+    );
+    const blocked = await screen.findByTestId("series-delete-blocked");
+    expect(blocked.textContent).toBe(
+      "Blockiert durch die Fassungen des Ziel-Bands selbst. Entferne sie zuerst oder lösche den Kanon ausdrücklich.",
+    );
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
+  });
+
+  it("renders the neutral count line when the target and another volume both block (HeyDeer N1)", async () => {
+    detailState = { ...freshDetail(), canon_count: 2 };
+    deleteStatus = 409;
+    deleteMixedBlockers = true;
+    renderCanvas();
+    await screen.findByLabelText(catalogText(de, "writing.series.titleLabel"));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.series.delete") }));
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: catalogText(de, "writing.series.deleteConfirm") }),
+    );
+    const blocked = await screen.findByTestId("series-delete-blocked");
+    // Neutral over all three references: the target's own overlay is
+    // inside the count, never attributed to "other volumes" alone.
+    expect(blocked.textContent).toBe(
+      "Blockiert durch 3 Verweise. Entferne sie zuerst oder lösche den Kanon ausdrücklich.",
+    );
+    expect(blocked.textContent).not.toContain("anderen Bänden");
     expect(screen.getByRole("alertdialog")).toBeTruthy();
   });
 
