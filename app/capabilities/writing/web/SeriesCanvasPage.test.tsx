@@ -92,6 +92,9 @@ let patchNovelStatus = 200;
 let getStatus = 200;
 let canonRows: Entity[] = [];
 let deleteStatus = 204;
+let patchNovelBlocked = false;
+let deleteBareCanon = false;
+let canonGetStatus = 200;
 
 function canonRow(overrides: Partial<Entity> & { id: string; name: string }): Entity {
   return {
@@ -133,6 +136,9 @@ function mockApi() {
       return reply.get("/api/prompts/{key}", 200, promptDetail());
     }
     if (path === "/api/knowledge/series/{series_id}/entities") {
+      if (canonGetStatus !== 200) {
+        return reply.get("/api/knowledge/series/{series_id}/entities", 404, { detail: "canon unavailable" });
+      }
       return reply.get("/api/knowledge/series/{series_id}/entities", 200, canonRows);
     }
     if (getStatus !== 200) {
@@ -166,6 +172,15 @@ function mockApi() {
         return reply.patch("/api/writing/series/{series_id}", 200, series);
       }
       if (path === "/api/writing/novels/{novel_id}") {
+        if (patchNovelBlocked) {
+          return reply.patch("/api/writing/novels/{novel_id}", 409, {
+            detail: "novel still references series canon",
+            canon_count: 2,
+            blockers: [
+              { novel_id: "n1", count: 2, overlay_count: 1, relation_count: 1 },
+            ],
+          });
+        }
         if (patchNovelStatus === 409) {
           return reply.patch("/api/writing/novels/{novel_id}", 409, {
             detail: "series volume already exists",
@@ -212,6 +227,14 @@ function mockApi() {
       return reply.delete("/api/prompts/{key}", 204, undefined);
     }
     if (path === "/api/writing/series/{series_id}") {
+      if (deleteBareCanon) {
+        detailState = { ...detailState, canon_count: 2 };
+        return reply.delete("/api/writing/series/{series_id}", 409, {
+          detail: "series still owns canon",
+          canon_count: 2,
+          blockers: [],
+        });
+      }
       if (deleteStatus === 409) {
         return reply.delete("/api/writing/series/{series_id}", 409, {
           detail: "series still owns canon",
@@ -281,6 +304,9 @@ beforeEach(() => {
   getStatus = 200;
   canonRows = [];
   deleteStatus = 204;
+  patchNovelBlocked = false;
+  deleteBareCanon = false;
+  canonGetStatus = 200;
 });
 
 afterEach(() => {
@@ -471,10 +497,72 @@ describe("the series canvas", () => {
     );
     const blocked = await screen.findByTestId("series-delete-blocked");
     expect(blocked.textContent).toBe(
-      catalogText(de, "writing.series.delete.blocked").replace("{count}", "2"),
+      "Blockiert durch 2 Verweise aus anderen Bänden. Entferne sie zuerst oder lösche den Kanon ausdrücklich.",
     );
     // The dialog stays open on the refusal - nothing was silently deleted.
     expect(screen.getByRole("alertdialog")).toBeTruthy();
+  });
+
+  it("names the blockers when the unlink refuses with a canon 409", async () => {
+    patchNovelBlocked = true;
+    renderCanvas();
+    await screen.findByLabelText(catalogText(de, "writing.series.titleLabel"));
+    const row = volumeRow("Band Eins");
+    fireEvent.click(
+      within(row).getByRole("button", {
+        name: catalogText(de, "writing.series.unlinkLabel").replace("{title}", "Band Eins"),
+      }),
+    );
+    const blocked = await screen.findByTestId("series-volume-unlink-blocked");
+    expect(blocked.textContent).toBe(
+      "Lösen blockiert: Dieser Band verweist noch mit 2 Verweisen auf den Reihen-Kanon. Entferne zuerst die Band-Fassungen und Relationen dorthin.",
+    );
+    // The duplicate sentence does not stand beside the named blockers.
+    expect(within(row).queryByText(catalogText(de, "writing.series.errorDuplicateVolume"))).toBeNull();
+  });
+
+  it("shows the canon load error when the shared canon list fails to load", async () => {
+    canonGetStatus = 404;
+    renderCanvas();
+    expect(
+      await screen.findByText(catalogText(de, "writing.series.canon.loadError"), {}, { timeout: 5000 }),
+    ).toBeTruthy();
+    expect(screen.queryByText(catalogText(de, "writing.series.error"))).toBeNull();
+  });
+
+  it("defaults to deleting the canon and hides demote when no volume can keep it", async () => {
+    detailState = { ...freshDetail(), volumes: [], volume_count: 0, canon_count: 1 };
+    renderCanvas();
+    await screen.findByLabelText(catalogText(de, "writing.series.titleLabel"));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.series.delete") }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).queryByTestId("series-delete-canon-demote")).toBeNull();
+    const deleteRadio = within(dialog).getByTestId("series-delete-canon-delete") as HTMLInputElement;
+    expect(deleteRadio.checked).toBe(true);
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: catalogText(de, "writing.series.deleteConfirm") }),
+    );
+    await waitFor(() => expect(api.DELETE).toHaveBeenCalledTimes(1));
+    expect(api.DELETE.mock.calls[0]![1].body).toEqual({ canon_action: "delete", demote_to_novel_id: null });
+  });
+
+  it("refetches the detail after a bare delete meets unseen canon, so the choice appears", async () => {
+    deleteBareCanon = true;
+    renderCanvas();
+    await screen.findByLabelText(catalogText(de, "writing.series.titleLabel"));
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.series.delete") }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).queryByTestId("series-delete-canon-demote")).toBeNull();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: catalogText(de, "writing.series.deleteConfirm") }),
+    );
+    const heading = await within(dialog).findByText(
+      catalogText(de, "writing.series.delete.canonHeading").replace("{count}", "2"),
+      {},
+      { timeout: 5000 },
+    );
+    expect(heading).toBeTruthy();
+    expect(within(dialog).getByTestId("series-delete-canon-demote")).toBeTruthy();
   });
 
   it("saves and resets the series prompt override through the prompts door", async () => {
@@ -498,6 +586,11 @@ describe("the series canvas", () => {
       series_id: "se1",
     });
     expect(await screen.findByText(catalogText(de, "writing.series.voice.saved"))).toBeTruthy();
+    // No empty flash: the saved text stands in the draft once the PUT
+    // answer seeds the cache and the local draft clears.
+    expect(
+      (screen.getByLabelText(catalogText(de, "writing.series.voice.label")) as HTMLTextAreaElement).value,
+    ).toBe("Serien-Stimme {{ tail }}");
     expect(screen.getByTestId("series-voice-state").textContent).toBe(
       catalogText(de, "writing.series.voice.active"),
     );

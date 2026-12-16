@@ -376,15 +376,18 @@ async def _assemble_extraction(context: LiveTestContext) -> AssembledContext:
     prose = (await prose_by_chapter(context.session, context.user_id, [chapter.id])).get(
         chapter.id, ""
     )
+    novel = await _latest_novel(context.session, context.user_id, chapter.novel_id)
+    derived = novel.series_id if novel is not None and context.novel_id is not None else None
+    series_id = context.series_id if context.series_id is not None else derived
     prompt = await render(
         context.session,
         context.user_id,
         EXTRACTION_KEY,
         extraction_variables(chapter_title=chapter.title, body=prose[:BODY_LIMIT]),
         novel_id=context.novel_id,
+        series_id=series_id,
         source=context.source,
     )
-    novel = await _latest_novel(context.session, context.user_id, chapter.novel_id)
     facts = {"chapter": chapter.title, "chars": str(min(len(prose), BODY_LIMIT))}
     if novel is not None:
         facts = {"novel": novel.title, **facts}
@@ -427,6 +430,8 @@ async def _assemble_consistency(context: LiveTestContext) -> AssembledContext:
             "no chapter fits one pass — every chapter is over the consistency bound"
         )
     group = groups[0]
+    derived = novel.series_id if context.novel_id is not None else None
+    series_id = context.series_id if context.series_id is not None else derived
     prompt = await render(
         context.session,
         context.user_id,
@@ -436,6 +441,7 @@ async def _assemble_consistency(context: LiveTestContext) -> AssembledContext:
             chapters=[(chapter.title, prose.get(chapter.id, "")) for chapter in group],
         ),
         novel_id=context.novel_id,
+        series_id=series_id,
         source=context.source,
     )
     return AssembledContext(

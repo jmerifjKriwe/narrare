@@ -593,6 +593,30 @@ describe("the series section", () => {
     expect(api.PATCH.mock.calls[0]![1].body).toEqual({ series_id: null, series_volume: null });
   });
 
+  it("names the blockers when the unlink refuses with a canon 409", async () => {
+    await openDialog();
+    api.PATCH.mockImplementationOnce(async () =>
+      reply.patch("/api/writing/novels/{novel_id}", 409, {
+        detail: "novel still references series canon",
+        canon_count: 2,
+        blockers: [
+          { novel_id: NOVEL_ID, count: 2, overlay_count: 1, relation_count: 1 },
+        ],
+      }),
+    );
+    fireEvent.change(screen.getByLabelText(catalogText(de, "writing.settings.seriesLabel")), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.crud.save") }));
+    expect(
+      await screen.findByText(
+        "Lösen noch nicht möglich: Dieses Buch verweist noch mit 2 Verweisen auf den Reihen-Kanon. Entferne zuerst die Band-Fassungen und Relationen dorthin.",
+      ),
+    ).toBeTruthy();
+    // The generic line does not stand beside the named blockers, and the
+    // dialog stays open with every answer kept.
+    expect(screen.queryByText(catalogText(de, "writing.settings.error"))).toBeNull();
+    expect(valueOf(screen.getByLabelText(catalogText(de, "writing.settings.seriesLabel")))).toBe("");
+  });
+
   it("the series-voice switch rides the save only when it moves", async () => {
     await openDialog(novelRow({ inherit_series_voice: false }));
     const toggle = screen.getByRole("switch", {

@@ -24,7 +24,7 @@
   "prompts.editor.overrideActive.global": "Un override global est actif — il vaut pour tout l'atelier, pour chaque roman sans spécification propre.",
   "prompts.editor.overrideActive.novel": "Un override propre au roman est en vigueur pour {novel}. (Le texte standard reste inchangé dans le périmètre global.)",
   "prompts.editor.overrideActive.series": "Un override au niveau de la série est en vigueur — ce roman l'hérite derrière sa propre spécification.",
-  "prompts.editor.reset": "Rétablir le global",
+  "prompts.editor.reset": "Réinitialiser l'override",
   "prompts.editor.resetConfirm": "Vraiment rétablir ?",
   "prompts.editor.resetGo": "Rétablir le standard",
   "prompts.editor.resetTitle": "Supprime l'override de ce périmètre et revient au standard hérité.",

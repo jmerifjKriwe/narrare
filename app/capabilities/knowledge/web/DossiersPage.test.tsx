@@ -918,7 +918,7 @@ describe("series canon badges and doors (Contract 2.6 Task 3)", () => {
     fireEvent.click(await screen.findByTestId("dossier-demote"));
     const conflict = await screen.findByTestId("dossier-canon-conflict");
     expect(conflict.textContent).toBe(
-      catalogText(de, "knowledge.canon.demoteBlocked").replace("{count}", "2"),
+      "Herabstufen blockiert: 2 Verweise aus anderen Bänden. Entferne sie zuerst.",
     );
   });
 });

@@ -26,7 +26,6 @@ import type { SeriesDetail, SeriesVolume } from "@shell/lib/api/client";
 import { useTranslation } from "@shell/lib/i18n";
 import { usePageTitle } from "@shell/lib/pageTitle";
 import { queryClient } from "@shell/lib/query";
-import { formatWordCount } from "@shell/lib/words";
 import { Button } from "@shell/ui/button";
 import { FOCUS, SERIF } from "@shell/ui/card";
 import { Dialog } from "@shell/ui/dialog";
@@ -37,6 +36,7 @@ import { parseVolume } from "./bookSettings";
 import { progress } from "./shelf";
 import { ProgressTrack, StatusPill } from "./ShelfBookCard";
 import {
+  canonBlockerCount,
   useDeleteSeries,
   useResetSeriesPrompt,
   useSaveSeriesPrompt,
@@ -114,7 +114,6 @@ function SeriesCanvas({ detail }: { detail: SeriesDetail }) {
 
   const [title, setTitle] = useState(detail.title);
   const [description, setDescription] = useState(detail.description ?? "");
-  const [titleError, setTitleError] = useState(false);
   const [saveError, setSaveError] = useState<"duplicate" | "failed" | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [deleteError, setDeleteError] = useState(false);
@@ -129,11 +128,8 @@ function SeriesCanvas({ detail }: { detail: SeriesDetail }) {
   const dirty = trimmedTitle !== detail.title || trimmedDescription !== (detail.description ?? null);
 
   function save() {
-    if (trimmedTitle === "") {
-      setTitleError(true);
-      return;
-    }
-    setTitleError(false);
+    // The save stands disabled on an empty title, so no empty-title
+    // branch can be reached here; the carried title is the trimmed one.
     setSaveError(null);
     const variables: { seriesId: string; title?: string; description?: string | null } = {
       seriesId: detail.id,
@@ -151,7 +147,9 @@ function SeriesCanvas({ detail }: { detail: SeriesDetail }) {
   function openDelete() {
     setDeleteError(false);
     setDeleteBlocked(null);
-    setCanonChoice("demote");
+    // Without volumes there is no demote target: deleting is the only
+    // honest default, and the demote option itself hides below.
+    setCanonChoice((detail.volumes?.length ?? 0) === 0 ? "delete" : "demote");
     setDemoteTargetId(detail.volumes?.[0]?.id ?? "");
     setConfirmOpen(true);
   }
@@ -181,8 +179,13 @@ function SeriesCanvas({ detail }: { detail: SeriesDetail }) {
       onError: (error) => {
         const blockers = (error as { blockers?: { count: number }[] }).blockers;
         const count = blockers?.reduce((sum, row) => sum + row.count, 0) ?? 0;
+        const canonCount = (error as { canonCount?: number }).canonCount ?? 0;
         if (count > 0) {
           setDeleteBlocked(count);
+        } else if (canonCount > 0) {
+          // A bare delete met canon this detail did not show: refetch so
+          // the demote-or-delete choice appears in this same dialog.
+          void queryClient.invalidateQueries({ queryKey: ["series", detail.id] });
         } else {
           setDeleteError(true);
         }
@@ -203,13 +206,11 @@ function SeriesCanvas({ detail }: { detail: SeriesDetail }) {
             <Input
               id="series-title"
               label={t("writing.series.titleLabel")}
-              {...(titleError ? { error: t("writing.series.titleRequired") } : {})}
               type="text"
               maxLength={200}
               value={title}
               onChange={(event) => {
                 setTitle(event.target.value);
-                setTitleError(false);
                 setSaveError(null);
               }}
               className={`${SERIF} text-lg text-primary`}
@@ -288,7 +289,7 @@ function SeriesCanvas({ detail }: { detail: SeriesDetail }) {
           </p>
         ) : canon.isError ? (
           <p role="alert" className="text-meta text-danger">
-            {t("writing.series.error")}
+            {t("writing.series.canon.loadError")}
           </p>
         ) : (Array.isArray(canon.data) ? canon.data : []).length === 0 ? (
           <p data-testid="series-canon-empty" className="text-body text-muted">
@@ -374,16 +375,18 @@ function SeriesCanvas({ detail }: { detail: SeriesDetail }) {
                 {t("writing.series.delete.canonHeading", { count: detail.canon_count })}
               </legend>
               <div className="space-y-2">
-                <label className="flex items-center gap-2 text-body text-foreground">
-                  <input
-                    type="radio"
-                    name="series-canon-action"
-                    data-testid="series-delete-canon-demote"
-                    checked={canonChoice === "demote"}
-                    onChange={() => setCanonChoice("demote")}
-                  />
-                  {t("writing.series.delete.demoteOption")}
-                </label>
+                {volumes.length > 0 && (
+                  <label className="flex items-center gap-2 text-body text-foreground">
+                    <input
+                      type="radio"
+                      name="series-canon-action"
+                      data-testid="series-delete-canon-demote"
+                      checked={canonChoice === "demote"}
+                      onChange={() => setCanonChoice("demote")}
+                    />
+                    {t("writing.series.delete.demoteOption")}
+                  </label>
+                )}
                 {canonChoice === "demote" && volumes.length > 0 && (
                   <label className="block pl-6 text-body text-foreground">
                     {t("writing.series.delete.demoteTarget")}{" "}
@@ -442,6 +445,7 @@ function VolumeRow({ volume, seriesId }: { volume: SeriesVolume; seriesId: strin
     volume.series_volume != null ? String(volume.series_volume) : "",
   );
   const [volumeError, setVolumeError] = useState<"invalid" | "duplicate" | "failed" | null>(null);
+  const [unlinkBlockedCount, setUnlinkBlockedCount] = useState<number | null>(null);
 
   const parsed = parseVolume(volumeRaw);
   const result = progress(volume.word_count, volume.target_words);
@@ -459,6 +463,7 @@ function VolumeRow({ volume, seriesId }: { volume: SeriesVolume; seriesId: strin
       return;
     }
     setVolumeError(null);
+    setUnlinkBlockedCount(null);
     updateNovel.mutate(
       { series_volume: parsed },
       {
@@ -471,12 +476,18 @@ function VolumeRow({ volume, seriesId }: { volume: SeriesVolume; seriesId: strin
 
   function unlink() {
     setVolumeError(null);
+    setUnlinkBlockedCount(null);
     updateNovel.mutate(
       { series_id: null, series_volume: null },
       {
         onSuccess: refetchSeries,
-        onError: (error) =>
-          setVolumeError(refusalStatus(error) === 409 ? "duplicate" : "failed"),
+        onError: (error) => {
+          // A canon-blocked unlink names its blockers by their 409 shape;
+          // only the duplicate-volume 409 keeps the duplicate sentence.
+          const blocked = canonBlockerCount(error);
+          if (blocked > 0) setUnlinkBlockedCount(blocked);
+          else setVolumeError(refusalStatus(error) === 409 ? "duplicate" : "failed");
+        },
       },
     );
   }
@@ -522,6 +533,7 @@ function VolumeRow({ volume, seriesId }: { volume: SeriesVolume; seriesId: strin
             onChange={(event) => {
               setVolumeRaw(event.target.value);
               setVolumeError(null);
+              setUnlinkBlockedCount(null);
             }}
             className="text-center font-mono tabular-nums"
           />
@@ -544,7 +556,6 @@ function VolumeRow({ volume, seriesId }: { volume: SeriesVolume; seriesId: strin
                 ? t("writing.shelf.words.pair", { count: volume.word_count, target: volume.target_words })
                 : t("writing.shelf.words.count", { count: volume.word_count })}
             </span>
-            <span className="text-meta text-muted">{formatWordCount(volume.word_count)}</span>
             {result !== null && (
               <span className="text-label font-semibold tabular-nums text-foreground">
                 {t("writing.shelf.card.percent", { percent: result.percent })}
@@ -563,6 +574,11 @@ function VolumeRow({ volume, seriesId }: { volume: SeriesVolume; seriesId: strin
           {volumeError === "duplicate"
             ? t("writing.series.errorDuplicateVolume")
             : t("writing.series.error")}
+        </p>
+      )}
+      {unlinkBlockedCount !== null && (
+        <p role="alert" data-testid="series-volume-unlink-blocked" className="text-meta text-danger">
+          {t("writing.series.unlinkBlocked", { count: unlinkBlockedCount })}
         </p>
       )}
     </li>

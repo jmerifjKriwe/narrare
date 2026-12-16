@@ -45,8 +45,9 @@ async def create_entity(payload: EntityCreate, service: ServiceDep) -> EntityRea
 
     Return the entity; raise HTTP 404 for an absent or unowned novel, or
     HTTP 422 for an invalid name, type or label (``entity-invalid``), more
-    than twelve relation lines (``relation-limit``), a relation line outside
-    the novel (``relation-target-invalid``, naming the row), or a duplicate
+    than twelve relation lines (``relation-limit``), a relation line
+    outside the entity's scope (``relation-target-invalid``, naming the
+    row), or a duplicate
     line (``relation-duplicate``).
     """
     entity = await service.create_entity(payload)
@@ -174,7 +175,7 @@ async def promote_entity(entity_id: UUID, service: ServiceDep) -> EntityRead:
     responses={
         404: {"model": KnowledgeErrorRead, "description": "Entity not found"},
         409: {
-            "model": KnowledgeCanonConflictRead,
+            "model": KnowledgeErrorRead | KnowledgeCanonConflictRead,
             "description": "Another volume still overrides or links this canon row",
         },
         422: {

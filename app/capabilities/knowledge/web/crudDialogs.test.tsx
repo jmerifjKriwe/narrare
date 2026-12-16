@@ -334,7 +334,7 @@ describe("DeleteEntityDialog — the destructive confirm family", () => {
     openDialog();
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.deleteConfirm") }));
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText(catalogText(de, "knowledge.canon.deleteBlocked").replace("{count}", "2"))).toBeTruthy();
+    expect(within(alert).getByText("Löschen blockiert: 2 Verweise zeigen noch auf diesen Kanon. Entferne sie zuerst.")).toBeTruthy();
     expect(screen.getByRole("alertdialog")).toBeTruthy();
   });
 

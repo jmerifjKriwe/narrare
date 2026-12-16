@@ -188,7 +188,11 @@ class RelationMixin(KnowledgeServiceBase):
     async def add_relation(
         self, entity_id: UUID, to_entity_id: UUID, relation_type: str, note: str | None
     ) -> EntityRelation:
-        """Create a directed edge from this entity to another of the same novel.
+        """Create a directed edge from this entity to another in a compatible scope.
+
+        Compatible means the same novel, both series canon of one series,
+        or a volume entity against canon of its own novel's series
+        (Contract 2.6, see the scope check this write shares).
 
         Self-relations are allowed — flagging them is the UI's business.
         The type is free text, checked only for blankness and length (D7);
@@ -198,8 +202,9 @@ class RelationMixin(KnowledgeServiceBase):
         moving an edge is delete plus create.
 
         Commit and return the edge. Raise NotFoundError when either end is
-        absent or unowned or not of this novel, InvalidRelationError for a
-        blank or over-long type, or RelationExistsError for the duplicate.
+        absent or unowned, RelationScopeError (422) when the pair shares
+        no compatible scope, InvalidRelationError for a blank or
+        over-long type, or RelationExistsError for the duplicate.
         """
         entity = await self.entities.get(entity_id)
         if entity is None:

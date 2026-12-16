@@ -224,6 +224,65 @@ async def test_get_patch_delete_series_lifecycle() -> None:
             assert row["series_volume"] is None
 
 
+async def test_a_blank_title_patch_is_refused_naming_the_title() -> None:
+    """The PATCH door names the field like the create door: a whitespace-only
+
+    title is a 422 whose detail loc is the title field, and nothing moves."""
+    async with _client() as client:
+        created = await client.post("/api/writing/series", json={"title": "Echo"})
+        assert created.status_code == 201
+        series_id = created.json()["id"]
+        refused = await client.patch(f"/api/writing/series/{series_id}", json={"title": "   "})
+        assert refused.status_code == 422, refused.text
+        assert any(entry["loc"] == ["body", "title"] for entry in refused.json()["detail"]), (
+            refused.json()
+        )
+        still = await client.get(f"/api/writing/series/{series_id}")
+        assert still.json()["title"] == "Echo"
+
+
+async def test_a_carried_description_null_clears_it() -> None:
+    """Only the carried fields change: a carried null description clears the
+
+    stored one while the title stands untouched."""
+    async with _client() as client:
+        created = await client.post("/api/writing/series", json={"title": "Echo"})
+        assert created.status_code == 201
+        series_id = created.json()["id"]
+        described = await client.patch(
+            f"/api/writing/series/{series_id}", json={"description": "Die Nebel."}
+        )
+        assert described.status_code == 200, described.text
+        assert described.json()["description"] == "Die Nebel."
+        cleared = await client.patch(f"/api/writing/series/{series_id}", json={"description": None})
+        assert cleared.status_code == 200, cleared.text
+        assert cleared.json()["description"] is None
+        assert cleared.json()["title"] == "Echo"
+        stored = (await client.get(f"/api/writing/series/{series_id}")).json()
+        assert stored["description"] is None
+
+
+async def test_a_single_field_patch_carries_only_that_field() -> None:
+    """A one-field PATCH moves that field alone: a title patch keeps the
+
+    description, a description patch keeps the title."""
+    async with _client() as client:
+        created = await client.post("/api/writing/series", json={"title": "Echo"})
+        assert created.status_code == 201
+        series_id = created.json()["id"]
+        await client.patch(f"/api/writing/series/{series_id}", json={"description": "Die Nebel."})
+        renamed = await client.patch(f"/api/writing/series/{series_id}", json={"title": "Echo II"})
+        assert renamed.status_code == 200, renamed.text
+        assert renamed.json()["title"] == "Echo II"
+        assert renamed.json()["description"] == "Die Nebel."
+        redescribed = await client.patch(
+            f"/api/writing/series/{series_id}", json={"description": "Weniger Nebel."}
+        )
+        assert redescribed.status_code == 200, redescribed.text
+        assert redescribed.json()["title"] == "Echo II"
+        assert redescribed.json()["description"] == "Weniger Nebel."
+
+
 async def test_duplicate_series_volume_returns_409() -> None:
     """One number per series (Decision 4 = A): duplicates refuse, gaps and
     unnumbered spin-offs stand."""

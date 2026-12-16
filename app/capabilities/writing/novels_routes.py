@@ -213,6 +213,10 @@ async def update_series(series_id: UUID, payload: SeriesUpdate, service: Service
             "model": SeriesCanonConflictRead,
             "description": "The series still owns canon and needs an explicit choice",
         },
+        422: {
+            "model": FieldRefusalsRead,
+            "description": "A demote without a volume of this series, named in detail[].loc",
+        },
     },
 )
 async def delete_series(

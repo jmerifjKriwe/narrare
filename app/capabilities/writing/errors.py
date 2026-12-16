@@ -164,10 +164,11 @@ class DuplicateSeriesVolumeError(DomainError):
 class SeriesCanonConflictError(DomainError):
     """Deleting a series that still owns shared canon needs the caller's
     explicit choice (Contract 2.6, Decision 3 = A): the 409 body carries
-    the count (and, from Task 2, the blockers) so the surface can name
-    what stands in the way instead of guessing. Task 1 stubs the count
-    at 0 — no series owns canon until Task 2's schema lands — and the
-    delete path refuses only once the count is real."""
+    the real count and the blockers (the kernel's per-volume counts) so
+    the surface can name what stands in the way instead of guessing.
+    The delete path refuses while the count stands, and the unlink door
+    answers with the same body while this novel's overlays or edges into
+    the old series' canon stand."""
 
     status = 409
 

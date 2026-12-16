@@ -75,12 +75,15 @@ async def list_relations(entity_id: UUID, service: ServiceDep) -> list[RelationR
 async def add_relation(
     entity_id: UUID, payload: RelationCreate, service: ServiceDep
 ) -> RelationRead:
-    """Create a directed edge to another entity of the same novel.
+    """Create a directed edge to another entity in a compatible scope.
 
-    Self-relations are allowed. Raise HTTP 404 when either end is absent
-    or unowned or not of this novel, HTTP 422 for a blank or over-long
-    type (``entity-invalid``, the create endpoint's own shape), or HTTP 409
-    when this exact edge carries the type already.
+    Compatible means the same novel, both series canon of one series, or
+    a volume entity against canon of its own novel's series (Contract
+    2.6). Self-relations are allowed. Raise HTTP 404 when either end is
+    absent or unowned, HTTP 422 for a blank or over-long type
+    (``entity-invalid``, the create endpoint's own shape) or for a pair
+    outside one compatible scope, or HTTP 409 when this exact edge
+    carries the type already.
     """
     relation = await service.add_relation(
         entity_id, payload.to_entity_id, payload.relation_type, payload.note

@@ -563,8 +563,9 @@ export function usePromoteEntity(
 
 /**
  * Demote a series canon row into this volume (Contract 2.6). The 409
- * conflict body — blockers per volume — rides the throw as the refusal's
- * detail, so the dossier names what still references the canon instead
+ * conflict body — blockers per volume — rides the throw in its extra
+ * facts (blockers and canonCount beside the status), not in detail,
+ * so the dossier names what still references the canon instead
  * of a generic failure.
  */
 export function useDemoteEntity(

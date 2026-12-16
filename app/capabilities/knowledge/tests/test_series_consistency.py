@@ -239,6 +239,91 @@ def test_cap_grounding_keeps_mentioned_volume_entity_at_the_cap_boundary() -> No
     assert [name for name, _, _ in ranked] == ["Zed Band"]
 
 
+async def test_live_previews_resolve_the_series_tier_like_the_jobs() -> None:
+    """Contract 2.6 fix round: live assemblies align with production.
+
+    The consistency and extraction live previews render at the novel's
+
+    series scope (unconditionally, as their jobs do): a series override
+
+    is the entry the chain picks, and an include inside a carried draft
+
+    resolves its frame at the series tier too - never at series_id=None
+
+    while the job that runs for real rides the series.
+
+    """
+    from app.capabilities.knowledge.prompts import CONSISTENCY_KEY, EXTRACTION_KEY
+    from app.kernel.prompts import get_registry
+    from app.kernel.prompts.models import PromptTemplateRepository
+
+    async with _client() as client:
+        ids = await _series_with_volumes(client)
+        await _novel_chapters(client, ids["vol2_id"], ("Mira ist 34.",))
+        async with Session() as session:
+            repo = PromptTemplateRepository(session, LOCAL_USER_ID)
+            series_id = UUID(ids["series_id"])
+            await repo.save(
+                CONSISTENCY_KEY,
+                "SERIENCHECK {{ purpose_line }} {{ grounding }} {{ chapters }}",
+                None,
+                series_id=series_id,
+            )
+            await repo.save(
+                EXTRACTION_KEY,
+                "SERIENEXTRAKT {{ purpose_line }} {{ chapter_title }} {{ sources }}",
+                None,
+                series_id=series_id,
+            )
+            await session.commit()
+
+    resolved = ResolvedProvider(
+        provider=FakeProvider(),
+        profile_id=None,
+        kind="fake",
+        model="fake",
+        context_window=None,
+        max_output_tokens=None,
+        temperature=None,
+        request_timeout=None,
+        base_url=None,
+        api_key=None,
+    )
+
+    async def assemble(key: str, source: str | None) -> str:
+        spec = get_registry().spec(key)
+        assert spec.assemble is not None
+        async with Session() as session:
+            assembled = await spec.assemble(
+                LiveTestContext(
+                    session=session,
+                    user_id=LOCAL_USER_ID,
+                    novel_id=UUID(ids["vol2_id"]),
+                    source=source,
+                    resolved=resolved,
+                    embeddings=None,
+                )
+            )
+        return assembled.prompt
+
+    consistency = await assemble(CONSISTENCY_KEY, None)
+    assert "SERIENCHECK" in consistency
+    assert "PURPOSE: check-consistency" in consistency
+    extraction = await assemble(EXTRACTION_KEY, None)
+    assert "SERIENEXTRAKT" in extraction
+    assert "PURPOSE: extract-entities" in extraction
+    async with Session() as session:
+        await PromptTemplateRepository(session, LOCAL_USER_ID).save(
+            EXTRACTION_KEY, "SERIENRAHMEN", None, series_id=UUID(ids["series_id"])
+        )
+        await session.commit()
+    with_include = await assemble(
+        CONSISTENCY_KEY, "ENTRY {% include 'knowledge.extract-entities' %}"
+    )
+    assert "ENTRY" in with_include
+    assert "SERIENRAHMEN" in with_include
+
+
 async def test_series_prompt_override_is_covered_by_the_run_fingerprint() -> None:
     """Rule 7 end to end (Contract 2.6 Task 5): a series-level override of
     ``knowledge.check-consistency`` is the prompt the run asked under —

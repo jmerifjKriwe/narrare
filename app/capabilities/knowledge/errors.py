@@ -235,8 +235,10 @@ class CanonConflictError(DomainError):
 
 
 class RelationTargetInvalidError(CodedError, ValueError):
-    """A create's relation line names an entity outside the novel.
+    """A create's relation line names an entity outside the entity's scope.
 
+    The scope is one story world (Contract 2.6): the same novel, canon of
+    the same series, or a volume entity against its own series' canon.
     ``index`` is the refused line's position in the request's list, so the
     answer can name the row the writer has to correct.
     """
@@ -245,7 +247,7 @@ class RelationTargetInvalidError(CodedError, ValueError):
     code = ErrorCode.RELATION_TARGET_INVALID
 
     def __init__(self, index: int) -> None:
-        super().__init__(f"relation row {index} names an entity outside the novel")
+        super().__init__(f"relation row {index} names an entity outside this story world")
         self.index = index
 
     def payload(self) -> dict[str, object]:

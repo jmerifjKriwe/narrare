@@ -9828,7 +9828,7 @@
     },
     "/api/knowledge/entities": {
       "post": {
-        "description": "Create an entity by hand, with its relation lines, in one transaction.\n\nReturn the entity; raise HTTP 404 for an absent or unowned novel, or\nHTTP 422 for an invalid name, type or label (``entity-invalid``), more\nthan twelve relation lines (``relation-limit``), a relation line outside\nthe novel (``relation-target-invalid``, naming the row), or a duplicate\nline (``relation-duplicate``).",
+        "description": "Create an entity by hand, with its relation lines, in one transaction.\n\nReturn the entity; raise HTTP 404 for an absent or unowned novel, or\nHTTP 422 for an invalid name, type or label (``entity-invalid``), more\nthan twelve relation lines (``relation-limit``), a relation line\noutside the entity's scope (``relation-target-invalid``, naming the\nrow), or a duplicate\nline (``relation-duplicate``).",
         "operationId": "create_entity_api_knowledge_entities_post",
         "requestBody": {
           "content": {
@@ -10076,7 +10076,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/KnowledgeCanonConflictRead"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/KnowledgeErrorRead"
+                    },
+                    {
+                      "$ref": "#/components/schemas/KnowledgeCanonConflictRead"
+                    }
+                  ],
+                  "title": "Response 409 Demote Entity Api Knowledge Entities  Entity Id  Demote Post"
                 }
               }
             },
@@ -10320,7 +10328,7 @@
         ]
       },
       "post": {
-        "description": "Create a directed edge to another entity of the same novel.\n\nSelf-relations are allowed. Raise HTTP 404 when either end is absent\nor unowned or not of this novel, HTTP 422 for a blank or over-long\ntype (``entity-invalid``, the create endpoint's own shape), or HTTP 409\nwhen this exact edge carries the type already.",
+        "description": "Create a directed edge to another entity in a compatible scope.\n\nCompatible means the same novel, both series canon of one series, or\na volume entity against canon of its own novel's series (Contract\n2.6). Self-relations are allowed. Raise HTTP 404 when either end is\nabsent or unowned, HTTP 422 for a blank or over-long type\n(``entity-invalid``, the create endpoint's own shape) or for a pair\noutside one compatible scope, or HTTP 409 when this exact edge\ncarries the type already.",
         "operationId": "add_relation_api_knowledge_entities__entity_id__relations_post",
         "parameters": [
           {
@@ -16635,11 +16643,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/FieldRefusalsRead"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "A demote without a volume of this series, named in detail[].loc"
           }
         },
         "summary": "Delete Series",

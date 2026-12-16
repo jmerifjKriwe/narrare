@@ -70,7 +70,7 @@ import {
 import { GENRE_PILL_DEFS, GENRE_CAP, wordBand, wouldOverflow, type Band } from "./newBook";
 import { progress } from "./shelf";
 import { ErrorLine } from "./TreeDialogs";
-import { useCreateSeries, useSeriesQuery, useUpdateNovel } from "./workspace";
+import { canonBlockerCount, useCreateSeries, useSeriesQuery, useUpdateNovel } from "./workspace";
 import { FOCUS, SERIF } from "@shell/ui/card";
 
 /* The text fields ride the shared Input/Select primitives (Task 6, D8):
@@ -342,6 +342,7 @@ function SettingsForm({
   const updateNovel = useUpdateNovel(novel.id);
   const busy = updateNovel.isPending || createSeries.isPending;
   const [error, setError] = useState(false);
+  const [unlinkBlockedCount, setUnlinkBlockedCount] = useState<number | null>(null);
   const [fieldErrors, setFieldErrors] = useState<{ title?: boolean; target?: boolean; volume?: boolean }>({});
 
   const targetValue = parseWordGoal(targetRaw);
@@ -466,11 +467,17 @@ function SettingsForm({
       return;
     }
     setError(false);
+    setUnlinkBlockedCount(null);
     try {
       await updateNovel.mutateAsync(changes);
       onClose();
-    } catch {
-      setError(true);
+    } catch (failure) {
+      // A canon-blocked unlink names its blockers (the 409 body's shape);
+      // every other refusal - the duplicate volume included - keeps the
+      // family's honest generic line below.
+      const blocked = canonBlockerCount(failure);
+      if (blocked > 0) setUnlinkBlockedCount(blocked);
+      else setError(true);
     }
   }
 
@@ -523,7 +530,15 @@ function SettingsForm({
   // check icon drops while busy).
   const footerNode = (
     <div className="shrink-0 border-t border-border bg-panel">
-      {error && (
+      {unlinkBlockedCount !== null && (
+        <div className="px-7 pt-3">
+          <ErrorLine
+            message={t("writing.settings.seriesUnlinkBlocked", { count: unlinkBlockedCount })}
+            onRetry={() => void save()}
+          />
+        </div>
+      )}
+      {unlinkBlockedCount === null && error && (
         <div className="px-7 pt-3">
           <ErrorLine message={t("writing.settings.error")} onRetry={() => void save()} />
         </div>

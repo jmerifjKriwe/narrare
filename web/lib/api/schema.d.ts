@@ -289,8 +289,9 @@ export interface paths {
          *
          *     Return the entity; raise HTTP 404 for an absent or unowned novel, or
          *     HTTP 422 for an invalid name, type or label (``entity-invalid``), more
-         *     than twelve relation lines (``relation-limit``), a relation line outside
-         *     the novel (``relation-target-invalid``, naming the row), or a duplicate
+         *     than twelve relation lines (``relation-limit``), a relation line
+         *     outside the entity's scope (``relation-target-invalid``, naming the
+         *     row), or a duplicate
          *     line (``relation-duplicate``).
          */
         post: operations["create_entity_api_knowledge_entities_post"];
@@ -425,12 +426,15 @@ export interface paths {
         put?: never;
         /**
          * Add Relation
-         * @description Create a directed edge to another entity of the same novel.
+         * @description Create a directed edge to another entity in a compatible scope.
          *
-         *     Self-relations are allowed. Raise HTTP 404 when either end is absent
-         *     or unowned or not of this novel, HTTP 422 for a blank or over-long
-         *     type (``entity-invalid``, the create endpoint's own shape), or HTTP 409
-         *     when this exact edge carries the type already.
+         *     Compatible means the same novel, both series canon of one series, or
+         *     a volume entity against canon of its own novel's series (Contract
+         *     2.6). Self-relations are allowed. Raise HTTP 404 when either end is
+         *     absent or unowned, HTTP 422 for a blank or over-long type
+         *     (``entity-invalid``, the create endpoint's own shape) or for a pair
+         *     outside one compatible scope, or HTTP 409 when this exact edge
+         *     carries the type already.
          */
         post: operations["add_relation_api_knowledge_entities__entity_id__relations_post"];
         delete?: never;
@@ -7402,7 +7406,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["KnowledgeCanonConflictRead"];
+                    "application/json": components["schemas"]["KnowledgeErrorRead"] | components["schemas"]["KnowledgeCanonConflictRead"];
                 };
             };
             /** @description A framework field list, or a demote target outside the series */
@@ -12095,13 +12099,13 @@ export interface operations {
                     "application/json": components["schemas"]["SeriesCanonConflictRead"];
                 };
             };
-            /** @description Validation Error */
+            /** @description A demote without a volume of this series, named in detail[].loc */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["FieldRefusalsRead"];
                 };
             };
         };

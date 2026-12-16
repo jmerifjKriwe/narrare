@@ -40,6 +40,7 @@ import {
   type SeriesChanges,
   type SeriesDetail,
 } from "@shell/lib/api/client";
+import { ApiError } from "@shell/lib/api/errors";
 import { queryClient } from "@shell/lib/query";
 import { refused } from "./structure";
 
@@ -61,6 +62,19 @@ export type { ZenFocusMode, ZenTimer, SessionWords } from "./zenTimer";
 // through the settings capability's HTTP door (read-only composition's
 // write sibling — the shell's language switcher PATCHes the same row).
 // Success alone invalidates the family the server write moves.
+
+/** The canon blockers a refused write's error carries, summed the way the
+ *  canvas delete names them: the 409 body lists volumes with a count each;
+ *  a bare detail (the duplicate-volume 409) carries none and counts zero. */
+export function canonBlockerCount(error: unknown): number {
+  const carrier = error as { extra?: { blockers?: unknown }; blockers?: unknown } | null | undefined;
+  const raw = carrier?.extra?.blockers ?? carrier?.blockers;
+  if (!Array.isArray(raw)) return 0;
+  return raw.reduce((sum, row) => {
+    const count = (row as { count?: unknown } | null | undefined)?.count;
+    return sum + (typeof count === "number" ? count : 0);
+  }, 0);
+}
 
 /** The user's series, alphabetical — the book-settings select's list.
  *  The key carries the writing prefix; the create invalidates it. */
@@ -166,8 +180,13 @@ export function useSaveSeriesPrompt(): UseMutationResult<
       if (!response.ok || !data) throw refused("series prompt save refused", response.status);
       return data;
     },
-    onSuccess: (_data, variables) => {
+    onSuccess: (data, variables) => {
+      // Seed the panel's read from the PUT answer at once: clearing the
+      // draft then shows the saved text, never an empty flash while the
+      // refetch lands (M-4).
+      queryClient.setQueryData<PromptDetail>(["series", variables.seriesId, "prompt"], data);
       void queryClient.invalidateQueries({ queryKey: ["series", variables.seriesId, "prompt"] });
+      void queryClient.invalidateQueries({ queryKey: ["prompts"] });
     },
   });
 }
@@ -188,6 +207,7 @@ export function useResetSeriesPrompt(): UseMutationResult<
     },
     onSuccess: (_data, variables) => {
       void queryClient.invalidateQueries({ queryKey: ["series", variables.seriesId, "prompt"] });
+      void queryClient.invalidateQueries({ queryKey: ["prompts"] });
     },
   });
 }
@@ -247,36 +267,54 @@ export function useDeleteSeries(): UseMutationResult<
       if (!response.ok) {
         // The 409's blockers ride the throw: the canvas names the
         // referencing volumes' count instead of a generic failure.
-        const body = error as { blockers?: { count: number }[] } | null;
+        const body = error as { blockers?: { count: number }[]; canon_count?: number } | null;
         throw Object.assign(refused("series delete refused", response.status), {
           blockers: body?.blockers ?? [],
+          canonCount: body?.canon_count ?? 0,
         });
       }
     },
-    onSuccess: () => {
+    onSuccess: (_data, variables) => {
+      // Remove this series' cached reads before the list refetch: a kept
+      // detail row would flash its 404 face on the shelves' next read.
+      queryClient.removeQueries({ queryKey: ["series", variables.seriesId] });
       void queryClient.invalidateQueries({ queryKey: ["series"] });
       void queryClient.invalidateQueries({ queryKey: ["novels"] });
+      void queryClient.invalidateQueries({ queryKey: ["knowledge", "entities"] });
+      void queryClient.invalidateQueries({ queryKey: ["knowledge", "relations"] });
     },
   });
 }
 
 
 /** The novel PATCH: the carried fields alone are the change (the server's
- *  `model_fields_set` contract). The novels family refetches — the shelf's
+ *  model_fields_set contract). The novels family refetches — the shelf's
  *  pills, the hero's series line, the identity card and the running head
- *  all read the changed row. */
+ *  all read the changed row. A canon-blocked unlink answers its 409 body
+ *  (blockers and canon_count) in the throw's extra, like the knowledge
+ *  delete door; the duplicate-volume 409's bare detail carries neither,
+ *  so surfaces tell the two refusals apart by shape, never by status. */
 export function useUpdateNovel(novelId: string): UseMutationResult<Novel, Error, NovelChanges> {
   return useMutation({
     mutationFn: async (changes: NovelChanges) => {
-      const { data, response } = await client.PATCH("/api/writing/novels/{novel_id}", {
+      const { data, error, response } = await client.PATCH("/api/writing/novels/{novel_id}", {
         params: { path: { novel_id: novelId } },
         body: changes,
       });
-      if (!response.ok || !data) throw refused("novel update refused", response.status);
+      if (!response.ok || !data) {
+        const body = error as { blockers?: unknown; canon_count?: unknown } | null;
+        throw new ApiError("novel update refused", {
+          status: response.status,
+          detail: (error as { detail?: unknown } | null | undefined)?.detail,
+          extra: { blockers: body?.blockers, canonCount: body?.canon_count },
+        });
+      }
       return data;
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["novels"] });
+      void queryClient.invalidateQueries({ queryKey: ["knowledge", "entities"] });
+      void queryClient.invalidateQueries({ queryKey: ["knowledge", "relations"] });
     },
   });
 }

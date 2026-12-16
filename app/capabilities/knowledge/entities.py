@@ -394,7 +394,8 @@ class EntityMixin(KnowledgeServiceBase):
         and the row's flush — InvalidEntityUpdateError for an invalid name,
         type, alias or tag, RelationLimitError for more than MAX_RELATIONS
         lines, InvalidRelationError for a blank or over-long relation type,
-        RelationTargetInvalidError for a line outside the novel, or
+        RelationTargetInvalidError for a line outside the entity's scope
+        (same novel, same-series canon, or volume against its series canon), or
         DuplicateRelationRowError for a duplicate line.
         """
         try:
@@ -480,9 +481,11 @@ class EntityMixin(KnowledgeServiceBase):
 
         Both ends are read scoped to the caller: the other user's row is
         the same absence as no row, whichever end of the pair it is. Both
-        ends must also sit in the same novel: a merge folds two entries of
-        one story, so another novel's row is an invalid target, not a
-        missing one. Both ends are read under row locks, lower id first,
+        ends must also share one owner: two rows of the same novel, or two
+        canon rows of the same series. A merge folds two entries of one
+        story, so a row of another novel (or of another series' canon, or
+        a mixed volume/canon pair) is an invalid target, not a missing one.
+        Both ends are read under row locks, lower id first,
         so two concurrent merges into one survivor fold one after the
         other instead of each overwriting the other's fold. The same
         locks also serialize a concurrent edge write on the relation
@@ -499,8 +502,9 @@ class EntityMixin(KnowledgeServiceBase):
         away by the fold, nor slip past it unvisited.
 
         Commit and return the folded target. Raise SelfMergeError for equal
-        IDs, NotFoundError for either absent or unowned row, or CrossNovelMergeError
-        when the two owned entities belong to different novels.
+        IDs, NotFoundError for either absent or unowned row, CrossNovelMergeError
+        when the two owned entities share neither one novel nor one series,
+        or CanonConflictError when the source is an overlay or shadowed canon.
         """
         if source_id == target_id:
             raise SelfMergeError

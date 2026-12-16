@@ -12,6 +12,7 @@ from app.capabilities.knowledge.parsing import parse_entities
 from app.capabilities.knowledge.prompts import BODY_LIMIT, EXTRACTION_KEY, extraction_variables
 from app.capabilities.knowledge.prose import owner, prose_by_chapter
 from app.capabilities.knowledge.repository import EntitySuggestionRepository
+from app.kernel.canon import EffectiveCanonRepository
 from app.kernel.contracts.models import ENTITY_TYPES, Chapter
 from app.kernel.errors import ErrorCode, NotConfiguredError
 from app.kernel.jobs import JobFailed
@@ -92,9 +93,11 @@ async def extract_entities(
         raise ValueError(f"chapter {chapter_id} is gone or not the job owner's")
 
     body = (await prose_by_chapter(session, owner(job), [chapter.id])).get(chapter.id, "")
+    novel = await EffectiveCanonRepository(session, owner(job)).owned_novel(chapter.novel_id)
     truncated = len(body) > BODY_LIMIT
     # The prompt renders through the registry's effective chain — the novel's
-    # override, else the user's global one, else the bundled template. The cut
+    # override, else its series tier (the novel's series, unconditionally,
+    # as the consistency job rides it), else the global one, else bundled. The cut
     # stays here: the body behind the marker is never over the bound. A render
     # the chain refuses raises PromptRenderError, which fails this row the way
     # a MalformedAnswerError does — a failed, named job, nothing written.
@@ -104,6 +107,7 @@ async def extract_entities(
         EXTRACTION_KEY,
         extraction_variables(chapter_title=chapter.title, body=body[:BODY_LIMIT]),
         novel_id=chapter.novel_id,
+        series_id=novel.series_id if novel is not None else None,
     )
     try:
         resolved = await require_provider(session, owner(job), "knowledge.extract-entities")
