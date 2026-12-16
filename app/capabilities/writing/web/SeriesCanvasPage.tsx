@@ -602,8 +602,16 @@ function SeriesVoicePanel({ seriesId }: { seriesId: string }) {
   const detail = prompt.data;
   const seriesContent =
     detail?.override?.scope === "series" ? detail.override.content : null;
-  const text = draft ?? seriesContent ?? "";
-  const dirty = text.trim() !== "" && text !== (seriesContent ?? "");
+  // Seeded from the effective template (Greptile F4): with no series
+  // override the draft starts at what a render would use now - the
+  // global tier, else bundled - never at an empty field a blind save
+  // would replace the whole continuation template from. Dirty is
+  // measured against this seeded baseline, so the untouched seed never
+  // enables Save; a reset clears the local draft (and deletes any
+  // series override), returning the field to the inherited effective.
+  const seeded = seriesContent ?? detail?.effective_content ?? "";
+  const text = draft ?? seeded;
+  const dirty = text !== seeded && text.trim() !== "";
   const busy = savePrompt.isPending || resetPrompt.isPending;
 
   function save() {
@@ -673,6 +681,7 @@ function SeriesVoicePanel({ seriesId }: { seriesId: string }) {
               }}
               className={`w-full rounded-[var(--radius-control)] border border-border bg-card px-3 py-2 font-mono text-body text-foreground ${FOCUS}`}
             />
+            <p className="text-meta text-muted">{t("writing.series.voice.replacesNote")}</p>
           </div>
           {notice === "saved" && (
             <p role="status" className="text-meta text-muted">

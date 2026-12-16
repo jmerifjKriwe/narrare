@@ -77,6 +77,21 @@ REFUSAL_REASONS: Final[tuple[str, ...]] = (
 )
 """The gate's own refusals, beside the render's vocabulary (``REASONS``)."""
 
+UNCONDITIONAL_SERIES_KEYS: Final[frozenset[str]] = frozenset(
+    {"knowledge.extract-entities", "knowledge.check-consistency"}
+)
+"""Keys whose production render resolves the series tier unconditionally.
+
+Contract 2.6 Task 5 splits the bundled keys by the volume opt-out
+(``Novel.inherit_series_voice``): the versioned analyses — extraction and
+consistency — ride their novel's series tier whenever the novel belongs
+to a series (their prompts are fingerprinted per run, Rule 7), while
+``writing.continuation`` and the chat keys (``chat.free-chat``,
+``knowledge.entity-interview``) ride it only while the volume inherits
+the series voice. Every editor read and the live test resolve the series
+scope per key by this split, so the template a surface shows or tests is
+the template production would execute (Greptile F3)."""
+
 LIVE_TEST_COOLDOWN_SECONDS: Final[float] = 30.0
 """The per-user live-test window: one test, then the wait.
 
@@ -175,6 +190,34 @@ def _bundled_include(name: str) -> str:
     return get_registry().spec(name).template  # unknown -> include-missing
 
 
+def _read_series_scope(
+    key: str,
+    novel: Novel | None,
+    novel_id: UUID | None,
+    series_id: UUID | None,
+) -> UUID | None:
+    """The series scope one editor read resolves under, per key (Greptile F3).
+
+    The production rule, read-side: a bare series ask (no novel) and an
+    explicit series that is not the volume's own series resolve as
+    asked — the caller named that scope. The volume's own series
+    resolves by the key's production rule (:data:`UNCONDITIONAL_SERIES_KEYS`):
+    knowledge keys always, the gated keys only while the volume
+    inherits the series voice. An opted-out volume's writing key then
+    reads novel -> global exactly as its continuation renders, while
+    its knowledge keys still show the series tier production executes.
+    """
+    if series_id is None:
+        return None
+    if novel_id is None or novel is None:
+        return series_id
+    if novel.series_id != series_id:
+        return series_id
+    if key in UNCONDITIONAL_SERIES_KEYS or novel.inherit_series_voice:
+        return series_id
+    return None
+
+
 def _override_of(row: PromptTemplate | None) -> PromptOverride | None:
     """The row as a read shows it: which tier answered, and its content."""
     if row is None:
@@ -234,15 +277,19 @@ class PromptService:
     async def _require_series_context(
         self, spec: PromptSpec, novel_id: UUID | None, series_id: UUID
     ) -> None:
-        """The live test's series scope (fix round 1, I-1): the request's
-        series context must be the volume's own inherited series.
+        """The live test's series scope (fix round 1, I-1; per key, Greptile F3):
+        the request's series context must be the volume's own series,
+        admitted by the key's production rule.
 
         A series context rides a novel context, only where the key
-        carries the scope, and only for the series this volume actually
-        inherits — anything else is the named 422, refused before any
+        carries the scope, and only for the series the volume belongs
+        to — anything else is the named 422, refused before any
         provider call, so the executed template can never ride a scope
         the editor did not show. A foreign series id is the 404, like
-        every series read.
+        every series read. The inherit opt-out gates only the keys
+        production gates (:data:`UNCONDITIONAL_SERIES_KEYS` excepted):
+        an opted-out volume tests its knowledge keys at their real
+        series scope and is refused the rest.
         """
         if novel_id is None:
             raise PromptRefusedError(
@@ -256,7 +303,12 @@ class PromptService:
             )
         await self._require_series(series_id)
         novel = await EffectiveCanonRepository(self.session, self.user_id).owned_novel(novel_id)
-        if novel is None or novel.series_id != series_id or not novel.inherit_series_voice:
+        if novel is None or novel.series_id != series_id:
+            raise PromptRefusedError(
+                "series-scope",
+                "this volume does not inherit that series; test it at the volume's own scope",
+            )
+        if spec.key not in UNCONDITIONAL_SERIES_KEYS and not novel.inherit_series_voice:
             raise PromptRefusedError(
                 "series-scope",
                 "this volume does not inherit that series; test it at the volume's own scope",
@@ -347,6 +399,11 @@ class PromptService:
             await self._require_novel(novel_id)
         if series_id is not None:
             await self._require_series(series_id)
+        novel = (
+            await EffectiveCanonRepository(self.session, self.user_id).owned_novel(novel_id)
+            if novel_id is not None
+            else None
+        )
         registry = get_registry()
         registered = registry.keys()
         repository = self._repository()
@@ -355,9 +412,14 @@ class PromptService:
             spec = registry.spec(key)
             global_row = await repository.effective(key, None)
             novel_row = await repository.effective(key, novel_id) if novel_id is not None else None
+            # One list ask carries every key: the series tier resolves per
+            # key by the production rule (Greptile F3), so an opted-out
+            # volume's catalog marks its knowledge keys' series face and
+            # its writing key's inherited face in the same answer.
+            scoped_series_id = _read_series_scope(key, novel, novel_id, series_id)
             series_row = (
-                await repository.effective(key, None, series_id=series_id)
-                if series_id is not None
+                await repository.effective(key, None, series_id=scoped_series_id)
+                if scoped_series_id is not None
                 else None
             )
             summaries.append(
@@ -382,7 +444,14 @@ class PromptService:
             await self._require_novel(novel_id)
         if series_id is not None:
             await self._require_series(series_id)
-        row = await self._repository().effective(key, novel_id, series_id=series_id)
+        novel = (
+            await EffectiveCanonRepository(self.session, self.user_id).owned_novel(novel_id)
+            if novel_id is not None
+            else None
+        )
+        row = await self._repository().effective(
+            key, novel_id, series_id=_read_series_scope(key, novel, novel_id, series_id)
+        )
         return PromptDetail(
             bundled_content=spec.template,
             variables=[
@@ -402,7 +471,14 @@ class PromptService:
             await self._require_novel(novel_id)
         if series_id is not None:
             await self._require_series(series_id)
-        row = await self._repository().effective(key, novel_id, series_id=series_id)
+        novel = (
+            await EffectiveCanonRepository(self.session, self.user_id).owned_novel(novel_id)
+            if novel_id is not None
+            else None
+        )
+        row = await self._repository().effective(
+            key, novel_id, series_id=_read_series_scope(key, novel, novel_id, series_id)
+        )
         return PromptDiff(
             bundled_content=spec.template,
             override_content=row.content if row is not None else None,
@@ -469,8 +545,14 @@ class PromptService:
             await self._require_novel(novel_id)
         if series_id is not None:
             await self._require_series(series_id)
+        novel = (
+            await EffectiveCanonRepository(self.session, self.user_id).owned_novel(novel_id)
+            if novel_id is not None
+            else None
+        )
+        scoped_series_id = _read_series_scope(key, novel, novel_id, series_id)
         if content is None:
-            row = await self._repository().effective(key, novel_id, series_id=series_id)
+            row = await self._repository().effective(key, novel_id, series_id=scoped_series_id)
             source = row.content if row is not None else spec.template
         else:
             source = content

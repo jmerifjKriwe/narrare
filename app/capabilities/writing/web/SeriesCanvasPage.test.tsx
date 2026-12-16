@@ -74,6 +74,7 @@ function freshDetail(): SeriesDetail {
 
 let detailState: SeriesDetail;
 let promptOverride: string | null = null;
+let promptEffective: string | null = null;
 let promptPutStatus = 200;
 
 function promptDetail() {
@@ -84,7 +85,7 @@ function promptDetail() {
       promptOverride !== null
         ? { scope: "series" as const, content: promptOverride }
         : null,
-    effective_content: promptOverride ?? "Bundled {{ tail }}",
+    effective_content: promptOverride ?? promptEffective ?? "Bundled {{ tail }}",
   };
 }
 let patchSeriesStatus = 200;
@@ -298,6 +299,7 @@ beforeEach(() => {
   vi.stubGlobal("navigator", { language: "de-DE", languages: ["de-DE"] });
   detailState = freshDetail();
   promptOverride = null;
+  promptEffective = null;
   promptPutStatus = 200;
   patchSeriesStatus = 200;
   patchNovelStatus = 200;
@@ -614,5 +616,27 @@ describe("the series canvas", () => {
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.series.voice.save") }));
     expect(await screen.findByText(catalogText(de, "writing.series.voice.error"))).toBeTruthy();
     expect((field as HTMLTextAreaElement).value).toBe("Kaputt {{ missing }}");
+  });
+
+  it("seeds the draft from the effective template and saves only edits (Greptile F4)", async () => {
+    promptEffective = "Global-Stimme {{ tail }}\n\n{{ entities_section }}";
+    renderCanvas();
+    const field = (await screen.findByLabelText(
+      catalogText(de, "writing.series.voice.label"),
+    )) as HTMLTextAreaElement;
+    // No series override stands, yet the field opens on the effective
+    // (global) template — never empty — and the untouched seed is not
+    // dirty: Save stays disabled until the text actually changes.
+    expect(field.value).toBe(promptEffective);
+    const save = screen.getByRole("button", {
+      name: catalogText(de, "writing.series.voice.save"),
+    }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    expect(screen.getByTestId("series-voice-state").textContent).toBe(
+      catalogText(de, "writing.series.voice.none"),
+    );
+    expect(await screen.findByText(catalogText(de, "writing.series.voice.replacesNote"))).toBeTruthy();
+    fireEvent.change(field, { target: { value: `${promptEffective} Mehr.` } });
+    expect(save.disabled).toBe(false);
   });
 });

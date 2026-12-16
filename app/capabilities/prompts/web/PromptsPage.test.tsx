@@ -120,13 +120,21 @@ function scriptReads(): void {
       const seriesId = init?.params?.query?.series_id;
       if (novelId === undefined) return reply.get("/api/prompts", 200, summaries);
       // The novel-scope ask: override_novel answers per the seeded marks;
-      // a series-carrying ask (fix round 1) marks the series face.
+      // a series-carrying ask (fix round 1) marks the series face per
+      // key by the production rule (Greptile F3): knowledge keys ride
+      // the series tier unconditionally, the gated keys only while the
+      // asked volume inherits the series voice.
+      const askNovel = novelList.find((candidate) => candidate.id === novelId);
+      const ridesSeries = (key: string) =>
+        seriesId !== undefined &&
+        (key === "knowledge.extract-entities" ||
+          key === "knowledge.check-consistency" ||
+          askNovel?.inherit_series_voice === true);
       return reply.get("/api/prompts", 200, summaries.map((row) => ({
         ...row,
         override_novel:
           row.key === "writing.continuation" && novelId === "novel-1" && novelOverridePresent,
-        override_series:
-          row.key === "writing.continuation" && seriesId !== undefined,
+        override_series: ridesSeries(row.key),
       })));
     }
     if (path === "/api/prompts/{key}") {
@@ -134,7 +142,7 @@ function scriptReads(): void {
       const row = details[key];
       if (row === undefined) return reply.get("/api/prompts/{key}", 404, { detail: "no bundled prompt carries this key" });
       const seriesId = init?.params?.query?.series_id;
-      if (seriesId !== undefined && key === "writing.continuation") {
+      if (seriesId !== undefined) {
         return reply.get("/api/prompts/{key}", 200, {
           ...row,
           override: { scope: "series" as const, content: "SERIES-DETAIL" },
@@ -296,7 +304,7 @@ describe("the editor's scope chips", () => {
     ).toBe(true);
   });
 
-  it("a volume that opted out of the series voice never carries the series context", async () => {
+  it("a volume that opted out carries the series context for knowledge keys only (Greptile F3)", async () => {
     novelList = [
       novel({ id: "novel-3", title: "Serienband", series_id: "se1", inherit_series_voice: false }),
     ];
@@ -306,15 +314,69 @@ describe("the editor's scope chips", () => {
       target: { value: "novel-3" },
     });
     const cards = await screen.findAllByTestId("prompt-card");
+    // The gated writing key inherits plainly: no series face, and its
+    // detail ask never carries the series context.
     expect(
       within(cards[0]!).getByText(
         catalogText(de, "prompts.catalog.inherits").replace("{novel}", "Serienband"),
       ),
     ).toBeTruthy();
-    await screen.findByTestId("prompts-editor");
+    const editor = await screen.findByTestId("prompts-editor");
+    expect(editor).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        api.GET.mock.calls.some(
+          ([p, i]) => p === "/api/prompts/{key}" && i?.params?.path?.key === "writing.continuation",
+        ),
+      ).toBe(true),
+    );
     expect(
-      api.GET.mock.calls.some(([p, i]) => i?.params?.query?.series_id !== undefined),
-    ).toBe(false);
+      api.GET.mock.calls.filter(
+        ([p, i]) =>
+          p === "/api/prompts/{key}" &&
+          i?.params?.path?.key === "writing.continuation" &&
+          i?.params?.query?.series_id !== undefined,
+      ),
+    ).toEqual([]);
+    // The unconditional knowledge key rides the series tier at its real
+    // scope: the catalog marks the series face, the detail ask carries
+    // the series, the editor shows the series state, and the preview
+    // rides the same scope.
+    const knowledgeCard = cards.find(
+      (card) => card.getAttribute("data-key") === "knowledge.extract-entities",
+    )!;
+    expect(
+      await within(knowledgeCard).findByText(
+        catalogText(de, "prompts.catalog.inheritsSeries").replace("{novel}", "Serienband"),
+      ),
+    ).toBeTruthy();
+    fireEvent.click(knowledgeCard);
+    const knowledgeEditor = await screen.findByTestId("prompts-editor");
+    expect(
+      await within(knowledgeEditor).findByText(catalogText(de, "prompts.editor.overrideActive.series")),
+    ).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        api.GET.mock.calls.some(
+          ([p, i]) =>
+            p === "/api/prompts/{key}" &&
+            i?.params?.path?.key === "knowledge.extract-entities" &&
+            i?.params?.query?.series_id === "se1",
+        ),
+      ).toBe(true),
+    );
+    fireEvent.click(within(knowledgeEditor).getByTestId("preview-button"));
+    await waitFor(() =>
+      expect(api.POST).toHaveBeenCalledWith(
+        "/api/prompts/{key}/preview",
+        expect.objectContaining({
+          params: expect.objectContaining({
+            path: { key: "knowledge.extract-entities" },
+            query: expect.objectContaining({ series_id: "se1" }),
+          }),
+        }),
+      ),
+    );
   });
 
   it("with a novel selected the novel chip stands and rides the novel scope; a chip switch re-asks", async () => {

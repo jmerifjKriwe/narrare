@@ -1113,3 +1113,55 @@ async def test_a_live_test_naming_a_series_the_volume_does_not_inherit_is_refuse
         assert orphan.status_code == 422
         assert orphan.json()["detail"]["reason"] == "series-scope"
     assert await _audit_rows() == []
+
+
+async def test_a_knowledge_live_test_on_an_opted_out_volume_rides_the_series_tier() -> None:
+    """Greptile F3: production resolves the knowledge keys' series tier
+    unconditionally (extraction/consistency), so an opted-out volume
+    tests its knowledge key at its real series scope and the executed
+    template is the series row; a series id nobody owns still answers
+    the 404."""
+    series_id, novel_id = await _series_volume(inherit=False)
+    chapter_id = await _chapter(novel_id)
+    await _scene(chapter_id, "Der Hafen lag im Dunkel.")
+    async with Session() as session:
+        templates = PromptTemplateRepository(session, LOCAL_USER_ID)
+        await templates.save(
+            EXTRACT, "SERIES-EXTRACT {{ chapter_title }}", None, series_id=series_id
+        )
+        await session.commit()
+
+    async with _client() as client:
+        accepted = await client.post(
+            f"/api/prompts/{EXTRACT}/live-test",
+            json={"novel_id": str(novel_id), "series_id": str(series_id)},
+        )
+        assert accepted.status_code == 200, accepted.text
+        prompts_service._LIVE_TEST_LAST.clear()  # pyright: ignore[reportPrivateUsage]
+        foreign = await client.post(
+            f"/api/prompts/{EXTRACT}/live-test",
+            json={
+                "novel_id": str(novel_id),
+                "series_id": "00000000-0000-0000-0000-000000000099",
+            },
+        )
+        assert foreign.status_code == 404
+
+    rows = await _audit_rows()
+    assert len(rows) == 1
+    assert "SERIES-EXTRACT" in rows[0]["prompt_text"]
+
+
+async def test_a_live_test_for_a_gated_key_on_an_opted_out_volume_is_refused() -> None:
+    """Greptile F3: the inherit opt-out still gates the keys production
+    gates — a series-scoped continuation test on an opted-out volume
+    is the named 422 and no provider call lands."""
+    series_id, novel_id = await _series_volume(inherit=False)
+    async with _client() as client:
+        refused = await client.post(
+            f"/api/prompts/{CONTINUATION}/live-test",
+            json={"novel_id": str(novel_id), "series_id": str(series_id)},
+        )
+        assert refused.status_code == 422
+        assert refused.json()["detail"]["reason"] == "series-scope"
+    assert await _audit_rows() == []
