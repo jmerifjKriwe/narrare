@@ -30,6 +30,7 @@ from app.kernel.contracts.novel import (
 )
 from app.kernel.contracts.series import Series
 from app.kernel.contracts.user import User
+from app.kernel.contracts.voice_profile import VoiceProfile
 
 __all__ = [
     "AI_ROLES",
@@ -52,4 +53,5 @@ __all__ = [
     "Scene",
     "Series",
     "User",
+    "VoiceProfile",
 ]

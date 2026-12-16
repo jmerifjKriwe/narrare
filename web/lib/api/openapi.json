@@ -288,6 +288,474 @@
         "title": "AssignmentUpdate",
         "type": "object"
       },
+      "AuthorVoiceProfileRead": {
+        "description": "The author subject's row (contract 2.3): the shared core plus the\nnarrative extension, with the provenance block every row carries. The\npsychological fields ride as their stored NULLs — the shape is the\nkernel's one row shape, identical to the character read's. novel_id\nNULL is the user-wide default; a resolved per-novel read may answer\nthe default row, so the row's own scope is the honest answer here.\nThe field block lives once in the kernel contract\n(``voice_profile_schemas``); this seam keeps its own name.",
+        "properties": {
+          "address_forms": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address Forms"
+          },
+          "analysis_run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Analysis Run Id"
+          },
+          "catchphrases": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Catchphrases",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "diction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diction"
+          },
+          "entity_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Id"
+          },
+          "evidence_span_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Evidence Span Ids",
+            "type": "array"
+          },
+          "example_lines": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Example Lines",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "lie": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lie"
+          },
+          "narrative_person": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Narrative Person"
+          },
+          "narrator_distance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Narrator Distance"
+          },
+          "need": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Need"
+          },
+          "novel_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Novel Id"
+          },
+          "origin": {
+            "title": "Origin",
+            "type": "string"
+          },
+          "pov_habits": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pov Habits"
+          },
+          "prompt_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Key"
+          },
+          "prompt_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Version"
+          },
+          "rhythm_cadence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rhythm Cadence"
+          },
+          "shape_version": {
+            "title": "Shape Version",
+            "type": "string"
+          },
+          "speech_habits": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speech Habits"
+          },
+          "subject_kind": {
+            "title": "Subject Kind",
+            "type": "string"
+          },
+          "syntax_habits": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Syntax Habits"
+          },
+          "taboo_words": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Taboo Words",
+            "type": "array"
+          },
+          "tense": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tense"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          },
+          "want": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Want"
+          }
+        },
+        "required": [
+          "id",
+          "user_id",
+          "subject_kind",
+          "entity_id",
+          "novel_id",
+          "diction",
+          "syntax_habits",
+          "rhythm_cadence",
+          "speech_habits",
+          "address_forms",
+          "catchphrases",
+          "taboo_words",
+          "example_lines",
+          "want",
+          "need",
+          "lie",
+          "narrative_person",
+          "tense",
+          "pov_habits",
+          "narrator_distance",
+          "origin",
+          "prompt_key",
+          "prompt_version",
+          "shape_version",
+          "evidence_span_ids",
+          "analysis_run_id",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "AuthorVoiceProfileRead",
+        "type": "object"
+      },
+      "AuthorVoiceProfileUpdate": {
+        "description": "The author PATCH body: editable fields only, meta read-only.\n\nOrigin, prompt, shape, evidence and run facts are not carried here:\na client sending them changes nothing, and a user PATCH records\norigin=\"user\" (spec 5.4). The psychological fields (want/need/lie)\nARE carried — deliberately, mirroring the character seam's choice —\nso the service can refuse them for an author subject through the\nkernel validate_subject_fields rule (400), never silently ignore\nthem. model_fields_set tells a carried change from a missing one.\nThe field block is the kernel contract's\n(``voice_profile_schemas``); this seam keeps its own name.",
+        "properties": {
+          "address_forms": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address Forms"
+          },
+          "catchphrases": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Catchphrases"
+          },
+          "diction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diction"
+          },
+          "example_lines": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Example Lines"
+          },
+          "lie": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lie"
+          },
+          "narrative_person": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Narrative Person"
+          },
+          "narrator_distance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Narrator Distance"
+          },
+          "need": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Need"
+          },
+          "pov_habits": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pov Habits"
+          },
+          "rhythm_cadence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rhythm Cadence"
+          },
+          "speech_habits": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speech Habits"
+          },
+          "syntax_habits": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Syntax Habits"
+          },
+          "taboo_words": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taboo Words"
+          },
+          "tense": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tense"
+          },
+          "want": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Want"
+          }
+        },
+        "title": "AuthorVoiceProfileUpdate",
+        "type": "object"
+      },
       "Body_import_novel_api_writing_novels_import_post": {
         "properties": {
           "archive": {
@@ -9262,6 +9730,474 @@
         "title": "ValidationItem",
         "type": "object"
       },
+      "VoiceProfileRead": {
+        "description": "The character subject's row (contract 2.3): the kernel's one row\nshape — the shared core, the psychological block and the provenance\n— with the entity/novel scope fields. The field block lives once in\nthe kernel contract (``voice_profile_schemas``); this seam keeps its\nown component name on the wire.",
+        "properties": {
+          "address_forms": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address Forms"
+          },
+          "analysis_run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Analysis Run Id"
+          },
+          "catchphrases": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Catchphrases",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "diction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diction"
+          },
+          "entity_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Id"
+          },
+          "evidence_span_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Evidence Span Ids",
+            "type": "array"
+          },
+          "example_lines": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Example Lines",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "lie": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lie"
+          },
+          "narrative_person": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Narrative Person"
+          },
+          "narrator_distance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Narrator Distance"
+          },
+          "need": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Need"
+          },
+          "novel_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Novel Id"
+          },
+          "origin": {
+            "title": "Origin",
+            "type": "string"
+          },
+          "pov_habits": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pov Habits"
+          },
+          "prompt_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Key"
+          },
+          "prompt_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Version"
+          },
+          "rhythm_cadence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rhythm Cadence"
+          },
+          "shape_version": {
+            "title": "Shape Version",
+            "type": "string"
+          },
+          "speech_habits": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speech Habits"
+          },
+          "subject_kind": {
+            "title": "Subject Kind",
+            "type": "string"
+          },
+          "syntax_habits": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Syntax Habits"
+          },
+          "taboo_words": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Taboo Words",
+            "type": "array"
+          },
+          "tense": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tense"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          },
+          "want": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Want"
+          }
+        },
+        "required": [
+          "id",
+          "user_id",
+          "subject_kind",
+          "entity_id",
+          "novel_id",
+          "diction",
+          "syntax_habits",
+          "rhythm_cadence",
+          "speech_habits",
+          "address_forms",
+          "catchphrases",
+          "taboo_words",
+          "example_lines",
+          "want",
+          "need",
+          "lie",
+          "narrative_person",
+          "tense",
+          "pov_habits",
+          "narrator_distance",
+          "origin",
+          "prompt_key",
+          "prompt_version",
+          "shape_version",
+          "evidence_span_ids",
+          "analysis_run_id",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "VoiceProfileRead",
+        "type": "object"
+      },
+      "VoiceProfileUpdate": {
+        "description": "The character PATCH body: editable fields only, meta read-only.\n\nOrigin, prompt, shape, evidence and run facts are not carried here:\na client sending them changes nothing, and a user PATCH records\norigin=\"user\" (spec 5.4). The narrative-extension fields ARE carried\nso the service can refuse them for a character subject through the\nkernel validate_subject_fields rule (400), never silently ignore\nthem. model_fields_set tells a carried change from a missing one.\nThe field block is the kernel contract's\n(``voice_profile_schemas``); this seam keeps its own name.",
+        "properties": {
+          "address_forms": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address Forms"
+          },
+          "catchphrases": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Catchphrases"
+          },
+          "diction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diction"
+          },
+          "example_lines": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Example Lines"
+          },
+          "lie": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lie"
+          },
+          "narrative_person": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Narrative Person"
+          },
+          "narrator_distance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Narrator Distance"
+          },
+          "need": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Need"
+          },
+          "pov_habits": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pov Habits"
+          },
+          "rhythm_cadence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rhythm Cadence"
+          },
+          "speech_habits": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speech Habits"
+          },
+          "syntax_habits": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Syntax Habits"
+          },
+          "taboo_words": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taboo Words"
+          },
+          "tense": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tense"
+          },
+          "want": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Want"
+          }
+        },
+        "title": "VoiceProfileUpdate",
+        "type": "object"
+      },
       "WritingErrorRead": {
         "description": "The JSON body for missing resources and incomplete setup.",
         "properties": {
@@ -10819,6 +11755,148 @@
           }
         },
         "summary": "Add Relation",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
+    "/api/knowledge/entities/{entity_id}/voice-profile": {
+      "get": {
+        "description": "The character's voice profile row.\n\nReturn the row; raise HTTP 404 for an absent or unowned entity or when\nno profile exists yet (the UI renders the blank form), or HTTP 400 for\na non-character entity (D9).",
+        "operationId": "get_voice_profile_api_knowledge_entities__entity_id__voice_profile_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Entity Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceProfileRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Entity is not a character"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Entity or voice profile not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
+          }
+        },
+        "summary": "Get Voice Profile",
+        "tags": [
+          "knowledge"
+        ]
+      },
+      "patch": {
+        "description": "Upsert the character's voice profile from the carried fields.\n\nnovel_id is copied from the entity and immutable; meta is read-only\nand a user PATCH records origin=\"user\". Raise HTTP 404 for an absent\nor unowned entity, or HTTP 400 for a non-character entity or a\nnarrative-extension field on the character subject.",
+        "operationId": "update_voice_profile_api_knowledge_entities__entity_id__voice_profile_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Entity Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoiceProfileUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceProfileRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Non-character entity or a field the character subject may not carry"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Entity not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeValidationBody"
+                }
+              }
+            },
+            "description": "A framework field list"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
+          }
+        },
+        "summary": "Update Voice Profile",
         "tags": [
           "knowledge"
         ]
@@ -14681,6 +15759,162 @@
           }
         },
         "summary": "Update Theme",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/settings/voice-profile": {
+      "get": {
+        "description": "The resolved author voice profile.\n\nResolution (spec A1): the novel's override row wins, else the user-wide\ndefault row. Raise HTTP 404 when neither stands yet (the UI renders the\nblank form), or when the named novel is absent or another user's.",
+        "operationId": "get_author_voice_profile_api_settings_voice_profile_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "novel_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Novel Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthorVoiceProfileRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "No voice profile at the resolved scope, or the novel is absent or another user's"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsValidationBody"
+                }
+              }
+            },
+            "description": "A framework field list"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
+          }
+        },
+        "summary": "Get Author Voice Profile",
+        "tags": [
+          "settings"
+        ]
+      },
+      "patch": {
+        "description": "Upsert the author voice profile at the addressed scope.\n\nAbsent novel_id writes the user-wide default; a novel_id writes that\nbook's override row. Meta is read-only and a user PATCH records\norigin=\"user\". Raise HTTP 404 for an absent or foreign novel, HTTP 400\nfor a psychological field on the author subject, and HTTP 409 before\nsetup.",
+        "operationId": "update_author_voice_profile_api_settings_voice_profile_patch",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "novel_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Novel Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthorVoiceProfileUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthorVoiceProfileRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "A field the author subject may not carry"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "The novel is absent or another user's"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "Setup required"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsValidationBody"
+                }
+              }
+            },
+            "description": "A framework field list"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
+          }
+        },
+        "summary": "Update Author Voice Profile",
         "tags": [
           "settings"
         ]

@@ -25,7 +25,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, configure, fireEvent, render, screen, waitFor, act } from "@testing-library/react";
+import { cleanup, configure, fireEvent, render, screen, waitFor, act, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@shell/lib/api/client", () => ({
@@ -88,6 +88,10 @@ function scriptApi() {
     if (path === "/api/settings") return reply.get("/api/settings", 200, { ...settingsRow });
     if (path === "/api/setup/status") return reply.get("/api/setup/status", 200, { complete: true });
     if (path === "/api/settings/driver") return reply.get("/api/settings/driver", 200, { kind: driverKind, fakeAllowed: true });
+    // The Stimmprofil section (contract 2.3): no row stands in these
+    // fixtures, so its read answers the honest 404 and the shelf is empty.
+    if (path === "/api/settings/voice-profile") return reply.get("/api/settings/voice-profile", 404, { detail: "voice profile not found" });
+    if (path === "/api/writing/novels") return reply.get("/api/writing/novels", 200, []);
     throw new Error(`unexpected request: ${path}`);
   });
   api.PATCH.mockImplementation(async (path: string, init?: { body?: Record<string, unknown> }) => {
@@ -208,7 +212,7 @@ describe("the Allgemein surface — the draft's geometry", () => {
     expect(screen.getByText(catalogText(de, "settings.offline.body"))).toBeTruthy();
     expect(screen.getByText(catalogText(de, "settings.subtitle"))).toBeTruthy();
     expect(screen.getByText(catalogText(de, "settings.language.instant"))).toBeTruthy();
-    expect(screen.getByText(catalogText(de, "settings.profile.saveNote"))).toBeTruthy();
+    expect(within(screen.getByRole("form", { name: catalogText(de, "settings.profile.heading") })).getByText(catalogText(de, "settings.profile.saveNote"))).toBeTruthy();
   });
 
   it("the resolved language and theme mark their cards — the active faces", async () => {
@@ -236,6 +240,8 @@ describe("the Allgemein surface — the draft's geometry", () => {
     let refuse = true;
     api.GET.mockImplementation(async (path: string) => {
       if (path === "/api/setup/status") return reply.get("/api/setup/status", 200, { complete: true });
+      if (path === "/api/settings/voice-profile") return reply.get("/api/settings/voice-profile", 404, { detail: "voice profile not found" });
+      if (path === "/api/writing/novels") return reply.get("/api/writing/novels", 200, []);
       if (refuse) throw new Error("offline");
       return reply.get("/api/settings", 200, { ...settingsRow });
     });
@@ -255,6 +261,8 @@ describe("the Allgemein surface — the draft's geometry", () => {
       if (path === "/api/settings/driver") return reply.get("/api/settings/driver", 200, { kind: driverKind, fakeAllowed: true });
       if (refuse) throw new Error("offline");
       if (path === "/api/settings") return reply.get("/api/settings", 200, { ...settingsRow });
+      if (path === "/api/settings/voice-profile") return reply.get("/api/settings/voice-profile", 404, { detail: "voice profile not found" });
+      if (path === "/api/writing/novels") return reply.get("/api/writing/novels", 200, []);
       throw new Error(`unexpected request: ${path}`);
     });
     renderSettings();
@@ -288,6 +296,8 @@ describe("the Allgemein surface — the draft's geometry", () => {
       if (path === "/api/settings/driver") return reply.get("/api/settings/driver", 200, { kind: driverKind, fakeAllowed: true });
       if (refuse) throw new Error("offline");
       if (path === "/api/settings") return reply.get("/api/settings", 200, { ...settingsRow });
+      if (path === "/api/settings/voice-profile") return reply.get("/api/settings/voice-profile", 404, { detail: "voice profile not found" });
+      if (path === "/api/writing/novels") return reply.get("/api/writing/novels", 200, []);
       throw new Error(`unexpected request: ${path}`);
     });
     renderSettings("/settings#profil-sektion");
@@ -594,6 +604,8 @@ describe("the profile form — its own dirty form", () => {
       }
       if (path === "/api/setup/status") return reply.get("/api/setup/status", 200, { complete: true });
       if (path === "/api/settings/driver") return reply.get("/api/settings/driver", 200, { kind: driverKind, fakeAllowed: true });
+      if (path === "/api/settings/voice-profile") return reply.get("/api/settings/voice-profile", 404, { detail: "voice profile not found" });
+      if (path === "/api/writing/novels") return reply.get("/api/writing/novels", 200, []);
       throw new Error(`unexpected request: ${path}`);
     });
     await open();
@@ -638,6 +650,8 @@ describe("the profile form — its own dirty form", () => {
       }
       if (path === "/api/setup/status") return reply.get("/api/setup/status", 200, { complete: true });
       if (path === "/api/settings/driver") return reply.get("/api/settings/driver", 200, { kind: driverKind, fakeAllowed: true });
+      if (path === "/api/settings/voice-profile") return reply.get("/api/settings/voice-profile", 404, { detail: "voice profile not found" });
+      if (path === "/api/writing/novels") return reply.get("/api/writing/novels", 200, []);
       throw new Error(`unexpected request: ${path}`);
     });
     api.PATCH.mockImplementation(async (path: string, init?: { body?: Record<string, unknown> }) => {
@@ -901,6 +915,8 @@ describe("the offline card — the driver read's word, not a printed claim", () 
         });
       }
       if (path === "/api/settings") return reply.get("/api/settings", 200, { ...settingsRow });
+      if (path === "/api/settings/voice-profile") return reply.get("/api/settings/voice-profile", 404, { detail: "voice profile not found" });
+      if (path === "/api/writing/novels") return reply.get("/api/writing/novels", 200, []);
       throw new Error(`unexpected request: ${path}`);
     });
     renderSettings();
