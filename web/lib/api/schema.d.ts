@@ -1236,6 +1236,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/prompts/{key}/revisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Prompt Revisions
+         * @description One scope's revision history, newest first, summaries only.
+         */
+        get: operations["list_prompt_revisions_api_prompts__key__revisions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/prompts/{key}/revisions/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Compare Prompt Revisions
+         * @description Two revisions of one scope with their texts, in asking order.
+         */
+        get: operations["compare_prompt_revisions_api_prompts__key__revisions_compare_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/prompts/{key}/revisions/{revision_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore Prompt Revision
+         * @description Write the revision back as the scope's override; the fresh detail answers.
+         */
+        post: operations["restore_prompt_revision_api_prompts__key__revisions__revision_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings": {
         parameters: {
             query?: never;
@@ -5346,6 +5406,88 @@ export interface components {
          */
         PromptRefusalBody: {
             detail: components["schemas"]["PromptRefusal"];
+        };
+        /**
+         * PromptRevisionCompare
+         * @description Two revisions side by side, in the order the caller asked.
+         */
+        PromptRevisionCompare: {
+            first: components["schemas"]["PromptRevisionText"];
+            second: components["schemas"]["PromptRevisionText"];
+        };
+        /**
+         * PromptRevisionSummary
+         * @description One stored revision without its text: the history list's row.
+         *
+         *     ``is_active`` names the revision whose text the scope currently
+         *     saves — the newest one, and only while its content is the override
+         *     in force. ``restored_from`` is set on a restore's own new revision.
+         *     ``novel_id``/``series_id`` name the revision's own scope: a novel's,
+         *     a series', or neither for the global tier.
+         */
+        PromptRevisionSummary: {
+            /** Content Hash */
+            content_hash: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Active */
+            is_active: boolean;
+            /** Novel Id */
+            novel_id: string | null;
+            /** Prompt Key */
+            prompt_key: string;
+            /** Restored From */
+            restored_from: string | null;
+            /** Series Id */
+            series_id: string | null;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "save" | "restore" | "backfill";
+        };
+        /**
+         * PromptRevisionText
+         * @description One revision with its full text, for the compare read.
+         */
+        PromptRevisionText: {
+            /** Content */
+            content: string;
+            /** Content Hash */
+            content_hash: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Active */
+            is_active: boolean;
+            /** Novel Id */
+            novel_id: string | null;
+            /** Prompt Key */
+            prompt_key: string;
+            /** Restored From */
+            restored_from: string | null;
+            /** Series Id */
+            series_id: string | null;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "save" | "restore" | "backfill";
         };
         /**
          * PromptSave
@@ -11217,6 +11359,133 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PromptPreview"];
+                };
+            };
+            /** @description No bundled prompt carries this key. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromptKeyNotFound"];
+                };
+            };
+            /** @description Refused by name — or the request failed validation. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromptRefusalBody"] | components["schemas"]["ValidationBody"];
+                };
+            };
+        };
+    };
+    list_prompt_revisions_api_prompts__key__revisions_get: {
+        parameters: {
+            query?: {
+                novel_id?: string | null;
+                series_id?: string | null;
+            };
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromptRevisionSummary"][];
+                };
+            };
+            /** @description No bundled prompt carries this key. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromptKeyNotFound"];
+                };
+            };
+            /** @description Refused by name — or the request failed validation. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromptRefusalBody"] | components["schemas"]["ValidationBody"];
+                };
+            };
+        };
+    };
+    compare_prompt_revisions_api_prompts__key__revisions_compare_get: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+            };
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromptRevisionCompare"];
+                };
+            };
+            /** @description No bundled prompt carries this key. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromptKeyNotFound"];
+                };
+            };
+            /** @description Refused by name — or the request failed validation. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromptRefusalBody"] | components["schemas"]["ValidationBody"];
+                };
+            };
+        };
+    };
+    restore_prompt_revision_api_prompts__key__revisions__revision_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+                revision_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromptDetail"];
                 };
             };
             /** @description No bundled prompt carries this key. */

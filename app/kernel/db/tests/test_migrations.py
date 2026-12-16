@@ -14,6 +14,7 @@ refusing a drifted or unknown-revision one by name (D3.4, D4, D6).
 """
 
 import asyncio
+import hashlib
 import shutil
 import subprocess
 import sys
@@ -2844,6 +2845,210 @@ async def test_concurrent_starts_migrate_once(url: str) -> None:
             assert rows == 1
     finally:
         await engine.dispose()
+
+
+# ---------------------------------------------------------------------------
+# A data-carrying replay: the prompt revisions backfill
+# ---------------------------------------------------------------------------
+
+PROMPT_REVISIONS_PREDECESSOR = "b9108c98649d"
+"""The head before the prompt revisions step, named as the replay's first stop."""
+
+
+async def test_prompt_revisions_step_backfills_existing_overrides(url: str) -> None:
+    """Every live override becomes one backfill revision, scope and hash intact.
+
+    The gate replays real history over real rows: upgrade to the revision
+    before prompt revisions, seed one global and one novel override with a
+    known updated_at, upgrade to head. Each override then has exactly one
+    revision carrying its own scope and content, stamped with the row's
+    updated_at, hashed over the UTF-8 text alone.
+    """
+    await drop_every_table(url)
+    await asyncio.to_thread(command.upgrade, alembic_config(url), PROMPT_REVISIONS_PREDECESSOR)
+
+    user_id, novel_id = uuid4(), uuid4()
+    stamped = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
+    engine = create_async_engine(url)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text("INSERT INTO users (id, created_at) VALUES (:id, now())"),
+                {"id": user_id},
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO novels (id, user_id, title, created_at, updated_at) "
+                    "VALUES (:id, :user_id, 'Backfilled', now(), now())"
+                ),
+                {"id": novel_id, "user_id": user_id},
+            )
+            for scope_novel_id, content in ((None, "global words"), (novel_id, "novel words")):
+                await connection.execute(
+                    text(
+                        "INSERT INTO prompt_templates "
+                        "(id, user_id, novel_id, prompt_key, content, created_at, updated_at) "
+                        "VALUES (:id, :user_id, :novel_id, 'chat.ask', :content, :at, :at)"
+                    ),
+                    {
+                        "id": uuid4(),
+                        "user_id": user_id,
+                        "novel_id": scope_novel_id,
+                        "content": content,
+                        "at": stamped,
+                    },
+                )
+    finally:
+        await engine.dispose()
+
+    await asyncio.to_thread(command.upgrade, alembic_config(url), "head")
+
+    engine = create_async_engine(url)
+    try:
+        async with engine.connect() as connection:
+            rows = (
+                await connection.execute(
+                    text(
+                        "SELECT novel_id, source, content, content_hash, created_at "
+                        "FROM prompt_revisions ORDER BY content"
+                    )
+                )
+            ).all()
+    finally:
+        await engine.dispose()
+
+    assert len(rows) == 2
+    by_content = {row[2]: row for row in rows}
+    for content, scope_novel_id in (("global words", None), ("novel words", novel_id)):
+        row = by_content[content]
+        assert row[0] == scope_novel_id
+        assert row[1] == "backfill"
+        assert row[3] == hashlib.sha256(content.encode()).hexdigest()
+        assert row[4] == stamped
+
+
+# ---------------------------------------------------------------------------
+# A data-carrying replay: the prompt revisions backfill meets the series tier
+# ---------------------------------------------------------------------------
+
+PROMPT_REVISIONS_SERIES_STEP = "1223d8e4af11"
+"""The series prompt tier revision: from here an override can be series-scoped."""
+
+
+async def test_prompt_revisions_backfill_carries_every_scope_and_never_duplicates(
+    url: str,
+) -> None:
+    """One baseline revision per override, in its own scope — and never two.
+
+    The replay walks the merged history the way a real database meets it.
+    First the table step alone (77416c1dce70): a database that stopped
+    there holds a baseline an earlier build of that step wrote by hand.
+    Then, past the series tier, a series override and a novel override
+    join the global one. Upgrading to head must give every override
+    exactly one baseline in its own scope: the hand-written one is not
+    written a second time, and the series override is not filed under
+    the global tier.
+    """
+    await drop_every_table(url)
+    await asyncio.to_thread(command.upgrade, alembic_config(url), "77416c1dce70")
+
+    user_id, novel_id, series_id = uuid4(), uuid4(), uuid4()
+    stamped = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
+    engine = create_async_engine(url)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text("INSERT INTO users (id, created_at) VALUES (:id, now())"),
+                {"id": user_id},
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO prompt_templates "
+                    "(id, user_id, novel_id, prompt_key, content, created_at, updated_at) "
+                    "VALUES (:id, :user_id, NULL, 'chat.ask', 'global words', :at, :at)"
+                ),
+                {"id": uuid4(), "user_id": user_id, "at": stamped},
+            )
+            # What the first build of the table step left behind.
+            await connection.execute(
+                text(
+                    "INSERT INTO prompt_revisions (id, user_id, novel_id, prompt_key, "
+                    "content, content_hash, source, created_at) "
+                    "VALUES (:id, :user_id, NULL, 'chat.ask', 'global words', "
+                    ":hash, 'backfill', :at)"
+                ),
+                {
+                    "id": uuid4(),
+                    "user_id": user_id,
+                    "hash": hashlib.sha256(b"global words").hexdigest(),
+                    "at": stamped,
+                },
+            )
+    finally:
+        await engine.dispose()
+
+    await asyncio.to_thread(command.upgrade, alembic_config(url), PROMPT_REVISIONS_SERIES_STEP)
+
+    engine = create_async_engine(url)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text(
+                    "INSERT INTO series (id, user_id, title, created_at, updated_at) "
+                    "VALUES (:id, :user_id, 'Echo', now(), now())"
+                ),
+                {"id": series_id, "user_id": user_id},
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO novels (id, user_id, title, created_at, updated_at) "
+                    "VALUES (:id, :user_id, 'Band', now(), now())"
+                ),
+                {"id": novel_id, "user_id": user_id},
+            )
+            for scope_novel_id, scope_series_id, content in (
+                (novel_id, None, "novel words"),
+                (None, series_id, "series words"),
+            ):
+                await connection.execute(
+                    text(
+                        "INSERT INTO prompt_templates (id, user_id, novel_id, series_id, "
+                        "prompt_key, content, created_at, updated_at) "
+                        "VALUES (:id, :user_id, :novel_id, :series_id, 'chat.ask', "
+                        ":content, now(), now())"
+                    ),
+                    {
+                        "id": uuid4(),
+                        "user_id": user_id,
+                        "novel_id": scope_novel_id,
+                        "series_id": scope_series_id,
+                        "content": content,
+                    },
+                )
+    finally:
+        await engine.dispose()
+
+    await asyncio.to_thread(command.upgrade, alembic_config(url), "head")
+
+    engine = create_async_engine(url)
+    try:
+        async with engine.connect() as connection:
+            rows = (
+                await connection.execute(
+                    text("SELECT novel_id, series_id, source, content FROM prompt_revisions")
+                )
+            ).all()
+    finally:
+        await engine.dispose()
+
+    assert len(rows) == 3
+    assert {tuple(row) for row in rows} == {
+        (None, None, "backfill", "global words"),
+        (novel_id, None, "backfill", "novel words"),
+        (None, series_id, "backfill", "series words"),
+    }
+    assert await _models_diff(url) == []
+    assert await _version_row(url) == head_revision()
 
 
 # ---------------------------------------------------------------------------

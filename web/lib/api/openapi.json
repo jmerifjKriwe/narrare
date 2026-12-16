@@ -5571,6 +5571,198 @@
         "title": "PromptRefusalBody",
         "type": "object"
       },
+      "PromptRevisionCompare": {
+        "description": "Two revisions side by side, in the order the caller asked.",
+        "properties": {
+          "first": {
+            "$ref": "#/components/schemas/PromptRevisionText"
+          },
+          "second": {
+            "$ref": "#/components/schemas/PromptRevisionText"
+          }
+        },
+        "required": [
+          "first",
+          "second"
+        ],
+        "title": "PromptRevisionCompare",
+        "type": "object"
+      },
+      "PromptRevisionSummary": {
+        "description": "One stored revision without its text: the history list's row.\n\n``is_active`` names the revision whose text the scope currently\nsaves — the newest one, and only while its content is the override\nin force. ``restored_from`` is set on a restore's own new revision.\n``novel_id``/``series_id`` name the revision's own scope: a novel's,\na series', or neither for the global tier.",
+        "properties": {
+          "content_hash": {
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "novel_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Novel Id"
+          },
+          "prompt_key": {
+            "title": "Prompt Key",
+            "type": "string"
+          },
+          "restored_from": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Restored From"
+          },
+          "series_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Id"
+          },
+          "source": {
+            "enum": [
+              "save",
+              "restore",
+              "backfill"
+            ],
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "prompt_key",
+          "novel_id",
+          "series_id",
+          "content_hash",
+          "source",
+          "restored_from",
+          "created_at",
+          "is_active"
+        ],
+        "title": "PromptRevisionSummary",
+        "type": "object"
+      },
+      "PromptRevisionText": {
+        "description": "One revision with its full text, for the compare read.",
+        "properties": {
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "content_hash": {
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "novel_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Novel Id"
+          },
+          "prompt_key": {
+            "title": "Prompt Key",
+            "type": "string"
+          },
+          "restored_from": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Restored From"
+          },
+          "series_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Id"
+          },
+          "source": {
+            "enum": [
+              "save",
+              "restore",
+              "backfill"
+            ],
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "prompt_key",
+          "novel_id",
+          "series_id",
+          "content_hash",
+          "source",
+          "restored_from",
+          "created_at",
+          "is_active",
+          "content"
+        ],
+        "title": "PromptRevisionText",
+        "type": "object"
+      },
       "PromptSave": {
         "description": "One override write, in exactly one scope.\n\n``novel_id`` saves that novel's tier, ``series_id`` the series\ntier — at most one scope may be named; both absent or null saves\nthe global tier.",
         "properties": {
@@ -16337,6 +16529,260 @@
           }
         },
         "summary": "Preview Prompt",
+        "tags": [
+          "prompts"
+        ]
+      }
+    },
+    "/api/prompts/{key}/revisions": {
+      "get": {
+        "description": "One scope's revision history, newest first, summaries only.",
+        "operationId": "list_prompt_revisions_api_prompts__key__revisions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "novel_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Novel Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "series_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Series Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PromptRevisionSummary"
+                  },
+                  "title": "Response List Prompt Revisions Api Prompts  Key  Revisions Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptKeyNotFound"
+                }
+              }
+            },
+            "description": "No bundled prompt carries this key."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PromptRefusalBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationBody"
+                    }
+                  ],
+                  "title": "Response 422 List Prompt Revisions Api Prompts  Key  Revisions Get"
+                }
+              }
+            },
+            "description": "Refused by name — or the request failed validation."
+          }
+        },
+        "summary": "List Prompt Revisions",
+        "tags": [
+          "prompts"
+        ]
+      }
+    },
+    "/api/prompts/{key}/revisions/compare": {
+      "get": {
+        "description": "Two revisions of one scope with their texts, in asking order.",
+        "operationId": "compare_prompt_revisions_api_prompts__key__revisions_compare_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "From",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "To",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptRevisionCompare"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptKeyNotFound"
+                }
+              }
+            },
+            "description": "No bundled prompt carries this key."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PromptRefusalBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationBody"
+                    }
+                  ],
+                  "title": "Response 422 Compare Prompt Revisions Api Prompts  Key  Revisions Compare Get"
+                }
+              }
+            },
+            "description": "Refused by name — or the request failed validation."
+          }
+        },
+        "summary": "Compare Prompt Revisions",
+        "tags": [
+          "prompts"
+        ]
+      }
+    },
+    "/api/prompts/{key}/revisions/{revision_id}/restore": {
+      "post": {
+        "description": "Write the revision back as the scope's override; the fresh detail answers.",
+        "operationId": "restore_prompt_revision_api_prompts__key__revisions__revision_id__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "revision_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Revision Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptKeyNotFound"
+                }
+              }
+            },
+            "description": "No bundled prompt carries this key."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PromptRefusalBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationBody"
+                    }
+                  ],
+                  "title": "Response 422 Restore Prompt Revision Api Prompts  Key  Revisions  Revision Id  Restore Post"
+                }
+              }
+            },
+            "description": "Refused by name — or the request failed validation."
+          }
+        },
+        "summary": "Restore Prompt Revision",
         "tags": [
           "prompts"
         ]
