@@ -11,6 +11,14 @@ export type NovelCreate = components["schemas"]["NovelCreate"];
  *  carried null clears — the server's `model_fields_set` contract. */
 export type NovelChanges = components["schemas"]["NovelUpdate"];
 export type Series = components["schemas"]["SeriesRead"];
+/** The series canvas read (Contract 2.6 Task 1): the series with its
+ *  volumes in number order. */
+export type SeriesDetail = components["schemas"]["SeriesDetailRead"];
+export type SeriesVolume = components["schemas"]["SeriesVolumeRead"];
+/** The series PATCH body: only the carried fields change. */
+export type SeriesChanges = components["schemas"]["SeriesUpdate"];
+/** The series DELETE body's canon choice (Decision 3 = A). */
+export type SeriesDeleteRequest = components["schemas"]["SeriesDeleteRequest"];
 export type Activity = components["schemas"]["ActivityRead"];
 export type ActivityPoint = components["schemas"]["ActivityPoint"];
 export type ActivityNovel = components["schemas"]["ActivityNovel"];
@@ -65,14 +73,29 @@ export type Assignment = components["schemas"]["AssignmentRead"];
  *  or named why. */
 export type ModelTestResult = components["schemas"]["ModelTestResult"];
 export type Entity = components["schemas"]["EntityRead"];
+/** The knowledge canon-conflict 409 body (Contract 2.6): blockers per volume. */
+export type KnowledgeCanonConflict = components["schemas"]["KnowledgeCanonConflictRead"];
+/** Writing's series canon-conflict 409 body (Contract 2.6). */
+export type SeriesCanonConflict = components["schemas"]["SeriesCanonConflictRead"];
 /** The create-by-hand POST body (W9): the entity's fields and the relation
  *  lines to place in the same transaction. The schema's defaults type
  *  `content` as required; the dialog always sends it. */
 export type EntityCreate = components["schemas"]["EntityCreate"];
+/** One character's voice profile row (contract 2.3): the editable dossier
+ *  fields plus the read-only provenance block the server stamps. */
+export type VoiceProfile = components["schemas"]["VoiceProfileRead"];
+/** One author's voice profile row (contract 2.3): the user-wide default or
+ *  a book's override, resolved server-side — the row's own scope rides
+ *  `novel_id` (NULL is the default tier). */
+export type AuthorVoiceProfile = components["schemas"]["AuthorVoiceProfileRead"];
 export type Suggestion = components["schemas"]["SuggestionRead"];
 export type Relation = components["schemas"]["RelationRead"];
 export type Accept = components["schemas"]["AcceptRead"];
 export type Finding = components["schemas"]["FindingRead"];
+/** One recorded analysis run (contract 2.1): the dock's history list row. */
+export type Run = components["schemas"]["RunRead"];
+/** One run with its sources, calls and findings references (the detail read). */
+export type RunDetail = components["schemas"]["RunDetailRead"];
 /** Planning's timeline event row (W6): the free-text date, the manual
  *  position (null = unordered, listed last) and the free-text character
  *  names — no KB linkage in this slice. */
@@ -83,6 +106,10 @@ export type TimelineEventCreate = components["schemas"]["TimelineEventCreate"];
  *  fields as required — the client's all-optional mirror
  *  (`TimelineEventChanges` in query.ts) is the honest edit surface. */
 export type TimelineEventUpdate = components["schemas"]["TimelineEventUpdate"];
+/** One scratchpad note (2.7): the global, novel-free capture surface. */
+export type Note = components["schemas"]["NoteRead"];
+export type NoteCreate = components["schemas"]["NoteCreate"];
+export type NoteUpdate = components["schemas"]["NoteUpdate"];
 /** Planning's scene aggregate (W6): one chapter's scenes in position
  *  order, with the chapter's stamp as the version a drill-in compares. */
 export type SceneAggregate = components["schemas"]["SceneAggregateRead"];
@@ -97,6 +124,13 @@ export type AssistantTurnRead = components["schemas"]["TurnRead"];
 export type AssistantTurnCreate = components["schemas"]["TurnCreate"];
 export type AssistantTurnReadback = components["schemas"]["TurnReadback"];
 export type Proposal = components["schemas"]["Proposal"];
+/** The writing proposal read (contract 2.2): one stored rewrite proposal with
+ *  its hunks — the panel's read model. Named against the generated schema
+ *  (never the chat Proposal above, whose bare name the schema already owns). */
+export type ProposalRead = components["schemas"]["ProposalRead"];
+export type ProposalHunkRead = components["schemas"]["ProposalHunkRead"];
+export type ProposalCreateResult = components["schemas"]["ProposalCreateResult"];
+export type ProposalCreate = components["schemas"]["ProposalCreate"];
 /** The prompts surface's reads (W8 Task 12): the catalog row with its two
  *  override tiers' facts, the editor's detail, the provider-free preview
  *  and the saved diff. */

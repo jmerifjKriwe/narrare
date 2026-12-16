@@ -236,6 +236,7 @@ PROMPT_TEMPLATE_COLUMNS = {
     "id",
     "user_id",
     "novel_id",
+    "series_id",
     "prompt_key",
     "content",
     "created_at",

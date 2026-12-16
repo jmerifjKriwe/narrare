@@ -64,8 +64,8 @@ def test_the_usage_page_shows_the_empty_state_then_the_model_test_call(
     page: Page, installed: Stack
 ) -> None:
     """Empty first, then populated by a real model test: the settings.test
-    row shows calls >= 1 with the fake's real-zero cost and no unpriced
-    mark, and the 7-day period keeps it."""
+    row shows calls >= 1 with the fake's real-zero cost and zero unpriced
+    calls, and the 7-day period keeps it."""
     goto_usage(page)
     expect(page.get_by_text(EMPTY)).to_be_visible()
     nav = page.get_by_role("navigation", name=HUB_LABEL)
@@ -93,11 +93,13 @@ def test_the_usage_page_shows_the_empty_state_then_the_model_test_call(
     expect(model_row).to_be_visible()
     expect(model_row).to_have_attribute("data-provider-kind", "fake")
     expect(model_row).to_contain_text("fake")
-    calls_text = row.locator("td").nth(0).inner_text().replace(".", "").replace(",", "")
+    cells = row.locator("td")
+    calls_text = cells.nth(0).inner_text().replace(".", "").replace(",", "")
     assert int(calls_text) >= 1
     # The fake's priced-at-zero cost renders as a real figure — no empty
     # mark anywhere in the row, and the probe's prompt text never shows.
-    expect(row).to_contain_text("0,00")
+    expect(cells.nth(4)).to_have_text("0,00")
+    expect(cells.nth(5)).to_have_text("0")
     assert "—" not in (row.text_content() or "")
     assert PROBE_PROMPT not in page.content()
 

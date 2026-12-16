@@ -99,26 +99,48 @@ export function useResetRevision(key: string | null, novelId: string | null): nu
   }).data;
 }
 
-function promptDetailQueryKey(key: string | null, novelId: string | null) {
-  return ["prompts", "detail", key, novelId] as const;
+function promptDetailQueryKey(key: string | null, novelId: string | null, seriesId: string | null = null) {
+  // The series segment stands only where a series context rides: the
+  // series-less entries keep their established four-segment shape.
+  return seriesId === null
+    ? (["prompts", "detail", key, novelId] as const)
+    : (["prompts", "detail", key, novelId, seriesId] as const);
 }
 
 function promptDetailScopeQueryKey(key: string | null, novelId: string | null) {
   // A global override is inherited by every novel detail for this key. A
-  // novel reset, by contrast, owns only its one exact scope.
+  // novel reset owns its novel's entries — the series-carrying variant
+  // included (fix round 1): the prefix without the series segment resets
+  // both, and no other novel's entry stands under it.
   return novelId === null
     ? (["prompts", "detail", key] as const)
-    : promptDetailQueryKey(key, novelId);
+    : (["prompts", "detail", key, novelId] as const);
+}
+
+/** The scope query both reads ride: the novel when one is filtered, the
+ *  series beside it per the caller's per-key derivation (Greptile
+ *  round 2: knowledge keys unconditional, gated keys inherit-only) —
+ *  absent segments name the global tier, one shape. */
+function scopeQuery(novelId: string | null, seriesId: string | null) {
+  return {
+    ...(novelId ? { novel_id: novelId } : {}),
+    ...(seriesId ? { series_id: seriesId } : {}),
+  };
 }
 
 /** The catalog list: one ask shape, the scope query always named. */
-export function usePromptsList(novelId: string | null): UseQueryResult<PromptSummary[]> {
+export function usePromptsList(
+  novelId: string | null,
+  seriesId: string | null = null,
+): UseQueryResult<PromptSummary[]> {
   return useQuery({
-    queryKey: ["prompts", "list", novelId],
+    // The series segment stands only where a series context rides —
+    // the series-less list keeps its established key shape.
+    queryKey: seriesId === null ? ["prompts", "list", novelId] : ["prompts", "list", novelId, seriesId],
     refetchOnWindowFocus: false,
     queryFn: async () => {
       const { data, response } = await client.GET("/api/prompts", {
-        params: { query: novelId ? { novel_id: novelId } : {} },
+        params: { query: scopeQuery(novelId, seriesId) },
       });
       if (!response.ok || !data) throw new Error(`prompts unavailable: ${response.status}`);
       return data;
@@ -128,11 +150,16 @@ export function usePromptsList(novelId: string | null): UseQueryResult<PromptSum
 
 /** One key as the editor shows it, for the editing scope: the bundled
  *  source, the legend, the override in force, the effective source. */
-async function fetchPromptDetail(key: string, novelId: string | null): Promise<PromptDetail> {
+async function fetchPromptDetail(
+  key: string,
+  novelId: string | null,
+  seriesId: string | null = null,
+): Promise<PromptDetail> {
   // The scope ask always names its query: an empty one is the global
-  // tier, a novel id the novel's — one shape to assert on.
+  // tier, a novel id the novel's, a series id beside it the series
+  // tier's — one shape to assert on.
   const { data, response } = await client.GET("/api/prompts/{key}", {
-    params: { path: { key }, query: novelId ? { novel_id: novelId } : {} },
+    params: { path: { key }, query: scopeQuery(novelId, seriesId) },
   });
   if (!response.ok || !data) throw new Error(`prompt unavailable: ${response.status}`);
   return data;
@@ -141,12 +168,13 @@ async function fetchPromptDetail(key: string, novelId: string | null): Promise<P
 export function usePromptDetail(
   key: string | null,
   novelId: string | null,
+  seriesId: string | null = null,
 ): UseQueryResult<PromptDetail> {
   return useQuery({
-    queryKey: promptDetailQueryKey(key, novelId),
+    queryKey: promptDetailQueryKey(key, novelId, seriesId),
     refetchOnWindowFocus: false,
     enabled: key !== null,
-    queryFn: () => fetchPromptDetail(key as string, novelId),
+    queryFn: () => fetchPromptDetail(key as string, novelId, seriesId),
   });
 }
 
@@ -155,15 +183,16 @@ export function usePromptDetail(
 export function usePromptDiff(
   key: string | null,
   novelId: string | null,
+  seriesId: string | null,
   open: boolean,
 ): UseQueryResult<PromptDiff> {
   return useQuery({
-    queryKey: ["prompts", "diff", key, novelId],
+    queryKey: ["prompts", "diff", key, novelId, seriesId],
     refetchOnWindowFocus: false,
     enabled: key !== null && open,
     queryFn: async () => {
       const { data, response } = await client.GET("/api/prompts/{key}/diff", {
-        params: { path: { key: key as string }, query: novelId ? { novel_id: novelId } : {} },
+        params: { path: { key: key as string }, query: scopeQuery(novelId, seriesId) },
       });
       if (!response.ok || !data) throw new Error(`diff unavailable: ${response.status}`);
       return data;
@@ -221,7 +250,9 @@ export function useResetPrompt(
     },
     onSuccess: async (_data, { key, novelId }) => {
       const queryKey = promptDetailScopeQueryKey(key, novelId);
-      const exact = novelId !== null;
+      // Prefix, never exact: a novel's entries include its series-carrying
+      // variant (fix round 1), and a global reset covers every novel.
+      const exact = false;
       try {
         // A detail refetch that began before the DELETE must not win after
         // it. Cancel first, then reset notifies active observers and refetches
@@ -248,12 +279,12 @@ export function useResetPrompt(
 export function usePreviewPrompt(): UseMutationResult<
   PromptPreview,
   WireError,
-  { key: string; novelId: string | null; draft: string | null }
+  { key: string; novelId: string | null; seriesId: string | null; draft: string | null }
 > {
   return useMutation({
-    mutationFn: async ({ key, novelId, draft }) => {
+    mutationFn: async ({ key, novelId, seriesId, draft }) => {
       const { data, response, error } = await client.POST("/api/prompts/{key}/preview", {
-        params: { path: { key }, query: novelId ? { novel_id: novelId } : {} },
+        params: { path: { key }, query: scopeQuery(novelId, seriesId) },
         // Absent body: the saved effective is the source under preview —
         // the key stays present, spelled undefined, so the wire shape is
         // assertable ("with/without draft" is one call shape).
@@ -272,6 +303,7 @@ export interface LiveTestContext {
   source: string;
   provider: string;
   novel_id: string | null;
+  series_id?: string | null;
   facts: Record<string, string>;
 }
 
@@ -301,7 +333,7 @@ export interface LiveTestSink {
  *  the answer streams frame by frame into the sink. */
 export async function startLiveTest(
   key: string,
-  body: { content: string | null; novel_id: string | null },
+  body: { content: string | null; novel_id: string | null; series_id?: string | null },
   signal: AbortSignal,
   sink: LiveTestSink,
 ): Promise<void> {

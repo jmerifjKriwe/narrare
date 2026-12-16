@@ -30,6 +30,20 @@ export function ErrorLine({ message, onRetry }: { message: string; onRetry: () =
   return <SharedErrorLine message={message} retryLabel={t("knowledge.crud.retry")} onRetry={onRetry} tall />;
 }
 
+/** The voice-loss note both loss doors name when a character's profile
+ *  will not carry: the retype dialog (the profile goes with the
+ *  speakerhood) and the merge dialog (a non-character survivor takes no
+ *  profile). One danger line, two messages — the words stay each
+ *  dialog's own catalog key. */
+export function VoiceLossNote({
+  messageKey,
+}: {
+  messageKey: "knowledge.crud.editRetypeVoiceNote" | "knowledge.crud.mergeVoiceNote";
+}) {
+  const t = useTranslation();
+  return <p className="text-meta leading-snug text-danger">{t(messageKey)}</p>;
+}
+
 
 /** The source badge beside a form heading (the create dialog's manual /
  *  interview mark), handed to the Dialog as its `badge` node. */
@@ -331,6 +345,7 @@ export function KnowledgeDeleteConfirm({
   openerId,
   busy,
   error,
+  errorMessage,
   onClose,
   refusal,
   cancelRef,
@@ -344,6 +359,10 @@ export function KnowledgeDeleteConfirm({
   openerId: string;
   busy: boolean;
   error: boolean;
+  /** The refusal's own sentence where the caller localized the typed
+   *  body (a canon blocker's count) - the generic delete line stands
+   *  when it is absent. */
+  errorMessage?: string | undefined;
   onClose: () => void;
   refusal?: string | undefined;
   cancelRef: RefObject<HTMLButtonElement | null>;
@@ -365,7 +384,9 @@ export function KnowledgeDeleteConfirm({
       survivorFocusId={survivorFocusId}
       retiredRef={retiredRef}
     >
-      {error && <ErrorLine message={t("knowledge.crud.deleteError")} onRetry={onConfirm} />}
+      {error && (
+        <ErrorLine message={errorMessage ?? t("knowledge.crud.deleteError")} onRetry={onConfirm} />
+      )}
       <ConfirmFooter
         busy={busy}
         confirmTitle={confirmTitle}

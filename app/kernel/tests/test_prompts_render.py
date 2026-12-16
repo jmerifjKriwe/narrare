@@ -413,11 +413,15 @@ async def test_include_lookup_failure_passes_through_untranslated(
     real_effective = PromptTemplateRepository.effective
 
     async def broken_effective(
-        self: PromptTemplateRepository, prompt_key: str, novel_id: UUID | None
+        self: PromptTemplateRepository,
+        prompt_key: str,
+        novel_id: UUID | None,
+        *,
+        series_id: UUID | None = None,
     ) -> PromptTemplate | None:
         if prompt_key == "toy.frame":
             raise OSError("db down")
-        return await real_effective(self, prompt_key, novel_id)
+        return await real_effective(self, prompt_key, novel_id, series_id=series_id)
 
     monkeypatch.setattr(PromptTemplateRepository, "effective", broken_effective)
 
@@ -448,12 +452,16 @@ async def test_cancellation_waits_for_the_render_to_finish(
     completed: list[str] = []
 
     async def gated_effective(
-        self: PromptTemplateRepository, prompt_key: str, novel_id: UUID | None
+        self: PromptTemplateRepository,
+        prompt_key: str,
+        novel_id: UUID | None,
+        *,
+        series_id: UUID | None = None,
     ) -> PromptTemplate | None:
         if prompt_key == "toy.frame" and not started.is_set():
             started.set()
             await release.wait()
-        row = await real_effective(self, prompt_key, novel_id)
+        row = await real_effective(self, prompt_key, novel_id, series_id=series_id)
         completed.append(prompt_key)
         return row
 
@@ -498,12 +506,16 @@ async def test_cancellation_redelivered_during_cleanup_waits_out_the_render(
     completed: list[str] = []
 
     async def gated_effective(
-        self: PromptTemplateRepository, prompt_key: str, novel_id: UUID | None
+        self: PromptTemplateRepository,
+        prompt_key: str,
+        novel_id: UUID | None,
+        *,
+        series_id: UUID | None = None,
     ) -> PromptTemplate | None:
         if prompt_key == "toy.frame" and not started.is_set():
             started.set()
             await release.wait()
-        row = await real_effective(self, prompt_key, novel_id)
+        row = await real_effective(self, prompt_key, novel_id, series_id=series_id)
         completed.append(prompt_key)
         return row
 
@@ -568,13 +580,17 @@ async def test_cancellation_wins_over_a_render_failure_during_cleanup(
     release = asyncio.Event()
 
     async def failing_effective(
-        self: PromptTemplateRepository, prompt_key: str, novel_id: UUID | None
+        self: PromptTemplateRepository,
+        prompt_key: str,
+        novel_id: UUID | None,
+        *,
+        series_id: UUID | None = None,
     ) -> PromptTemplate | None:
         if prompt_key == "toy.frame" and not started.is_set():
             started.set()
             await release.wait()
             raise OSError("db down")
-        return await real_effective(self, prompt_key, novel_id)
+        return await real_effective(self, prompt_key, novel_id, series_id=series_id)
 
     monkeypatch.setattr(PromptTemplateRepository, "effective", failing_effective)
 

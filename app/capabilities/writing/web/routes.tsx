@@ -23,6 +23,10 @@ const StatisticsPage = lazy(async () => {
   const page = await import("./StatisticsPage");
   return { default: page.StatisticsPage };
 });
+const SeriesCanvasPage = lazy(async () => {
+  const page = await import("./SeriesCanvasPage");
+  return { default: page.SeriesCanvasPage };
+});
 const LoreGraphDock = lazy(async () => {
   const panel = await import("./LoreGraphDock");
   return { default: panel.LoreGraphDock };
@@ -92,6 +96,24 @@ const statisticsRoute = createRoute({
   component: StatisticsPage,
 });
 
+/**
+ * The series canvas (Contract 2.6 Task 1): the shelf-adjacent overview at
+ * `/series/$seriesId`. The same setup gate as the shelf — an
+ * unconfigured instance is handed to `/setup` before the canvas ever
+ * mounts; the series' own read answers inside the page. A plain route
+ * under the root with NO nav rail entry (P10): the shelf's hero and
+ * cards and the book settings' series section are its doors.
+ */
+const seriesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/series/$seriesId",
+  beforeLoad: async () => {
+    const complete = await queryClient.ensureQueryData(setupStatusQueryOptions);
+    if (!complete) throw redirect({ to: "/setup" });
+  },
+  component: SeriesCanvasPage,
+});
+
 // The dock convention (scripts/generate_capabilities.py): the host
 // capability may itself export a dock — factories, never an import of the
 // workspace route (rule 1); the generated table passes the workspace route
@@ -132,7 +154,7 @@ export const dockRoutes = [
 // The route consts stand on their own on purpose: a contextual type here
 // (a `Route[]` annotation or satisfies) degrades createRoute's inference to
 // `any` paths, and with it the router's checked `to=` props.
-export const routes = [homeRoute, novelRoute, statisticsRoute] as const;
+export const routes = [homeRoute, novelRoute, statisticsRoute, seriesRoute] as const;
 
 // The workspace convention (scripts/generate_capabilities.py): the shell's
 // chrome reads the route id from the generated leaf (web/lib/generated/

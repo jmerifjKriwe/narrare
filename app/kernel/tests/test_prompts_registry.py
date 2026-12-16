@@ -65,6 +65,22 @@ def test_register_defaults() -> None:
     assert spec.contract is None
     assert spec.novel_scopable is True
     assert spec.task_key == "toy.bare"
+    # HeyDeer N3: inheritance is the default every key rides unless its
+    # owning capability declares the series tier unconditional.
+    assert spec.series_inheritance == "inherit"
+
+
+def test_register_keeps_an_explicit_unconditional_series_inheritance() -> None:
+    """HeyDeer N3: the owning capability declares the policy at
+    registration; the spec carries exactly what was declared."""
+    registry = PromptRegistry()
+    registry.register(
+        "toy.always-series",
+        template="x",
+        sample_variables=lambda: {},
+        series_inheritance="unconditional",
+    )
+    assert registry.spec("toy.always-series").series_inheritance == "unconditional"
 
 
 def test_register_keeps_an_explicit_task_key() -> None:

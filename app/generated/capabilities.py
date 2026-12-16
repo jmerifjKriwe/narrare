@@ -24,6 +24,10 @@ CAPABILITIES: tuple[Capability, ...] = (
         needs=("embeddings",),
     ),
     Capability(
+        id="notes",
+        needs=(),
+    ),
+    Capability(
         id="planning",
         needs=(),
     ),

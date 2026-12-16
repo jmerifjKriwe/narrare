@@ -61,8 +61,10 @@ function summary(overrides: Partial<PromptSummary> = {}): PromptSummary {
   return {
     key: "writing.continuation",
     novel_scopable: true,
+    series_inheritance: "inherit",
     override_global: false,
     override_novel: false,
+    override_series: false,
     bundled_summary: "Ghost-Writing & dynamische Satzfortführung im Manuskript.",
     ...overrides,
   };
@@ -71,8 +73,8 @@ function summary(overrides: Partial<PromptSummary> = {}): PromptSummary {
 const baseSummaries = (): PromptSummary[] => [
   summary(),
   summary({ key: "chat.ask", novel_scopable: false, bundled_summary: "Dialogische Befragung der Lore und Manuskript-Zusammenhänge." }),
-  summary({ key: "knowledge.extract-entities", bundled_summary: "Erkennt Figuren, Orte, Artefakte und Relationen." }),
-  summary({ key: "knowledge.check-consistency", bundled_summary: "Kausalitäts-Audit gegen verankerte Figurenbiografien." }),
+  summary({ key: "knowledge.extract-entities", series_inheritance: "unconditional", bundled_summary: "Erkennt Figuren, Orte, Artefakte und Relationen." }),
+  summary({ key: "knowledge.check-consistency", series_inheritance: "unconditional", bundled_summary: "Kausalitäts-Audit gegen verankerte Figurenbiografien." }),
   summary({ key: "knowledge.entity-interview", bundled_summary: "Fragt passend zum Entitätstyp und sammelt Name, Aliasse, Schlagworte, Beschreibung und Beziehungen." }),
 ];
 
@@ -116,18 +118,39 @@ function scriptReads(): void {
     if (path === "/api/writing/novels") return reply.get("/api/writing/novels", 200, novelList);
     if (path === "/api/prompts") {
       const novelId = init?.params?.query?.novel_id;
+      const seriesId = init?.params?.query?.series_id;
       if (novelId === undefined) return reply.get("/api/prompts", 200, summaries);
-      // The novel-scope ask: override_novel answers per the seeded marks.
+      // The novel-scope ask: override_novel answers per the seeded marks;
+      // a series-carrying ask (fix round 1) marks the series face per
+      // key by the production rule (Greptile F3): knowledge keys ride
+      // the series tier unconditionally, the gated keys only while the
+      // asked volume inherits the series voice.
+      const askNovel = novelList.find((candidate) => candidate.id === novelId);
+      // HeyDeer N3: the server mock derives the series face from the
+      // row's declared policy, exactly as the prompts service does.
+      const ridesSeries = (row: PromptSummary) =>
+        seriesId !== undefined &&
+        (row.series_inheritance === "unconditional" ||
+          askNovel?.inherit_series_voice === true);
       return reply.get("/api/prompts", 200, summaries.map((row) => ({
         ...row,
         override_novel:
           row.key === "writing.continuation" && novelId === "novel-1" && novelOverridePresent,
+        override_series: ridesSeries(row),
       })));
     }
     if (path === "/api/prompts/{key}") {
       const key = init?.params?.path?.key ?? "";
       const row = details[key];
       if (row === undefined) return reply.get("/api/prompts/{key}", 404, { detail: "no bundled prompt carries this key" });
+      const seriesId = init?.params?.query?.series_id;
+      if (seriesId !== undefined) {
+        return reply.get("/api/prompts/{key}", 200, {
+          ...row,
+          override: { scope: "series" as const, content: "SERIES-DETAIL" },
+          effective_content: "SERIES-DETAIL",
+        });
+      }
       return reply.get("/api/prompts/{key}", 200, row);
     }
     if (path === "/api/prompts/{key}/diff") {
@@ -254,6 +277,108 @@ describe("the editor's scope chips", () => {
     expect(legend.textContent).toContain("chapter_title");
     expect(legend.textContent).toContain("tail");
     expect(within(editor).getByText(catalogText(de, "prompts.key.writing.continuation.desc"))).toBeTruthy();
+  });
+
+  it("a member volume that inherits the series voice reads the series tier (fix round 1)", async () => {
+    novelList = [
+      novel({ id: "novel-3", title: "Serienband", series_id: "se1", inherit_series_voice: true }),
+    ];
+    renderPage();
+    await readyEditor();
+    fireEvent.change(screen.getByTestId("scope-select").querySelector("select") as HTMLSelectElement, {
+      target: { value: "novel-3" },
+    });
+    const cards = await screen.findAllByTestId("prompt-card");
+    expect(
+      within(cards[0]!).getByText(
+        catalogText(de, "prompts.catalog.inheritsSeries").replace("{novel}", "Serienband"),
+      ),
+    ).toBeTruthy();
+    const editor = await screen.findByTestId("prompts-editor");
+    expect(
+      await within(editor).findByText(catalogText(de, "prompts.editor.overrideActive.series")),
+    ).toBeTruthy();
+    expect(
+      api.GET.mock.calls.some(
+        ([p, i]) =>
+          p === "/api/prompts/{key}" && i?.params?.query?.series_id === "se1",
+      ),
+    ).toBe(true);
+  });
+
+  it("a volume that opted out carries the series context for knowledge keys only (Greptile F3)", async () => {
+    novelList = [
+      novel({ id: "novel-3", title: "Serienband", series_id: "se1", inherit_series_voice: false }),
+    ];
+    renderPage();
+    await readyEditor();
+    fireEvent.change(screen.getByTestId("scope-select").querySelector("select") as HTMLSelectElement, {
+      target: { value: "novel-3" },
+    });
+    const cards = await screen.findAllByTestId("prompt-card");
+    // The gated writing key inherits plainly: no series face, and its
+    // detail ask never carries the series context.
+    expect(
+      within(cards[0]!).getByText(
+        catalogText(de, "prompts.catalog.inherits").replace("{novel}", "Serienband"),
+      ),
+    ).toBeTruthy();
+    const editor = await screen.findByTestId("prompts-editor");
+    expect(editor).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        api.GET.mock.calls.some(
+          ([p, i]) => p === "/api/prompts/{key}" && i?.params?.path?.key === "writing.continuation",
+        ),
+      ).toBe(true),
+    );
+    expect(
+      api.GET.mock.calls.filter(
+        ([p, i]) =>
+          p === "/api/prompts/{key}" &&
+          i?.params?.path?.key === "writing.continuation" &&
+          i?.params?.query?.series_id !== undefined,
+      ),
+    ).toEqual([]);
+    // The unconditional knowledge key rides the series tier at its real
+    // scope: the catalog marks the series face, the detail ask carries
+    // the series, the editor shows the series state, and the preview
+    // rides the same scope.
+    const knowledgeCard = cards.find(
+      (card) => card.getAttribute("data-key") === "knowledge.extract-entities",
+    )!;
+    expect(
+      await within(knowledgeCard).findByText(
+        catalogText(de, "prompts.catalog.inheritsSeries").replace("{novel}", "Serienband"),
+      ),
+    ).toBeTruthy();
+    fireEvent.click(knowledgeCard);
+    const knowledgeEditor = await screen.findByTestId("prompts-editor");
+    expect(
+      await within(knowledgeEditor).findByText(catalogText(de, "prompts.editor.overrideActive.series")),
+    ).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        api.GET.mock.calls.some(
+          ([p, i]) =>
+            p === "/api/prompts/{key}" &&
+            i?.params?.path?.key === "knowledge.extract-entities" &&
+            i?.params?.query?.series_id === "se1",
+        ),
+      ).toBe(true),
+    );
+    fireEvent.click(within(knowledgeEditor).getByTestId("preview-button"));
+    await waitFor(() =>
+      expect(api.POST).toHaveBeenCalledWith(
+        "/api/prompts/{key}/preview",
+        expect.objectContaining({
+          params: expect.objectContaining({
+            path: { key: "knowledge.extract-entities" },
+            query: expect.objectContaining({ series_id: "se1" }),
+          }),
+        }),
+      ),
+    );
   });
 
   it("with a novel selected the novel chip stands and rides the novel scope; a chip switch re-asks", async () => {

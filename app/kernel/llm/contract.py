@@ -43,6 +43,17 @@ chat's contract requires it, and the fake dispatches on it — onto the prose
 path, never a structured shape.
 """
 
+PURPOSE_REWRITE = "rewrite-passage"
+"""The rewrite prompt's purpose: return the passage rewritten, nothing else.
+
+Like the free chat's, the prompt declares it on its marked line, the rewrite
+contract requires it, and the fake dispatches on it — onto a deterministic
+altered passage, never a structured shape. The builder chose the purpose
+marker over ``response_schema``: the answer is canonical prose text, and a
+JSON envelope would make every provider invent escaping the diff then has
+to undo byte-exactly.
+"""
+
 TYPE_PREFIX = "TYPE: "
 SLOTS_PREFIX = "SLOTS: "
 RELATIONS_PREFIX = "RELATIONS: "

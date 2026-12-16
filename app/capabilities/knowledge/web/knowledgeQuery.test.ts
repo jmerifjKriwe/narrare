@@ -25,10 +25,20 @@ vi.mock("@shell/lib/api/client", async (importOriginal) => {
     },
   };
 });
-import { isModelChange } from "@shell/lib/api/client";
+import { isModelChange, type Entity } from "@shell/lib/api/client";
 import { ApiError } from "@shell/lib/api/errors";
-import { queryClient, useDocumentsQuery } from "@shell/lib/query";
-import { useDeleteDocument, useSourceSearch, useUploadDocument } from "./knowledgeQuery";
+import { queryClient, useDocumentsQuery, useEntitiesQuery } from "@shell/lib/query";
+import {
+  useCreateOverlay,
+  useDeleteDocument,
+  useDeleteEntity,
+  useMergeEntities,
+  usePromoteEntity,
+  useSourceSearch,
+  useUpdateEntity,
+  useUpdateVoiceProfile,
+  useUploadDocument,
+} from "./knowledgeQuery";
 import { apiMock, reply } from "@shell/lib/test/api";
 
 
@@ -122,5 +132,207 @@ describe("the document mutations' invalidation family — the archive and the co
     await upload.result.current.mutateAsync(new File(["x"], "Neue Quelle.txt", { type: "text/plain" }));
     expect(queryClient.getQueryState(["knowledge", "passages", "Echo"])?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(["knowledge", "documents"])?.isInvalidated).toBe(true);
+  });
+});
+
+describe("series-tier writes invalidate the whole entities family (fix round 1, IMPORTANT 1)", () => {
+  const VOL1 = "11111111-1111-1111-1111-111111111111";
+  const VOL2 = "22222222-2222-2222-2222-222222222222";
+  const SERIES = "33333333-3333-3333-3333-333333333333";
+
+  function row(overrides: Partial<Entity> = {}): Entity {
+    return {
+      id: "e1",
+      novel_id: VOL1,
+      series_id: null,
+      overrides_entity_id: null,
+      name: "Mira",
+      type: "character",
+      aliases: [],
+      tags: [],
+      content: "",
+      created_at: "2026-11-18T10:00:00Z",
+      updated_at: "2026-11-18T10:00:00Z",
+      ...overrides,
+      scope: overrides.scope ?? "volume",
+    };
+  }
+
+  function warmVol2(rows: Entity[]): void {
+    api.GET.mockImplementation(async (path: string) => {
+      if (path === "/api/knowledge/novels/{novel_id}/entities") {
+        return reply.get("/api/knowledge/novels/{novel_id}/entities", 200, rows);
+      }
+      throw new Error(`unexpected GET: ${path}`);
+    });
+  }
+
+  it("promote in Vol1 stales a warm Vol2 entities cache and the series family", async () => {
+    warmVol2([row({ id: "e9", name: "Gamma" })]);
+    queryClient.setQueryData(["series", SERIES], { id: SERIES });
+    const vol2 = renderHook(() => useEntitiesQuery(VOL2), { wrapper });
+    await waitFor(() => expect(vol2.result.current.isSuccess).toBe(true));
+    vol2.unmount();
+
+    api.POST.mockResolvedValue(
+      reply.post(
+        "/api/knowledge/entities/{entity_id}/promote",
+        200,
+        row({ novel_id: null, series_id: SERIES, scope: "series" }),
+      ),
+    );
+    const promote = renderHook(() => usePromoteEntity(VOL1), { wrapper });
+    await promote.result.current.mutateAsync("e1");
+
+    const vol2Entries = queryClient.getQueryCache().findAll({ queryKey: ["knowledge", "entities", VOL2] });
+    expect(vol2Entries).toHaveLength(1);
+    expect(vol2Entries[0]!.state.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(["series", SERIES])?.isInvalidated).toBe(true);
+  });
+
+  it("deleting a cached canon row stales the family; a volume row stays per-novel", async () => {
+    const canon = row({ id: "c1", novel_id: null, series_id: SERIES, scope: "series" });
+    warmVol2([canon]);
+    const vol2 = renderHook(() => useEntitiesQuery(VOL2), { wrapper });
+    await waitFor(() => expect(vol2.result.current.isSuccess).toBe(true));
+    vol2.unmount();
+    queryClient.setQueryData(["series", SERIES], { id: SERIES });
+
+    api.DELETE.mockResolvedValue(reply.delete("/api/knowledge/entities/{entity_id}", 204, undefined));
+    const remove = renderHook(() => useDeleteEntity(VOL1), { wrapper });
+    await remove.result.current.mutateAsync("c1");
+    const afterCanonDelete = queryClient.getQueryCache().findAll({ queryKey: ["knowledge", "entities", VOL2] });
+    expect(afterCanonDelete).toHaveLength(1);
+    expect(afterCanonDelete[0]!.state.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(["series", SERIES])?.isInvalidated).toBe(true);
+
+    // A plain volume-row delete touches only its own novel's list.
+    queryClient.clear();
+    warmVol2([row({ id: "e9", name: "Gamma" })]);
+    const vol2Again = renderHook(() => useEntitiesQuery(VOL2), { wrapper });
+    await waitFor(() => expect(vol2Again.result.current.isSuccess).toBe(true));
+    vol2Again.unmount();
+    const removeVolume = renderHook(() => useDeleteEntity(VOL2), { wrapper });
+    await removeVolume.result.current.mutateAsync("e9");
+    const afterVolumeDelete = queryClient.getQueryCache().findAll({ queryKey: ["knowledge", "entities", VOL2] });
+    expect(afterVolumeDelete).toHaveLength(1);
+    expect(afterVolumeDelete[0]!.state.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(["series", SERIES])).toBeUndefined();
+  });
+
+  it("an overlay create stales the novel relations key (HeyDeer H6)", async () => {
+    // The dossier graph cache stands warm under the novel-relations key
+    // with an edge into the canon row the overlay now hides.
+    queryClient.setQueryData(["knowledge", "relations", "novel", VOL1], [{ id: "r1" }]);
+    api.POST.mockResolvedValue(
+      reply.post(
+        "/api/knowledge/novels/{novel_id}/entities/{canon_entity_id}/override",
+        201,
+        row({ id: "o1", novel_id: VOL1, overrides_entity_id: "c1" }),
+      ),
+    );
+    const overlay = renderHook(() => useCreateOverlay(VOL1), { wrapper });
+    await overlay.result.current.mutateAsync("c1");
+    expect(api.POST).toHaveBeenCalledWith(
+      "/api/knowledge/novels/{novel_id}/entities/{canon_entity_id}/override",
+      { params: { path: { novel_id: VOL1, canon_entity_id: "c1" } }, body: {} },
+    );
+    expect(
+      queryClient.getQueryState(["knowledge", "relations", "novel", VOL1])?.isInvalidated,
+    ).toBe(true);
+  });
+});
+
+const ENTITY_ROW: Entity = {
+  id: "e-tgt",
+  novel_id: "n1",
+  scope: "volume",
+  name: "Mira",
+  type: "character",
+  aliases: [],
+  tags: [],
+  content: "",
+  created_at: "2026-11-18T10:00:00Z",
+  updated_at: "2026-11-18T10:00:00Z",
+};
+
+const VOICE_ROW = {
+  id: "v1",
+  user_id: "u1",
+  subject_kind: "character",
+  entity_id: "e1",
+  novel_id: "n1",
+  diction: null,
+  syntax_habits: null,
+  rhythm_cadence: null,
+  speech_habits: null,
+  address_forms: null,
+  catchphrases: [],
+  taboo_words: [],
+  example_lines: [],
+  want: "Heim",
+  need: null,
+  lie: null,
+  narrative_person: null,
+  tense: null,
+  pov_habits: null,
+  narrator_distance: null,
+  origin: "user",
+  prompt_key: null,
+  prompt_version: null,
+  shape_version: "voice-profile/1",
+  evidence_span_ids: [],
+  analysis_run_id: null,
+  created_at: "2026-11-18T10:00:00Z",
+  updated_at: "2026-11-18T10:00:00Z",
+};
+
+describe("the voice-profile cache family — merges, retypes and saves re-ask the affected reads", () => {
+  it("a settled merge invalidates both ends' voice-profile reads (the fold moves the row)", async () => {
+    api.POST.mockResolvedValue(
+      reply.post("/api/knowledge/entities/{entity_id}/merge", 200, ENTITY_ROW),
+    );
+    queryClient.setQueryData(["knowledge", "voice-profile", "e-src"], VOICE_ROW);
+    queryClient.setQueryData(["knowledge", "voice-profile", "e-tgt"], VOICE_ROW);
+
+    const merge = renderHook(() => useMergeEntities("n1"), { wrapper });
+    await merge.result.current.mutateAsync({ sourceId: "e-src", targetId: "e-tgt" });
+
+    expect(queryClient.getQueryState(["knowledge", "voice-profile", "e-src"])?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(["knowledge", "voice-profile", "e-tgt"])?.isInvalidated).toBe(true);
+  });
+
+  it("a settled entity update invalidates the voice-profile read (a retype may have deleted it)", async () => {
+    api.PATCH.mockResolvedValue(
+      reply.patch("/api/knowledge/entities/{entity_id}", 200, ENTITY_ROW),
+    );
+    queryClient.setQueryData(["knowledge", "voice-profile", "e1"], VOICE_ROW);
+
+    const update = renderHook(() => useUpdateEntity("n1"), { wrapper });
+    await update.result.current.mutateAsync({
+      entityId: "e1",
+      changes: { type: "location" },
+    });
+
+    expect(queryClient.getQueryState(["knowledge", "voice-profile", "e1"])?.isInvalidated).toBe(true);
+  });
+
+  it("a settled voice-profile save invalidates its read and the novel shelf (touch_novel moved)", async () => {
+    api.PATCH.mockResolvedValue(
+      reply.patch("/api/knowledge/entities/{entity_id}/voice-profile", 200, VOICE_ROW),
+    );
+    queryClient.setQueryData(["knowledge", "voice-profile", "e1"], VOICE_ROW);
+    queryClient.setQueryData(["novels", { include_archived: false }], []);
+
+    const save = renderHook(() => useUpdateVoiceProfile(), { wrapper });
+    await save.result.current.mutateAsync({
+      entityId: "e1",
+      changes: { want: "Heim" },
+    });
+
+    expect(queryClient.getQueryState(["knowledge", "voice-profile", "e1"])?.isInvalidated).toBe(true);
+    expect(
+      queryClient.getQueryState(["novels", { include_archived: false }])?.isInvalidated,
+    ).toBe(true);
   });
 });

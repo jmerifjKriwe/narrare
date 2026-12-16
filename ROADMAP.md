@@ -217,7 +217,6 @@ What the roadmap waits for, and why it blocks.
 | Editing | A harmonization round: real fields instead of mock ones, plus states | Wave 3.5 |
 | Production | A verdict, then a harmonization round for the screens v1 never built | Wave 3.7 |
 | Import | A verdict on audio dictation; states for the import studio | Wave 3.6 and one open decision |
-| Stats | A cost and usage view | Contract 2.8 |
 | Pocket | States, plus the auth and sync story | Wave 3.9 |
 | Knowledge, planning | State sheets (empty, loading, error, many) | Later waves; row-level gaps carry the interim |
 

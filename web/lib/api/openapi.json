@@ -288,6 +288,474 @@
         "title": "AssignmentUpdate",
         "type": "object"
       },
+      "AuthorVoiceProfileRead": {
+        "description": "The author subject's row (contract 2.3): the shared core plus the\nnarrative extension, with the provenance block every row carries. The\npsychological fields ride as their stored NULLs — the shape is the\nkernel's one row shape, identical to the character read's. novel_id\nNULL is the user-wide default; a resolved per-novel read may answer\nthe default row, so the row's own scope is the honest answer here.\nThe field block lives once in the kernel contract\n(``voice_profile_schemas``); this seam keeps its own name.",
+        "properties": {
+          "address_forms": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address Forms"
+          },
+          "analysis_run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Analysis Run Id"
+          },
+          "catchphrases": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Catchphrases",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "diction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diction"
+          },
+          "entity_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Id"
+          },
+          "evidence_span_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Evidence Span Ids",
+            "type": "array"
+          },
+          "example_lines": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Example Lines",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "lie": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lie"
+          },
+          "narrative_person": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Narrative Person"
+          },
+          "narrator_distance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Narrator Distance"
+          },
+          "need": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Need"
+          },
+          "novel_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Novel Id"
+          },
+          "origin": {
+            "title": "Origin",
+            "type": "string"
+          },
+          "pov_habits": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pov Habits"
+          },
+          "prompt_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Key"
+          },
+          "prompt_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Version"
+          },
+          "rhythm_cadence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rhythm Cadence"
+          },
+          "shape_version": {
+            "title": "Shape Version",
+            "type": "string"
+          },
+          "speech_habits": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speech Habits"
+          },
+          "subject_kind": {
+            "title": "Subject Kind",
+            "type": "string"
+          },
+          "syntax_habits": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Syntax Habits"
+          },
+          "taboo_words": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Taboo Words",
+            "type": "array"
+          },
+          "tense": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tense"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          },
+          "want": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Want"
+          }
+        },
+        "required": [
+          "id",
+          "user_id",
+          "subject_kind",
+          "entity_id",
+          "novel_id",
+          "diction",
+          "syntax_habits",
+          "rhythm_cadence",
+          "speech_habits",
+          "address_forms",
+          "catchphrases",
+          "taboo_words",
+          "example_lines",
+          "want",
+          "need",
+          "lie",
+          "narrative_person",
+          "tense",
+          "pov_habits",
+          "narrator_distance",
+          "origin",
+          "prompt_key",
+          "prompt_version",
+          "shape_version",
+          "evidence_span_ids",
+          "analysis_run_id",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "AuthorVoiceProfileRead",
+        "type": "object"
+      },
+      "AuthorVoiceProfileUpdate": {
+        "description": "The author PATCH body: editable fields only, meta read-only.\n\nOrigin, prompt, shape, evidence and run facts are not carried here:\na client sending them changes nothing, and a user PATCH records\norigin=\"user\" (spec 5.4). The psychological fields (want/need/lie)\nARE carried — deliberately, mirroring the character seam's choice —\nso the service can refuse them for an author subject through the\nkernel validate_subject_fields rule (400), never silently ignore\nthem. model_fields_set tells a carried change from a missing one.\nThe field block is the kernel contract's\n(``voice_profile_schemas``); this seam keeps its own name.",
+        "properties": {
+          "address_forms": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address Forms"
+          },
+          "catchphrases": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Catchphrases"
+          },
+          "diction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diction"
+          },
+          "example_lines": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Example Lines"
+          },
+          "lie": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lie"
+          },
+          "narrative_person": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Narrative Person"
+          },
+          "narrator_distance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Narrator Distance"
+          },
+          "need": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Need"
+          },
+          "pov_habits": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pov Habits"
+          },
+          "rhythm_cadence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rhythm Cadence"
+          },
+          "speech_habits": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speech Habits"
+          },
+          "syntax_habits": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Syntax Habits"
+          },
+          "taboo_words": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taboo Words"
+          },
+          "tense": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tense"
+          },
+          "want": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Want"
+          }
+        },
+        "title": "AuthorVoiceProfileUpdate",
+        "type": "object"
+      },
       "Body_import_novel_api_writing_novels_import_post": {
         "properties": {
           "archive": {
@@ -352,6 +820,36 @@
           "file"
         ],
         "title": "Body_upload_document_api_knowledge_documents_post",
+        "type": "object"
+      },
+      "CanonBlockerRead": {
+        "description": "One volume holding against a series canon move: its id, the\ntotal count and the overlay/relation split behind it.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "novel_id": {
+            "format": "uuid",
+            "title": "Novel Id",
+            "type": "string"
+          },
+          "overlay_count": {
+            "title": "Overlay Count",
+            "type": "integer"
+          },
+          "relation_count": {
+            "title": "Relation Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "novel_id",
+          "count",
+          "overlay_count",
+          "relation_count"
+        ],
+        "title": "CanonBlockerRead",
         "type": "object"
       },
       "CatalogEntryRead": {
@@ -700,6 +1198,43 @@
           "created_at"
         ],
         "title": "ChunkRead",
+        "type": "object"
+      },
+      "CodedErrorDetailRead": {
+        "description": "One coded refusal detail: the closed code, and its sentence when it has one.",
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "CodedErrorDetailRead",
+        "type": "object"
+      },
+      "CodedErrorRead": {
+        "description": "The coded refusals' body create inherits from the kernel (409/502/503).\n\nThe shape carries the create door's coded refusals:\n``NotConfiguredError`` (409 ``llm-not-configured``/``ai-disabled``, no\nprovider call ran), ``ProposalProviderError`` (502 ``provider-error``)\nand ``KeyUnavailableError`` (503 ``key-unavailable``, the saved key\ncould not be retrieved — likewise no call ran). The proposal-specific\n409s carry their own detail models above.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/CodedErrorDetailRead"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "CodedErrorRead",
         "type": "object"
       },
       "CodedSentenceDetail": {
@@ -2204,6 +2739,21 @@
         "title": "EntityCreate",
         "type": "object"
       },
+      "EntityDemoteRequest": {
+        "description": "The demote's whole ask: the volume the canon row moves into. The\ntarget must belong to the canon row's series, else the service\nrefuses by name (422) before any blocker arithmetic.",
+        "properties": {
+          "target_novel_id": {
+            "format": "uuid",
+            "title": "Target Novel Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target_novel_id"
+        ],
+        "title": "EntityDemoteRequest",
+        "type": "object"
+      },
       "EntityInvalidRefusalBody": {
         "description": "The field refusal's wire body: the facts nested under ``detail``,\nas every ``HTTPException`` body is.",
         "properties": {
@@ -2257,6 +2807,52 @@
         "title": "EntityMerge",
         "type": "object"
       },
+      "EntityOverrideCreate": {
+        "description": "The overlay's initial body: every field optional, an absent one\ncopies the canon row it shadows, so a bare customize starts from the\ncanon text and edits from there.",
+        "properties": {
+          "aliases": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aliases"
+          },
+          "content": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content"
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tags"
+          }
+        },
+        "title": "EntityOverrideCreate",
+        "type": "object"
+      },
       "EntityRead": {
         "properties": {
           "aliases": {
@@ -2285,9 +2881,50 @@
             "type": "string"
           },
           "novel_id": {
-            "format": "uuid",
-            "title": "Novel Id",
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Novel Id"
+          },
+          "overrides_entity_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overrides Entity Id"
+          },
+          "scope": {
+            "description": "The tier the row stands in, derived from its owner: series\ncanon rows (series_id set) read series, every novel row - plain\nor overlay - reads volume.",
+            "enum": [
+              "series",
+              "volume"
+            ],
+            "readOnly": true,
+            "title": "Scope",
             "type": "string"
+          },
+          "series_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Id"
           },
           "tags": {
             "items": {
@@ -2315,7 +2952,8 @@
           "tags",
           "content",
           "created_at",
-          "updated_at"
+          "updated_at",
+          "scope"
         ],
         "title": "EntityRead",
         "type": "object"
@@ -2402,6 +3040,7 @@
           "entity-type-required",
           "entity-type-unknown",
           "extraction-failed",
+          "hunk_already_decided",
           "job-lane-busy",
           "key-unavailable",
           "llm-not-configured",
@@ -2412,6 +3051,7 @@
           "order_mismatch",
           "output-profile",
           "prompt-refused",
+          "proposal-stale",
           "provider-auth",
           "provider-error",
           "provider-has-models",
@@ -2725,6 +3365,43 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HunkAlreadyDecidedDetail": {
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode",
+            "default": "hunk_already_decided"
+          },
+          "hunk_id": {
+            "format": "uuid",
+            "title": "Hunk Id",
+            "type": "string"
+          },
+          "proposal_id": {
+            "format": "uuid",
+            "title": "Proposal Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "proposal_id",
+          "hunk_id"
+        ],
+        "title": "HunkAlreadyDecidedDetail",
+        "type": "object"
+      },
+      "HunkAlreadyDecidedRead": {
+        "description": "The 409 body for a second decision on a decided hunk (exactly-once).",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/HunkAlreadyDecidedDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "HunkAlreadyDecidedRead",
         "type": "object"
       },
       "ImportRefusalsRead": {
@@ -3077,6 +3754,63 @@
           "detail"
         ],
         "title": "KeyUnavailableDetail",
+        "type": "object"
+      },
+      "KnowledgeCanonBlockerRead": {
+        "description": "One volume holding against a canon move: its id, the total count\nand the overlay/relation split behind it (the kernel CanonBlockers\nwire shape).",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "novel_id": {
+            "format": "uuid",
+            "title": "Novel Id",
+            "type": "string"
+          },
+          "overlay_count": {
+            "title": "Overlay Count",
+            "type": "integer"
+          },
+          "relation_count": {
+            "title": "Relation Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "novel_id",
+          "count",
+          "overlay_count",
+          "relation_count"
+        ],
+        "title": "KnowledgeCanonBlockerRead",
+        "type": "object"
+      },
+      "KnowledgeCanonConflictRead": {
+        "description": "The 409 body of a canon conflict (demote, referenced-canon\ndelete/merge): the sentence, how much canon stands in play, and the\nvolumes whose overlays or edges reference it.",
+        "properties": {
+          "blockers": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/KnowledgeCanonBlockerRead"
+            },
+            "title": "Blockers",
+            "type": "array"
+          },
+          "canon_count": {
+            "default": 0,
+            "title": "Canon Count",
+            "type": "integer"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "KnowledgeCanonConflictRead",
         "type": "object"
       },
       "KnowledgeErrorRead": {
@@ -3677,6 +4411,269 @@
         "title": "NormalizationRead",
         "type": "object"
       },
+      "NoteCreate": {
+        "description": "The capture body: a thought in one action. Title and tags are\noptional; the type defaults to ``other`` for the fastest capture.",
+        "properties": {
+          "body": {
+            "minLength": 1,
+            "title": "Body",
+            "type": "string"
+          },
+          "note_type": {
+            "default": "other",
+            "enum": [
+              "idea",
+              "concept",
+              "question",
+              "other"
+            ],
+            "title": "Note Type",
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Tags",
+            "type": "array"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "body"
+        ],
+        "title": "NoteCreate",
+        "type": "object"
+      },
+      "NoteNotFoundBody": {
+        "description": "The absent-note wire body: the facts nested under ``detail``,\nas every refusal body is.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/NoteNotFoundDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "NoteNotFoundBody",
+        "type": "object"
+      },
+      "NoteNotFoundDetail": {
+        "description": "The absent-note refusal's facts: the code and its sentence.",
+        "properties": {
+          "code": {
+            "const": "not-found",
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "detail"
+        ],
+        "title": "NoteNotFoundDetail",
+        "type": "object"
+      },
+      "NoteRead": {
+        "description": "One note as the surface reads it. Timestamps are the server's own.",
+        "properties": {
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "note_type": {
+            "title": "Note Type",
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "note_type",
+          "body",
+          "tags",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "NoteRead",
+        "type": "object"
+      },
+      "NoteUpdate": {
+        "description": "The edit body: only the carried fields change.\n\nA carried ``title: null`` clears the title. A carried null type, body\nor tags is refused by the service — those fields have no honest empty\nform beside an absent carry meaning \"leave it alone\".",
+        "properties": {
+          "body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body"
+          },
+          "note_type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "idea",
+                  "concept",
+                  "question",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note Type"
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tags"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "title": "NoteUpdate",
+        "type": "object"
+      },
+      "NotesErrorRead": {
+        "description": "The sentence refusals' wire body: the setup-required 409 and the\nservice's 422 reasons answer in this shape.",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "NotesErrorRead",
+        "type": "object"
+      },
+      "NotesValidationBody": {
+        "description": "The framework's own 422 body, mirrored for the unions beside the\nsentence refusals.",
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/NotesValidationItem"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "NotesValidationBody",
+        "type": "object"
+      },
+      "NotesValidationItem": {
+        "description": "One of the framework's request-validation failures, mirrored so the\ndocumented 422 union covers both bodies a route can answer with.",
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Loc",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Msg",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "NotesValidationItem",
+        "type": "object"
+      },
       "NovelCreate": {
         "properties": {
           "blurb": {
@@ -3867,6 +4864,11 @@
             "title": "Id",
             "type": "string"
           },
+          "inherit_series_voice": {
+            "default": true,
+            "title": "Inherit Series Voice",
+            "type": "boolean"
+          },
           "language": {
             "anyOf": [
               {
@@ -3889,6 +4891,18 @@
               }
             ],
             "title": "Last Exported At"
+          },
+          "series_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Id"
           },
           "series_title": {
             "anyOf": [
@@ -4054,6 +5068,17 @@
               }
             ],
             "title": "Genre"
+          },
+          "inherit_series_voice": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inherit Series Voice"
           },
           "language": {
             "anyOf": [
@@ -4427,7 +5452,7 @@
         "type": "object"
       },
       "PromptLiveTestBody": {
-        "description": "The live test's body: the editor draft (absent = the saved effective)\nand the scope. An absent body altogether tests the saved effective too.",
+        "description": "The live test's body: the editor draft (absent = the saved effective)\nand the scope. ``series_id`` rides beside ``novel_id`` when the volume\ninherits that series' voice — the chain then resolves novel ->\nseries -> global exactly as the production render does. An absent\nbody altogether tests the saved effective too.",
         "properties": {
           "content": {
             "anyOf": [
@@ -4451,6 +5476,18 @@
               }
             ],
             "title": "Novel Id"
+          },
+          "series_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Id"
           }
         },
         "title": "PromptLiveTestBody",
@@ -4466,6 +5503,7 @@
           "scope": {
             "enum": [
               "global",
+              "series",
               "novel"
             ],
             "title": "Scope",
@@ -4609,7 +5647,7 @@
         "type": "object"
       },
       "PromptSave": {
-        "description": "One override write. ``novel_id`` absent or null saves the global tier.",
+        "description": "One override write, in exactly one scope.\n\n``novel_id`` saves that novel's tier, ``series_id`` the series\ntier — at most one scope may be named; both absent or null saves\nthe global tier.",
         "properties": {
           "content": {
             "title": "Content",
@@ -4626,6 +5664,18 @@
               }
             ],
             "title": "Novel Id"
+          },
+          "series_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Id"
           }
         },
         "required": [
@@ -4635,7 +5685,7 @@
         "type": "object"
       },
       "PromptSummary": {
-        "description": "One bundled key in the list, with its two override tiers as facts.\n\n``override_novel`` is meaningful only when the read carried a\n``novel_id``; without one there is no novel tier to ask.",
+        "description": "One bundled key in the list, with its override tiers as facts.\n\n``override_novel`` is meaningful only when the read carried a\n``novel_id``; without one there is no novel tier to ask.\n``override_series`` likewise rides the ``series_id`` read.\n``series_inheritance`` is the key's declared series-tier policy\n(HeyDeer N3): the editor derives its series context from this row,\nnever from a duplicated key list.",
         "properties": {
           "bundled_summary": {
             "title": "Bundled Summary",
@@ -4656,6 +5706,20 @@
           "override_novel": {
             "title": "Override Novel",
             "type": "boolean"
+          },
+          "override_series": {
+            "default": false,
+            "title": "Override Series",
+            "type": "boolean"
+          },
+          "series_inheritance": {
+            "default": "inherit",
+            "enum": [
+              "inherit",
+              "unconditional"
+            ],
+            "title": "Series Inheritance",
+            "type": "string"
           }
         },
         "required": [
@@ -4761,6 +5825,352 @@
           }
         },
         "title": "Proposal",
+        "type": "object"
+      },
+      "ProposalCreate": {
+        "description": "The rewrite-creation body: the selection, the instruction, the stamp.\n\n``passage`` is the canonical selection text exactly as it stands in the\nscene body — the server resolves it to its unique occurrence and stores\nthat occurrence as the proposal's base, so a passage that moved or now\noccurs twice refuses (409) instead of generating over a guess.\n``instruction`` is the writer's optional rewrite instruction (the chat\nquestion's 1-2000 bound, ``SceneContinue``'s own) — the explicit user\norigin the proposal records. ``expected_version`` is the flush-first\nscene stamp (the read's ``body_version``): creation is a\ncompare-and-swap at generation time. Accept, by contrast, carries no\nclient stamp — the proposal's stored stamp is the compare value there.",
+        "properties": {
+          "expected_version": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Expected Version",
+            "type": "string"
+          },
+          "instruction": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instruction"
+          },
+          "passage": {
+            "minLength": 1,
+            "title": "Passage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "passage",
+          "expected_version"
+        ],
+        "title": "ProposalCreate",
+        "type": "object"
+      },
+      "ProposalCreateResult": {
+        "description": "The creation answer: the stored proposal, or ``None`` for no change.\n\nA generation that returns the base passage unchanged diffs to zero\nhunks, and a proposal with no hunks is never stored (design section\n6): ``proposal`` is then null and the surface says so honestly instead\nof opening an empty panel.",
+        "properties": {
+          "proposal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProposalRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "proposal"
+        ],
+        "title": "ProposalCreateResult",
+        "type": "object"
+      },
+      "ProposalHunkRead": {
+        "description": "One hunk as the panel reads it: its region, replacement and decision.\n\n``base_start``/``base_end`` offset into the proposal's ``base_passage``;\n``quote`` is that exact base segment (empty for a pure insertion), so\nthe base face needs no second derivation. ``replacement`` is the\nproposed canonical text, markers included, applied opaque on accept.",
+        "properties": {
+          "base_end": {
+            "title": "Base End",
+            "type": "integer"
+          },
+          "base_start": {
+            "title": "Base Start",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "ordinal": {
+            "title": "Ordinal",
+            "type": "integer"
+          },
+          "prefix": {
+            "title": "Prefix",
+            "type": "string"
+          },
+          "proposal_id": {
+            "format": "uuid",
+            "title": "Proposal Id",
+            "type": "string"
+          },
+          "quote": {
+            "title": "Quote",
+            "type": "string"
+          },
+          "replacement": {
+            "title": "Replacement",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "accepted",
+              "discarded"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "suffix": {
+            "title": "Suffix",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "proposal_id",
+          "ordinal",
+          "base_start",
+          "base_end",
+          "replacement",
+          "quote",
+          "prefix",
+          "suffix",
+          "status",
+          "decided_at",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "ProposalHunkRead",
+        "type": "object"
+      },
+      "ProposalRead": {
+        "description": "One proposal with its hunks: the panel's read model (contract 2.2).\n\n``body_version`` is the proposal's running compare-and-swap stamp — the\nscene stamp at generation, advanced by every accept this proposal\nmade. ``job_id``/``run_id``/``source_version_id`` ride as values (the\n2.1/2.4 seams) and are null until those contracts cover writing runs.",
+        "properties": {
+          "base_passage": {
+            "title": "Base Passage",
+            "type": "string"
+          },
+          "base_start": {
+            "title": "Base Start",
+            "type": "integer"
+          },
+          "body_version": {
+            "title": "Body Version",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "hunks": {
+            "items": {
+              "$ref": "#/components/schemas/ProposalHunkRead"
+            },
+            "title": "Hunks",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "instruction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instruction"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "model_config_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Config Hash"
+          },
+          "novel_id": {
+            "format": "uuid",
+            "title": "Novel Id",
+            "type": "string"
+          },
+          "prompt_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Version"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "scene_id": {
+            "format": "uuid",
+            "title": "Scene Id",
+            "type": "string"
+          },
+          "schema_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schema Version"
+          },
+          "source_version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Version Id"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "partially_applied",
+              "applied",
+              "discarded",
+              "stale"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "novel_id",
+          "scene_id",
+          "kind",
+          "status",
+          "body_version",
+          "base_passage",
+          "base_start",
+          "instruction",
+          "prompt_version",
+          "schema_version",
+          "model_config_hash",
+          "job_id",
+          "run_id",
+          "source_version_id",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "ProposalRead",
+        "type": "object"
+      },
+      "ProposalStaleDetail": {
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode",
+            "default": "proposal-stale"
+          },
+          "proposal_id": {
+            "format": "uuid",
+            "title": "Proposal Id",
+            "type": "string"
+          },
+          "scene": {
+            "$ref": "#/components/schemas/app__capabilities__writing__schemas__SceneRead"
+          }
+        },
+        "required": [
+          "proposal_id",
+          "scene"
+        ],
+        "title": "ProposalStaleDetail",
+        "type": "object"
+      },
+      "ProposalStaleRead": {
+        "description": "The 409 body for a stale accept: the stored scene the proposal raced.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/ProposalStaleDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "ProposalStaleRead",
         "type": "object"
       },
       "ProposedRelation": {
@@ -7181,6 +8591,33 @@
         "title": "SearchRequest",
         "type": "object"
       },
+      "SeriesCanonConflictRead": {
+        "description": "The 409 body of a series canon conflict: the sentence, how much\ncanon the series owns, and the volumes blocking the move - the\ntyped shape the delete and unlink doors answer with.",
+        "properties": {
+          "blockers": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CanonBlockerRead"
+            },
+            "title": "Blockers",
+            "type": "array"
+          },
+          "canon_count": {
+            "default": 0,
+            "title": "Canon Count",
+            "type": "integer"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "SeriesCanonConflictRead",
+        "type": "object"
+      },
       "SeriesCreate": {
         "description": "One new series: the name the shelf groups its volumes by. The width\nis a novel title's own (the column's String(200)); the service trims\nand refuses a whitespace-only name — a series is named like a book.",
         "properties": {
@@ -7197,12 +8634,63 @@
         "title": "SeriesCreate",
         "type": "object"
       },
-      "SeriesRead": {
+      "SeriesDeleteRequest": {
+        "description": "The DELETE body's canon choice (Contract 2.6, Decision 3 = A):\nwith canon in play the caller names ``demote`` (with the surviving\nvolume) or ``delete`` explicitly — the service refuses by name\n(409/422) instead of guessing.",
         "properties": {
+          "canon_action": {
+            "anyOf": [
+              {
+                "enum": [
+                  "demote",
+                  "delete"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canon Action"
+          },
+          "demote_to_novel_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Demote To Novel Id"
+          }
+        },
+        "title": "SeriesDeleteRequest",
+        "type": "object"
+      },
+      "SeriesDetailRead": {
+        "description": "The series with its volumes in number order (unnumbered last).",
+        "properties": {
+          "canon_count": {
+            "default": 0,
+            "title": "Canon Count",
+            "type": "integer"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
           },
           "id": {
             "format": "uuid",
@@ -7212,14 +8700,234 @@
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "volume_count": {
+            "default": 0,
+            "title": "Volume Count",
+            "type": "integer"
+          },
+          "volumes": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SeriesVolumeRead"
+            },
+            "title": "Volumes",
+            "type": "array"
           }
         },
         "required": [
           "id",
           "title",
-          "created_at"
+          "created_at",
+          "updated_at"
+        ],
+        "title": "SeriesDetailRead",
+        "type": "object"
+      },
+      "SeriesEntityCreate": {
+        "description": "The POST body of a series canon row: its fields and the relation\nlines to place, the volume create's shape without a novel. The\nvalues are checked by the service exactly as a volume create's are,\nand every relation line must land inside the series' scope.",
+        "properties": {
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Aliases",
+            "type": "array"
+          },
+          "content": {
+            "default": "",
+            "title": "Content",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "relations": {
+            "items": {
+              "$ref": "#/components/schemas/RelationLine"
+            },
+            "title": "Relations",
+            "type": "array"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type"
+        ],
+        "title": "SeriesEntityCreate",
+        "type": "object"
+      },
+      "SeriesRead": {
+        "properties": {
+          "canon_count": {
+            "default": 0,
+            "title": "Canon Count",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "volume_count": {
+            "default": 0,
+            "title": "Volume Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "created_at",
+          "updated_at"
         ],
         "title": "SeriesRead",
+        "type": "object"
+      },
+      "SeriesUpdate": {
+        "description": "The PATCH body: only the fields present are the change, the novel\nupdate's rule. A carried ``null`` description clears it; the title is\ntrimmed and never clearable — a nameless series is refused by field\nat the service boundary.",
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "title": "SeriesUpdate",
+        "type": "object"
+      },
+      "SeriesVolumeRead": {
+        "description": "One volume on the series canvas: the book's own facts plus its\nderived word count and its series-voice opt-out (Task 5).",
+        "properties": {
+          "blurb": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blurb"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "inherit_series_voice": {
+            "default": true,
+            "title": "Inherit Series Voice",
+            "type": "boolean"
+          },
+          "series_volume": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Volume"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "target_words": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Words"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "word_count": {
+            "default": 0,
+            "title": "Word Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "title"
+        ],
+        "title": "SeriesVolumeRead",
         "type": "object"
       },
       "SessionClosedBody": {
@@ -9506,6 +11214,474 @@
         "title": "ValidationItem",
         "type": "object"
       },
+      "VoiceProfileRead": {
+        "description": "The character subject's row (contract 2.3): the kernel's one row\nshape — the shared core, the psychological block and the provenance\n— with the entity/novel scope fields. The field block lives once in\nthe kernel contract (``voice_profile_schemas``); this seam keeps its\nown component name on the wire.",
+        "properties": {
+          "address_forms": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address Forms"
+          },
+          "analysis_run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Analysis Run Id"
+          },
+          "catchphrases": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Catchphrases",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "diction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diction"
+          },
+          "entity_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Id"
+          },
+          "evidence_span_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Evidence Span Ids",
+            "type": "array"
+          },
+          "example_lines": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Example Lines",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "lie": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lie"
+          },
+          "narrative_person": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Narrative Person"
+          },
+          "narrator_distance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Narrator Distance"
+          },
+          "need": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Need"
+          },
+          "novel_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Novel Id"
+          },
+          "origin": {
+            "title": "Origin",
+            "type": "string"
+          },
+          "pov_habits": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pov Habits"
+          },
+          "prompt_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Key"
+          },
+          "prompt_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Version"
+          },
+          "rhythm_cadence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rhythm Cadence"
+          },
+          "shape_version": {
+            "title": "Shape Version",
+            "type": "string"
+          },
+          "speech_habits": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speech Habits"
+          },
+          "subject_kind": {
+            "title": "Subject Kind",
+            "type": "string"
+          },
+          "syntax_habits": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Syntax Habits"
+          },
+          "taboo_words": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Taboo Words",
+            "type": "array"
+          },
+          "tense": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tense"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          },
+          "want": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Want"
+          }
+        },
+        "required": [
+          "id",
+          "user_id",
+          "subject_kind",
+          "entity_id",
+          "novel_id",
+          "diction",
+          "syntax_habits",
+          "rhythm_cadence",
+          "speech_habits",
+          "address_forms",
+          "catchphrases",
+          "taboo_words",
+          "example_lines",
+          "want",
+          "need",
+          "lie",
+          "narrative_person",
+          "tense",
+          "pov_habits",
+          "narrator_distance",
+          "origin",
+          "prompt_key",
+          "prompt_version",
+          "shape_version",
+          "evidence_span_ids",
+          "analysis_run_id",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "VoiceProfileRead",
+        "type": "object"
+      },
+      "VoiceProfileUpdate": {
+        "description": "The character PATCH body: editable fields only, meta read-only.\n\nOrigin, prompt, shape, evidence and run facts are not carried here:\na client sending them changes nothing, and a user PATCH records\norigin=\"user\" (spec 5.4). The narrative-extension fields ARE carried\nso the service can refuse them for a character subject through the\nkernel validate_subject_fields rule (400), never silently ignore\nthem. model_fields_set tells a carried change from a missing one.\nThe field block is the kernel contract's\n(``voice_profile_schemas``); this seam keeps its own name.",
+        "properties": {
+          "address_forms": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address Forms"
+          },
+          "catchphrases": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Catchphrases"
+          },
+          "diction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diction"
+          },
+          "example_lines": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Example Lines"
+          },
+          "lie": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lie"
+          },
+          "narrative_person": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Narrative Person"
+          },
+          "narrator_distance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Narrator Distance"
+          },
+          "need": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Need"
+          },
+          "pov_habits": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pov Habits"
+          },
+          "rhythm_cadence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rhythm Cadence"
+          },
+          "speech_habits": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speech Habits"
+          },
+          "syntax_habits": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Syntax Habits"
+          },
+          "taboo_words": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taboo Words"
+          },
+          "tense": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tense"
+          },
+          "want": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Want"
+          }
+        },
+        "title": "VoiceProfileUpdate",
+        "type": "object"
+      },
       "WritingErrorRead": {
         "description": "The JSON body for missing resources and incomplete setup.",
         "properties": {
@@ -10668,7 +12844,7 @@
     },
     "/api/knowledge/entities": {
       "post": {
-        "description": "Create an entity by hand, with its relation lines, in one transaction.\n\nReturn the entity; raise HTTP 404 for an absent or unowned novel, or\nHTTP 422 for an invalid name, type or label (``entity-invalid``), more\nthan twelve relation lines (``relation-limit``), a relation line outside\nthe novel (``relation-target-invalid``, naming the row), or a duplicate\nline (``relation-duplicate``).",
+        "description": "Create an entity by hand, with its relation lines, in one transaction.\n\nReturn the entity; raise HTTP 404 for an absent or unowned novel, or\nHTTP 422 for an invalid name, type or label (``entity-invalid``), more\nthan twelve relation lines (``relation-limit``), a relation line\noutside the entity's scope (``relation-target-invalid``, naming the\nrow), or a duplicate\nline (``relation-duplicate``).",
         "operationId": "create_entity_api_knowledge_entities_post",
         "requestBody": {
           "content": {
@@ -10734,7 +12910,7 @@
     },
     "/api/knowledge/entities/{entity_id}": {
       "delete": {
-        "description": "Delete an entity. Its relations' foreign keys cascade: the edges go\nwith the row.\n\nRaise HTTP 404 for an absent or unowned entity.",
+        "description": "Delete an entity. Its relations' foreign keys cascade: the edges go\nwith the row - except a series canon row another volume still\nreferences, which refuses with the typed 409 naming its blockers.\n\nRaise HTTP 404 for an absent or unowned entity, or HTTP 409 for a\nreferenced series canon row.",
         "operationId": "delete_entity_api_knowledge_entities__entity_id__delete",
         "parameters": [
           {
@@ -10761,6 +12937,16 @@
               }
             },
             "description": "Entity not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeCanonConflictRead"
+                }
+              }
+            },
+            "description": "A series canon row another volume still references"
           },
           "422": {
             "content": {
@@ -10855,6 +13041,99 @@
         ]
       }
     },
+    "/api/knowledge/entities/{entity_id}/demote": {
+      "post": {
+        "description": "Move a series canon row into a volume of its series.\n\nReturn the row as a volume entity; raise HTTP 404 for an absent or\nunowned entity, HTTP 409 with its blockers while another volume's\noverlay or edge references it, or HTTP 422 when the target is no\nvolume of the series.",
+        "operationId": "demote_entity_api_knowledge_entities__entity_id__demote_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Entity Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EntityDemoteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntityRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Entity not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/KnowledgeErrorRead"
+                    },
+                    {
+                      "$ref": "#/components/schemas/KnowledgeCanonConflictRead"
+                    }
+                  ],
+                  "title": "Response 409 Demote Entity Api Knowledge Entities  Entity Id  Demote Post"
+                }
+              }
+            },
+            "description": "Another volume still overrides or links this canon row"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/KnowledgeValidationBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/KnowledgeErrorRead"
+                    }
+                  ],
+                  "title": "Response 422 Demote Entity Api Knowledge Entities  Entity Id  Demote Post"
+                }
+              }
+            },
+            "description": "A framework field list, or a demote target outside the series"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
+          }
+        },
+        "summary": "Demote Entity",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
     "/api/knowledge/entities/{entity_id}/merge": {
       "post": {
         "description": "Fold this entity into another: the target survives, the source is\ndeleted, and the source's edges re-point and its fields fold into the\nsurvivor.\n\nReturn the folded target; raise HTTP 404 if either entity is absent or\nunowned, or HTTP 422 for a self-merge or a target in another novel.",
@@ -10902,6 +13181,16 @@
             },
             "description": "Entity not found"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeCanonConflictRead"
+                }
+              }
+            },
+            "description": "A canon row another volume still references, or an overlay source"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -10925,6 +13214,73 @@
           }
         },
         "summary": "Merge Entity",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
+    "/api/knowledge/entities/{entity_id}/promote": {
+      "post": {
+        "description": "Move a volume entity into its novel's series canon.\n\nReturn the row as canon; raise HTTP 404 for an absent or unowned\nentity, or HTTP 409 when the novel stands alone, the row already\nis canon, or the row is an overlay.",
+        "operationId": "promote_entity_api_knowledge_entities__entity_id__promote_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Entity Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntityRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Entity not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "The entity cannot move into series canon"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
+          }
+        },
+        "summary": "Promote Entity",
         "tags": [
           "knowledge"
         ]
@@ -10988,7 +13344,7 @@
         ]
       },
       "post": {
-        "description": "Create a directed edge to another entity of the same novel.\n\nSelf-relations are allowed. Raise HTTP 404 when either end is absent\nor unowned or not of this novel, HTTP 422 for a blank or over-long\ntype (``entity-invalid``, the create endpoint's own shape), or HTTP 409\nwhen this exact edge carries the type already.",
+        "description": "Create a directed edge to another entity in a compatible scope.\n\nCompatible means the same novel, both series canon of one series, or\na volume entity against canon of its own novel's series (Contract\n2.6). Self-relations are allowed. Raise HTTP 404 when either end is\nabsent or unowned, HTTP 422 for a blank or over-long type\n(``entity-invalid``, the create endpoint's own shape) or for a pair\noutside one compatible scope, or HTTP 409 when this exact edge\ncarries the type already.",
         "operationId": "add_relation_api_knowledge_entities__entity_id__relations_post",
         "parameters": [
           {
@@ -11053,16 +13409,161 @@
                     },
                     {
                       "$ref": "#/components/schemas/EntityInvalidRefusalBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/KnowledgeErrorRead"
                     }
                   ],
                   "title": "Response 422 Add Relation Api Knowledge Entities  Entity Id  Relations Post"
                 }
               }
             },
-            "description": "A framework field list or a coded relation-type refusal"
+            "description": "A framework field list, a coded relation-type refusal, or a scope refusal"
           }
         },
         "summary": "Add Relation",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
+    "/api/knowledge/entities/{entity_id}/voice-profile": {
+      "get": {
+        "description": "The character's voice profile row.\n\nReturn the row; raise HTTP 404 for an absent or unowned entity or when\nno profile exists yet (the UI renders the blank form), or HTTP 400 for\na non-character entity (D9).",
+        "operationId": "get_voice_profile_api_knowledge_entities__entity_id__voice_profile_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Entity Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceProfileRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Entity is not a character"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Entity or voice profile not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
+          }
+        },
+        "summary": "Get Voice Profile",
+        "tags": [
+          "knowledge"
+        ]
+      },
+      "patch": {
+        "description": "Upsert the character's voice profile from the carried fields.\n\nnovel_id follows the entity's current novel and is null for series\ncanon; clients cannot set it. Meta is read-only and a user PATCH\nrecords origin=\"user\". Raise HTTP 404 for an absent or unowned\nentity, or HTTP 400 for a non-character entity or a\nnarrative-extension field on the character subject.",
+        "operationId": "update_voice_profile_api_knowledge_entities__entity_id__voice_profile_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Entity Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoiceProfileUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceProfileRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Non-character entity or a field the character subject may not carry"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Entity not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeValidationBody"
+                }
+              }
+            },
+            "description": "A framework field list"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
+          }
+        },
+        "summary": "Update Voice Profile",
         "tags": [
           "knowledge"
         ]
@@ -11353,6 +13854,16 @@
               ],
               "title": "Q"
             }
+          },
+          {
+            "in": "query",
+            "name": "include_overridden",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Overridden",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -11395,6 +13906,101 @@
           }
         },
         "summary": "List Entities",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
+    "/api/knowledge/novels/{novel_id}/entities/{canon_entity_id}/override": {
+      "post": {
+        "description": "Shadow a series canon row for one volume with its own overlay.\n\nReturn the overlay row; raise HTTP 404 for an absent or unowned\nnovel or canon row, or HTTP 409 when the novel is not in the\ncanon's series or an overlay already stands there.",
+        "operationId": "create_volume_overlay_api_knowledge_novels__novel_id__entities__canon_entity_id__override_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "novel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Novel Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "canon_entity_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Canon Entity Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EntityOverrideCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntityRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Novel or entity not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "The novel is not in the canon's series, or already overrides it"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/KnowledgeValidationBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EntityInvalidRefusalBody"
+                    }
+                  ],
+                  "title": "Response 422 Create Volume Overlay Api Knowledge Novels  Novel Id  Entities  Canon Entity Id  Override Post"
+                }
+              }
+            },
+            "description": "A framework field list or a coded entity-invalid refusal"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
+          }
+        },
+        "summary": "Create Volume Overlay",
         "tags": [
           "knowledge"
         ]
@@ -12007,6 +14613,143 @@
         ]
       }
     },
+    "/api/knowledge/series/{series_id}/entities": {
+      "get": {
+        "description": "All series canon rows of one owned series, name order.\n\nAn owned series with no canon answers an empty list; a series the\ncaller does not own answers HTTP 404 - the kernel series read tells\nthe two apart.",
+        "operationId": "list_series_entities_api_knowledge_series__series_id__entities_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "series_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Series Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/EntityRead"
+                  },
+                  "title": "Response List Series Entities Api Knowledge Series  Series Id  Entities Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Series not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
+          }
+        },
+        "summary": "List Series Entities",
+        "tags": [
+          "knowledge"
+        ]
+      },
+      "post": {
+        "description": "Create a series canon row by hand, with its relation lines.\n\nReturn the row; raise HTTP 404 for an absent or unowned series, or\nHTTP 422 for an invalid field, a line outside the series' scope, a\nduplicate line, or too many lines - the create-by-hand door's own\ncoded shapes.",
+        "operationId": "create_series_entity_api_knowledge_series__series_id__entities_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "series_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Series Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SeriesEntityCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntityRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Series not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/KnowledgeValidationBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RelationRowRefusalBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EntityInvalidRefusalBody"
+                    }
+                  ],
+                  "title": "Response 422 Create Series Entity Api Knowledge Series  Series Id  Entities Post"
+                }
+              }
+            },
+            "description": "A framework field list, or a coded refusal naming its row or field"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
+          }
+        },
+        "summary": "Create Series Entity",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
     "/api/knowledge/suggestions/{suggestion_id}/accept": {
       "post": {
         "description": "Accept: the entity is created, its proposed relations placed, and the\nsuggestion consumed, once.\n\nReturn the entity and the proposals that could not be placed — a target\nstill pending, absent, or ambiguous (D8); the UI announces them once,\nand no ledger keeps them. Raise HTTP 404 for an absent or unowned\nsuggestion, or HTTP 409 for an already reviewed suggestion.",
@@ -12182,6 +14925,345 @@
         "summary": "Get Usage Summary",
         "tags": [
           "llm-calls"
+        ]
+      }
+    },
+    "/api/notes": {
+      "get": {
+        "description": "List the owner's notes, newest first, under the type/tag/text filters.\n\nThe text filter is a plain substring search over body and title — no\nprovider is involved, so an unconfigured instance searches the same way.",
+        "operationId": "list_notes_api_notes_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "note_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "idea",
+                    "concept",
+                    "question",
+                    "other"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Note Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tag",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tag"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/NoteRead"
+                  },
+                  "title": "Response List Notes Api Notes Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotesValidationBody"
+                }
+              }
+            },
+            "description": "A field list"
+          }
+        },
+        "summary": "List Notes",
+        "tags": [
+          "notes"
+        ]
+      },
+      "post": {
+        "description": "Capture one thought and return it.\n\nRaise HTTP 409 without the setup-created user, or HTTP 422 for a blank\nbody or tags past the normalization limits.",
+        "operationId": "create_note_api_notes_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoteCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotesErrorRead"
+                }
+              }
+            },
+            "description": "Setup required"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NotesErrorRead"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NotesValidationBody"
+                    }
+                  ],
+                  "title": "Response 422 Create Note Api Notes Post"
+                }
+              }
+            },
+            "description": "A refused note, named in detail, or the framework field list"
+          }
+        },
+        "summary": "Create Note",
+        "tags": [
+          "notes"
+        ]
+      }
+    },
+    "/api/notes/{note_id}": {
+      "delete": {
+        "description": "Delete the owner's note; a foreign id answers the coded 404.",
+        "operationId": "delete_note_api_notes__note_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "note_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Note Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteNotFoundBody"
+                }
+              }
+            },
+            "description": "Note not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotesErrorRead"
+                }
+              }
+            },
+            "description": "Setup required"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Note",
+        "tags": [
+          "notes"
+        ]
+      },
+      "get": {
+        "description": "Return the owner's note; a foreign id answers the coded 404.",
+        "operationId": "get_note_api_notes__note_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "note_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Note Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteNotFoundBody"
+                }
+              }
+            },
+            "description": "Note not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Note",
+        "tags": [
+          "notes"
+        ]
+      },
+      "patch": {
+        "description": "Edit only the carried fields; a carried null title clears it.\n\nRaise HTTP 404 for an absent or foreign note, HTTP 409 without the\nsetup-created user, or HTTP 422 for a blank body or a null type/tags.",
+        "operationId": "update_note_api_notes__note_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "note_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Note Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoteUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteNotFoundBody"
+                }
+              }
+            },
+            "description": "Note not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotesErrorRead"
+                }
+              }
+            },
+            "description": "Setup required"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NotesErrorRead"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NotesValidationBody"
+                    }
+                  ],
+                  "title": "Response 422 Update Note Api Notes  Note Id  Patch"
+                }
+              }
+            },
+            "description": "A refused note, named in detail, or the framework field list"
+          }
+        },
+        "summary": "Update Note",
+        "tags": [
+          "notes"
         ]
       }
     },
@@ -12886,7 +15968,7 @@
     },
     "/api/prompts": {
       "get": {
-        "description": "Every bundled prompt with its facts and its two override tiers.",
+        "description": "Every bundled prompt with its facts and its override tiers.",
         "operationId": "list_prompts_api_prompts_get",
         "parameters": [
           {
@@ -12904,6 +15986,23 @@
                 }
               ],
               "title": "Novel Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "series_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Series Id"
             }
           }
         ],
@@ -12978,6 +16077,23 @@
               ],
               "title": "Novel Id"
             }
+          },
+          {
+            "in": "query",
+            "name": "series_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Series Id"
+            }
           }
         ],
         "responses": {
@@ -13047,6 +16163,23 @@
                 }
               ],
               "title": "Novel Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "series_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Series Id"
             }
           }
         ],
@@ -13196,6 +16329,23 @@
                 }
               ],
               "title": "Novel Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "series_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Series Id"
             }
           }
         ],
@@ -13403,6 +16553,23 @@
                 }
               ],
               "title": "Novel Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "series_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Series Id"
             }
           }
         ],
@@ -14980,6 +18147,162 @@
         ]
       }
     },
+    "/api/settings/voice-profile": {
+      "get": {
+        "description": "The resolved author voice profile.\n\nResolution (spec A1): the novel's override row wins, else the user-wide\ndefault row. Raise HTTP 404 when neither stands yet (the UI renders the\nblank form), or when the named novel is absent or another user's.",
+        "operationId": "get_author_voice_profile_api_settings_voice_profile_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "novel_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Novel Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthorVoiceProfileRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "No voice profile at the resolved scope, or the novel is absent or another user's"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsValidationBody"
+                }
+              }
+            },
+            "description": "A framework field list"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
+          }
+        },
+        "summary": "Get Author Voice Profile",
+        "tags": [
+          "settings"
+        ]
+      },
+      "patch": {
+        "description": "Upsert the author voice profile at the addressed scope.\n\nAbsent novel_id writes the user-wide default; a novel_id writes that\nbook's override row. Meta is read-only and a user PATCH records\norigin=\"user\". Raise HTTP 404 for an absent or foreign novel, HTTP 400\nfor a psychological field on the author subject, and HTTP 409 before\nsetup.",
+        "operationId": "update_author_voice_profile_api_settings_voice_profile_patch",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "novel_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Novel Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthorVoiceProfileUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthorVoiceProfileRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "A field the author subject may not carry"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "The novel is absent or another user's"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "Setup required"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsValidationBody"
+                }
+              }
+            },
+            "description": "A framework field list"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
+          }
+        },
+        "summary": "Update Author Voice Profile",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
     "/api/setup": {
       "post": {
         "operationId": "complete_api_setup_post",
@@ -16060,6 +19383,24 @@
             },
             "description": "Novel not found"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/WritingErrorRead"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SeriesCanonConflictRead"
+                    }
+                  ],
+                  "title": "Response 409 Update Novel Api Writing Novels  Novel Id  Patch"
+                }
+              }
+            },
+            "description": "Another volume of the series already carries this volume number, or the novel still references the old series' canon (unlink blockers in the body)"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -16419,6 +19760,474 @@
           }
         },
         "summary": "Export Novel",
+        "tags": [
+          "writing"
+        ]
+      }
+    },
+    "/api/writing/novels/{novel_id}/scenes/{scene_id}/proposals": {
+      "get": {
+        "description": "One scene's proposals in the requested state (default ``pending``), hunks included.",
+        "operationId": "list_proposals_api_writing_novels__novel_id__scenes__scene_id__proposals_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "novel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Novel Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "default": "pending",
+              "enum": [
+                "pending",
+                "partially_applied",
+                "applied",
+                "discarded",
+                "stale"
+              ],
+              "title": "Status",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProposalRead"
+                  },
+                  "title": "Response List Proposals Api Writing Novels  Novel Id  Scenes  Scene Id  Proposals Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Novel, scene, proposal or hunk not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Proposals",
+        "tags": [
+          "writing"
+        ]
+      },
+      "post": {
+        "description": "Generate a rewrite proposal over a passage and store its hunks.\n\nThe body carries the canonical selection text, the optional instruction\nand the flush-first ``expected_version`` stamp. Responds 201 with the\nstored proposal — or ``proposal: null`` when the generation returned\nthe passage unchanged (no hunks, nothing stored). HTTP 404 when the\nnovel or scene is absent or unowned (or the scene is not the novel's),\nHTTP 409 when the stamp moved or the passage does not resolve to\nexactly one occurrence, the coded 409 when no provider serves, and\nthe coded 503 when the saved provider key cannot be retrieved.",
+        "operationId": "create_proposal_api_writing_novels__novel_id__scenes__scene_id__proposals_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "novel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Novel Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposalCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalCreateResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Novel, scene, proposal or hunk not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SceneConflictRead"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WritingErrorRead"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CodedErrorRead"
+                    }
+                  ],
+                  "title": "Response 409 Create Proposal Api Writing Novels  Novel Id  Scenes  Scene Id  Proposals Post"
+                }
+              }
+            },
+            "description": "Three coded/plain refusals share this status: a moved stamp (scene_conflict, detail.scene carries the stored copy); a passage that does not resolve to exactly one place in the scene body (plain detail sentence, no generation run); and no provider serving or AI switched off (coded llm-not-configured / ai-disabled)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorRead"
+                }
+              }
+            },
+            "description": "The rewrite provider died or refused mid-answer (provider-error)"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorRead"
+                }
+              }
+            },
+            "description": "The saved provider key cannot be retrieved (key-unavailable); no call ran and nothing was booked"
+          }
+        },
+        "summary": "Create Proposal",
+        "tags": [
+          "writing"
+        ]
+      }
+    },
+    "/api/writing/novels/{novel_id}/scenes/{scene_id}/proposals/{proposal_id}/discard": {
+      "post": {
+        "description": "Discard the whole proposal: every pending hunk discarded at once.\n\nHousekeeping only — no scene text moves. The proposal lands ``applied``\nwhen at least one hunk was accepted, else ``discarded``.",
+        "operationId": "discard_proposal_api_writing_novels__novel_id__scenes__scene_id__proposals__proposal_id__discard_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "novel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Novel Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Proposal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Novel, scene, proposal or hunk not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Discard Proposal",
+        "tags": [
+          "writing"
+        ]
+      }
+    },
+    "/api/writing/novels/{novel_id}/scenes/{scene_id}/proposals/{proposal_id}/hunks/{hunk_id}/accept": {
+      "post": {
+        "description": "Accept one pending hunk: apply it to the scene under the proposal's stamp.\n\nThe request carries no client stamp — the server compares the\nproposal's stored stamp and writes through the scene's own\ncompare-and-swap. Responds with the updated scene read (new body and\nstamp). A decided hunk refuses 409 ``hunk_already_decided``; a stale\nproposal refuses 409 ``proposal-stale`` and changes no prose.",
+        "operationId": "accept_proposal_hunk_api_writing_novels__novel_id__scenes__scene_id__proposals__proposal_id__hunks__hunk_id__accept_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "novel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Novel Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Proposal Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "hunk_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Hunk Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/app__capabilities__writing__schemas__SceneRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Novel, scene, proposal or hunk not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProposalStaleRead"
+                    },
+                    {
+                      "$ref": "#/components/schemas/HunkAlreadyDecidedRead"
+                    }
+                  ],
+                  "title": "Response 409 Accept Proposal Hunk Api Writing Novels  Novel Id  Scenes  Scene Id  Proposals  Proposal Id  Hunks  Hunk Id  Accept Post"
+                }
+              }
+            },
+            "description": "Two coded refusals share this status: the proposal is stale (proposal-stale — recorded stale, no scene text written, detail.scene carries the stored scene), or the hunk was already decided (hunk_already_decided — exactly-once)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Accept Proposal Hunk",
+        "tags": [
+          "writing"
+        ]
+      }
+    },
+    "/api/writing/novels/{novel_id}/scenes/{scene_id}/proposals/{proposal_id}/hunks/{hunk_id}/discard": {
+      "post": {
+        "description": "Discard one pending hunk and return the proposal with its recomputed status.\n\nA decided hunk refuses 409 ``hunk_already_decided``, the same rule as\naccept. Discard writes no scene text, so it stays allowed on a stale\nproposal.",
+        "operationId": "discard_proposal_hunk_api_writing_novels__novel_id__scenes__scene_id__proposals__proposal_id__hunks__hunk_id__discard_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "novel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Novel Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Proposal Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "hunk_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Hunk Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Novel, scene, proposal or hunk not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HunkAlreadyDecidedRead"
+                }
+              }
+            },
+            "description": "This hunk was already accepted or discarded — review is exactly-once"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Discard Proposal Hunk",
         "tags": [
           "writing"
         ]
@@ -17796,6 +21605,204 @@
           }
         },
         "summary": "Create Series",
+        "tags": [
+          "writing"
+        ]
+      }
+    },
+    "/api/writing/series/{series_id}": {
+      "delete": {
+        "description": "Delete an owned series; its books stay as standalone novels with\nneither link nor volume number. Respond with HTTP 404 for an absent\nor unowned series. The canon choice rides the optional body\n(Contract 2.6, Decision 3 = A): while the series owns canon, HTTP 409\nwith ``canon_count`` (and ``blockers`` on a blocked demote), or HTTP\n422 when the demote target is no volume of this series.",
+        "operationId": "delete_series_api_writing_series__series_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "series_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Series Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/SeriesDeleteRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Series not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeriesCanonConflictRead"
+                }
+              }
+            },
+            "description": "The series still owns canon and needs an explicit choice"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FieldRefusalsRead"
+                }
+              }
+            },
+            "description": "A demote without a volume of this series, named in detail[].loc"
+          }
+        },
+        "summary": "Delete Series",
+        "tags": [
+          "writing"
+        ]
+      },
+      "get": {
+        "description": "Return an owned series with its volumes in number order; respond\nwith HTTP 404 when it is not found or not the current user's.",
+        "operationId": "get_series_api_writing_series__series_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "series_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Series Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeriesDetailRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Series not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Series",
+        "tags": [
+          "writing"
+        ]
+      },
+      "patch": {
+        "description": "Rename or describe an owned series: only the carried fields change.\n\nRespond with HTTP 404 for an absent or unowned series, HTTP 409 when\nanother series of the user already carries the name\ncase-insensitively (naming itself again in another case stands), or\nHTTP 422 naming the field for a whitespace-only title.",
+        "operationId": "update_series_api_writing_series__series_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "series_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Series Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SeriesUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeriesRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Series not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "The user already owns a series with this name (case-insensitively)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FieldRefusalsRead"
+                }
+              }
+            },
+            "description": "A nameless series, named in `detail[].loc`"
+          }
+        },
+        "summary": "Update Series",
         "tags": [
           "writing"
         ]

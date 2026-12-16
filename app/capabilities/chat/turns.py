@@ -125,6 +125,7 @@ class _TurnState:
     heading: tuple[str, str | None]
     roster: list[Entity]
     roster_cut: bool
+    series_id: UUID | None = None
 
 
 class TurnMixin(InterviewServiceBase):
@@ -187,12 +188,15 @@ class TurnMixin(InterviewServiceBase):
         heading: tuple[str, str | None] = ("", None)
         roster: list[Entity] = []
         roster_cut = False
+        series_id: UUID | None = None
         if with_prompt and session.closed_at is None:
             found = await self.novels.heading(session.novel_id)
             heading = found if found is not None else ("", None)
             entities = await self.roster.names_for_novel(session.novel_id, ROSTER_LIMIT + 1)
             roster_cut = len(entities) > ROSTER_LIMIT
             roster = entities[:ROSTER_LIMIT]
+            voice = await self.novels.series_voice(session.novel_id)
+            series_id = voice[0] if voice is not None and voice[1] else None
         return _TurnState(
             session_id=session.id,
             novel_id=session.novel_id,
@@ -203,6 +207,7 @@ class TurnMixin(InterviewServiceBase):
             heading=heading,
             roster=roster,
             roster_cut=roster_cut,
+            series_id=series_id,
         )
 
     async def _render_prompt(self, state: _TurnState, payload: TurnCreate, text: str) -> str:
@@ -228,6 +233,7 @@ class TurnMixin(InterviewServiceBase):
             INTERVIEW_KEY,
             variables,
             novel_id=state.novel_id,
+            series_id=state.series_id,
         )
 
     async def _ask(

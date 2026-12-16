@@ -67,7 +67,7 @@ roadmap's design-debt section.
 | Book settings | Genre, target length, series link, per-book AI rules | `live` | `0` |
 | Daily goal and progress | A word target per day and its honest progress | `live` | `0` |
 | Emphasis in scene text | Italic and bold as em/strong markers, with a control in the editor | `live` | `3` |
-| Rewrite selection (WRITE-004) | Rewrite a passage in a named tone, accept or discard | `idea` | `2` |
+| Rewrite selection (WRITE-004) | Rewrite a passage in a named tone, accept or discard | `live` | `2` |
 | Draft variants (WRITE-008) | Two to five drafts of one passage, compared side by side | `later` | `later` |
 | Inline suggestions (WRITE-007) | Ghost text that completes the sentence as you type | `idea` | `3` |
 | New chapter from outline (WRITE-002) | A first draft from a premise or outline | `idea` | `3` |
@@ -88,14 +88,14 @@ roadmap's design-debt section.
 | Entities and relations (KB-001) | The world as typed entries with typed links | `live` | `0` |
 | Extraction review (KB-007) | Facts proposed from a chapter, accepted or discarded | `live` | `0` |
 | Consistency check (CONS-001) | A novel-wide job that names contradictions as findings | `live` | `0` |
-| Run history (contract 2.1) | One query reads a run: its stored result, findings references and its one usage record (extraction runs included) | `backend` | `2` |
+| Run history (contract 2.1) | One query reads a run: its stored result, findings references and its one usage record (extraction runs included) | `live` | `2` |
 | Merge duplicates (KB-009) | Two entries folded into one, relations kept | `live` | `0` |
 | Lore graph (KB-008) | The world as a navigable graph in the browser | `live` | `0` |
 | Dossiers | Character and place pages with their relations and sources | `live` | `0` |
 | Sources archive | Uploaded documents, chunked and searchable | `live` | `0` |
 | Create an entity by hand | From the lore graph and from the dossiers, with relations resolved to existing entries | `live` | `1` |
-| Psychological profile | Want, need and lie per character, as dossier fields | `designed` | `2` |
-| Linguistic profile | How a character speaks, as dossier fields | `designed` | `2` |
+| Psychological profile | Want, need and lie per character, as dossier fields | `live` | `2` |
+| Linguistic profile | How a character speaks, as dossier fields | `live` | `2` |
 | Worldbuilding atlas (KB-006) | Geography and cultures as their own surface | `designed` | `3` |
 | Improve an entry (KB-003) | Fill the gaps in an existing entry | `idea` | `3` |
 | Proactive suggestions (KB-005) | Entries offered while writing, not only on extraction | `idea` | `3` |
@@ -126,6 +126,12 @@ roadmap's design-debt section.
 | Chat in the workspace | The dock next to the prose, with the passages it used, and insert or replace | `live` | `1` |
 | Entity sparring | Talk to a character, in their voice, about the scene | `designed` | `3` |
 | Dialogue coach (ASSIST-004) | A session that sharpens subtext and flow in dialogue | `idea` | `3` |
+
+## Notes
+
+| Feature | What it is | State | Phase |
+|---|---|---|---|
+| Notes (NOTES-001) | A scratchpad outside every novel: capture, tag and find thoughts that belong to no book yet | `live` | `2` |
 
 ## Analysis and feedback
 
@@ -173,7 +179,8 @@ roadmap's design-debt section.
 | Cover, blurb and marketing | The selling surface of a finished book | `designed` | `3` |
 | Exposé and pitch | The book pitched to agents and publishers | `designed` | `3` |
 | Agency submissions | Track who has what, and when | `designed` | `3` |
-| Series (SERIES-001…004) | Volumes as one work: shared canon, voice, drift check | `designed` | `3` |
+| Series (SERIES-001…004) | Volumes as one work: shared canon and voice inheritance | `live` | `2` |
+| Series drift check | Cross-volume drift check against the series voice baseline | `designed` | `3` |
 
 ## Settings, prompts and shell
 
