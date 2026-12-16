@@ -336,6 +336,140 @@ class SceneRead(BaseModel):
     body_version: str = ""
 
 
+class ProposalCreate(BaseModel):
+    """The rewrite-creation body: the selection, the instruction, the stamp.
+
+    ``passage`` is the canonical selection text exactly as it stands in the
+    scene body — the server resolves it to its unique occurrence and stores
+    that occurrence as the proposal's base, so a passage that moved or now
+    occurs twice refuses (409) instead of generating over a guess.
+    ``instruction`` is the writer's optional rewrite instruction (the chat
+    question's 1-2000 bound, ``SceneContinue``'s own) — the explicit user
+    origin the proposal records. ``expected_version`` is the flush-first
+    scene stamp (the read's ``body_version``): creation is a
+    compare-and-swap at generation time. Accept, by contrast, carries no
+    client stamp — the proposal's stored stamp is the compare value there.
+    """
+
+    passage: str = Field(min_length=1)
+    instruction: str | None = Field(default=None, min_length=1, max_length=2000)
+    expected_version: str = Field(min_length=1, max_length=64)
+
+
+class ProposalHunkRead(BaseModel):
+    """One hunk as the panel reads it: its region, replacement and decision.
+
+    ``base_start``/``base_end`` offset into the proposal's ``base_passage``;
+    ``quote`` is that exact base segment (empty for a pure insertion), so
+    the base face needs no second derivation. ``replacement`` is the
+    proposed canonical text, markers included, applied opaque on accept.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    proposal_id: UUID
+    ordinal: int
+    base_start: int
+    base_end: int
+    replacement: str
+    quote: str
+    prefix: str
+    suffix: str
+    status: Literal["pending", "accepted", "discarded"]
+    decided_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ProposalRead(BaseModel):
+    """One proposal with its hunks: the panel's read model (contract 2.2).
+
+    ``body_version`` is the proposal's running compare-and-swap stamp — the
+    scene stamp at generation, advanced by every accept this proposal
+    made. ``job_id``/``run_id``/``source_version_id`` ride as values (the
+    2.1/2.4 seams) and are null until those contracts cover writing runs.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    novel_id: UUID
+    scene_id: UUID
+    kind: str
+    status: Literal["pending", "partially_applied", "applied", "discarded", "stale"]
+    body_version: str
+    base_passage: str
+    base_start: int
+    instruction: str | None
+    prompt_version: str | None
+    schema_version: str | None
+    model_config_hash: str | None
+    job_id: UUID | None
+    run_id: UUID | None
+    source_version_id: UUID | None
+    created_at: datetime
+    updated_at: datetime
+    hunks: list[ProposalHunkRead] = Field(default_factory=list[ProposalHunkRead])
+
+
+class ProposalCreateResult(BaseModel):
+    """The creation answer: the stored proposal, or ``None`` for no change.
+
+    A generation that returns the base passage unchanged diffs to zero
+    hunks, and a proposal with no hunks is never stored (design section
+    6): ``proposal`` is then null and the surface says so honestly instead
+    of opening an empty panel.
+    """
+
+    proposal: ProposalRead | None
+
+
+class ProposalStaleDetail(BaseModel):
+    code: ErrorCode = ErrorCode.PROPOSAL_STALE
+    proposal_id: UUID
+    scene: SceneRead
+
+
+class ProposalStaleRead(BaseModel):
+    """The 409 body for a stale accept: the stored scene the proposal raced."""
+
+    detail: ProposalStaleDetail
+
+
+class HunkAlreadyDecidedDetail(BaseModel):
+    code: ErrorCode = ErrorCode.HUNK_ALREADY_DECIDED
+    proposal_id: UUID
+    hunk_id: UUID
+
+
+class HunkAlreadyDecidedRead(BaseModel):
+    """The 409 body for a second decision on a decided hunk (exactly-once)."""
+
+    detail: HunkAlreadyDecidedDetail
+
+
+class CodedErrorDetailRead(BaseModel):
+    """One coded refusal detail: the closed code, and its sentence when it has one."""
+
+    code: ErrorCode
+    detail: str | None = None
+
+
+class CodedErrorRead(BaseModel):
+    """The coded refusals' body create inherits from the kernel (409/502/503).
+
+    The shape carries the create door's coded refusals:
+    ``NotConfiguredError`` (409 ``llm-not-configured``/``ai-disabled``, no
+    provider call ran), ``ProposalProviderError`` (502 ``provider-error``)
+    and ``KeyUnavailableError`` (503 ``key-unavailable``, the saved key
+    could not be retrieved — likewise no call ran). The proposal-specific
+    409s carry their own detail models above.
+    """
+
+    detail: CodedErrorDetailRead
+
+
 class SceneVersionCreate(BaseModel):
     """The manual-snapshot body: the author's optional word on the moment."""
 

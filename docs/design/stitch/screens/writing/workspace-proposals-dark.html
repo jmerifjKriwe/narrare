@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="de"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Narrare — Schreib-Workspace (Dead Signal)</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;0,600;1,400&amp;family=JetBrains+Mono:wght@400;500&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "on-primary-fixed": "#2e1507",
+            "tertiary-fixed-dim": "#5ddf87",
+            "on-error-container": "#ffdad6",
+            "surface-container": "#231f1a",
+            "on-secondary-fixed-variant": "#713618",
+            "inverse-on-surface": "#34302a",
+            "on-secondary": "#552104",
+            "surface-dim": "#16130e",
+            "surface": "#16130e",
+            "surface-container-high": "#2d2924",
+            "secondary": "#ffb695",
+            "primary-fixed-dim": "#edbca5",
+            "error-container": "#93000a",
+            "primary-fixed": "#ffdbcb",
+            "on-tertiary-fixed-variant": "#005227",
+            "error": "#ffb4ab",
+            "inverse-surface": "#e9e1d8",
+            "on-background": "#e9e1d8",
+            "on-secondary-fixed": "#351000",
+            "surface-bright": "#3d3933",
+            "on-tertiary-fixed": "#00210c",
+            "on-secondary-container": "#f8a47e",
+            "surface-container-lowest": "#110e09",
+            "on-tertiary-container": "#005025",
+            "primary-container": "#d7a892",
+            "surface-variant": "#38342e",
+            "tertiary": "#65e68e",
+            "background": "#16130e",
+            "on-primary": "#472919",
+            "outline-variant": "#50443f",
+            "outline": "#9d8e87",
+            "on-surface-variant": "#d5c3bc",
+            "on-tertiary": "#003919",
+            "inverse-primary": "#7b5643",
+            "primary": "#f5c3ac",
+            "secondary-container": "#74381a",
+            "on-primary-fixed-variant": "#613f2e",
+            "on-error": "#690005",
+            "surface-container-low": "#1e1b16",
+            "on-surface": "#e9e1d8",
+            "tertiary-container": "#46c974",
+            "on-primary-container": "#5e3c2c",
+            "secondary-fixed": "#ffdbcc",
+            "surface-tint": "#edbca5",
+            "tertiary-fixed": "#7bfca1",
+            "surface-container-highest": "#38342e",
+            "secondary-fixed-dim": "#ffb695"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "space-md": "1rem",
+            "space-lg": "1.5rem",
+            "margin-sm": "1rem",
+            "gutter-lg": "2rem",
+            "margin": "2rem",
+            "gutter": "1.5rem",
+            "space-sm": "0.5rem",
+            "space-xs": "0.25rem",
+            "gutter-sm": "1rem",
+            "space-xl": "2.5rem",
+            "margin-lg": "3.5rem"
+          },
+          "fontFamily": {
+            "body-md": ["EB Garamond"],
+            "display-lg-mobile": ["EB Garamond"],
+            "display-md-mobile": ["EB Garamond"],
+            "headline-md": ["EB Garamond"],
+            "label-lg": ["Plus Jakarta Sans"],
+            "body-sm": ["EB Garamond"],
+            "display-md": ["EB Garamond"],
+            "code-sm": ["JetBrains Mono"],
+            "headline-sm": ["EB Garamond"],
+            "body-lg": ["EB Garamond"],
+            "headline-lg": ["EB Garamond"],
+            "code-md": ["JetBrains Mono"],
+            "label-md": ["Plus Jakarta Sans"],
+            "label-sm": ["Plus Jakarta Sans"],
+            "display-lg": ["EB Garamond"]
+          },
+          "fontSize": {
+            "body-md": ["17px", { "lineHeight": "28px", "letterSpacing": "0.01em", "fontWeight": "400" }],
+            "display-lg-mobile": ["38px", { "lineHeight": "46px", "letterSpacing": "-0.015em", "fontWeight": "400" }],
+            "display-md-mobile": ["32px", { "lineHeight": "40px", "letterSpacing": "-0.01em", "fontWeight": "400" }],
+            "headline-md": ["26px", { "lineHeight": "34px", "letterSpacing": "0em", "fontWeight": "500" }],
+            "label-lg": ["14px", { "lineHeight": "20px", "letterSpacing": "0.02em", "fontWeight": "600" }],
+            "body-sm": ["15px", { "lineHeight": "24px", "letterSpacing": "0.01em", "fontWeight": "400" }],
+            "display-md": ["44px", { "lineHeight": "52px", "letterSpacing": "-0.015em", "fontWeight": "400" }],
+            "code-sm": ["11px", { "lineHeight": "16px", "letterSpacing": "0em", "fontWeight": "400" }],
+            "headline-sm": ["21px", { "lineHeight": "28px", "letterSpacing": "0em", "fontWeight": "600" }],
+            "body-lg": ["20px", { "lineHeight": "32px", "letterSpacing": "0.01em", "fontWeight": "400" }],
+            "headline-lg": ["32px", { "lineHeight": "40px", "letterSpacing": "-0.01em", "fontWeight": "500" }],
+            "code-md": ["13px", { "lineHeight": "20px", "letterSpacing": "0em", "fontWeight": "400" }],
+            "label-md": ["12px", { "lineHeight": "16px", "letterSpacing": "0.04em", "fontWeight": "500" }],
+            "label-sm": ["11px", { "lineHeight": "14px", "letterSpacing": "0.06em", "fontWeight": "600" }],
+            "display-lg": ["56px", { "lineHeight": "64px", "letterSpacing": "-0.02em", "fontWeight": "400" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #38342e;
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #50443f;
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface antialiased h-screen overflow-hidden flex flex-col selection:bg-secondary-container selection:text-on-surface">
+<!-- TopNavBar -->
+<header class="bg-surface-container-low border-b border-outline-variant flex justify-between items-center w-full px-6 py-3 shrink-0 z-20">
+<div class="flex items-center gap-6">
+<div class="flex items-center gap-3">
+<span class="font-headline-sm text-headline-sm text-primary font-bold tracking-tight">Narrare</span>
+<span class="text-outline-variant">/</span>
+<nav aria-label="Breadcrumb" class="flex items-center gap-2 font-label-md text-label-md text-on-surface-variant">
+<span>Dead Signal</span>
+<span class="text-outline">/</span>
+<span>Kapitel 1</span>
+<span class="text-outline">/</span>
+<span class="text-secondary border-b-2 border-secondary pb-0.5">Szene 2</span>
+</nav>
+</div>
+</div>
+<div class="flex items-center gap-5">
+<div class="hidden xl:flex items-center gap-3 px-3 py-1.5 rounded bg-surface-container border border-outline-variant">
+<span class="font-label-md text-label-md text-on-surface-variant">Kapitel-Ziel: <strong class="text-on-surface font-semibold">765 / 1.000 Wörter</strong></span>
+<div class="w-20 h-1.5 bg-surface-container-highest rounded-full overflow-hidden">
+<div class="h-full bg-primary-container rounded-full" style="width: 76.5%;"></div>
+</div>
+</div>
+<div class="flex items-center gap-2">
+<button class="flex items-center gap-2 px-3 py-1.5 rounded font-label-md text-label-md text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors duration-200" type="button">
+<span>Fokus</span>
+<kbd class="font-code-sm text-code-sm px-1.5 py-0.5 rounded bg-surface-container-high border border-outline-variant border-b-2 text-on-surface-variant">F9</kbd>
+</button>
+<button class="flex items-center gap-1.5 px-2.5 py-1.5 rounded font-label-md text-label-md text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors duration-200" title="Verlauf" type="button">
+<span class="material-symbols-outlined text-[18px]" data-icon="history">history</span>
+<span class="hidden lg:inline">Verlauf</span>
+</button>
+<button class="p-1.5 rounded text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors duration-200" title="Einstellungen" type="button">
+<span class="material-symbols-outlined text-[18px]" data-icon="tune">tune</span>
+</button>
+<button class="ml-1 px-3.5 py-1.5 rounded bg-primary-container text-on-primary-fixed font-label-lg text-label-lg hover:bg-primary transition-colors duration-200" type="button">
+          Export
+        </button>
+</div>
+</div>
+</header>
+<!-- Main 3-Column Atelier Workspace -->
+<div class="flex flex-1 min-h-0 overflow-hidden">
+<!-- Left Sidebar (SideNavBar) -->
+<aside class="bg-surface-container-low border-r border-outline-variant flex flex-col justify-between w-72 h-full px-4 py-5 shrink-0 overflow-y-auto">
+<div class="space-y-6">
+<!-- Book Header -->
+<div class="px-2 pb-4 border-b border-outline-variant">
+<div class="flex items-start justify-between gap-2">
+<div>
+<h1 class="font-headline-sm text-headline-sm text-primary leading-tight">Dead Signal</h1>
+<p class="font-label-md text-label-md text-on-surface-variant mt-1">H. Calder</p>
+</div>
+<span class="material-symbols-outlined text-on-surface-variant text-[20px]" data-icon="menu_book">menu_book</span>
+</div>
+<span class="inline-block mt-2.5 px-2 py-0.5 rounded bg-surface-container border border-outline-variant font-label-sm text-label-sm text-on-surface-variant">
+            Hard Sci-Fi / Mystery
+          </span>
+</div>
+<!-- Tagesziel -->
+<div class="px-2">
+<div class="flex items-center justify-between mb-1.5">
+<div class="flex items-center gap-1.5 text-on-surface-variant">
+<span class="material-symbols-outlined text-[16px]" data-icon="flag">flag</span>
+<span class="font-label-sm text-label-sm uppercase tracking-wider">Tagesziel</span>
+</div>
+<span class="font-code-sm text-code-sm text-on-surface">420 / 800</span>
+</div>
+<div class="w-full h-1.5 bg-surface-container-highest rounded-full overflow-hidden">
+<div class="h-full bg-secondary rounded-full" style="width: 52.5%;"></div>
+</div>
+</div>
+<!-- Dramaturgie Arc -->
+<div class="px-2">
+<div class="flex items-center gap-1.5 text-on-surface-variant mb-2">
+<span class="material-symbols-outlined text-[16px]" data-icon="timeline">timeline</span>
+<span class="font-label-sm text-label-sm uppercase tracking-wider">Dramaturgie</span>
+</div>
+<div class="p-2.5 rounded bg-surface-container border border-outline-variant">
+<div class="flex items-center justify-between font-label-md text-label-md text-on-surface mb-1.5">
+<span>Akt I · Erregendes Moment</span>
+</div>
+<div class="flex items-center gap-1">
+<div class="h-1 flex-1 rounded-full bg-primary-container"></div>
+<div class="h-1 flex-1 rounded-full bg-secondary"></div>
+<div class="h-1 flex-1 rounded-full bg-surface-container-highest"></div>
+<div class="h-1 flex-1 rounded-full bg-surface-container-highest"></div>
+</div>
+</div>
+</div>
+<!-- Manuskript-Struktur -->
+<div>
+<div class="px-2 mb-2 flex items-center justify-between">
+<span class="font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant">Manuskript-Struktur</span>
+</div>
+<div class="space-y-3">
+<!-- Kapitel 1 -->
+<div>
+<div class="px-2 py-1 font-label-md text-label-md text-on-surface font-semibold">
+                Kapitel 1 — Ghost in the Machine
+              </div>
+<div class="mt-1 space-y-0.5 pl-2">
+<button class="w-full text-left px-2.5 py-1.5 rounded font-label-md text-label-md text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors duration-200" type="button">
+                  Szene 1 · Kalte Schleuse
+                </button>
+<button class="w-full text-left px-2.5 py-1.5 rounded bg-surface-container border-l-2 border-secondary font-label-md text-label-md text-secondary font-semibold transition-colors duration-200" type="button">
+                  Szene 2 · Das Signal im Permafrost
+                </button>
+</div>
+</div>
+<!-- Kapitel 2 -->
+<div>
+<div class="px-2 py-1 font-label-md text-label-md text-on-surface-variant hover:text-on-surface transition-colors duration-200 cursor-pointer">
+                Kapitel 2 — Nevada Echoes
+              </div>
+</div>
+</div>
+<!-- Action Buttons -->
+<div class="mt-4 px-2 space-y-1.5">
+<button class="w-full flex items-center gap-2 px-2.5 py-1.5 rounded border border-outline-variant bg-surface-container-low hover:bg-surface-container text-on-surface font-label-md text-label-md transition-colors duration-200" type="button">
+<span>+ Neues Kapitel</span>
+</button>
+<button class="w-full flex items-center gap-2 px-2.5 py-1.5 rounded bg-primary-container text-on-primary-fixed hover:bg-primary font-label-md text-label-md font-semibold transition-colors duration-200" type="button">
+<span>+ Neue Szene</span>
+</button>
+</div>
+</div>
+</div>
+<!-- Footer -->
+<div class="pt-4 border-t border-outline-variant">
+<button class="w-full flex items-center gap-2 px-2.5 py-2 rounded font-label-md text-label-md text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors duration-200" type="button">
+<span class="material-symbols-outlined text-[18px]" data-icon="arrow_back">arrow_back</span>
+<span>Zurück zum Bücherregal</span>
+</button>
+</div>
+</aside>
+<!-- Central Prose Editor -->
+<main class="flex-1 bg-surface overflow-y-auto relative flex justify-center">
+<div class="w-full max-w-[740px] px-10 py-14">
+<!-- Chapter & Scene Header -->
+<header class="mb-10">
+<p class="font-label-md text-label-md text-on-surface-variant tracking-wide mb-2">
+            Forschungsstation 7 · 27. Oktober 2094, 03:14 UTC
+          </p>
+<h2 class="font-headline-lg text-headline-lg text-on-surface">
+            Kapitel Eins — Das Signal im Permafrost
+          </h2>
+</header>
+<!-- Plain German Prose -->
+<article class="font-body-lg text-body-lg text-on-surface space-y-6 relative">
+<p>
+            Der Wind über dem Bohrloch trug kein Eis mehr, sondern feinen, metallischen Staub, der sich in die Dichtungen der Außenschleuse fraß. Mara hielt die Hand gegen das Sichtfeld ihres Helms und wartete, bis die Telemetrie die Restfeuchte auf null korrigierte. Unten, vierzig Meter unter dem gefrorenen Basalt, summte der alte Kernreaktor noch immer mit der Geduld eines schlafenden Tieres.
+          </p>
+<p class="relative">
+            Als sie den schmalen Wartungsgang betrat, roch die Luft nach kaltem Ozon und verbranntem Isolierlack. An der dritten Konsole flackerte die Statusdiode in unregelmäßigen Abständen, als hätte 
+            <!-- Selected Passage + Floating Selection Bar + Rewrite Popover -->
+<span class="relative inline">
+<mark class="bg-secondary-container/70 text-on-surface px-1 py-0.5 rounded-sm" id="selected-passage">ein Schutzrelais</mark>
+<!-- Floating Selection Bar -->
+</span></p><div class="absolute left-1/2 -translate-x-1/2 bottom-full mb-3 z-30 flex items-center gap-1 px-2 py-1.5 rounded-lg bg-surface-container-high border border-outline-variant shadow-[0_8px_32px_rgba(10,8,6,0.65)] whitespace-nowrap" id="selection-bar">
+<button class="flex items-center gap-1.5 px-2 py-1 rounded hover:bg-surface-container-highest text-on-surface font-label-md text-label-md transition-colors duration-150" type="button">
+<span>Fett</span>
+<kbd class="font-code-sm text-code-sm px-1 py-0.2 rounded bg-surface-container border border-outline-variant border-b-2 text-on-surface-variant">Strg + B</kbd>
+</button>
+<button class="flex items-center gap-1.5 px-2 py-1 rounded hover:bg-surface-container-highest text-on-surface font-label-md text-label-md transition-colors duration-150" type="button">
+<span>Kursiv</span>
+<kbd class="font-code-sm text-code-sm px-1 py-0.2 rounded bg-surface-container border border-outline-variant border-b-2 text-on-surface-variant">Strg + I</kbd>
+</button>
+<div class="w-px h-4 bg-outline-variant mx-1"></div>
+<button class="px-2.5 py-1 rounded bg-primary-container text-on-primary-fixed hover:bg-primary font-label-md text-label-md font-semibold transition-colors duration-150" id="rewrite-trigger" type="button">
+                  Rewrite
+                </button>
+</div>
+<!-- Instruction Prompt Popover anchored to Selection Bar / Rewrite -->
+<div class="absolute left-0 top-full mt-3 z-40 w-[340px] p-4 rounded-lg bg-surface-container-high border border-outline-variant shadow-[0_8px_32px_rgba(10,8,6,0.65)]" id="rewrite-popover">
+<h3 class="font-label-lg text-label-lg text-on-surface mb-3">Rewrite selection</h3>
+<!-- Tone Segmented Selector -->
+<div class="mb-3">
+<label class="block font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider mb-1.5">Tone</label>
+<div aria-label="Tone" class="grid grid-cols-3 gap-1 p-1 rounded bg-surface-container border border-outline-variant" role="group">
+<button class="tone-btn px-2 py-1 rounded font-label-md text-label-md text-on-surface-variant hover:text-on-surface transition-colors" data-tone="Neutral" type="button">Neutral</button>
+<button class="tone-btn px-2 py-1 rounded font-label-md text-label-md bg-surface-container-highest text-secondary font-semibold transition-colors" data-tone="Lakonisch" type="button">Lakonisch</button>
+<button class="tone-btn px-2 py-1 rounded font-label-md text-label-md text-on-surface-variant hover:text-on-surface transition-colors" data-tone="Dichterisch" type="button">Dichterisch</button>
+</div>
+</div>
+<!-- Instruction Textarea -->
+<div class="mb-4">
+<label class="block font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider mb-1.5" for="rewrite-instruction">Instruction</label>
+<textarea class="w-full rounded bg-surface border border-outline-variant px-3 py-2 font-label-md text-label-md text-on-surface placeholder:text-outline focus:border-primary-container focus:ring-0 focus:outline-none resize-none" id="rewrite-instruction" placeholder="Freie Anweisung eingeben, z. B. präziser oder technischer..." rows="2"></textarea>
+</div>
+<!-- Actions -->
+<div class="flex items-center justify-end gap-2">
+<button class="px-3 py-1.5 rounded border border-outline-variant bg-surface-container hover:bg-surface-container-highest font-label-md text-label-md text-on-surface transition-colors" id="cancel-rewrite" type="button">
+                    Cancel
+                  </button>
+<button class="px-3 py-1.5 rounded bg-primary-container hover:bg-primary font-label-md text-label-md text-on-primary-fixed font-semibold transition-colors" type="button">
+                    Generate rewrite
+                  </button>
+</div>
+</div>
+
+            im Inneren des Gehäuses den Takt verloren. Sie zog den Handschuh aus, um die kalte Aluminiumkante zu spüren, und hielt den Atem an.
+          <p></p>
+<p>
+            Auf dem schmalen Monochrom-Display erschien eine Zahlenfolge, die nicht aus dem lokalen Puffer stammen konnte. Drei Ziffern, eine Pause von exakt vier Sekunden, dann dieselbe Sequenz rückwärts. Niemand hatte seit neun Jahren eine manuelle Abfrage über diesen Kanal gesendet.
+          </p>
+<p>
+            Mara beugte sich näher an das Glas. Hinter dem schwachen Bernsteinschimmer der Röhren spiegelte sich ihr eigenes Gesicht, blass und übermüdet, während tief unter dem Fundament etwas zum ersten Mal antwortete.
+          </p>
+</article>
+</div>
+</main>
+<!-- Right-hand Inspector Column: Proposals Panel -->
+<aside class="w-80 bg-surface-container-low border-l border-outline-variant flex flex-col h-full shrink-0 overflow-y-auto">
+<div class="px-5 py-4 border-b border-outline-variant flex items-center justify-between">
+<h2 class="font-headline-sm text-headline-sm text-on-surface">Proposals</h2>
+<span class="px-2 py-0.5 rounded bg-surface-container border border-outline-variant font-code-sm text-code-sm text-on-surface-variant">
+          K1·S2
+        </span>
+</div>
+<div class="p-4 space-y-4">
+<!-- Pending Proposal (2 Hunks) -->
+<div class="space-y-3">
+<div class="font-label-sm text-label-sm uppercase tracking-wider text-on-surface-variant px-1">
+            Ausstehender Vorschlag · 2 Änderungen
+          </div>
+<!-- Hunk Card 1 -->
+<div class="hunk-card p-4 rounded-lg bg-surface-container border border-outline-variant space-y-3">
+<div class="space-y-2 font-body-sm text-body-sm">
+<p class="line-through text-on-surface-variant/60">
+                ein Schutzrelais im Inneren des Gehäuses den Takt verloren.
+              </p>
+<p class="text-on-surface">
+                ein altes Schutzrelais im Schaltkasten den Takt verloren.
+              </p>
+</div>
+<div class="flex items-center justify-end gap-2 pt-1">
+<button class="hunk-discard px-3 py-1 rounded border border-outline-variant bg-surface-container-low hover:bg-surface-container-high font-label-md text-label-md text-on-surface-variant hover:text-on-surface transition-colors" type="button">
+                Discard
+              </button>
+<button class="hunk-accept px-3 py-1 rounded bg-primary-container hover:bg-primary font-label-md text-label-md text-on-primary-fixed font-semibold transition-colors" type="button">
+                Accept
+              </button>
+</div>
+</div>
+<!-- Hunk Card 2 -->
+<div class="hunk-card p-4 rounded-lg bg-surface-container border border-outline-variant space-y-3">
+<div class="space-y-2 font-body-sm text-body-sm">
+<p class="line-through text-on-surface-variant/60">
+                Sie zog den Handschuh aus, um die kalte Aluminiumkante zu spüren, und hielt den Atem an.
+              </p>
+<p class="text-on-surface">
+                Sie streifte den Handschuh ab, legte zwei Finger an das kalte Aluminium und hielt den Atem an.
+              </p>
+</div>
+<div class="flex items-center justify-end gap-2 pt-1">
+<button class="hunk-discard px-3 py-1 rounded border border-outline-variant bg-surface-container-low hover:bg-surface-container-high font-label-md text-label-md text-on-surface-variant hover:text-on-surface transition-colors" type="button">
+                Discard
+              </button>
+<button class="hunk-accept px-3 py-1 rounded bg-primary-container hover:bg-primary font-label-md text-label-md text-on-primary-fixed font-semibold transition-colors" type="button">
+                Accept
+              </button>
+</div>
+</div>
+</div>
+</div>
+</aside>
+</div>
+<script>
+    // Tone segmented selector interaction
+    document.querySelectorAll('.tone-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tone-btn').forEach(b => {
+          b.classList.remove('bg-surface-container-highest', 'text-secondary', 'font-semibold');
+          b.classList.add('text-on-surface-variant');
+        });
+        btn.classList.add('bg-surface-container-highest', 'text-secondary', 'font-semibold');
+        btn.classList.remove('text-on-surface-variant');
+      });
+    });
+
+    // Popover toggle
+    const rewritePopover = document.getElementById('rewrite-popover');
+    const rewriteTrigger = document.getElementById('rewrite-trigger');
+    const cancelRewrite = document.getElementById('cancel-rewrite');
+
+    rewriteTrigger.addEventListener('click', () => {
+      rewritePopover.classList.toggle('hidden');
+    });
+
+    cancelRewrite.addEventListener('click', () => {
+      rewritePopover.classList.add('hidden');
+    });
+
+    // Hunk Accept / Discard micro-interaction
+    document.querySelectorAll('.hunk-accept, .hunk-discard').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        const card = e.target.closest('.hunk-card');
+        card.style.opacity = '0.4';
+        card.style.pointerEvents = 'none';
+      });
+    });
+  </script>
+</body></html>

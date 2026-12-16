@@ -20,6 +20,7 @@ from app.kernel.llm.contract import (
     PURPOSE_FREE_CHAT,
     PURPOSE_INTERVIEW,
     PURPOSE_PREFIX,
+    PURPOSE_REWRITE,
     RELATIONS_PREFIX,
     REQUEST_PREFIX,
     ROSTER_PREFIX,
@@ -229,6 +230,39 @@ def _findings_answer(text: str) -> str:
         )
     # The object root is the structured-outputs contract (see the entities).
     return json.dumps({"items": findings}, ensure_ascii=False)
+
+
+def _rewrite_passage(prompt: str) -> str:
+    """The passage behind the rewrite prompt's own source marker.
+
+    The builder anchors the marker at a line start (the passage is the final
+    block), so the first line-anchored marker is the prompt's own — an
+    instruction collapsed to one line cannot pose as it, and a marker the
+    passage itself quotes later in its text stays inside the passage
+    instead of truncating it. Everything after that marker is the passage.
+    """
+    _, sep, passage = prompt.partition("\n" + SOURCE_PREFIX)
+    if sep:
+        return passage
+    _, sep, passage = prompt.partition(SOURCE_PREFIX)
+    return passage if sep else ""
+
+
+def _rewrite_answer(passage: str) -> str:
+    """Deterministic rewrite: every paragraph marked as rewritten, in place.
+
+    The fake's rewrite is a stand-in for a model, canned but derived from the
+    passage it was handed: each non-empty paragraph gains the same trailing
+    marker, separators and paragraph order untouched, so a multi-paragraph
+    passage diffs into one hunk per paragraph and the E2E leg can accept
+    them in any order. A passage with no paragraph text answers empty.
+    """
+    paragraphs = passage.split("\n\n")
+    rewritten = [
+        paragraph if not paragraph.strip() else f"{paragraph.rstrip()} (überarbeitet)"
+        for paragraph in paragraphs
+    ]
+    return "\n\n".join(rewritten)
 
 
 _INTERVIEW_SUGGESTION = "Ein Name, der zur Geschichte passt, wäre ein guter Anfang."
@@ -653,6 +687,14 @@ class FakeProvider:
             answer = _findings_answer("\n".join(passages))
         elif purpose == PURPOSE_INTERVIEW:
             answer = _interview_answer(prompt)
+        elif purpose == PURPOSE_REWRITE:
+            # The rewrite answers the passage behind the prompt's own source
+            # marker — the first line-anchored one the builder places (the
+            # instruction rides before it, collapsed to one line, so it can
+            # never pose as the marker) — altered deterministically, as one
+            # prose piece. Reading behind the FIRST marker keeps a marker
+            # quoted inside the passage itself from truncating it.
+            answer = _rewrite_answer(_rewrite_passage(prompt))
         elif purpose == PURPOSE_FREE_CHAT:
             # The free chat takes the prose path below — its first source in
             # pieces, chunk delay included — never a single-piece JSON shape.

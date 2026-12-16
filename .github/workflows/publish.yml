@@ -50,12 +50,17 @@ jobs:
       image: ${{ steps.resolve.outputs.image }}
       major_minor: ${{ steps.resolve.outputs.major_minor }}
       source: ${{ steps.resolve.outputs.source }}
+      internal_commits: ${{ steps.internal.outputs.internal_commits }}
+      previous_tag: ${{ steps.internal.outputs.previous_tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The tag is the released source; a dispatch names its tag directly.
           ref: ${{ inputs.tag || github.ref_name }}
           persist-credentials: false
+          # Full history: the internal-commit count needs the tag history
+          # to name the previous tag.
+          fetch-depth: 0
 
       - name: Resolve the tag and wait for its draft
         id: resolve
@@ -118,6 +123,32 @@ jobs:
             echo "source=$image:sha-$commit"
           } >> "$GITHUB_OUTPUT"
           echo "resolved $image:sha-$commit for $tag"
+
+      - name: Count internal commits since the previous tag
+        id: internal
+        env:
+          TAG: ${{ steps.resolve.outputs.tag }}
+        run: |
+          set -euo pipefail
+          # Dev-only commits never reach the release notes, so count them
+          # for the footnote in the draft. Cosmetic only: any problem (no
+          # previous tag, git failing) leaves both outputs empty and the
+          # step succeeds, so a miscount can never block a release.
+          # `revert` is deliberately not counted: it is user-visible.
+          prev=""
+          count=""
+          if prev=$(git describe --tags --abbrev=0 --match 'v*' "${TAG}^" 2>/dev/null) && [ -n "$prev" ]; then
+            if subjects=$(git log --no-merges --format=%s "${prev}..${TAG}" 2>/dev/null); then
+              count=$(printf '%s\n' "$subjects" | grep -Ec '^(chore|refactor|test|ci|build|style)(\([^)]*\))?!?:' || true)
+            fi
+          else
+            prev=""
+          fi
+          if [ -z "$count" ]; then
+            prev=""
+          fi
+          echo "internal_commits=$count" >> "$GITHUB_OUTPUT"
+          echo "previous_tag=$prev" >> "$GITHUB_OUTPUT"
 
   container:
     needs: resolve
@@ -403,13 +434,14 @@ jobs:
           push-to-registry: true
 
       - name: Remove stale workflow blocks from the draft notes
-        # An earlier attempt can leave two kinds of block in the still-draft
-        # notes: a `**⚠ ` warning from a failure, and the `**Image:** ` digest
-        # block a failure after recording but before publication left behind.
-        # A retry must not publish either beside the new digest, so both are
-        # removed before the digest is recorded. Only the workflow's own
-        # markers (`---` followed by `**⚠ ` or `**Image:**`) are touched; the
-        # release-please notes stay.
+        # An earlier attempt can leave three kinds of block in the still-draft
+        # notes: a `**⚠ ` warning from a failure, the `**Image:** ` digest
+        # block a failure after recording but before publication left behind,
+        # and the `**Internal commits:** ` footnote.
+        # A retry must not publish any of them beside the new digest, so all
+        # are removed before the digest is recorded. Only the workflow's own
+        # markers (`---` followed by `**⚠ `, `**Image:**` or
+        # `**Internal commits:**`) are touched; the release-please notes stay.
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
@@ -433,7 +465,9 @@ jobs:
               if (
                   lines[index].strip() == "---"
                   and index + 1 < len(lines)
-                  and lines[index + 1].lstrip().startswith(("**⚠ ", "**Image:**"))
+                  and lines[index + 1].lstrip().startswith(
+                      ("**⚠ ", "**Image:**", "**Internal commits:**")
+                  )
               ):
                   removed = True
                   index += 1
@@ -476,6 +510,39 @@ jobs:
           The image was built from tag \`$TAG\` and gated by the tag workflow; every tag this run promoted names this digest.
           EOF
           gh release edit "$TAG" --notes-file "$body_file"
+
+      - name: Record the internal-commit count in the draft notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.resolve.outputs.tag }}
+          INTERNAL_COMMITS: ${{ needs.resolve.outputs.internal_commits }}
+          PREVIOUS_TAG: ${{ needs.resolve.outputs.previous_tag }}
+        run: |
+          set -euo pipefail
+          if [ -z "${INTERNAL_COMMITS:-}" ] || [ "$INTERNAL_COMMITS" = "0" ]; then
+            echo "no internal commits to record"
+            exit 0
+          fi
+          body_file=$(mktemp)
+          trap 'rm -f "$body_file"' EXIT
+          # The footnote is cosmetic: a failed read or edit warns and
+          # leaves the draft notes untouched instead of blocking the
+          # publication the digest step already recorded.
+          if ! gh release view "$TAG" --json body --jq .body > "$body_file"; then
+            echo "::warning::could not read the draft notes; skipping the internal-commit footnote"
+            exit 0
+          fi
+          if [ "$INTERNAL_COMMITS" = "1" ]; then
+            sentence="1 additional internal commit is not listed above"
+          else
+            sentence="$INTERNAL_COMMITS additional internal commits are not listed above"
+          fi
+          printf '\n---\n**Internal commits:** %s — see the [full comparison](https://github.com/%s/compare/%s...%s).\n' "$sentence" "$GITHUB_REPOSITORY" "$PREVIOUS_TAG" "$TAG" >> "$body_file"
+          if ! gh release edit "$TAG" --notes-file "$body_file"; then
+            echo "::warning::could not record the internal-commit footnote in the draft notes"
+            exit 0
+          fi
 
       - name: Say so when the promotion did not happen
         # A failure after the gates leaves the Release as a draft. The warning

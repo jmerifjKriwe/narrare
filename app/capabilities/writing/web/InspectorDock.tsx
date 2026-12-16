@@ -53,7 +53,7 @@
 import { Outlet, useChildMatches, useLocation, useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect } from "react";
 
-import type { Novel } from "@shell/lib/api/client";
+import type { Novel, Scene } from "@shell/lib/api/client";
 import { BookCover } from "@shell/lib/cover/BookCover";
 import { docks } from "@shell/lib/generated/docks";
 import { useTranslation } from "@shell/lib/i18n";
@@ -62,15 +62,26 @@ import { useFindingsQuery } from "@shell/lib/query";
 import { CARD_EYEBROW, FOCUS, SERIF } from "@shell/ui/card";
 import { Icon } from "@shell/ui/icons";
 
+import type { ProposalFlushGate } from "./proposals";
+import { ProposalsPanel } from "./ProposalsPanel";
 import { progress } from "./shelf";
 import { sceneCodeNumbers, type SceneEntry } from "./workspace";
 
 export function InspectorDock({
   novel,
   entry,
+  flushGate,
+  onSceneAccepted,
 }: {
   novel: Novel;
   entry: SceneEntry | undefined;
+  /** The proposals flush-first gate (contract 2.2): the page's autosave
+   *  seam every proposal mutation answers to. Required — the panel cannot
+   *  be mounted gateless, so no call is ever sent over an unsaved body. */
+  flushGate: ProposalFlushGate;
+  /** An accepted hunk's updated scene (contract 2.2): the page adopts its
+   *  body and stamp through the editor remount path. */
+  onSceneAccepted?: (scene: Scene) => void;
 }) {
   const t = useTranslation();
   const navigate = useNavigate();
@@ -240,6 +251,22 @@ export function InspectorDock({
       )}
 
       <div className="flex-1 space-y-3 overflow-y-auto p-3">
+        {/* The proposals section (contract 2.2, Task 3) — the drafted right
+            column's own face, standing in the column itself (no dock tab:
+            the proposals belong to the active scene the column already
+            names, and the draft draws them always-present). It stands
+            whenever a scene is active, above the registry region. */}
+        {entry !== undefined && (
+          <ProposalsPanel
+            novelId={novel.id}
+            sceneId={entry.scene.id}
+            sceneLabel={
+              sceneCode !== null ? t("writing.workspace.sceneCode", sceneCode) : null
+            }
+            flushGate={flushGate}
+            {...(onSceneAccepted !== undefined ? { onSceneAccepted } : {})}
+          />
+        )}
         {/* The knowledge region belongs to the registry's matched dock
             alone (W5 Task 2 — the #866/#867 interims retired): the
             capability's own face renders through the Outlet the generated

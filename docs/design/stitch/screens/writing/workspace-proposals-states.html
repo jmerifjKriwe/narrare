@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+
+<html lang="de"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Narrare — Zustands-Referenz: Proposals</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;0,600;1,400&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "cover-pale": "#EEEBE5",
+            "border-dark": "#35332D",
+            "outline-variant": "#d8c2b9",
+            "on-secondary-fixed-variant": "#5a4137",
+            "amber-focus": "#8F4622",
+            "on-secondary": "#ffffff",
+            "rule-dark": "#302D28",
+            "surface-container-low": "#faf2ea",
+            "on-tertiary-fixed": "#2f1500",
+            "area-planning": "#834D7E",
+            "tertiary-fixed-dim": "#fcb882",
+            "on-tertiary-fixed-variant": "#693c10",
+            "secondary-fixed-dim": "#e3bfb2",
+            "secondary-fixed": "#ffdbce",
+            "error": "#ba1a1a",
+            "primary-fixed-dim": "#ffb695",
+            "bg-panel-light": "#FDFCF9",
+            "tertiary-fixed": "#ffdcc3",
+            "primary-fixed": "#ffdbcc",
+            "surface-bright": "#fff8f2",
+            "tertiary-container": "#6e3f14",
+            "rule-light": "#EEEBE5",
+            "bg-soft-light": "#EFEBE2",
+            "bg-canvas-dark": "#16140F",
+            "surface": "#fff8f2",
+            "primary": "#58250b",
+            "border-light": "#E0DEDA",
+            "inverse-surface": "#33302b",
+            "state-warning": "#9A6100",
+            "surface-container-high": "#eee7df",
+            "text-muted-light": "#6E6B65",
+            "on-tertiary": "#ffffff",
+            "surface-variant": "#e9e1d9",
+            "tertiary": "#522900",
+            "inverse-primary": "#ffb695",
+            "on-secondary-fixed": "#2a170f",
+            "text-muted-dark": "#89867F",
+            "amber-focus-dark": "#F2AD73",
+            "surface-dim": "#e0d9d1",
+            "surface-tint": "#8c4e30",
+            "on-surface-variant": "#53433d",
+            "primary-container": "#743b1f",
+            "bg-soft-dark": "#2C2922",
+            "on-tertiary-container": "#eead78",
+            "bg-card-dark": "#211F1A",
+            "bg-canvas-light": "#F6F3ED",
+            "on-error": "#ffffff",
+            "area-writing": "#914F2F",
+            "inverse-on-surface": "#f7f0e7",
+            "on-primary-fixed": "#351000",
+            "text-foreground-dark": "#DFDEDA",
+            "area-settings": "#5A5549",
+            "on-primary": "#ffffff",
+            "error-container": "#ffdad6",
+            "on-surface": "#1e1b16",
+            "on-error-container": "#93000a",
+            "bg-card-light": "#FFFFFF",
+            "on-primary-fixed-variant": "#6f371c",
+            "cover-ink": "#24211C",
+            "on-secondary-container": "#795c52",
+            "secondary": "#74584e",
+            "surface-container-highest": "#e9e1d9",
+            "bg-panel-dark": "#1C1914",
+            "on-background": "#1e1b16",
+            "on-primary-container": "#f8a884",
+            "background": "#fff8f2",
+            "cover-sepia": "#743B1F",
+            "surface-container": "#f4ede4",
+            "area-knowledge": "#606127",
+            "secondary-container": "#fed8ca",
+            "state-success": "#21763C",
+            "state-danger": "#AC3031",
+            "area-chat": "#3A637B",
+            "surface-container-lowest": "#ffffff",
+            "outline": "#86736c"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "space-lg": "1.5rem",
+            "space-xs": "0.25rem",
+            "space-md": "1rem",
+            "container-max": "75rem",
+            "rail-expanded": "10.5rem",
+            "rail-collapsed": "3rem",
+            "dock-width": "21rem",
+            "space-sm": "0.5rem",
+            "gutter": "1rem",
+            "space-xl": "2rem",
+            "prose-max-width": "34rem",
+            "margin": "1.5rem"
+          },
+          "fontFamily": {
+            "label-default": ["Plus Jakarta Sans"],
+            "meta-default": ["Plus Jakarta Sans"],
+            "prose-heading-1": ["EB Garamond"],
+            "prose-editorial": ["EB Garamond"],
+            "body-default": ["Plus Jakarta Sans"],
+            "headline-emph": ["Plus Jakarta Sans"],
+            "headline-hero": ["Plus Jakarta Sans"],
+            "eyebrow-tracked": ["Plus Jakarta Sans"],
+            "headline-title": ["Plus Jakarta Sans"],
+            "prose-heading-2": ["EB Garamond"]
+          },
+          "fontSize": {
+            "label-default": ["13px", { "lineHeight": "18px", "fontWeight": "500" }],
+            "meta-default": ["12px", { "lineHeight": "17px", "fontWeight": "400" }],
+            "prose-heading-1": ["26px", { "lineHeight": "34px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+            "prose-editorial": ["18px", { "lineHeight": "31.5px", "letterSpacing": "0.01em", "fontWeight": "400" }],
+            "body-default": ["14px", { "lineHeight": "22px", "fontWeight": "400" }],
+            "headline-emph": ["15px", { "lineHeight": "22px", "fontWeight": "600" }],
+            "headline-hero": ["28px", { "lineHeight": "32px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "eyebrow-tracked": ["11px", { "lineHeight": "16px", "letterSpacing": "0.08em", "fontWeight": "600" }],
+            "headline-title": ["20px", { "lineHeight": "26px", "letterSpacing": "-0.015em", "fontWeight": "600" }],
+            "prose-heading-2": ["21px", { "lineHeight": "28px", "fontWeight": "600" }]
+          }
+        }
+      }
+    }
+  </script>
+</head>
+<body class="bg-bg-canvas-light text-cover-ink font-body-default text-body-default antialiased min-h-screen">
+<header class="bg-bg-panel-light border-b border-border-light sticky top-0 z-20">
+<div class="flex justify-between items-center w-full px-space-lg max-w-container-max mx-auto h-12">
+<span class="text-headline-title font-headline-title text-cover-ink tracking-tight">Narrare</span>
+<nav class="flex items-center gap-space-md">
+<a class="text-label-default font-label-default text-cover-sepia font-semibold border-b-2 border-cover-sepia pb-1 transition-colors duration-150" href="#">Zustands-Referenz: Schreib-Workspace</a>
+</nav>
+</div>
+</header>
+<main class="max-w-container-max mx-auto px-space-lg py-space-xl">
+<div class="mb-space-xl">
+<p class="font-eyebrow-tracked text-eyebrow-tracked text-text-muted-light uppercase mb-space-xs">
+        NARRARE ATELIER SPEC · WORKSPACE ZUSTANDS-KANON
+      </p>
+<h1 class="font-headline-hero text-headline-hero text-cover-ink">
+        Zustands-Referenz: Proposals
+      </h1>
+</div>
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-space-lg">
+<!-- TILE 1: Proposals — stale -->
+<section class="flex flex-col gap-space-sm">
+<div class="flex items-baseline justify-between">
+<h2 class="font-headline-emph text-headline-emph text-cover-ink">Proposals — stale</h2>
+<span class="font-meta-default text-meta-default text-text-muted-light">Zustand: veralteter Vorschlag</span>
+</div>
+<div class="bg-bg-card-light border border-border-light rounded-xl overflow-hidden shadow-sm grid grid-cols-12 min-h-[420px]">
+<!-- Left: Plain Prose Editor Excerpt -->
+<div class="col-span-7 bg-bg-card-light p-space-lg border-r border-border-light flex flex-col justify-between">
+<div>
+<div class="flex items-center justify-between border-b border-rule-light pb-space-sm mb-space-md">
+<span class="font-meta-default text-meta-default text-text-muted-light">Dead Signal</span>
+<span class="font-meta-default text-meta-default text-text-muted-light">Kapitel 1 · Das Signal im Permafrost</span>
+</div>
+<div class="font-prose-editorial text-prose-editorial text-cover-ink space-y-space-md">
+<p>
+                  Der Wind fegte über das graue Eis des Nordhangs und trug feinen Kristallstaub gegen die verriegelte Schleuse der Station. Lena hielt den Atem an, während das Messgerät in ihrer behandschuhten Hand zum dritten Mal ausschlug.
+                </p>
+<p>
+                  Unter dem gefrorenen Schutt lag das alte Kabel noch immer frei, als hätte jemand erst vor wenigen Stunden die Erde aufgerissen. Ein schwaches, gleichmäßiges Klopfen stieg aus der Tiefe herauf.
+                </p>
+</div>
+</div>
+<div class="pt-space-md border-t border-rule-light flex items-center justify-between">
+<span class="font-meta-default text-meta-default text-text-muted-light">Szene 2 · Außenposten</span>
+<span class="font-meta-default text-meta-default text-text-muted-light">Plain Prose</span>
+</div>
+</div>
+<!-- Right: Proposals Panel (stale) -->
+<aside class="col-span-5 bg-bg-panel-light flex flex-col">
+<div class="px-space-md py-space-sm border-b border-border-light flex items-center justify-between">
+<span class="font-label-default text-label-default text-cover-ink">Proposals</span>
+<span class="font-meta-default text-meta-default text-text-muted-light">K1 · S2</span>
+</div>
+<div class="p-space-md flex-1 flex flex-col gap-space-md">
+<!-- Stale Hunk Card -->
+<div class="bg-bg-card-light border border-border-light rounded-lg overflow-hidden opacity-85">
+<div class="h-0.5 bg-state-warning w-full"></div>
+<div class="p-space-sm space-y-space-sm">
+<!-- Honest stale notice -->
+<div class="flex items-start gap-space-xs bg-bg-soft-light border border-border-light rounded px-space-sm py-space-xs">
+<span aria-hidden="true" class="material-symbols-outlined text-state-warning text-[16px] leading-none mt-0.5">warning</span>
+<p class="font-meta-default text-meta-default text-cover-ink">
+                      The scene changed since this proposal — discard or regenerate
+                    </p>
+</div>
+<!-- Disabled / muted diff -->
+<div class="space-y-space-xs pt-space-xs border-t border-rule-light">
+<p class="font-meta-default text-meta-default text-text-muted-light line-through opacity-60 leading-relaxed">
+                      Lena hielt den Atem an, während das Messgerät in ihrer behandschuhten Hand zum dritten Mal ausschlug.
+                    </p>
+<p class="font-meta-default text-meta-default text-text-muted-light opacity-65 leading-relaxed">
+                      Lena presste die Lippen zusammen, als das Messgerät in ihrer klammen Hand erneut heftig ausschlug.
+                    </p>
+</div>
+<!-- Action bar: ONLY Discard and Regenerate -->
+<div class="pt-space-sm border-t border-rule-light flex items-center justify-end gap-space-sm">
+<button class="h-7 px-space-sm rounded-lg font-label-default text-label-default text-text-muted-light hover:bg-bg-soft-light hover:text-cover-ink transition-colors duration-150" type="button">
+                      Discard
+                    </button>
+<button class="h-7 px-space-sm rounded-lg font-label-default text-label-default bg-bg-card-light border border-border-light text-cover-ink hover:bg-bg-soft-light transition-colors duration-150" type="button">
+                      Regenerate
+                    </button>
+</div>
+</div>
+</div>
+</div>
+</aside>
+</div>
+</section>
+<!-- TILE 2: Proposals — empty -->
+<section class="flex flex-col gap-space-sm">
+<div class="flex items-baseline justify-between">
+<h2 class="font-headline-emph text-headline-emph text-cover-ink">Proposals — empty</h2>
+<span class="font-meta-default text-meta-default text-text-muted-light">Zustand: keine Vorschläge</span>
+</div>
+<div class="bg-bg-card-light border border-border-light rounded-xl overflow-hidden shadow-sm grid grid-cols-12 min-h-[420px]">
+<!-- Left: Plain Prose Editor Excerpt -->
+<div class="col-span-7 bg-bg-card-light p-space-lg border-r border-border-light flex flex-col justify-between">
+<div>
+<div class="flex items-center justify-between border-b border-rule-light pb-space-sm mb-space-md">
+<span class="font-meta-default text-meta-default text-text-muted-light">Dead Signal</span>
+<span class="font-meta-default text-meta-default text-text-muted-light">Kapitel 1 · Das Signal im Permafrost</span>
+</div>
+<div class="font-prose-editorial text-prose-editorial text-cover-ink space-y-space-md">
+<p>
+                  Der Wind fegte über das graue Eis des Nordhangs und trug feinen Kristallstaub gegen die verriegelte Schleuse der Station. Lena hielt den Atem an, während das Messgerät in ihrer behandschuhten Hand zum dritten Mal ausschlug.
+                </p>
+<p>
+                  Unter dem gefrorenen Schutt lag das alte Kabel noch immer frei, als hätte jemand erst vor wenigen Stunden die Erde aufgerissen. Ein schwaches, gleichmäßiges Klopfen stieg aus der Tiefe herauf.
+                </p>
+</div>
+</div>
+<div class="pt-space-md border-t border-rule-light flex items-center justify-between">
+<span class="font-meta-default text-meta-default text-text-muted-light">Szene 2 · Außenposten</span>
+<span class="font-meta-default text-meta-default text-text-muted-light">Plain Prose</span>
+</div>
+</div>
+<!-- Right: Proposals Panel (empty) -->
+<aside class="col-span-5 bg-bg-panel-light flex flex-col">
+<div class="px-space-md py-space-sm border-b border-border-light flex items-center justify-between">
+<span class="font-label-default text-label-default text-cover-ink">Proposals</span>
+<span class="font-meta-default text-meta-default text-text-muted-light">K1 · S2</span>
+</div>
+<div class="p-space-lg flex-1 flex flex-col items-center justify-center text-center">
+<p class="font-body-default text-body-default text-text-muted-light max-w-[240px]">
+                Wähle Text in der Szene aus und nutze ‚Rewrite‘ in der Auswahlleiste, um einen Vorschlag zu erstellen.
+              </p>
+</div>
+</aside>
+</div>
+</section>
+</div>
+</main>
+</body></html>
