@@ -30,7 +30,7 @@ async def empty_tables() -> None:
     async with Session() as session:
         await session.execute(
             text(
-                "TRUNCATE entities, entity_suggestions, entity_relations,"
+                "TRUNCATE voice_profiles, entities, entity_suggestions, entity_relations,"
                 " consistency_findings, jobs, chunks, documents, novels, chapters, users CASCADE"
             )
         )

@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 from uuid import UUID  # noqa: TC003  the service parameter annotations name it
 
 from app.kernel.content import canonicalize
-from app.kernel.contracts.models import ENTITY_TYPES, Novel
+from app.kernel.contracts.models import ENTITY_TYPES, Chapter, Novel
 from app.kernel.contracts.positions import next_chapter_position
 from app.kernel.interchange.format import METADATA_NAME, NovelArchive
 from app.kernel.interchange.prose import (
@@ -33,11 +33,28 @@ from app.kernel.interchange.repositories import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
     from sqlalchemy.ext.asyncio import AsyncSession
+
+    BeforeChapterReplace = Callable[[AsyncSession, UUID, Chapter], Awaitable[None]]
+    """Runs inside the import transaction before a revised chapter's
+    scenes are deleted (the caller's pre-replace hook, design 6.6)."""
+
+    AfterChapterReplace = Callable[[AsyncSession, UUID, Chapter, ImportReport], Awaitable[None]]
+    """Runs inside the import transaction after the replacement scenes
+    land, with the report the hook may tally into."""
 
 
 async def merge_chapters(
-    session: AsyncSession, user_id: UUID, novel: Novel, archive: NovelArchive, report: ImportReport
+    session: AsyncSession,
+    user_id: UUID,
+    novel: Novel,
+    archive: NovelArchive,
+    report: ImportReport,
+    *,
+    before_chapter_replace: BeforeChapterReplace | None = None,
+    after_chapter_replace: AfterChapterReplace | None = None,
 ) -> None:
     """Rule 4: revision applies title and prose; new chapters append.
 
@@ -116,6 +133,8 @@ async def merge_chapters(
             # onupdate did — the export's `updated` frontmatter reads it, and
             # the revision guard compares against it.
             row.updated_at = datetime.now(UTC)
+            if before_chapter_replace is not None:
+                await before_chapter_replace(session, user_id, row)
             await scenes.replace_for_chapter(
                 row.id,
                 canonical_sections(
@@ -124,6 +143,8 @@ async def merge_chapters(
                     report,
                 ),
             )
+            if after_chapter_replace is not None:
+                await after_chapter_replace(session, user_id, row, report)
             # Keep the snapshot current the way the old in-place body write did:
             # a later file matching this same id compares against the revision.
             prose[row.id] = file_body
