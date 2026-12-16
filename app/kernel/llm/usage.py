@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Literal
 from uuid import UUID  # noqa: TC003
 
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import func, select, tuple_
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -65,7 +65,10 @@ class UsageSummary(BaseModel):
     """The summary payload: the period, its totals and the grouped rows.
 
     Totals are summed in Python from the by-task groups, so
-    ``sum(by_task.calls) == totals.calls`` holds by construction.
+    ``sum(by_task.calls) == totals.calls`` holds by construction. Both
+    groupings come from the one statement that reads them, so they
+    partition the same snapshot and ``sum(by_model.calls) == totals.calls``
+    holds likewise (never by a second read racing a committing call).
     """
 
     period_days: int
@@ -103,84 +106,83 @@ async def summarise(session: AsyncSession, user_id: UUID, *, days: UsageDays) ->
     """The requesting user's audit totals and grouped rows for the period.
 
     ``days=0`` is all time; otherwise the window opens at
-    ``now(UTC) - days``, computed here in Python. Groups order busiest
-    first, then by their key (task key, or model then provider kind).
-    Totals stay summed from the by-task groups, unchanged by the
-    by-model grouping.
+    ``now(UTC) - days``, computed here in Python. Both groupings come
+    from the one statement below (``GROUP BY GROUPING SETS ((task_key),
+    (model, provider_kind))``), so they partition the same snapshot:
+    ``sum(by_model.calls) == totals.calls`` holds for that statement,
+    never by a second read racing a call that commits between reads.
+    Groups order busiest first, then by their key (task key, or model
+    then provider kind), sorted here in Python. Totals stay summed
+    from the by-task groups, unchanged by the by-model grouping.
     """
     repository = LlmCallRepository(session, user_id)
     cutoff = None if days == 0 else datetime.now(UTC) - timedelta(days=days)
-    statement = (
-        select(
-            LlmCall.task_key,
-            func.count().label("calls"),
-            func.count().filter(LlmCall.status == ERROR).label("errors"),
-            func.sum(LlmCall.input_tokens).label("input_tokens"),
-            func.sum(LlmCall.output_tokens).label("output_tokens"),
-            func.sum(LlmCall.cost_usd).label("cost_usd"),
-            func.count(LlmCall.cost_usd).label("priced_calls"),
-        )
-        .where(repository.owned())
-        .group_by(LlmCall.task_key)
-        .order_by(func.count().desc(), LlmCall.task_key.asc())
-    )
+    statement = select(
+        LlmCall.task_key,
+        LlmCall.model,
+        LlmCall.provider_kind,
+        func.grouping(LlmCall.task_key).label("task_grouping"),
+        func.grouping(LlmCall.model).label("model_grouping"),
+        func.count().label("calls"),
+        func.count().filter(LlmCall.status == ERROR).label("errors"),
+        func.sum(LlmCall.input_tokens).label("input_tokens"),
+        func.sum(LlmCall.output_tokens).label("output_tokens"),
+        func.sum(LlmCall.cost_usd).label("cost_usd"),
+        func.count(LlmCall.cost_usd).label("priced_calls"),
+    ).where(repository.owned())
     if cutoff is not None:
         statement = statement.where(LlmCall.created_at >= cutoff)
-    rows = (await session.execute(statement)).all()
-    by_task = [
-        TaskUsage(
-            task_key=task_key,
-            calls=int(calls),
-            errors=int(errors),
-            input_tokens=None if input_tokens is None else int(input_tokens),
-            output_tokens=None if output_tokens is None else int(output_tokens),
-            cost_usd=None if cost_usd is None else float(cost_usd),
-            priced_calls=int(priced_calls),
-            unpriced_calls=int(calls) - int(priced_calls),
+    statement = statement.group_by(
+        func.grouping_sets(
+            tuple_(LlmCall.task_key),
+            tuple_(LlmCall.model, LlmCall.provider_kind),
         )
-        for task_key, calls, errors, input_tokens, output_tokens, cost_usd, priced_calls in rows
-    ]
-    model_statement = (
-        select(
-            LlmCall.model,
-            LlmCall.provider_kind,
-            func.count().label("calls"),
-            func.count().filter(LlmCall.status == ERROR).label("errors"),
-            func.sum(LlmCall.input_tokens).label("input_tokens"),
-            func.sum(LlmCall.output_tokens).label("output_tokens"),
-            func.sum(LlmCall.cost_usd).label("cost_usd"),
-            func.count(LlmCall.cost_usd).label("priced_calls"),
-        )
-        .where(repository.owned())
-        .group_by(LlmCall.model, LlmCall.provider_kind)
-        .order_by(func.count().desc(), LlmCall.model.asc(), LlmCall.provider_kind.asc())
     )
-    if cutoff is not None:
-        model_statement = model_statement.where(LlmCall.created_at >= cutoff)
-    model_rows = (await session.execute(model_statement)).all()
-    by_model = [
-        ModelUsage(
-            model=model,
-            provider_kind=provider_kind,
-            calls=int(calls),
-            errors=int(errors),
-            input_tokens=None if input_tokens is None else int(input_tokens),
-            output_tokens=None if output_tokens is None else int(output_tokens),
-            cost_usd=None if cost_usd is None else float(cost_usd),
-            priced_calls=int(priced_calls),
-            unpriced_calls=int(calls) - int(priced_calls),
-        )
-        for (
-            model,
-            provider_kind,
-            calls,
-            errors,
-            input_tokens,
-            output_tokens,
-            cost_usd,
-            priced_calls,
-        ) in model_rows
-    ]
+    rows = (await session.execute(statement)).all()
+    by_task: list[TaskUsage] = []
+    by_model: list[ModelUsage] = []
+    for (
+        task_key,
+        model,
+        provider_kind,
+        task_grouping,
+        model_grouping,
+        calls,
+        errors,
+        input_tokens,
+        output_tokens,
+        cost_usd,
+        priced_calls,
+    ) in rows:
+        if int(task_grouping) == 0:
+            by_task.append(
+                TaskUsage(
+                    task_key=task_key,
+                    calls=int(calls),
+                    errors=int(errors),
+                    input_tokens=None if input_tokens is None else int(input_tokens),
+                    output_tokens=None if output_tokens is None else int(output_tokens),
+                    cost_usd=None if cost_usd is None else float(cost_usd),
+                    priced_calls=int(priced_calls),
+                    unpriced_calls=int(calls) - int(priced_calls),
+                )
+            )
+        elif int(model_grouping) == 0:
+            by_model.append(
+                ModelUsage(
+                    model=model,
+                    provider_kind=provider_kind,
+                    calls=int(calls),
+                    errors=int(errors),
+                    input_tokens=None if input_tokens is None else int(input_tokens),
+                    output_tokens=None if output_tokens is None else int(output_tokens),
+                    cost_usd=None if cost_usd is None else float(cost_usd),
+                    priced_calls=int(priced_calls),
+                    unpriced_calls=int(calls) - int(priced_calls),
+                )
+            )
+    by_task.sort(key=lambda group: (-group.calls, group.task_key))
+    by_model.sort(key=lambda group: (-group.calls, group.model, group.provider_kind))
     return UsageSummary(
         period_days=days, totals=_totals(by_task), by_task=by_task, by_model=by_model
     )

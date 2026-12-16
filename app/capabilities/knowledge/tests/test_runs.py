@@ -379,3 +379,49 @@ async def test_usage_aggregation_strict_default_and_known_sums_on_the_same_rows(
     assert known_null.output_tokens is None
     assert known_null.cost_usd is None
     assert known_null.latency_ms == 7
+
+
+async def test_usage_facts_cost_coverage_counts_in_both_readings() -> None:
+    """Verify priced/unpriced coverage counts are factual in both readings
+    (F2): a mixed run, a fully priced run and a fully unpriced run each
+    carry the same counts strict or not; only the cost sum changes."""
+    async with Session() as session:
+        novel, mixed_id, mixed_job = await _seed_run(session)
+        await _call(session, run_id=mixed_id, job_id=mixed_job, cost_usd=0.25)
+        await _call(session, run_id=mixed_id, job_id=mixed_job, cost_usd=None)
+        _n, priced_id, priced_job = await _seed_run(session, novel=novel)
+        await _call(session, run_id=priced_id, job_id=priced_job, cost_usd=0.25)
+        await _call(session, run_id=priced_id, job_id=priced_job, cost_usd=0.5)
+        _n, unpriced_id, unpriced_job = await _seed_run(session, novel=novel)
+        await _call(session, run_id=unpriced_id, job_id=unpriced_job, cost_usd=None)
+        await _call(session, run_id=unpriced_id, job_id=unpriced_job, cost_usd=None)
+        mixed_strict = await usage_for_run(session, LOCAL_USER_ID, mixed_id, mixed_job)
+        mixed_known = await usage_for_run(session, LOCAL_USER_ID, mixed_id, mixed_job, strict=False)
+        priced_strict = await usage_for_run(session, LOCAL_USER_ID, priced_id, priced_job)
+        priced_known = await usage_for_run(
+            session, LOCAL_USER_ID, priced_id, priced_job, strict=False
+        )
+        unpriced_strict = await usage_for_run(session, LOCAL_USER_ID, unpriced_id, unpriced_job)
+        unpriced_known = await usage_for_run(
+            session, LOCAL_USER_ID, unpriced_id, unpriced_job, strict=False
+        )
+    # (a) Mixed: strict nulls the cost sum; known sums the priced row.
+    # The coverage counts are the same factual figures in both readings.
+    assert mixed_known.cost_usd == pytest.approx(0.25)
+    assert (mixed_known.priced_calls, mixed_known.unpriced_calls) == (1, 1)
+    assert mixed_strict.cost_usd is None
+    assert (mixed_strict.priced_calls, mixed_strict.unpriced_calls) == (1, 1)
+    # (b) Fully priced: no unpriced calls and the same cost either way.
+    assert priced_known.cost_usd == pytest.approx(0.75)
+    assert priced_strict.cost_usd == pytest.approx(0.75)
+    assert (priced_known.priced_calls, priced_known.unpriced_calls) == (2, 0)
+    assert (priced_strict.priced_calls, priced_strict.unpriced_calls) == (2, 0)
+    # (c) Fully unpriced: no priced calls, every call unpriced, cost NULL.
+    assert unpriced_known.calls == 2
+    assert unpriced_known.cost_usd is None
+    assert unpriced_strict.cost_usd is None
+    assert (unpriced_known.priced_calls, unpriced_known.unpriced_calls) == (0, unpriced_known.calls)
+    assert (unpriced_strict.priced_calls, unpriced_strict.unpriced_calls) == (
+        0,
+        unpriced_strict.calls,
+    )

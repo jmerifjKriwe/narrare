@@ -6744,7 +6744,10 @@ export interface components {
          * @description The summary payload: the period, its totals and the grouped rows.
          *
          *     Totals are summed in Python from the by-task groups, so
-         *     ``sum(by_task.calls) == totals.calls`` holds by construction.
+         *     ``sum(by_task.calls) == totals.calls`` holds by construction. Both
+         *     groupings come from the one statement that reads them, so they
+         *     partition the same snapshot and ``sum(by_model.calls) == totals.calls``
+         *     holds likewise (never by a second read racing a committing call).
          */
         UsageSummary: {
             /** By Model */

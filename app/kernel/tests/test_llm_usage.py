@@ -103,6 +103,15 @@ async def test_summary_totals_and_by_task_sum_recorded_cost_with_coverage() -> N
     assert busiest.priced_calls == 2
     assert busiest.unpriced_calls == 1
     assert sum(group.calls for group in summary.by_task) == summary.totals.calls
+    # Same-snapshot cross-grouping invariants (F1): by-model partitions
+    # the same rows as the totals, including coverage and cost.
+    assert sum(group.calls for group in summary.by_model) == summary.totals.calls
+    assert sum(group.priced_calls for group in summary.by_model) == summary.totals.priced_calls
+    assert sum(group.unpriced_calls for group in summary.by_model) == summary.totals.unpriced_calls
+    if summary.totals.cost_usd is not None:
+        assert sum(group.cost_usd or 0 for group in summary.by_model) == pytest.approx(
+            summary.totals.cost_usd
+        )
 
 
 @pytest.mark.usefixtures("users")
@@ -281,6 +290,15 @@ async def test_summary_by_model_groups_and_never_counts_another_user() -> None:
     assert beta.unpriced_calls == 1
     assert sum(group.calls for group in summary.by_model) == summary.totals.calls == 3
     assert summary.totals.errors == 1
+    # Cross-grouping invariants on the same response: the by-model groups
+    # partition the same one-statement snapshot as the totals/by-task
+    # groups, including priced/unpriced coverage (F1).
+    assert sum(group.priced_calls for group in summary.by_model) == summary.totals.priced_calls
+    assert sum(group.unpriced_calls for group in summary.by_model) == summary.totals.unpriced_calls
+    if summary.totals.cost_usd is not None:
+        assert sum(group.cost_usd or 0 for group in summary.by_model) == pytest.approx(
+            summary.totals.cost_usd
+        )
 
 
 @pytest.mark.usefixtures("users")
