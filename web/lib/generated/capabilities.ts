@@ -5,6 +5,7 @@
 import { catalogs } from "./catalogs";
 
 export const nav = [
+  { id: "notes", path: "/notes", titleKey: "notes.heading" },
 ] as const satisfies ReadonlyArray<{
   id: string;
   path: string;
