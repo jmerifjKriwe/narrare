@@ -1715,4 +1715,133 @@ describe("the revision history", () => {
     const textarea = await screen.findByTestId("draft-textarea");
     await waitFor(() => expect((textarea as HTMLTextAreaElement).value).toBe(TEXTS["rev-1"]));
   });
+
+  function restoredDetail(content: string) {
+    return detail({ override: { scope: "global", content }, effective_content: content });
+  }
+
+  function disabled(testid: string): boolean {
+    const element = screen.getByTestId(testid) as HTMLButtonElement | HTMLTextAreaElement;
+    return element.disabled;
+  }
+
+  async function confirmRestore(panel: HTMLElement, index: number) {
+    const entries = await within(panel).findAllByTestId("history-entry");
+    fireEvent.click(within(entries[index]!).getByTestId("history-restore-button"));
+    fireEvent.click(
+      within(await screen.findByTestId("history-restore-confirm")).getByTestId("history-restore-go"),
+    );
+  }
+
+  it("locks the editor until the restore lands, then frees it with the restored text", async () => {
+    // A restore in flight must not race the draft — no typing, no second
+    // write — or its success would replace edits made after the click.
+    revisionRows = historyRows();
+    const pending = deferred<ReturnType<typeof reply.post>>();
+    api.POST.mockImplementation(() => pending.promise);
+    renderPage();
+    const panel = await openHistory();
+    await confirmRestore(panel, 1);
+    await waitFor(() => expect(api.POST).toHaveBeenCalledTimes(1));
+    expect(disabled("draft-textarea")).toBe(true);
+    expect(disabled("save-button")).toBe(true);
+    expect(disabled("reset-button")).toBe(true);
+    await act(async () => {
+      pending.resolve(
+        reply.post(
+          "/api/prompts/{key}/revisions/{revision_id}/restore",
+          200,
+          restoredDetail(TEXTS["rev-1"]!),
+        ),
+      );
+    });
+    await waitFor(() => expect(disabled("draft-textarea")).toBe(false));
+    expect((screen.getByTestId("draft-textarea") as HTMLTextAreaElement).value).toBe(TEXTS["rev-1"]);
+  });
+
+  it("names unsaved draft edits in the confirmation, and stays quiet without them", async () => {
+    revisionRows = historyRows();
+    renderPage();
+    const panel = await openHistory();
+    const textarea = screen.getByTestId("draft-textarea") as HTMLTextAreaElement;
+    fireEvent.change(textarea, { target: { value: "# Ungespeichert\n{{tail}}" } });
+
+    const entries = await within(panel).findAllByTestId("history-entry");
+    fireEvent.click(within(entries[1]!).getByTestId("history-restore-button"));
+    let dialog = await screen.findByTestId("history-restore-confirm");
+    expect(within(dialog).getByTestId("history-restore-unsaved").textContent).toBe(
+      catalogText(de, "prompts.history.restore.unsaved"),
+    );
+    fireEvent.click(within(dialog).getByTestId("history-restore-cancel"));
+
+    // The draft back at its baseline: the confirmation carries no warning.
+    fireEvent.change(textarea, { target: { value: BUNDLED } });
+    fireEvent.click(within(entries[1]!).getByTestId("history-restore-button"));
+    dialog = await screen.findByTestId("history-restore-confirm");
+    expect(within(dialog).queryByTestId("history-restore-unsaved")).toBeNull();
+  });
+
+  it("keeps only the latest write's refusal: a landed restore clears a failed save's face", async () => {
+    revisionRows = historyRows();
+    api.PUT.mockResolvedValue(
+      reply.put("/api/prompts/{key}", 422, {
+        detail: { reason: "syntax", detail: "unexpected 'endif' at line 3" },
+      }),
+    );
+    renderPage();
+    const editor = await readyEditor();
+    fireEvent.change(within(editor).getByTestId("draft-textarea"), {
+      target: { value: "{% if entities %}" },
+    });
+    fireEvent.click(within(editor).getByTestId("save-button"));
+    expect(await screen.findByTestId("refusal-face")).toBeTruthy();
+
+    api.POST.mockResolvedValue(
+      reply.post(
+        "/api/prompts/{key}/revisions/{revision_id}/restore",
+        200,
+        restoredDetail(TEXTS["rev-1"]!),
+      ),
+    );
+    const panel = await openHistory();
+    await confirmRestore(panel, 1);
+    expect(await screen.findByTestId("saved-face")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByTestId("refusal-face")).toBeNull());
+  });
+
+  it("keeps only the latest write's refusal: a landed save clears a failed restore's face", async () => {
+    revisionRows = historyRows();
+    api.POST.mockResolvedValue(
+      reply.post(
+        "/api/prompts/{key}/revisions/{revision_id}/restore",
+        422,
+        { detail: { reason: "undefined-variable", detail: "nope", name: "nope" } },
+      ),
+    );
+    renderPage();
+    const panel = await openHistory();
+    await confirmRestore(panel, 1);
+    expect(await screen.findByTestId("refusal-face")).toBeTruthy();
+
+    api.PUT.mockResolvedValue(
+      reply.put(
+        "/api/prompts/{key}",
+        200,
+        detail({ override: { scope: "global", content: "# Neu\n{{tail}}" } }),
+      ),
+    );
+    fireEvent.change(screen.getByTestId("draft-textarea"), { target: { value: "# Neu\n{{tail}}" } });
+    fireEvent.click(screen.getByTestId("save-button"));
+    expect(await screen.findByTestId("saved-face")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByTestId("refusal-face")).toBeNull());
+  });
+
+  it("counts the revisions in the locale's plural form", async () => {
+    revisionRows = historyRows().slice(0, 1);
+    renderPage();
+    const panel = await openHistory();
+    await within(panel).findAllByTestId("history-entry");
+    expect(panel.textContent).toContain("1 Eintrag");
+    expect(panel.textContent).not.toContain("Einträge");
+  });
 });

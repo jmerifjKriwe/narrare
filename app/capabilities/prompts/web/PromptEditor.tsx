@@ -131,12 +131,16 @@ export function PromptEditor(props: {
   );
   const restore = useRestorePrompt();
   const { resetPending, resetFailure, onReset, onSaveStart, onSaveSuccess } = props;
+  // A write in flight — the reset's or a restore's — holds every control that
+  // could race it: a restore landing over edits typed after its click would
+  // discard them, and a draft is in no history.
+  const writePending = resetPending || restore.isPending;
 
   const dirty = draft !== baseline;
   const failure = saveFailure ?? resetFailure ?? restoreFailure;
 
   function insertVariable(name: string): void {
-    if (resetPending) return;
+    if (writePending) return;
     const textarea = textareaRef.current;
     if (textarea === null) {
       setDraft((current) => `${current}{{${name}}}`);
@@ -154,9 +158,10 @@ export function PromptEditor(props: {
   }
 
   function runSave(): void {
-    if (resetPending) return;
+    if (writePending) return;
     setSavedFace(false);
     setSaveFailure(null);
+    setRestoreFailure(null);
     const resetToken = onSaveStart();
     save.mutate(
       { key: promptKey, content: draft, novelId },
@@ -176,11 +181,12 @@ export function PromptEditor(props: {
     setConfirmReset(false);
     setSavedFace(false);
     setSaveFailure(null);
+    setRestoreFailure(null);
     onReset(promptKey, novelId);
   }
 
   function runPreview(): void {
-    if (resetPending) return;
+    if (writePending) return;
     preview.mutate({ key: promptKey, novelId, seriesId, draft: dirty ? draft : null });
   }
 
@@ -211,6 +217,7 @@ export function PromptEditor(props: {
     const target = pendingRestore;
     setPendingRestore(null);
     setRestoreFailure(null);
+    setSaveFailure(null);
     setSavedFace(false);
     restore.mutate(
       { key: promptKey, revisionId: target.id, novelId: target.novel_id },
@@ -260,8 +267,8 @@ export function PromptEditor(props: {
               type="button"
               data-testid="scope-chip-global"
               aria-pressed={scope.tier === "global"}
-              onClick={() => { if (!resetPending) props.onScopeChange("global"); }}
-              disabled={resetPending}
+              onClick={() => { if (!writePending) props.onScopeChange("global"); }}
+              disabled={writePending}
               className={`${CHIP} ${scope.tier === "global" ? "bg-primary font-semibold text-primary-foreground shadow-card" : "text-muted hover:text-foreground"}`}
             >
               {t("prompts.editor.scope.global")}
@@ -271,8 +278,8 @@ export function PromptEditor(props: {
                 type="button"
                 data-testid="scope-chip-novel"
                 aria-pressed={scope.tier === "novel"}
-                onClick={() => { if (!resetPending) props.onScopeChange("novel"); }}
-                disabled={resetPending}
+                onClick={() => { if (!writePending) props.onScopeChange("novel"); }}
+                disabled={writePending}
                 className={`${CHIP} ${scope.tier === "novel" ? "bg-primary font-semibold text-primary-foreground shadow-card" : "text-muted hover:text-foreground"}`}
               >
                 {t("prompts.editor.scope.novel", { novel: scope.filteredNovelTitle })}
@@ -306,7 +313,7 @@ export function PromptEditor(props: {
                 type="button"
                 title={t("prompts.editor.variables.insert")}
                 onClick={() => insertVariable(variable.name)}
-                disabled={resetPending}
+                disabled={writePending}
                 className={`${MONO} inline-flex items-center gap-1 rounded-[var(--radius-sm)] border border-border bg-surface px-2 py-1 text-xs text-primary transition-colors hover:bg-soft disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
               >
                 <span className="font-bold">{`{{${variable.name}}}`}</span>
@@ -357,9 +364,9 @@ export function PromptEditor(props: {
                     aria-invalid={wire.invalid}
                     spellCheck={false}
                     value={draft}
-                    disabled={resetPending}
+                    disabled={writePending}
                     onChange={(event) => {
-                      if (resetPending) return;
+                      if (writePending) return;
                       setDraft(event.target.value);
                       setSavedFace(false);
                     }}
@@ -396,7 +403,7 @@ export function PromptEditor(props: {
         {/* The toolbar: diff, reset, preview, live test, save. */}
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-3">
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" data-testid="diff-button" onClick={() => setDiffOpen((open) => !open)} disabled={resetPending} className={TOOLBAR_BUTTON}>
+            <button type="button" data-testid="diff-button" onClick={() => setDiffOpen((open) => !open)} disabled={writePending} className={TOOLBAR_BUTTON}>
               <Icon name="viewList" size={15} />
               <span>{t("prompts.editor.diff.button")}</span>
             </button>
@@ -405,7 +412,7 @@ export function PromptEditor(props: {
               data-testid="reset-button"
               title={scope.tier === "novel" ? t("prompts.editor.resetTitle") : t("prompts.editor.deleteTitle")}
               onClick={() => setConfirmReset(true)}
-              disabled={resetPending}
+              disabled={writePending}
               className={TOOLBAR_BUTTON}
             >
               <Icon name="refresh" size={15} />
@@ -414,14 +421,14 @@ export function PromptEditor(props: {
             {confirmReset && (
               <span className="inline-flex items-center gap-2 rounded-[var(--radius-sm)] border border-warning/50 bg-panel px-2.5 py-1 text-meta text-foreground" data-testid="reset-confirm">
                 <span>{t("prompts.editor.resetConfirm")}</span>
-                <button type="button" data-testid="reset-go" onClick={runReset} disabled={resetPending} className={`rounded-[var(--radius-sm)] bg-primary px-2 py-1 text-meta font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}>
+                <button type="button" data-testid="reset-go" onClick={runReset} disabled={writePending} className={`rounded-[var(--radius-sm)] bg-primary px-2 py-1 text-meta font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}>
                   {t("prompts.editor.resetGo")}
                 </button>
                 <button
                   type="button"
                   data-testid="reset-cancel"
                   onClick={() => setConfirmReset(false)}
-                  disabled={resetPending}
+                  disabled={writePending}
                   className={`rounded-[var(--radius-sm)] px-2 py-1 text-meta text-muted transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`}
                 >
                   {t("prompts.live.cancel")}
@@ -431,11 +438,11 @@ export function PromptEditor(props: {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" data-testid="preview-button" onClick={runPreview} disabled={resetPending} className={TOOLBAR_BUTTON}>
+            <button type="button" data-testid="preview-button" onClick={runPreview} disabled={writePending} className={TOOLBAR_BUTTON}>
               <Icon name="insights" size={15} />
               <span>{t("prompts.preview.button")}</span>
             </button>
-            <button type="button" data-testid="save-button" onClick={runSave} disabled={save.isPending || resetPending} className={PRIMARY_BUTTON}>
+            <button type="button" data-testid="save-button" onClick={runSave} disabled={save.isPending || writePending} className={PRIMARY_BUTTON}>
               <Icon name="check" size={15} />
               <span>{save.isPending ? t("prompts.editor.save.busy") : t("prompts.editor.save")}</span>
             </button>
@@ -447,7 +454,7 @@ export function PromptEditor(props: {
           the trigger in every phase, exactly where the states reference
           draws Werkzeug 02. The overrides draft's extra toolbar button folds
           into this card's trigger: one door per action. */}
-      <LiveTest promptKey={promptKey} novelId={novelId} seriesId={seriesId} dirty={dirty} draft={dirty ? draft : null} disabled={resetPending} />
+      <LiveTest promptKey={promptKey} novelId={novelId} seriesId={seriesId} dirty={dirty} draft={dirty ? draft : null} disabled={writePending} />
 
       {/* The preview card: the provider-free render and its diagnostics. */}
       {(preview.isPending || preview.data !== undefined || preview.isError) && (
@@ -564,7 +571,7 @@ export function PromptEditor(props: {
             data-testid="history-toggle"
             aria-expanded={historyOpen}
             onClick={() => setHistoryOpen((open) => !open)}
-            disabled={resetPending}
+            disabled={writePending}
             aria-label={t("prompts.history.title")}
             className={TOOLBAR_BUTTON}
           >
@@ -616,7 +623,7 @@ export function PromptEditor(props: {
                     data-testid="history-compare-button"
                     aria-pressed={compareSelection.includes(row.id)}
                     onClick={() => toggleCompareSelection(row.id)}
-                    disabled={resetPending}
+                    disabled={writePending}
                     className={`${TOOLBAR_BUTTON} ${compareSelection.includes(row.id) ? "border-primary bg-soft text-primary" : ""}`}
                   >
                     {t("prompts.history.compare")}
@@ -629,7 +636,7 @@ export function PromptEditor(props: {
                       setRestoreFailure(null);
                       setPendingRestore(row);
                     }}
-                    disabled={resetPending || restore.isPending || row.is_active}
+                    disabled={writePending || save.isPending || row.is_active}
                     className={TOOLBAR_BUTTON}
                   >
                     {t("prompts.history.restore")}
@@ -702,6 +709,17 @@ export function PromptEditor(props: {
                   date: formatDate(pendingRestore.created_at, { dateStyle: "medium", timeStyle: "short" }),
                 })}
               </p>
+              {/* The draft is in no history: a restore over unsaved edits
+                  discards them, so the question says so before it is answered. */}
+              {dirty && (
+                <p
+                  data-testid="history-restore-unsaved"
+                  role="alert"
+                  className="mt-2 rounded-[var(--radius-sm)] border border-warning/50 bg-panel p-2 text-meta leading-snug text-foreground"
+                >
+                  {t("prompts.history.restore.unsaved")}
+                </p>
+              )}
             </>
           }
           headingId={restoreTitleId}
