@@ -69,6 +69,8 @@ from app.capabilities.settings.provider_schemas import (
 )
 from app.capabilities.settings.settings_schemas import (
     THEMES,
+    AuthorVoiceProfileRead,
+    AuthorVoiceProfileUpdate,
     JobLaneBusyBody,
     JobLaneBusyDetail,
     KeyUnavailableBody,
@@ -88,6 +90,8 @@ __all__ = [
     "AssignmentRead",
     "AssignmentRefusalsRead",
     "AssignmentUpdate",
+    "AuthorVoiceProfileRead",
+    "AuthorVoiceProfileUpdate",
     "CatalogEntryRead",
     "DefaultProfileBody",
     "DefaultProfileRefusal",

@@ -94,8 +94,8 @@ roadmap's design-debt section.
 | Dossiers | Character and place pages with their relations and sources | `live` | `0` |
 | Sources archive | Uploaded documents, chunked and searchable | `live` | `0` |
 | Create an entity by hand | From the lore graph and from the dossiers, with relations resolved to existing entries | `live` | `1` |
-| Psychological profile | Want, need and lie per character, as dossier fields | `designed` | `2` |
-| Linguistic profile | How a character speaks, as dossier fields | `designed` | `2` |
+| Psychological profile | Want, need and lie per character, as dossier fields | `live` | `2` |
+| Linguistic profile | How a character speaks, as dossier fields | `live` | `2` |
 | Worldbuilding atlas (KB-006) | Geography and cultures as their own surface | `designed` | `3` |
 | Improve an entry (KB-003) | Fill the gaps in an existing entry | `idea` | `3` |
 | Proactive suggestions (KB-005) | Entries offered while writing, not only on extraction | `idea` | `3` |

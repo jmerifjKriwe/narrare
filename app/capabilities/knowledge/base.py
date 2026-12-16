@@ -23,6 +23,7 @@ from app.capabilities.knowledge.repository import (
     RunRepository,
 )
 from app.kernel.contracts.models import Entity, EntityRelation, Novel
+from app.kernel.contracts.voice_profile import VoiceProfileRepository
 from app.kernel.embeddings import AiDisabled, EmbeddingProvider  # noqa: TC001
 from app.kernel.retrieval import PassageRepository
 
@@ -45,6 +46,7 @@ class KnowledgeServiceBase:
         self.relations = RelationRepository(session, user_id)
         self.suggestions = EntitySuggestionRepository(session, user_id)
         self.findings = ConsistencyFindingRepository(session, user_id)
+        self.voice_profiles = VoiceProfileRepository(session, user_id)
         self.runs = RunRepository(session, user_id)
 
     async def _own_novel(self, novel_id: UUID, message: str = "novel not found") -> Novel:

@@ -16,7 +16,11 @@
  * - Autoren-Profil, the profile dirty form (`profileForm.tsx`), with the two
  *   real addresses the user-block menu doors land on: `#profil-sektion`
  *   and `#tagesziel-feld` — a hash navigation focuses the field it names.
- * - Atelier-Standard (#905), the second dirty form
+ * - Stimmprofil (contract 2.3), the third dirty form
+ *   (`AuthorVoiceProfileForm.tsx`): the author's voice at the addressed
+ *   scope — the atelier default or one book's override, picked in the
+ *   section itself — with its own dirty state and diff-only save.
+ * - Atelier-Standard (#905), the next dirty form
  *   (`AtelierDefaultsForm.tsx`): the four wizard answers a new book
  *   inherits, with its own dirty state and explicit diff-only save. The two
  *   forms are independent — a save in one keeps the other's draft — because
@@ -47,6 +51,7 @@ import { useSettings, useTheme } from "@shell/lib/query";
 import { FOCUS, SERIF } from "@shell/ui/card";
 
 import { AtelierDefaultsForm } from "./AtelierDefaultsForm";
+import { AuthorVoiceProfileForm } from "./AuthorVoiceProfileForm";
 import { OfflineNote, ProfileForm } from "./profileForm";
 import { UpdatesSection } from "./UpdatesSection";
 
@@ -307,9 +312,14 @@ export function SettingsPage() {
                   and `#tagesziel-feld` live inside. */}
               <ProfileForm row={settings.data} />
 
-              {/* Atelier-Standard — the second, independent dirty form, in
-                  the Stitch draft's position between the profile and the
-                  offline card. */}
+              {/* Stimmprofil — the third, independent dirty form, in the
+                  draft's position between the profile and the Atelier-
+                  Standard sections: the author's voice at the addressed
+                  scope (atelier default or one book's override). */}
+              <AuthorVoiceProfileForm />
+
+              {/* Atelier-Standard — the independent dirty form after the
+                  voice section, before the offline card. */}
               <AtelierDefaultsForm row={settings.data} />
 
               {/* The update check's interval — one small field after the two

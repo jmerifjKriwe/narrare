@@ -5,7 +5,7 @@ in base.py.
 """
 
 from collections.abc import Sequence  # noqa: TC003
-from typing import NamedTuple
+from typing import NamedTuple, cast
 from uuid import UUID  # noqa: TC003
 
 from sqlalchemy.exc import IntegrityError
@@ -16,6 +16,7 @@ from app.capabilities.knowledge.errors import (
     CrossNovelMergeError,
     DuplicateRelationRowError,
     InvalidRelationError,
+    InvalidVoiceProfileError,
     NotFoundError,
     NovelNotFoundError,
     RelationExistsError,
@@ -30,7 +31,11 @@ from app.capabilities.knowledge.repository import (
     entity_search_text,
     touch_novel,
 )
-from app.capabilities.knowledge.schemas import EntityCreate, EntityUpdate  # noqa: TC001
+from app.capabilities.knowledge.schemas import (  # noqa: TC001
+    EntityCreate,
+    EntityUpdate,
+    VoiceProfileUpdate,
+)
 from app.capabilities.knowledge.validation import (
     clean_labels,
     union_labels,
@@ -39,6 +44,14 @@ from app.capabilities.knowledge.validation import (
     validate_relation_type,
 )
 from app.kernel.contracts.models import MAX_RELATIONS, Entity, EntitySuggestion
+from app.kernel.contracts.voice_profile import (
+    CHARACTER_FIELDS,
+    CORE_FIELDS,
+    VOICE_PROFILE_SHAPE_VERSION,
+    VoiceProfile,
+    apply_voice_changes,
+    validate_subject_fields,
+)
 from app.kernel.db.sqlstate import FOREIGN_KEY_VIOLATION, UNIQUE_VIOLATION
 
 
@@ -246,15 +259,34 @@ class EntityMixin(KnowledgeServiceBase):
         field the body does not carry is not a change, and a carried
         ``null`` content is one (the cleared state, not the skipped field).
         A write that moves the identity words recomputes search_text.
+        Retyping an entity away from character deletes its voice profile
+        in the same transaction: a hidden row that resurrects when the
+        entity is retyped back to character would be worse than the
+        explicit loss on a deliberate retype, which the edit dialog
+        names beforehand when the selected type is no longer character
+        (the delete dialog is not the warning for a retype: the entity
+        itself survives the retype, only its voice profile goes). The
+        type change takes the entity row lock first, so it serialises
+        against a concurrent voice-profile PATCH on the same row (see
+        upsert_voice_profile) — never a profile on a non-character.
 
         Commit and return the entity. Raise NotFoundError if it is absent or
         unowned, or InvalidEntityUpdateError for an invalid name, type, alias
         or tag.
         """
-        entity = await self.entities.get(entity_id)
+        provided = changes.model_fields_set
+        # A type change takes the entity row lock first (the merge's
+        # SELECT ... FOR UPDATE, EntityRepository.locked): it serialises
+        # against a concurrent voice-profile PATCH, which takes the same
+        # lock, so the profile delete below can never race a PATCH that
+        # resurrects the row on a non-character entity. The locked read
+        # is also the fresh type the delete decision reads.
+        if "type" in provided:
+            entity = await self.entities.locked(entity_id)
+        else:
+            entity = await self.entities.get(entity_id)
         if entity is None:
             raise NotFoundError("entity not found")
-        provided = changes.model_fields_set
         # One field at a time, validate and carry together: the
         # assignments are in-memory until the single commit below, so a
         # refusal on any field leaves the row exactly as it was.
@@ -262,6 +294,13 @@ class EntityMixin(KnowledgeServiceBase):
             entity.name = validate_entity_name(changes.name)
         if "type" in provided:
             entity.type = validate_entity_type(changes.type)
+            if entity.type != "character":
+                # The retype ruling (fix round 1): the profile row goes
+                # with the speakerhood, in this same transaction — see
+                # the docstring. A retype back to character starts blank.
+                profile = await self.voice_profiles.by_entity(entity.id)
+                if profile is not None:
+                    await self.session.delete(profile)
         if "aliases" in provided:
             entity.aliases = clean_labels(changes.aliases, "alias")
         if "tags" in provided:
@@ -389,7 +428,14 @@ class EntityMixin(KnowledgeServiceBase):
         (case-insensitively), the source's body is appended under a
         ``## <source name>`` heading when it is non-empty, and the
         survivor's type wins. Then search_text is recomputed for the folded
-        row.
+        row. The source's voice profile folds the same way, before the
+        source row goes: a character survivor with no profile row takes
+        the source row over by re-pointing it, and a survivor that has
+        one keeps its own statements and fills only its empty fields
+        (NULL texts, empty lists) from the source. The one deliberate
+        exception to nothing-dropped: a non-character survivor has no
+        home for a speaker profile, so the source's profile is deleted
+        with the source row.
 
         Both ends are read scoped to the caller: the other user's row is
         the same absence as no row, whichever end of the pair it is. Both
@@ -482,6 +528,7 @@ class EntityMixin(KnowledgeServiceBase):
                 folded if not target.content.strip() else f"{target.content}\n\n{folded}"
             )
         target.search_text = entity_search_text(target.name, target.aliases, target.tags)
+        await self._fold_voice_profile(source, target)
         await self.entities.delete(source)
         # the archive changed three ways — a row gone, its edges re-pointed,
         # its fields folded (D8): the book was written in. The ends share a
@@ -489,3 +536,139 @@ class EntityMixin(KnowledgeServiceBase):
         await touch_novel(self.session, self.user_id, target.novel_id)
         await self.session.commit()
         return target
+
+    async def _fold_voice_profile(self, source: Entity, target: Entity) -> None:
+        """Fold the source's voice profile into the survivor, pre-delete.
+
+        No survivor row takes the source row itself (re-pointed onto the
+        survivor, provenance intact); an existing survivor row keeps
+        every statement it carries and fills only its empty fields —
+        NULL texts and empty lists — from the source. A non-character
+        survivor has no home for the row: it is left to cascade with
+        the source, the merge docstring's stated exception.
+        """
+        if target.type != "character":
+            return
+        source_row = await self.voice_profiles.by_entity(source.id)
+        if source_row is None:
+            return
+        target_row = await self.voice_profiles.by_entity(target.id)
+        if target_row is None:
+            source_row.entity_id = target.id
+            return
+        for field in (*CORE_FIELDS, *CHARACTER_FIELDS):
+            current = getattr(target_row, field)
+            if current is not None and current != []:
+                continue
+            incoming = getattr(source_row, field)
+            if incoming is None or incoming == []:
+                continue
+            setattr(
+                target_row,
+                field,
+                list(cast("list[str]", incoming)) if isinstance(incoming, list) else incoming,
+            )
+
+    async def _character_entity(self, entity_id: UUID) -> Entity:
+        """The owned character entity, or the seam's refusals: 404 when the
+        row is absent or unowned, 400 when it is not a character (D9)."""
+        entity = await self.entities.get(entity_id)
+        if entity is None:
+            raise NotFoundError("entity not found")
+        if entity.type != "character":
+            raise InvalidVoiceProfileError("voice profiles exist only for character entities")
+        return entity
+
+    async def get_voice_profile(self, entity_id: UUID) -> VoiceProfile:
+        """The entity's character voice profile; 404 until a row exists.
+
+        The UI renders the honest blank form on that 404 (G5). Raise
+        NotFoundError for an absent/unowned entity or a missing row, or
+        InvalidVoiceProfileError (400) for a non-character entity.
+        """
+        entity = await self._character_entity(entity_id)
+        row = await self.voice_profiles.by_entity(entity.id)
+        if row is None:
+            raise NotFoundError("voice profile not found")
+        return row
+
+    async def upsert_voice_profile(
+        self, entity_id: UUID, changes: VoiceProfileUpdate
+    ) -> VoiceProfile:
+        """Create or update the character row from the carried fields only.
+
+        novel_id is copied from the entity at creation and never moves;
+        a user PATCH records origin="user"; list fields normalise (trim,
+        drop blanks, dedupe keep-first); blank text clears to NULL.
+        Narrative-extension fields are refused through the kernel
+        validate_subject_fields rule (400), for a character subject as
+        for the entity type itself. Commit and return the row.
+        """
+        # The character check reads the entity under its row lock (the
+        # merge's FOR UPDATE), held through the commit below: a
+        # concurrent retype away from character takes the same lock
+        # (see update_entity), so this write either lands first — and
+        # the retype's profile delete then takes the row just written —
+        # or waits here and refuses 400 on the retyped entity. A
+        # character profile never stands on a non-character entity.
+        entity = await self.entities.locked(entity_id)
+        if entity is None:
+            raise NotFoundError("entity not found")
+        if entity.type != "character":
+            raise InvalidVoiceProfileError("voice profiles exist only for character entities")
+        # Captured now: the race recovery below rolls the session back,
+        # which expires the entity instance.
+        entity_pk = entity.id
+        novel_pk = entity.novel_id
+        provided = changes.model_fields_set
+        try:
+            validate_subject_fields("character", provided)
+        except ValueError as error:
+            raise InvalidVoiceProfileError(str(error)) from None
+        row = await self.voice_profiles.by_entity(entity.id)
+        if row is None:
+            candidate = VoiceProfile(
+                user_id=self.user_id,
+                subject_kind="character",
+                entity_id=entity.id,
+                novel_id=entity.novel_id,
+                origin="user",
+                shape_version=VOICE_PROFILE_SHAPE_VERSION,
+            )
+            self.session.add(candidate)
+            try:
+                async with self.session.begin_nested():
+                    await self.session.flush()
+            except IntegrityError:
+                # A concurrent first PATCH created the row between the
+                # read above and this insert (UNIQUE(entity_id)): roll
+                # the failed flush back, and the winner — committed,
+                # hence visible to the re-read — takes the update below
+                # instead of a 500. One row, both PATCHes' fields,
+                # origin user either way. Under the entity lock above a
+                # competing first PATCH waits before it can insert at
+                # all, so this is the backstop — kept with the author
+                # seam's twin, which has no entity lock to serialise on.
+                await self.session.rollback()
+                row = await self.voice_profiles.by_entity(entity_pk)
+                if row is None:
+                    raise
+                # The rollback released the entity lock: re-take it and
+                # re-read the type fresh, so a retype that landed in the
+                # window refuses here (400) instead of this apply writing
+                # onto a row the retype already deleted.
+                fresh = await self.entities.locked(entity_pk)
+                if fresh is None:
+                    raise NotFoundError("entity not found") from None
+                if fresh.type != "character":
+                    raise InvalidVoiceProfileError(
+                        "voice profiles exist only for character entities"
+                    ) from None
+            else:
+                row = candidate
+        apply_voice_changes(row, provided, changes)
+        row.origin = "user"
+        # the canon gained a voice statement (D8): the book was written in
+        await touch_novel(self.session, self.user_id, novel_pk)
+        await self.session.commit()
+        return row

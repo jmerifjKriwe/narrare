@@ -194,7 +194,7 @@ Documents from the same project are under [`documents/`](documents/):
 |  | [`audio-dictation-voice-to-lore`](screens/io/audio-dictation-voice-to-lore.webp) | Audio- & Diktat-Studio (Voice-to-Lore) | 2988 px |
 | Shell and settings | [`command-palette`](screens/shell/command-palette.webp) | Befehlspalette & Universalsuche (⌘K) | 2048 px |
 |  | [`settings-ai-rules`](screens/shell/settings-ai-rules.webp) | Atelier-Einstellungen (Neuentwurf 2026-11-15) | 2048 px |
-|  | [`settings-allgemein-2`](screens/shell/settings-allgemein-2.html) | Atelier-Einstellungen — Allgemein & Profil (W7-Split 2026-11-21; Hub-Chrome 2026-11-22 — nur HTML, keine Webp) | — |
+|  | [`settings-allgemein-2`](screens/shell/settings-allgemein-2.html) | Atelier-Einstellungen — Allgemein, Profil & Stimmprofil (Hub-Chrome; W7-Split 2026-11-21; Stimmprofil-Fassung owner-approved 2026-12-15 — nur HTML, keine Webp) | — |
 |  | [`settings-ai-rules-2`](screens/shell/settings-ai-rules-2.html) | KI-Regeln & Modell-Architektur (W7-Split 2026-11-21; Hub-Chrome + Ausgabe-Profile 2026-11-22 — nur HTML, keine Webp) | — |
 |  | [`ai-prompts-overrides`](screens/shell/ai-prompts-overrides.webp) | KI-Prompts anpassen (Neuentwurf 2026-11-15; Hub-Chrome-Runde 2026-11-22 ersetzt das HTML — Webp zeigt den Stand 2026-11-15) | 2048 px |
 |  | [`settings-ai-rules-dark`](screens/shell/settings-ai-rules-dark.webp) | Atelier-Einstellungen — Midnight Ink (2026-11-15) | 2048 px |

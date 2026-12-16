@@ -24,7 +24,7 @@ vi.mock("@shell/lib/api/client", async (importOriginal) => {
   };
 });
 import { queryClient, useSettings } from "@shell/lib/query";
-import { useUpdateSettings } from "./settingsQuery";
+import { useUpdateAuthorVoiceProfile, useUpdateSettings } from "./settingsQuery";
 import { apiMock, reply } from "@shell/lib/test/api";
 import { settings } from "@shell/lib/test/fixtures";
 
@@ -150,5 +150,76 @@ describe("useUpdateSettings — the preference write, the novel-update rule", ()
     expect((result.current.error as Error & { detail?: unknown }).detail).toEqual([
       { loc: ["body", "daily_goal_words"], msg: "out of bounds", type: "value_error" },
     ]);
+  });
+});
+const AUTHOR_VOICE_ROW = {
+  id: "v1",
+  user_id: "u1",
+  subject_kind: "author",
+  entity_id: null,
+  novel_id: null,
+  diction: "knapp",
+  syntax_habits: null,
+  rhythm_cadence: null,
+  speech_habits: null,
+  address_forms: null,
+  catchphrases: [],
+  taboo_words: [],
+  example_lines: [],
+  want: null,
+  need: null,
+  lie: null,
+  narrative_person: null,
+  tense: null,
+  pov_habits: null,
+  narrator_distance: null,
+  origin: "user",
+  prompt_key: null,
+  prompt_version: null,
+  shape_version: "voice-profile/1",
+  evidence_span_ids: [],
+  analysis_run_id: null,
+  created_at: "2026-11-18T10:00:00Z",
+  updated_at: "2026-11-18T10:00:00Z",
+};
+
+describe("useUpdateAuthorVoiceProfile — the scope family's invalidation", () => {
+  it("a default-tier write invalidates the whole family (every book scope resolves through it)", async () => {
+    api.PATCH.mockResolvedValue(
+      reply.patch("/api/settings/voice-profile", 200, AUTHOR_VOICE_ROW),
+    );
+    queryClient.setQueryData(["author-voice-profile", "default"], AUTHOR_VOICE_ROW);
+    queryClient.setQueryData(["author-voice-profile", "book-1"], AUTHOR_VOICE_ROW);
+
+    const save = renderHook(() => useUpdateAuthorVoiceProfile(), { wrapper });
+    await save.result.current.mutateAsync({
+      novelId: null,
+      changes: { diction: "knapp" },
+    });
+
+    expect(queryClient.getQueryState(["author-voice-profile", "default"])?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(["author-voice-profile", "book-1"])?.isInvalidated).toBe(true);
+  });
+
+  it("a book write invalidates only its own scope key", async () => {
+    api.PATCH.mockResolvedValue(
+      reply.patch("/api/settings/voice-profile", 200, {
+        ...AUTHOR_VOICE_ROW,
+        novel_id: "book-1",
+      }),
+    );
+    queryClient.setQueryData(["author-voice-profile", "default"], AUTHOR_VOICE_ROW);
+    queryClient.setQueryData(["author-voice-profile", "book-1"], AUTHOR_VOICE_ROW);
+
+    const save = renderHook(() => useUpdateAuthorVoiceProfile(), { wrapper });
+    await save.result.current.mutateAsync({
+      novelId: "book-1",
+      changes: { diction: "dieses Buch" },
+    });
+
+    expect(queryClient.getQueryState(["author-voice-profile", "book-1"])?.isInvalidated).toBe(true);
+    expect(
+      queryClient.getQueryState(["author-voice-profile", "default"])?.isInvalidated,
+    ).toBe(false);
   });
 });

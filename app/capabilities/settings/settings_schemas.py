@@ -18,6 +18,10 @@ from app.kernel.contracts.models import (
     WORD_GOAL_MAX,
     WORD_GOAL_MIN,
 )
+from app.kernel.contracts.voice_profile_schemas import (
+    VoiceProfileReadBase,
+    VoiceProfileUpdateBase,
+)
 from app.kernel.language_tag import LANGUAGE_TAG_MAX_LENGTH
 from app.kernel.updates.constants import (
     UPDATE_CHECK_INTERVAL_DEFAULT,
@@ -236,6 +240,32 @@ class SettingsUpdate(BaseModel):
         if not self.model_fields_set:
             raise ValueError("the settings patch names no field")
         return self
+
+
+class AuthorVoiceProfileRead(VoiceProfileReadBase):
+    """The author subject's row (contract 2.3): the shared core plus the
+    narrative extension, with the provenance block every row carries. The
+    psychological fields ride as their stored NULLs — the shape is the
+    kernel's one row shape, identical to the character read's. novel_id
+    NULL is the user-wide default; a resolved per-novel read may answer
+    the default row, so the row's own scope is the honest answer here.
+    The field block lives once in the kernel contract
+    (``voice_profile_schemas``); this seam keeps its own name."""
+
+
+class AuthorVoiceProfileUpdate(VoiceProfileUpdateBase):
+    """The author PATCH body: editable fields only, meta read-only.
+
+    Origin, prompt, shape, evidence and run facts are not carried here:
+    a client sending them changes nothing, and a user PATCH records
+    origin="user" (spec 5.4). The psychological fields (want/need/lie)
+    ARE carried — deliberately, mirroring the character seam's choice —
+    so the service can refuse them for an author subject through the
+    kernel validate_subject_fields rule (400), never silently ignore
+    them. model_fields_set tells a carried change from a missing one.
+    The field block is the kernel contract's
+    (``voice_profile_schemas``); this seam keeps its own name.
+    """
 
 
 class SettingsThemeRead(BaseModel):
