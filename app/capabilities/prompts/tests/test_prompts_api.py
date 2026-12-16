@@ -9,7 +9,7 @@ land, the loser as the update, never a 500.
 """
 
 import asyncio
-from contextlib import suppress
+from time import monotonic
 from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
 
@@ -431,27 +431,33 @@ async def test_a_novel_id_of_another_user_is_a_named_422() -> None:
 # --- the atomic upsert ------------------------------------------------------
 
 
-async def test_two_saves_racing_on_an_empty_scope_both_land(
-    monkeypatch: pytest.MonkeyPatch,
+async def _waiting_advisory_locks() -> int:
+    """The advisory locks some transaction is waiting for right now."""
+    async with Session() as session:
+        waiting = await session.scalar(
+            text("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted")
+        )
+    return int(waiting or 0)
+
+
+async def _race_two_saves(
+    monkeypatch: pytest.MonkeyPatch, *, before: str | None, held: str, blocked: str
 ) -> None:
-    """The stale-read window: the loser of the read lands as the update, never a 500.
+    """Freeze one save right after its scope read while a sibling save starts.
 
-    The loser's scope read is held on its empty result — provably, before the
-    sibling may save — and released only after the sibling's commit; the save
-    must then still land, one row, no ``IntegrityError``. The atomic upsert
-    issues no scope read at all, so on it the hold never engages (the wait
-    times out quietly) and the two saves simply land one after the other —
-    the assertion is theirs either way. Real ASGI requests serialize too
-    narrowly to hit this window on demand, so the read is held, the way the
-    settings suite freezes its create race.
+    The frozen session has taken the scope's advisory lock and read the
+    override; the sibling's save then has to wait on that lock — observed in
+    ``pg_locks`` — and resumes on the committed text once the frozen save
+    lands. Real ASGI requests serialize too narrowly to hit this window on
+    demand, so the read is held, the way the settings suite freezes its
+    create race.
     """
-
     from app.kernel.prompts.models import PromptTemplateRepository
 
-    original_row = PromptTemplateRepository._row  # pyright: ignore[reportPrivateUsage]  the frozen read is the seam the old save read through
-    stale_sessions: list[AsyncSession] = []
+    original_row = PromptTemplateRepository._row  # pyright: ignore[reportPrivateUsage]  the frozen read is the seam the save reads through
+    frozen: list[AsyncSession] = []
     read_held = asyncio.Event()
-    sibling_done = asyncio.Event()
+    release = asyncio.Event()
 
     async def held_row(
         self: PromptTemplateRepository,
@@ -461,31 +467,87 @@ async def test_two_saves_racing_on_an_empty_scope_both_land(
         fresh: bool = False,
     ) -> object:
         snapshot = await original_row(self, prompt_key, novel_id, fresh=fresh)
-        if stale_sessions and self.session is stale_sessions[0] and snapshot is None:
-            # Only the stale read waits: the atomic save's re-read after its
-            # upsert already sees a row and must pass through untouched.
+        if frozen and self.session is frozen[0] and not read_held.is_set():
+            # Only the frozen save's first read waits; its re-read after the
+            # upsert already stands past the decision.
             read_held.set()
-            await sibling_done.wait()
+            await release.wait()
         return snapshot
 
     monkeypatch.setattr(PromptTemplateRepository, "_row", held_row)
 
-    async with Session() as stale, Session() as sibling:
-        stale_sessions.append(stale)
-        stale_save = asyncio.create_task(
-            PromptService(stale, LOCAL_USER_ID).save(CONTINUATION, "the stale save", None)
+    if before is not None:
+        async with Session() as seed:
+            await PromptService(seed, LOCAL_USER_ID).save(CONTINUATION, before, None)
+
+    async with Session() as first, Session() as second:
+        frozen.append(first)
+        first_save = asyncio.create_task(
+            PromptService(first, LOCAL_USER_ID).save(CONTINUATION, held, None)
         )
-        # No read, no window: on the atomic upsert the hold never engages
-        # and the wait times out quietly.
-        with suppress(TimeoutError):
-            await asyncio.wait_for(read_held.wait(), 1)
-        await PromptService(sibling, LOCAL_USER_ID).save(CONTINUATION, "the fresh save", None)
-        sibling_done.set()
-        await asyncio.wait_for(stale_save, 10)
+        await asyncio.wait_for(read_held.wait(), 5)
+        second_save = asyncio.create_task(
+            PromptService(second, LOCAL_USER_ID).save(CONTINUATION, blocked, None)
+        )
+        deadline = monotonic() + 5
+        while await _waiting_advisory_locks() == 0:
+            assert monotonic() < deadline, "the sibling save never waited on the scope lock"
+            await asyncio.sleep(0.05)
+        assert not second_save.done()  # held at the lock, not merely slow
+        release.set()
+        await asyncio.wait_for(first_save, 10)
+        await asyncio.wait_for(second_save, 10)
+
+
+async def _revision_contents() -> list[str]:
+    """The continuation key's global revision texts, newest first."""
+    async with Session() as session:
+        rows = await PromptRevisionRepository(session, LOCAL_USER_ID).list_for(CONTINUATION, None)
+    return [row.content for row in rows]
+
+
+async def test_two_saves_racing_on_an_empty_scope_land_in_order_and_leave_two_revisions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Both saves land — one row, never a 500 — each change with its revision.
+
+    The second save waits for the first one's commit and lands as the
+    update, so the final row is the later save's, deterministically.
+    """
+    await _race_two_saves(
+        monkeypatch, before=None, held="the first save", blocked="the second save"
+    )
 
     rows = await _rows()
     assert len(rows) == 1
-    assert rows[0][2] in ("the stale save", "the fresh save")
+    assert rows[0][2] == "the second save"
+    assert await _revision_contents() == ["the second save", "the first save"]
+
+
+async def test_a_save_that_reverts_a_racing_change_leaves_its_revision(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A save writing the text it read must still record the change it makes.
+
+    Both saves read ``start``; the frozen one commits ``held`` first. The
+    sibling writes ``start`` again — a real change against the committed
+    text — and its revision must exist, or the history ends at ``held``
+    with no active entry.
+    """
+    await _race_two_saves(monkeypatch, before="start", held="held", blocked="start")
+
+    rows = await _rows()
+    assert rows[0][2] == "start"
+    assert await _revision_contents() == ["start", "held", "start"]
+
+
+async def test_racing_saves_of_the_same_text_leave_one_new_revision(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The second save finds its own text already in force: nothing to record."""
+    await _race_two_saves(monkeypatch, before="start", held="held", blocked="held")
+
+    assert await _revision_contents() == ["held", "start"]
 
 
 # --- revision history: list, compare, restore ------------------------------

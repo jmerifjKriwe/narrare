@@ -176,6 +176,26 @@ class PromptTemplateRepository(ScopedRepository[PromptTemplate]):
             return novel_row
         return next((row for row in rows if row.novel_id is None), None)
 
+    async def _lock_scope(self, prompt_key: str, novel_id: UUID | None) -> None:
+        """Serialize the scope's saves for the rest of the caller's transaction.
+
+        The lock is transaction-scoped: the caller's commit or rollback
+        releases it. A save reads the override, upserts it and decides its
+        revision under this lock, so two saves on one scope take turns — the
+        later one decides against the text the earlier one committed, never
+        against a snapshot read before the other's write. A different scope
+        is never delayed, so the lock is per subject, not a global mutex.
+        """
+        await self.session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:lane, 0))"),
+            {
+                "lane": (
+                    f"prompt-override:{self.user_id}:"
+                    f"{novel_id if novel_id is not None else 'global'}:{prompt_key}"
+                )
+            },
+        )
+
     async def save(
         self,
         prompt_key: str,
@@ -189,13 +209,15 @@ class PromptTemplateRepository(ScopedRepository[PromptTemplate]):
 
         One statement: ``insert ... on_conflict_do_update`` against the
         scope's constraint — the three-column constraint for a novel, the
-        partial index for the global tier, where NULL is distinct. Two
-        concurrent saves on an empty scope then serialize at the database:
-        the later one takes the update path instead of drawing an
-        ``IntegrityError`` from its flush, so a double submit or a true race
-        is one saved row, never a 500. The commit stays with the caller, as
-        everywhere.
+        partial index for the global tier, where NULL is distinct, so a
+        double submit or a true race is one saved row, never a 500. The
+        scope's read, the upsert and the revision decision run under the
+        scope's advisory lock (``_lock_scope``): two saves take turns, and
+        the later one records its revision against the text the earlier one
+        committed. The commit stays with the caller, as everywhere — and it
+        is what releases the lock.
         """
+        await self._lock_scope(prompt_key, novel_id)
         previous = await self._row(prompt_key, novel_id, fresh=True)
         previous_content = previous.content if previous is not None else None
         values: dict[str, object] = {
