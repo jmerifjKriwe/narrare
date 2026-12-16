@@ -404,21 +404,27 @@ async def _patch_novel(novel_id: UUID, payload: dict[str, object]) -> tuple[int,
         return response.status_code, body
 
 
-async def _some_backend_waits_on_a_lock(task: asyncio.Task[object]) -> bool:
-    """Whether any backend waits on a row lock (the HTTP door's session is
-    pool-owned, so no pid names it — the test DB has one client)."""
-    async with Session() as probe:
-        for _ in range(300):
-            if task.done():
-                return False
-            waiting = await probe.scalar(
-                text(
-                    "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock')"
-                )
-            )
-            if waiting:
-                return True
-            await asyncio.sleep(0.01)
+async def _backend_waits_on_writer(blocker_pid: int, task: asyncio.Task[object]) -> bool:
+    """Find the pool-owned HTTP session by the writer it is waiting for."""
+    statement = text(
+        """
+        SELECT EXISTS (
+            SELECT 1 FROM pg_stat_activity
+            WHERE datname = current_database()
+              AND wait_event_type = 'Lock'
+              AND :blocker_pid = ANY(pg_blocking_pids(pid))
+        )
+        """
+    )
+    for _ in range(300):
+        if task.done():
+            return False
+        # PostgreSQL keeps the activity snapshot until the probe transaction ends.
+        async with Session() as probe:
+            waiting = await probe.scalar(statement, {"blocker_pid": blocker_pid})
+        if waiting:
+            return True
+        await asyncio.sleep(0.01)
     return False
 
 
@@ -642,8 +648,9 @@ async def test_an_unlink_waits_for_a_concurrent_overlay_create(
     writing's public HTTP door (fix round 3, L2: no cross-capability
     service import in either suite)."""
     _series_id, _vol1_id, vol2_id, canon_id = await _seed_race()
-    async with Session() as session_a:
+    async with Session() as session_a, asyncio.TaskGroup() as requests:
         service_a = KnowledgeService(session_a, LOCAL_USER_ID, FakeEmbeddingProvider())
+        blocker_pid = await session_a.scalar(text("SELECT pg_backend_pid()"))
         task: asyncio.Task[tuple[int, dict[str, object]]] | None = None
         original_locked = EntityRepository.locked
 
@@ -652,8 +659,8 @@ async def test_an_unlink_waits_for_a_concurrent_overlay_create(
             row = await original_locked(self, entity_id)
             if self.session is not session_a or task is not None:
                 return row
-            task = asyncio.create_task(_patch_novel(vol2_id, {"series_id": None}))
-            assert await _some_backend_waits_on_a_lock(task), (
+            task = requests.create_task(_patch_novel(vol2_id, {"series_id": None}))
+            assert await _backend_waits_on_writer(blocker_pid, task), (
                 "the unlink never waited on the overlay create's novel lock"
             )
             assert not task.done(), "the unlink completed inside the overlay create's lock"
@@ -746,8 +753,9 @@ async def test_a_voice_tier_toggle_waits_for_a_concurrent_overlay_create(
     membership/tier changes and canon-reference creation share the one
     novel-row serialization."""
     _series_id, _vol1_id, vol2_id, canon_id = await _seed_race()
-    async with Session() as session_a:
+    async with Session() as session_a, asyncio.TaskGroup() as requests:
         service_a = KnowledgeService(session_a, LOCAL_USER_ID, FakeEmbeddingProvider())
+        blocker_pid = await session_a.scalar(text("SELECT pg_backend_pid()"))
         task: asyncio.Task[tuple[int, dict[str, object]]] | None = None
         original_locked = EntityRepository.locked
 
@@ -756,8 +764,8 @@ async def test_a_voice_tier_toggle_waits_for_a_concurrent_overlay_create(
             row = await original_locked(self, entity_id)
             if self.session is not session_a or task is not None:
                 return row
-            task = asyncio.create_task(_patch_novel(vol2_id, {"inherit_series_voice": False}))
-            assert await _some_backend_waits_on_a_lock(task), (
+            task = requests.create_task(_patch_novel(vol2_id, {"inherit_series_voice": False}))
+            assert await _backend_waits_on_writer(blocker_pid, task), (
                 "the tier toggle never waited on the overlay create's novel lock"
             )
             assert not task.done(), "the tier toggle completed inside the overlay create's lock"
@@ -987,8 +995,9 @@ async def test_an_unlink_waits_for_a_concurrent_relation_create(
         await session.commit()
         plain_id = plain.id
 
-    async with Session() as session_a:
+    async with Session() as session_a, asyncio.TaskGroup() as requests:
         service_a = KnowledgeService(session_a, LOCAL_USER_ID, FakeEmbeddingProvider())
+        blocker_pid = await session_a.scalar(text("SELECT pg_backend_pid()"))
         task: asyncio.Task[tuple[int, dict[str, object]]] | None = None
         original_lock_end = EntityRepository.lock_end
         triggered = [False]
@@ -999,8 +1008,8 @@ async def test_an_unlink_waits_for_a_concurrent_relation_create(
             if self.session is not session_a or triggered[0]:
                 return row
             triggered[0] = True
-            task = asyncio.create_task(_patch_novel(vol2_id, {"series_id": None}))
-            assert await _some_backend_waits_on_a_lock(task), (
+            task = requests.create_task(_patch_novel(vol2_id, {"series_id": None}))
+            assert await _backend_waits_on_writer(blocker_pid, task), (
                 "the unlink never waited on the relation create's novel lock"
             )
             assert not task.done(), "the unlink completed inside the relation create's lock"
