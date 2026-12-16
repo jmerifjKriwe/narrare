@@ -50,6 +50,11 @@ Each screen is a pair in `screens/<area>/`:
   dark; git history keeps them. The assistant carries the owner-set name
   Narratrix (2026-12-11). The round's checkpoint decisions and gap ledger:
   [`gaps/2026-12-11-free-chat.md`](gaps/2026-12-11-free-chat.md).
+  The 2026-12-16 notes round adds the global scratchpad draft — `scratchpad`,
+  each light and dark (`screens/notes/`): a novel-free home for thoughts
+  (list, type/tag filters, Markdown editor with Write/Preview toggle). The
+  draft's invented top-bar badge is not part of the production shell. Spec:
+  [`2026-12-12-notes-scratchpad-design.md`](../../superpowers/specs/2026-12-12-notes-scratchpad-design.md).
   The 2026-11-14 `cover-system` sheet is a clarification of the cover object, not
   a screen template: Stitch offers it only as a downscaled export (412×1600 of a
   2560×9934 desktop canvas), so its preview is a thumbnail and the HTML is the
@@ -200,6 +205,8 @@ Documents from the same project are under [`documents/`](documents/):
 |  | [`chrome-rail-topbar`](screens/shell/chrome-rail-topbar.webp) | App-weite Chrome: Rail + Topbar, inkl. Sprach-Varianten A/B — entschieden: A (Korrektur 2026-11-16: ehrliche Autosave-Sublabels) | 4794 px |
 |  | [`chrome-rail-topbar-dark`](screens/shell/chrome-rail-topbar-dark.webp) | App-weite Chrome: Rail + Topbar (Midnight Ink; Korrektur 2026-11-16: ehrliche Autosave-Sublabels) | 4590 px |
 | Mobile | [`pocket-quick-capture`](screens/mobile/pocket-quick-capture.webp) | Narrare Pocket — Unterwegs-Studio & Quick Capture | 3238 px |
+| Notes | [`scratchpad`](screens/notes/scratchpad.webp) | Notes — globaler Scratchpad außerhalb jedes Romans (Runde 2026-12-16) | 2048 px |
+|  | [`scratchpad-dark`](screens/notes/scratchpad-dark.webp) | Notes — Midnight Ink (Runde 2026-12-16) | 2048 px |
 
 The Stitch screens above are design evidence, not product captures: they record
 the proposal the shell was drawn from, and the running application is the

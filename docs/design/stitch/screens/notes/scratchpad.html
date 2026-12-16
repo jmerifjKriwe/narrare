@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+
+<html lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Narrare — Notes</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "surface-container-highest": "#e9e1d9",
+            "outline-variant": "#d8c2b9",
+            "error-container": "#ffdad6",
+            "border-dark": "#35332D",
+            "area-chat": "#3A637B",
+            "on-tertiary-container": "#eead78",
+            "on-secondary-fixed": "#2a170f",
+            "tertiary-container": "#6e3f14",
+            "on-primary": "#ffffff",
+            "bg-panel-light": "#FDFCF9",
+            "rule-light": "#EEEBE5",
+            "surface-bright": "#fff8f2",
+            "on-primary-fixed-variant": "#6f371c",
+            "on-secondary-fixed-variant": "#5a4137",
+            "inverse-surface": "#33302b",
+            "outline": "#86736c",
+            "border-light": "#E0DEDA",
+            "background": "#fff8f2",
+            "surface-container-low": "#faf2ea",
+            "on-tertiary-fixed": "#2f1500",
+            "primary-fixed-dim": "#ffb695",
+            "surface-variant": "#e9e1d9",
+            "secondary-fixed": "#ffdbce",
+            "surface-container-high": "#eee7df",
+            "rule-dark": "#302D28",
+            "bg-canvas-dark": "#16140F",
+            "on-primary-fixed": "#351000",
+            "area-knowledge": "#606127",
+            "error": "#ba1a1a",
+            "primary-fixed": "#ffdbcc",
+            "surface-tint": "#8c4e30",
+            "bg-soft-light": "#EFEBE2",
+            "tertiary-fixed-dim": "#fcb882",
+            "tertiary-fixed": "#ffdcc3",
+            "on-secondary-container": "#795c52",
+            "bg-soft-dark": "#2C2922",
+            "bg-panel-dark": "#1C1914",
+            "primary": "#58250b",
+            "on-error-container": "#93000a",
+            "on-surface-variant": "#53433d",
+            "inverse-on-surface": "#f7f0e7",
+            "on-tertiary-fixed-variant": "#693c10",
+            "state-warning": "#9A6100",
+            "surface-container-lowest": "#ffffff",
+            "cover-ink": "#24211C",
+            "secondary": "#74584e",
+            "tertiary": "#522900",
+            "surface": "#fff8f2",
+            "bg-canvas-light": "#F6F3ED",
+            "area-writing": "#914F2F",
+            "amber-focus": "#8F4622",
+            "state-success": "#21763C",
+            "primary-container": "#743b1f",
+            "secondary-container": "#fed8ca",
+            "text-foreground-dark": "#DFDEDA",
+            "inverse-primary": "#ffb695",
+            "secondary-fixed-dim": "#e3bfb2",
+            "on-tertiary": "#ffffff",
+            "on-surface": "#1e1b16",
+            "on-secondary": "#ffffff",
+            "amber-focus-dark": "#F2AD73",
+            "text-muted-light": "#6E6B65",
+            "surface-dim": "#e0d9d1",
+            "cover-pale": "#EEEBE5",
+            "on-primary-container": "#f8a884",
+            "on-background": "#1e1b16",
+            "area-planning": "#834D7E",
+            "on-error": "#ffffff",
+            "text-muted-dark": "#89867F",
+            "bg-card-dark": "#211F1A",
+            "surface-container": "#f4ede4",
+            "cover-sepia": "#743B1F",
+            "state-danger": "#AC3031",
+            "bg-card-light": "#FFFFFF",
+            "area-settings": "#5A5549"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "rail-collapsed": "3rem",
+            "margin": "1.5rem",
+            "space-xl": "2rem",
+            "container-max": "75rem",
+            "prose-max-width": "34rem",
+            "space-xs": "0.25rem",
+            "space-lg": "1.5rem",
+            "space-md": "1rem",
+            "rail-expanded": "10.5rem",
+            "space-sm": "0.5rem",
+            "dock-width": "21rem",
+            "gutter": "1rem"
+          },
+          "fontFamily": {
+            "body-default": ["Plus Jakarta Sans"],
+            "prose-heading-2": ["EB Garamond"],
+            "headline-emph": ["Plus Jakarta Sans"],
+            "prose-editorial": ["EB Garamond"],
+            "headline-hero": ["Plus Jakarta Sans"],
+            "meta-default": ["Plus Jakarta Sans"],
+            "headline-title": ["Plus Jakarta Sans"],
+            "label-default": ["Plus Jakarta Sans"],
+            "eyebrow-tracked": ["Plus Jakarta Sans"],
+            "prose-heading-1": ["EB Garamond"]
+          },
+          "fontSize": {
+            "body-default": ["14px", { "lineHeight": "22px", "fontWeight": "400" }],
+            "prose-heading-2": ["21px", { "lineHeight": "28px", "fontWeight": "600" }],
+            "headline-emph": ["15px", { "lineHeight": "22px", "fontWeight": "600" }],
+            "prose-editorial": ["18px", { "lineHeight": "31.5px", "letterSpacing": "0.01em", "fontWeight": "400" }],
+            "headline-hero": ["28px", { "lineHeight": "32px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "meta-default": ["12px", { "lineHeight": "17px", "fontWeight": "400" }],
+            "headline-title": ["20px", { "lineHeight": "26px", "letterSpacing": "-0.015em", "fontWeight": "600" }],
+            "label-default": ["13px", { "lineHeight": "18px", "fontWeight": "500" }],
+            "eyebrow-tracked": ["11px", { "lineHeight": "16px", "letterSpacing": "0.08em", "fontWeight": "600" }],
+            "prose-heading-1": ["26px", { "lineHeight": "34px", "letterSpacing": "-0.01em", "fontWeight": "600" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+      font-size: 20px;
+      line-height: 1;
+      user-select: none;
+    }
+    .card-shadow {
+      box-shadow: 0 1px 3px 0 rgba(44, 24, 16, 0.05), 0 1px 2px -1px rgba(44, 24, 16, 0.03);
+    }
+    .focus-ring:focus {
+      outline: none;
+      border-color: #8F4622;
+      box-shadow: 0 0 0 2px rgba(143, 70, 34, 0.18);
+    }
+    .line-clamp-2 {
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    /* Custom subtle scrollbars */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #E0DEDA;
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #d8c2b9;
+    }
+  </style>
+</head>
+<body class="bg-bg-canvas-light text-on-surface font-body-default text-body-default antialiased h-screen flex overflow-hidden selection:bg-secondary-container selection:text-on-secondary-fixed">
+<!-- Left Icon Rail (64px) -->
+<aside class="w-16 shrink-0 h-screen bg-bg-panel-light border-r border-border-light flex flex-col items-center justify-between py-4 z-30">
+<div class="flex flex-col items-center gap-5 w-full">
+<!-- Brand Monogram Seal -->
+<a class="w-9 h-9 rounded-lg border border-border-light bg-bg-card-light flex items-center justify-center text-primary font-prose-heading-2 text-prose-heading-2 card-shadow" href="#" title="Narrare">
+        N
+      </a>
+<!-- Navigation Doors -->
+<nav aria-label="Primary Navigation" class="flex flex-col items-center gap-1.5 w-full px-2">
+<a class="w-11 h-11 rounded-lg flex items-center justify-center text-text-muted-light hover:bg-bg-soft-light hover:text-on-surface transition-colors duration-150" href="#" title="Bookshelf">
+<span class="material-symbols-outlined">menu_book</span>
+</a>
+<a class="w-11 h-11 rounded-lg flex items-center justify-center text-text-muted-light hover:bg-bg-soft-light hover:text-on-surface transition-colors duration-150" href="#" title="Editor">
+<span class="material-symbols-outlined">edit_note</span>
+</a>
+<a class="w-11 h-11 rounded-lg flex items-center justify-center text-text-muted-light hover:bg-bg-soft-light hover:text-on-surface transition-colors duration-150" href="#" title="Knowledge">
+<span class="material-symbols-outlined">hub</span>
+</a>
+<a class="w-11 h-11 rounded-lg flex items-center justify-center text-text-muted-light hover:bg-bg-soft-light hover:text-on-surface transition-colors duration-150" href="#" title="Planning">
+<span class="material-symbols-outlined">calendar_view_day</span>
+</a>
+<a aria-current="page" class="w-11 h-11 rounded-lg flex items-center justify-center bg-secondary-container text-on-secondary-container transition-colors duration-150" href="#" title="Notes">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 1;">sticky_note_2</span>
+</a>
+<a class="w-11 h-11 rounded-lg flex items-center justify-center text-text-muted-light hover:bg-bg-soft-light hover:text-on-surface transition-colors duration-150" href="#" title="Settings">
+<span class="material-symbols-outlined">tune</span>
+</a>
+</nav>
+</div>
+<!-- Bottom Utility -->
+<div class="flex flex-col items-center gap-2 w-full px-2">
+<button class="w-11 h-11 rounded-lg flex items-center justify-center text-text-muted-light hover:bg-bg-soft-light hover:text-on-surface transition-colors duration-150" title="Keyboard Shortcuts" type="button">
+<span class="material-symbols-outlined">keyboard</span>
+</button>
+</div>
+</aside>
+<!-- Main Shell Column -->
+<div class="flex-1 flex flex-col min-w-0 h-screen overflow-hidden">
+<!-- Top Bar (56px) -->
+<header class="h-14 shrink-0 bg-bg-panel-light border-b border-border-light px-6 flex items-center justify-between z-20">
+<div class="flex items-center gap-2 font-label-default text-label-default">
+<span class="text-primary font-prose-heading-2 text-prose-heading-2 tracking-tight">Narrare</span>
+<span class="text-text-muted-light">/</span>
+<span class="text-on-surface font-medium">Notes</span>
+</div>
+<div class="flex items-center gap-2">
+<span class="font-meta-default text-meta-default text-text-muted-light hidden sm:inline-flex items-center gap-1.5 px-2 py-1 rounded bg-bg-soft-light border border-border-light">
+<span class="w-1.5 h-1.5 rounded-full bg-state-success"></span>
+          Local vault synced
+        </span>
+</div>
+</header>
+<!-- Two-Column Workbench: Notes List + Right Editor Panel -->
+<div class="flex-1 flex min-h-0 overflow-hidden">
+<!-- Left/Center Column: Notes List -->
+<main class="flex-1 min-w-0 flex flex-col bg-bg-canvas-light overflow-y-auto">
+<div class="max-w-3xl w-full mx-auto px-8 py-8 flex flex-col gap-6">
+<!-- Page Heading -->
+<div class="flex flex-col gap-1">
+<h1 class="font-prose-heading-1 text-prose-heading-1 text-on-surface">Notes</h1>
+<p class="font-body-default text-body-default text-text-muted-light">Global scratchpad — notes belong to no novel.</p>
+</div>
+<!-- Controls Bar -->
+<div class="flex flex-col gap-3 pb-4 border-b border-rule-light">
+<!-- Top Row: Search, Tag Filter, New Note CTA -->
+<div class="flex flex-wrap items-center gap-2.5">
+<div class="relative flex-1 min-w-[180px]">
+<span class="material-symbols-outlined absolute left-2.5 top-1/2 -translate-y-1/2 text-text-muted-light pointer-events-none" style="font-size: 16px;">search</span>
+<input class="w-full h-7 pl-8 pr-2.5 bg-bg-card-light border border-border-light rounded-lg font-body-default text-body-default text-on-surface placeholder:text-text-muted-light focus-ring transition-colors" id="search-input" placeholder="Search notes..." type="text"/>
+</div>
+<div class="relative w-44">
+<span class="material-symbols-outlined absolute left-2.5 top-1/2 -translate-y-1/2 text-text-muted-light pointer-events-none" style="font-size: 16px;">sell</span>
+<input class="w-full h-7 pl-8 pr-2.5 bg-bg-card-light border border-border-light rounded-lg font-body-default text-body-default text-on-surface placeholder:text-text-muted-light focus-ring transition-colors" id="tag-filter-input" placeholder="Filter by tag..." type="text"/>
+</div>
+<button class="h-7 px-3 bg-primary-container text-on-primary rounded-lg font-label-default text-label-default inline-flex items-center gap-1.5 hover:bg-primary transition-colors focus:outline-none focus:ring-2 focus:ring-amber-focus focus:ring-offset-1" id="new-note-btn" type="button">
+<span class="material-symbols-outlined" style="font-size: 16px;">add</span>
+                New note
+              </button>
+</div>
+<!-- Bottom Row: Type Filter Chips -->
+<div aria-label="Filter by note type" class="flex flex-wrap items-center gap-1.5" id="type-filter-bar" role="group">
+<button class="type-chip h-6 px-2.5 rounded-lg font-label-default text-meta-default bg-primary-container text-on-primary transition-colors" data-type="All" type="button">All</button>
+<button class="type-chip h-6 px-2.5 rounded-lg font-label-default text-meta-default bg-bg-card-light border border-border-light text-text-muted-light hover:bg-bg-soft-light hover:text-on-surface transition-colors" data-type="Idea" type="button">Idea</button>
+<button class="type-chip h-6 px-2.5 rounded-lg font-label-default text-meta-default bg-bg-card-light border border-border-light text-text-muted-light hover:bg-bg-soft-light hover:text-on-surface transition-colors" data-type="Concept" type="button">Concept</button>
+<button class="type-chip h-6 px-2.5 rounded-lg font-label-default text-meta-default bg-bg-card-light border border-border-light text-text-muted-light hover:bg-bg-soft-light hover:text-on-surface transition-colors" data-type="Question" type="button">Question</button>
+<button class="type-chip h-6 px-2.5 rounded-lg font-label-default text-meta-default bg-bg-card-light border border-border-light text-text-muted-light hover:bg-bg-soft-light hover:text-on-surface transition-colors" data-type="Other" type="button">Other</button>
+</div>
+</div>
+<!-- Notes List -->
+<div class="flex flex-col gap-3" id="notes-list">
+<!-- Rendered by JS -->
+</div>
+</div>
+</main>
+<!-- Right Editor Panel (Selected Note) -->
+<aside class="w-[420px] xl:w-[460px] shrink-0 bg-bg-panel-light border-l border-border-light flex flex-col h-full overflow-hidden">
+<div class="flex-1 overflow-y-auto px-6 py-6 flex flex-col gap-5">
+<!-- Title Input -->
+<div class="flex flex-col gap-1.5">
+<label class="font-label-default text-label-default text-on-surface-variant" for="editor-title">Title (optional)</label>
+<input class="w-full h-7 px-2 bg-bg-card-light border border-border-light rounded-lg font-body-default text-body-default text-on-surface placeholder:text-text-muted-light focus-ring transition-colors" id="editor-title" placeholder="Untitled note" type="text"/>
+</div>
+<!-- Type & Tags Row -->
+<div class="grid grid-cols-2 gap-3">
+<div class="flex flex-col gap-1.5">
+<label class="font-label-default text-label-default text-on-surface-variant" for="editor-type">Type</label>
+<div class="relative">
+<select class="w-full pl-2 pr-7 bg-bg-card-light border border-border-light rounded-lg font-body-default text-body-default text-on-surface appearance-none focus-ring transition-colors cursor-pointer h-9" id="editor-type" style="line-height: 1.5;">
+<option value="Idea">Idea</option>
+<option value="Concept">Concept</option>
+<option value="Question">Question</option>
+<option value="Other">Other</option>
+</select>
+<span class="material-symbols-outlined absolute right-1.5 top-1/2 -translate-y-1/2 text-text-muted-light pointer-events-none" style="font-size: 16px;">expand_more</span>
+</div>
+</div>
+<div class="flex flex-col gap-1.5">
+<label class="font-label-default text-label-default text-on-surface-variant" for="editor-tags">Tags</label>
+<input class="w-full h-7 px-2 bg-bg-card-light border border-border-light rounded-lg font-body-default text-body-default text-on-surface placeholder:text-text-muted-light focus-ring transition-colors" id="editor-tags" placeholder="structure, dialogue" type="text"/>
+</div>
+</div>
+<!-- Markdown Editor Area with Write / Preview Toggle -->
+<div class="flex-1 flex flex-col gap-2 min-h-[280px]">
+<div class="flex items-center justify-between">
+<span class="font-label-default text-label-default text-on-surface-variant">Markdown</span>
+<div aria-label="Editor mode" class="inline-flex p-0.5 rounded-lg bg-bg-soft-light border border-border-light" role="tablist">
+<button aria-selected="true" class="h-6 px-2.5 rounded font-label-default text-meta-default bg-bg-card-light text-on-surface card-shadow transition-colors" id="mode-write-btn" role="tab" type="button">
+                  Write
+                </button>
+<button aria-selected="false" class="h-6 px-2.5 rounded font-label-default text-meta-default text-text-muted-light hover:text-on-surface transition-colors" id="mode-preview-btn" role="tab" type="button">
+                  Preview
+                </button>
+</div>
+</div>
+<!-- Write Mode Textarea -->
+<textarea class="flex-1 w-full p-3 bg-bg-card-light border border-border-light rounded-lg font-prose-editorial text-prose-editorial text-on-surface placeholder:text-text-muted-light resize-none focus-ring transition-colors" id="editor-body" placeholder="Write your note in Markdown..."></textarea>
+<!-- Preview Mode Container -->
+<div class="hidden flex-1 w-full p-4 bg-bg-card-light border border-border-light rounded-lg font-prose-editorial text-prose-editorial text-on-surface overflow-y-auto space-y-3" id="editor-preview"></div>
+</div>
+</div>
+<!-- Footer Actions -->
+<div class="shrink-0 px-6 py-3.5 border-t border-border-light bg-bg-panel-light flex items-center justify-between">
+<button class="h-7 px-2.5 rounded-lg font-label-default text-label-default text-text-muted-light hover:text-state-danger hover:bg-error-container/40 transition-colors" id="delete-note-btn" type="button">
+            Delete
+          </button>
+<button class="h-7 px-4 bg-primary-container text-on-primary rounded-lg font-label-default text-label-default hover:bg-primary transition-colors focus:outline-none focus:ring-2 focus:ring-amber-focus focus:ring-offset-1" id="save-note-btn" type="button">
+            Save
+          </button>
+</div>
+</aside>
+</div>
+</div>
+<script>
+    const initialNotes = [
+      {
+        id: 'note-1',
+        type: 'Concept',
+        title: 'Unreliable narrator via architectural omissions',
+        body: 'Instead of explicit lies, the narrator simply **never describes** the east wing of the house. The reader only notices the gap when a guest asks about the locked stairwell.\n\n- Keep sensory details grounded in stone and cold air.\n- Avoid melodrama in the dialogue.',
+        tags: ['structure', 'pov', 'craft'],
+        updated: 'Updated 14 Nov 2026, 09:41'
+      },
+      {
+        id: 'note-2',
+        type: 'Idea',
+        title: 'Opening scene in a municipal archive',
+        body: 'A clerk discovers a ledger whose margins are filled with pressed botanical specimens. Every entry corresponds to a rainfall measurement from 1924.',
+        tags: ['opening', 'imagery'],
+        updated: 'Updated 12 Nov 2026, 18:15'
+      },
+      {
+        id: 'note-3',
+        type: 'Question',
+        title: '',
+        body: 'How long did coastal telegraph cables take to repair after a winter storm in the 1890s? Need primary sources on repair vessels.',
+        tags: ['research', 'maritime'],
+        updated: 'Updated 09 Nov 2026, 11:04'
+      },
+      {
+        id: 'note-4',
+        type: 'Other',
+        title: 'Rhythm of three-beat dialogue',
+        body: 'Notice how *statement — deflection — quiet admission* creates tension without raising voices. Test this cadence in short two-person scenes.',
+        tags: ['dialogue', 'pacing'],
+        updated: 'Updated 03 Nov 2026, 16:29'
+      }
+    ];
+
+    let notes = [...initialNotes];
+    let selectedNoteId = notes[0].id;
+    let activeTypeFilter = 'All';
+    let searchQuery = '';
+    let tagFilter = '';
+    let editorMode = 'write';
+
+    const notesListEl = document.getElementById('notes-list');
+    const searchInputEl = document.getElementById('search-input');
+    const tagFilterInputEl = document.getElementById('tag-filter-input');
+    const typeChips = document.querySelectorAll('.type-chip');
+    const newNoteBtn = document.getElementById('new-note-btn');
+
+    const editorTitleEl = document.getElementById('editor-title');
+    const editorTypeEl = document.getElementById('editor-type');
+    const editorTagsEl = document.getElementById('editor-tags');
+    const editorBodyEl = document.getElementById('editor-body');
+    const editorPreviewEl = document.getElementById('editor-preview');
+    const modeWriteBtn = document.getElementById('mode-write-btn');
+    const modePreviewBtn = document.getElementById('mode-preview-btn');
+    const saveNoteBtn = document.getElementById('save-note-btn');
+    const deleteNoteBtn = document.getElementById('delete-note-btn');
+
+    function renderMarkdown(md) {
+      if (!md.trim()) {
+        return '<p class="text-text-muted-light italic">Nothing written yet.</p>';
+      }
+      const escaped = md
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+
+      const lines = escaped.split('\n');
+      let html = '';
+      let inList = false;
+
+      for (const line of lines) {
+        const formatted = line
+          .replace(/\*\*(.+?)\*\*/g, '<strong class="font-semibold text-on-surface">$1</strong>')
+          .replace(/\*(.+?)\*/g, '<em class="italic">$1</em>')
+          .replace(/`(.+?)`/g, '<code class="px-1 py-0.5 rounded bg-bg-soft-light font-meta-default text-meta-default">$1</code>');
+
+        if (formatted.startsWith('- ')) {
+          if (!inList) {
+            html += '<ul class="list-disc pl-5 space-y-1">';
+            inList = true;
+          }
+          html += `<li>${formatted.slice(2)}</li>`;
+        } else {
+          if (inList) {
+            html += '</ul>';
+            inList = false;
+          }
+          if (formatted.trim() === '') {
+            continue;
+          }
+          html += `<p>${formatted}</p>`;
+        }
+      }
+      if (inList) html += '</ul>';
+      return html;
+    }
+
+    function getFilteredNotes() {
+      return notes.filter(note => {
+        const matchesType = activeTypeFilter === 'All' || note.type === activeTypeFilter;
+        const q = searchQuery.trim().toLowerCase();
+        const matchesSearch = !q ||
+          note.title.toLowerCase().includes(q) ||
+          note.body.toLowerCase().includes(q) ||
+          note.tags.some(t => t.toLowerCase().includes(q));
+        const tf = tagFilter.trim().toLowerCase();
+        const matchesTag = !tf || note.tags.some(t => t.toLowerCase().includes(tf));
+        return matchesType && matchesSearch && matchesTag;
+      });
+    }
+
+    function renderNotesList() {
+      const filtered = getFilteredNotes();
+      if (filtered.length === 0) {
+        notesListEl.innerHTML = `
+          <div class="p-8 bg-bg-card-light border border-border-light rounded-lg text-center">
+            <p class="font-body-default text-body-default text-text-muted-light">No notes match the current filter.</p>
+          </div>
+        `;
+        return;
+      }
+
+      notesListEl.innerHTML = filtered.map(note => {
+        const isSelected = note.id === selectedNoteId;
+        const cardClasses = isSelected
+          ? 'bg-bg-card-light border-amber-focus ring-1 ring-amber-focus/30 card-shadow'
+          : 'bg-bg-card-light border-border-light hover:border-outline-variant card-shadow';
+
+        const titleHtml = note.title
+          ? `<h2 class="font-prose-heading-2 text-prose-heading-2 text-on-surface leading-snug">${note.title}</h2>`
+          : '';
+
+        const tagsHtml = note.tags.length > 0
+          ? `<div class="flex flex-wrap items-center gap-1.5">
+              ${note.tags.map(tag => `<span class="px-2 py-0.5 rounded bg-bg-soft-light border border-rule-light font-meta-default text-meta-default text-on-surface-variant">${tag}</span>`).join('')}
+            </div>`
+          : '';
+
+        return `
+          <article
+            data-id="${note.id}"
+            class="note-card p-4 rounded-lg border cursor-pointer transition-all duration-150 flex flex-col gap-2.5 ${cardClasses}"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <span class="px-2 py-0.5 rounded bg-surface-container border border-border-light font-eyebrow-tracked text-eyebrow-tracked uppercase text-primary">${note.type}</span>
+              <span class="font-meta-default text-meta-default text-text-muted-light">${note.updated}</span>
+            </div>
+            ${titleHtml}
+            <p class="font-body-default text-body-default text-on-surface-variant line-clamp-2">${note.body.replace(/\*\*/g, '').replace(/\*/g, '')}</p>
+            ${tagsHtml}
+          </article>
+        `;
+      }).join('');
+
+      document.querySelectorAll('.note-card').forEach(card => {
+        card.addEventListener('click', () => {
+          selectedNoteId = card.dataset.id;
+          loadSelectedNote();
+          renderNotesList();
+        });
+      });
+    }
+
+    function loadSelectedNote() {
+      const note = notes.find(n => n.id === selectedNoteId);
+      if (!note) return;
+      editorTitleEl.value = note.title;
+      editorTypeEl.value = note.type;
+      editorTagsEl.value = note.tags.join(', ');
+      editorBodyEl.value = note.body;
+      editorPreviewEl.innerHTML = renderMarkdown(note.body);
+    }
+
+    function setEditorMode(mode) {
+      editorMode = mode;
+      if (mode === 'write') {
+        editorBodyEl.classList.remove('hidden');
+        editorPreviewEl.classList.add('hidden');
+        modeWriteBtn.classList.add('bg-bg-card-light', 'text-on-surface', 'card-shadow');
+        modeWriteBtn.classList.remove('text-text-muted-light');
+        modeWriteBtn.setAttribute('aria-selected', 'true');
+        modePreviewBtn.classList.remove('bg-bg-card-light', 'text-on-surface', 'card-shadow');
+        modePreviewBtn.classList.add('text-text-muted-light');
+        modePreviewBtn.setAttribute('aria-selected', 'false');
+      } else {
+        editorPreviewEl.innerHTML = renderMarkdown(editorBodyEl.value);
+        editorBodyEl.classList.add('hidden');
+        editorPreviewEl.classList.remove('hidden');
+        modePreviewBtn.classList.add('bg-bg-card-light', 'text-on-surface', 'card-shadow');
+        modePreviewBtn.classList.remove('text-text-muted-light');
+        modePreviewBtn.setAttribute('aria-selected', 'true');
+        modeWriteBtn.classList.remove('bg-bg-card-light', 'text-on-surface', 'card-shadow');
+        modeWriteBtn.classList.add('text-text-muted-light');
+        modeWriteBtn.setAttribute('aria-selected', 'false');
+      }
+    }
+
+    typeChips.forEach(chip => {
+      chip.addEventListener('click', () => {
+        activeTypeFilter = chip.dataset.type;
+        typeChips.forEach(c => {
+          if (c.dataset.type === activeTypeFilter) {
+            c.className = 'type-chip h-6 px-2.5 rounded-lg font-label-default text-meta-default bg-primary-container text-on-primary transition-colors';
+          } else {
+            c.className = 'type-chip h-6 px-2.5 rounded-lg font-label-default text-meta-default bg-bg-card-light border border-border-light text-text-muted-light hover:bg-bg-soft-light hover:text-on-surface transition-colors';
+          }
+        });
+        renderNotesList();
+      });
+    });
+
+    searchInputEl.addEventListener('input', (e) => {
+      searchQuery = e.target.value;
+      renderNotesList();
+    });
+
+    tagFilterInputEl.addEventListener('input', (e) => {
+      tagFilter = e.target.value;
+      renderNotesList();
+    });
+
+    modeWriteBtn.addEventListener('click', () => setEditorMode('write'));
+    modePreviewBtn.addEventListener('click', () => setEditorMode('preview'));
+
+    saveNoteBtn.addEventListener('click', () => {
+      const note = notes.find(n => n.id === selectedNoteId);
+      if (!note) return;
+      note.title = editorTitleEl.value.trim();
+      note.type = editorTypeEl.value;
+      note.tags = editorTagsEl.value.split(',').map(t => t.trim()).filter(Boolean);
+      note.body = editorBodyEl.value;
+      note.updated = 'Updated just now';
+      renderNotesList();
+    });
+
+    deleteNoteBtn.addEventListener('click', () => {
+      if (notes.length <= 1) return;
+      notes = notes.filter(n => n.id !== selectedNoteId);
+      selectedNoteId = notes[0].id;
+      loadSelectedNote();
+      renderNotesList();
+    });
+
+    newNoteBtn.addEventListener('click', () => {
+      const newNote = {
+        id: 'note-' + Date.now(),
+        type: 'Idea',
+        title: '',
+        body: '',
+        tags: [],
+        updated: 'Updated just now'
+      };
+      notes.unshift(newNote);
+      selectedNoteId = newNote.id;
+      setEditorMode('write');
+      loadSelectedNote();
+      renderNotesList();
+      editorTitleEl.focus();
+    });
+
+    loadSelectedNote();
+    renderNotesList();
+  </script>
+</body></html>

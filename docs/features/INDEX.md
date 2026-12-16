@@ -127,6 +127,12 @@ roadmap's design-debt section.
 | Entity sparring | Talk to a character, in their voice, about the scene | `designed` | `3` |
 | Dialogue coach (ASSIST-004) | A session that sharpens subtext and flow in dialogue | `idea` | `3` |
 
+## Notes
+
+| Feature | What it is | State | Phase |
+|---|---|---|---|
+| Notes (NOTES-001) | A scratchpad outside every novel: capture, tag and find thoughts that belong to no book yet | `designed` | `2` |
+
 ## Analysis and feedback
 
 | Feature | What it is | State | Phase |
