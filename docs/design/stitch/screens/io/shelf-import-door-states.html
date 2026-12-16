@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+
+<html lang="de"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Zustands-Referenz: Import-Tür im Bücherregal — Narrare</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400..700;1,400..700&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "rule-dark": "#302D28",
+            "on-tertiary-container": "#eead78",
+            "bg-card-light": "#FFFFFF",
+            "area-settings": "#5A5549",
+            "bg-canvas-light": "#F6F3ED",
+            "rule-light": "#EEEBE5",
+            "on-primary-fixed-variant": "#6f371c",
+            "area-chat": "#3A637B",
+            "bg-panel-dark": "#1C1914",
+            "error-container": "#ffdad6",
+            "outline": "#86736c",
+            "area-planning": "#834D7E",
+            "on-primary": "#ffffff",
+            "on-error": "#ffffff",
+            "primary-fixed": "#ffdbcc",
+            "surface-container-lowest": "#ffffff",
+            "bg-panel-light": "#FDFCF9",
+            "state-warning": "#9A6100",
+            "surface-container-highest": "#e9e1d9",
+            "outline-variant": "#d8c2b9",
+            "on-primary-container": "#f8a884",
+            "primary-fixed-dim": "#ffb695",
+            "text-foreground-dark": "#DFDEDA",
+            "border-dark": "#35332D",
+            "on-secondary-fixed": "#2a170f",
+            "tertiary-fixed-dim": "#fcb882",
+            "bg-card-dark": "#211F1A",
+            "secondary-container": "#fed8ca",
+            "bg-canvas-dark": "#16140F",
+            "on-secondary-container": "#795c52",
+            "surface-container-low": "#faf2ea",
+            "state-danger": "#AC3031",
+            "area-knowledge": "#606127",
+            "area-writing": "#914F2F",
+            "cover-ink": "#24211C",
+            "surface-dim": "#e0d9d1",
+            "secondary-fixed-dim": "#e3bfb2",
+            "amber-focus": "#8F4622",
+            "on-surface-variant": "#53433d",
+            "surface-tint": "#8c4e30",
+            "bg-soft-dark": "#2C2922",
+            "amber-focus-dark": "#F2AD73",
+            "tertiary-fixed": "#ffdcc3",
+            "primary": "#58250b",
+            "on-primary-fixed": "#351000",
+            "text-muted-dark": "#89867F",
+            "inverse-primary": "#ffb695",
+            "surface-variant": "#e9e1d9",
+            "cover-pale": "#EEEBE5",
+            "on-tertiary-fixed": "#2f1500",
+            "secondary": "#74584e",
+            "on-error-container": "#93000a",
+            "background": "#fff8f2",
+            "surface-container": "#f4ede4",
+            "inverse-surface": "#33302b",
+            "secondary-fixed": "#ffdbce",
+            "border-light": "#E0DEDA",
+            "tertiary-container": "#6e3f14",
+            "surface": "#fff8f2",
+            "surface-container-high": "#eee7df",
+            "bg-soft-light": "#EFEBE2",
+            "on-secondary": "#ffffff",
+            "primary-container": "#743b1f",
+            "on-background": "#1e1b16",
+            "on-tertiary": "#ffffff",
+            "on-surface": "#1e1b16",
+            "state-success": "#21763C",
+            "inverse-on-surface": "#f7f0e7",
+            "cover-sepia": "#743B1F",
+            "on-tertiary-fixed-variant": "#693c10",
+            "error": "#ba1a1a",
+            "text-muted-light": "#6E6B65",
+            "on-secondary-fixed-variant": "#5a4137",
+            "tertiary": "#522900",
+            "surface-bright": "#fff8f2"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "dock-width": "21rem",
+            "container-max": "75rem",
+            "space-lg": "1.5rem",
+            "space-md": "1rem",
+            "gutter": "1rem",
+            "prose-max-width": "34rem",
+            "space-sm": "0.5rem",
+            "rail-expanded": "10.5rem",
+            "space-xs": "0.25rem",
+            "margin": "1.5rem",
+            "rail-collapsed": "3rem",
+            "space-xl": "2rem"
+          },
+          "fontFamily": {
+            "body-default": ["Plus Jakarta Sans"],
+            "meta-default": ["Plus Jakarta Sans"],
+            "label-default": ["Plus Jakarta Sans"],
+            "prose-heading-1": ["EB Garamond"],
+            "headline-title": ["Plus Jakarta Sans"],
+            "prose-editorial": ["EB Garamond"],
+            "headline-emph": ["Plus Jakarta Sans"],
+            "headline-hero": ["Plus Jakarta Sans"],
+            "eyebrow-tracked": ["Plus Jakarta Sans"],
+            "prose-heading-2": ["EB Garamond"]
+          },
+          "fontSize": {
+            "body-default": ["14px", { "lineHeight": "22px", "fontWeight": "400" }],
+            "meta-default": ["12px", { "lineHeight": "17px", "fontWeight": "400" }],
+            "label-default": ["13px", { "lineHeight": "18px", "fontWeight": "500" }],
+            "prose-heading-1": ["26px", { "lineHeight": "34px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+            "headline-title": ["20px", { "lineHeight": "26px", "letterSpacing": "-0.015em", "fontWeight": "600" }],
+            "prose-editorial": ["18px", { "lineHeight": "31.5px", "letterSpacing": "0.01em", "fontWeight": "400" }],
+            "headline-emph": ["15px", { "lineHeight": "22px", "fontWeight": "600" }],
+            "headline-hero": ["28px", { "lineHeight": "32px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "eyebrow-tracked": ["11px", { "lineHeight": "16px", "letterSpacing": "0.08em", "fontWeight": "600" }],
+            "prose-heading-2": ["21px", { "lineHeight": "28px", "fontWeight": "600" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+      vertical-align: middle;
+    }
+    .card-shadow {
+      box-shadow: 0 1px 3px 0 rgba(44, 24, 16, 0.05), 0 1px 2px -1px rgba(44, 24, 16, 0.03);
+    }
+  </style>
+</head>
+<body class="bg-bg-canvas-light text-on-surface font-body-default text-body-default antialiased selection:bg-primary-fixed selection:text-on-primary-fixed">
+<!-- TopNavBar -->
+<header class="bg-surface w-full">
+<div class="flex justify-between items-center w-full px-8 py-4 max-w-7xl mx-auto">
+<div class="flex items-center gap-3">
+<span class="font-prose-heading-1 text-prose-heading-1 font-bold text-on-surface tracking-tight">Narrare</span>
+</div>
+<nav class="hidden md:flex items-center gap-6">
+<a class="text-primary font-label-default text-label-default hover:text-on-surface transition-colors duration-150" href="#">Zustands-Referenz: Schreib-Workspace</a>
+</nav>
+</div>
+</header>
+<!-- Main Specification Sheet -->
+<main class="max-w-3xl mx-auto px-6 py-12">
+<!-- Sheet Header -->
+<div class="mb-12 pb-8 border-b border-rule-light">
+<p class="font-eyebrow-tracked text-eyebrow-tracked uppercase text-text-muted-light mb-2">UI-Spezifikation · Bücherregal</p>
+<h1 class="font-prose-heading-1 text-prose-heading-1 text-on-surface mb-3">Zustands-Referenz: Import-Tür im Bücherregal</h1>
+<p class="font-body-default text-body-default text-on-surface-variant max-w-2xl">
+        Minimaler Import an der Shelf — Aktivierung der bestehenden Import-Tür in der Primary-Actions-Zeile des Bücherregals mit schmaler Aktionskarte.
+      </p>
+</div>
+<!-- Vertical Stack of Panels A–D -->
+<div class="flex flex-col gap-12">
+<!-- PANEL A: Ruhezustand (idle) -->
+<section class="bg-bg-panel-light border border-border-light rounded-lg p-6">
+<div class="flex items-center justify-between mb-6 pb-3 border-b border-rule-light">
+<h2 class="font-headline-emph text-headline-emph text-on-surface">Panel A — Ruhezustand (idle)</h2>
+<span class="font-meta-default text-meta-default text-text-muted-light px-2 py-0.5 bg-bg-soft-light rounded">Zustand: idle</span>
+</div>
+<!-- Primary-Actions-Zeile -->
+<div class="flex items-center gap-3 mb-3">
+<button class="inline-flex items-center gap-1.5 h-7 px-3 rounded bg-bg-soft-light border border-amber-focus text-primary font-label-default text-label-default transition-colors" type="button">
+<span class="material-symbols-outlined text-[16px]" data-icon="upload">upload</span>
+<span>Manuskript importieren</span>
+</button>
+<button class="inline-flex items-center gap-1.5 h-7 px-3 rounded bg-primary-container text-on-primary font-label-default text-label-default hover:bg-primary transition-colors" type="button">
+<span>+ Neues Buch</span>
+</button>
+</div>
+<!-- Schmale Import-Karte (Dropzone) -->
+<div class="w-full max-w-[440px] bg-bg-card-light border border-border-light rounded-lg p-5 card-shadow">
+<div class="border border-dashed border-outline-variant rounded bg-surface-container-low/50 px-5 py-7 flex flex-col items-center text-center">
+<span class="material-symbols-outlined text-[24px] text-primary-container mb-2" data-icon="upload">upload</span>
+<p class="font-headline-emph text-headline-emph text-on-surface mb-1">Dateien hier ablegen</p>
+<button class="font-label-default text-label-default text-primary-container hover:text-primary underline underline-offset-2 mb-4" type="button">
+              oder Dateisystem durchsuchen
+            </button>
+<div class="flex flex-wrap items-center justify-center gap-1.5 mb-2.5">
+<span class="font-meta-default text-meta-default text-on-surface-variant bg-bg-soft-light border border-border-light px-2 py-0.5 rounded">.DOCX</span>
+<span class="font-meta-default text-meta-default text-on-surface-variant bg-bg-soft-light border border-border-light px-2 py-0.5 rounded">.EPUB</span>
+<span class="font-meta-default text-meta-default text-on-surface-variant bg-bg-soft-light border border-border-light px-2 py-0.5 rounded">.ZIP (Narrare-Archiv)</span>
+</div>
+<p class="font-meta-default text-meta-default text-text-muted-light">Das Format wird automatisch erkannt.</p>
+</div>
+</div>
+</section>
+<!-- PANEL B: Lädt gerade (busy) -->
+<section class="bg-bg-panel-light border border-border-light rounded-lg p-6">
+<div class="flex items-center justify-between mb-6 pb-3 border-b border-rule-light">
+<h2 class="font-headline-emph text-headline-emph text-on-surface">Panel B — Lädt gerade (busy)</h2>
+<span class="font-meta-default text-meta-default text-text-muted-light px-2 py-0.5 bg-bg-soft-light rounded">Zustand: busy</span>
+</div>
+<!-- Primary-Actions-Zeile -->
+<div class="flex items-center gap-3 mb-3">
+<button class="inline-flex items-center gap-1.5 h-7 px-3 rounded bg-bg-soft-light border border-border-light text-text-muted-light opacity-60 cursor-not-allowed font-label-default text-label-default" disabled="" type="button">
+<span class="material-symbols-outlined text-[16px]" data-icon="upload">upload</span>
+<span>Manuskript importieren</span>
+</button>
+<button class="inline-flex items-center gap-1.5 h-7 px-3 rounded bg-primary-container text-on-primary font-label-default text-label-default hover:bg-primary transition-colors" type="button">
+<span>+ Neues Buch</span>
+</button>
+</div>
+<!-- Schmale Datei-Karte -->
+<div class="w-full max-w-[440px] bg-bg-card-light border border-border-light rounded-lg p-5 card-shadow">
+<div class="flex items-baseline justify-between mb-3">
+<span class="font-headline-emph text-headline-emph text-on-surface truncate">Dead_Signal.docx</span>
+<span class="font-meta-default text-meta-default text-text-muted-light tabular-nums shrink-0 ml-3">4,2 MB</span>
+</div>
+<div class="flex items-center gap-3 mb-2">
+<div class="flex-1 h-1.5 bg-bg-soft-light rounded-full overflow-hidden">
+<div class="h-full bg-primary-container rounded-full" style="width: 42%;"></div>
+</div>
+<span class="font-meta-default text-meta-default text-on-surface font-medium tabular-nums shrink-0">42 %</span>
+</div>
+<div class="flex items-center justify-between pt-1">
+<span class="font-meta-default text-meta-default text-text-muted-light">Wird importiert … bitte warten</span>
+<button class="font-meta-default text-meta-default text-text-muted-light hover:text-on-surface underline underline-offset-2 transition-colors" type="button">
+              Abbrechen
+            </button>
+</div>
+</div>
+</section>
+<!-- PANEL C: Bericht mit Verlustzeilen (report) -->
+<section class="bg-bg-panel-light border border-border-light rounded-lg p-6">
+<div class="flex items-center justify-between mb-6 pb-3 border-b border-rule-light">
+<h2 class="font-headline-emph text-headline-emph text-on-surface">Panel C — Bericht mit Verlustzeilen (report)</h2>
+<span class="font-meta-default text-meta-default text-text-muted-light px-2 py-0.5 bg-bg-soft-light rounded">Zustand: report</span>
+</div>
+<!-- Primary-Actions-Zeile -->
+<div class="flex items-center gap-3 mb-3">
+<button class="inline-flex items-center gap-1.5 h-7 px-3 rounded bg-bg-soft-light border border-amber-focus text-primary font-label-default text-label-default transition-colors" type="button">
+<span class="material-symbols-outlined text-[16px]" data-icon="upload">upload</span>
+<span>Manuskript importieren</span>
+</button>
+<button class="inline-flex items-center gap-1.5 h-7 px-3 rounded bg-primary-container text-on-primary font-label-default text-label-default hover:bg-primary transition-colors" type="button">
+<span>+ Neues Buch</span>
+</button>
+</div>
+<!-- Schmale Berichts-Karte -->
+<div class="w-full max-w-[440px] bg-bg-card-light border border-border-light rounded-lg p-5 card-shadow">
+<h3 class="font-prose-heading-2 text-prose-heading-2 text-on-surface mb-1">Import abgeschlossen</h3>
+<p class="font-body-default text-body-default text-on-surface-variant mb-4">Neues Buch angelegt: 14 Kapitel, 38 Szenen</p>
+<ul class="space-y-2 mb-5 pt-3 border-t border-rule-light">
+<li class="flex items-start gap-2 font-meta-default text-meta-default text-on-surface-variant">
+<span class="material-symbols-outlined text-[16px] text-state-warning shrink-0 mt-0.5" data-icon="warning">warning</span>
+<span>1 Tabelle wurde nicht übernommen (Inhalt fehlt im Text).</span>
+</li>
+<li class="flex items-start gap-2 font-meta-default text-meta-default text-on-surface-variant">
+<span class="material-symbols-outlined text-[16px] text-state-warning shrink-0 mt-0.5" data-icon="warning">warning</span>
+<span>2 Fußnoten wurden als eingeschobener Text übernommen.</span>
+</li>
+</ul>
+<div class="flex justify-start">
+<button class="inline-flex items-center justify-center h-7 px-3.5 rounded bg-primary-container text-on-primary font-label-default text-label-default hover:bg-primary transition-colors" type="button">
+              Zum Buch
+            </button>
+</div>
+</div>
+</section>
+<!-- PANEL D: Fehlerzeile (error) -->
+<section class="bg-bg-panel-light border border-border-light rounded-lg p-6">
+<div class="flex items-center justify-between mb-6 pb-3 border-b border-rule-light">
+<h2 class="font-headline-emph text-headline-emph text-on-surface">Panel D — Fehlerzeile (error)</h2>
+<span class="font-meta-default text-meta-default text-text-muted-light px-2 py-0.5 bg-bg-soft-light rounded">Zustand: error</span>
+</div>
+<!-- Primary-Actions-Zeile -->
+<div class="flex items-center gap-3 mb-3">
+<button class="inline-flex items-center gap-1.5 h-7 px-3 rounded bg-bg-soft-light border border-amber-focus text-primary font-label-default text-label-default transition-colors" type="button">
+<span class="material-symbols-outlined text-[16px]" data-icon="upload">upload</span>
+<span>Manuskript importieren</span>
+</button>
+<button class="inline-flex items-center gap-1.5 h-7 px-3 rounded bg-primary-container text-on-primary font-label-default text-label-default hover:bg-primary transition-colors" type="button">
+<span>+ Neues Buch</span>
+</button>
+</div>
+<!-- Schmale Fehler-Karte -->
+<div class="w-full max-w-[440px] bg-bg-card-light border border-border-light rounded-lg px-4 py-3.5 card-shadow">
+<div class="flex items-center justify-between gap-3">
+<div class="flex items-center gap-2 min-w-0">
+<span class="material-symbols-outlined text-[18px] text-state-danger shrink-0" data-icon="error">error</span>
+<p class="font-meta-default text-meta-default text-on-surface truncate">Die Datei konnte nicht gelesen werden — nichts wurde importiert.</p>
+</div>
+<button class="font-meta-default text-meta-default text-primary-container hover:text-primary underline underline-offset-2 shrink-0 transition-colors" type="button">
+              Erneut versuchen
+            </button>
+</div>
+</div>
+</section>
+</div>
+</main>
+</body></html>

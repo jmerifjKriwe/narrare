@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+
+<html lang="de"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Narrare — Zustands-Referenz: Schnellmenü Export mit Formatwahl</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "on-surface": "#1e1b16",
+            "area-chat": "#3A637B",
+            "text-muted-dark": "#89867F",
+            "area-writing": "#914F2F",
+            "on-tertiary-fixed": "#2f1500",
+            "primary-fixed": "#ffdbcc",
+            "primary-container": "#743b1f",
+            "outline": "#86736c",
+            "inverse-primary": "#ffb695",
+            "error": "#ba1a1a",
+            "surface-variant": "#e9e1d9",
+            "background": "#fff8f2",
+            "on-error": "#ffffff",
+            "cover-pale": "#EEEBE5",
+            "bg-panel-light": "#FDFCF9",
+            "area-knowledge": "#606127",
+            "on-primary-fixed-variant": "#6f371c",
+            "text-foreground-dark": "#DFDEDA",
+            "bg-soft-dark": "#2C2922",
+            "on-secondary-container": "#795c52",
+            "inverse-surface": "#33302b",
+            "tertiary": "#522900",
+            "rule-dark": "#302D28",
+            "secondary": "#74584e",
+            "secondary-container": "#fed8ca",
+            "on-tertiary": "#ffffff",
+            "bg-canvas-dark": "#16140F",
+            "area-settings": "#5A5549",
+            "surface-bright": "#fff8f2",
+            "on-tertiary-fixed-variant": "#693c10",
+            "bg-canvas-light": "#F6F3ED",
+            "surface-dim": "#e0d9d1",
+            "state-success": "#21763C",
+            "amber-focus": "#8F4622",
+            "surface-container": "#f4ede4",
+            "text-muted-light": "#6E6B65",
+            "rule-light": "#EEEBE5",
+            "on-primary-fixed": "#351000",
+            "primary": "#58250b",
+            "inverse-on-surface": "#f7f0e7",
+            "bg-soft-light": "#EFEBE2",
+            "surface-tint": "#8c4e30",
+            "surface-container-low": "#faf2ea",
+            "area-planning": "#834D7E",
+            "border-light": "#E0DEDA",
+            "on-tertiary-container": "#eead78",
+            "on-error-container": "#93000a",
+            "on-primary-container": "#f8a884",
+            "secondary-fixed": "#ffdbce",
+            "surface-container-high": "#eee7df",
+            "bg-card-dark": "#211F1A",
+            "error-container": "#ffdad6",
+            "bg-card-light": "#FFFFFF",
+            "cover-sepia": "#743B1F",
+            "amber-focus-dark": "#F2AD73",
+            "on-background": "#1e1b16",
+            "primary-fixed-dim": "#ffb695",
+            "on-secondary": "#ffffff",
+            "bg-panel-dark": "#1C1914",
+            "tertiary-fixed": "#ffdcc3",
+            "border-dark": "#35332D",
+            "secondary-fixed-dim": "#e3bfb2",
+            "state-warning": "#9A6100",
+            "outline-variant": "#d8c2b9",
+            "tertiary-container": "#6e3f14",
+            "cover-ink": "#24211C",
+            "on-secondary-fixed-variant": "#5a4137",
+            "surface": "#fff8f2",
+            "surface-container-lowest": "#ffffff",
+            "on-surface-variant": "#53433d",
+            "surface-container-highest": "#e9e1d9",
+            "tertiary-fixed-dim": "#fcb882",
+            "on-secondary-fixed": "#2a170f",
+            "on-primary": "#ffffff",
+            "state-danger": "#AC3031"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "space-lg": "1.5rem",
+            "margin": "1.5rem",
+            "space-xs": "0.25rem",
+            "rail-collapsed": "3rem",
+            "space-xl": "2rem",
+            "space-md": "1rem",
+            "container-max": "75rem",
+            "gutter": "1rem",
+            "space-sm": "0.5rem",
+            "rail-expanded": "10.5rem",
+            "prose-max-width": "34rem",
+            "dock-width": "21rem"
+          },
+          "fontFamily": {
+            "meta-default": [
+              "Plus Jakarta Sans"
+            ],
+            "headline-hero": [
+              "Plus Jakarta Sans"
+            ],
+            "label-default": [
+              "Plus Jakarta Sans"
+            ],
+            "headline-title": [
+              "Plus Jakarta Sans"
+            ],
+            "eyebrow-tracked": [
+              "Plus Jakarta Sans"
+            ],
+            "prose-editorial": [
+              "EB Garamond"
+            ],
+            "prose-heading-2": [
+              "EB Garamond"
+            ],
+            "body-default": [
+              "Plus Jakarta Sans"
+            ],
+            "headline-emph": [
+              "Plus Jakarta Sans"
+            ],
+            "prose-heading-1": [
+              "EB Garamond"
+            ]
+          },
+          "fontSize": {
+            "meta-default": [
+              "12px",
+              {
+                "lineHeight": "17px",
+                "fontWeight": "400"
+              }
+            ],
+            "headline-hero": [
+              "28px",
+              {
+                "lineHeight": "32px",
+                "letterSpacing": "-0.02em",
+                "fontWeight": "700"
+              }
+            ],
+            "label-default": [
+              "13px",
+              {
+                "lineHeight": "18px",
+                "fontWeight": "500"
+              }
+            ],
+            "headline-title": [
+              "20px",
+              {
+                "lineHeight": "26px",
+                "letterSpacing": "-0.015em",
+                "fontWeight": "600"
+              }
+            ],
+            "eyebrow-tracked": [
+              "11px",
+              {
+                "lineHeight": "16px",
+                "letterSpacing": "0.08em",
+                "fontWeight": "600"
+              }
+            ],
+            "prose-editorial": [
+              "18px",
+              {
+                "lineHeight": "31.5px",
+                "letterSpacing": "0.01em",
+                "fontWeight": "400"
+              }
+            ],
+            "prose-heading-2": [
+              "21px",
+              {
+                "lineHeight": "28px",
+                "fontWeight": "600"
+              }
+            ],
+            "body-default": [
+              "14px",
+              {
+                "lineHeight": "22px",
+                "fontWeight": "400"
+              }
+            ],
+            "headline-emph": [
+              "15px",
+              {
+                "lineHeight": "22px",
+                "fontWeight": "600"
+              }
+            ],
+            "prose-heading-1": [
+              "26px",
+              {
+                "lineHeight": "34px",
+                "letterSpacing": "-0.01em",
+                "fontWeight": "600"
+              }
+            ]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+      user-select: none;
+    }
+    .card-elevation {
+      box-shadow: 0 1px 3px 0 rgba(44, 24, 16, 0.05), 0 1px 2px -1px rgba(44, 24, 16, 0.03);
+    }
+    .popover-elevation {
+      box-shadow: 0 20px 25px -5px rgba(36, 33, 28, 0.12), 0 8px 10px -6px rgba(36, 33, 28, 0.08);
+    }
+  </style>
+</head>
+<body class="bg-surface-container-low text-on-surface antialiased min-h-screen">
+<header class="bg-surface w-full">
+<nav class="flex justify-between items-center w-full px-8 py-4 max-w-7xl mx-auto">
+<div class="flex items-center gap-3">
+<span class="font-prose-heading-2 text-prose-heading-2 text-on-surface tracking-tight font-bold">Narrare</span>
+</div>
+<div class="flex items-center gap-6">
+<span class="font-label-default text-label-default text-primary hover:text-on-surface transition-colors duration-150">Zustands-Referenz: Schreib-Workspace</span>
+</div>
+</nav>
+</header>
+<main class="max-w-5xl mx-auto px-8 py-12 space-y-12">
+<section class="space-y-3">
+<p class="font-eyebrow-tracked text-eyebrow-tracked text-primary-container uppercase">UI-Spezifikation · Bücherregal</p>
+<h1 class="font-prose-heading-1 text-prose-heading-1 text-on-surface">Zustands-Referenz: Schnellmenü Export mit Formatwahl</h1>
+<p class="font-body-default text-body-default text-text-muted-light max-w-2xl">
+        Spezifikation des kontextuellen Schnellmenüs einer Buchkarte im Bücherregal mit aufgeklappter Formatwahl und ruhigem Export-Ladezustand.
+      </p>
+</section>
+<!-- Panel A -->
+<section class="bg-bg-panel-light border border-border-light rounded-xl p-8 space-y-8">
+<div class="flex items-center justify-between border-b border-rule-light pb-4">
+<div class="flex items-center gap-3">
+<span class="inline-flex items-center px-2.5 py-1 rounded-lg bg-bg-soft-light border border-border-light font-label-default text-label-default text-on-surface">
+            Panel A — Formatwahl geöffnet
+          </span>
+</div>
+<span class="font-meta-default text-meta-default text-text-muted-light">Zustand: Interaktiv · Unterliste expandiert</span>
+</div>
+<div class="py-6 flex flex-col md:flex-row items-start justify-center gap-6">
+<!-- Buchkarte -->
+<article class="w-full max-w-sm bg-bg-card-light border border-border-light rounded-xl p-5 card-elevation flex gap-4 relative">
+<!-- Buchrücken / Cover-Miniatur -->
+<div class="w-16 h-24 rounded-lg bg-cover-ink shrink-0 relative overflow-hidden flex flex-col justify-between p-2">
+<div class="w-1 h-full bg-on-primary-container opacity-30 absolute left-0 top-0"></div>
+<span class="font-eyebrow-tracked text-eyebrow-tracked text-bg-card-light opacity-60 text-[9px] leading-none">ROMAN</span>
+<span class="font-prose-editorial text-meta-default text-bg-card-light leading-tight">Dead Signal</span>
+</div>
+<!-- Karteninhalt -->
+<div class="flex-1 min-w-0 flex flex-col justify-between">
+<div>
+<div class="flex items-start justify-between gap-2">
+<div>
+<h2 class="font-prose-heading-2 text-prose-heading-2 text-on-surface leading-snug">Dead Signal</h2>
+<p class="font-body-default text-body-default text-text-muted-light">H. Calder</p>
+</div>
+<button aria-label="Schnellmenü öffnen" class="w-7 h-7 rounded-lg bg-bg-soft-light text-on-surface flex items-center justify-center shrink-0 border border-border-light" type="button">
+<span class="material-symbols-outlined text-[18px]" data-icon="more_vert">more_vert</span>
+</button>
+</div>
+<div class="flex flex-wrap gap-1.5 mt-3">
+<span class="px-2 py-0.5 rounded-lg bg-bg-soft-light text-on-surface-variant font-meta-default text-meta-default">Sci-Fi</span>
+<span class="px-2 py-0.5 rounded-lg bg-bg-soft-light text-on-surface-variant font-meta-default text-meta-default">Mystery</span>
+</div>
+</div>
+<div class="flex items-center gap-3 mt-4 pt-3 border-t border-rule-light font-meta-default text-meta-default text-text-muted-light tabular-nums">
+<span>3.384 Wörter</span>
+<span aria-hidden="true">·</span>
+<span>3 Kapitel</span>
+</div>
+</div>
+</article>
+<!-- Kontextuelles Popover (w-64 = 256px) -->
+<div class="w-64 bg-bg-card-light border border-border-light rounded-xl popover-elevation py-1.5 shrink-0">
+<!-- 1. Duplizieren -->
+<button class="w-full px-3 py-2 flex items-center gap-2.5 text-left font-label-default text-label-default text-on-surface hover:bg-bg-soft-light transition-colors duration-150" type="button">
+<span class="material-symbols-outlined text-[18px] text-text-muted-light" data-icon="content_copy">content_copy</span>
+<span>Duplizieren</span>
+</button>
+<!-- 2. Exportieren (aufgeklappt / aktiv) -->
+<button class="w-full px-3 py-2 flex items-center justify-between text-left font-label-default text-label-default text-primary-container bg-bg-soft-light transition-colors duration-150" type="button">
+<span class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-[18px] text-primary-container" data-icon="download">download</span>
+<span>Exportieren</span>
+</span>
+<span class="material-symbols-outlined text-[18px] text-primary-container" data-icon="expand_more">expand_more</span>
+</button>
+<!-- 3. Eingerückte Format-Unterliste -->
+<div class="pl-4 pr-1.5 py-1 space-y-0.5 bg-surface-container-low border-y border-rule-light">
+<button class="w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between text-left font-meta-default text-meta-default text-on-surface hover:bg-bg-soft-light transition-colors duration-150" type="button">
+<span class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[16px] text-text-muted-light" data-icon="folder_zip">folder_zip</span>
+<span>Narrare-Archiv (ZIP)</span>
+</span>
+<span class="material-symbols-outlined text-[15px] text-text-muted-light" data-icon="download">download</span>
+</button>
+<button class="w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between text-left font-meta-default text-meta-default text-on-surface hover:bg-bg-soft-light transition-colors duration-150" type="button">
+<span class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[16px] text-text-muted-light" data-icon="description">description</span>
+<span>Word (DOCX)</span>
+</span>
+<span class="material-symbols-outlined text-[15px] text-text-muted-light" data-icon="download">download</span>
+</button>
+<button class="w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between text-left font-meta-default text-meta-default text-on-surface hover:bg-bg-soft-light transition-colors duration-150" type="button">
+<span class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[16px] text-text-muted-light" data-icon="book">book</span>
+<span>E-Book (EPUB)</span>
+</span>
+<span class="material-symbols-outlined text-[15px] text-text-muted-light" data-icon="download">download</span>
+</button>
+<button class="w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between text-left font-meta-default text-meta-default text-on-surface hover:bg-bg-soft-light transition-colors duration-150" type="button">
+<span class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[16px] text-text-muted-light" data-icon="picture_as_pdf">picture_as_pdf</span>
+<span>PDF (Druck)</span>
+</span>
+<span class="material-symbols-outlined text-[15px] text-text-muted-light" data-icon="download">download</span>
+</button>
+</div>
+<!-- 4. Archivieren -->
+<button class="w-full px-3 py-2 flex items-center gap-2.5 text-left font-label-default text-label-default text-on-surface hover:bg-bg-soft-light transition-colors duration-150" type="button">
+<span class="material-symbols-outlined text-[18px] text-text-muted-light" data-icon="archive">archive</span>
+<span>Archivieren</span>
+</button>
+<!-- 5. Feine Haarlinie -->
+<div class="my-1 border-t border-rule-light"></div>
+<!-- 6. Meta-Zeile -->
+<div class="px-3 py-1.5 font-meta-default text-meta-default text-text-muted-light">
+            Letzter Export: 12. Dez. 2026
+          </div>
+</div>
+</div>
+</section>
+<!-- Panel B -->
+<section class="bg-bg-panel-light border border-border-light rounded-xl p-8 space-y-8">
+<div class="flex items-center justify-between border-b border-rule-light pb-4">
+<div class="flex items-center gap-3">
+<span class="inline-flex items-center px-2.5 py-1 rounded-lg bg-bg-soft-light border border-border-light font-label-default text-label-default text-on-surface">
+            Panel B — Export läuft (busy)
+          </span>
+</div>
+<span class="font-meta-default text-meta-default text-text-muted-light">Zustand: Ruhiger Ladezustand · Keine Vollbild-Blockade</span>
+</div>
+<div class="py-6 flex flex-col md:flex-row items-start justify-center gap-6">
+<!-- Buchkarte -->
+<article class="w-full max-w-sm bg-bg-card-light border border-border-light rounded-xl p-5 card-elevation flex gap-4 relative">
+<!-- Buchrücken / Cover-Miniatur -->
+<div class="w-16 h-24 rounded-lg bg-cover-ink shrink-0 relative overflow-hidden flex flex-col justify-between p-2">
+<div class="w-1 h-full bg-on-primary-container opacity-30 absolute left-0 top-0"></div>
+<span class="font-eyebrow-tracked text-eyebrow-tracked text-bg-card-light opacity-60 text-[9px] leading-none">ROMAN</span>
+<span class="font-prose-editorial text-meta-default text-bg-card-light leading-tight">Dead Signal</span>
+</div>
+<!-- Karteninhalt -->
+<div class="flex-1 min-w-0 flex flex-col justify-between">
+<div>
+<div class="flex items-start justify-between gap-2">
+<div>
+<h2 class="font-prose-heading-2 text-prose-heading-2 text-on-surface leading-snug">Dead Signal</h2>
+<p class="font-body-default text-body-default text-text-muted-light">H. Calder</p>
+</div>
+<button aria-label="Schnellmenü öffnen" class="w-7 h-7 rounded-lg bg-bg-soft-light text-on-surface flex items-center justify-center shrink-0 border border-border-light" type="button">
+<span class="material-symbols-outlined text-[18px]" data-icon="more_vert">more_vert</span>
+</button>
+</div>
+<div class="flex flex-wrap gap-1.5 mt-3">
+<span class="px-2 py-0.5 rounded-lg bg-bg-soft-light text-on-surface-variant font-meta-default text-meta-default">Sci-Fi</span>
+<span class="px-2 py-0.5 rounded-lg bg-bg-soft-light text-on-surface-variant font-meta-default text-meta-default">Mystery</span>
+</div>
+</div>
+<div class="flex items-center gap-3 mt-4 pt-3 border-t border-rule-light font-meta-default text-meta-default text-text-muted-light tabular-nums">
+<span>3.384 Wörter</span>
+<span aria-hidden="true">·</span>
+<span>3 Kapitel</span>
+</div>
+</div>
+</article>
+<!-- Kontextuelles Popover (w-64 = 256px) im Busy-Zustand -->
+<div class="w-64 bg-bg-card-light border border-border-light rounded-xl popover-elevation py-1.5 shrink-0">
+<!-- 1. Duplizieren -->
+<button class="w-full px-3 py-2 flex items-center gap-2.5 text-left font-label-default text-label-default text-on-surface hover:bg-bg-soft-light transition-colors duration-150" type="button">
+<span class="material-symbols-outlined text-[18px] text-text-muted-light" data-icon="content_copy">content_copy</span>
+<span>Duplizieren</span>
+</button>
+<!-- 2. Exportieren (50% Opazität, Format-Unterliste geschlossen) -->
+<div class="w-full px-3 py-2 flex items-start justify-between text-left opacity-50 cursor-wait">
+<div class="flex items-start gap-2.5">
+<span class="material-symbols-outlined text-[18px] text-text-muted-light mt-0.5" data-icon="download">download</span>
+<div class="flex flex-col">
+<span class="font-label-default text-label-default text-on-surface">Exportieren …</span>
+<span class="font-meta-default text-meta-default text-text-muted-light">Bitte warten</span>
+</div>
+</div>
+</div>
+<!-- 3. Archivieren -->
+<button class="w-full px-3 py-2 flex items-center gap-2.5 text-left font-label-default text-label-default text-on-surface hover:bg-bg-soft-light transition-colors duration-150" type="button">
+<span class="material-symbols-outlined text-[18px] text-text-muted-light" data-icon="archive">archive</span>
+<span>Archivieren</span>
+</button>
+<!-- 4. Feine Haarlinie -->
+<div class="my-1 border-t border-rule-light"></div>
+<!-- 5. Meta-Zeile -->
+<div class="px-3 py-1.5 font-meta-default text-meta-default text-text-muted-light">
+            Letzter Export: 12. Dez. 2026
+          </div>
+</div>
+</div>
+</section>
+</main>
+</body></html>
