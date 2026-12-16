@@ -200,7 +200,7 @@ This task is documentation-plus-verification only, deliberately separate from th
 
 - [ ] **Step 1: Measurement gate for O5 (index)**
 
-Seed a large audit slice in a throwaway test database — tens of thousands of `llm_calls` rows for one user with a second user's rows beside them (the design's seeded-slice shape) — and time `summarise(days=30)`; record the number in the task report. If 2.1 has landed by then with its `(user_id, run_id)`/`(user_id, job_id)` indexes (revising head `bed4cdecd2b1`), re-check the timing against them before concluding O5a (this re-check is unchanged by the NULL alignment). If the read is comfortably interactive (order of a second or less on this seeded volume), O5a stands and no migration is written. If not, stop and return to the owner with the measurement — the index becomes its own reviewed decision, not a silent addition.
+Seed a large audit slice in a throwaway test database — tens of thousands of `llm_calls` rows for one user with a second user's rows beside them (the design's seeded-slice shape) — and time `summarise(days=30)`; record the number in the task report. 2.1 has landed with its `(user_id, run_id)`/`(user_id, job_id)` indexes (single head now `673054bb2970`), so the re-check against them is unconditional (this re-check is unchanged by the NULL alignment). If the read is comfortably interactive (order of a second or less on this seeded volume), O5a stands and no migration is written. If not, stop and return to the owner with the measurement — the index becomes its own reviewed decision, not a silent addition.
 
 - [ ] **Step 2: Run the full touched gates and read the output**
 
