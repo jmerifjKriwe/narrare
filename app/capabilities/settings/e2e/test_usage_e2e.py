@@ -1,0 +1,91 @@
+"""The Usage surface on the real stack (contract 2.8): the settings
+capability's third page, proven over browser, API and Postgres.
+
+The page opens empty on a fresh instance (the empty-state text, the hub
+door current, the document title naming the page). A fake-kind provider's
+model test lands a real audit row (``settings.test``, the fake answers
+locally — no network ever leaves), and the page then shows the row with
+its fake-zero cost as a real figure. The period switch to 7 days refetches
+and the row remains. No prompt or response text ever appears: the probe
+prompt the test call audits is absent from the page.
+"""
+
+import re
+from typing import TYPE_CHECKING
+
+import pytest
+from playwright.sync_api import Page, expect
+
+from app.capabilities.settings.e2e.helpers import (
+    create_fake_provider,
+    create_model,
+    goto_ai_rules,
+)
+from app.kernel.testing.a11y import assert_accessible
+from app.kernel.testing.stack import WEB_URL
+from app.kernel.testing.texts import t
+
+if TYPE_CHECKING:
+    from app.kernel.testing.stack import Stack
+
+pytestmark = [pytest.mark.e2e, pytest.mark.timeout(240)]
+
+BASE = WEB_URL
+HUB_LABEL = t("shell.hub.label")
+USAGE = t("settings.usage")
+EMPTY = t("settings.usage.empty")
+TEST_BUTTON = t("settings.ai.models.test")
+TEST_OK = re.compile(r"Test bestanden · \d[\d.]* ms")
+LAST7 = t("settings.usage.last7")
+PROBE_PROMPT = "Reply with a single word: ok."
+
+
+def goto_usage(page: Page) -> Page:
+    """Open the Usage surface and wait for its ready face: the empty-state
+    text or the by-task table — the strict read answered either way."""
+    page.goto(f"{BASE}/settings/usage")
+    expect(page.get_by_test_id("usage-page")).to_be_visible()
+    return page
+
+
+def _task_row(page: Page, task_key: str):
+    return page.locator(f'[data-testid="usage-task-row"][data-task-key="{task_key}"]')
+
+
+def test_the_usage_page_shows_the_empty_state_then_the_model_test_call(
+    page: Page, installed: Stack
+) -> None:
+    """Empty first, then populated by a real model test: the settings.test
+    row shows calls >= 1 with the fake's real-zero cost and no unpriced
+    mark, and the 7-day period keeps it."""
+    goto_usage(page)
+    expect(page.get_by_text(EMPTY)).to_be_visible()
+    nav = page.get_by_role("navigation", name=HUB_LABEL)
+    expect(nav.get_by_role("link", name=t("shell.hub.usage"))).to_have_attribute(
+        "aria-current", "page"
+    )
+    assert USAGE in page.title()
+
+    provider_id = create_fake_provider()
+    create_model(provider_id, name="Lokal-Schreiber", model_id="llama3:8b")
+    goto_ai_rules(page)
+    card = page.locator('[data-testid="model-card"]', has_text="Lokal-Schreiber")
+    card.get_by_role("button", name=TEST_BUTTON).click()
+    expect(card.get_by_text(TEST_OK)).to_be_visible()
+
+    goto_usage(page)
+    page.reload()
+    row = _task_row(page, "settings.test")
+    expect(row).to_be_visible()
+    expect(page.get_by_test_id("usage-total-row")).to_be_visible()
+    calls_text = row.locator("td").nth(0).inner_text().replace(".", "").replace(",", "")
+    assert int(calls_text) >= 1
+    # The fake's priced-at-zero cost renders as a real figure — no empty
+    # mark anywhere in the row, and the probe's prompt text never shows.
+    expect(row).to_contain_text("0,00")
+    assert "—" not in (row.text_content() or "")
+    assert PROBE_PROMPT not in page.content()
+
+    page.get_by_role("button", name=LAST7).click()
+    expect(_task_row(page, "settings.test")).to_be_visible()
+    assert_accessible(page)

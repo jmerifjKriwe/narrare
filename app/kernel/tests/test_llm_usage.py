@@ -1,0 +1,190 @@
+"""The llm_calls usage summary (contract 2.8): totals and by-task aggregates
+over the audit, user-scoped, period-filtered.
+
+Seeded by direct rows (the ``test_llm_audit`` pattern): figures are what's
+under test, no provider runs. Cost semantics are O2's settled reading:
+recorded sums over priced rows, coverage counts beside them, NULL only
+when nothing known reported — a priced-at-zero row is a real zero.
+"""
+
+from datetime import UTC, datetime, timedelta
+from uuid import UUID, uuid4
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
+
+from app.kernel.auth import current_user_id
+from app.kernel.db.session import Session
+from app.kernel.db.testsupport import seed_user
+from app.kernel.llm.models import ERROR, OK, LlmCall
+from app.kernel.llm.router import router as llm_router
+from app.kernel.llm.usage import summarise
+
+USER_A = uuid4()
+USER_B = uuid4()
+
+
+@pytest.fixture
+async def users(empty_tables: None) -> None:
+    """The two users the scoped rows need: the key reaches users."""
+    await seed_user(USER_A)
+    await seed_user(USER_B)
+
+
+async def _call(
+    session: AsyncSession,
+    *,
+    user_id: UUID = USER_A,
+    task_key: str = "writing.continuation",
+    status: str = OK,
+    input_tokens: int | None = None,
+    output_tokens: int | None = None,
+    cost_usd: float | None = None,
+    age_days: int = 0,
+) -> None:
+    """One direct audit row at the given age, committed inside the helper."""
+    session.add(
+        LlmCall(
+            user_id=user_id,
+            task_key=task_key,
+            prompt_key=None,
+            provider_kind="fake",
+            model="fake",
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            cost_usd=cost_usd,
+            latency_ms=1,
+            status=status,
+            error=None,
+            error_code=None,
+            prompt_text="SECRET PROMPT",
+            response_text="SECRET ANSWER",
+            created_at=datetime.now(UTC) - timedelta(days=age_days),
+        )
+    )
+    await session.commit()
+
+
+@pytest.mark.usefixtures("users")
+async def test_summary_totals_and_by_task_sum_recorded_cost_with_coverage() -> None:
+    """Verify totals and the busiest group sum priced rows with coverage counts."""
+    async with Session() as session:
+        await _call(session, input_tokens=30_000, output_tokens=20_000, cost_usd=0.6)
+        await _call(session, status=ERROR)
+        await _call(session, input_tokens=1_000, output_tokens=500, cost_usd=0.0)
+        await _call(
+            session, task_key="chat.ask", input_tokens=30_000, output_tokens=20_000, cost_usd=0.3
+        )
+        summary = await summarise(session, USER_A, days=30)
+
+    assert summary.period_days == 30
+    assert summary.totals.calls == 4
+    assert summary.totals.errors == 1
+    assert summary.totals.input_tokens == 61_000
+    assert summary.totals.output_tokens == 40_500
+    assert summary.totals.cost_usd == pytest.approx(0.9)
+    assert summary.totals.priced_calls == 3
+    assert summary.totals.unpriced_calls == 1
+
+    busiest = summary.by_task[0]
+    assert busiest.task_key == "writing.continuation"
+    assert busiest.calls == 3
+    assert busiest.errors == 1
+    assert busiest.input_tokens == 31_000
+    assert busiest.cost_usd == pytest.approx(0.6)
+    assert busiest.priced_calls == 2
+    assert busiest.unpriced_calls == 1
+    assert sum(group.calls for group in summary.by_task) == summary.totals.calls
+
+
+@pytest.mark.usefixtures("users")
+async def test_summary_all_null_tokens_group_is_null_not_zero() -> None:
+    """Verify a group with no reported figure reads NULL, never an invented zero."""
+    async with Session() as session:
+        await _call(session, task_key="chat.ask", status=ERROR)
+        await _call(session, task_key="chat.ask", status=ERROR)
+        summary = await summarise(session, USER_A, days=30)
+
+    (group,) = summary.by_task
+    assert group.input_tokens is None
+    assert group.output_tokens is None
+    assert group.cost_usd is None
+    assert group.unpriced_calls == group.calls
+    assert summary.totals.input_tokens is None
+    assert summary.totals.cost_usd is None
+
+
+@pytest.mark.usefixtures("users")
+async def test_summary_never_counts_another_user() -> None:
+    """Verify a second user's priced row appears in no total and no group."""
+    async with Session() as session:
+        await _call(session, input_tokens=10_000, output_tokens=5_000, cost_usd=0.2)
+        await _call(
+            session,
+            user_id=USER_B,
+            task_key="chat.ask",
+            input_tokens=99_000,
+            output_tokens=99_000,
+            cost_usd=9.99,
+        )
+        summary = await summarise(session, USER_A, days=30)
+
+    assert summary.totals.calls == 1
+    assert summary.totals.cost_usd == pytest.approx(0.2)
+    assert [group.task_key for group in summary.by_task] == ["writing.continuation"]
+
+
+@pytest.mark.usefixtures("users")
+async def test_summary_periods_and_empty() -> None:
+    """Verify the period windows: 7 days excludes both aged rows, 90 and all include."""
+    async with Session() as session:
+        await _call(session, input_tokens=100, output_tokens=50, cost_usd=0.1, age_days=8)
+        await _call(session, input_tokens=200, output_tokens=60, cost_usd=0.2, age_days=40)
+
+        week = await summarise(session, USER_A, days=7)
+        quarter = await summarise(session, USER_A, days=90)
+        everything = await summarise(session, USER_A, days=0)
+
+    assert week.by_task == []
+    assert week.totals.calls == 0
+    assert week.totals.input_tokens is None
+    assert week.totals.cost_usd is None
+    assert quarter.totals.calls == 2
+    assert everything.totals.calls == 2
+    assert everything.period_days == 0
+
+
+def test_summary_rejects_unknown_days() -> None:
+    """Verify an unknown period answers 422 before any session work."""
+    app = FastAPI()
+    app.include_router(llm_router)
+    app.dependency_overrides[current_user_id] = lambda: USER_A
+    with TestClient(app, raise_server_exceptions=False) as client:
+        response = client.get("/api/llm-calls/summary", params={"days": 31})
+    assert response.status_code == 422
+
+
+@pytest.mark.usefixtures("users")
+async def test_summary_route_answers_a_valid_period_through_the_real_app() -> None:
+    """Verify the wire path: a valid period answers 200 with the caller's
+    totals (the query string arrives as text; the route coerces it)."""
+    from httpx import ASGITransport, AsyncClient
+
+    from app.api.main import app
+
+    async with Session() as session:
+        await _call(session, input_tokens=100, output_tokens=50, cost_usd=0.1)
+    app.dependency_overrides[current_user_id] = lambda: USER_A
+    try:
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://localhost") as client:
+            response = await client.get("/api/llm-calls/summary", params={"days": 30})
+    finally:
+        app.dependency_overrides.pop(current_user_id, None)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["period_days"] == 30
+    assert body["totals"]["calls"] == 1
+    assert body["totals"]["cost_usd"] == pytest.approx(0.1)

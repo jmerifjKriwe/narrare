@@ -726,6 +726,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/llm-calls/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Usage Summary
+         * @description Return the caller's model-call totals and per-task spend for the period.
+         */
+        get: operations["get_usage_summary_api_llm_calls_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes": {
         parameters: {
             query?: never;
@@ -6473,6 +6493,28 @@ export interface components {
             task_key: string;
         };
         /**
+         * TaskUsage
+         * @description One task key's measures, tokens and cost included.
+         */
+        TaskUsage: {
+            /** Calls */
+            calls: number;
+            /** Cost Usd */
+            cost_usd: number | null;
+            /** Errors */
+            errors: number;
+            /** Input Tokens */
+            input_tokens: number | null;
+            /** Output Tokens */
+            output_tokens: number | null;
+            /** Priced Calls */
+            priced_calls: number;
+            /** Task Key */
+            task_key: string;
+            /** Unpriced Calls */
+            unpriced_calls: number;
+        };
+        /**
          * TimelineEventCreate
          * @description The POST body: one event on the novel's timeline.
          *
@@ -6672,6 +6714,41 @@ export interface components {
             latency_ms: number | null;
             /** Output Tokens */
             output_tokens: number | null;
+        };
+        /**
+         * UsageSummary
+         * @description The summary payload: the period, its totals and the per-task groups.
+         *
+         *     Totals are summed in Python from the groups, so
+         *     ``sum(by_task.calls) == totals.calls`` holds by construction.
+         */
+        UsageSummary: {
+            /** By Task */
+            by_task: components["schemas"]["TaskUsage"][];
+            /** Period Days */
+            period_days: number;
+            totals: components["schemas"]["UsageTotals"];
+        };
+        /**
+         * UsageTotals
+         * @description One aggregate's measures: calls and errors always count; tokens and
+         *     cost are NULL when no counted call reported them.
+         */
+        UsageTotals: {
+            /** Calls */
+            calls: number;
+            /** Cost Usd */
+            cost_usd: number | null;
+            /** Errors */
+            errors: number;
+            /** Input Tokens */
+            input_tokens: number | null;
+            /** Output Tokens */
+            output_tokens: number | null;
+            /** Priced Calls */
+            priced_calls: number;
+            /** Unpriced Calls */
+            unpriced_calls: number;
         };
         /**
          * ValidationBody
@@ -8534,6 +8611,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_usage_summary_api_llm_calls_summary_get: {
+        parameters: {
+            query?: {
+                days?: 0 | 7 | 30 | 90;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsageSummary"];
                 };
             };
             /** @description Validation Error */

@@ -179,10 +179,10 @@ def test_the_catalog_marks_the_states_and_the_novel_filter_composes(
     ).to_be_visible()
     expect(page.get_by_test_id("override-badge")).to_have_count(0)
 
-    # The hub chrome: three doors, the active face on Prompts, and the door
+    # The hub chrome: four doors, the active face on Prompts, and the door
     # walks back to the siblings.
     nav = page.get_by_role("navigation", name=HUB_LABEL)
-    expect(nav.get_by_role("link")).to_have_count(3)
+    expect(nav.get_by_role("link")).to_have_count(4)
     expect(nav.get_by_role("link", name=t("shell.hub.prompts"))).to_have_attribute(
         "aria-current", "page"
     )

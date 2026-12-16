@@ -23,6 +23,7 @@ from app.capabilities.knowledge.evidence import (
     start_run,
 )
 from app.capabilities.knowledge.prompts import CONSISTENCY_KEY
+from app.capabilities.knowledge.repository import usage_for_run
 from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.contracts.models import ConsistencyFinding, Novel, User
 from app.kernel.db.session import Session
@@ -328,3 +329,53 @@ async def test_foreign_and_absent_read_as_404() -> None:
     assert by_run.status_code == 404 and by_run.json() == {"detail": "run not found"}
     assert absent.status_code == 404
     assert absent_novel.status_code == 404
+
+
+async def test_usage_aggregation_strict_default_and_known_sums_on_the_same_rows() -> None:
+    """The 2.8 parameterization: default strict keeps section 6.3 exactly (any
+    NULL figure nulls it); strict=False sums the known values (O2), NULL only
+    when no call reported the figure."""
+    async with Session() as session:
+        _novel, run_id, job_id = await _seed_run(session)
+        await _call(session, run_id=run_id, job_id=job_id)
+        await _call(
+            session,
+            run_id=run_id,
+            job_id=job_id,
+            status="error",
+            error_code="extraction-failed",
+            input_tokens=None,
+            output_tokens=None,
+            cost_usd=None,
+            latency_ms=5,
+        )
+        _n, null_run_id, null_job_id = await _seed_run(session, novel=_novel)
+        await _call(
+            session,
+            run_id=null_run_id,
+            job_id=null_job_id,
+            status="error",
+            error_code="extraction-failed",
+            input_tokens=None,
+            output_tokens=None,
+            cost_usd=None,
+            latency_ms=7,
+        )
+        strict = await usage_for_run(session, LOCAL_USER_ID, run_id, job_id)
+        known = await usage_for_run(session, LOCAL_USER_ID, run_id, job_id, strict=False)
+        known_null = await usage_for_run(
+            session, LOCAL_USER_ID, null_run_id, null_job_id, strict=False
+        )
+    assert (strict.calls, strict.errors, strict.latency_ms) == (2, 1, 15)
+    assert strict.input_tokens is None
+    assert strict.output_tokens is None
+    assert strict.cost_usd is None
+    assert (known.calls, known.errors, known.latency_ms) == (2, 1, 15)
+    assert known.input_tokens == 100
+    assert known.output_tokens == 50
+    assert known.cost_usd == pytest.approx(0.25)
+    assert known_null.calls == 1
+    assert known_null.input_tokens is None
+    assert known_null.output_tokens is None
+    assert known_null.cost_usd is None
+    assert known_null.latency_ms == 7
