@@ -1044,6 +1044,7 @@ export function KnowledgeDock() {
         selectedRunId={selectedRunId}
         onSelectRun={(runId) => setSelectedRunId(runId)}
         onJumpToFinding={(findingId) => jumpToFinding(findingId)}
+        presentFindingIds={new Set(findings.data?.map((finding) => finding.id) ?? [])}
       />
     </div>
   );

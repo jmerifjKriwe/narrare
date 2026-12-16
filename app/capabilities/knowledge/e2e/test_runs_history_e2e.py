@@ -1,11 +1,14 @@
-"""The run history's E2E leg (issue #1417): the surface over contract 2.1.
+"""The run history's E2E legs (issue #1417): the surface over contract 2.1.
 
 A check clicked in the dock settles, and the history section lists its
 run — findings count and usage line against the API's own read, the cost
 against the `llm_calls` audit sum. Opening the row shows the detail the
 read carries (outcome, sources, calls, findings references) and no prompt
-text; the findings reference jumps to its card; and the card's own door
-opens the same detail even with the extraction filter hiding check runs.
+text; the findings reference jumps to its card; and, with the detail
+closed, the card's own door opens the same run even with the extraction
+filter hiding check runs. A second leg pins the honest outcome: a check
+over chapters too long to read files nothing, and the history says so.
+
 The fake provider is the one permitted boundary fake, as in the evidence
 leg whose seeding this suite reuses.
 """
@@ -18,6 +21,7 @@ from playwright.sync_api import Page, expect
 
 from app.capabilities.knowledge.e2e.helpers import DATABASE
 from app.capabilities.knowledge.e2e.test_evidence_e2e import (
+    CHAPTER_TITLES,
     _run_check,  # pyright: ignore[reportPrivateUsage]  the evidence leg's own check door
     _seed_two_chapter_novel,  # pyright: ignore[reportPrivateUsage]  the evidence leg's seed
     _settle,  # pyright: ignore[reportPrivateUsage]  the evidence leg's settle
@@ -26,6 +30,7 @@ from app.capabilities.knowledge.e2e.test_knowledge_flow_e2e import (
     SETTLE_TIMEOUT,
     _open_dock,  # pyright: ignore[reportPrivateUsage]  the flow test's own dock door
 )
+from app.capabilities.knowledge.prompts import BODY_LIMIT
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.db_rows import rows
 from app.kernel.testing.stack import API_URL
@@ -59,7 +64,7 @@ def _de_number(value: int) -> str:
 
 
 def test_the_history_lists_the_run_and_the_finding_opens_it(page: Page, installed: Stack) -> None:
-    """Check → settle → history row → detail → card jump → card door."""
+    """Check → settle → history row → detail → card jump → close → door."""
     novel_id, _scenes = _seed_two_chapter_novel("Mira ist 34.", "Mira ist 37.")
     _open_dock(page, novel_id)
     job_id = _run_check(page)
@@ -113,6 +118,10 @@ def test_the_history_lists_the_run_and_the_finding_opens_it(page: Page, installe
     card = page.get_by_test_id("knowledge-finding").first
     expect(card).to_have_attribute("data-highlighted", "true")
 
+    # The detail closes; the door's effect below is then its own.
+    detail_box.get_by_role("button", name=t("knowledge.dock.runClose")).click()
+    expect(section.get_by_test_id("knowledge-run-detail")).to_have_count(0)
+
     # The filter hides check runs; the card's door still opens this run,
     # and the filter stands where the writer left it.
     chip = section.get_by_role("button", name=t("knowledge.dock.runExtract"))
@@ -123,3 +132,28 @@ def test_the_history_lists_the_run_and_the_finding_opens_it(page: Page, installe
     expect(detail_box).to_be_visible()
     expect(detail_box).to_contain_text(befunde)
     expect(chip).to_have_attribute("aria-pressed", "true")
+
+
+def test_a_check_that_skipped_chapters_says_so(page: Page, installed: Stack) -> None:
+    """A check over chapters too long to read files nothing — and the history
+    names the unchecked chapters instead of reading as a clean book."""
+    over = "x" * (BODY_LIMIT + 1)
+    novel_id, _scenes = _seed_two_chapter_novel(over, "y" * (BODY_LIMIT + 1))
+    _open_dock(page, novel_id)
+    _settle(_run_check(page))
+
+    section = page.get_by_test_id("knowledge-runs")
+    row = section.get_by_test_id("knowledge-run")
+    expect(row).to_have_count(1, timeout=SETTLE_TIMEOUT)
+    expect(row).to_contain_text("0 Befunde")
+    expect(row).to_contain_text(f"{len(CHAPTER_TITLES)} Kapitel nicht geprüft")
+    expect(page.get_by_test_id("knowledge-finding")).to_have_count(0)
+
+    row.click()
+    detail = section.get_by_test_id("knowledge-run-detail")
+    expect(detail).to_be_visible()
+    expect(detail).to_contain_text(t("knowledge.dock.runSkippedHeading"))
+    for position, title in enumerate(CHAPTER_TITLES):
+        expect(detail).to_contain_text(f"Kapitel {position + 1}: {title}")
+    # The axe floor runs with the warning ink on the page.
+    assert_accessible(page)

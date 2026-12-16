@@ -2008,6 +2008,13 @@ describe("Task 2: the run history section", () => {
     expect(detail.textContent).toContain("7f3a1111");
     expect(detail.textContent).toContain("9e1c2222");
     expect(detail.textContent).toContain("12.480");
+    // The short source labels expose the full identifiers (title).
+    expect(within(detail).getByText("7f3a1111…").getAttribute("title")).toBe(
+      "7f3a1111-2222-3333-4444-555555555555",
+    );
+    expect(within(detail).getByText("9e1c2222…").getAttribute("title")).toBe(
+      "9e1c2222222222222222222222222222222222222222222222222222222222222222",
+    );
     expect(detail.textContent).toContain("1240");
     expect(detail.textContent).toContain("212 ms");
     expect(detail.textContent).toContain("$0.0011");
@@ -2088,9 +2095,11 @@ describe("Task 2: the run history section", () => {
     );
     const card = (await screen.findAllByTestId("knowledge-finding"))[0]!;
     await waitFor(() => expect(card.getAttribute("data-highlighted") ).toBe("true"));
-    // The card this reference names is gone (decided elsewhere): the
-    // reference still renders its text and the jump lands nowhere.
+    // The card this reference names was decided elsewhere; the dock is
+    // opened fresh (the 30 s staleTime would otherwise replay the old
+    // queue from the cache): the reference stays, as text.
     face.unmount();
+    queryClient.clear();
     queue = [F2];
     await renderDock();
     const section2 = await screen.findByTestId("knowledge-runs");
@@ -2098,10 +2107,68 @@ describe("Task 2: the run history section", () => {
     fireEvent.click(rows2[0]!);
     const detail2 = await within(section2).findByTestId("knowledge-run-detail");
     await within(detail2).findByText(/Stationsbezeichnung uneinheitlich/);
-    fireEvent.click(
-      within(detail2).getByRole("button", { name: /Stationsbezeichnung uneinheitlich/ }),
-    );
+    // The card left with the refetch (the cache still held it on mount).
+    await waitFor(() => expect(screen.getAllByTestId("knowledge-finding")).toHaveLength(1));
+    // No card to jump to: the reference is text, not a button that does nothing.
+    expect(
+      within(detail2).queryByRole("button", { name: /Stationsbezeichnung uneinheitlich/ }),
+    ).toBeNull();
     expect(detail2.textContent).toContain("Stationsbezeichnung uneinheitlich");
+    expect(detail2.textContent).toContain("offen");
+  });
+
+  it("names an extraction's truncation as an input limit, never a shortened result", async () => {
+    runDetails.r2 = {
+      ...extractDetail(),
+      outcome: { suggestions: 3, truncated: true, run_id: "r2" },
+    };
+    runs = [{ ...EXTRACT_RUN, outcome: { suggestions: 3, truncated: true, run_id: "r2" } }];
+    await renderDock();
+    const section = await screen.findByTestId("knowledge-runs");
+    const rows = await within(section).findAllByTestId("knowledge-run");
+    expect(rows[0]!.textContent).toContain(catalogText(de, "knowledge.dock.runOutcomeTruncated"));
+    fireEvent.click(rows[0]!);
+    const detail = await within(section).findByTestId("knowledge-run-detail");
+    await within(detail).findByText("3 Vorschläge");
+    expect(detail.textContent).toContain(catalogText(de, "knowledge.dock.runOutcomeTruncated"));
+    expect(catalogText(de, "knowledge.dock.runOutcomeTruncated")).not.toContain("Ergebnis");
+  });
+
+  it("names the chapters a check skipped instead of reading as clean", async () => {
+    const skipped: Run = runRow({
+      id: "r5",
+      outcome: {
+        findings: 0,
+        skipped_chapters: [
+          { position: 1, title: "Später" },
+          { position: 2, title: "" },
+        ],
+        run_id: "r5",
+      },
+      findings_count: 0,
+      sources_count: 0,
+    });
+    runs = [skipped];
+    runDetails.r5 = { ...skipped, sources: [], calls: [], findings: [] };
+    await renderDock();
+    const section = await screen.findByTestId("knowledge-runs");
+    const rows = await within(section).findAllByTestId("knowledge-run");
+    // The row itself says it: zero findings is not a clean book here.
+    expect(rows[0]!.textContent).toContain("2 Kapitel nicht geprüft");
+    fireEvent.click(rows[0]!);
+    const detail = await within(section).findByTestId("knowledge-run-detail");
+    await within(detail).findByText(/2 Kapitel nicht geprüft/);
+    expect(detail.textContent).toContain("Kapitel 2: Später");
+    // An untitled chapter shows its position and the honest fallback.
+    expect(detail.textContent).toContain("Kapitel 3: Ohne Titel");
+  });
+
+  it("an older outcome without skipped chapters renders no skip note", async () => {
+    runs = [DETERMINISTIC_RUN];
+    await renderDock();
+    const section = await screen.findByTestId("knowledge-runs");
+    const rows = await within(section).findAllByTestId("knowledge-run");
+    expect(rows[0]!.textContent).not.toMatch(/nicht geprüft/);
   });
 
   it("renders omitted figures as unrecorded beside recorded calls", async () => {

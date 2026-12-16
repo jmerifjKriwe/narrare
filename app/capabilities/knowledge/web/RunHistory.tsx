@@ -120,6 +120,50 @@ function shortHash(value: string): string {
   return value.slice(0, 8) + "…";
 }
 
+type SkippedChapter = { position: number; title: string };
+
+/** The chapters a check left out because they exceed the prompt bound
+ *  (`outcome.skipped_chapters`, written by `consistency.py`). An outcome
+ *  without the field — an older run — skips nothing. Malformed entries
+ *  are dropped, never guessed into a chapter. */
+function skippedChapters(run: Run): SkippedChapter[] {
+  const value = run.outcome?.["skipped_chapters"];
+  if (!Array.isArray(value)) return [];
+  return value.filter(
+    (entry): entry is SkippedChapter =>
+      typeof entry === "object" &&
+      entry !== null &&
+      typeof (entry as { position?: unknown }).position === "number" &&
+      typeof (entry as { title?: unknown }).title === "string",
+  );
+}
+
+/** The trust notes an outcome carries beside its count: the chapters a
+ *  check did not read, and an extraction's cut input. A run that filed
+ *  nothing because whole chapters went unchecked must not read as clean. */
+function outcomeNotes(t: T, run: Run): string[] {
+  const notes: string[] = [];
+  const skipped = skippedChapters(run);
+  if (skipped.length > 0) {
+    notes.push(t("knowledge.dock.runSkippedCount", { count: skipped.length }));
+  }
+  if (run.outcome?.["truncated"] === true) {
+    notes.push(t("knowledge.dock.runOutcomeTruncated"));
+  }
+  return notes;
+}
+
+/** The outcome's notes, appended to a result line in the warning ink the
+ *  dock's conflict badge wears on the same panel ground (5.01:1 light,
+ *  8.37:1 dark — measured for that pair). */
+function OutcomeNotes({ notes }: { notes: string[] }) {
+  return notes.map((note) => (
+    <span key={note} className="text-warning">
+      {" · " + note}
+    </span>
+  ));
+}
+
 /** The outage face one read wears — the dock's own geometry (named
  *  failure, retry that asks again), mirrored here so the section stands
  *  alone of the dock's unexported face. */
@@ -153,11 +197,16 @@ export function RunHistory({
   selectedRunId,
   onSelectRun,
   onJumpToFinding,
+  presentFindingIds,
 }: {
   novelId: string;
   selectedRunId: string | null;
   onSelectRun: (runId: string | null) => void;
   onJumpToFinding: (findingId: string) => void;
+  /** The finding cards the dock renders right now: only a reference with
+   *  a card is a door; one whose card is gone (decided, or queued out of
+   *  the pending view) is text. */
+  presentFindingIds: ReadonlySet<string>;
 }) {
   const t = useTranslation();
   const [analysis, setAnalysis] = useState<string | null>(RUN_ANALYSES.all);
@@ -171,6 +220,7 @@ export function RunHistory({
   ];
 
   const data = detail.data;
+  const skipped = data === undefined ? [] : skippedChapters(data);
   const outcomeFindings =
     data !== undefined && typeof (data.outcome?.["findings"] as unknown) === "number"
       ? (data.outcome?.["findings"] as number)
@@ -225,12 +275,33 @@ export function RunHistory({
               {data.analysis === RUN_ANALYSES.extraction
                 ? outcomeSuggestions === undefined
                   ? t("knowledge.dock.runUnrecorded")
-                  : t("knowledge.dock.runSuggestionsCount", { count: outcomeSuggestions }) +
-                    (data.outcome?.["truncated"] === true
-                      ? " · " + t("knowledge.dock.runOutcomeTruncated")
-                      : "")
+                  : t("knowledge.dock.runSuggestionsCount", { count: outcomeSuggestions })
                 : t("knowledge.dock.runFindingsCount", { count: outcomeFindings ?? data.findings_count })}
+              <OutcomeNotes notes={outcomeNotes(t, data)} />
             </p>
+
+            {skipped.length > 0 && (
+              <div data-testid="knowledge-run-skipped">
+                <span className="text-eyebrow font-bold uppercase tracking-wider text-warning">
+                  {t("knowledge.dock.runSkippedHeading")}
+                </span>
+                <ul className="mt-1 space-y-0.5">
+                  {skipped.map((chapter) => (
+                    // Positions are unique per run; an untitled chapter
+                    // names its position and the honest fallback.
+                    <li key={chapter.position} className="text-eyebrow text-muted">
+                      {t("knowledge.dock.runSkippedChapter", {
+                        position: chapter.position + 1,
+                        title:
+                          chapter.title.trim() !== ""
+                            ? chapter.title
+                            : t("knowledge.dock.runUntitledChapter"),
+                      })}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
 
             <div className="space-y-0.5 break-words text-eyebrow text-muted">
               <p>
@@ -258,8 +329,10 @@ export function RunHistory({
                 <ul className="mt-1 space-y-0.5">
                   {data.sources.map((source) => (
                     <li key={source.scene_id} className="text-eyebrow text-muted">
-                      {t("knowledge.dock.runScene")} {shortHash(source.scene_id)} ·{" "}
-                      {t("knowledge.dock.runHash")} {shortHash(source.content_hash)} ·{" "}
+                      {t("knowledge.dock.runScene")}{" "}
+                      <span title={source.scene_id}>{shortHash(source.scene_id)}</span> ·{" "}
+                      {t("knowledge.dock.runHash")}{" "}
+                      <span title={source.content_hash}>{shortHash(source.content_hash)}</span> ·{" "}
                       {t("knowledge.dock.runCharCount", { count: source.char_count })}
                     </li>
                   ))}
@@ -309,20 +382,35 @@ export function RunHistory({
                   {t("knowledge.dock.runFindingsHeading")}
                 </span>
                 <ul className="mt-1 space-y-1">
-                  {data.findings.map((finding) => (
-                    <li key={finding.id}>
-                      <button
-                        type="button"
-                        onClick={() => onJumpToFinding(finding.id)}
-                        className={`flex w-full items-center justify-between gap-2 rounded-[var(--radius-sm)] bg-surface-container-low px-2 py-1.5 text-left text-eyebrow text-foreground transition-colors hover:bg-surface-container ${FOCUS}`}
-                      >
+                  {data.findings.map((finding) => {
+                    const body = (
+                      <>
                         <span>{finding.summary}</span>
                         <span className="shrink-0 rounded-[var(--radius-sm)] bg-surface-container-high px-1.5 py-0.5 font-bold uppercase tracking-wider text-foreground/80">
                           {findingStatusLabel(t, finding.status)}
                         </span>
-                      </button>
-                    </li>
-                  ))}
+                      </>
+                    );
+                    return (
+                      <li key={finding.id}>
+                        {presentFindingIds.has(finding.id) ? (
+                          <button
+                            type="button"
+                            onClick={() => onJumpToFinding(finding.id)}
+                            className={`flex w-full items-center justify-between gap-2 rounded-[var(--radius-sm)] bg-surface-container-low px-2 py-1.5 text-left text-eyebrow text-foreground transition-colors hover:bg-surface-container ${FOCUS}`}
+                          >
+                            {body}
+                          </button>
+                        ) : (
+                          // No card to jump to: the same line as text — never a button
+                          // that does nothing (the design's missing-card rule).
+                          <div className="flex w-full items-center justify-between gap-2 px-2 py-1.5 text-eyebrow text-foreground">
+                            {body}
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
                 </ul>
               </div>
             )}
@@ -392,6 +480,7 @@ export function RunHistory({
                       </span>
                       <span className="mt-1 block text-meta text-foreground">
                         {resultCount(t, run)} · {t("knowledge.dock.runSourcesCount", { count: run.sources_count })}
+                        <OutcomeNotes notes={outcomeNotes(t, run)} />
                       </span>
                       <span className="mt-0.5 block text-eyebrow text-muted">{usageLine(t, run.usage)}</span>
                     </button>
