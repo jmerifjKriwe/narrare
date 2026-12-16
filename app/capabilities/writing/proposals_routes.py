@@ -51,6 +51,13 @@ _NOT_FOUND = {"model": WritingErrorRead, "description": "Novel, scene, proposal 
             "model": CodedErrorRead,
             "description": "The rewrite provider died or refused mid-answer (provider-error)",
         },
+        503: {
+            "model": CodedErrorRead,
+            "description": (
+                "The saved provider key cannot be retrieved "
+                "(key-unavailable); no call ran and nothing was booked"
+            ),
+        },
     },
 )
 async def create_proposal(
@@ -64,7 +71,8 @@ async def create_proposal(
     the passage unchanged (no hunks, nothing stored). HTTP 404 when the
     novel or scene is absent or unowned (or the scene is not the novel's),
     HTTP 409 when the stamp moved or the passage does not resolve to
-    exactly one occurrence, and the coded 409 when no provider serves.
+    exactly one occurrence, the coded 409 when no provider serves, and
+    the coded 503 when the saved provider key cannot be retrieved.
     """
     proposal = await service.create_proposal(novel_id, scene_id, payload)
     return ProposalCreateResult(proposal=proposal)

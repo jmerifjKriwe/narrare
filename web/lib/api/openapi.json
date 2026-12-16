@@ -1195,7 +1195,7 @@
         "type": "object"
       },
       "CodedErrorRead": {
-        "description": "The 409/502 body of the coded refusals create inherits from the kernel.\n\n``NotConfiguredError`` (409 ``llm-not-configured``/``ai-disabled``, no\nprovider call ran) and ``ProposalProviderError`` (502 ``provider-error``)\nride this shape; the proposal-specific 409s carry their own detail\nmodels above.",
+        "description": "The coded refusals' body create inherits from the kernel (409/502/503).\n\nThe shape carries the create door's coded refusals:\n``NotConfiguredError`` (409 ``llm-not-configured``/``ai-disabled``, no\nprovider call ran), ``ProposalProviderError`` (502 ``provider-error``)\nand ``KeyUnavailableError`` (503 ``key-unavailable``, the saved key\ncould not be retrieved — likewise no call ran). The proposal-specific\n409s carry their own detail models above.",
         "properties": {
           "detail": {
             "$ref": "#/components/schemas/CodedErrorDetailRead"
@@ -17871,7 +17871,7 @@
         ]
       },
       "post": {
-        "description": "Generate a rewrite proposal over a passage and store its hunks.\n\nThe body carries the canonical selection text, the optional instruction\nand the flush-first ``expected_version`` stamp. Responds 201 with the\nstored proposal — or ``proposal: null`` when the generation returned\nthe passage unchanged (no hunks, nothing stored). HTTP 404 when the\nnovel or scene is absent or unowned (or the scene is not the novel's),\nHTTP 409 when the stamp moved or the passage does not resolve to\nexactly one occurrence, and the coded 409 when no provider serves.",
+        "description": "Generate a rewrite proposal over a passage and store its hunks.\n\nThe body carries the canonical selection text, the optional instruction\nand the flush-first ``expected_version`` stamp. Responds 201 with the\nstored proposal — or ``proposal: null`` when the generation returned\nthe passage unchanged (no hunks, nothing stored). HTTP 404 when the\nnovel or scene is absent or unowned (or the scene is not the novel's),\nHTTP 409 when the stamp moved or the passage does not resolve to\nexactly one occurrence, the coded 409 when no provider serves, and\nthe coded 503 when the saved provider key cannot be retrieved.",
         "operationId": "create_proposal_api_writing_novels__novel_id__scenes__scene_id__proposals_post",
         "parameters": [
           {
@@ -17966,6 +17966,16 @@
               }
             },
             "description": "The rewrite provider died or refused mid-answer (provider-error)"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorRead"
+                }
+              }
+            },
+            "description": "The saved provider key cannot be retrieved (key-unavailable); no call ran and nothing was booked"
           }
         },
         "summary": "Create Proposal",

@@ -2105,7 +2105,8 @@ export interface paths {
          *     the passage unchanged (no hunks, nothing stored). HTTP 404 when the
          *     novel or scene is absent or unowned (or the scene is not the novel's),
          *     HTTP 409 when the stamp moved or the passage does not resolve to
-         *     exactly one occurrence, and the coded 409 when no provider serves.
+         *     exactly one occurrence, the coded 409 when no provider serves, and
+         *     the coded 503 when the saved provider key cannot be retrieved.
          */
         post: operations["create_proposal_api_writing_novels__novel_id__scenes__scene_id__proposals_post"];
         delete?: never;
@@ -3079,12 +3080,14 @@ export interface components {
         };
         /**
          * CodedErrorRead
-         * @description The 409/502 body of the coded refusals create inherits from the kernel.
+         * @description The coded refusals' body create inherits from the kernel (409/502/503).
          *
+         *     The shape carries the create door's coded refusals:
          *     ``NotConfiguredError`` (409 ``llm-not-configured``/``ai-disabled``, no
-         *     provider call ran) and ``ProposalProviderError`` (502 ``provider-error``)
-         *     ride this shape; the proposal-specific 409s carry their own detail
-         *     models above.
+         *     provider call ran), ``ProposalProviderError`` (502 ``provider-error``)
+         *     and ``KeyUnavailableError`` (503 ``key-unavailable``, the saved key
+         *     could not be retrieved — likewise no call ran). The proposal-specific
+         *     409s carry their own detail models above.
          */
         CodedErrorRead: {
             detail: components["schemas"]["CodedErrorDetailRead"];
@@ -12575,6 +12578,15 @@ export interface operations {
             };
             /** @description The rewrite provider died or refused mid-answer (provider-error) */
             502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodedErrorRead"];
+                };
+            };
+            /** @description The saved provider key cannot be retrieved (key-unavailable); no call ran and nothing was booked */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -457,12 +457,14 @@ class CodedErrorDetailRead(BaseModel):
 
 
 class CodedErrorRead(BaseModel):
-    """The 409/502 body of the coded refusals create inherits from the kernel.
+    """The coded refusals' body create inherits from the kernel (409/502/503).
 
+    The shape carries the create door's coded refusals:
     ``NotConfiguredError`` (409 ``llm-not-configured``/``ai-disabled``, no
-    provider call ran) and ``ProposalProviderError`` (502 ``provider-error``)
-    ride this shape; the proposal-specific 409s carry their own detail
-    models above.
+    provider call ran), ``ProposalProviderError`` (502 ``provider-error``)
+    and ``KeyUnavailableError`` (503 ``key-unavailable``, the saved key
+    could not be retrieved — likewise no call ran). The proposal-specific
+    409s carry their own detail models above.
     """
 
     detail: CodedErrorDetailRead

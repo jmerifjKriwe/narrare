@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
 from app.api.main import app
 from app.capabilities.writing import proposals as proposals_module
+from app.capabilities.writing.schemas import CodedErrorRead
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
 from app.kernel.errors import ErrorCode, NotConfiguredError
@@ -818,6 +819,20 @@ async def test_a_dying_provider_answers_502_and_books_the_failed_call(
     assert audit.response_text == "Alpha partly."
 
 
+def test_the_create_door_declares_the_key_unavailable_503() -> None:
+    """HeyDeer 4941561919: the 503 the create door already sends (the lost-key
+    passthrough in ``test_no_provider_and_a_lost_key_keep_their_own_codes``)
+    is a declared shape — generated clients type it instead of guessing."""
+    responses = app.openapi()["paths"][
+        "/api/writing/novels/{novel_id}/scenes/{scene_id}/proposals"
+    ]["post"]["responses"]
+    assert "503" in responses, "the create door does not declare 503"
+    schema = responses["503"]["content"]["application/json"]["schema"]
+    refs = schema.get("anyOf", [schema])
+    names = {ref["$ref"].rsplit("/", 1)[-1] for ref in refs}
+    assert "CodedErrorRead" in names, f"the declared 503 names {names}"
+
+
 async def test_no_provider_and_a_lost_key_keep_their_own_codes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -843,6 +858,9 @@ async def test_no_provider_and_a_lost_key_keep_their_own_codes(
         lost = await client.post(_proposals_path(novel_id, scene_id), json=payload)
         assert lost.status_code == 503, lost.text
         assert lost.json()["detail"]["code"] == "key-unavailable"
+        # The wire body validates against the shape the route declares
+        # for its 503 (the declared-vs-sent pairing, HeyDeer 4941561919).
+        CodedErrorRead.model_validate(lost.json())
 
         listed = await client.get(_proposals_path(novel_id, scene_id))
         assert listed.json() == []
