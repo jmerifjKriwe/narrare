@@ -51,6 +51,8 @@ import {
   type Entity,
   type Finding,
   type Job,
+  type Run,
+  type RunDetail,
   type Suggestion,
 } from "@shell/lib/api/client";
 import type { Catalog } from "@shell/lib/generated/catalogs";
@@ -174,6 +176,148 @@ function jobRow(status: string, kind = "consistency", error: string | null = nul
   return { id: "j1", kind, status, progress: null, result: null, error };
 }
 
+/** One run row in the contract-2.1 list shape (test_runs.py's seed). */
+function runRow(overrides: Partial<Run> = {}): Run {
+  return {
+    id: "r1",
+    analysis: "knowledge.check-consistency",
+    novel_id: NOVEL_ID,
+    job_id: "j1",
+    status: "done",
+    prompt_key: "knowledge.check-consistency",
+    prompt_version: "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
+    schema_version: "findings-v1",
+    provider_kind: "openai",
+    model: "gpt-5-mini",
+    model_revision: null,
+    outcome: { findings: 2, run_id: "r1" },
+    sources_count: 2,
+    findings_count: 2,
+    usage: {
+      calls: 2,
+      errors: 1,
+      input_tokens: 1550,
+      output_tokens: 310,
+      cost_usd: 0.0042,
+      latency_ms: 424,
+    },
+    created_at: "2026-12-15T09:41:00Z",
+    ...overrides,
+  };
+}
+
+const EXTRACT_RUN = runRow({
+  id: "r2",
+  analysis: "knowledge.extract-entities",
+  prompt_key: "knowledge.extract-entities",
+  outcome: { suggestions: 3, truncated: false, run_id: "r2" },
+  sources_count: 1,
+  findings_count: 0,
+  created_at: "2026-12-14T18:02:00Z",
+});
+
+/** The pre-model run: no job status, no counted figures — honest nulls. */
+const DETERMINISTIC_RUN = runRow({
+  id: "r3",
+  status: null,
+  outcome: { findings: 0, run_id: "r3" },
+  sources_count: 0,
+  findings_count: 0,
+  usage: {
+    calls: 0,
+    errors: 0,
+    input_tokens: null,
+    output_tokens: null,
+    cost_usd: null,
+    latency_ms: null,
+  },
+  created_at: "2026-12-14T11:15:00Z",
+});
+
+function checkDetail(): RunDetail {
+  return {
+    ...runRow(),
+    sources: [
+      {
+        scene_id: "7f3a1111-2222-3333-4444-555555555555",
+        content_hash: "9e1c2222222222222222222222222222222222222222222222222222222222222222",
+        char_count: 12480,
+      },
+    ],
+    calls: [
+      {
+        task_key: "consistency",
+        prompt_key: "knowledge.check-consistency",
+        provider_kind: "openai",
+        model: "gpt-5-mini",
+        status: "done",
+        error_code: null,
+        input_tokens: 1240,
+        output_tokens: 310,
+        cost_usd: 0.0011,
+        latency_ms: 212,
+        created_at: "2026-12-15T09:41:05Z",
+      },
+      {
+        task_key: "consistency",
+        prompt_key: "knowledge.check-consistency",
+        provider_kind: "openai",
+        model: "gpt-5-mini",
+        status: "error",
+        error_code: "timeout",
+        input_tokens: 310,
+        output_tokens: 0,
+        cost_usd: null,
+        latency_ms: 212,
+        created_at: "2026-12-15T09:41:06Z",
+      },
+    ],
+    findings: [{ id: "f1", summary: "Stationsbezeichnung uneinheitlich", status: "pending" }],
+  };
+}
+
+function extractDetail(): RunDetail {
+  return {
+    ...EXTRACT_RUN,
+    sources: [
+      {
+        scene_id: "7f3a1111-2222-3333-4444-555555555555",
+        content_hash: "9e1c2222222222222222222222222222222222222222222222222222222222222222",
+        char_count: 12480,
+      },
+    ],
+    calls: [
+      {
+        task_key: "extraction",
+        prompt_key: "knowledge.extract-entities",
+        provider_kind: "openai",
+        model: "gpt-5-mini",
+        status: "done",
+        error_code: null,
+        input_tokens: 980,
+        output_tokens: 240,
+        cost_usd: 0.0009,
+        latency_ms: 640,
+        created_at: "2026-12-14T18:02:04Z",
+      },
+    ],
+    findings: [],
+  };
+}
+
+function deterministicDetail(): RunDetail {
+  return { ...DETERMINISTIC_RUN, sources: [], calls: [], findings: [] };
+}
+
+/** The detail behind a finding card's door: a run the list never shows. */
+function doorDetail(): RunDetail {
+ return {
+    ...checkDetail(),
+    id: "r-door",
+    outcome: { findings: 1, run_id: "r-door" },
+  };
+}
+
 /** The face under the workspace route's own param — the harness mirrors
  *  the generated table's composition: the dock is a child of the
  *  workspace route, and the face reads the novel from the parent. A graph
@@ -229,11 +373,19 @@ let chapters: Chapter[];
 let jobStatus: string;
 let jobKind: string;
 let jobError: string | null;
+/** The runs the mock serves for the history section, newest first. */
+let runs: Run[];
+/** The detail answers by run id; an absent id answers 404, like the server. */
+let runDetails: Record<string, RunDetail>;
+/** The list outage switch: the history read fails while the rest stands. */
+let runsFail: boolean;
+/** The scrollIntoView spy the runs describe installs per test. */
+let scrollIntoViewSpy = vi.fn();
 
 /** The base GET answer: every read the face makes, from the mutable
  *  state. A test driving one query by hand wraps this — the other faces
  *  keep their quiet answers, so one outage names itself alone. */
-function baseGet(path: string) {
+function baseGet(path: string, init?: unknown) {
   if (path === "/api/knowledge/novels/{novel_id}/findings") {
     return Promise.resolve(reply.get("/api/knowledge/novels/{novel_id}/findings", 200, queue));
   }
@@ -248,6 +400,30 @@ function baseGet(path: string) {
   }
   if (path === "/api/jobs/{job_id}") {
     return Promise.resolve(reply.get("/api/jobs/{job_id}", 200, jobRow(jobStatus, jobKind, jobError)));
+  }
+  if (path === "/api/knowledge/novels/{novel_id}/runs") {
+    if (runsFail) {
+      return Promise.resolve(reply.get("/api/knowledge/novels/{novel_id}/runs", 500, undefined));
+    }
+    const analysis = (
+      init as
+        | { params?: { query?: { analysis?: string | null } } }
+        | undefined
+    )?.params?.query?.analysis;
+    const rows = analysis ? runs.filter((run) => run.analysis === analysis) : runs;
+    return Promise.resolve(reply.get("/api/knowledge/novels/{novel_id}/runs", 200, rows));
+  }
+  if (path === "/api/knowledge/runs/{run_id}") {
+    const runId = (
+      init as { params?: { path?: { run_id?: string } } } | undefined
+    )?.params?.path?.run_id;
+    const detail = runId ? runDetails[runId] : undefined;
+    if (detail === undefined) {
+      return Promise.resolve(
+        reply.get("/api/knowledge/runs/{run_id}", 404, { detail: "run not found" }),
+      );
+    }
+    return Promise.resolve(reply.get("/api/knowledge/runs/{run_id}", 200, detail));
   }
   throw new Error(`unexpected GET: ${path}`);
 }
@@ -294,6 +470,14 @@ beforeEach(() => {
   jobKind = "consistency";
   jobError = null;
   jobSeq = 0;
+  runs = [runRow(), EXTRACT_RUN];
+  runDetails = {
+    r1: checkDetail(),
+    r2: extractDetail(),
+    r3: deterministicDetail(),
+    "r-door": doorDetail(),
+  };
+  runsFail = false;
   api.GET.mockImplementation(baseGet);
   api.POST.mockImplementation(basePost);
 });
@@ -1737,5 +1921,323 @@ describe("Task 7: the dock's decision doors meet the dense floor (D3, #1388)", (
     expect(acknowledge.className).not.toContain("transition-all");
     const dismiss = screen.getByRole("button", { name: new RegExp(catalogText(de, "knowledge.dock.dismiss")) });
     expect(dismiss.className).toContain("min-h-6");
+  });
+});
+
+describe("Task 2: the run history section", () => {
+  beforeEach(() => {
+    scrollIntoViewSpy = vi.fn();
+    (window.HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView = scrollIntoViewSpy;
+  });
+
+  it("lists runs newest-first with the kind's count and usage line", async () => {
+    await renderDock();
+    const section = await screen.findByTestId("knowledge-runs");
+    const rows = await within(section).findAllByTestId("knowledge-run");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]!.textContent).toContain(catalogText(de, "knowledge.dock.runCheck"));
+    expect(rows[0]!.textContent).toContain("2 Befunde");
+    expect(rows[0]!.textContent).toContain("$0.0042");
+    expect(rows[0]!.textContent).toContain("2 Aufrufe");
+    // The extraction row carries its suggestions count — never a 0 findings.
+    expect(rows[1]!.textContent).toContain(catalogText(de, "knowledge.dock.runExtract"));
+    expect(rows[1]!.textContent).toContain("3 Vorschläge");
+    expect(rows[1]!.textContent).not.toContain("0 Befunde");
+  });
+
+  it("filters by analysis chip via the literal analysis value", async () => {
+    await renderDock();
+    const section = await screen.findByTestId("knowledge-runs");
+    fireEvent.click(
+      within(section).getByRole("button", { name: catalogText(de, "knowledge.dock.runExtract") }),
+    );
+    await waitFor(() => {
+      const calls = api.GET.mock.calls.filter(
+        ([path]) => path === "/api/knowledge/novels/{novel_id}/runs",
+      );
+      const last = calls[calls.length - 1]?.[1] as
+        | { params?: { query?: { analysis?: string | null; limit?: number } } }
+        | undefined;
+      expect(last?.params?.query?.analysis).toBe("knowledge.extract-entities");
+      expect(last?.params?.query?.limit).toBe(200);
+    });
+    const rows = await within(section).findAllByTestId("knowledge-run");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.textContent).toContain("3 Vorschläge");
+  });
+
+  it("shows no truncation note below the 200 cap", async () => {
+    runs = Array.from({ length: 199 }, (_, i) => runRow({ id: "r" + i }));
+    await renderDock();
+    const section = await screen.findByTestId("knowledge-runs");
+    await within(section).findAllByTestId("knowledge-run");
+    expect(
+      within(section).queryByText(catalogText(de, "knowledge.dock.runsTruncated")),
+    ).toBeNull();
+  });
+
+  it("shows the truncation note at the 200 cap", async () => {
+    runs = Array.from({ length: 200 }, (_, i) => runRow({ id: "r" + i }));
+    await renderDock();
+    const section = await screen.findByTestId("knowledge-runs");
+    expect(
+      await within(section).findByText(catalogText(de, "knowledge.dock.runsTruncated")),
+    ).toBeTruthy();
+  });
+
+  it("opens a run's detail: outcome by kind, sources, calls, findings references", async () => {
+    await renderDock();
+    const section = await screen.findByTestId("knowledge-runs");
+    const rows = await within(section).findAllByTestId("knowledge-run");
+    fireEvent.click(rows[0]!);
+    const detail = await within(section).findByTestId("knowledge-run-detail");
+    await within(detail).findByText("2 Befunde");
+    expect(detail.textContent).toContain("2 Befunde");
+    // Inline: the detail sits in the list, directly under its row.
+    expect(detail.parentElement?.tagName).toBe("LI");
+    // Fingerprints show shortened — the 64-char hash never floods the panel.
+    expect(detail.textContent).toContain("a1b2c3d4…");
+    expect(detail.textContent).not.toContain(
+      "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
+    );
+    // Statuses speak the catalog, not backend tokens.
+    expect(within(detail).getByText("offen")).toBeTruthy();
+    expect(detail.textContent).toContain("Fehler (timeout)");
+    expect(detail.textContent).toContain("knowledge.check-consistency");
+    expect(detail.textContent).toContain("gpt-5-mini");
+    expect(detail.textContent).toContain("7f3a1111");
+    expect(detail.textContent).toContain("9e1c2222");
+    expect(detail.textContent).toContain("12.480");
+    // The short source labels expose the full identifiers (title).
+    expect(within(detail).getByText("7f3a1111…").getAttribute("title")).toBe(
+      "7f3a1111-2222-3333-4444-555555555555",
+    );
+    expect(within(detail).getByText("9e1c2222…").getAttribute("title")).toBe(
+      "9e1c2222222222222222222222222222222222222222222222222222222222222222",
+    );
+    expect(detail.textContent).toContain("1240");
+    expect(detail.textContent).toContain("212 ms");
+    expect(detail.textContent).toContain("$0.0011");
+    expect(detail.textContent).toContain("timeout");
+    expect(detail.textContent).toContain(catalogText(de, "knowledge.dock.runUnrecorded"));
+    expect(detail.textContent).toContain("Stationsbezeichnung uneinheitlich");
+    expect(screen.queryByText(/SECRET/)).toBeNull();
+  });
+
+  it("renders unrecorded figures as unrecorded, never 0", async () => {
+    runs = [DETERMINISTIC_RUN];
+    await renderDock();
+    const section = await screen.findByTestId("knowledge-runs");
+    const rows = await within(section).findAllByTestId("knowledge-run");
+    expect(rows[0]!.textContent).toContain(catalogText(de, "knowledge.dock.runStatusUnknown"));
+    expect(rows[0]!.textContent).toContain(catalogText(de, "knowledge.dock.runUnrecorded"));
+    expect(rows[0]!.textContent).not.toContain("$0");
+    fireEvent.click(rows[0]!);
+    const detail = await within(section).findByTestId("knowledge-run-detail");
+    await within(detail).findByText(/0 Aufrufe/);
+    expect(detail.textContent).toContain("0 Aufrufe");
+    expect(detail.textContent).toContain(catalogText(de, "knowledge.dock.runUnrecorded"));
+    expect(detail.textContent).not.toContain("$0");
+  });
+
+  it("opens a run from the finding card even when it is not in the loaded list", async () => {
+    queue = [findingRow({ run_id: "r-door" })];
+    await renderDock();
+    const section = await screen.findByTestId("knowledge-runs");
+    await within(section).findAllByTestId("knowledge-run");
+    // The extraction filter hides check runs — the door still opens this one.
+    fireEvent.click(
+      within(section).getByRole("button", { name: catalogText(de, "knowledge.dock.runExtract") }),
+    );
+    const card = await screen.findByTestId("knowledge-finding");
+    fireEvent.click(
+      within(card).getByRole("button", { name: catalogText(de, "knowledge.dock.viewRun") }),
+    );
+    const detail = await within(section).findByTestId("knowledge-run-detail");
+    await within(detail).findByText("1 Befund");
+    expect(detail.textContent).toContain("1 Befund");
+    // Not in the loaded list: the detail stands at the section's top,
+    // and the door scrolled it into view.
+    expect(detail.parentElement?.tagName).toBe("SECTION");
+    await waitFor(() => expect(scrollIntoViewSpy).toHaveBeenCalled());
+    const chip = within(section).getByRole("button", {
+      name: catalogText(de, "knowledge.dock.runExtract"),
+    });
+    expect(chip.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("the door still opens while the list itself is unavailable", async () => {
+    queue = [findingRow({ run_id: "r-door" })];
+    runsFail = true;
+    await renderDock();
+    const section = await screen.findByTestId("knowledge-runs");
+    expect(
+      await within(section).findByText(catalogText(de, "knowledge.dock.runsFailed")),
+    ).toBeTruthy();
+    const card = await screen.findByTestId("knowledge-finding");
+    fireEvent.click(
+      within(card).getByRole("button", { name: catalogText(de, "knowledge.dock.viewRun") }),
+    );
+    const detail = await within(section).findByTestId("knowledge-run-detail");
+    await within(detail).findByText("1 Befund");
+    expect(detail.textContent).toContain("1 Befund");
+  });
+
+  it("jumps from a findings reference to its card, and renders text when the card is gone", async () => {
+    const face = await renderDock();
+    const section = await screen.findByTestId("knowledge-runs");
+    const rows = await within(section).findAllByTestId("knowledge-run");
+    fireEvent.click(rows[0]!);
+    const detail = await within(section).findByTestId("knowledge-run-detail");
+    await within(detail).findByText(/Stationsbezeichnung uneinheitlich/);
+    fireEvent.click(
+      within(detail).getByRole("button", { name: /Stationsbezeichnung uneinheitlich/ }),
+    );
+    const card = (await screen.findAllByTestId("knowledge-finding"))[0]!;
+    await waitFor(() => expect(card.getAttribute("data-highlighted") ).toBe("true"));
+    // The card this reference names was decided elsewhere; the dock is
+    // opened fresh (the 30 s staleTime would otherwise replay the old
+    // queue from the cache): the reference stays, as text.
+    face.unmount();
+    queryClient.clear();
+    queue = [F2];
+    await renderDock();
+    const section2 = await screen.findByTestId("knowledge-runs");
+    const rows2 = await within(section2).findAllByTestId("knowledge-run");
+    fireEvent.click(rows2[0]!);
+    const detail2 = await within(section2).findByTestId("knowledge-run-detail");
+    await within(detail2).findByText(/Stationsbezeichnung uneinheitlich/);
+    // The card left with the refetch (the cache still held it on mount).
+    await waitFor(() => expect(screen.getAllByTestId("knowledge-finding")).toHaveLength(1));
+    // No card to jump to: the reference is text, not a button that does nothing.
+    expect(
+      within(detail2).queryByRole("button", { name: /Stationsbezeichnung uneinheitlich/ }),
+    ).toBeNull();
+    expect(detail2.textContent).toContain("Stationsbezeichnung uneinheitlich");
+    expect(detail2.textContent).toContain("offen");
+  });
+
+  it("names an extraction's truncation as an input limit, never a shortened result", async () => {
+    runDetails.r2 = {
+      ...extractDetail(),
+      outcome: { suggestions: 3, truncated: true, run_id: "r2" },
+    };
+    runs = [{ ...EXTRACT_RUN, outcome: { suggestions: 3, truncated: true, run_id: "r2" } }];
+    await renderDock();
+    const section = await screen.findByTestId("knowledge-runs");
+    const rows = await within(section).findAllByTestId("knowledge-run");
+    expect(rows[0]!.textContent).toContain(catalogText(de, "knowledge.dock.runOutcomeTruncated"));
+    fireEvent.click(rows[0]!);
+    const detail = await within(section).findByTestId("knowledge-run-detail");
+    await within(detail).findByText("3 Vorschläge");
+    expect(detail.textContent).toContain(catalogText(de, "knowledge.dock.runOutcomeTruncated"));
+    expect(catalogText(de, "knowledge.dock.runOutcomeTruncated")).not.toContain("Ergebnis");
+  });
+
+  it("names the chapters a check skipped instead of reading as clean", async () => {
+    const skipped: Run = runRow({
+      id: "r5",
+      outcome: {
+        findings: 0,
+        skipped_chapters: [
+          { position: 1, title: "Später" },
+          { position: 2, title: "" },
+        ],
+        run_id: "r5",
+      },
+      findings_count: 0,
+      sources_count: 0,
+    });
+    runs = [skipped];
+    runDetails.r5 = { ...skipped, sources: [], calls: [], findings: [] };
+    await renderDock();
+    const section = await screen.findByTestId("knowledge-runs");
+    const rows = await within(section).findAllByTestId("knowledge-run");
+    // The row itself says it: zero findings is not a clean book here.
+    expect(rows[0]!.textContent).toContain("2 Kapitel nicht geprüft");
+    fireEvent.click(rows[0]!);
+    const detail = await within(section).findByTestId("knowledge-run-detail");
+    await within(detail).findByText(/2 Kapitel nicht geprüft/);
+    expect(detail.textContent).toContain("Kapitel 2: Später");
+    // An untitled chapter shows its position and the honest fallback.
+    expect(detail.textContent).toContain("Kapitel 3: Ohne Titel");
+  });
+
+  it("an older outcome without skipped chapters renders no skip note", async () => {
+    runs = [DETERMINISTIC_RUN];
+    await renderDock();
+    const section = await screen.findByTestId("knowledge-runs");
+    const rows = await within(section).findAllByTestId("knowledge-run");
+    expect(rows[0]!.textContent).not.toMatch(/nicht geprüft/);
+  });
+
+  it("renders omitted figures as unrecorded beside recorded calls", async () => {
+    runs = [
+      runRow({
+        id: "r4",
+        usage: {
+          calls: 1,
+          errors: 0,
+          input_tokens: null,
+          output_tokens: null,
+          cost_usd: null,
+          latency_ms: 10,
+        },
+        outcome: { findings: 0, run_id: "r4" },
+      }),
+    ];
+    await renderDock();
+    const section = await screen.findByTestId("knowledge-runs");
+    const rows = await within(section).findAllByTestId("knowledge-run");
+    expect(rows[0]!.textContent).toContain("1 Aufruf");
+    expect(rows[0]!.textContent).toContain(catalogText(de, "knowledge.dock.runUnrecorded"));
+    expect(rows[0]!.textContent).not.toContain("$0");
+  });
+
+  it("refreshes an open detail after a finding decision", async () => {
+    await renderDock();
+    const section = await screen.findByTestId("knowledge-runs");
+    const rows = await within(section).findAllByTestId("knowledge-run");
+    fireEvent.click(rows[0]!);
+    const detail = await within(section).findByTestId("knowledge-run-detail");
+    await within(detail).findByText(/Stationsbezeichnung uneinheitlich/);
+    const before = reads("/api/knowledge/runs/{run_id}");
+    const card = (await screen.findAllByTestId("knowledge-finding"))[0]!;
+    fireEvent.click(
+      within(card).getByRole("button", { name: catalogText(de, "knowledge.dock.acknowledge") }),
+    );
+    await waitFor(() =>
+      expect(reads("/api/knowledge/runs/{run_id}")).toBeGreaterThan(before),
+    );
+  });
+
+  it("shows the empty face for the section only", async () => {
+    runs = [];
+    await renderDock();
+    const section = await screen.findByTestId("knowledge-runs");
+    expect(
+      await within(section).findByText(catalogText(de, "knowledge.dock.runsEmpty")),
+    ).toBeTruthy();
+    expect(await screen.findAllByTestId("knowledge-finding")).toHaveLength(2);
+  });
+
+  it("shows the error face inside the detail on a stale run id (404)", async () => {
+    queue = [findingRow({ run_id: "r-gone" })];
+    await renderDock();
+    const card = await screen.findByTestId("knowledge-finding");
+    fireEvent.click(
+      within(card).getByRole("button", { name: catalogText(de, "knowledge.dock.viewRun") }),
+    );
+    const section = await screen.findByTestId("knowledge-runs");
+    const detail = await within(section).findByTestId("knowledge-run-detail");
+    expect(
+      await within(detail).findByText(catalogText(de, "knowledge.dock.runDetailFailed")),
+    ).toBeTruthy();
+    expect(await screen.findAllByTestId("knowledge-finding")).toHaveLength(1);
+    // The error face closes like any other detail state.
+    fireEvent.click(
+      within(detail).getByRole("button", { name: catalogText(de, "knowledge.dock.runClose") }),
+    );
+    await waitFor(() => expect(screen.queryByTestId("knowledge-run-detail")).toBeNull());
   });
 });

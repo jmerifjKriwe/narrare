@@ -23,6 +23,8 @@ import {
   type Job,
   type KnowledgeDocument,
   type Relation,
+  type Run,
+  type RunDetail,
   type Suggestion,
   type VoiceProfile,
 } from "@shell/lib/api/client";
@@ -203,6 +205,65 @@ export function usePendingSuggestionsQuery(novelId: string): UseQueryResult<Sugg
 }
 
 /**
+ * The analysis kinds the run history filters by: the literals the runs
+ * were recorded under (prompts.py's CONSISTENCY_KEY / EXTRACTION_KEY).
+ * `all` sends no analysis parameter — the unfiltered list.
+ */
+export const RUN_ANALYSES = {
+  all: null,
+  check: "knowledge.check-consistency",
+  extraction: "knowledge.extract-entities",
+} as const;
+
+/**
+ * A novel's runs, newest first, capped at the endpoint's 200 — the
+ * history section's one read. No polling: runs are historical records,
+ * and the job lanes already refetch what settles beside them.
+ */
+export function useRunsQuery(
+  novelId: string,
+  analysis: string | null,
+): UseQueryResult<Run[]> {
+  return useQuery({
+    queryKey: ["knowledge", "runs", novelId, analysis],
+    queryFn: async () => {
+      const { data, error, response } = await client.GET(
+        "/api/knowledge/novels/{novel_id}/runs",
+        {
+          params: {
+            path: { novel_id: novelId },
+            query: { limit: 200, ...(analysis ? { analysis } : {}) },
+          },
+        },
+      );
+      if (!response.ok) throw refused("runs unavailable", response, error);
+      return data ?? [];
+    },
+  });
+}
+
+/**
+ * One run's detail by id — fetched independently of the history list, so
+ * a finding card's door opens its run wherever the list stands (outside
+ * the cap, behind the filter, or while the list itself is down).
+ * `null` disables the query: no selection, no ask.
+ */
+export function useRunDetailQuery(runId: string | null): UseQueryResult<RunDetail> {
+  return useQuery({
+    queryKey: ["knowledge", "run", runId],
+    enabled: runId !== null,
+    queryFn: async () => {
+      if (runId === null) throw new ApiError("no run selected");
+      const { data, error, response } = await client.GET("/api/knowledge/runs/{run_id}", {
+        params: { path: { run_id: runId } },
+      });
+      if (!response.ok || !data) throw refused("run unavailable", response, error);
+      return data;
+    },
+  });
+}
+
+/**
  * The sources archive's explicit search (W5 Task 6): the box's text asked
  * of the semantic search when the writer SUBMITS — the draft's button is
  * the pause, so no debounce sits between the click and the ask (the dock's
@@ -367,6 +428,7 @@ export function useAcknowledgeFinding(
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: ["knowledge", "findings", novelId] });
+      void queryClient.invalidateQueries({ queryKey: ["knowledge", "run"] });
     },
   });
 }
@@ -386,6 +448,7 @@ export function useDismissFinding(
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: ["knowledge", "findings", novelId] });
+      void queryClient.invalidateQueries({ queryKey: ["knowledge", "run"] });
     },
   });
 }
