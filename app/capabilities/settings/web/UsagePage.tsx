@@ -11,7 +11,7 @@
  * (never dressed-up nulls), and the empty period's own text. A failed
  * background refetch keeps the standing table on the data it retained.
  */
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { SettingsHub } from "@shell/components/SettingsHub";
 import { formatNumber } from "@shell/lib/format";
@@ -41,153 +41,164 @@ const cost = (value: number | null): string =>
     ? "—"
     : formatNumber(value, { minimumFractionDigits: 2, maximumFractionDigits: 6 });
 
+/** The six measure columns every usage row carries (calls, errors, input
+ *  and output tokens, cost, unpriced), as header cells. */
+function MeasureHeadings() {
+  const t = useTranslation();
+  return (
+    <>
+      <th scope="col" className="px-4 py-3 font-medium">
+        {t("settings.usage.calls")}
+      </th>
+      <th scope="col" className="px-4 py-3 font-medium">
+        {t("settings.usage.errors")}
+      </th>
+      <th scope="col" className="px-4 py-3 font-medium">
+        {t("settings.usage.inputTokens")}
+      </th>
+      <th scope="col" className="px-4 py-3 font-medium">
+        {t("settings.usage.outputTokens")}
+      </th>
+      <th scope="col" className="px-4 py-3 font-medium">
+        {t("settings.usage.cost")}
+      </th>
+      <th scope="col" className="px-4 py-3 font-medium">
+        {t("settings.usage.unpriced")}
+      </th>
+    </>
+  );
+}
+
+/** The six measure cells for one totals/task/model row, in the same
+ *  order as MeasureHeadings. */
+function MeasureCells({ measures }: { measures: UsageSummary["totals"] }) {
+  return (
+    <>
+      <td className="px-4 py-3 tabular-nums">{formatNumber(measures.calls)}</td>
+      <td className="px-4 py-3 tabular-nums">{formatNumber(measures.errors)}</td>
+      <td className="px-4 py-3 tabular-nums">{tokens(measures.input_tokens)}</td>
+      <td className="px-4 py-3 tabular-nums">{tokens(measures.output_tokens)}</td>
+      <td className="px-4 py-3 tabular-nums">{cost(measures.cost_usd)}</td>
+      <td className="px-4 py-3 tabular-nums">{formatNumber(measures.unpriced_calls)}</td>
+    </>
+  );
+}
+
+/** One usage section's table shell: heading, scroll region, table with
+ *  caption and thead (the section's leading head cells, then the shared
+ *  measure headings), the body rows, and an optional footer row and
+ *  trailing footnote. The by-task section carries the totals footer;
+ *  the by-model section carries the cost footnote. */
+function UsageSection({
+  headingId,
+  headingKey,
+  leadingHeadings,
+  footer,
+  footnote,
+  children,
+}: {
+  headingId: string;
+  headingKey: MessageKey;
+  leadingHeadings: ReactNode;
+  footer?: ReactNode;
+  footnote?: ReactNode;
+  children: ReactNode;
+}) {
+  const t = useTranslation();
+  return (
+    <section aria-labelledby={headingId} className="space-y-3">
+      <h2 id={headingId} className={`${SERIF} text-title font-normal text-foreground`}>
+        {t(headingKey)}
+      </h2>
+      <div
+        tabIndex={0}
+        className="overflow-x-auto rounded-[var(--radius-surface)] border border-border bg-surface-container-lowest"
+      >
+        <table className="w-full border-collapse text-body">
+          <caption className="sr-only">{t(headingKey)}</caption>
+          <thead>
+            <tr className="border-b border-border text-left text-meta text-muted">
+              {leadingHeadings}
+              <MeasureHeadings />
+            </tr>
+          </thead>
+          <tbody>{children}</tbody>
+          {footer !== undefined ? <tfoot>{footer}</tfoot> : null}
+        </table>
+      </div>
+      {footnote}
+    </section>
+  );
+}
+
 function UsageTable({ data }: { data: UsageSummary }) {
   const t = useTranslation();
   const { totals } = data;
   return (
     <>
-      <section aria-labelledby="usage-by-task-heading" className="space-y-3">
-        <h2
-          id="usage-by-task-heading"
-          className={`${SERIF} text-title font-normal text-foreground`}
-        >
-          {t("settings.usage.byTask")}
-        </h2>
-        <div
-          tabIndex={0}
-          className="overflow-x-auto rounded-[var(--radius-surface)] border border-border bg-surface-container-lowest"
-        >
-          <table className="w-full border-collapse text-body">
-            <caption className="sr-only">{t("settings.usage.byTask")}</caption>
-            <thead>
-              <tr className="border-b border-border text-left text-meta text-muted">
-                <th scope="col" className="px-4 py-3 font-medium">
-                  {t("settings.usage.task")}
-                </th>
-                <th scope="col" className="px-4 py-3 font-medium">
-                  {t("settings.usage.calls")}
-                </th>
-                <th scope="col" className="px-4 py-3 font-medium">
-                  {t("settings.usage.errors")}
-                </th>
-                <th scope="col" className="px-4 py-3 font-medium">
-                  {t("settings.usage.inputTokens")}
-                </th>
-                <th scope="col" className="px-4 py-3 font-medium">
-                  {t("settings.usage.outputTokens")}
-                </th>
-                <th scope="col" className="px-4 py-3 font-medium">
-                  {t("settings.usage.cost")}
-                </th>
-                <th scope="col" className="px-4 py-3 font-medium">
-                  {t("settings.usage.unpriced")}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.by_task.map((row) => (
-                <tr
-                  key={row.task_key}
-                  data-testid="usage-task-row"
-                  data-task-key={row.task_key}
-                  className="border-b border-border/60"
-                >
-                  <th scope="row" className="px-4 py-3 text-left font-semibold text-foreground">
-                    {row.task_key}
-                  </th>
-                  <td className="px-4 py-3 tabular-nums">{formatNumber(row.calls)}</td>
-                  <td className="px-4 py-3 tabular-nums">{formatNumber(row.errors)}</td>
-                  <td className="px-4 py-3 tabular-nums">{tokens(row.input_tokens)}</td>
-                  <td className="px-4 py-3 tabular-nums">{tokens(row.output_tokens)}</td>
-                  <td className="px-4 py-3 tabular-nums">{cost(row.cost_usd)}</td>
-                  <td className="px-4 py-3 tabular-nums">{formatNumber(row.unpriced_calls)}</td>
-                </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr data-testid="usage-total-row" className="font-semibold text-foreground">
-                <th scope="row" className="px-4 py-3 text-left">
-                  {t("settings.usage.total")}
-                </th>
-                <td className="px-4 py-3 tabular-nums">{formatNumber(totals.calls)}</td>
-                <td className="px-4 py-3 tabular-nums">{formatNumber(totals.errors)}</td>
-                <td className="px-4 py-3 tabular-nums">{tokens(totals.input_tokens)}</td>
-                <td className="px-4 py-3 tabular-nums">{tokens(totals.output_tokens)}</td>
-                <td className="px-4 py-3 tabular-nums">{cost(totals.cost_usd)}</td>
-                <td className="px-4 py-3 tabular-nums">{formatNumber(totals.unpriced_calls)}</td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-      </section>
+      <UsageSection
+        headingId="usage-by-task-heading"
+        headingKey="settings.usage.byTask"
+        leadingHeadings={
+          <th scope="col" className="px-4 py-3 font-medium">
+            {t("settings.usage.task")}
+          </th>
+        }
+        footer={
+          <tr data-testid="usage-total-row" className="font-semibold text-foreground">
+            <th scope="row" className="px-4 py-3 text-left">
+              {t("settings.usage.total")}
+            </th>
+            <MeasureCells measures={totals} />
+          </tr>
+        }
+      >
+        {data.by_task.map((row) => (
+          <tr
+            key={row.task_key}
+            data-testid="usage-task-row"
+            data-task-key={row.task_key}
+            className="border-b border-border/60"
+          >
+            <th scope="row" className="px-4 py-3 text-left font-semibold text-foreground">
+              {row.task_key}
+            </th>
+            <MeasureCells measures={row} />
+          </tr>
+        ))}
+      </UsageSection>
 
-      <section aria-labelledby="usage-by-model-heading" className="space-y-3">
-        <h2
-          id="usage-by-model-heading"
-          className={`${SERIF} text-title font-normal text-foreground`}
-        >
-          {t("settings.usage.byModel")}
-        </h2>
-        <div
-          tabIndex={0}
-          className="overflow-x-auto rounded-[var(--radius-surface)] border border-border bg-surface-container-lowest"
-        >
-          <table className="w-full border-collapse text-body">
-            <caption className="sr-only">{t("settings.usage.byModel")}</caption>
-            <thead>
-              <tr className="border-b border-border text-left text-meta text-muted">
-                <th scope="col" className="px-4 py-3 font-medium">
-                  {t("settings.usage.model")}
-                </th>
-                <th scope="col" className="px-4 py-3 font-medium">
-                  {t("settings.usage.provider")}
-                </th>
-                <th scope="col" className="px-4 py-3 font-medium">
-                  {t("settings.usage.calls")}
-                </th>
-                <th scope="col" className="px-4 py-3 font-medium">
-                  {t("settings.usage.errors")}
-                </th>
-                <th scope="col" className="px-4 py-3 font-medium">
-                  {t("settings.usage.inputTokens")}
-                </th>
-                <th scope="col" className="px-4 py-3 font-medium">
-                  {t("settings.usage.outputTokens")}
-                </th>
-                <th scope="col" className="px-4 py-3 font-medium">
-                  {t("settings.usage.cost")}
-                </th>
-                <th scope="col" className="px-4 py-3 font-medium">
-                  {t("settings.usage.unpriced")}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.by_model.map((row) => (
-                <tr
-                  key={`${row.provider_kind}:${row.model}`}
-                  data-testid="usage-model-row"
-                  data-model={row.model}
-                  data-provider-kind={row.provider_kind}
-                  className="border-b border-border/60"
-                >
-                  <th scope="row" className="px-4 py-3 text-left font-semibold text-foreground">
-                    {row.model}
-                  </th>
-                  <td className="px-4 py-3">{row.provider_kind}</td>
-                  <td className="px-4 py-3 tabular-nums">{formatNumber(row.calls)}</td>
-                  <td className="px-4 py-3 tabular-nums">{formatNumber(row.errors)}</td>
-                  <td className="px-4 py-3 tabular-nums">{tokens(row.input_tokens)}</td>
-                  <td className="px-4 py-3 tabular-nums">{tokens(row.output_tokens)}</td>
-                  <td className="px-4 py-3 tabular-nums">{cost(row.cost_usd)}</td>
-                  <td className="px-4 py-3 tabular-nums">{formatNumber(row.unpriced_calls)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <p className="text-meta text-muted">{t("settings.usage.costNote")}</p>
-      </section>
+      <UsageSection
+        headingId="usage-by-model-heading"
+        headingKey="settings.usage.byModel"
+        leadingHeadings={
+          <>
+            <th scope="col" className="px-4 py-3 font-medium">
+              {t("settings.usage.model")}
+            </th>
+            <th scope="col" className="px-4 py-3 font-medium">
+              {t("settings.usage.provider")}
+            </th>
+          </>
+        }
+        footnote={<p className="text-meta text-muted">{t("settings.usage.costNote")}</p>}
+      >
+        {data.by_model.map((row) => (
+          <tr
+            key={`${row.provider_kind}:${row.model}`}
+            data-testid="usage-model-row"
+            data-model={row.model}
+            data-provider-kind={row.provider_kind}
+            className="border-b border-border/60"
+          >
+            <th scope="row" className="px-4 py-3 text-left font-semibold text-foreground">
+              {row.model}
+            </th>
+            <td className="px-4 py-3">{row.provider_kind}</td>
+            <MeasureCells measures={row} />
+          </tr>
+        ))}
+      </UsageSection>
     </>
   );
 }
