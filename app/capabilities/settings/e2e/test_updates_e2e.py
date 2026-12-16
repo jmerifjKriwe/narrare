@@ -118,6 +118,10 @@ def test_the_newer_release_is_announced_read_and_dismissed(
         dialog.get_by_role("button", name=IGNORE).click()
         expect(banner).to_have_count(0)
 
+        # The dismissed strip took its opener with it: focus falls to the
+        # shell's one main landmark, never to <body> (Issue #1397 Task 10).
+        expect(page.locator("#main")).to_be_focused()
+
         # The settings section's interval writes through the same row: set it
         # to one day, prove the server keeps it, then the reload below reads
         # the field back — the browser's value and the row are one truth.

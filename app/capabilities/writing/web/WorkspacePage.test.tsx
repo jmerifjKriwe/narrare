@@ -19,18 +19,29 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-// The full-suite run spawns one worker per file (46 on this repo) on a
-// four-core box: the default 1 s findBy budget is tighter than the loaded
-// jsdom render of the whole chrome + TipTap + router needs. The budget is
-// a load allowance, not a lenience — a heading that never renders still
-// fails the assertion (the solo runs and the E2E prove the render).
+// Full-suite load: each test file gets its own isolated worker, capped to
+// half the box's parallelism locally and two on CI, while driving the whole
+// chrome + TipTap + router in jsdom. This 5 s budget is a load allowance for
+// every wait after the initial workspace heading, not lenience — a heading
+// that never renders still fails the assertion (the solo runs and the E2E
+// prove the render).
 configure({ asyncUtilTimeout: 5000 });
 // The populated workspace mounts the router, full chrome and TipTap, then
 // waits on six independent reads. The default 5 s test budget can expire
 // between two successful findBy calls when the full suite runs in parallel.
 vi.setConfig({ testTimeout: 25_000 });
+// The first populated-workspace heading in a fresh mount carries the whole
+// cold chain: the setup-status query in beforeLoad, the lazy page chunk
+// (preloaded in beforeAll), the novel/chapters/scenes reads and the first
+// chrome + TipTap render. Every test clears the queryClient, so every mount
+// pays the data/render chain. Measured under four CPU hogs on the four-core
+// dev box (2026-12-14): 2.2-3.0 s after the preload, down from 3.3-4.9 s
+// with the lazy module inside the wait; the preload itself takes 2.7-4.0 s.
+// 12 s gives ~4x headroom over the measured post-preload wait and stays well
+// below the 25 s test timeout; subsequent waits keep the 5 s budget.
+const COLD_READY_TIMEOUT_MS = 12_000;
 
 vi.mock("@shell/lib/api/client", () => ({
   client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
@@ -355,6 +366,14 @@ async function renderWorkspace(novelId: string = NOVEL_ID) {
   return router;
 }
 
+/** Wait for a workspace face's first heading — the cold-readiness assertion
+ *  on the initial mount (populated, empty or error face), or the first
+ *  populated heading reached by a retry on the same cold mount — inside the
+ *  documented cold budget. */
+async function findColdWorkspaceHeading(name: string) {
+  return screen.findByRole("heading", { level: 1, name }, { timeout: COLD_READY_TIMEOUT_MS });
+}
+
 /** A zen key at the page. The page's keydown listener is installed by the
  *  passive phase of its mount commit. A cold mount — every test's first, the
  *  query cache cleared after each — cannot lose the key: the node the caller
@@ -374,10 +393,21 @@ async function pressZenKey(key: string) {
   fireEvent.keyDown(document, { key });
 }
 
+const TEST_NAVIGATOR = { language: "de-DE", languages: ["de-DE"], userAgent: "jsdom" };
+
+// The route table loads the page through React.lazy. Preload the module once,
+// outside any test or findBy wait, so Vite's transform and module init never
+// ride inside the cold-ready assertion; the stub mirrors beforeEach's browser
+// so module-level platform detection sees the same jsdom.
+beforeAll(async () => {
+  vi.stubGlobal("navigator", TEST_NAVIGATOR);
+  await import("./WorkspacePage");
+}, COLD_READY_TIMEOUT_MS);
+
 beforeEach(() => {
   applyLocale("de");
   // TipTap's platform detection reads userAgent — the stub must carry it.
-  vi.stubGlobal("navigator", { language: "de-DE", languages: ["de-DE"], userAgent: "jsdom" });
+  vi.stubGlobal("navigator", TEST_NAVIGATOR);
   setupComplete = true;
   novelAnswer = async () => reply.get("/api/writing/novels/{novel_id}", 200, NOVEL);
   chaptersAnswer = async () => reply.get("/api/writing/novels/{novel_id}/chapters", 200, [CH1, CH2]);
@@ -418,9 +448,7 @@ describe("the populated workspace", () => {
   it("renders the three columns on the rows' own data — the last-edited scene active", async () => {
     await renderWorkspace();
     // The editor opens on the last-edited scene (S12, updated_at leads).
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" }),
-    ).toBeTruthy();
+    expect(await findColdWorkspaceHeading("Das Signal im Permafrost")).toBeTruthy();
     expect(screen.getByText("Ich kalibrierte die Sensoren.")).toBeTruthy();
     expect(screen.getByText("Forschungsstation 7 · 27. Oktober 2094, 03:14 UTC")).toBeTruthy();
     expect(screen.getByTestId("workspace-running-head").textContent).toBe("Dead Signal — H. Calder");
@@ -455,7 +483,7 @@ describe("the populated workspace", () => {
 
   it("selecting another scene moves the editor and the marker", async () => {
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     fireEvent.click(screen.getByRole("button", { name: /Szene 1 · Sub-Basement/ }));
     expect(await screen.findByRole("heading", { level: 1, name: "Sub-Basement" })).toBeTruthy();
     // The editor body is TipTap's async render — it lands a tick after the
@@ -471,14 +499,14 @@ describe("the populated workspace", () => {
 
   it("selecting a chapter opens its first scene", async () => {
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     fireEvent.click(screen.getByRole("button", { name: "Kapitel 2 — Nevada Echoes" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Sub-Basement" })).toBeTruthy();
   });
 
   it("the chevron collapses a chapter without touching the selection", async () => {
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     fireEvent.click(screen.getByRole("button", { name: "Kapitel 1 einklappen" }));
     expect(screen.queryByText("Szene 1 · An Bord der Vanguard")).toBeNull();
     // The editor keeps its scene — collapsing is a tree affordance only.
@@ -495,7 +523,7 @@ describe("the phone drawers (#1011)", () => {
 
   it("one drawer at a time, Escape closes and returns focus", async () => {
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     const structure = screen.getByRole("button", { name: STRUCTURE });
     fireEvent.click(structure);
     const explorer = screen.getByRole("dialog", { name: STRUCTURE });
@@ -531,7 +559,7 @@ describe("the phone drawers (#1011)", () => {
 
   it("the scrim and the drawer's own close both return focus to the door", async () => {
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     const structure = screen.getByRole("button", { name: STRUCTURE });
 
     fireEvent.click(structure);
@@ -551,7 +579,7 @@ describe("the phone drawers (#1011)", () => {
 
   it("a dialog opened from the drawer owns Tab and Escape — the drawer yields", async () => {
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     fireEvent.click(screen.getByRole("button", { name: STRUCTURE }));
     fireEvent.click(
       screen.getByRole("button", { name: catalogText(de, "writing.workspace.identity.settings") }),
@@ -586,7 +614,7 @@ describe("the phone drawers (#1011)", () => {
     };
     vi.stubGlobal("matchMedia", vi.fn(() => query));
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     fireEvent.click(screen.getByRole("button", { name: STRUCTURE }));
     expect(screen.getByRole("dialog", { name: STRUCTURE })).toBeTruthy();
     act(() => {
@@ -598,7 +626,7 @@ describe("the phone drawers (#1011)", () => {
 
   it("selecting a scene closes the structure drawer", async () => {
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     fireEvent.click(screen.getByRole("button", { name: STRUCTURE }));
     fireEvent.click(screen.getByRole("button", { name: /Szene 1 · Sub-Basement/ }));
     expect(await screen.findByRole("heading", { level: 1, name: "Sub-Basement" })).toBeTruthy();
@@ -611,7 +639,7 @@ describe("the empty faces", () => {
     chaptersAnswer = async () => reply.get("/api/writing/novels/{novel_id}/chapters", 200, []);
     await renderWorkspace();
     expect(
-      await screen.findByRole("heading", { level: 1, name: catalogText(de, "writing.workspace.emptyBook.editorTitle") }),
+      await findColdWorkspaceHeading(catalogText(de, "writing.workspace.emptyBook.editorTitle")),
     ).toBeTruthy();
     expect(screen.getByText(catalogText(de, "writing.workspace.emptyBook.title"))).toBeTruthy();
     const first = screen.getByRole("button", { name: catalogText(de, "writing.workspace.emptyBook.action") });
@@ -626,7 +654,7 @@ describe("the empty faces", () => {
     scenesAnswer = async () => reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, []);
     await renderWorkspace();
     expect(
-      await screen.findByRole("heading", { level: 1, name: catalogText(de, "writing.workspace.emptyChapter.title") }),
+      await findColdWorkspaceHeading(catalogText(de, "writing.workspace.emptyChapter.title")),
     ).toBeTruthy();
     expect(screen.getByText(catalogText(de, "writing.workspace.tree.emptyChapter"))).toBeTruthy();
     const create = screen.getByRole("button", { name: catalogText(de, "writing.workspace.emptyChapter.action") });
@@ -637,9 +665,7 @@ describe("the empty faces", () => {
     chaptersAnswer = async () => reply.get("/api/writing/novels/{novel_id}/chapters", 200, [CH1, { ...CH2, scene_count: 0, word_count: 0 }]);
     scenesAnswer = async (chapterId) => reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, chapterId === "c1" ? [S11, S12] : []);
     await renderWorkspace();
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" }),
-    ).toBeTruthy();
+    expect(await findColdWorkspaceHeading("Das Signal im Permafrost")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Kapitel 2 — Nevada Echoes" }));
     expect(
       await screen.findByRole("heading", { level: 1, name: catalogText(de, "writing.workspace.emptyChapter.title") }),
@@ -661,9 +687,7 @@ describe("loading, error and the 404 degrade", () => {
     expect(await screen.findByRole("status")).toBeTruthy();
     expect(screen.queryByRole("heading", { level: 1, name: "Das Signal im Permafrost" })).toBeNull();
     release?.();
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" }),
-    ).toBeTruthy();
+    expect(await findColdWorkspaceHeading("Das Signal im Permafrost")).toBeTruthy();
   });
 
   it("the error face retries into the populated workspace", async () => {
@@ -681,10 +705,7 @@ describe("loading, error and the 404 degrade", () => {
     // the coordinator ruled ships ahead of Task 12's engine (PR 3, this
     // wave), the retry alone.
     expect(
-      await screen.findByRole("heading", {
-        level: 1,
-        name: "Die Bibliothek antwortet im Moment nicht rechtzeitig.",
-      }),
+      await findColdWorkspaceHeading("Die Bibliothek antwortet im Moment nicht rechtzeitig."),
     ).toBeTruthy();
     expect(
       screen.getByText("Deine Änderungen bleiben im Editor, bis sie gesichert sind."),
@@ -698,9 +719,7 @@ describe("loading, error and the 404 degrade", () => {
     expect(screen.queryByText(/Offline/)).toBeNull();
     expect(within(alert).getAllByRole("button")).toHaveLength(1);
     fireEvent.click(within(alert).getByRole("button", { name: "Erneut versuchen" }));
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" }),
-    ).toBeTruthy();
+    expect(await findColdWorkspaceHeading("Das Signal im Permafrost")).toBeTruthy();
   });
 
   it("a language switch re-renders the novel failure that is on screen", async () => {
@@ -761,7 +780,7 @@ describe("the leave guard (Kachel 10) — flush first, ask only on a failed writ
 
   it("a healthy pending body flushes on a scene switch — no dialog", async () => {
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     await typeIntoScene(" Ein neuer Satz.");
     fireEvent.click(screen.getByRole("button", { name: /Szene 1 · Sub-Basement/ }));
     await waitFor(() => expect(api.PUT).toHaveBeenCalled());
@@ -773,7 +792,7 @@ describe("the leave guard (Kachel 10) — flush first, ask only on a failed writ
   it("a failed save raises the guard on a switch — Bleiben stays, Verwerfen goes", async () => {
     api.PUT.mockResolvedValue(reply.put("/api/writing/scenes/{scene_id}", 500, undefined));
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     await typeIntoScene(" Ungesichert.");
 
     fireEvent.click(screen.getByRole("button", { name: /Szene 1 · Sub-Basement/ }));
@@ -798,7 +817,7 @@ describe("the leave guard (Kachel 10) — flush first, ask only on a failed writ
   it("a failed save blocks a route leave — the resolver holds navigation until the answer", async () => {
     api.PUT.mockResolvedValue(reply.put("/api/writing/scenes/{scene_id}", 500, undefined));
     const router = await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     await typeIntoScene(" Ungesichert.");
 
     // A route leave (the topbar's Atelier link path) flushes, fails, blocks.
@@ -822,7 +841,7 @@ describe("the leave guard (Kachel 10) — flush first, ask only on a failed writ
 
   it("a clean workspace leaves without a dialog", async () => {
     const router = await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     await router.navigate({ to: "/" });
     await waitFor(() => expect(router.state.location.pathname).toBe("/"));
     expect(screen.queryByRole("alertdialog")).toBeNull();
@@ -841,7 +860,7 @@ describe("the create flow — D16's canonical new chapter", () => {
     chaptersAnswer = async () => reply.get("/api/writing/novels/{novel_id}/chapters", 200, chapterCreated ? [NEW_CHAPTER] : []);
     scenesAnswer = async () => reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, sceneCreated ? [NEW_SCENE] : []);
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: catalogText(de, "writing.workspace.emptyBook.editorTitle") });
+    await findColdWorkspaceHeading(catalogText(de, "writing.workspace.emptyBook.editorTitle"));
 
     // The invitation door creates the chapter — zero scenes, the honest
     // empty title — and the page selects it: the empty-chapter face.
@@ -871,7 +890,7 @@ describe("the create flow — D16's canonical new chapter", () => {
 
   it("the tree's scene door creates under the active chapter and selects the new scene", async () => {
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     // A collapsed chapter opens for its new scene — the active row stands
     // visible (the select-a-chapter rule's discipline).
     fireEvent.click(screen.getByRole("button", { name: "Kapitel 1 einklappen" }));
@@ -890,7 +909,7 @@ describe("the create flow — D16's canonical new chapter", () => {
     postChapterAnswer = async () => reply.post("/api/writing/novels/{novel_id}/chapters", 409, { detail: "setup required" });
     chaptersAnswer = async () => reply.get("/api/writing/novels/{novel_id}/chapters", 200, []);
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: catalogText(de, "writing.workspace.emptyBook.editorTitle") });
+    await findColdWorkspaceHeading(catalogText(de, "writing.workspace.emptyBook.editorTitle"));
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.emptyBook.action") }));
     const notice = await screen.findByTestId("explorer-notice");
     expect(within(notice).getByText(catalogText(de, "writing.workspace.crud.createChapterError"))).toBeTruthy();
@@ -921,7 +940,7 @@ describe("the delete flows — always allowed, the cascade honest", () => {
     chaptersAnswer = async () => reply.get("/api/writing/novels/{novel_id}/chapters", 200, [{ ...CH1, scene_count: 1, word_count: 342 }]);
     scenesAnswer = async () => reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, [S11]);
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "An Bord der Vanguard" });
+    await findColdWorkspaceHeading("An Bord der Vanguard");
 
     await openSceneMenu(/Szene 1 · An Bord der Vanguard/);
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.delete") }));
@@ -943,7 +962,7 @@ describe("the delete flows — always allowed, the cascade honest", () => {
 
   it("deleting the active scene selects its neighbour — and drops the dead scene's draft", async () => {
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     // The draft's wire waits on the autosave's 800 ms debounce. Hold that
     // clock from the first keystroke, so the delete sequence cannot race it,
     // then advance it only after the DELETE has landed. The window opens after
@@ -1014,7 +1033,7 @@ describe("the delete flows — always allowed, the cascade honest", () => {
 
   it("deleting a chapter cascades its scenes and opens the neighbour — the last chapter leaves the empty book", async () => {
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     const trigger = screen.getAllByRole("button", { name: catalogText(de, "writing.workspace.tree.chapterOptions") })[0]!;
     fireEvent.click(trigger);
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.delete") }));
@@ -1048,7 +1067,7 @@ describe("the delete flows — always allowed, the cascade honest", () => {
 
   it("Abbrechen keeps the chapter — no write, the tree stands", async () => {
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "writing.workspace.tree.chapterOptions") })[0]!);
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.delete") }));
     fireEvent.click(await screen.findByRole("button", { name: catalogText(de, "writing.workspace.crud.cancel") }));
@@ -1061,7 +1080,7 @@ describe("the delete flows — always allowed, the cascade honest", () => {
 describe("rename and metadata — the dialog round-trips", () => {
   it("a chapter rename lands the title and the tree speaks it", async () => {
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     fireEvent.click(screen.getAllByRole("button", { name: catalogText(de, "writing.workspace.tree.chapterOptions") })[0]!);
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.tree.rename") }));
     const input = await screen.findByRole("textbox", { name: catalogText(de, "writing.workspace.crud.titleLabel") });
@@ -1076,7 +1095,7 @@ describe("rename and metadata — the dialog round-trips", () => {
 
   it("a scene edit carries the labels — the overline appears, a clear removes it", async () => {
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     // S12 carries both labels; clear them — the overline goes (null carried).
     const row = screen
       .getByRole("button", { name: /Szene 2 · Das Signal im Permafrost/ })
@@ -1129,7 +1148,7 @@ describe("the reorder contract — optimistic, the 409 honest, the retry real", 
       return reply.put("/api/writing/novels/{novel_id}/chapter-order", 204, undefined);
     };
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     fireEvent.keyDown(screen.getByRole("button", { name: "Kapitel 1 verschieben" }), { key: "ArrowDown" });
     // The optimistic order stands while the PUT is on the wire — the
     // positions renumbered (Nevada Echoes leads as Kapitel 1). The cache
@@ -1146,7 +1165,7 @@ describe("the reorder contract — optimistic, the 409 honest, the retry real", 
 
   it("a scene step PUTs the whole chapter under its own door", async () => {
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     fireEvent.keyDown(screen.getByRole("button", { name: "Szene 1 in Kapitel 1 verschieben" }), {
       key: "ArrowDown",
     });
@@ -1162,7 +1181,7 @@ describe("the reorder contract — optimistic, the 409 honest, the retry real", 
         detail: { code: "order_mismatch", chapter_ids: ["c1", "c2"] },
       });
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     const getsBefore = api.GET.mock.calls.filter(
       (call) => call[0] === "/api/writing/novels/{novel_id}/chapters",
     ).length;
@@ -1183,7 +1202,7 @@ describe("the reorder contract — optimistic, the 409 honest, the retry real", 
         detail: { code: "order_mismatch", chapter_ids: ["c1", "c2", "c3"] },
       });
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     chaptersAnswer = async () => reply.get("/api/writing/novels/{novel_id}/chapters", 200, [CH1, CH2, CH3]);
     scenesAnswer = async (chapterId) => reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, chapterId === "c1" ? [S11, S12] : chapterId === "c2" ? [S21] : []);
     fireEvent.keyDown(screen.getByRole("button", { name: "Kapitel 1 verschieben" }), { key: "ArrowDown" });
@@ -1216,7 +1235,7 @@ describe("the reorder contract — optimistic, the 409 honest, the retry real", 
       return reply.put("/api/writing/novels/{novel_id}/chapter-order", 204, undefined);
     };
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     fireEvent.keyDown(screen.getByRole("button", { name: "Kapitel 1 verschieben" }), { key: "ArrowDown" });
     const notice = await screen.findByTestId("explorer-notice");
     expect(within(notice).getByText(catalogText(de, "writing.workspace.crud.reorderError"))).toBeTruthy();
@@ -1232,7 +1251,7 @@ describe("the reorder contract — optimistic, the 409 honest, the retry real", 
   it("the notice dismisses — the tree stands as it is", async () => {
     chapterOrderAnswer = async () => reply.put("/api/writing/novels/{novel_id}/chapter-order", 404, { detail: "not found" });
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     fireEvent.keyDown(screen.getByRole("button", { name: "Kapitel 1 verschieben" }), { key: "ArrowDown" });
     const notice = await screen.findByTestId("explorer-notice");
     fireEvent.click(
@@ -1279,7 +1298,7 @@ describe("the continuation wiring (Task 16) — the page's own doors", () => {
   async function openWithPendingGhost() {
     stubStream(['data: {"delta": "Der Nebel hob sich."}\n\n', "event: done\ndata: {}\n\n"]);
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.promptBar.continue") }));
     expect(await screen.findByRole("button", { name: PILL })).toBeTruthy();
   }
@@ -1422,7 +1441,7 @@ describe("the continuation wiring (Task 16) — the page's own doors", () => {
   it("the leave guard is part of the editor's overlay state (#1012)", async () => {
     api.PUT.mockResolvedValue(reply.put("/api/writing/scenes/{scene_id}", 500, undefined));
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     await typeIntoScene(" Ungesichert.");
     expect(editorProps.current?.overlayOpen).toBe(false);
 
@@ -1446,7 +1465,7 @@ describe("the continuation wiring (Task 16) — the page's own doors", () => {
       "event: done\ndata: {}\n\n",
     ]);
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     fireEvent.click(
       screen.getByRole("button", { name: catalogText(de, "writing.workspace.promptBar.pillTension") }),
     );
@@ -1478,7 +1497,7 @@ describe("the continuation wiring (Task 16) — the page's own doors", () => {
       ),
     );
     const router = await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.promptBar.continue") }));
     // The streaming face stands — the Narratrix chip over the growing preview,
     // not the pending pill (the wire never reaches done).
@@ -1522,7 +1541,7 @@ describe("the continuation wiring (Task 16) — the page's own doors", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     await typeIntoScene(" Neue Worte.");
 
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.promptBar.continue") }));
@@ -1543,7 +1562,7 @@ describe("the continuation wiring (Task 16) — the page's own doors", () => {
     ]);
     putSceneAnswer = async () => reply.put("/api/writing/scenes/{scene_id}", 500, undefined);
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     await typeIntoScene(" Ungesichert.");
 
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.promptBar.continue") }));
@@ -1562,7 +1581,7 @@ describe("the continuation wiring (Task 16) — the page's own doors", () => {
       "event: done\ndata: {}\n\n",
     ]);
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.promptBar.continue") }));
     expect(await screen.findByRole("button", { name: PILL })).toBeTruthy();
     // Today's behavior, byte for byte: the bare ask, no PUT owed.
@@ -1621,7 +1640,7 @@ describe("zen mode (Task 18) — F9 clears the desk, Esc returns (D19)", () => {
 
   it("F9 opens zen over the workspace — the columns yield, the counters read the aggregate", async () => {
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     await enterZen();
     // The workspace chrome's room is gone — the zen surface owns the desk.
     expect(screen.queryByTestId("workspace-ribbon")).toBeNull();
@@ -1640,7 +1659,7 @@ describe("zen mode (Task 18) — F9 clears the desk, Esc returns (D19)", () => {
 
   it("F9 again returns the workspace — the chrome's room intact", async () => {
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     await enterZen();
     fireEvent.keyDown(document, { key: "F9" });
     expect(await screen.findByTestId("workspace-ribbon")).toBeTruthy();
@@ -1652,7 +1671,7 @@ describe("zen mode (Task 18) — F9 clears the desk, Esc returns (D19)", () => {
 
   it("F9 is blocked while a shell menu is open — the menu keeps the foreground (#1135)", async () => {
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     const trigger = within(screen.getByRole("banner")).getByRole("button", {
       name: catalogText(de, "shell.rail.user.named").replace("{name}", catalogText(de, "shell.rail.user")),
     });
@@ -1671,7 +1690,7 @@ describe("zen mode (Task 18) — F9 clears the desk, Esc returns (D19)", () => {
 
   it("Esc exits zen — D19's second door, the desk's focus returned", async () => {
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     await enterZen();
     fireEvent.keyDown(document, { key: "Escape" });
     expect(await screen.findByTestId("workspace-ribbon")).toBeTruthy();
@@ -1684,7 +1703,7 @@ describe("zen mode (Task 18) — F9 clears the desk, Esc returns (D19)", () => {
 
   it("the pending focus flag dies with the page — unmount, remount, no door focus absent a fresh exit", async () => {
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     // The hazard the unmount cleanup owns (Task 21's review): a focus flag
     // still pending when the page leaves. Production sets it only while the
     // room stands and the door is unmounted (returnFocusToDesk's other
@@ -1714,7 +1733,7 @@ describe("zen mode (Task 18) — F9 clears the desk, Esc returns (D19)", () => {
 
   it("the ribbon's Fokus door opens zen — the interim ends (Task 18)", async () => {
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     const door = screen.getByRole("button", { name: catalogText(de, "writing.workspace.ribbon.focus") });
     expect(door.hasAttribute("disabled")).toBe(false);
     fireEvent.click(door);
@@ -1724,7 +1743,7 @@ describe("zen mode (Task 18) — F9 clears the desk, Esc returns (D19)", () => {
   it("F9 without a scene does nothing — the empty book keeps its face", async () => {
     chaptersAnswer = async () => reply.get("/api/writing/novels/{novel_id}/chapters", 200, []);
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: catalogText(de, "writing.workspace.emptyBook.editorTitle") });
+    await findColdWorkspaceHeading(catalogText(de, "writing.workspace.emptyBook.editorTitle"));
     await pressZenKey("F9");
     expect(screen.queryByRole("button", { name: EXIT })).toBeNull();
     expect(
@@ -1735,7 +1754,7 @@ describe("zen mode (Task 18) — F9 clears the desk, Esc returns (D19)", () => {
   it("the ghost owns Esc first inside zen — the room stays until the ghost is gone", async () => {
     stubStream(['data: {"delta": "Der Nebel hob sich."}\n\n', "event: done\ndata: {}\n\n"]);
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.promptBar.continue") }));
     expect(await screen.findByTestId("ghost-preview")).toBeTruthy();
     await enterZen();
@@ -1753,7 +1772,7 @@ describe("zen mode (Task 18) — F9 clears the desk, Esc returns (D19)", () => {
     liveBodyWorld();
     stubStream(['data: {"delta": "Der Nebel hob sich."}\n\n', "event: done\ndata: {}\n\n"]);
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.promptBar.continue") }));
     expect(await screen.findByTestId("ghost-preview")).toBeTruthy();
     await enterZen();
@@ -1781,7 +1800,7 @@ describe("zen mode (Task 18) — F9 clears the desk, Esc returns (D19)", () => {
   it("entry flushes the draft — zen opens on the saved words, never a stale body", async () => {
     liveBodyWorld();
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     await typeIntoProse(" Mehr Text.");
     // F9 inside the debounce window: the flush lands the words first.
     await enterZen();
@@ -1801,7 +1820,7 @@ describe("zen mode (Task 18) — F9 clears the desk, Esc returns (D19)", () => {
   it("exit flushes zen's draft — the workspace returns on the saved words", async () => {
     liveBodyWorld();
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     await enterZen();
     await typeIntoProse(" Noch ein Satz.");
     fireEvent.keyDown(document, { key: "Escape" });
@@ -1825,7 +1844,7 @@ describe("zen mode (Task 18) — F9 clears the desk, Esc returns (D19)", () => {
   it("a failed exit flush raises the guard — Esc stays with it, Bleiben keeps zen, Verwerfen leaves", async () => {
     liveBodyWorld();
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     await enterZen();
     await typeIntoProse(" Words.");
     putSceneAnswer = async () => reply.put("/api/writing/scenes/{scene_id}", 500, undefined);
@@ -1877,7 +1896,7 @@ describe("zen mode (Task 18) — F9 clears the desk, Esc returns (D19)", () => {
   it("the session is the zen spell — re-entry starts a fresh timer and counter", async () => {
     liveBodyWorld();
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     await enterZen();
     await typeIntoProse(" Eins zwei.");
     expect(await screen.findByText(/Sitzung: 2 W/)).toBeTruthy();
@@ -1891,7 +1910,7 @@ describe("zen mode (Task 18) — F9 clears the desk, Esc returns (D19)", () => {
   it("an unavailable aggregate keeps the neutral in the counter — never an invented today", async () => {
     activityAnswer = async () => reply.get("/api/writing/activity", 422, { detail: [{ loc: ["query", "days"], msg: "unavailable", type: "value_error" }] });
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     await enterZen();
     expect(await screen.findByText(/Heute: — · Sitzung: 0 W/)).toBeTruthy();
   });
@@ -1930,7 +1949,7 @@ describe("the zen swap window (the Codacy fix) — the transition locks the live
     liveBodyWorld();
     const gate = refetchGate();
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     await typeIntoProse(" Mehr Text.");
     const box = screen.getByRole("textbox", { name: PROSE });
     const user = userEvent.setup({ pointerEventsCheck: 0 });
@@ -1965,7 +1984,7 @@ describe("the zen swap window (the Codacy fix) — the transition locks the live
     liveBodyWorld();
     const gate = refetchGate();
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     await pressZenKey("F9");
     expect(await screen.findByRole("button", { name: EXIT })).toBeTruthy();
     await typeIntoProse(" Noch ein Satz.");
@@ -1998,7 +2017,7 @@ describe("the zen swap window (the Codacy fix) — the transition locks the live
   it("a failed entry flush keeps editing on — the window lifts, the room stays closed", async () => {
     liveBodyWorld();
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     await typeIntoProse(" Ungesichert.");
     putSceneAnswer = async () => reply.put("/api/writing/scenes/{scene_id}", 500, undefined);
     await pressZenKey("F9");
@@ -2021,7 +2040,7 @@ describe("the zen swap window (the Codacy fix) — the transition locks the live
 describe("book settings and the goal setters (Task 19) — the page's doors", () => {
   it("the identity card's door opens the book settings; Fertig returns the focus", async () => {
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     const door = screen.getByRole("button", { name: catalogText(de, "writing.workspace.identity.settings") });
     fireEvent.click(door);
     // The form mounts once the reads settle — the title field is its face.
@@ -2043,7 +2062,7 @@ describe("book settings and the goal setters (Task 19) — the page's doors", ()
       throw new Error(`unexpected PATCH: ${path}`);
     });
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     fireEvent.click(screen.getByRole("button", { name: catalogText(de, "writing.workspace.identity.settings") }));
     const title = await screen.findByLabelText(catalogText(de, "writing.settings.titleLabel"));
     fireEvent.change(title, { target: { value: "Dead Signal II" } });
@@ -2058,7 +2077,7 @@ describe("book settings and the goal setters (Task 19) — the page's doors", ()
   it("the ring's setter opens the daily goal dialog — the save rides the settings PATCH", async () => {
     api.PATCH.mockResolvedValue(reply.patch("/api/settings", 200, settings({ locale: "de", daily_goal_words: 500 })));
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     const ring = screen.getByTestId("explorer-ring");
     fireEvent.click(within(ring).getByRole("button", { name: catalogText(de, "writing.workspace.ring.edit") }));
     const field = await screen.findByLabelText(catalogText(de, "writing.workspace.goal.dailyLabel"));
@@ -2076,7 +2095,7 @@ describe("book settings and the goal setters (Task 19) — the page's doors", ()
     // setter's field reads the SETTINGS row (the save's own source).
     activityAnswer = () => new Promise(() => {});
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     const ring = screen.getByTestId("explorer-ring");
     fireEvent.click(within(ring).getByRole("button", { name: catalogText(de, "writing.workspace.ring.edit") }));
     const field = await screen.findByLabelText(catalogText(de, "writing.workspace.goal.dailyLabel"));
@@ -2085,7 +2104,7 @@ describe("book settings and the goal setters (Task 19) — the page's doors", ()
 
   it("the ribbon pill's setter opens the chapter goal dialog — the save rides the chapter PUT", async () => {
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     const ribbon = screen.getByTestId("workspace-ribbon");
     fireEvent.click(within(ribbon).getByRole("button", { name: catalogText(de, "writing.workspace.ribbon.targetEdit") }));
     const field = await screen.findByLabelText(catalogText(de, "writing.workspace.goal.chapterLabel"));
@@ -2160,7 +2179,7 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
   it("the menu split posts the end seat, selects and focuses the new scene, and one undo restores both", async () => {
     splitWorld();
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     await waitFor(() => expect(editorProps.instance).not.toBeNull());
 
     await openSceneMenu(/Szene 2 · Das Signal im Permafrost/);
@@ -2219,7 +2238,7 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
   it("the split CAS carries the document's stamp, not a refetched cache row", async () => {
     splitWorld();
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     await waitFor(() => expect(editorProps.instance).not.toBeNull());
 
     // A background refetch moves the cached row's stamp. The live document
@@ -2265,7 +2284,7 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
     splitSceneAnswer = async () =>
       reply.post("/api/writing/scenes/{scene_id}/split", 404, { detail: "scene not found" });
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     await waitFor(() => expect(editorProps.instance).not.toBeNull());
     await openSceneMenu(/Szene 2 · Das Signal im Permafrost/);
     fireEvent.click(screen.getByRole("button", { name: SPLIT }));
@@ -2289,7 +2308,7 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
     // the document's pre-flush version.
     putSceneAnswer = async (sceneId, body) => reply.put("/api/writing/scenes/{scene_id}", 200, { ...S12, id: sceneId, body: (body as { body: string }).body, body_version: "v-flushed" });
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     await waitFor(() => expect(editorProps.instance).not.toBeNull());
     await typeIntoProse(" Mehr.");
 
@@ -2316,7 +2335,7 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
     putSceneAnswer = async () =>
       reply.put("/api/writing/scenes/{scene_id}", 500, undefined);
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     await waitFor(() => expect(editorProps.instance).not.toBeNull());
     await typeIntoProse(" Mehr.");
 
@@ -2342,7 +2361,7 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
         detail: { code: "scene_conflict", scene: { ...S12, body_version: "v-other" } },
       });
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     await waitFor(() => expect(editorProps.instance).not.toBeNull());
     await typeIntoProse(" Mehr.");
 
@@ -2403,7 +2422,7 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
     };
 
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     await waitFor(() => expect(editorProps.instance).not.toBeNull());
     await typeIntoProse(" Mehr.");
 
@@ -2473,7 +2492,7 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
     };
 
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     await waitFor(() => expect(editorProps.instance).not.toBeNull());
 
     await openSceneMenu(/Szene 2 · Das Signal im Permafrost/);
@@ -2540,7 +2559,7 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
       return reply.post("/api/writing/scenes/{scene_id}/split", 201, { scene: splitRow, created: createdRow });
     };
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     await waitFor(() => expect(editorProps.instance).not.toBeNull());
 
     await openSceneMenu(/Szene 2 · Das Signal im Permafrost/);
@@ -2600,7 +2619,7 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
   it("the first prose edit dismisses the undo offer", async () => {
     splitWorld();
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     await waitFor(() => expect(editorProps.instance).not.toBeNull());
     await openSceneMenu(/Szene 2 · Das Signal im Permafrost/);
     fireEvent.click(screen.getByRole("button", { name: SPLIT }));
@@ -2617,7 +2636,7 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
   it("a failed undo shows the alert and clears the offer", async () => {
     splitWorld();
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     await waitFor(() => expect(editorProps.instance).not.toBeNull());
     await openSceneMenu(/Szene 2 · Das Signal im Permafrost/);
     fireEvent.click(screen.getByRole("button", { name: SPLIT }));
@@ -2637,7 +2656,7 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
   it("the undo bar stands over zen too", async () => {
     splitWorld();
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     await waitFor(() => expect(editorProps.instance).not.toBeNull());
     await openSceneMenu(/Szene 2 · Das Signal im Permafrost/);
     fireEvent.click(screen.getByRole("button", { name: SPLIT }));
@@ -2654,7 +2673,7 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
   it("a menu split on an inactive scene selects it first, then posts its end seat", async () => {
     splitWorld();
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     await waitFor(() => expect(editorProps.instance).not.toBeNull());
 
     await openSceneMenu(/Szene 1 · An Bord der Vanguard/);
@@ -2686,7 +2705,7 @@ describe("the confirmed scene split — menu, atomic request, focus and one undo
     putSceneAnswer = async () =>
       reply.put("/api/writing/scenes/{scene_id}", 500, undefined);
     await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     await waitFor(() => expect(editorProps.instance).not.toBeNull());
 
     const user = userEvent.setup({ pointerEventsCheck: 0 });
@@ -2715,7 +2734,7 @@ describe("the chat door (Ctrl+J)", () => {
 
   it("toggles to the narratrix dock and back, and stands down while typing or in zen", async () => {
     const router = await renderWorkspace();
-    await screen.findByRole("heading", { level: 1, name: "Das Signal im Permafrost" });
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
     const basePath = `/novels/${NOVEL_ID}`;
 
     // On the desk it opens the dock.
@@ -2754,4 +2773,177 @@ describe("the chat door (Ctrl+J)", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     expect(await screen.findByTestId("workspace-ribbon")).toBeTruthy();
   }, 25000);
+});
+
+
+describe("a restore landing beside another scene's draft (PR #1435 G2)", () => {
+  it("test_restore_landing_keeps_other_scene_pending_draft", async () => {
+    // The versions read is the one path this test overrides (the
+    // default mock would throw on it); the restore POST is held
+    // unresolved so the landing can be timed after the switch.
+    const baseGet = api.GET.getMockImplementation();
+    api.GET.mockImplementation(async (path, init) => {
+      if (path === "/api/writing/scenes/{scene_id}/versions") {
+        return reply.get("/api/writing/scenes/{scene_id}/versions", 200, [
+          {
+            id: "v-s12",
+            scene_id: "s12",
+            novel_id: NOVEL_ID,
+            kind: "manual",
+            label: null,
+            restored_from_version_id: null,
+            char_count: 42,
+            content_hash: "hash-s12",
+            created_at: "2026-12-14T10:00:00Z",
+            is_live: false,
+          },
+        ]);
+      }
+      return baseGet!(path, init);
+    });
+    let resolveRestore!: (value: unknown) => void;
+    const basePost = api.POST.getMockImplementation();
+    api.POST.mockImplementation(async (path, init) => {
+      if (path === "/api/writing/scenes/{scene_id}/versions/{version_id}/restore") {
+        return new Promise((resolve) => {
+          resolveRestore = resolve;
+        });
+      }
+      return basePost!(path, init);
+    });
+
+    await renderWorkspace();
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
+
+    // Start the restore on the active scene and hold its answer.
+    fireEvent.click(await screen.findByTestId("version-history-door"));
+    fireEvent.click(await screen.findByTestId("version-restore-door"));
+    fireEvent.click(await screen.findByTestId("version-restore-confirm-button"));
+
+    // Switch to the neighbour and type there: its draft sits pending
+    // behind the debounce while the restore is still in flight.
+    fireEvent.click(screen.getByRole("button", { name: /Szene 1 · An Bord der Vanguard/ }));
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "An Bord der Vanguard" }),
+    ).toBeTruthy();
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal("jest", { advanceTimersByTime: vi.advanceTimersByTime.bind(vi) });
+      const user = userEvent.setup({
+        pointerEventsCheck: 0,
+        advanceTimers: vi.advanceTimersByTime.bind(vi),
+      });
+      screen
+        .getByRole("textbox", { name: catalogText(de, "writing.workspace.editor.proseLabel") })
+        .focus();
+      await user.keyboard(DRAFT_WORDS);
+      expect(
+        await screen.findByText(catalogText(de, "writing.workspace.ribbon.unsaved")),
+      ).toBeTruthy();
+
+      // The restore for the OTHER scene lands now. Its landing must
+      // not discard this scene's pending draft.
+      await act(async () => {
+        resolveRestore(
+          await reply.post("/api/writing/scenes/{scene_id}/versions/{version_id}/restore", 200, {
+            ...S12,
+            body_version: "v-restored",
+          }),
+        );
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS + 1);
+      });
+
+      const puts = api.PUT.mock.calls.filter(
+        (call) =>
+          call[0] === "/api/writing/scenes/{scene_id}" &&
+          call[1]?.params?.path?.scene_id === "s11",
+      );
+      expect(puts.length, "the s11 draft PUT").toBeGreaterThan(0);
+      expect(JSON.stringify(puts.at(-1)?.[1]?.body ?? "")).toContain(DRAFT_NEEDLE);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("test_restore_landing_discards_same_scene_pending_draft", async () => {
+    // The true branch of the same predicate: a draft queued on the
+    // scene being restored (here inserted past the editor lock, the
+    // sub-render window the F2 lock cannot fully close) is dropped
+    // at landing and never PUTs over the restored text.
+    const baseGet = api.GET.getMockImplementation();
+    api.GET.mockImplementation(async (path, init) => {
+      if (path === "/api/writing/scenes/{scene_id}/versions") {
+        return reply.get("/api/writing/scenes/{scene_id}/versions", 200, [
+          {
+            id: "v-s12",
+            scene_id: "s12",
+            novel_id: NOVEL_ID,
+            kind: "manual",
+            label: null,
+            restored_from_version_id: null,
+            char_count: 42,
+            content_hash: "hash-s12",
+            created_at: "2026-12-14T10:00:00Z",
+            is_live: false,
+          },
+        ]);
+      }
+      return baseGet!(path, init);
+    });
+    let resolveRestore: ((value: unknown) => void) | undefined;
+    const basePost = api.POST.getMockImplementation();
+    api.POST.mockImplementation(async (path, init) => {
+      if (path === "/api/writing/scenes/{scene_id}/versions/{version_id}/restore") {
+        return new Promise((resolve) => {
+          resolveRestore = resolve;
+        });
+      }
+      return basePost!(path, init);
+    });
+
+    await renderWorkspace();
+    await findColdWorkspaceHeading("Das Signal im Permafrost");
+    fireEvent.click(await screen.findByTestId("version-history-door"));
+    fireEvent.click(await screen.findByTestId("version-restore-door"));
+    fireEvent.click(await screen.findByTestId("version-restore-confirm-button"));
+    // Hold until the restore POST is actually in flight (the flush
+    // gate landed first), then queue the draft past the lock.
+    await waitFor(() => expect(resolveRestore).toBeDefined());
+
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal("jest", { advanceTimersByTime: vi.advanceTimersByTime.bind(vi) });
+      const instance = editorProps.instance as {
+        commands: { insertContent: (content: string) => void };
+      } | null;
+      expect(instance, "the live editor instance").toBeTruthy();
+      instance!.commands.insertContent(DRAFT_WORDS);
+      const putsAtLanding = api.PUT.mock.calls.length;
+
+      await act(async () => {
+        resolveRestore!(
+          await reply.post("/api/writing/scenes/{scene_id}/versions/{version_id}/restore", 200, {
+            ...S12,
+            body_version: "v-restored",
+          }),
+        );
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS + 1);
+      });
+
+      const needlePutsAfterLanding = api.PUT.mock.calls
+        .slice(putsAtLanding)
+        .filter((call) => JSON.stringify(call[1]?.body ?? "").includes(DRAFT_NEEDLE));
+      expect(needlePutsAfterLanding, "no PUT carries the pre-restore draft").toEqual([]);
+      expect(
+        screen.getByRole("textbox", { name: catalogText(de, "writing.workspace.editor.proseLabel") })
+          .textContent,
+      ).not.toContain(DRAFT_NEEDLE);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
 });

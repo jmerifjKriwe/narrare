@@ -155,7 +155,7 @@ export function InspectorDock({
           data-testid="dock-findings-badge"
           role={findings.isSuccess ? "img" : undefined}
           aria-label={findings.isSuccess ? t("knowledge.dock.openCount", { count: findingCount }) : undefined}
-          className={`rounded-full border border-border bg-surface-container-low px-2 py-0.5 font-mono text-[11px] ${
+          className={`rounded-full border border-border bg-surface-container-low px-2 py-0.5 font-mono text-eyebrow ${
             findings.isSuccess && findingCount > 0 ? "text-warning" : "text-muted"
           }`}
         >
@@ -209,9 +209,9 @@ export function InspectorDock({
                   }
                   void navigate({ to: dock.path, params: { novelId: novel.id } });
                 }}
-                className={`flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-meta font-medium transition-[background-color,color,box-shadow] ${FOCUS} ${
+                className={`flex flex-1 items-center justify-center gap-1.5 rounded-[var(--radius-control)] px-2 py-1.5 text-meta font-medium transition-[background-color,color,box-shadow] ${FOCUS} ${
                   active
-                    ? "bg-surface text-primary shadow-sm"
+                    ? "bg-surface text-primary shadow-card"
                     : "text-muted hover:bg-surface hover:text-foreground"
                 }`}
               >
@@ -228,7 +228,7 @@ export function InspectorDock({
                   <span
                     data-testid="dock-tab-badge"
                     aria-hidden="true"
-                    className="flex h-4 w-4 items-center justify-center rounded-full bg-warning text-[10px] font-bold leading-none text-surface"
+                    className="flex h-4 w-4 items-center justify-center rounded-full bg-warning text-eyebrow font-bold leading-none text-surface"
                   >
                     {findingCount}
                   </span>
@@ -252,20 +252,20 @@ export function InspectorDock({
         {/* Atmosphere — INTERIM #868: no atmosphere fields exist; the grid
             keeps its geometry with neutral values, the label neutral too
             (the draft's beside-label is mock data). */}
-        <div data-testid="dock-atmosphere" className="space-y-2 rounded-lg border border-border bg-panel p-3 shadow-card">
+        <div data-testid="dock-atmosphere" className="space-y-2 rounded-[var(--radius-control)] border border-border bg-panel p-3 shadow-card">
           <div className="flex items-center justify-between">
             <span className={CARD_EYEBROW}>{t("writing.workspace.dock.atmosphere")}</span>
-            <span className="font-mono text-[10px] text-muted">—</span>
+            <span className="font-mono text-eyebrow text-muted">—</span>
           </div>
           <div className="grid grid-cols-2 gap-2">
-            <div className="space-y-1 rounded border border-border bg-surface-container-low p-2">
-              <span className="block text-[9.5px] font-semibold uppercase text-muted">
+            <div className="space-y-1 rounded-[var(--radius-sm)] border border-border bg-surface-container-low p-2">
+              <span className="block text-eyebrow font-semibold uppercase text-muted">
                 {t("writing.workspace.dock.light")}
               </span>
               <span className="font-mono text-meta font-medium text-muted">—</span>
             </div>
-            <div className="space-y-1 rounded border border-border bg-surface-container-low p-2">
-              <span className="block text-[9.5px] font-semibold uppercase text-muted">
+            <div className="space-y-1 rounded-[var(--radius-sm)] border border-border bg-surface-container-low p-2">
+              <span className="block text-eyebrow font-semibold uppercase text-muted">
                 {t("writing.workspace.dock.acoustics")}
               </span>
               <span className="font-mono text-meta font-medium text-muted">—</span>
@@ -277,10 +277,10 @@ export function InspectorDock({
             object, the book's own target and count, the derived progress
             (the shelf's floored rule). A missing target keeps the honest
             neutral: no percent, an empty track. */}
-        <div data-testid="dock-cover" className="space-y-2.5 rounded-lg border border-border bg-panel p-3 shadow-card">
+        <div data-testid="dock-cover" className="space-y-2.5 rounded-[var(--radius-control)] border border-border bg-panel p-3 shadow-card">
           <div className="flex items-center justify-between">
             <span className={CARD_EYEBROW}>{t("writing.workspace.dock.meta")}</span>
-            <span className="font-mono text-[10px] font-semibold text-primary">
+            <span className="font-mono text-eyebrow font-semibold text-primary">
               {result !== null ? t("writing.workspace.dock.percentTotal", { percent: result.percent }) : "—"}
             </span>
           </div>
@@ -288,7 +288,7 @@ export function InspectorDock({
             <BookCover title={novel.title} genre={novel.genre} author={novel.author} size="mini" />
             <div className="min-w-0 flex-1 space-y-1">
               <p className={`${SERIF} truncate text-body font-semibold text-foreground`}>{novel.title}</p>
-              <p className="text-[11px] text-muted">
+              <p className="text-eyebrow text-muted">
                 {t("writing.workspace.dock.target")}{" "}
                 <strong className="font-mono text-foreground">
                   {novel.target_words != null
@@ -301,7 +301,7 @@ export function InspectorDock({
                   <div className="h-full rounded-full bg-primary" style={{ width: `${result.width}%` }} />
                 )}
               </div>
-              <p className="font-mono text-[10px] text-muted">
+              <p className="font-mono text-eyebrow text-muted">
                 {t("writing.workspace.dock.captured", { count: novel.word_count })}
               </p>
             </div>
@@ -323,7 +323,7 @@ export function InspectorDock({
               if (narratrixDock)
                 void navigate({ to: narratrixDock.path, params: { novelId: novel.id } });
             }}
-            className={"flex flex-1 items-center justify-between rounded border border-border bg-surface-container-low px-2.5 py-1.5 text-muted transition-colors hover:text-foreground " + FOCUS}
+            className={"flex flex-1 items-center justify-between rounded-[var(--radius-sm)] border border-border bg-surface-container-low px-2.5 py-1.5 text-muted transition-colors hover:text-foreground " + FOCUS}
           >
             <div className="flex items-center gap-1.5">
               {/* The keycap carries the shortcut as its accessible name —
@@ -335,7 +335,7 @@ export function InspectorDock({
               <kbd
                 role="img"
                 aria-label={assistantShortcut}
-                className="inline-flex items-center gap-px rounded border border-border bg-surface-container-low px-1 font-mono text-[10px]"
+                className="inline-flex items-center gap-px rounded-[var(--radius-sm)] border border-border bg-surface-container-low px-1 font-mono text-eyebrow"
               >
                 {mac ? <Icon name="command" size={10} /> : "Ctrl+"}
                 J
@@ -348,7 +348,7 @@ export function InspectorDock({
             disabled
             aria-label={t("writing.workspace.dock.layout")}
             title={`${t("writing.workspace.dock.layout")} (${t("writing.workspace.dock.layoutNote")})`}
-            className="cursor-not-allowed rounded border border-border/70 bg-surface-container-low/50 p-1.5 text-muted opacity-60"
+            className="cursor-not-allowed rounded-[var(--radius-sm)] border border-border/70 bg-surface-container-low/50 p-1.5 text-muted opacity-60"
           >
             <Icon name="gridView" size={15} />
           </button>

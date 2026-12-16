@@ -15,11 +15,11 @@ import { RefusalFace } from "./refusal";
 
 
 export const TOOLBAR_BUTTON =
-  `inline-flex items-center gap-1.5 rounded-[var(--radius-control)] border border-border bg-panel px-3 py-1.5 text-meta font-semibold text-foreground shadow-sm transition-colors hover:bg-soft disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`;
+  `inline-flex items-center gap-1.5 rounded-[var(--radius-control)] border border-border bg-panel px-3 py-1.5 text-meta font-semibold text-foreground shadow-card transition-colors hover:bg-soft disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`;
 
 
 export const PRIMARY_BUTTON =
-  `inline-flex items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-3.5 py-1.5 text-meta font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`;
+  `inline-flex items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-3.5 py-1.5 text-meta font-semibold text-primary-foreground shadow-card transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS}`;
 
 
 /** The context frame's fact keys the catalogs localize; anything else the
@@ -129,7 +129,7 @@ export function LiveTest({ promptKey, novelId, dirty, draft, disabled }: { promp
   const context = phase.phase === "running" || phase.phase === "done" ? phase.context : null;
 
   return (
-    <div className="rounded-lg border border-border bg-panel p-5 shadow-sm" data-testid="live-card">
+    <div className="rounded-[var(--radius-control)] border border-border bg-panel p-5 shadow-card" data-testid="live-card">
       <div className="flex items-start gap-2.5 border-b border-border/60 pb-2">
         <span className="mt-0.5 text-primary">
           <Icon name="shield" size={18} />
@@ -163,7 +163,7 @@ export function LiveTest({ promptKey, novelId, dirty, draft, disabled }: { promp
         {phase.phase === "failed" && <LiveErrorFace phase={phase} />}
       </div>
       {(running || phase.phase === "done") && (
-        <div className="mt-3 rounded border border-border bg-surface p-3" data-testid="live-answer-region">
+        <div className="mt-3 rounded-[var(--radius-sm)] border border-border bg-surface p-3" data-testid="live-answer-region">
           {context !== null && <LiveContextLine context={context} />}
           <div className="mt-1 flex items-center justify-between text-xs">
             <span className="font-semibold text-primary">{t("prompts.live.context.title")}</span>
@@ -228,7 +228,7 @@ function LiveErrorFace({ phase }: { phase: Extract<LivePhase, { phase: "failed" 
     }
   })();
   return (
-    <span role="alert" data-testid="live-error" className="inline-flex flex-col rounded border border-danger/40 bg-panel p-2.5 text-meta text-danger">
+    <span role="alert" data-testid="live-error" className="inline-flex flex-col rounded-[var(--radius-sm)] border border-danger/40 bg-panel p-2.5 text-meta text-danger">
       <span>{copy}</span>
       {phase.kind === "rateLimited" && phase.retryAfter !== undefined && (
         <span className="text-foreground">{t("prompts.live.cooldown", { count: phase.retryAfter })}</span>

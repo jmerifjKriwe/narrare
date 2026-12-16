@@ -12,7 +12,11 @@ from app.capabilities.writing.entity_repository import EntityRepository
 from app.capabilities.writing.novel_repository import NovelRepository
 from app.capabilities.writing.repository_helpers import apply_changes
 from app.capabilities.writing.scene_passage_repository import ScenePassageRepository
-from app.capabilities.writing.scene_repository import SceneRepository
+from app.capabilities.writing.scene_repository import (
+    SceneCommentRepository,
+    SceneRepository,
+    SceneVersionRepository,
+)
 from app.capabilities.writing.series_repository import SeriesRepository
 
 __all__ = [
@@ -20,8 +24,10 @@ __all__ = [
     "DailyWordsRepository",
     "EntityRepository",
     "NovelRepository",
+    "SceneCommentRepository",
     "ScenePassageRepository",
     "SceneRepository",
+    "SceneVersionRepository",
     "SeriesRepository",
     "apply_changes",
 ]

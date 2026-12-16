@@ -238,7 +238,7 @@ export function LlmFace({
     // strip below the rule.
     <section
       aria-labelledby="connection-llm-title"
-      className="rounded-xl border border-border bg-card p-6 shadow-sm"
+      className="rounded-[var(--radius-surface)] border border-border bg-card p-6 shadow-card"
     >
       <div className="mb-4">
         <h2
@@ -286,7 +286,7 @@ export function LlmFace({
           {presetsFailed && (
             <span
               role="alert"
-              className="block rounded border border-danger/40 bg-panel px-3 py-2 text-meta text-danger"
+              className="block rounded-[var(--radius-sm)] border border-danger/40 bg-panel px-3 py-2 text-meta text-danger"
             >
               {t("setup.connection.llm.presetsUnavailable")}
             </span>
@@ -329,6 +329,9 @@ export function LlmFace({
 
       {/* The probe strip — the boards' three states. */}
       <div className="flex items-center border-t border-rule pt-4">
+        {/* Task 7 (§3(a)): the probe door rides the shared Button busy —
+            secondary md (36px row, delta 0) as bespoke, gating unchanged;
+            the spark leads both faces, the spinner leads while busy. */}
         {probe.status === "failed" ? (
           <div className="flex w-full flex-col gap-3 rounded-[var(--radius-surface)] border border-danger/35 bg-danger/10 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-2.5 text-danger sm:items-center">
@@ -362,17 +365,22 @@ export function LlmFace({
           <Button
             variant="secondary"
             size="md"
+            busy={probe.status === "probing"}
+            busyLabel={
+              <>
+                <span className="text-primary">
+                  <Icon name="spark" size={16} />
+                </span>
+                <span>{t("setup.connection.llm.probing")}</span>
+              </>
+            }
             onClick={() => void runProbe()}
             disabled={!canProbe || probe.status === "probing"}
           >
             <span className="text-primary">
               <Icon name="spark" size={16} />
             </span>
-            <span>
-              {probe.status === "probing"
-                ? t("setup.connection.llm.probing")
-                : t("setup.connection.llm.probe")}
-            </span>
+            <span>{t("setup.connection.llm.probe")}</span>
           </Button>
         )}
       </div>

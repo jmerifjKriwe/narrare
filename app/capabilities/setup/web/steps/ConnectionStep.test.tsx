@@ -1217,3 +1217,148 @@ describe("Task 10 — heading ownership, shared faces and radio target (D2/D8/D3
     expect(licenceLink.className).toContain("min-h-6");
   });
 });
+
+describe("Task 7 pins — the three probe doors' faces, label pairs and gating", () => {
+  /** The shared Button face every probe door wears in BASE (secondary md):
+   *  h-9 = 36px — the rung the conversion nearest-by-row-height keeps. */
+  function expectProbeFace(door: HTMLButtonElement) {
+    expect(door.className).toContain("h-9 px-3.5 text-label");
+    expect(door.className).toContain("border border-border bg-card");
+    expect(door.className).toContain("hover:bg-soft");
+    expect(door.querySelector(".animate-spin")).toBeNull();
+  }
+
+  it("the LLM probe door: secondary md face, probe/probing pair, gated on empty URL/model", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === "/api/settings/providers/probe") {
+        await gate;
+        return reply.post("/api/settings/providers/probe", 200, { ok: true, latency_ms: 214, error: null });
+      }
+      throw new Error(`unexpected POST: ${path}`);
+    });
+    const router = renderConnection();
+    await waitFor(() => expect(address(router)).toMatchObject({ preset: "openai" }), {
+      timeout: 10000,
+    });
+
+    const idle = probeButton();
+    expectProbeFace(idle);
+    expect(idle.disabled).toBe(false);
+    expect(idle.textContent).toContain(catalogText(de, "setup.connection.llm.probe"));
+
+    fireEvent.click(idle);
+    const busy = await screen.findByRole("button", {
+      name: catalogText(de, "setup.connection.llm.probing"),
+    }) as HTMLButtonElement;
+    expect(busy.disabled).toBe(true);
+    // Task 7 delta: the shared Button busy face — spinner leads, aria-busy.
+    expect(busy.getAttribute("aria-busy")).toBe("true");
+    expect(busy.querySelector(".animate-spin")).not.toBeNull();
+
+    release();
+    expect(await screen.findByText(t("setup.connection.llm.ok", { ms: 214 }))).toBeTruthy();
+  });
+
+  it("the catalogue embed probe door: secondary md face, probe/probing pair, gated until ready", async () => {
+    catalogFixture[0]!.state = "ready";
+    catalogFixture[0]!.license_accepted_at = "2026-12-08T00:00:00Z";
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === "/api/settings/embedding-profiles/probe") {
+        await gate;
+        return reply.post("/api/settings/embedding-profiles/probe", 200, {
+          ok: true, dimension: 768, latency_ms: 186, error: null,
+        });
+      }
+      throw new Error(`unexpected POST: ${path}`);
+    });
+    const router = renderConnection();
+    await waitFor(() => expect(address(router)).toMatchObject({ catalog: GEMMA }), {
+      timeout: 10000,
+    });
+    await screen.findByTestId(`embed-card-${GEMMA}`, undefined, { timeout: 10000 });
+
+    const idle = embedProbe();
+    expectProbeFace(idle);
+    expect(idle.disabled).toBe(false);
+    expect(idle.textContent).toContain(catalogText(de, "setup.connection.embed.probe"));
+
+    fireEvent.click(idle);
+    await waitFor(() => {
+      const busy = embedProbe();
+      expect(busy.disabled).toBe(true);
+      expect(busy.textContent).toContain(catalogText(de, "setup.connection.embed.probing"));
+      // Task 7 delta: shared spinner + aria-busy while probing.
+      expect(busy.getAttribute("aria-busy")).toBe("true");
+      expect(busy.querySelector(".animate-spin")).not.toBeNull();
+    });
+
+    release();
+    expect(
+      await screen.findByText(t("setup.connection.embed.ok", { dim: 768, ms: 186 })),
+    ).toBeTruthy();
+  });
+
+  it("the endpoint embed probe door: secondary md face, probe/probing pair, gated on empty URL/model", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === "/api/settings/embedding-profiles/probe") {
+        await gate;
+        return reply.post("/api/settings/embedding-profiles/probe", 200, {
+          ok: true, dimension: 1024, latency_ms: 186, error: null,
+        });
+      }
+      throw new Error(`unexpected POST: ${path}`);
+    });
+    const router = renderConnection();
+    await waitFor(() => expect(address(router)).toMatchObject({ catalog: GEMMA }), {
+      timeout: 10000,
+    });
+    await screen.findByTestId(`embed-card-${GEMMA}`, undefined, { timeout: 10000 });
+
+    fireEvent.click(endpointTab());
+    await waitFor(() =>
+      expect(
+        document.querySelector("section[aria-labelledby='connection-embed-title']")?.textContent,
+      ).toContain("Basis-URL"),
+      { timeout: 10000 },
+    );
+    const embedUrl = embedSection().getByLabelText(
+      catalogText(de, "setup.connection.embed.endpoint.baseUrl"),
+    ) as HTMLInputElement;
+    const embedModel = embedSection().getByLabelText(
+      catalogText(de, "setup.connection.embed.endpoint.model"),
+    ) as HTMLInputElement;
+    fireEvent.change(embedUrl, { target: { value: "http://127.0.0.1:11434/v1" } });
+    fireEvent.change(embedModel, { target: { value: "nomic-embed-text" } });
+
+    const idle = screen.getByTestId("embed-endpoint-probe") as HTMLButtonElement;
+    expectProbeFace(idle);
+    await waitFor(() => expect(idle.disabled).toBe(false));
+    expect(idle.textContent).toContain(catalogText(de, "setup.connection.embed.probe"));
+
+    fireEvent.click(idle);
+    await waitFor(() => {
+      const busy = screen.getByTestId("embed-endpoint-probe") as HTMLButtonElement;
+      expect(busy.disabled).toBe(true);
+      expect(busy.textContent).toContain(catalogText(de, "setup.connection.embed.probing"));
+      // Task 7 delta: shared spinner + aria-busy while probing.
+      expect(busy.getAttribute("aria-busy")).toBe("true");
+      expect(busy.querySelector(".animate-spin")).not.toBeNull();
+    });
+
+    release();
+    expect(await screen.findByText(t("setup.connection.embed.ok", { dim: 1024, ms: 186 })))
+      .toBeTruthy();
+  });
+});

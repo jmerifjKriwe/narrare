@@ -36,9 +36,7 @@
  */
 import {
   Fragment,
-  useCallback,
   useEffect,
-  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -64,6 +62,7 @@ import { readPreSetupLocale, storePreSetupLocale } from "./preSetupLocale";
 import { queryClient, settingsReadRow, settingsRow, type SettingsPayload } from "./query";
 import { requireDefined } from "./requireDefined";
 import { Icon } from "../ui/icons";
+import { Menu, type MenuEntry } from "../ui/menu";
 import { useOptionalToast } from "../ui/toast";
 import { FOCUS } from "../ui/card";
 
@@ -417,16 +416,16 @@ function settleLocaleLayer(layer: LocaleLayer): void {
 /** The radio face's drafted geometries — each door's port, kept verbatim. */
 const RADIO_FACES = {
   welcome: {
-    group: "flex items-center gap-1 rounded border border-border/60 bg-surface-container px-2 py-1",
+    group: "flex items-center gap-1 rounded-[var(--radius-sm)] border border-border/60 bg-surface-container px-2 py-1",
     separators: true,
-    active: "rounded bg-surface px-1.5 py-0.5 font-bold text-primary shadow-xs",
+    active: "rounded-[var(--radius-sm)] bg-surface px-1.5 py-0.5 font-bold text-primary shadow-card",
     inactive: "px-1.5 py-0.5 text-muted transition-colors hover:text-foreground",
   },
   wizard: {
-    group: "inline-flex rounded-lg border border-border bg-surface-container-lowest p-0.5 text-meta",
+    group: "inline-flex rounded-[var(--radius-control)] border border-border bg-surface-container-lowest p-0.5 text-meta",
     separators: false,
-    active: "rounded bg-surface-container-high px-2 py-0.5 font-semibold text-primary",
-    inactive: "rounded px-2 py-0.5 text-muted transition-colors hover:text-foreground",
+    active: "rounded-[var(--radius-sm)] bg-surface-container-high px-2 py-0.5 font-semibold text-primary",
+    inactive: "rounded-[var(--radius-sm)] px-2 py-0.5 text-muted transition-colors hover:text-foreground",
   },
 } as const;
 
@@ -502,6 +501,8 @@ export function LanguageSwitcher({
  * active language (code and endonym); opening docks the draft's menu under
  * it, the active row checked. The write is the same post-setup contract
  * the shelf's radio rode — the row is the record, a refusal restores.
+ * Task 11: the menu renders through the shared Menu (the radio switcher
+ * above keeps its own face — only the chip's menu portion migrated).
  */
 export function LanguageChip() {
   const t = useTranslation();
@@ -510,150 +511,74 @@ export function LanguageChip() {
   // The chip is a shell menu too: while it stands it owns Escape, and the
   // writing page's ghost must stand its capture-phase listener down (#1135).
   useShellOverlay(open);
-  const menuId = useId();
-  const wrapperRef = useRef<HTMLDivElement | null>(null);
-  const triggerRef = useRef<HTMLButtonElement | null>(null);
   const itemRefs = useRef<Partial<Record<Locale, HTMLButtonElement | null>>>({});
 
   const activeAt = localeOrder.indexOf(locale);
 
-  const close = useCallback((returnFocus: boolean) => {
-    setOpen(false);
-    if (returnFocus) triggerRef.current?.focus();
-  }, []);
-
-  /** Choose and close — the choice applies at once (the contract), the
-   *  menu retires, and focus returns to the trigger that opened it. */
-  function pick(code: Locale) {
-    void choose(code);
-    close(true);
-  }
-
-  // While the menu stands: Escape closes innermost-first, an outside press
-  // closes without stealing focus — the quick menu's discipline.
-  useEffect(() => {
-    if (!open) return;
-    function onKey(event: globalThis.KeyboardEvent) {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      close(true);
-    }
-    function onDown(event: MouseEvent) {
-      if (wrapperRef.current && !wrapperRef.current.contains(event.target as Node)) {
-        setOpen(false);
-      }
-    }
-    document.addEventListener("keydown", onKey);
-    document.addEventListener("mousedown", onDown);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.removeEventListener("mousedown", onDown);
-    };
-  }, [open, close]);
-
-  // Opening moves focus to the active row — the draft's checked lead. A
-  // choice closes the menu, so the active row only moves while it stands
-  // if another face switched the language — the focus follows the check.
+  // Opening moves focus to the active row — the draft's checked lead. The
+  // shared Menu lands on its first row, so this caller effect restores the
+  // checked lead (the Menu's own open effect runs first, as the child), and
+  // follows the check if another face switches the language while the menu
+  // stands — the bespoke chip's own behaviour, kept caller-side.
   useEffect(() => {
     const code = activeAt >= 0 ? localeOrder.at(activeAt) : undefined;
     if (open && code !== undefined) itemRefs.current[code]?.focus();
   }, [open, activeAt]);
 
-  /** The trigger's keyboard: ArrowDown/ArrowUp open the menu; Enter/Space
-   *  are the button's own click. */
-  function triggerKey(event: KeyboardEvent<HTMLButtonElement>) {
-    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-    event.preventDefault();
-    setOpen(true);
-  }
-
-  /** The menu's keyboard: arrows walk with wrap without choosing, Home/End
-   *  jump, Enter/Space choose, Tab closes and advances past the trigger. */
-  function itemKey(event: KeyboardEvent<HTMLButtonElement>, at: number) {
-    const span = localeOrder.length;
-    let next: number;
-    if (event.key === "ArrowDown") next = (at + 1) % span;
-    else if (event.key === "ArrowUp") next = (at - 1 + span) % span;
-    else if (event.key === "Home") next = 0;
-    else if (event.key === "End") next = span - 1;
-    else if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      pick(requireDefined(localeOrder.at(at), "language: locale"));
-      return;
-    } else if (event.key === "Tab") {
-      // Close and hand focus back to the trigger; the default Tab action
-      // then advances from it — the menu never traps the keyboard.
-      close(true);
-      return;
-    } else return;
-    event.preventDefault();
-    const code = localeOrder.at(next);
-    if (code !== undefined) itemRefs.current[code]?.focus();
-  }
+  // Task 11: the menu renders through the shared Menu. The rows are radio
+  // items: the current language is checked (the shared 15px check in the
+  // code span's place), the others answer with their mono code as meta.
+  // The Menu closes back onto the trigger on select; the choice applies at
+  // once (the contract) before that close.
+  const items: MenuEntry[] = localeOrder.map((code) => ({
+    key: code,
+    label: endonyms[code],
+    checked: code === locale,
+    meta: code === locale ? undefined : code.toUpperCase(),
+    refCb: (node) => {
+      itemRefs.current[code] = node;
+    },
+    onSelect: () => void choose(code),
+  }));
 
   return (
-    <div ref={wrapperRef} className="relative">
-      <button
-        type="button"
-        ref={triggerRef}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={menuId}
-        // The visible face is part of the name (WCAG 2.5.3): the language
-        // word and the chip's own code-and-endonym label.
-        aria-label={`${t("shell.language")}: ${locale.toUpperCase()} (${endonyms[locale]})`}
-        onClick={() => setOpen((previous) => !previous)}
-        onKeyDown={triggerKey}
-        className={`flex items-center gap-1.5 rounded px-2.5 py-1 font-mono text-meta ${
-          open
+    <Menu
+      label={t("shell.language")}
+      triggerLabel={`${t("shell.language")}: ${locale.toUpperCase()} (${endonyms[locale]})`}
+      showTriggerIndicator={false}
+      triggerClassName={({ open: menuOpen }) =>
+        `flex items-center gap-1.5 rounded-[var(--radius-sm)] px-2.5 py-1 font-mono text-meta ${
+          menuOpen
             ? "border-2 border-primary bg-surface-container-lowest text-primary"
             : "border border-border bg-surface-container-lowest text-foreground transition-colors hover:border-outline-variant"
-        } ${FOCUS}`}
-      >
-        {/* The chip's face keeps its code at every width; the endonym is the
-            half a phone cannot afford (#1011 — the bar's rigid cluster). The
-            name still spells both out, so the visible run stays inside it
-            (WCAG 2.5.3). */}
-        <span className="font-bold">
-          {locale.toUpperCase()}
-          <span className="hidden sm:inline"> ({endonyms[locale]})</span>
-        </span>
-        <Icon name={open ? "expandLess" : "chevronDown"} size={16} />
-      </button>
-      {open && (
-        <div
-          id={menuId}
-          role="menu"
-          aria-label={t("shell.language")}
-          className="absolute right-0 top-full z-50 mt-1 w-[190px] space-y-1 rounded-lg border border-border bg-surface-container-lowest p-1.5 shadow-overlay"
-        >
-          {localeOrder.map((code, at) => (
-            <button
-              key={code}
-              type="button"
-              role="menuitemradio"
-              aria-checked={code === locale}
-              ref={(node) => {
-                itemRefs.current[code] = node;
-              }}
-              onKeyDown={(event) => itemKey(event, at)}
-              onClick={() => pick(code)}
-              className={`flex w-full items-center justify-between rounded px-2 py-1.5 text-left text-label ${
-                code === locale
-                  ? "bg-primary/10 font-semibold text-primary"
-                  : "text-foreground transition-colors hover:bg-surface-container-low"
-              } ${FOCUS}`}
-            >
-              <span>{endonyms[code]}</span>
-              {code === locale ? (
-                <Icon name="check" size={15} />
-              ) : (
-                <span className="font-mono text-meta text-muted">{code.toUpperCase()}</span>
-              )}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
+        } ${FOCUS}`
+      }
+      triggerContent={
+        <>
+          {/* The chip's face keeps its code at every width; the endonym is the
+              half a phone cannot afford (#1011 — the bar's rigid cluster). The
+              name still spells both out, so the visible run stays inside it
+              (WCAG 2.5.3). */}
+          <span className="font-bold">
+            {locale.toUpperCase()}
+            <span className="hidden sm:inline"> ({endonyms[locale]})</span>
+          </span>
+          <Icon name={open ? "expandLess" : "chevronDown"} size={16} />
+        </>
+      }
+      panelClassName="absolute right-0 top-full z-50 mt-1 w-[190px] space-y-1 rounded-[var(--radius-control)] border border-border bg-surface-container-lowest p-1.5 shadow-overlay"
+      itemClassName={({ checked }) =>
+        `flex w-full items-center justify-between rounded-[var(--radius-sm)] px-2 py-1.5 text-left text-label ${
+          checked
+            ? "bg-primary/10 font-semibold text-primary"
+            : "text-foreground transition-colors hover:bg-surface-container-low"
+        } ${FOCUS}`
+      }
+      metaClassName="font-mono text-meta text-muted"
+      checkedIndicator={<Icon name="check" size={15} />}
+      open={open}
+      onOpenChange={setOpen}
+      items={items}
+    />
   );
 }

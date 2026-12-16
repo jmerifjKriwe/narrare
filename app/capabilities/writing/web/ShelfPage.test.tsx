@@ -49,6 +49,7 @@ import { settings } from "@shell/lib/test/fixtures";
 import { formatRelative } from "@shell/lib/time";
 import { rootRoute } from "@shell/routes/__root";
 import { catalogText, de, en, merged } from "@shell/lib/test/catalogs";
+import { FOCUS } from "@shell/ui/card";
 import type { Catalog } from "@shell/lib/generated/catalogs";
 
 import { ShelfPage } from "./ShelfPage";
@@ -1430,17 +1431,20 @@ describe("the shelf — the quick menu opens with the draft's dialog discipline"
     const exp = within(dialog).getByRole("button", { name: catalogText(de, "writing.shelf.menu.export") });
     const archive = within(dialog).getByRole("button", { name: catalogText(de, "writing.shelf.menu.archive") });
     expect(document.activeElement).toBe(duplicate);
-    fireEvent.keyDown(document, { key: "ArrowDown" });
+    // Task 9: the shared Menu owns the walk on the rows/doors themselves
+    // (a browser keydown targets the focused control), where the bespoke
+    // menu listened on the document — the walks are the same.
+    fireEvent.keyDown(duplicate, { key: "ArrowDown" });
     expect(document.activeElement).toBe(exp);
-    fireEvent.keyDown(document, { key: "ArrowDown" });
+    fireEvent.keyDown(exp, { key: "ArrowDown" });
     expect(document.activeElement).toBe(archive);
-    fireEvent.keyDown(document, { key: "ArrowDown" });
+    fireEvent.keyDown(archive, { key: "ArrowDown" });
     expect(document.activeElement).toBe(duplicate);
-    fireEvent.keyDown(document, { key: "ArrowUp" });
+    fireEvent.keyDown(duplicate, { key: "ArrowUp" });
     expect(document.activeElement).toBe(archive);
-    fireEvent.keyDown(document, { key: "Home" });
+    fireEvent.keyDown(archive, { key: "Home" });
     expect(document.activeElement).toBe(duplicate);
-    fireEvent.keyDown(document, { key: "End" });
+    fireEvent.keyDown(duplicate, { key: "End" });
     expect(document.activeElement).toBe(archive);
     // The confirm stage walks between its two answers too.
     fireEvent.click(archive);
@@ -1448,9 +1452,9 @@ describe("the shelf — the quick menu opens with the draft's dialog discipline"
     const cancel = within(confirm).getByRole("button", { name: catalogText(de, "writing.shelf.menu.confirm.cancel") });
     const action = within(confirm).getByRole("button", { name: catalogText(de, "writing.shelf.menu.archive") });
     expect(document.activeElement).toBe(action);
-    fireEvent.keyDown(document, { key: "ArrowDown" });
+    fireEvent.keyDown(action, { key: "ArrowDown" });
     expect(document.activeElement).toBe(cancel);
-    fireEvent.keyDown(document, { key: "ArrowDown" });
+    fireEvent.keyDown(cancel, { key: "ArrowDown" });
     expect(document.activeElement).toBe(action);
   });
 
@@ -1487,8 +1491,86 @@ describe("the shelf — the quick menu opens with the draft's dialog discipline"
     const trigger = menuTriggerOf("Winterhaus");
     expect(trigger.className).toContain("border-border");
     expect(trigger.className).not.toContain("border-primary");
+    // Task 9 pin (pre-swap): the closed face, field by field.
+    expect(trigger.className).toBe(
+      `flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] border border-border bg-surface text-muted shadow-card transition-colors hover:text-foreground ${FOCUS}`,
+    );
     openMenu("Winterhaus");
     expect(menuTriggerOf("Winterhaus").className).toContain("border-primary");
+    // Task 9 pin (pre-swap): the open face, field by field.
+    expect(menuTriggerOf("Winterhaus").className).toBe(
+      `flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] border border-primary bg-surface text-primary shadow-card transition-colors ${FOCUS}`,
+    );
+  });
+
+  it("Task 9 pins: the list panel wears its exact face; the rows their tones (pre-swap)", async () => {
+    renderShelf();
+    await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
+
+    const dialog = openMenu("Winterhaus");
+    expect(dialog.className).toBe(
+      "absolute right-0 top-full z-50 mt-1 w-64 rounded-[var(--radius-surface)] border border-outline-variant bg-surface-container-lowest p-1.5 shadow-overlay",
+    );
+    const duplicate = within(dialog).getByRole("button", { name: catalogText(de, "writing.shelf.menu.duplicate") });
+    expect(duplicate.className).toContain("text-foreground");
+    expect(duplicate.className).toContain("hover:bg-surface-container");
+    const archive = within(dialog).getByRole("button", { name: catalogText(de, "writing.shelf.menu.archive") });
+    // The archive row's secondary tone — never red, never the danger ink.
+    expect(archive.className).toContain("text-secondary");
+    expect(archive.className).not.toContain("text-danger");
+    expect(archive.className).not.toContain("text-primary");
+  });
+
+  it("Task 9 pins: the confirm doors walk with ArrowUp, Home and End between the two answers (pre-swap)", async () => {
+    renderShelf();
+    await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
+
+    const dialog = openMenu("Winterhaus");
+    fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, "writing.shelf.menu.archive") }));
+    const confirm = screen.getByRole("dialog");
+    const cancel = within(confirm).getByRole("button", { name: catalogText(de, "writing.shelf.menu.confirm.cancel") });
+    const action = within(confirm).getByRole("button", { name: catalogText(de, "writing.shelf.menu.archive") });
+    expect(document.activeElement).toBe(action);
+    // Task 9: dispatched on the focused door (the Menu's walk owns the
+    // doors); the walk itself is unchanged.
+    fireEvent.keyDown(action, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(cancel);
+    fireEvent.keyDown(cancel, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(action);
+    fireEvent.keyDown(action, { key: "Home" });
+    expect(document.activeElement).toBe(cancel);
+    fireEvent.keyDown(cancel, { key: "End" });
+    expect(document.activeElement).toBe(action);
+  });
+
+  it("Task 9 pins: Escape and an outside press cannot close the menu while an action is busy (pre-swap)", async () => {
+    let resolveExport!: (answer: ReturnType<typeof reply.post<"/api/writing/novels/{novel_id}/export", 200>>) => void;
+    exportAnswer = () =>
+      new Promise((resolve) => {
+        resolveExport = resolve;
+      });
+    renderShelf();
+    await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
+
+    const dialog = openMenu("Winterhaus");
+    fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, "writing.shelf.menu.export") }));
+    await waitFor(() => expect(api.POST).toHaveBeenCalled());
+    // Busy row copy (pre-swap pin): the caller's ellipsis label and the
+    // waiting meta word stand on the acting row.
+    const busyRow = within(dialog).getByRole("button", { name: new RegExp(catalogText(de, "writing.shelf.menu.export")) });
+    expect(busyRow.textContent).toContain(`${catalogText(de, "writing.shelf.menu.export")} …`);
+    expect(busyRow.textContent).toContain(catalogText(de, "writing.shelf.menu.wait"));
+    expect(busyRow.hasAttribute("disabled")).toBe(true);
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    fireEvent.mouseDown(document.body);
+    expect(screen.getByRole("dialog")).toBeTruthy();
+
+    const answered = reply.post("/api/writing/novels/{novel_id}/export", 200, new Blob(["zip"], { type: "application/zip" }));
+    answered.response.headers.set("Content-Disposition", 'attachment; filename="w.zip"');
+    resolveExport(answered);
+    await waitFor(() => expect(busyRow.hasAttribute("disabled")).toBe(false));
   });
 });
 
@@ -1679,9 +1761,21 @@ describe("the shelf — archive confirms in the draft's own words, then moves th
     const dialog = openMenu("Winterhaus");
     fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, "writing.shelf.menu.archive") }));
     const confirm = screen.getByRole("dialog");
+    // Task 9 pin (pre-swap): the confirm panel's exact face (p-4 stage).
+    expect(confirm.className).toBe(
+      "absolute right-0 top-full z-50 mt-1 w-64 rounded-[var(--radius-surface)] border border-outline-variant bg-surface-container-lowest p-4 shadow-overlay",
+    );
     fireEvent.click(within(confirm).getByRole("button", { name: catalogText(de, "writing.shelf.menu.archive") }));
     // Busy on the confirm action while the ask is outstanding.
     expect(confirm.querySelector(".animate-spin")).not.toBeNull();
+    // Task 9 pin (pre-swap): while busy, both doors are disabled — the
+    // stage holds until the write settles.
+    expect(
+      within(confirm).getByRole("button", { name: catalogText(de, "writing.shelf.menu.confirm.cancel") }).hasAttribute("disabled"),
+    ).toBe(true);
+    expect(
+      within(confirm).getByRole("button", { name: catalogText(de, "writing.shelf.menu.archive") }).hasAttribute("disabled"),
+    ).toBe(true);
 
     await waitFor(() => expect(screen.queryByRole("heading", { level: 3, name: "Winterhaus" })).toBeNull());
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -1870,7 +1964,7 @@ describe("the shelf — the quick menu's review fixes", () => {
     const article = cardOf("Winterhaus");
     expect(article.className).not.toMatch(/overflow-(hidden|clip)/);
     const pedestal = article.firstElementChild as HTMLElement;
-    expect(pedestal.className).toContain("rounded-t-xl");
+    expect(pedestal.className).toContain("rounded-t-[var(--radius-surface)]");
     expect(pedestal.className).toContain("overflow-hidden");
   });
 
@@ -2464,7 +2558,7 @@ describe("the shelf — the dialog creates for real and closes honestly", () => 
 
     // Nothing closes mid-flight: Escape, the scrim and Abbrechen all wait.
     fireEvent.keyDown(document, { key: "Escape" });
-    fireEvent.click(dialog.parentElement as HTMLElement);
+    fireEvent.mouseDown(dialog.parentElement as HTMLElement);
     expect(screen.getByRole("dialog")).toBeTruthy();
 
     resolveCreate(reply.post("/api/writing/novels", 201, CREATED));
@@ -2569,7 +2663,7 @@ describe("the shelf — the dialog creates for real and closes honestly", () => 
     expect(document.activeElement).toBe(opener);
 
     dialog = openNewBook(opener);
-    fireEvent.click(dialog.parentElement as HTMLElement);
+    fireEvent.mouseDown(dialog.parentElement as HTMLElement);
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(opener);
 
@@ -2646,6 +2740,86 @@ describe("the shelf — the dialog creates for real and closes honestly", () => 
     expect(await screen.findByRole("heading", { level: 2, name: CREATED.title })).toBeTruthy();
     expect(screen.queryByText("Dein erstes Buch wartet.")).toBeNull();
     expect(document.activeElement).toBe(topNewBook());
+  });
+});
+
+describe("Task 8 pins: the new-book dialog face (written pre-swap)", () => {
+  it("panel, scrim, accent strip, serif heading and cross carry their exact bespoke strings", async () => {
+    renderShelf();
+    await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
+    const dialog = openNewBook();
+
+    // Task 8 sanctioned deltas: §3(e) overscroll on panel and the 4px
+    // scrim, and the §3(a) shared-Button footer pair at md (below).
+    // Every other string is byte-identical to the bespoke face.
+    expect(dialog.className).toBe(
+      "flex max-h-[calc(100vh-2rem)] w-full max-w-[860px] flex-col rounded-[var(--radius-control)] border border-border bg-surface shadow-overlay [overscroll-behavior:contain]",
+    );
+    const scrim = dialog.parentElement as HTMLElement;
+    expect(scrim.className).toBe(
+      "fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[4px] [overscroll-behavior:contain]",
+    );
+
+    // The accent strip stands first inside the panel.
+    const strip = dialog.firstElementChild as HTMLElement;
+    expect(strip.getAttribute("aria-hidden")).toBe("true");
+    expect(strip.className).toBe("h-1 shrink-0 bg-gradient-to-r from-primary via-focus to-primary");
+
+    const heading = within(dialog).getByRole("heading", { level: 2, name: catalogText(de, "writing.shelf.dialog.title") });
+    expect(heading.className).toBe(
+      "[font-family:var(--font-serif)] mt-1 text-3xl font-semibold leading-tight tracking-tight text-primary",
+    );
+    expect(dialog.getAttribute("aria-labelledby")).toBe(heading.id);
+
+    const cross = within(dialog).getByRole("button", { name: catalogText(de, "writing.shelf.dialog.close") });
+    expect(cross.className.trim()).toBe(
+      "flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] border border-border text-muted transition-colors hover:bg-surface-container hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus",
+    );
+    expect(cross.querySelector("svg")).toBeTruthy();
+
+    // The footer pair at the shared Button md rung (measured bespoke
+    // row 37.94px -> h-9 36px, §3(a)): the variant face arrives whole,
+    // so the waiting CTA wears the primary face at disabled opacity
+    // instead of the bespoke muted container; labels/gating unchanged.
+    const cancel = within(dialog).getByRole("button", { name: catalogText(de, "writing.shelf.dialog.cancel") });
+    expect(cancel.className.trim()).toBe(
+      "inline-flex items-center justify-center gap-1.5 rounded-[var(--radius-control)] transition-colors disabled:cursor-not-allowed disabled:opacity-60 border border-border bg-card text-foreground hover:bg-soft h-9 px-3.5 text-label focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus",
+    );
+    expect(createButton(dialog).className.trim()).toBe(
+      "inline-flex items-center justify-center gap-1.5 rounded-[var(--radius-control)] transition-colors disabled:cursor-not-allowed disabled:opacity-60 bg-primary font-semibold text-primary-foreground hover:bg-primary/90 h-9 px-3.5 text-label focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus",
+    );
+    fireEvent.change(titleField(dialog), { target: { value: "Die Winterchronik" } });
+    expect(createButton(dialog).className.trim()).toBe(
+      "inline-flex items-center justify-center gap-1.5 rounded-[var(--radius-control)] transition-colors disabled:cursor-not-allowed disabled:opacity-60 bg-primary font-semibold text-primary-foreground hover:bg-primary/90 h-9 px-3.5 text-label focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus",
+    );
+  });
+
+  it("busy holds the cross with its held classes and swaps the CTA to its busy word", async () => {
+    let resolveCreate!: (answer: ReturnType<typeof reply.post<"/api/writing/novels", 201>>) => void;
+    createAnswer = () =>
+      new Promise((resolve) => {
+        resolveCreate = resolve;
+      });
+    renderShelf();
+    await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
+    const dialog = openNewBook();
+    fireEvent.change(titleField(dialog), { target: { value: "Die Winterchronik" } });
+    fireEvent.click(createButton(dialog));
+
+    const busy = await within(dialog).findByRole("button", { name: catalogText(de, "writing.shelf.dialog.busy") });
+    expect(busy.className.trim()).toBe(
+      "inline-flex items-center justify-center gap-1.5 rounded-[var(--radius-control)] transition-colors disabled:cursor-not-allowed disabled:opacity-60 bg-primary font-semibold text-primary-foreground hover:bg-primary/90 h-9 px-3.5 text-label focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus",
+    );
+    expect(busy.getAttribute("aria-busy")).toBe("true");
+    expect(busy.querySelector(".animate-spin")).not.toBeNull();
+    const cross = within(dialog).getByRole("button", { name: catalogText(de, "writing.shelf.dialog.close") }) as HTMLButtonElement;
+    expect(cross.disabled).toBe(true);
+    expect(cross.className.trim()).toBe(
+      "flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] border border-border text-muted transition-colors hover:bg-surface-container hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus cursor-not-allowed opacity-50",
+    );
+
+    resolveCreate(reply.post("/api/writing/novels", 201, CREATED));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 });
 

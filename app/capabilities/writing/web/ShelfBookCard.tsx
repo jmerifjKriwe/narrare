@@ -86,14 +86,14 @@ export function BookCard({ novel }: { novel: Novel }) {
   const t = useTranslation();
   const result = progress(novel.word_count, novel.target_words);
   return (
-    <article className="group relative flex flex-col justify-between rounded-xl border border-border bg-surface shadow-sm transition-[box-shadow] duration-200 hover:shadow-md">
+    <article className="group relative flex flex-col justify-between rounded-[var(--radius-surface)] border border-border bg-surface shadow-card transition-[box-shadow] duration-200 hover:shadow-overlay">
       {/* The cover pedestal — the book object at shelf size. It rounds its
           own top corners (the article's radius) and keeps its own clip for
           the cover's hover lift; the article carries NO overflow clip, so
           the quick menu's popover overhangs a narrow card freely at every
           width (the lg-band columns run 222–264px, the popover needs 264px)
           instead of being severed by it. */}
-      <div className="relative flex items-center justify-center overflow-hidden rounded-t-xl border-b border-rule bg-surface-container-low p-4">
+      <div className="relative flex items-center justify-center overflow-hidden rounded-t-[var(--radius-surface)] border-b border-rule bg-surface-container-low p-4">
         <div className="transition-transform duration-200 group-hover:-translate-y-1">
           <BookCover title={novel.title} genre={novel.genre} author={novel.author} size="shelf" />
         </div>

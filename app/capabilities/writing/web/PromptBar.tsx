@@ -67,7 +67,7 @@ export function PromptBar({ continuation }: { continuation: Continuation }) {
 
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-5 z-30 flex justify-center px-4">
-      <div className="pointer-events-auto w-full max-w-[42rem] space-y-2 rounded-2xl border border-border bg-panel/95 p-2.5 shadow-overlay backdrop-blur-md">
+      <div className="pointer-events-auto w-full max-w-[42rem] space-y-2 rounded-[var(--radius-surface)] border border-border bg-panel/95 p-2.5 shadow-overlay backdrop-blur-md">
         {continuation.phase === "streaming" ? (
           /* KACHEL 7 — the busy face: the spinner, the honest generating
              label (no style claim), the abort that dismisses. Visual chrome,
@@ -75,7 +75,7 @@ export function PromptBar({ continuation }: { continuation: Continuation }) {
              the stream start's only voice, so a reader hears it once. */
           <div
             data-testid="promptbar-busy"
-            className="flex items-center justify-between gap-2 rounded-lg border border-border bg-surface-container-low p-2"
+            className="flex items-center justify-between gap-2 rounded-[var(--radius-control)] border border-border bg-surface-container-low p-2"
           >
             <span className="flex min-w-0 items-center gap-2">
               <span
@@ -89,7 +89,7 @@ export function PromptBar({ continuation }: { continuation: Continuation }) {
             <button
               type="button"
               onClick={continuation.dismiss}
-              className={`flex shrink-0 items-center gap-1 rounded border border-danger/40 bg-panel px-2.5 py-1 text-meta font-medium text-danger transition-colors hover:bg-danger/5 ${FOCUS}`}
+              className={`flex shrink-0 items-center gap-1 rounded-[var(--radius-sm)] border border-danger/40 bg-panel px-2.5 py-1 text-meta font-medium text-danger transition-colors hover:bg-danger/5 ${FOCUS}`}
             >
               <Icon name="stopCircle" size={13} />
               <span>{t("writing.workspace.promptBar.stop")}</span>
@@ -111,7 +111,7 @@ export function PromptBar({ continuation }: { continuation: Continuation }) {
                 type="button"
                 disabled
                 title={t("writing.workspace.promptBar.styleNote")}
-                className="flex shrink-0 cursor-not-allowed items-center gap-1 rounded-lg border border-border bg-surface-container-low px-2.5 py-1.5 text-meta text-muted"
+                className="flex shrink-0 cursor-not-allowed items-center gap-1 rounded-[var(--radius-control)] border border-border bg-surface-container-low px-2.5 py-1.5 text-meta text-muted"
               >
                 <span>{t("writing.workspace.promptBar.style")}</span>
                 <span className="font-mono text-foreground">—</span>
@@ -135,7 +135,7 @@ export function PromptBar({ continuation }: { continuation: Continuation }) {
               />
               <button
                 type="submit"
-                className={`flex shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3.5 py-1.5 text-meta font-medium text-primary-foreground shadow-sm transition-[opacity] hover:opacity-95 ${FOCUS}`}
+                className={`flex shrink-0 items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-3.5 py-1.5 text-meta font-medium text-primary-foreground shadow-card transition-[opacity] hover:opacity-95 ${FOCUS}`}
               >
                 <Icon name="spark" size={14} />
                 <span>{t("writing.workspace.promptBar.continue")}</span>
@@ -152,7 +152,7 @@ export function PromptBar({ continuation }: { continuation: Continuation }) {
                   key={pill.key}
                   type="button"
                   onClick={() => send(t(pill.key))}
-                  className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-border bg-surface-container-low px-2.5 py-1 text-[11px] text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
+                  className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-border bg-surface-container-low px-2.5 py-1 text-eyebrow text-muted transition-colors hover:bg-surface-container hover:text-foreground ${FOCUS}`}
                 >
                   <Icon name={pill.icon} size={12} />
                   <span>{t(pill.key)}</span>

@@ -24,7 +24,9 @@ entities, edges, consumed suggestions, the acknowledged finding, the audit.
 
 import re
 from typing import TYPE_CHECKING
+from uuid import UUID
 
+import httpx
 import pytest
 from playwright.sync_api import Page, expect
 
@@ -38,7 +40,7 @@ from app.capabilities.knowledge.e2e.helpers import (
 )
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.db_rows import rows
-from app.kernel.testing.stack import WEB_URL
+from app.kernel.testing.stack import API_URL, WEB_URL
 from app.kernel.testing.texts import t
 
 if TYPE_CHECKING:
@@ -252,6 +254,37 @@ def test_an_extraction_survives_a_marked_scene(page: Page, installed: Stack) -> 
     expect(kavic).to_contain_text(t("knowledge.dock.suggestion"))
     # The job's reading never touched the stored bytes: both pairs stay.
     assert rows(DATABASE, "SELECT body FROM scenes") == [(MARKED_PROSE,)]
+
+    # Contract 2.1: the extraction run is readable like a check run — one
+    # usage record, its outcome, and no findings (suggestions are its result).
+    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+        listed = client.get(
+            f"/api/knowledge/novels/{novel_id}/runs",
+            params={"analysis": "knowledge.extract-entities"},
+        )
+    listed.raise_for_status()
+    [run] = listed.json()
+    assert run["status"] == "done"
+    assert run["prompt_key"] == "knowledge.extract-entities"
+    assert run["outcome"]["suggestions"] == 2
+    assert run["usage"]["calls"] == 1 and run["usage"]["errors"] == 0
+    assert run["sources_count"] == 1
+    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+        detail = client.get(f"/api/knowledge/runs/{run['id']}")
+    detail.raise_for_status()
+    body = detail.json()
+    assert body["findings"] == []
+    assert body["calls"][0]["prompt_key"] == "knowledge.extract-entities"
+    assert "prompt_text" not in body["calls"][0]
+    [(in_sum, out_sum, cost_sum)] = rows(
+        DATABASE,
+        "SELECT sum(input_tokens), sum(output_tokens), sum(cost_usd)"
+        " FROM llm_calls WHERE run_id = :run_id",
+        {"run_id": UUID(str(run["id"]))},
+    )
+    assert body["usage"]["input_tokens"] == in_sum
+    assert body["usage"]["output_tokens"] == out_sum
+    assert body["usage"]["cost_usd"] == cost_sum
 
 
 def test_a_discarded_suggestion_creates_nothing(page: Page, installed: Stack) -> None:

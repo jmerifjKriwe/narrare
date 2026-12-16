@@ -88,6 +88,7 @@ roadmap's design-debt section.
 | Entities and relations (KB-001) | The world as typed entries with typed links | `live` | `0` |
 | Extraction review (KB-007) | Facts proposed from a chapter, accepted or discarded | `live` | `0` |
 | Consistency check (CONS-001) | A novel-wide job that names contradictions as findings | `live` | `0` |
+| Run history (contract 2.1) | One query reads a run: its stored result, findings references and its one usage record (extraction runs included) | `backend` | `2` |
 | Merge duplicates (KB-009) | Two entries folded into one, relations kept | `live` | `0` |
 | Lore graph (KB-008) | The world as a navigable graph in the browser | `live` | `0` |
 | Dossiers | Character and place pages with their relations and sources | `live` | `0` |
@@ -149,8 +150,8 @@ roadmap's design-debt section.
 
 | Feature | What it is | State | Phase |
 |---|---|---|---|
-| Revision history | The time machine: old versions of a scene, side by side | `designed` | `3` |
-| Editorial comments | Comments anchored to a passage, with a resolution state | `designed` | `3` |
+| Revision history | The time machine: old versions of a scene, side by side | `live` | `3` |
+| Editorial comments | Comments anchored to a passage, with a resolution state | `live` | `3` |
 
 ## Import and export
 
