@@ -460,6 +460,7 @@ get_registry().register(
     sample_variables=sample_variables_extraction,
     contract=extraction_contract,
     novel_scopable=True,
+    series_inheritance="unconditional",
     assemble=_assemble_extraction,
 )
 
@@ -469,5 +470,6 @@ get_registry().register(
     sample_variables=sample_variables_consistency,
     contract=consistency_contract,
     novel_scopable=True,
+    series_inheritance="unconditional",
     assemble=_assemble_consistency,
 )

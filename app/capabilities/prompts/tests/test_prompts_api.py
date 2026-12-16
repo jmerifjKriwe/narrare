@@ -638,6 +638,12 @@ async def test_editor_reads_resolve_the_series_tier_per_key_for_an_opted_out_vol
         by_key = {row["key"]: row for row in listed.json()}
         assert by_key[EXTRACT]["override_series"] is True
         assert by_key[CONTINUATION]["override_series"] is False
+        # HeyDeer N3: the declared policy rides the list row — the two
+        # knowledge keys unconditional (declared in knowledge's own
+        # registration), the gated continuation key inheriting.
+        assert by_key[EXTRACT]["series_inheritance"] == "unconditional"
+        assert by_key["knowledge.check-consistency"]["series_inheritance"] == "unconditional"
+        assert by_key[CONTINUATION]["series_inheritance"] == "inherit"
 
         extract_detail = await client.get(f"/api/prompts/{EXTRACT}", params=scope)
         assert extract_detail.status_code == 200, extract_detail.text

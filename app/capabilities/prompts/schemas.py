@@ -32,10 +32,14 @@ class PromptSummary(BaseModel):
     ``override_novel`` is meaningful only when the read carried a
     ``novel_id``; without one there is no novel tier to ask.
     ``override_series`` likewise rides the ``series_id`` read.
+    ``series_inheritance`` is the key's declared series-tier policy
+    (HeyDeer N3): the editor derives its series context from this row,
+    never from a duplicated key list.
     """
 
     key: str
     novel_scopable: bool
+    series_inheritance: Literal["inherit", "unconditional"] = "inherit"
     override_global: bool
     override_novel: bool
     override_series: bool = False

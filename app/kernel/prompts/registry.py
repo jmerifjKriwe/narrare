@@ -26,6 +26,7 @@ from importlib import import_module
 from logging import getLogger
 from pathlib import Path
 from threading import RLock
+from typing import Literal
 from uuid import UUID  # noqa: TC003  the dataclass fields evaluate
 
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002  the context's field evaluates
@@ -125,6 +126,15 @@ class PromptSpec:
     equals the prompt key unless a capability registers a prompt that rides
     another task's assignment — the interview is a chat and rides
     ``chat.ask`` while keeping its own editable key.
+
+    ``series_inheritance`` is the key's declared series-tier policy
+    (HeyDeer N3, replacing the duplicated unconditional-keys sets in the
+    prompts service and the editor): ``"unconditional"`` keys ride their
+    novel's series tier whatever the volume's voice opt-out says;
+    ``"inherit"`` (the default) keys ride it only while the volume
+    inherits the series voice. The owning capability declares it at
+    registration; the prompts service and the editor both derive from
+    the spec / the row that carries it, never from a key list.
     """
 
     key: str
@@ -133,6 +143,7 @@ class PromptSpec:
     sample_variables: Callable[[], dict[str, object]]
     contract: Callable[[str], bool] | None = None
     novel_scopable: bool = True
+    series_inheritance: Literal["inherit", "unconditional"] = "inherit"
     assemble: Callable[[LiveTestContext], Awaitable[AssembledContext]] | None = None
 
 
@@ -183,6 +194,7 @@ class PromptRegistry:
         sample_variables: Callable[[], dict[str, object]],
         contract: Callable[[str], bool] | None = None,
         novel_scopable: bool = True,
+        series_inheritance: Literal["inherit", "unconditional"] = "inherit",
         assemble: Callable[[LiveTestContext], Awaitable[AssembledContext]] | None = None,
         task_key: str | None = None,
     ) -> None:
@@ -201,6 +213,7 @@ class PromptRegistry:
             sample_variables=sample_variables,
             contract=contract,
             novel_scopable=novel_scopable,
+            series_inheritance=series_inheritance,
             assemble=assemble,
         )
 

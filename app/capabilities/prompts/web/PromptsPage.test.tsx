@@ -61,6 +61,7 @@ function summary(overrides: Partial<PromptSummary> = {}): PromptSummary {
   return {
     key: "writing.continuation",
     novel_scopable: true,
+    series_inheritance: "inherit",
     override_global: false,
     override_novel: false,
     override_series: false,
@@ -72,8 +73,8 @@ function summary(overrides: Partial<PromptSummary> = {}): PromptSummary {
 const baseSummaries = (): PromptSummary[] => [
   summary(),
   summary({ key: "chat.ask", novel_scopable: false, bundled_summary: "Dialogische Befragung der Lore und Manuskript-Zusammenhänge." }),
-  summary({ key: "knowledge.extract-entities", bundled_summary: "Erkennt Figuren, Orte, Artefakte und Relationen." }),
-  summary({ key: "knowledge.check-consistency", bundled_summary: "Kausalitäts-Audit gegen verankerte Figurenbiografien." }),
+  summary({ key: "knowledge.extract-entities", series_inheritance: "unconditional", bundled_summary: "Erkennt Figuren, Orte, Artefakte und Relationen." }),
+  summary({ key: "knowledge.check-consistency", series_inheritance: "unconditional", bundled_summary: "Kausalitäts-Audit gegen verankerte Figurenbiografien." }),
   summary({ key: "knowledge.entity-interview", bundled_summary: "Fragt passend zum Entitätstyp und sammelt Name, Aliasse, Schlagworte, Beschreibung und Beziehungen." }),
 ];
 
@@ -125,16 +126,17 @@ function scriptReads(): void {
       // the series tier unconditionally, the gated keys only while the
       // asked volume inherits the series voice.
       const askNovel = novelList.find((candidate) => candidate.id === novelId);
-      const ridesSeries = (key: string) =>
+      // HeyDeer N3: the server mock derives the series face from the
+      // row's declared policy, exactly as the prompts service does.
+      const ridesSeries = (row: PromptSummary) =>
         seriesId !== undefined &&
-        (key === "knowledge.extract-entities" ||
-          key === "knowledge.check-consistency" ||
+        (row.series_inheritance === "unconditional" ||
           askNovel?.inherit_series_voice === true);
       return reply.get("/api/prompts", 200, summaries.map((row) => ({
         ...row,
         override_novel:
           row.key === "writing.continuation" && novelId === "novel-1" && novelOverridePresent,
-        override_series: ridesSeries(row.key),
+        override_series: ridesSeries(row),
       })));
     }
     if (path === "/api/prompts/{key}") {

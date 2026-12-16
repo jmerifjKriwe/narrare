@@ -4516,6 +4516,9 @@ export interface components {
          *     ``override_novel`` is meaningful only when the read carried a
          *     ``novel_id``; without one there is no novel tier to ask.
          *     ``override_series`` likewise rides the ``series_id`` read.
+         *     ``series_inheritance`` is the key's declared series-tier policy
+         *     (HeyDeer N3): the editor derives its series context from this row,
+         *     never from a duplicated key list.
          */
         PromptSummary: {
             /** Bundled Summary */
@@ -4533,6 +4536,12 @@ export interface components {
              * @default false
              */
             override_series: boolean;
+            /**
+             * Series Inheritance
+             * @default inherit
+             * @enum {string}
+             */
+            series_inheritance: "inherit" | "unconditional";
         };
         /**
          * PromptVariable

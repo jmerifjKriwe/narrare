@@ -4672,7 +4672,7 @@
         "type": "object"
       },
       "PromptSummary": {
-        "description": "One bundled key in the list, with its override tiers as facts.\n\n``override_novel`` is meaningful only when the read carried a\n``novel_id``; without one there is no novel tier to ask.\n``override_series`` likewise rides the ``series_id`` read.",
+        "description": "One bundled key in the list, with its override tiers as facts.\n\n``override_novel`` is meaningful only when the read carried a\n``novel_id``; without one there is no novel tier to ask.\n``override_series`` likewise rides the ``series_id`` read.\n``series_inheritance`` is the key's declared series-tier policy\n(HeyDeer N3): the editor derives its series context from this row,\nnever from a duplicated key list.",
         "properties": {
           "bundled_summary": {
             "title": "Bundled Summary",
@@ -4698,6 +4698,15 @@
             "default": false,
             "title": "Override Series",
             "type": "boolean"
+          },
+          "series_inheritance": {
+            "default": "inherit",
+            "enum": [
+              "inherit",
+              "unconditional"
+            ],
+            "title": "Series Inheritance",
+            "type": "string"
           }
         },
         "required": [

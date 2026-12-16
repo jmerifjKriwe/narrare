@@ -77,23 +77,12 @@ REFUSAL_REASONS: Final[tuple[str, ...]] = (
 )
 """The gate's own refusals, beside the render's vocabulary (``REASONS``)."""
 
-UNCONDITIONAL_SERIES_KEYS: Final[frozenset[str]] = frozenset(
-    {"knowledge.extract-entities", "knowledge.check-consistency"}
-)
-"""Keys whose production render resolves the series tier unconditionally.
-
-Contract 2.6 Task 5 splits the bundled keys by the volume opt-out
-(``Novel.inherit_series_voice``): the versioned analyses — extraction and
-consistency — ride their novel's series tier whenever the novel belongs
-to a series (their prompts are fingerprinted per run, Rule 7), while
-``writing.continuation`` and the chat keys (``chat.free-chat``,
-``knowledge.entity-interview``) ride it only while the volume inherits
-the series voice. Every editor read and the live test resolve the series
-scope per key by this split, so the template a surface shows or tests is
-the template production would execute (Greptile F3). The frontend
-twin is ``UNCONDITIONAL_SERIES_KEYS`` in ``PromptsPage.tsx`` — keep the
-two sets in step (Greptile round 2 drift guard): a key added here must
-be added there, or the editor will show a scope production never runs."""
+# The series-tier split is declared per key on its PromptSpec
+# (series_inheritance, HeyDeer N3) — no key set lives here any more:
+# the owning capability declares unconditional keys at registration
+# (knowledge extract-entities + check-consistency), every other key
+# inherits by default, and the editor reads the policy off the list
+# row. One declaration, two derivations.
 
 LIVE_TEST_COOLDOWN_SECONDS: Final[float] = 30.0
 """The per-user live-test window: one test, then the wait.
@@ -194,7 +183,7 @@ def _bundled_include(name: str) -> str:
 
 
 def _read_series_scope(
-    key: str,
+    spec: PromptSpec,
     novel: Novel | None,
     novel_id: UUID | None,
     series_id: UUID | None,
@@ -204,8 +193,8 @@ def _read_series_scope(
     The production rule, read-side: a bare series ask (no novel) and an
     explicit series that is not the volume's own series resolve as
     asked — the caller named that scope. The volume's own series
-    resolves by the key's production rule (:data:`UNCONDITIONAL_SERIES_KEYS`):
-    knowledge keys always, the gated keys only while the volume
+    resolves by the key's declared rule (``spec.series_inheritance``):
+    unconditional keys always, the inheriting keys only while the volume
     inherits the series voice. An opted-out volume's writing key then
     reads novel -> global exactly as its continuation renders, while
     its knowledge keys still show the series tier production executes.
@@ -216,7 +205,7 @@ def _read_series_scope(
         return series_id
     if novel.series_id != series_id:
         return series_id
-    if key in UNCONDITIONAL_SERIES_KEYS or novel.inherit_series_voice:
+    if spec.series_inheritance == "unconditional" or novel.inherit_series_voice:
         return series_id
     return None
 
@@ -290,7 +279,7 @@ class PromptService:
         provider call, so the executed template can never ride a scope
         the editor did not show. A foreign series id is the 404, like
         every series read. The inherit opt-out gates only the keys
-        production gates (:data:`UNCONDITIONAL_SERIES_KEYS` excepted):
+        production gates (unconditional keys excepted):
         an opted-out volume tests its knowledge keys at their real
         series scope and is refused the rest.
         """
@@ -311,7 +300,7 @@ class PromptService:
                 "series-scope",
                 "this volume does not inherit that series; test it at the volume's own scope",
             )
-        if spec.key not in UNCONDITIONAL_SERIES_KEYS and not novel.inherit_series_voice:
+        if spec.series_inheritance != "unconditional" and not novel.inherit_series_voice:
             raise PromptRefusedError(
                 "series-scope",
                 "this volume does not inherit that series; test it at the volume's own scope",
@@ -419,7 +408,7 @@ class PromptService:
             # key by the production rule (Greptile F3), so an opted-out
             # volume's catalog marks its knowledge keys' series face and
             # its writing key's inherited face in the same answer.
-            scoped_series_id = _read_series_scope(key, novel, novel_id, series_id)
+            scoped_series_id = _read_series_scope(spec, novel, novel_id, series_id)
             series_row = (
                 await repository.effective(key, None, series_id=scoped_series_id)
                 if scoped_series_id is not None
@@ -429,6 +418,7 @@ class PromptService:
                 PromptSummary(
                     key=key,
                     novel_scopable=spec.novel_scopable,
+                    series_inheritance=spec.series_inheritance,
                     override_global=global_row is not None,
                     override_novel=novel_row is not None and novel_row.novel_id is not None,
                     override_series=series_row is not None and series_row.series_id is not None,
@@ -453,7 +443,7 @@ class PromptService:
             else None
         )
         row = await self._repository().effective(
-            key, novel_id, series_id=_read_series_scope(key, novel, novel_id, series_id)
+            key, novel_id, series_id=_read_series_scope(spec, novel, novel_id, series_id)
         )
         return PromptDetail(
             bundled_content=spec.template,
@@ -480,7 +470,7 @@ class PromptService:
             else None
         )
         row = await self._repository().effective(
-            key, novel_id, series_id=_read_series_scope(key, novel, novel_id, series_id)
+            key, novel_id, series_id=_read_series_scope(spec, novel, novel_id, series_id)
         )
         return PromptDiff(
             bundled_content=spec.template,
@@ -553,7 +543,7 @@ class PromptService:
             if novel_id is not None
             else None
         )
-        scoped_series_id = _read_series_scope(key, novel, novel_id, series_id)
+        scoped_series_id = _read_series_scope(spec, novel, novel_id, series_id)
         if content is None:
             row = await self._repository().effective(key, novel_id, series_id=scoped_series_id)
             source = row.content if row is not None else spec.template

@@ -58,18 +58,14 @@ const KEY_ICONS: Readonly<Record<string, IconName>> = {
  *  honest face should the closed set ever change under it. */
 const DEFAULT_KEY = "writing.continuation";
 
-/** Keys whose production render resolves the series tier unconditionally
- *  (Contract 2.6 Task 5): extraction and consistency ride their novel's
- *  series whatever the volume's voice opt-out says, while the
- *  continuation and chat keys ride it only while the volume inherits
- *  the series voice. The editor's series context derives per key by
- *  this split (Greptile F3), so the face/preview/live test a key shows
- *  is the scope production executes. Mirrors
- *  `UNCONDITIONAL_SERIES_KEYS` in the prompts service. */
-const UNCONDITIONAL_SERIES_KEYS: ReadonlySet<string> = new Set([
-  "knowledge.extract-entities",
-  "knowledge.check-consistency",
-]);
+// The series-tier split is declared on each prompt's registration
+// (series_inheritance on the list row, HeyDeer N3): extraction and
+// consistency ride their novel's series whatever the volume's voice
+// opt-out says, while the continuation and chat keys ride it only
+// while the volume inherits the series voice. The editor's series
+// context derives from the current row's declared policy (Greptile
+// F3), so the face/preview/live test a key shows is the scope
+// production executes — no key list lives in this page.
 
 export function PromptsPage() {
   const t = useTranslation();
@@ -116,7 +112,7 @@ export function PromptsPage() {
   const seriesContextId =
     currentKey !== null &&
     chosenNovel?.series_id &&
-    (UNCONDITIONAL_SERIES_KEYS.has(currentKey) || chosenNovel.inherit_series_voice)
+    (current?.series_inheritance === "unconditional" || chosenNovel.inherit_series_voice)
       ? chosenNovel.series_id
       : null;
   const scope: EditorScope = {
