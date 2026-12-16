@@ -33,10 +33,13 @@ from app.kernel.prompts import get_registry
 from app.kernel.prompts.models import (
     PromptRevision,
     PromptRevisionRepository,
+    PromptTemplate,
     content_hash,
 )
 
 if TYPE_CHECKING:
+    from datetime import datetime
+
     from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.timeout(30)
@@ -764,6 +767,62 @@ async def test_restore_of_current_content_is_a_noop() -> None:
         revision_id = (await _list_revisions(client))[0]["id"]
         restored = await client.post(f"/api/prompts/{CONTINUATION}/revisions/{revision_id}/restore")
         assert restored.status_code == 200, restored.text
+        assert len(await _list_revisions(client)) == 1
+
+
+async def _override_updated_at() -> datetime | None:
+    """The global override row's last write time."""
+    async with Session() as session:
+        return await session.scalar(
+            text(
+                "SELECT updated_at FROM prompt_templates "
+                "WHERE prompt_key = :key AND novel_id IS NULL"
+            ),
+            {"key": CONTINUATION},
+        )
+
+
+async def test_restoring_the_text_in_force_writes_nothing() -> None:
+    """The identical restore is a true no-op: the override's timestamp stays."""
+    async with _client() as client:
+        await _put(client, "Only: {{ tail }}")
+        before = await _override_updated_at()
+        revision_id = (await _list_revisions(client))[0]["id"]
+
+        restored = await client.post(f"/api/prompts/{CONTINUATION}/revisions/{revision_id}/restore")
+        assert restored.status_code == 200, restored.text
+        assert await _override_updated_at() == before
+        assert len(await _list_revisions(client)) == 1
+
+
+async def test_restoring_the_text_in_force_runs_no_gate() -> None:
+    """A revision equal to the override needs no validation: nothing changes.
+
+    The in-force text is seeded the way an older rule set allowed it (the
+    API could not save it today). Restoring its own revision must not run
+    the gate against a text nobody changes — the no-op answers the current
+    detail.
+    """
+    stale = "Hello {{ nope }}"
+    async with Session() as session:
+        session.add(
+            PromptTemplate(
+                user_id=LOCAL_USER_ID,
+                novel_id=None,
+                prompt_key=CONTINUATION,
+                content=stale,
+            )
+        )
+        stale_revision = await PromptRevisionRepository(session, LOCAL_USER_ID).record(
+            CONTINUATION, stale, None, "save"
+        )
+        stale_id = stale_revision.id
+        await session.commit()
+
+    async with _client() as client:
+        restored = await client.post(f"/api/prompts/{CONTINUATION}/revisions/{stale_id}/restore")
+        assert restored.status_code == 200, restored.text
+        assert restored.json()["effective_content"] == stale
         assert len(await _list_revisions(client)) == 1
 
 

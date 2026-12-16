@@ -439,13 +439,19 @@ class PromptService:
         save gate — a revision that no longer validates is refused by
         name and changes nothing — and lands through the repository's
         save, which appends the restore's own revision stamped with
-        its origin; restoring the text already in force appends
-        nothing. The fresh detail answers, like a save.
+        its origin; restoring the text already in force writes nothing
+        at all. The fresh detail answers, like a save.
         """
         self._spec(key)
         revision = await self._revision_repository().get(revision_id)
         if revision is None or revision.prompt_key != key:
             raise PromptNotFoundError(f"unknown prompt revision: '{revision_id}'")
+        current = await self._repository().row(key, revision.novel_id)
+        if current is not None and current.content == revision.content:
+            # The text is already in force: an idempotent no-op. No write, so
+            # the override's timestamp stays; no revision, since nothing
+            # changed; and no gate run against a text nobody changes.
+            return await self.detail(key, revision.novel_id)
         await self.validate(key, revision.content, revision.novel_id)
         await self._repository().save(
             key,
