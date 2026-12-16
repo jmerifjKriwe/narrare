@@ -759,6 +759,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Notes
+         * @description List the owner's notes, newest first, under the type/tag/text filters.
+         *
+         *     The text filter is a plain substring search over body and title — no
+         *     provider is involved, so an unconfigured instance searches the same way.
+         */
+        get: operations["list_notes_api_notes_get"];
+        put?: never;
+        /**
+         * Create Note
+         * @description Capture one thought and return it.
+         *
+         *     Raise HTTP 409 without the setup-created user, or HTTP 422 for a blank
+         *     body or tags past the normalization limits.
+         */
+        post: operations["create_note_api_notes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notes/{note_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Note
+         * @description Return the owner's note; a foreign id answers the coded 404.
+         */
+        get: operations["get_note_api_notes__note_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Note
+         * @description Delete the owner's note; a foreign id answers the coded 404.
+         */
+        delete: operations["delete_note_api_notes__note_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Note
+         * @description Edit only the carried fields; a carried null title clears it.
+         *
+         *     Raise HTTP 404 for an absent or foreign note, HTTP 409 without the
+         *     setup-created user, or HTTP 422 for a blank body or a null type/tags.
+         */
+        patch: operations["update_note_api_notes__note_id__patch"];
+        trace?: never;
+    };
     "/api/planning/novels/{novel_id}/chapters/{chapter_id}/scenes": {
         parameters: {
             query?: never;
@@ -4595,6 +4656,124 @@ export interface components {
             file: string;
             /** Surface */
             surface: string;
+        };
+        /**
+         * NoteCreate
+         * @description The capture body: a thought in one action. Title and tags are
+         *     optional; the type defaults to ``other`` for the fastest capture.
+         */
+        NoteCreate: {
+            /** Body */
+            body: string;
+            /**
+             * Note Type
+             * @default other
+             * @enum {string}
+             */
+            note_type: "idea" | "concept" | "question" | "other";
+            /** Tags */
+            tags?: string[];
+            /** Title */
+            title?: string | null;
+        };
+        /**
+         * NoteNotFoundBody
+         * @description The absent-note wire body: the facts nested under ``detail``,
+         *     as every refusal body is.
+         */
+        NoteNotFoundBody: {
+            detail: components["schemas"]["NoteNotFoundDetail"];
+        };
+        /**
+         * NoteNotFoundDetail
+         * @description The absent-note refusal's facts: the code and its sentence.
+         */
+        NoteNotFoundDetail: {
+            /**
+             * Code
+             * @constant
+             */
+            code: "not-found";
+            /** Detail */
+            detail: string;
+        };
+        /**
+         * NoteRead
+         * @description One note as the surface reads it. Timestamps are the server's own.
+         */
+        NoteRead: {
+            /** Body */
+            body: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Note Type */
+            note_type: string;
+            /** Tags */
+            tags: string[];
+            /** Title */
+            title: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * NoteUpdate
+         * @description The edit body: only the carried fields change.
+         *
+         *     A carried ``title: null`` clears the title. A carried null type, body
+         *     or tags is refused by the service — those fields have no honest empty
+         *     form beside an absent carry meaning "leave it alone".
+         */
+        NoteUpdate: {
+            /** Body */
+            body?: string | null;
+            /** Note Type */
+            note_type?: ("idea" | "concept" | "question" | "other") | null;
+            /** Tags */
+            tags?: string[] | null;
+            /** Title */
+            title?: string | null;
+        };
+        /**
+         * NotesErrorRead
+         * @description The sentence refusals' wire body: the setup-required 409 and the
+         *     service's 422 reasons answer in this shape.
+         */
+        NotesErrorRead: {
+            /** Detail */
+            detail: string;
+        };
+        /**
+         * NotesValidationBody
+         * @description The framework's own 422 body, mirrored for the unions beside the
+         *     sentence refusals.
+         */
+        NotesValidationBody: {
+            /** Detail */
+            detail: components["schemas"]["NotesValidationItem"][];
+        };
+        /**
+         * NotesValidationItem
+         * @description One of the framework's request-validation failures, mirrored so the
+         *     documented 422 union covers both bodies a route can answer with.
+         */
+        NotesValidationItem: {
+            /** Loc */
+            loc: (string | number)[];
+            /** Msg */
+            msg: string;
+            /** Type */
+            type: string;
         };
         /** NovelCreate */
         NovelCreate: {
@@ -9433,6 +9612,221 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_notes_api_notes_get: {
+        parameters: {
+            query?: {
+                note_type?: ("idea" | "concept" | "question" | "other") | null;
+                tag?: string | null;
+                q?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteRead"][];
+                };
+            };
+            /** @description A field list */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotesValidationBody"];
+                };
+            };
+        };
+    };
+    create_note_api_notes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteRead"];
+                };
+            };
+            /** @description Setup required */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotesErrorRead"];
+                };
+            };
+            /** @description A refused note, named in detail, or the framework field list */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotesErrorRead"] | components["schemas"]["NotesValidationBody"];
+                };
+            };
+        };
+    };
+    get_note_api_notes__note_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                note_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteRead"];
+                };
+            };
+            /** @description Note not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteNotFoundBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_note_api_notes__note_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                note_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Note not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteNotFoundBody"];
+                };
+            };
+            /** @description Setup required */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotesErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_note_api_notes__note_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                note_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteRead"];
+                };
+            };
+            /** @description Note not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteNotFoundBody"];
+                };
+            };
+            /** @description Setup required */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotesErrorRead"];
+                };
+            };
+            /** @description A refused note, named in detail, or the framework field list */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotesErrorRead"] | components["schemas"]["NotesValidationBody"];
                 };
             };
         };
