@@ -6,6 +6,11 @@ from uuid import UUID  # noqa: TC003
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
+from app.kernel.contracts.voice_profile_schemas import (
+    VoiceProfileReadBase,
+    VoiceProfileUpdateBase,
+)
+
 
 class KnowledgeErrorRead(BaseModel):
     """The knowledge refusals' wire body: ``HTTPException`` nests its
@@ -342,6 +347,28 @@ class EntityUpdate(BaseModel):
     aliases: list[str] | None = None
     tags: list[str] | None = None
     content: str | None = None
+
+
+class VoiceProfileRead(VoiceProfileReadBase):
+    """The character subject's row (contract 2.3): the kernel's one row
+    shape — the shared core, the psychological block and the provenance
+    — with the entity/novel scope fields. The field block lives once in
+    the kernel contract (``voice_profile_schemas``); this seam keeps its
+    own component name on the wire."""
+
+
+class VoiceProfileUpdate(VoiceProfileUpdateBase):
+    """The character PATCH body: editable fields only, meta read-only.
+
+    Origin, prompt, shape, evidence and run facts are not carried here:
+    a client sending them changes nothing, and a user PATCH records
+    origin="user" (spec 5.4). The narrative-extension fields ARE carried
+    so the service can refuse them for a character subject through the
+    kernel validate_subject_fields rule (400), never silently ignore
+    them. model_fields_set tells a carried change from a missing one.
+    The field block is the kernel contract's
+    (``voice_profile_schemas``); this seam keeps its own name.
+    """
 
 
 class RelationCreate(BaseModel):

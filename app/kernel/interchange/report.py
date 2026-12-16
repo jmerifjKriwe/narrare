@@ -65,6 +65,13 @@ class ImportReport:
     increments exactly one of new / revised / renamed / already_current;
     an item refused by a conflict increments nothing. ``normalizations``
     carries every deterministic degradation the content profiles applied.
+
+    ``unanchored_comments`` is written by the caller's lifecycle hooks
+    (writing's import-revision anchor pass, design 6.6): passage
+    comments of replaced scenes that did not resolve uniquely against
+    the chapter's new scenes. The engine itself never counts them --
+    it knows no comment table; the field rides the report so the
+    receipt stays one object.
     """
 
     novel_id: UUID
@@ -77,6 +84,7 @@ class ImportReport:
     entities_already_current: int = 0
     relations_created: int = 0
     relations_already_current: int = 0
+    unanchored_comments: int = 0
     conflicts: list[Conflict] = field(default_factory=list[Conflict])
     metadata_conflicts: list[str] = field(default_factory=list[str])
     normalizations: list[Normalization] = field(default_factory=list[Normalization])

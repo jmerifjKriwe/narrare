@@ -26,6 +26,7 @@ import {
   type Run,
   type RunDetail,
   type Suggestion,
+  type VoiceProfile,
 } from "@shell/lib/api/client";
 import { ApiError, TransportError } from "@shell/lib/api/errors";
 import { queryClient, refused, searchCorpus, invalidateNovelShelf } from "@shell/lib/query";
@@ -531,8 +532,12 @@ export function useUpdateEntity(
       if (!response.ok || !data) throw refused("update refused", response, error);
       return data;
     },
-    onSettled: () => {
+    onSettled: (_data, _error, input) => {
       void invalidateEntities(novelId);
+      // A retype may have deleted the profile: its read must re-ask.
+      void queryClient.invalidateQueries({
+        queryKey: ["knowledge", "voice-profile", input.entityId],
+      });
       void invalidateNovelShelf();
     },
   });
@@ -570,11 +575,19 @@ export function useMergeEntities(
       if (!response.ok || !data) throw refused("merge refused", response, error);
       return data;
     },
-    onSettled: () => {
+    onSettled: (_data, _error, input) => {
       void invalidateEntities(novelId);
       // The merge re-points the source's edges to the target: cards on
       // either end of a moved edge must ask again.
       void queryClient.invalidateQueries({ queryKey: ["knowledge", "relations"] });
+      // The source's profile folds onto the target (or drops with a
+      // non-character survivor): both ends' reads must re-ask.
+      void queryClient.invalidateQueries({
+        queryKey: ["knowledge", "voice-profile", input.sourceId],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["knowledge", "voice-profile", input.targetId],
+      });
       void invalidateNovelShelf();
     },
   });
@@ -624,6 +637,76 @@ export function useCreateEntity(): UseMutationResult<Entity, ApiError, EntityCre
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: ["knowledge", "entities"] });
       void queryClient.invalidateQueries({ queryKey: ["knowledge", "relations"] });
+      void invalidateNovelShelf();
+    },
+  });
+}
+
+
+/** One character's voice profile (contract 2.3): 404 is the honest empty,
+ *  so the query carries the status and the card renders the blank form on
+ *  it — the refusal rides the throw, never a fabricated row. */
+export function useVoiceProfileQuery(
+  entityId: string | null,
+): UseQueryResult<VoiceProfile> {
+  return useQuery({
+    queryKey: ["knowledge", "voice-profile", entityId],
+    enabled: entityId !== null,
+    queryFn: async () => {
+      if (entityId === null) throw new ApiError("no voice profile to read");
+      const { data, error, response } = await client.GET(
+        "/api/knowledge/entities/{entity_id}/voice-profile",
+        { params: { path: { entity_id: entityId } } },
+      );
+      if (!response.ok || !data) {
+        throw refused("voice profile unavailable", response, error);
+      }
+      return data;
+    },
+  });
+}
+
+/** The editable voice-profile fields: exactly the PATCH body's shape. */
+export type VoiceProfileChanges = {
+  diction?: string | null;
+  syntax_habits?: string | null;
+  rhythm_cadence?: string | null;
+  speech_habits?: string | null;
+  address_forms?: string | null;
+  catchphrases?: string[];
+  taboo_words?: string[];
+  example_lines?: string[];
+  want?: string | null;
+  need?: string | null;
+  lie?: string | null;
+};
+
+/** Upsert the character's voice profile. On settling the read re-asks, so
+ *  the form re-renders from the server's row (normalised lists included),
+ *  never from an optimistic guess. */
+export function useUpdateVoiceProfile(): UseMutationResult<
+  VoiceProfile,
+  Error,
+  { entityId: string; changes: VoiceProfileChanges }
+> {
+  return useMutation({
+    mutationFn: async (input: { entityId: string; changes: VoiceProfileChanges }) => {
+      const { data, error, response } = await client.PATCH(
+        "/api/knowledge/entities/{entity_id}/voice-profile",
+        {
+          params: { path: { entity_id: input.entityId } },
+          body: input.changes,
+        },
+      );
+      if (!response.ok || !data) throw refused("voice profile update refused", response, error);
+      return data;
+    },
+    onSettled: (_data, _error, input) => {
+      void queryClient.invalidateQueries({
+        queryKey: ["knowledge", "voice-profile", input.entityId],
+      });
+      // touch_novel advanced the book's updated_at (D8): the shelf
+      // follows, as beside every neighbour mutation.
       void invalidateNovelShelf();
     },
   });

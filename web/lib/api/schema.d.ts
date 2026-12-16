@@ -388,6 +388,39 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/knowledge/entities/{entity_id}/voice-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Voice Profile
+         * @description The character's voice profile row.
+         *
+         *     Return the row; raise HTTP 404 for an absent or unowned entity or when
+         *     no profile exists yet (the UI renders the blank form), or HTTP 400 for
+         *     a non-character entity (D9).
+         */
+        get: operations["get_voice_profile_api_knowledge_entities__entity_id__voice_profile_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Voice Profile
+         * @description Upsert the character's voice profile from the carried fields.
+         *
+         *     novel_id is copied from the entity and immutable; meta is read-only
+         *     and a user PATCH records origin="user". Raise HTTP 404 for an absent
+         *     or unowned entity, or HTTP 400 for a non-character entity or a
+         *     narrative-extension field on the character subject.
+         */
+        patch: operations["update_voice_profile_api_knowledge_entities__entity_id__voice_profile_patch"];
+        trace?: never;
+    };
     "/api/knowledge/extraction/{novel_id}": {
         parameters: {
             query?: never;
@@ -1572,6 +1605,40 @@ export interface paths {
         patch: operations["update_theme_api_settings_theme_patch"];
         trace?: never;
     };
+    "/api/settings/voice-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Author Voice Profile
+         * @description The resolved author voice profile.
+         *
+         *     Resolution (spec A1): the novel's override row wins, else the user-wide
+         *     default row. Raise HTTP 404 when neither stands yet (the UI renders the
+         *     blank form), or when the named novel is absent or another user's.
+         */
+        get: operations["get_author_voice_profile_api_settings_voice_profile_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Author Voice Profile
+         * @description Upsert the author voice profile at the addressed scope.
+         *
+         *     Absent novel_id writes the user-wide default; a novel_id writes that
+         *     book's override row. Meta is read-only and a user PATCH records
+         *     origin="user". Raise HTTP 404 for an absent or foreign novel, HTTP 400
+         *     for a psychological field on the author subject, and HTTP 409 before
+         *     setup.
+         */
+        patch: operations["update_author_voice_profile_api_settings_voice_profile_patch"];
+        trace?: never;
+    };
     "/api/setup": {
         parameters: {
             query?: never;
@@ -2015,6 +2082,112 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/writing/novels/{novel_id}/scenes/{scene_id}/proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Proposals
+         * @description One scene's proposals in the requested state (default ``pending``), hunks included.
+         */
+        get: operations["list_proposals_api_writing_novels__novel_id__scenes__scene_id__proposals_get"];
+        put?: never;
+        /**
+         * Create Proposal
+         * @description Generate a rewrite proposal over a passage and store its hunks.
+         *
+         *     The body carries the canonical selection text, the optional instruction
+         *     and the flush-first ``expected_version`` stamp. Responds 201 with the
+         *     stored proposal — or ``proposal: null`` when the generation returned
+         *     the passage unchanged (no hunks, nothing stored). HTTP 404 when the
+         *     novel or scene is absent or unowned (or the scene is not the novel's),
+         *     HTTP 409 when the stamp moved or the passage does not resolve to
+         *     exactly one occurrence, the coded 409 when no provider serves, and
+         *     the coded 503 when the saved provider key cannot be retrieved.
+         */
+        post: operations["create_proposal_api_writing_novels__novel_id__scenes__scene_id__proposals_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/writing/novels/{novel_id}/scenes/{scene_id}/proposals/{proposal_id}/discard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Discard Proposal
+         * @description Discard the whole proposal: every pending hunk discarded at once.
+         *
+         *     Housekeeping only — no scene text moves. The proposal lands ``applied``
+         *     when at least one hunk was accepted, else ``discarded``.
+         */
+        post: operations["discard_proposal_api_writing_novels__novel_id__scenes__scene_id__proposals__proposal_id__discard_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/writing/novels/{novel_id}/scenes/{scene_id}/proposals/{proposal_id}/hunks/{hunk_id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept Proposal Hunk
+         * @description Accept one pending hunk: apply it to the scene under the proposal's stamp.
+         *
+         *     The request carries no client stamp — the server compares the
+         *     proposal's stored stamp and writes through the scene's own
+         *     compare-and-swap. Responds with the updated scene read (new body and
+         *     stamp). A decided hunk refuses 409 ``hunk_already_decided``; a stale
+         *     proposal refuses 409 ``proposal-stale`` and changes no prose.
+         */
+        post: operations["accept_proposal_hunk_api_writing_novels__novel_id__scenes__scene_id__proposals__proposal_id__hunks__hunk_id__accept_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/writing/novels/{novel_id}/scenes/{scene_id}/proposals/{proposal_id}/hunks/{hunk_id}/discard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Discard Proposal Hunk
+         * @description Discard one pending hunk and return the proposal with its recomputed status.
+         *
+         *     A decided hunk refuses 409 ``hunk_already_decided``, the same rule as
+         *     accept. Discard writes no scene text, so it stays allowed on a stale
+         *     proposal.
+         */
+        post: operations["discard_proposal_hunk_api_writing_novels__novel_id__scenes__scene_id__proposals__proposal_id__hunks__hunk_id__discard_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/writing/scenes/{scene_id}": {
         parameters: {
             query?: never;
@@ -2049,6 +2222,108 @@ export interface paths {
          *     Raise HTTP 404 for an absent or unowned scene.
          */
         delete: operations["delete_scene_api_writing_scenes__scene_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/writing/scenes/{scene_id}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Scene Comments
+         * @description List an owned scene's comments in creation order, each with both
+         *     state axes and its derived ``scene_moved``; respond with HTTP 404
+         *     when the scene is not found.
+         */
+        get: operations["list_scene_comments_api_writing_scenes__scene_id__comments_get"];
+        put?: never;
+        /**
+         * Create Scene Comment
+         * @description Create a comment on an owned scene, citing its latest snapshot.
+         *
+         *     A passage comment resolves its quote in the cited normal form with
+         *     the sent context as disambiguation inputs; an absent quote is a
+         *     scene-level comment. Respond with HTTP 404 when the scene is absent
+         *     or unowned, or HTTP 422 when the passage is not in the saved text or
+         *     stays ambiguous -- nothing is written then.
+         */
+        post: operations["create_scene_comment_api_writing_scenes__scene_id__comments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/writing/scenes/{scene_id}/comments/{comment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Scene Comment
+         * @description Delete an owned comment of an owned scene; its cited version
+         *     stands. Respond with HTTP 404 when the scene or comment is absent,
+         *     unowned, or the comment belongs to another scene.
+         */
+        delete: operations["delete_scene_comment_api_writing_scenes__scene_id__comments__comment_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Scene Comment
+         * @description Rewrite a comment's body; its cited anchor never moves. Respond
+         *     with HTTP 404 when the scene or comment is absent, unowned, or the
+         *     comment belongs to another scene.
+         */
+        patch: operations["update_scene_comment_api_writing_scenes__scene_id__comments__comment_id__patch"];
+        trace?: never;
+    };
+    "/api/writing/scenes/{scene_id}/comments/{comment_id}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reopen Scene Comment
+         * @description Reopen a resolved comment -- only ``state`` flips back to open.
+         *     Respond with HTTP 404 as the patch door.
+         */
+        post: operations["reopen_scene_comment_api_writing_scenes__scene_id__comments__comment_id__reopen_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/writing/scenes/{scene_id}/comments/{comment_id}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resolve Scene Comment
+         * @description Mark a comment editorially resolved -- only ``state`` flips;
+         *     the anchor verdict stands. Respond with HTTP 404 as the patch door.
+         */
+        post: operations["resolve_scene_comment_api_writing_scenes__scene_id__comments__comment_id__resolve_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2186,6 +2461,108 @@ export interface paths {
          *     stamp moved or the next scene is no longer adjacent — nothing is written.
          */
         post: operations["undo_scene_split_api_writing_scenes__scene_id__split_undo_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/writing/scenes/{scene_id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Scene Versions
+         * @description List an owned scene's version history, newest first, metadata only
+         *     (kind, label, char_count, time, the hash-derived live flag); respond
+         *     with HTTP 404 when the scene is not found.
+         */
+        get: operations["list_scene_versions_api_writing_scenes__scene_id__versions_get"];
+        put?: never;
+        /**
+         * Create Scene Version
+         * @description Snapshot the live body as a manual version, with an optional label.
+         *
+         *     Unchanged text answers the latest row instead of duplicating it.
+         *     Respond with HTTP 404 when the scene is absent or unowned.
+         */
+        post: operations["create_scene_version_api_writing_scenes__scene_id__versions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/writing/scenes/{scene_id}/versions/{version_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Scene Version
+         * @description Return one version's stored text under its scene; respond with
+         *     HTTP 404 when the scene is absent or unowned, or the version is not
+         *     this scene's.
+         */
+        get: operations["get_scene_version_api_writing_scenes__scene_id__versions__version_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/writing/scenes/{scene_id}/versions/{version_id}/diff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Diff Scene Version
+         * @description Return the derived paragraph diff of one version against another
+         *     version of the same scene or against the saved live body
+         *     (``against=live``; the read never flushes). Respond with HTTP 404
+         *     when the scene is absent or unowned, or either version is not this
+         *     scene's. Over the paragraph cap the answer is the too-large shape
+         *     (no hunks, null counts), never a truncated diff.
+         */
+        get: operations["diff_scene_version_api_writing_scenes__scene_id__versions__version_id__diff_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/writing/scenes/{scene_id}/versions/{version_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore Scene Version
+         * @description Restore one version whole as one edit, answering the live scene.
+         *
+         *     A carried ``expected_version`` that moved answers HTTP 409 with the
+         *     stored scene and writes nothing; a version that is not this scene's
+         *     (or another user's) answers HTTP 404. A successful restore writes
+         *     the body, appends a ``restore`` row naming its source, and touches
+         *     no existing row.
+         */
+        post: operations["restore_scene_version_api_writing_scenes__scene_id__versions__version_id__restore_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2382,6 +2759,133 @@ export interface components {
             /** Profile Id */
             profile_id: string | null;
         };
+        /**
+         * AuthorVoiceProfileRead
+         * @description The author subject's row (contract 2.3): the shared core plus the
+         *     narrative extension, with the provenance block every row carries. The
+         *     psychological fields ride as their stored NULLs — the shape is the
+         *     kernel's one row shape, identical to the character read's. novel_id
+         *     NULL is the user-wide default; a resolved per-novel read may answer
+         *     the default row, so the row's own scope is the honest answer here.
+         *     The field block lives once in the kernel contract
+         *     (``voice_profile_schemas``); this seam keeps its own name.
+         */
+        AuthorVoiceProfileRead: {
+            /** Address Forms */
+            address_forms: string | null;
+            /** Analysis Run Id */
+            analysis_run_id: string | null;
+            /** Catchphrases */
+            catchphrases: string[];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Diction */
+            diction: string | null;
+            /** Entity Id */
+            entity_id: string | null;
+            /** Evidence Span Ids */
+            evidence_span_ids: string[];
+            /** Example Lines */
+            example_lines: string[];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Lie */
+            lie: string | null;
+            /** Narrative Person */
+            narrative_person: string | null;
+            /** Narrator Distance */
+            narrator_distance: string | null;
+            /** Need */
+            need: string | null;
+            /** Novel Id */
+            novel_id: string | null;
+            /** Origin */
+            origin: string;
+            /** Pov Habits */
+            pov_habits: string | null;
+            /** Prompt Key */
+            prompt_key: string | null;
+            /** Prompt Version */
+            prompt_version: string | null;
+            /** Rhythm Cadence */
+            rhythm_cadence: string | null;
+            /** Shape Version */
+            shape_version: string;
+            /** Speech Habits */
+            speech_habits: string | null;
+            /** Subject Kind */
+            subject_kind: string;
+            /** Syntax Habits */
+            syntax_habits: string | null;
+            /** Taboo Words */
+            taboo_words: string[];
+            /** Tense */
+            tense: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+            /** Want */
+            want: string | null;
+        };
+        /**
+         * AuthorVoiceProfileUpdate
+         * @description The author PATCH body: editable fields only, meta read-only.
+         *
+         *     Origin, prompt, shape, evidence and run facts are not carried here:
+         *     a client sending them changes nothing, and a user PATCH records
+         *     origin="user" (spec 5.4). The psychological fields (want/need/lie)
+         *     ARE carried — deliberately, mirroring the character seam's choice —
+         *     so the service can refuse them for an author subject through the
+         *     kernel validate_subject_fields rule (400), never silently ignore
+         *     them. model_fields_set tells a carried change from a missing one.
+         *     The field block is the kernel contract's
+         *     (``voice_profile_schemas``); this seam keeps its own name.
+         */
+        AuthorVoiceProfileUpdate: {
+            /** Address Forms */
+            address_forms?: string | null;
+            /** Catchphrases */
+            catchphrases?: string[] | null;
+            /** Diction */
+            diction?: string | null;
+            /** Example Lines */
+            example_lines?: string[] | null;
+            /** Lie */
+            lie?: string | null;
+            /** Narrative Person */
+            narrative_person?: string | null;
+            /** Narrator Distance */
+            narrator_distance?: string | null;
+            /** Need */
+            need?: string | null;
+            /** Pov Habits */
+            pov_habits?: string | null;
+            /** Rhythm Cadence */
+            rhythm_cadence?: string | null;
+            /** Speech Habits */
+            speech_habits?: string | null;
+            /** Syntax Habits */
+            syntax_habits?: string | null;
+            /** Taboo Words */
+            taboo_words?: string[] | null;
+            /** Tense */
+            tense?: string | null;
+            /** Want */
+            want?: string | null;
+        };
         /** Body_import_novel_api_writing_novels_import_post */
         Body_import_novel_api_writing_novels_import_post: {
             /** Archive */
@@ -2566,6 +3070,29 @@ export interface components {
             text: string;
         };
         /**
+         * CodedErrorDetailRead
+         * @description One coded refusal detail: the closed code, and its sentence when it has one.
+         */
+        CodedErrorDetailRead: {
+            code: components["schemas"]["ErrorCode"];
+            /** Detail */
+            detail?: string | null;
+        };
+        /**
+         * CodedErrorRead
+         * @description The coded refusals' body create inherits from the kernel (409/502/503).
+         *
+         *     The shape carries the create door's coded refusals:
+         *     ``NotConfiguredError`` (409 ``llm-not-configured``/``ai-disabled``, no
+         *     provider call ran), ``ProposalProviderError`` (502 ``provider-error``)
+         *     and ``KeyUnavailableError`` (503 ``key-unavailable``, the saved key
+         *     could not be retrieved — likewise no call ran). The proposal-specific
+         *     409s carry their own detail models above.
+         */
+        CodedErrorRead: {
+            detail: components["schemas"]["CodedErrorDetailRead"];
+        };
+        /**
          * CodedSentenceDetail
          * @description The coded refusal's facts with their sentence: the code and, when
          *     the refusal carries one, its sentence — the search door's other
@@ -2678,6 +3205,72 @@ export interface components {
             code: "default-profile";
             /** Detail */
             detail: string;
+        };
+        /**
+         * DiffHunkRead
+         * @description One derived paragraph hunk between two texts (design 5.3A).
+         *
+         *     ``kind`` is one of equal/delete/insert/replace, over the normal
+         *     forms; ``old_texts``/``new_texts`` are the stored block texts the
+         *     hunk covers. ``word_pairs`` carries the token highlight only for a
+         *     replace hunk: one list per paired paragraph (paired by position
+         *     inside the hunk), each a list of token pairs. It is null for every
+         *     other kind, over the per-paragraph token cap, over the total
+         *     word-diff budget, on a replace run that is not cleanly 1:1, on a
+         *     dissimilar pair (below the similarity threshold), and where
+         *     stored and normal token counts cannot be mapped by position (a
+         *     list block's markers) -- the hunk then reads as an honest
+         *     paragraph-level replace, never a partial token diff.
+         */
+        DiffHunkRead: {
+            /** Kind */
+            kind: string;
+            /** New End */
+            new_end: number;
+            /** New Start */
+            new_start: number;
+            /** New Texts */
+            new_texts: string[];
+            /** Old End */
+            old_end: number;
+            /** Old Start */
+            old_start: number;
+            /** Old Texts */
+            old_texts: string[];
+            /** Word Pairs */
+            word_pairs?: components["schemas"]["DiffWordPairRead"][][] | null;
+        };
+        /**
+         * DiffWordPairRead
+         * @description One token pair inside a changed paragraph pair (design 5.3A).
+         *
+         *     ``kind`` is the token opcode the NORMAL-form diff decided
+         *     (equal/replace/insert/delete) -- the face marks from it, never from
+         *     stored-token equality, so a marker change on an unchanged word
+         *     (``goodbye*`` -> ``goodbye`` inside an equal span) stays unmarked.
+         *     The tokens are the stored ones, markers included; an empty side is
+         *     a pure insertion/deletion token. ``*_sep_before`` is the stored
+         *     whitespace immediately before the token on that side, so the face
+         *     renders the paragraph's own line breaks instead of rejoining
+         *     tokens with single spaces.
+         */
+        DiffWordPairRead: {
+            /** Kind */
+            kind: string;
+            /** New */
+            new: string;
+            /**
+             * New Sep Before
+             * @default
+             */
+            new_sep_before: string;
+            /** Old */
+            old: string;
+            /**
+             * Old Sep Before
+             * @default
+             */
+            old_sep_before: string;
         };
         /**
          * DocumentEmptyBody
@@ -3369,7 +3962,7 @@ export interface components {
          *     serializes as itself.
          * @enum {string}
          */
-        ErrorCode: "ai-disabled" | "archive_invalid" | "budget-refused" | "default-profile" | "document-empty" | "embedding-mismatch" | "embedding-not-configured" | "entity-invalid" | "entity-type-required" | "entity-type-unknown" | "extraction-failed" | "job-lane-busy" | "key-unavailable" | "llm-not-configured" | "mode-unknown" | "model-not-found" | "no-context" | "not-found" | "order_mismatch" | "output-profile" | "prompt-refused" | "provider-auth" | "provider-error" | "provider-has-models" | "provider-unavailable" | "rate-limited" | "relation-duplicate" | "relation-limit" | "relation-target-invalid" | "scene_conflict" | "session-closed" | "suggestion-mismatch" | "target_not_empty" | "unknown";
+        ErrorCode: "ai-disabled" | "archive_invalid" | "budget-refused" | "default-profile" | "document-empty" | "embedding-mismatch" | "embedding-not-configured" | "entity-invalid" | "entity-type-required" | "entity-type-unknown" | "extraction-failed" | "hunk_already_decided" | "job-lane-busy" | "key-unavailable" | "llm-not-configured" | "mode-unknown" | "model-not-found" | "no-context" | "not-found" | "order_mismatch" | "output-profile" | "prompt-refused" | "proposal-stale" | "provider-auth" | "provider-error" | "provider-has-models" | "provider-unavailable" | "rate-limited" | "relation-duplicate" | "relation-limit" | "relation-target-invalid" | "scene_conflict" | "session-closed" | "suggestion-mismatch" | "target_not_empty" | "unknown";
         /**
          * EvidenceRead
          * @description One finding's quote, as the read model answers it: the reading and its
@@ -3531,6 +4124,28 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** HunkAlreadyDecidedDetail */
+        HunkAlreadyDecidedDetail: {
+            /** @default hunk_already_decided */
+            code: components["schemas"]["ErrorCode"];
+            /**
+             * Hunk Id
+             * Format: uuid
+             */
+            hunk_id: string;
+            /**
+             * Proposal Id
+             * Format: uuid
+             */
+            proposal_id: string;
+        };
+        /**
+         * HunkAlreadyDecidedRead
+         * @description The 409 body for a second decision on a decided hunk (exactly-once).
+         */
+        HunkAlreadyDecidedRead: {
+            detail: components["schemas"]["HunkAlreadyDecidedDetail"];
+        };
         /**
          * ImportRefusalsRead
          * @description The import's 422 body: a refused field, or the offending archive file.
@@ -3576,6 +4191,8 @@ export interface components {
             relations_already_current: number;
             /** Relations Created */
             relations_created: number;
+            /** Unanchored Comments */
+            unanchored_comments: number;
         };
         /**
          * InterviewNotConfiguredBody
@@ -4373,6 +4990,176 @@ export interface components {
             tags?: string[];
         };
         /**
+         * ProposalCreate
+         * @description The rewrite-creation body: the selection, the instruction, the stamp.
+         *
+         *     ``passage`` is the canonical selection text exactly as it stands in the
+         *     scene body — the server resolves it to its unique occurrence and stores
+         *     that occurrence as the proposal's base, so a passage that moved or now
+         *     occurs twice refuses (409) instead of generating over a guess.
+         *     ``instruction`` is the writer's optional rewrite instruction (the chat
+         *     question's 1-2000 bound, ``SceneContinue``'s own) — the explicit user
+         *     origin the proposal records. ``expected_version`` is the flush-first
+         *     scene stamp (the read's ``body_version``): creation is a
+         *     compare-and-swap at generation time. Accept, by contrast, carries no
+         *     client stamp — the proposal's stored stamp is the compare value there.
+         */
+        ProposalCreate: {
+            /** Expected Version */
+            expected_version: string;
+            /** Instruction */
+            instruction?: string | null;
+            /** Passage */
+            passage: string;
+        };
+        /**
+         * ProposalCreateResult
+         * @description The creation answer: the stored proposal, or ``None`` for no change.
+         *
+         *     A generation that returns the base passage unchanged diffs to zero
+         *     hunks, and a proposal with no hunks is never stored (design section
+         *     6): ``proposal`` is then null and the surface says so honestly instead
+         *     of opening an empty panel.
+         */
+        ProposalCreateResult: {
+            proposal: components["schemas"]["ProposalRead"] | null;
+        };
+        /**
+         * ProposalHunkRead
+         * @description One hunk as the panel reads it: its region, replacement and decision.
+         *
+         *     ``base_start``/``base_end`` offset into the proposal's ``base_passage``;
+         *     ``quote`` is that exact base segment (empty for a pure insertion), so
+         *     the base face needs no second derivation. ``replacement`` is the
+         *     proposed canonical text, markers included, applied opaque on accept.
+         */
+        ProposalHunkRead: {
+            /** Base End */
+            base_end: number;
+            /** Base Start */
+            base_start: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Decided At */
+            decided_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Ordinal */
+            ordinal: number;
+            /** Prefix */
+            prefix: string;
+            /**
+             * Proposal Id
+             * Format: uuid
+             */
+            proposal_id: string;
+            /** Quote */
+            quote: string;
+            /** Replacement */
+            replacement: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "accepted" | "discarded";
+            /** Suffix */
+            suffix: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * ProposalRead
+         * @description One proposal with its hunks: the panel's read model (contract 2.2).
+         *
+         *     ``body_version`` is the proposal's running compare-and-swap stamp — the
+         *     scene stamp at generation, advanced by every accept this proposal
+         *     made. ``job_id``/``run_id``/``source_version_id`` ride as values (the
+         *     2.1/2.4 seams) and are null until those contracts cover writing runs.
+         */
+        ProposalRead: {
+            /** Base Passage */
+            base_passage: string;
+            /** Base Start */
+            base_start: number;
+            /** Body Version */
+            body_version: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Hunks */
+            hunks?: components["schemas"]["ProposalHunkRead"][];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Instruction */
+            instruction: string | null;
+            /** Job Id */
+            job_id: string | null;
+            /** Kind */
+            kind: string;
+            /** Model Config Hash */
+            model_config_hash: string | null;
+            /**
+             * Novel Id
+             * Format: uuid
+             */
+            novel_id: string;
+            /** Prompt Version */
+            prompt_version: string | null;
+            /** Run Id */
+            run_id: string | null;
+            /**
+             * Scene Id
+             * Format: uuid
+             */
+            scene_id: string;
+            /** Schema Version */
+            schema_version: string | null;
+            /** Source Version Id */
+            source_version_id: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "partially_applied" | "applied" | "discarded" | "stale";
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** ProposalStaleDetail */
+        ProposalStaleDetail: {
+            /** @default proposal-stale */
+            code: components["schemas"]["ErrorCode"];
+            /**
+             * Proposal Id
+             * Format: uuid
+             */
+            proposal_id: string;
+            scene: components["schemas"]["app__capabilities__writing__schemas__SceneRead"];
+        };
+        /**
+         * ProposalStaleRead
+         * @description The 409 body for a stale accept: the stored scene the proposal raced.
+         */
+        ProposalStaleRead: {
+            detail: components["schemas"]["ProposalStaleDetail"];
+        };
+        /**
          * ProposedRelation
          * @description One proposed relation, with the provenance the server decided.
          */
@@ -4972,6 +5759,111 @@ export interface components {
             /** Scenes */
             scenes?: components["schemas"]["SceneUpsert"][];
         };
+        /**
+         * SceneCommentCreate
+         * @description The comment-create body: the remark, and for a passage comment the
+         *     selected plain text plus its surrounding context.
+         *
+         *     ``quote`` absent (or blank) is a scene-level comment: only the cited
+         *     version binds it. ``context_before``/``context_after`` are
+         *     disambiguation inputs only -- the resolver folds them against the
+         *     cited text, and the server cuts and stores its own 32-char context;
+         *     the client's words are never stored truth. The caps are the schema's:
+         *     ``quote`` at the kernel's ``MAX_QUOTE_LENGTH`` (2000), ``body`` at
+         *     10000 chars, an empty body refused. The context fields cap at 64
+         *     chars: exactly the shipped client's selection window
+         *     (``SELECTION_CONTEXT_CHARACTERS`` in the writing web anchor map),
+         *     twice the 32-char context the server cuts and stores -- anything
+         *     longer has no legitimate producer and only costs resolver fold work.
+         */
+        SceneCommentCreate: {
+            /** Body */
+            body: string;
+            /** Context After */
+            context_after?: string | null;
+            /** Context Before */
+            context_before?: string | null;
+            /** Quote */
+            quote?: string | null;
+        };
+        /**
+         * SceneCommentRead
+         * @description One scene comment as the panel reads it: both state axes, the
+         *     cited anchor, and the derived ``scene_moved``.
+         *
+         *     ``anchor_state``/``checked_*`` are NULL for a scene-level comment.
+         *     ``scene_moved`` is derived on read for scene-level comments (live
+         *     hash beside the cited hash) -- never a stored verdict, and always
+         *     false for a passage comment, whose anchor verdict is its own axis.
+         */
+        SceneCommentRead: {
+            /** Anchor State */
+            anchor_state: string | null;
+            /** Body */
+            body: string;
+            /** Checked End N */
+            checked_end_n: number | null;
+            /** Checked Start N */
+            checked_start_n: number | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** End N */
+            end_n: number | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Novel Id
+             * Format: uuid
+             */
+            novel_id: string;
+            /** Prefix */
+            prefix: string | null;
+            /** Quote */
+            quote: string | null;
+            /**
+             * Scene Id
+             * Format: uuid
+             */
+            scene_id: string;
+            /**
+             * Scene Moved
+             * @default false
+             */
+            scene_moved: boolean;
+            /**
+             * Scene Version Id
+             * Format: uuid
+             */
+            scene_version_id: string;
+            /** Start N */
+            start_n: number | null;
+            /** State */
+            state: string;
+            /** Suffix */
+            suffix: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * SceneCommentUpdate
+         * @description The comment-edit body: the remark's new wording, nothing else.
+         *
+         *     The cited half (version, quote, context, offsets) never moves on a
+         *     patch -- only ``body`` rides here.
+         */
+        SceneCommentUpdate: {
+            /** Body */
+            body: string;
+        };
         /** SceneConflictDetail */
         SceneConflictDetail: {
             /** @default scene_conflict */
@@ -5038,6 +5930,30 @@ export interface components {
              * @default
              */
             title: string;
+        };
+        /**
+         * SceneDiffRead
+         * @description The derived diff between one version and another text (design 6.2).
+         *
+         *     Nothing here is stored: the hunks are computed on read from the two
+         *     texts. Over the paragraph cap the answer refuses honestly --
+         *     ``too_large`` with no hunks and null counts, never a truncated
+         *     diff dressed as a whole one; the counts are null then because they
+         *     were not measured, not because they measured zero. A replace hunk
+         *     counts its old paragraphs removed and its new ones added.
+         */
+        SceneDiffRead: {
+            /** Hunks */
+            hunks: components["schemas"]["DiffHunkRead"][];
+            /** Paragraphs Added */
+            paragraphs_added: number | null;
+            /** Paragraphs Removed */
+            paragraphs_removed: number | null;
+            /**
+             * Too Large
+             * @default false
+             */
+            too_large: boolean;
         };
         /** SceneOrderMismatchDetail */
         SceneOrderMismatchDetail: {
@@ -5116,6 +6032,19 @@ export interface components {
             scene_id: string;
             /** Text */
             text: string;
+        };
+        /**
+         * SceneRestore
+         * @description The restore body: the flushed live prose stamp as the CAS guard.
+         *
+         *     ``expected_version`` is the live scene's ``body_version`` the caller
+         *     flushed its document to (design 6.2): carried, a moved stamp refuses
+         *     the restore as a 409 carrying the stored scene; absent is the
+         *     explicit overwrite, the update door's own rule.
+         */
+        SceneRestore: {
+            /** Expected Version */
+            expected_version?: string | null;
         };
         /**
          * SceneSplitCreate
@@ -5248,6 +6177,102 @@ export interface components {
             status: string;
             /** Title */
             title: string;
+        };
+        /**
+         * SceneVersionCreate
+         * @description The manual-snapshot body: the author's optional word on the moment.
+         */
+        SceneVersionCreate: {
+            /** Label */
+            label?: string | null;
+        };
+        /**
+         * SceneVersionDetailRead
+         * @description One version whole: its metadata plus the stored text it keeps.
+         */
+        SceneVersionDetailRead: {
+            /** Char Count */
+            char_count: number;
+            /** Content Hash */
+            content_hash: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Is Live
+             * @default false
+             */
+            is_live: boolean;
+            /** Kind */
+            kind: string;
+            /** Label */
+            label: string | null;
+            /**
+             * Novel Id
+             * Format: uuid
+             */
+            novel_id: string;
+            /** Restored From Version Id */
+            restored_from_version_id: string | null;
+            /**
+             * Scene Id
+             * Format: uuid
+             */
+            scene_id: string;
+            /** Text */
+            text: string;
+        };
+        /**
+         * SceneVersionRead
+         * @description One version's history metadata -- the list shape, without its text.
+         *
+         *     ``is_live`` is derived by hash equality against the live scene,
+         *     never by list position: several rows may carry the live text
+         *     (A-B-A), and only the hash says which text the scene holds now.
+         */
+        SceneVersionRead: {
+            /** Char Count */
+            char_count: number;
+            /** Content Hash */
+            content_hash: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Is Live
+             * @default false
+             */
+            is_live: boolean;
+            /** Kind */
+            kind: string;
+            /** Label */
+            label: string | null;
+            /**
+             * Novel Id
+             * Format: uuid
+             */
+            novel_id: string;
+            /** Restored From Version Id */
+            restored_from_version_id: string | null;
+            /**
+             * Scene Id
+             * Format: uuid
+             */
+            scene_id: string;
         };
         /** SearchHit */
         SearchHit: {
@@ -6197,6 +7222,129 @@ export interface components {
             msg: string;
             /** Type */
             type: string;
+        };
+        /**
+         * VoiceProfileRead
+         * @description The character subject's row (contract 2.3): the kernel's one row
+         *     shape — the shared core, the psychological block and the provenance
+         *     — with the entity/novel scope fields. The field block lives once in
+         *     the kernel contract (``voice_profile_schemas``); this seam keeps its
+         *     own component name on the wire.
+         */
+        VoiceProfileRead: {
+            /** Address Forms */
+            address_forms: string | null;
+            /** Analysis Run Id */
+            analysis_run_id: string | null;
+            /** Catchphrases */
+            catchphrases: string[];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Diction */
+            diction: string | null;
+            /** Entity Id */
+            entity_id: string | null;
+            /** Evidence Span Ids */
+            evidence_span_ids: string[];
+            /** Example Lines */
+            example_lines: string[];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Lie */
+            lie: string | null;
+            /** Narrative Person */
+            narrative_person: string | null;
+            /** Narrator Distance */
+            narrator_distance: string | null;
+            /** Need */
+            need: string | null;
+            /** Novel Id */
+            novel_id: string | null;
+            /** Origin */
+            origin: string;
+            /** Pov Habits */
+            pov_habits: string | null;
+            /** Prompt Key */
+            prompt_key: string | null;
+            /** Prompt Version */
+            prompt_version: string | null;
+            /** Rhythm Cadence */
+            rhythm_cadence: string | null;
+            /** Shape Version */
+            shape_version: string;
+            /** Speech Habits */
+            speech_habits: string | null;
+            /** Subject Kind */
+            subject_kind: string;
+            /** Syntax Habits */
+            syntax_habits: string | null;
+            /** Taboo Words */
+            taboo_words: string[];
+            /** Tense */
+            tense: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+            /** Want */
+            want: string | null;
+        };
+        /**
+         * VoiceProfileUpdate
+         * @description The character PATCH body: editable fields only, meta read-only.
+         *
+         *     Origin, prompt, shape, evidence and run facts are not carried here:
+         *     a client sending them changes nothing, and a user PATCH records
+         *     origin="user" (spec 5.4). The narrative-extension fields ARE carried
+         *     so the service can refuse them for a character subject through the
+         *     kernel validate_subject_fields rule (400), never silently ignore
+         *     them. model_fields_set tells a carried change from a missing one.
+         *     The field block is the kernel contract's
+         *     (``voice_profile_schemas``); this seam keeps its own name.
+         */
+        VoiceProfileUpdate: {
+            /** Address Forms */
+            address_forms?: string | null;
+            /** Catchphrases */
+            catchphrases?: string[] | null;
+            /** Diction */
+            diction?: string | null;
+            /** Example Lines */
+            example_lines?: string[] | null;
+            /** Lie */
+            lie?: string | null;
+            /** Narrative Person */
+            narrative_person?: string | null;
+            /** Narrator Distance */
+            narrator_distance?: string | null;
+            /** Need */
+            need?: string | null;
+            /** Pov Habits */
+            pov_habits?: string | null;
+            /** Rhythm Cadence */
+            rhythm_cadence?: string | null;
+            /** Speech Habits */
+            speech_habits?: string | null;
+            /** Syntax Habits */
+            syntax_habits?: string | null;
+            /** Taboo Words */
+            taboo_words?: string[] | null;
+            /** Tense */
+            tense?: string | null;
+            /** Want */
+            want?: string | null;
         };
         /**
          * WritingErrorRead
@@ -7296,6 +8444,122 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["KnowledgeValidationBody"] | components["schemas"]["EntityInvalidRefusalBody"];
                 };
+            };
+        };
+    };
+    get_voice_profile_api_knowledge_entities__entity_id__voice_profile_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoiceProfileRead"];
+                };
+            };
+            /** @description Entity is not a character */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
+            /** @description Entity or voice profile not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description A server fault answers 500, with no body the client reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    update_voice_profile_api_knowledge_entities__entity_id__voice_profile_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VoiceProfileUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoiceProfileRead"];
+                };
+            };
+            /** @description Non-character entity or a field the character subject may not carry */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
+            /** @description Entity not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeErrorRead"];
+                };
+            };
+            /** @description A framework field list */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeValidationBody"];
+                };
+            };
+            /** @description A server fault answers 500, with no body the client reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -10008,6 +11272,122 @@ export interface operations {
             };
         };
     };
+    get_author_voice_profile_api_settings_voice_profile_get: {
+        parameters: {
+            query?: {
+                novel_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorVoiceProfileRead"];
+                };
+            };
+            /** @description No voice profile at the resolved scope, or the novel is absent or another user's */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
+                };
+            };
+            /** @description A framework field list */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsValidationBody"];
+                };
+            };
+            /** @description A server fault answers 500, with no body the client reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    update_author_voice_profile_api_settings_voice_profile_patch: {
+        parameters: {
+            query?: {
+                novel_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AuthorVoiceProfileUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorVoiceProfileRead"];
+                };
+            };
+            /** @description A field the author subject may not carry */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
+                };
+            };
+            /** @description The novel is absent or another user's */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
+                };
+            };
+            /** @description Setup required */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsErrorRead"];
+                };
+            };
+            /** @description A framework field list */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsValidationBody"];
+                };
+            };
+            /** @description A server fault answers 500, with no body the client reads */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     complete_api_setup_post: {
         parameters: {
             query?: never;
@@ -11101,6 +12481,267 @@ export interface operations {
             };
         };
     };
+    list_proposals_api_writing_novels__novel_id__scenes__scene_id__proposals_get: {
+        parameters: {
+            query?: {
+                status?: "pending" | "partially_applied" | "applied" | "discarded" | "stale";
+            };
+            header?: never;
+            path: {
+                novel_id: string;
+                scene_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalRead"][];
+                };
+            };
+            /** @description Novel, scene, proposal or hunk not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_proposal_api_writing_novels__novel_id__scenes__scene_id__proposals_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                novel_id: string;
+                scene_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposalCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalCreateResult"];
+                };
+            };
+            /** @description Novel, scene, proposal or hunk not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Three coded/plain refusals share this status: a moved stamp (scene_conflict, detail.scene carries the stored copy); a passage that does not resolve to exactly one place in the scene body (plain detail sentence, no generation run); and no provider serving or AI switched off (coded llm-not-configured / ai-disabled). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneConflictRead"] | components["schemas"]["WritingErrorRead"] | components["schemas"]["CodedErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The rewrite provider died or refused mid-answer (provider-error) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodedErrorRead"];
+                };
+            };
+            /** @description The saved provider key cannot be retrieved (key-unavailable); no call ran and nothing was booked */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodedErrorRead"];
+                };
+            };
+        };
+    };
+    discard_proposal_api_writing_novels__novel_id__scenes__scene_id__proposals__proposal_id__discard_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                novel_id: string;
+                scene_id: string;
+                proposal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalRead"];
+                };
+            };
+            /** @description Novel, scene, proposal or hunk not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    accept_proposal_hunk_api_writing_novels__novel_id__scenes__scene_id__proposals__proposal_id__hunks__hunk_id__accept_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                novel_id: string;
+                scene_id: string;
+                proposal_id: string;
+                hunk_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["app__capabilities__writing__schemas__SceneRead"];
+                };
+            };
+            /** @description Novel, scene, proposal or hunk not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Two coded refusals share this status: the proposal is stale (proposal-stale — recorded stale, no scene text written, detail.scene carries the stored scene), or the hunk was already decided (hunk_already_decided — exactly-once). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalStaleRead"] | components["schemas"]["HunkAlreadyDecidedRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    discard_proposal_hunk_api_writing_novels__novel_id__scenes__scene_id__proposals__proposal_id__hunks__hunk_id__discard_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                novel_id: string;
+                scene_id: string;
+                proposal_id: string;
+                hunk_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalRead"];
+                };
+            };
+            /** @description Novel, scene, proposal or hunk not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description This hunk was already accepted or discarded — review is exactly-once */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HunkAlreadyDecidedRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_scene_api_writing_scenes__scene_id__get: {
         parameters: {
             query?: never;
@@ -11220,6 +12861,254 @@ export interface operations {
                 content?: never;
             };
             /** @description Scene not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_scene_comments_api_writing_scenes__scene_id__comments_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneCommentRead"][];
+                };
+            };
+            /** @description Scene not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_scene_comment_api_writing_scenes__scene_id__comments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SceneCommentCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneCommentRead"];
+                };
+            };
+            /** @description Scene not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description The passage is not in the saved text, or it is ambiguous even with the sent context (detail names the candidate count) -- select more text around the passage */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    delete_scene_comment_api_writing_scenes__scene_id__comments__comment_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+                comment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Scene or comment not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_scene_comment_api_writing_scenes__scene_id__comments__comment_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+                comment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SceneCommentUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneCommentRead"];
+                };
+            };
+            /** @description Scene or comment not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reopen_scene_comment_api_writing_scenes__scene_id__comments__comment_id__reopen_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+                comment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneCommentRead"];
+                };
+            };
+            /** @description Scene or comment not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resolve_scene_comment_api_writing_scenes__scene_id__comments__comment_id__resolve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+                comment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneCommentRead"];
+                };
+            };
+            /** @description Scene or comment not found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -11524,6 +13413,228 @@ export interface operations {
                 };
             };
             /** @description A carried version moved, or the next scene is no longer the immediate successor; detail.scene carries the stored copy */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneConflictRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_scene_versions_api_writing_scenes__scene_id__versions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneVersionRead"][];
+                };
+            };
+            /** @description Scene not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_scene_version_api_writing_scenes__scene_id__versions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SceneVersionCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneVersionRead"];
+                };
+            };
+            /** @description Scene not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_scene_version_api_writing_scenes__scene_id__versions__version_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneVersionDetailRead"];
+                };
+            };
+            /** @description Scene or version not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    diff_scene_version_api_writing_scenes__scene_id__versions__version_id__diff_get: {
+        parameters: {
+            query: {
+                against: string;
+            };
+            header?: never;
+            path: {
+                scene_id: string;
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneDiffRead"];
+                };
+            };
+            /** @description Scene or version not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_scene_version_api_writing_scenes__scene_id__versions__version_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SceneRestore"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["app__capabilities__writing__schemas__SceneRead"];
+                };
+            };
+            /** @description Scene or version not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritingErrorRead"];
+                };
+            };
+            /** @description A carried expected_version moved -- another writer saved the prose first; detail.scene carries the stored copy */
             409: {
                 headers: {
                     [name: string]: unknown;

@@ -288,6 +288,474 @@
         "title": "AssignmentUpdate",
         "type": "object"
       },
+      "AuthorVoiceProfileRead": {
+        "description": "The author subject's row (contract 2.3): the shared core plus the\nnarrative extension, with the provenance block every row carries. The\npsychological fields ride as their stored NULLs — the shape is the\nkernel's one row shape, identical to the character read's. novel_id\nNULL is the user-wide default; a resolved per-novel read may answer\nthe default row, so the row's own scope is the honest answer here.\nThe field block lives once in the kernel contract\n(``voice_profile_schemas``); this seam keeps its own name.",
+        "properties": {
+          "address_forms": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address Forms"
+          },
+          "analysis_run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Analysis Run Id"
+          },
+          "catchphrases": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Catchphrases",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "diction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diction"
+          },
+          "entity_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Id"
+          },
+          "evidence_span_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Evidence Span Ids",
+            "type": "array"
+          },
+          "example_lines": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Example Lines",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "lie": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lie"
+          },
+          "narrative_person": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Narrative Person"
+          },
+          "narrator_distance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Narrator Distance"
+          },
+          "need": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Need"
+          },
+          "novel_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Novel Id"
+          },
+          "origin": {
+            "title": "Origin",
+            "type": "string"
+          },
+          "pov_habits": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pov Habits"
+          },
+          "prompt_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Key"
+          },
+          "prompt_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Version"
+          },
+          "rhythm_cadence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rhythm Cadence"
+          },
+          "shape_version": {
+            "title": "Shape Version",
+            "type": "string"
+          },
+          "speech_habits": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speech Habits"
+          },
+          "subject_kind": {
+            "title": "Subject Kind",
+            "type": "string"
+          },
+          "syntax_habits": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Syntax Habits"
+          },
+          "taboo_words": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Taboo Words",
+            "type": "array"
+          },
+          "tense": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tense"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          },
+          "want": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Want"
+          }
+        },
+        "required": [
+          "id",
+          "user_id",
+          "subject_kind",
+          "entity_id",
+          "novel_id",
+          "diction",
+          "syntax_habits",
+          "rhythm_cadence",
+          "speech_habits",
+          "address_forms",
+          "catchphrases",
+          "taboo_words",
+          "example_lines",
+          "want",
+          "need",
+          "lie",
+          "narrative_person",
+          "tense",
+          "pov_habits",
+          "narrator_distance",
+          "origin",
+          "prompt_key",
+          "prompt_version",
+          "shape_version",
+          "evidence_span_ids",
+          "analysis_run_id",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "AuthorVoiceProfileRead",
+        "type": "object"
+      },
+      "AuthorVoiceProfileUpdate": {
+        "description": "The author PATCH body: editable fields only, meta read-only.\n\nOrigin, prompt, shape, evidence and run facts are not carried here:\na client sending them changes nothing, and a user PATCH records\norigin=\"user\" (spec 5.4). The psychological fields (want/need/lie)\nARE carried — deliberately, mirroring the character seam's choice —\nso the service can refuse them for an author subject through the\nkernel validate_subject_fields rule (400), never silently ignore\nthem. model_fields_set tells a carried change from a missing one.\nThe field block is the kernel contract's\n(``voice_profile_schemas``); this seam keeps its own name.",
+        "properties": {
+          "address_forms": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address Forms"
+          },
+          "catchphrases": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Catchphrases"
+          },
+          "diction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diction"
+          },
+          "example_lines": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Example Lines"
+          },
+          "lie": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lie"
+          },
+          "narrative_person": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Narrative Person"
+          },
+          "narrator_distance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Narrator Distance"
+          },
+          "need": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Need"
+          },
+          "pov_habits": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pov Habits"
+          },
+          "rhythm_cadence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rhythm Cadence"
+          },
+          "speech_habits": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speech Habits"
+          },
+          "syntax_habits": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Syntax Habits"
+          },
+          "taboo_words": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taboo Words"
+          },
+          "tense": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tense"
+          },
+          "want": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Want"
+          }
+        },
+        "title": "AuthorVoiceProfileUpdate",
+        "type": "object"
+      },
       "Body_import_novel_api_writing_novels_import_post": {
         "properties": {
           "archive": {
@@ -702,6 +1170,43 @@
         "title": "ChunkRead",
         "type": "object"
       },
+      "CodedErrorDetailRead": {
+        "description": "One coded refusal detail: the closed code, and its sentence when it has one.",
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "CodedErrorDetailRead",
+        "type": "object"
+      },
+      "CodedErrorRead": {
+        "description": "The coded refusals' body create inherits from the kernel (409/502/503).\n\nThe shape carries the create door's coded refusals:\n``NotConfiguredError`` (409 ``llm-not-configured``/``ai-disabled``, no\nprovider call ran), ``ProposalProviderError`` (502 ``provider-error``)\nand ``KeyUnavailableError`` (503 ``key-unavailable``, the saved key\ncould not be retrieved — likewise no call ran). The proposal-specific\n409s carry their own detail models above.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/CodedErrorDetailRead"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "CodedErrorRead",
+        "type": "object"
+      },
       "CodedSentenceDetail": {
         "description": "The coded refusal's facts with their sentence: the code and, when\nthe refusal carries one, its sentence — the search door's other\nrefusals (not-configured, the user's own AI switch, the lost key).\nThe code set is closed so the mismatch answer cannot slip through\nthis branch without its widths.",
         "properties": {
@@ -925,6 +1430,107 @@
           "detail"
         ],
         "title": "DefaultProfileRefusal",
+        "type": "object"
+      },
+      "DiffHunkRead": {
+        "description": "One derived paragraph hunk between two texts (design 5.3A).\n\n``kind`` is one of equal/delete/insert/replace, over the normal\nforms; ``old_texts``/``new_texts`` are the stored block texts the\nhunk covers. ``word_pairs`` carries the token highlight only for a\nreplace hunk: one list per paired paragraph (paired by position\ninside the hunk), each a list of token pairs. It is null for every\nother kind, over the per-paragraph token cap, over the total\nword-diff budget, on a replace run that is not cleanly 1:1, on a\ndissimilar pair (below the similarity threshold), and where\nstored and normal token counts cannot be mapped by position (a\nlist block's markers) -- the hunk then reads as an honest\nparagraph-level replace, never a partial token diff.",
+        "properties": {
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "new_end": {
+            "title": "New End",
+            "type": "integer"
+          },
+          "new_start": {
+            "title": "New Start",
+            "type": "integer"
+          },
+          "new_texts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "New Texts",
+            "type": "array"
+          },
+          "old_end": {
+            "title": "Old End",
+            "type": "integer"
+          },
+          "old_start": {
+            "title": "Old Start",
+            "type": "integer"
+          },
+          "old_texts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Old Texts",
+            "type": "array"
+          },
+          "word_pairs": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "$ref": "#/components/schemas/DiffWordPairRead"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Word Pairs"
+          }
+        },
+        "required": [
+          "kind",
+          "old_start",
+          "old_end",
+          "new_start",
+          "new_end",
+          "old_texts",
+          "new_texts"
+        ],
+        "title": "DiffHunkRead",
+        "type": "object"
+      },
+      "DiffWordPairRead": {
+        "description": "One token pair inside a changed paragraph pair (design 5.3A).\n\n``kind`` is the token opcode the NORMAL-form diff decided\n(equal/replace/insert/delete) -- the face marks from it, never from\nstored-token equality, so a marker change on an unchanged word\n(``goodbye*`` -> ``goodbye`` inside an equal span) stays unmarked.\nThe tokens are the stored ones, markers included; an empty side is\na pure insertion/deletion token. ``*_sep_before`` is the stored\nwhitespace immediately before the token on that side, so the face\nrenders the paragraph's own line breaks instead of rejoining\ntokens with single spaces.",
+        "properties": {
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "new": {
+            "title": "New",
+            "type": "string"
+          },
+          "new_sep_before": {
+            "default": "",
+            "title": "New Sep Before",
+            "type": "string"
+          },
+          "old": {
+            "title": "Old",
+            "type": "string"
+          },
+          "old_sep_before": {
+            "default": "",
+            "title": "Old Sep Before",
+            "type": "string"
+          }
+        },
+        "required": [
+          "old",
+          "new",
+          "kind"
+        ],
+        "title": "DiffWordPairRead",
         "type": "object"
       },
       "DocumentEmptyBody": {
@@ -2301,6 +2907,7 @@
           "entity-type-required",
           "entity-type-unknown",
           "extraction-failed",
+          "hunk_already_decided",
           "job-lane-busy",
           "key-unavailable",
           "llm-not-configured",
@@ -2311,6 +2918,7 @@
           "order_mismatch",
           "output-profile",
           "prompt-refused",
+          "proposal-stale",
           "provider-auth",
           "provider-error",
           "provider-has-models",
@@ -2626,6 +3234,43 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "HunkAlreadyDecidedDetail": {
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode",
+            "default": "hunk_already_decided"
+          },
+          "hunk_id": {
+            "format": "uuid",
+            "title": "Hunk Id",
+            "type": "string"
+          },
+          "proposal_id": {
+            "format": "uuid",
+            "title": "Proposal Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "proposal_id",
+          "hunk_id"
+        ],
+        "title": "HunkAlreadyDecidedDetail",
+        "type": "object"
+      },
+      "HunkAlreadyDecidedRead": {
+        "description": "The 409 body for a second decision on a decided hunk (exactly-once).",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/HunkAlreadyDecidedDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "HunkAlreadyDecidedRead",
+        "type": "object"
+      },
       "ImportRefusalsRead": {
         "description": "The import's 422 body: a refused field, or the offending archive file.",
         "properties": {
@@ -2714,6 +3359,10 @@
           "relations_created": {
             "title": "Relations Created",
             "type": "integer"
+          },
+          "unanchored_comments": {
+            "title": "Unanchored Comments",
+            "type": "integer"
           }
         },
         "required": [
@@ -2727,6 +3376,7 @@
           "entities_already_current",
           "relations_created",
           "relations_already_current",
+          "unanchored_comments",
           "conflicts",
           "metadata_conflicts",
           "normalizations"
@@ -4582,6 +5232,352 @@
         "title": "Proposal",
         "type": "object"
       },
+      "ProposalCreate": {
+        "description": "The rewrite-creation body: the selection, the instruction, the stamp.\n\n``passage`` is the canonical selection text exactly as it stands in the\nscene body — the server resolves it to its unique occurrence and stores\nthat occurrence as the proposal's base, so a passage that moved or now\noccurs twice refuses (409) instead of generating over a guess.\n``instruction`` is the writer's optional rewrite instruction (the chat\nquestion's 1-2000 bound, ``SceneContinue``'s own) — the explicit user\norigin the proposal records. ``expected_version`` is the flush-first\nscene stamp (the read's ``body_version``): creation is a\ncompare-and-swap at generation time. Accept, by contrast, carries no\nclient stamp — the proposal's stored stamp is the compare value there.",
+        "properties": {
+          "expected_version": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Expected Version",
+            "type": "string"
+          },
+          "instruction": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instruction"
+          },
+          "passage": {
+            "minLength": 1,
+            "title": "Passage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "passage",
+          "expected_version"
+        ],
+        "title": "ProposalCreate",
+        "type": "object"
+      },
+      "ProposalCreateResult": {
+        "description": "The creation answer: the stored proposal, or ``None`` for no change.\n\nA generation that returns the base passage unchanged diffs to zero\nhunks, and a proposal with no hunks is never stored (design section\n6): ``proposal`` is then null and the surface says so honestly instead\nof opening an empty panel.",
+        "properties": {
+          "proposal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProposalRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "proposal"
+        ],
+        "title": "ProposalCreateResult",
+        "type": "object"
+      },
+      "ProposalHunkRead": {
+        "description": "One hunk as the panel reads it: its region, replacement and decision.\n\n``base_start``/``base_end`` offset into the proposal's ``base_passage``;\n``quote`` is that exact base segment (empty for a pure insertion), so\nthe base face needs no second derivation. ``replacement`` is the\nproposed canonical text, markers included, applied opaque on accept.",
+        "properties": {
+          "base_end": {
+            "title": "Base End",
+            "type": "integer"
+          },
+          "base_start": {
+            "title": "Base Start",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "ordinal": {
+            "title": "Ordinal",
+            "type": "integer"
+          },
+          "prefix": {
+            "title": "Prefix",
+            "type": "string"
+          },
+          "proposal_id": {
+            "format": "uuid",
+            "title": "Proposal Id",
+            "type": "string"
+          },
+          "quote": {
+            "title": "Quote",
+            "type": "string"
+          },
+          "replacement": {
+            "title": "Replacement",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "accepted",
+              "discarded"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "suffix": {
+            "title": "Suffix",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "proposal_id",
+          "ordinal",
+          "base_start",
+          "base_end",
+          "replacement",
+          "quote",
+          "prefix",
+          "suffix",
+          "status",
+          "decided_at",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "ProposalHunkRead",
+        "type": "object"
+      },
+      "ProposalRead": {
+        "description": "One proposal with its hunks: the panel's read model (contract 2.2).\n\n``body_version`` is the proposal's running compare-and-swap stamp — the\nscene stamp at generation, advanced by every accept this proposal\nmade. ``job_id``/``run_id``/``source_version_id`` ride as values (the\n2.1/2.4 seams) and are null until those contracts cover writing runs.",
+        "properties": {
+          "base_passage": {
+            "title": "Base Passage",
+            "type": "string"
+          },
+          "base_start": {
+            "title": "Base Start",
+            "type": "integer"
+          },
+          "body_version": {
+            "title": "Body Version",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "hunks": {
+            "items": {
+              "$ref": "#/components/schemas/ProposalHunkRead"
+            },
+            "title": "Hunks",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "instruction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instruction"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "model_config_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Config Hash"
+          },
+          "novel_id": {
+            "format": "uuid",
+            "title": "Novel Id",
+            "type": "string"
+          },
+          "prompt_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Version"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "scene_id": {
+            "format": "uuid",
+            "title": "Scene Id",
+            "type": "string"
+          },
+          "schema_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schema Version"
+          },
+          "source_version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Version Id"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "partially_applied",
+              "applied",
+              "discarded",
+              "stale"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "novel_id",
+          "scene_id",
+          "kind",
+          "status",
+          "body_version",
+          "base_passage",
+          "base_start",
+          "instruction",
+          "prompt_version",
+          "schema_version",
+          "model_config_hash",
+          "job_id",
+          "run_id",
+          "source_version_id",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "ProposalRead",
+        "type": "object"
+      },
+      "ProposalStaleDetail": {
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode",
+            "default": "proposal-stale"
+          },
+          "proposal_id": {
+            "format": "uuid",
+            "title": "Proposal Id",
+            "type": "string"
+          },
+          "scene": {
+            "$ref": "#/components/schemas/app__capabilities__writing__schemas__SceneRead"
+          }
+        },
+        "required": [
+          "proposal_id",
+          "scene"
+        ],
+        "title": "ProposalStaleDetail",
+        "type": "object"
+      },
+      "ProposalStaleRead": {
+        "description": "The 409 body for a stale accept: the stored scene the proposal raced.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/ProposalStaleDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "ProposalStaleRead",
+        "type": "object"
+      },
       "ProposedRelation": {
         "description": "One proposed relation, with the provenance the server decided.",
         "properties": {
@@ -5952,6 +6948,230 @@
         "title": "SceneAggregateUpdate",
         "type": "object"
       },
+      "SceneCommentCreate": {
+        "description": "The comment-create body: the remark, and for a passage comment the\nselected plain text plus its surrounding context.\n\n``quote`` absent (or blank) is a scene-level comment: only the cited\nversion binds it. ``context_before``/``context_after`` are\ndisambiguation inputs only -- the resolver folds them against the\ncited text, and the server cuts and stores its own 32-char context;\nthe client's words are never stored truth. The caps are the schema's:\n``quote`` at the kernel's ``MAX_QUOTE_LENGTH`` (2000), ``body`` at\n10000 chars, an empty body refused. The context fields cap at 64\nchars: exactly the shipped client's selection window\n(``SELECTION_CONTEXT_CHARACTERS`` in the writing web anchor map),\ntwice the 32-char context the server cuts and stores -- anything\nlonger has no legitimate producer and only costs resolver fold work.",
+        "properties": {
+          "body": {
+            "maxLength": 10000,
+            "minLength": 1,
+            "title": "Body",
+            "type": "string"
+          },
+          "context_after": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context After"
+          },
+          "context_before": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context Before"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote"
+          }
+        },
+        "required": [
+          "body"
+        ],
+        "title": "SceneCommentCreate",
+        "type": "object"
+      },
+      "SceneCommentRead": {
+        "description": "One scene comment as the panel reads it: both state axes, the\ncited anchor, and the derived ``scene_moved``.\n\n``anchor_state``/``checked_*`` are NULL for a scene-level comment.\n``scene_moved`` is derived on read for scene-level comments (live\nhash beside the cited hash) -- never a stored verdict, and always\nfalse for a passage comment, whose anchor verdict is its own axis.",
+        "properties": {
+          "anchor_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anchor State"
+          },
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "checked_end_n": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked End N"
+          },
+          "checked_start_n": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked Start N"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "end_n": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End N"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "novel_id": {
+            "format": "uuid",
+            "title": "Novel Id",
+            "type": "string"
+          },
+          "prefix": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prefix"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote"
+          },
+          "scene_id": {
+            "format": "uuid",
+            "title": "Scene Id",
+            "type": "string"
+          },
+          "scene_moved": {
+            "default": false,
+            "title": "Scene Moved",
+            "type": "boolean"
+          },
+          "scene_version_id": {
+            "format": "uuid",
+            "title": "Scene Version Id",
+            "type": "string"
+          },
+          "start_n": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start N"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "suffix": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suffix"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "scene_id",
+          "novel_id",
+          "scene_version_id",
+          "body",
+          "state",
+          "quote",
+          "prefix",
+          "suffix",
+          "start_n",
+          "end_n",
+          "anchor_state",
+          "checked_start_n",
+          "checked_end_n",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "SceneCommentRead",
+        "type": "object"
+      },
+      "SceneCommentUpdate": {
+        "description": "The comment-edit body: the remark's new wording, nothing else.\n\nThe cited half (version, quote, context, offsets) never moves on a\npatch -- only ``body`` rides here.",
+        "properties": {
+          "body": {
+            "maxLength": 10000,
+            "minLength": 1,
+            "title": "Body",
+            "type": "string"
+          }
+        },
+        "required": [
+          "body"
+        ],
+        "title": "SceneCommentUpdate",
+        "type": "object"
+      },
       "SceneConflictDetail": {
         "properties": {
           "code": {
@@ -6074,6 +7294,52 @@
           }
         },
         "title": "SceneCreate",
+        "type": "object"
+      },
+      "SceneDiffRead": {
+        "description": "The derived diff between one version and another text (design 6.2).\n\nNothing here is stored: the hunks are computed on read from the two\ntexts. Over the paragraph cap the answer refuses honestly --\n``too_large`` with no hunks and null counts, never a truncated\ndiff dressed as a whole one; the counts are null then because they\nwere not measured, not because they measured zero. A replace hunk\ncounts its old paragraphs removed and its new ones added.",
+        "properties": {
+          "hunks": {
+            "items": {
+              "$ref": "#/components/schemas/DiffHunkRead"
+            },
+            "title": "Hunks",
+            "type": "array"
+          },
+          "paragraphs_added": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paragraphs Added"
+          },
+          "paragraphs_removed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paragraphs Removed"
+          },
+          "too_large": {
+            "default": false,
+            "title": "Too Large",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "hunks",
+          "paragraphs_added",
+          "paragraphs_removed"
+        ],
+        "title": "SceneDiffRead",
         "type": "object"
       },
       "SceneOrderMismatchDetail": {
@@ -6199,6 +7465,25 @@
           "included"
         ],
         "title": "ScenePassageRead",
+        "type": "object"
+      },
+      "SceneRestore": {
+        "description": "The restore body: the flushed live prose stamp as the CAS guard.\n\n``expected_version`` is the live scene's ``body_version`` the caller\nflushed its document to (design 6.2): carried, a moved stamp refuses\nthe restore as a 409 carrying the stored scene; absent is the\nexplicit overwrite, the update door's own rule.",
+        "properties": {
+          "expected_version": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Version"
+          }
+        },
+        "title": "SceneRestore",
         "type": "object"
       },
       "SceneSplitCreate": {
@@ -6426,6 +7711,186 @@
           "title"
         ],
         "title": "SceneUpsert",
+        "type": "object"
+      },
+      "SceneVersionCreate": {
+        "description": "The manual-snapshot body: the author's optional word on the moment.",
+        "properties": {
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          }
+        },
+        "title": "SceneVersionCreate",
+        "type": "object"
+      },
+      "SceneVersionDetailRead": {
+        "description": "One version whole: its metadata plus the stored text it keeps.",
+        "properties": {
+          "char_count": {
+            "title": "Char Count",
+            "type": "integer"
+          },
+          "content_hash": {
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_live": {
+            "default": false,
+            "title": "Is Live",
+            "type": "boolean"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "novel_id": {
+            "format": "uuid",
+            "title": "Novel Id",
+            "type": "string"
+          },
+          "restored_from_version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Restored From Version Id"
+          },
+          "scene_id": {
+            "format": "uuid",
+            "title": "Scene Id",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "scene_id",
+          "novel_id",
+          "kind",
+          "label",
+          "restored_from_version_id",
+          "char_count",
+          "content_hash",
+          "created_at",
+          "text"
+        ],
+        "title": "SceneVersionDetailRead",
+        "type": "object"
+      },
+      "SceneVersionRead": {
+        "description": "One version's history metadata -- the list shape, without its text.\n\n``is_live`` is derived by hash equality against the live scene,\nnever by list position: several rows may carry the live text\n(A-B-A), and only the hash says which text the scene holds now.",
+        "properties": {
+          "char_count": {
+            "title": "Char Count",
+            "type": "integer"
+          },
+          "content_hash": {
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_live": {
+            "default": false,
+            "title": "Is Live",
+            "type": "boolean"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "novel_id": {
+            "format": "uuid",
+            "title": "Novel Id",
+            "type": "string"
+          },
+          "restored_from_version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Restored From Version Id"
+          },
+          "scene_id": {
+            "format": "uuid",
+            "title": "Scene Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "scene_id",
+          "novel_id",
+          "kind",
+          "label",
+          "restored_from_version_id",
+          "char_count",
+          "content_hash",
+          "created_at"
+        ],
+        "title": "SceneVersionRead",
         "type": "object"
       },
       "SearchHit": {
@@ -8687,6 +10152,474 @@
         "title": "ValidationItem",
         "type": "object"
       },
+      "VoiceProfileRead": {
+        "description": "The character subject's row (contract 2.3): the kernel's one row\nshape — the shared core, the psychological block and the provenance\n— with the entity/novel scope fields. The field block lives once in\nthe kernel contract (``voice_profile_schemas``); this seam keeps its\nown component name on the wire.",
+        "properties": {
+          "address_forms": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address Forms"
+          },
+          "analysis_run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Analysis Run Id"
+          },
+          "catchphrases": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Catchphrases",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "diction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diction"
+          },
+          "entity_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Id"
+          },
+          "evidence_span_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Evidence Span Ids",
+            "type": "array"
+          },
+          "example_lines": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Example Lines",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "lie": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lie"
+          },
+          "narrative_person": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Narrative Person"
+          },
+          "narrator_distance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Narrator Distance"
+          },
+          "need": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Need"
+          },
+          "novel_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Novel Id"
+          },
+          "origin": {
+            "title": "Origin",
+            "type": "string"
+          },
+          "pov_habits": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pov Habits"
+          },
+          "prompt_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Key"
+          },
+          "prompt_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Version"
+          },
+          "rhythm_cadence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rhythm Cadence"
+          },
+          "shape_version": {
+            "title": "Shape Version",
+            "type": "string"
+          },
+          "speech_habits": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speech Habits"
+          },
+          "subject_kind": {
+            "title": "Subject Kind",
+            "type": "string"
+          },
+          "syntax_habits": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Syntax Habits"
+          },
+          "taboo_words": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Taboo Words",
+            "type": "array"
+          },
+          "tense": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tense"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          },
+          "want": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Want"
+          }
+        },
+        "required": [
+          "id",
+          "user_id",
+          "subject_kind",
+          "entity_id",
+          "novel_id",
+          "diction",
+          "syntax_habits",
+          "rhythm_cadence",
+          "speech_habits",
+          "address_forms",
+          "catchphrases",
+          "taboo_words",
+          "example_lines",
+          "want",
+          "need",
+          "lie",
+          "narrative_person",
+          "tense",
+          "pov_habits",
+          "narrator_distance",
+          "origin",
+          "prompt_key",
+          "prompt_version",
+          "shape_version",
+          "evidence_span_ids",
+          "analysis_run_id",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "VoiceProfileRead",
+        "type": "object"
+      },
+      "VoiceProfileUpdate": {
+        "description": "The character PATCH body: editable fields only, meta read-only.\n\nOrigin, prompt, shape, evidence and run facts are not carried here:\na client sending them changes nothing, and a user PATCH records\norigin=\"user\" (spec 5.4). The narrative-extension fields ARE carried\nso the service can refuse them for a character subject through the\nkernel validate_subject_fields rule (400), never silently ignore\nthem. model_fields_set tells a carried change from a missing one.\nThe field block is the kernel contract's\n(``voice_profile_schemas``); this seam keeps its own name.",
+        "properties": {
+          "address_forms": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address Forms"
+          },
+          "catchphrases": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Catchphrases"
+          },
+          "diction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diction"
+          },
+          "example_lines": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Example Lines"
+          },
+          "lie": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lie"
+          },
+          "narrative_person": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Narrative Person"
+          },
+          "narrator_distance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Narrator Distance"
+          },
+          "need": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Need"
+          },
+          "pov_habits": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pov Habits"
+          },
+          "rhythm_cadence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rhythm Cadence"
+          },
+          "speech_habits": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speech Habits"
+          },
+          "syntax_habits": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Syntax Habits"
+          },
+          "taboo_words": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taboo Words"
+          },
+          "tense": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tense"
+          },
+          "want": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Want"
+          }
+        },
+        "title": "VoiceProfileUpdate",
+        "type": "object"
+      },
       "WritingErrorRead": {
         "description": "The JSON body for missing resources and incomplete setup.",
         "properties": {
@@ -10244,6 +12177,148 @@
           }
         },
         "summary": "Add Relation",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
+    "/api/knowledge/entities/{entity_id}/voice-profile": {
+      "get": {
+        "description": "The character's voice profile row.\n\nReturn the row; raise HTTP 404 for an absent or unowned entity or when\nno profile exists yet (the UI renders the blank form), or HTTP 400 for\na non-character entity (D9).",
+        "operationId": "get_voice_profile_api_knowledge_entities__entity_id__voice_profile_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Entity Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceProfileRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Entity is not a character"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Entity or voice profile not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
+          }
+        },
+        "summary": "Get Voice Profile",
+        "tags": [
+          "knowledge"
+        ]
+      },
+      "patch": {
+        "description": "Upsert the character's voice profile from the carried fields.\n\nnovel_id is copied from the entity and immutable; meta is read-only\nand a user PATCH records origin=\"user\". Raise HTTP 404 for an absent\nor unowned entity, or HTTP 400 for a non-character entity or a\nnarrative-extension field on the character subject.",
+        "operationId": "update_voice_profile_api_knowledge_entities__entity_id__voice_profile_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Entity Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoiceProfileUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceProfileRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Non-character entity or a field the character subject may not carry"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeErrorRead"
+                }
+              }
+            },
+            "description": "Entity not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeValidationBody"
+                }
+              }
+            },
+            "description": "A framework field list"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
+          }
+        },
+        "summary": "Update Voice Profile",
         "tags": [
           "knowledge"
         ]
@@ -14111,6 +16186,162 @@
         ]
       }
     },
+    "/api/settings/voice-profile": {
+      "get": {
+        "description": "The resolved author voice profile.\n\nResolution (spec A1): the novel's override row wins, else the user-wide\ndefault row. Raise HTTP 404 when neither stands yet (the UI renders the\nblank form), or when the named novel is absent or another user's.",
+        "operationId": "get_author_voice_profile_api_settings_voice_profile_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "novel_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Novel Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthorVoiceProfileRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "No voice profile at the resolved scope, or the novel is absent or another user's"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsValidationBody"
+                }
+              }
+            },
+            "description": "A framework field list"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
+          }
+        },
+        "summary": "Get Author Voice Profile",
+        "tags": [
+          "settings"
+        ]
+      },
+      "patch": {
+        "description": "Upsert the author voice profile at the addressed scope.\n\nAbsent novel_id writes the user-wide default; a novel_id writes that\nbook's override row. Meta is read-only and a user PATCH records\norigin=\"user\". Raise HTTP 404 for an absent or foreign novel, HTTP 400\nfor a psychological field on the author subject, and HTTP 409 before\nsetup.",
+        "operationId": "update_author_voice_profile_api_settings_voice_profile_patch",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "novel_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Novel Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthorVoiceProfileUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthorVoiceProfileRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "A field the author subject may not carry"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "The novel is absent or another user's"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsErrorRead"
+                }
+              }
+            },
+            "description": "Setup required"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsValidationBody"
+                }
+              }
+            },
+            "description": "A framework field list"
+          },
+          "500": {
+            "description": "A server fault answers 500, with no body the client reads"
+          }
+        },
+        "summary": "Update Author Voice Profile",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
     "/api/setup": {
       "post": {
         "operationId": "complete_api_setup_post",
@@ -15555,6 +17786,474 @@
         ]
       }
     },
+    "/api/writing/novels/{novel_id}/scenes/{scene_id}/proposals": {
+      "get": {
+        "description": "One scene's proposals in the requested state (default ``pending``), hunks included.",
+        "operationId": "list_proposals_api_writing_novels__novel_id__scenes__scene_id__proposals_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "novel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Novel Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "default": "pending",
+              "enum": [
+                "pending",
+                "partially_applied",
+                "applied",
+                "discarded",
+                "stale"
+              ],
+              "title": "Status",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProposalRead"
+                  },
+                  "title": "Response List Proposals Api Writing Novels  Novel Id  Scenes  Scene Id  Proposals Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Novel, scene, proposal or hunk not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Proposals",
+        "tags": [
+          "writing"
+        ]
+      },
+      "post": {
+        "description": "Generate a rewrite proposal over a passage and store its hunks.\n\nThe body carries the canonical selection text, the optional instruction\nand the flush-first ``expected_version`` stamp. Responds 201 with the\nstored proposal — or ``proposal: null`` when the generation returned\nthe passage unchanged (no hunks, nothing stored). HTTP 404 when the\nnovel or scene is absent or unowned (or the scene is not the novel's),\nHTTP 409 when the stamp moved or the passage does not resolve to\nexactly one occurrence, the coded 409 when no provider serves, and\nthe coded 503 when the saved provider key cannot be retrieved.",
+        "operationId": "create_proposal_api_writing_novels__novel_id__scenes__scene_id__proposals_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "novel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Novel Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposalCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalCreateResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Novel, scene, proposal or hunk not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SceneConflictRead"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WritingErrorRead"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CodedErrorRead"
+                    }
+                  ],
+                  "title": "Response 409 Create Proposal Api Writing Novels  Novel Id  Scenes  Scene Id  Proposals Post"
+                }
+              }
+            },
+            "description": "Three coded/plain refusals share this status: a moved stamp (scene_conflict, detail.scene carries the stored copy); a passage that does not resolve to exactly one place in the scene body (plain detail sentence, no generation run); and no provider serving or AI switched off (coded llm-not-configured / ai-disabled)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorRead"
+                }
+              }
+            },
+            "description": "The rewrite provider died or refused mid-answer (provider-error)"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedErrorRead"
+                }
+              }
+            },
+            "description": "The saved provider key cannot be retrieved (key-unavailable); no call ran and nothing was booked"
+          }
+        },
+        "summary": "Create Proposal",
+        "tags": [
+          "writing"
+        ]
+      }
+    },
+    "/api/writing/novels/{novel_id}/scenes/{scene_id}/proposals/{proposal_id}/discard": {
+      "post": {
+        "description": "Discard the whole proposal: every pending hunk discarded at once.\n\nHousekeeping only — no scene text moves. The proposal lands ``applied``\nwhen at least one hunk was accepted, else ``discarded``.",
+        "operationId": "discard_proposal_api_writing_novels__novel_id__scenes__scene_id__proposals__proposal_id__discard_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "novel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Novel Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Proposal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Novel, scene, proposal or hunk not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Discard Proposal",
+        "tags": [
+          "writing"
+        ]
+      }
+    },
+    "/api/writing/novels/{novel_id}/scenes/{scene_id}/proposals/{proposal_id}/hunks/{hunk_id}/accept": {
+      "post": {
+        "description": "Accept one pending hunk: apply it to the scene under the proposal's stamp.\n\nThe request carries no client stamp — the server compares the\nproposal's stored stamp and writes through the scene's own\ncompare-and-swap. Responds with the updated scene read (new body and\nstamp). A decided hunk refuses 409 ``hunk_already_decided``; a stale\nproposal refuses 409 ``proposal-stale`` and changes no prose.",
+        "operationId": "accept_proposal_hunk_api_writing_novels__novel_id__scenes__scene_id__proposals__proposal_id__hunks__hunk_id__accept_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "novel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Novel Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Proposal Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "hunk_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Hunk Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/app__capabilities__writing__schemas__SceneRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Novel, scene, proposal or hunk not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ProposalStaleRead"
+                    },
+                    {
+                      "$ref": "#/components/schemas/HunkAlreadyDecidedRead"
+                    }
+                  ],
+                  "title": "Response 409 Accept Proposal Hunk Api Writing Novels  Novel Id  Scenes  Scene Id  Proposals  Proposal Id  Hunks  Hunk Id  Accept Post"
+                }
+              }
+            },
+            "description": "Two coded refusals share this status: the proposal is stale (proposal-stale — recorded stale, no scene text written, detail.scene carries the stored scene), or the hunk was already decided (hunk_already_decided — exactly-once)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Accept Proposal Hunk",
+        "tags": [
+          "writing"
+        ]
+      }
+    },
+    "/api/writing/novels/{novel_id}/scenes/{scene_id}/proposals/{proposal_id}/hunks/{hunk_id}/discard": {
+      "post": {
+        "description": "Discard one pending hunk and return the proposal with its recomputed status.\n\nA decided hunk refuses 409 ``hunk_already_decided``, the same rule as\naccept. Discard writes no scene text, so it stays allowed on a stale\nproposal.",
+        "operationId": "discard_proposal_hunk_api_writing_novels__novel_id__scenes__scene_id__proposals__proposal_id__hunks__hunk_id__discard_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "novel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Novel Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Proposal Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "hunk_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Hunk Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Novel, scene, proposal or hunk not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HunkAlreadyDecidedRead"
+                }
+              }
+            },
+            "description": "This hunk was already accepted or discarded — review is exactly-once"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Discard Proposal Hunk",
+        "tags": [
+          "writing"
+        ]
+      }
+    },
     "/api/writing/scenes/{scene_id}": {
       "delete": {
         "description": "Delete an owned scene; the survivors close the gap, renumbered\ncontiguously in the same transaction, and the novel's timestamp\nadvances. Always allowed — an empty chapter is a real state (D16).\n\nRaise HTTP 404 for an absent or unowned scene.",
@@ -15724,6 +18423,376 @@
           }
         },
         "summary": "Update Scene",
+        "tags": [
+          "writing"
+        ]
+      }
+    },
+    "/api/writing/scenes/{scene_id}/comments": {
+      "get": {
+        "description": "List an owned scene's comments in creation order, each with both\nstate axes and its derived ``scene_moved``; respond with HTTP 404\nwhen the scene is not found.",
+        "operationId": "list_scene_comments_api_writing_scenes__scene_id__comments_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SceneCommentRead"
+                  },
+                  "title": "Response List Scene Comments Api Writing Scenes  Scene Id  Comments Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Scene not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Scene Comments",
+        "tags": [
+          "writing"
+        ]
+      },
+      "post": {
+        "description": "Create a comment on an owned scene, citing its latest snapshot.\n\nA passage comment resolves its quote in the cited normal form with\nthe sent context as disambiguation inputs; an absent quote is a\nscene-level comment. Respond with HTTP 404 when the scene is absent\nor unowned, or HTTP 422 when the passage is not in the saved text or\nstays ambiguous -- nothing is written then.",
+        "operationId": "create_scene_comment_api_writing_scenes__scene_id__comments_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SceneCommentCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SceneCommentRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Scene not found"
+          },
+          "422": {
+            "description": "The passage is not in the saved text, or it is ambiguous even with the sent context (detail names the candidate count) -- select more text around the passage"
+          }
+        },
+        "summary": "Create Scene Comment",
+        "tags": [
+          "writing"
+        ]
+      }
+    },
+    "/api/writing/scenes/{scene_id}/comments/{comment_id}": {
+      "delete": {
+        "description": "Delete an owned comment of an owned scene; its cited version\nstands. Respond with HTTP 404 when the scene or comment is absent,\nunowned, or the comment belongs to another scene.",
+        "operationId": "delete_scene_comment_api_writing_scenes__scene_id__comments__comment_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "comment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Comment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Scene or comment not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Scene Comment",
+        "tags": [
+          "writing"
+        ]
+      },
+      "patch": {
+        "description": "Rewrite a comment's body; its cited anchor never moves. Respond\nwith HTTP 404 when the scene or comment is absent, unowned, or the\ncomment belongs to another scene.",
+        "operationId": "update_scene_comment_api_writing_scenes__scene_id__comments__comment_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "comment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Comment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SceneCommentUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SceneCommentRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Scene or comment not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Scene Comment",
+        "tags": [
+          "writing"
+        ]
+      }
+    },
+    "/api/writing/scenes/{scene_id}/comments/{comment_id}/reopen": {
+      "post": {
+        "description": "Reopen a resolved comment -- only ``state`` flips back to open.\nRespond with HTTP 404 as the patch door.",
+        "operationId": "reopen_scene_comment_api_writing_scenes__scene_id__comments__comment_id__reopen_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "comment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Comment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SceneCommentRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Scene or comment not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reopen Scene Comment",
+        "tags": [
+          "writing"
+        ]
+      }
+    },
+    "/api/writing/scenes/{scene_id}/comments/{comment_id}/resolve": {
+      "post": {
+        "description": "Mark a comment editorially resolved -- only ``state`` flips;\nthe anchor verdict stands. Respond with HTTP 404 as the patch door.",
+        "operationId": "resolve_scene_comment_api_writing_scenes__scene_id__comments__comment_id__resolve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "comment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Comment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SceneCommentRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Scene or comment not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resolve Scene Comment",
         "tags": [
           "writing"
         ]
@@ -16140,6 +19209,347 @@
           }
         },
         "summary": "Undo Scene Split",
+        "tags": [
+          "writing"
+        ]
+      }
+    },
+    "/api/writing/scenes/{scene_id}/versions": {
+      "get": {
+        "description": "List an owned scene's version history, newest first, metadata only\n(kind, label, char_count, time, the hash-derived live flag); respond\nwith HTTP 404 when the scene is not found.",
+        "operationId": "list_scene_versions_api_writing_scenes__scene_id__versions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SceneVersionRead"
+                  },
+                  "title": "Response List Scene Versions Api Writing Scenes  Scene Id  Versions Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Scene not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Scene Versions",
+        "tags": [
+          "writing"
+        ]
+      },
+      "post": {
+        "description": "Snapshot the live body as a manual version, with an optional label.\n\nUnchanged text answers the latest row instead of duplicating it.\nRespond with HTTP 404 when the scene is absent or unowned.",
+        "operationId": "create_scene_version_api_writing_scenes__scene_id__versions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SceneVersionCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SceneVersionRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Scene not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Scene Version",
+        "tags": [
+          "writing"
+        ]
+      }
+    },
+    "/api/writing/scenes/{scene_id}/versions/{version_id}": {
+      "get": {
+        "description": "Return one version's stored text under its scene; respond with\nHTTP 404 when the scene is absent or unowned, or the version is not\nthis scene's.",
+        "operationId": "get_scene_version_api_writing_scenes__scene_id__versions__version_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SceneVersionDetailRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Scene or version not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Scene Version",
+        "tags": [
+          "writing"
+        ]
+      }
+    },
+    "/api/writing/scenes/{scene_id}/versions/{version_id}/diff": {
+      "get": {
+        "description": "Return the derived paragraph diff of one version against another\nversion of the same scene or against the saved live body\n(``against=live``; the read never flushes). Respond with HTTP 404\nwhen the scene is absent or unowned, or either version is not this\nscene's. Over the paragraph cap the answer is the too-large shape\n(no hunks, null counts), never a truncated diff.",
+        "operationId": "diff_scene_version_api_writing_scenes__scene_id__versions__version_id__diff_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "against",
+            "required": true,
+            "schema": {
+              "title": "Against",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SceneDiffRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Scene or version not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Diff Scene Version",
+        "tags": [
+          "writing"
+        ]
+      }
+    },
+    "/api/writing/scenes/{scene_id}/versions/{version_id}/restore": {
+      "post": {
+        "description": "Restore one version whole as one edit, answering the live scene.\n\nA carried ``expected_version`` that moved answers HTTP 409 with the\nstored scene and writes nothing; a version that is not this scene's\n(or another user's) answers HTTP 404. A successful restore writes\nthe body, appends a ``restore`` row naming its source, and touches\nno existing row.",
+        "operationId": "restore_scene_version_api_writing_scenes__scene_id__versions__version_id__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SceneRestore"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/app__capabilities__writing__schemas__SceneRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingErrorRead"
+                }
+              }
+            },
+            "description": "Scene or version not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SceneConflictRead"
+                }
+              }
+            },
+            "description": "A carried expected_version moved -- another writer saved the prose first; detail.scene carries the stored copy"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore Scene Version",
         "tags": [
           "writing"
         ]
