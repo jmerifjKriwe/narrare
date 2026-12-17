@@ -382,6 +382,8 @@
   "writing.shelf.menu.error.export": "The export could not be created — nothing lost.",
   "writing.shelf.menu.error.restore": "The book could not be restored — nothing lost.",
   "writing.shelf.menu.export": "Export",
+  "writing.shelf.menu.export.docx": "Word (DOCX)",
+  "writing.shelf.menu.export.zip": "Narrare archive (ZIP)",
   "writing.shelf.menu.lastExport": "Last export:",
   "writing.shelf.menu.restore": "Restore",
   "writing.shelf.menu.title": "Book options",

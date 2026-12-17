@@ -17,9 +17,10 @@ import { Spinner } from "./spinner";
  * of TreeMenu/ShelfQuickMenu beside the same walk; `portal` docks the
  * panel to the body (`below` with flip, `right` beside the trigger);
  * entries gain `busy` (disabled + `aria-busy` + spinner, out of the
- * walk), `checked` (radio semantics + indicator), `refCb` (the caller's
- * row handle) and `confirm` (the staged confirm stage); `content`
- * entries render bare. Face slots (`triggerClassName`, `panelClassName`,
+ * walk), `checked` (radio semantics + indicator), `expanded` (the
+ * disclosure state of an expander row, `aria-expanded`), `refCb` (the
+ * caller's row handle) and `confirm` (the staged confirm stage);
+ * `content` entries render bare. Face slots (`triggerClassName`, `panelClassName`,
  * `itemClassName`, `wrapperClassName`, `separatorClassName`,
  * `headerEntryClassName`, `metaClassName`, the four stage-chrome slots)
  * REPLACE their default strings so a migrated bespoke face stays
@@ -44,6 +45,11 @@ export type MenuEntry =
       /** Radio state: `menuitemradio` + `aria-checked` + the check
        *  indicator (the Menu's `checkedIndicator`, else the 14px check). */
       checked?: boolean;
+      /** Disclosure state: the row opens a nested list under itself
+       *  (ShelfQuickMenu's Export formats). Rendered as `aria-expanded`
+       *  on the row when given — `true`/`false` both announce; on every
+       *  other row the attribute stays absent. */
+      expanded?: boolean;
       /** The caller's handle on the row node (focus-restore, etc.). An
        *  inline `refCb` is called with `null` then the node on every
        *  re-render (React callback-ref semantics). */
@@ -600,6 +606,7 @@ export function Menu({
               type="button"
               role={role === "menu" ? (entry.checked !== undefined ? "menuitemradio" : "menuitem") : undefined}
               aria-checked={role === "menu" && entry.checked !== undefined ? entry.checked : undefined}
+              aria-expanded={entry.expanded}
               aria-busy={entry.busy || undefined}
               ref={(node) => {
                 itemRefs.current[index] = node;

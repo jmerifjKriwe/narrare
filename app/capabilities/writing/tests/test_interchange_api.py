@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
 import pytest
+from docx import Document
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import delete, text
 from starlette.datastructures import UploadFile
@@ -120,6 +121,93 @@ async def test_export_zip_round_trips() -> None:
         archive = parse_archive(open_zip(response.content))
         assert archive.title == "Der Nebel"
         assert [chapter.title for chapter in archive.chapters] == ["Erstes Kapitel"]
+
+
+async def test_export_docx_answers_word_bytes_with_chapter_heading() -> None:
+    """mode=docx answers the Word media type named <slug>.docx; the bytes
+    reopen as a manuscript whose Heading 1 is the chapter (D1 mirror)."""
+    async with _client() as client:
+        novel_id = await _create_novel(client, "Der Nebel", chapter="Erstes Kapitel")
+
+        response = await client.post(
+            f"/api/writing/novels/{novel_id}/export", json={"mode": "docx"}
+        )
+
+        assert response.status_code == 200
+        assert response.headers["content-type"] == (
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        )
+        assert response.headers["content-disposition"] == 'attachment; filename="der-nebel.docx"'
+        document = Document(io.BytesIO(response.content))
+        assert document.core_properties.title == "Der Nebel"
+        headings: list[tuple[str, str]] = []
+        for paragraph in document.paragraphs:
+            name = paragraph.style.name if paragraph.style is not None else None
+            if name is not None and name.startswith("Heading"):
+                headings.append((name, paragraph.text))
+        assert headings == [("Heading 1", "Erstes Kapitel")]
+
+
+async def test_docx_export_records_the_timestamp() -> None:
+    """A DOCX export leaves the same trace as the ZIP delivery."""
+    async with _client() as client:
+        novel_id = await _create_novel(client, "Der Nebel", chapter="Erstes Kapitel")
+        before = await client.get(f"/api/writing/novels/{novel_id}")
+        assert before.json()["last_exported_at"] is None
+
+        exported = await client.post(
+            f"/api/writing/novels/{novel_id}/export", json={"mode": "docx"}
+        )
+        assert exported.status_code == 200
+
+        after = await client.get(f"/api/writing/novels/{novel_id}")
+        assert after.json()["last_exported_at"] is not None
+
+
+async def test_a_failing_docx_writer_stamps_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A rendering error leaves the trace NULL: the stamp follows the bytes,
+    never precedes them."""
+
+    def failing_writer(archive: object) -> bytes:
+        raise RuntimeError("render failed")
+
+    monkeypatch.setattr("app.capabilities.writing.interchange.write_docx", failing_writer)
+    async with _client() as client:
+        novel_id = await _create_novel(client, "Der Nebel", chapter="Erstes Kapitel")
+
+        with pytest.raises(RuntimeError, match="render failed"):
+            # The ASGI transport carries the unhandled error to the test
+            # instead of a 500 body — the row's truth is what the test pins.
+            await client.post(f"/api/writing/novels/{novel_id}/export", json={"mode": "docx"})
+
+        after = await client.get(f"/api/writing/novels/{novel_id}")
+        assert after.json()["last_exported_at"] is None
+
+
+async def test_unwired_export_modes_refuse_by_named_mode_and_stamp_nothing() -> None:
+    """ePub/PDF writers land in later tasks; until then the widened mode is a
+    named 422 on mode - never a 500, and no export trace is written."""
+    async with _client() as client:
+        novel_id = await _create_novel(client, "Der Nebel")
+
+        for mode in ("epub", "pdf"):
+            refused = await client.post(
+                f"/api/writing/novels/{novel_id}/export", json={"mode": mode}
+            )
+            assert refused.status_code == 422, (mode, refused.text)
+            detail = refused.json()["detail"]
+            assert ["body", "mode"] in [entry["loc"] for entry in detail]
+            assert mode in detail[0]["msg"]
+
+        after = await client.get(f"/api/writing/novels/{novel_id}")
+        assert after.json()["last_exported_at"] is None
+
+
+async def test_a_missing_novel_docx_export_is_404() -> None:
+    """mode=docx on an absent novel is the scoped 404, like ZIP."""
+    async with _client() as client:
+        missing = await client.post(f"/api/writing/novels/{uuid4()}/export", json={"mode": "docx"})
+        assert missing.status_code == 404
 
 
 async def test_export_path_writes_and_refuses_non_empty_target(tmp_path: Path) -> None:

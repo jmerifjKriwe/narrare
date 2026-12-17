@@ -136,7 +136,27 @@ function stubViewport(width: number, height: number) {
   };
 }
 
-describe("Menu extensions (busy, checked, content, roles)", () => {
+describe("Menu extensions (busy, checked, expanded, content, roles)", () => {
+  it("expanded entry: aria-expanded renders only on rows that carry it", () => {
+    render(
+      <Menu
+        label="Aktionen"
+        triggerLabel="Aktionen öffnen"
+        triggerContent={<span>du</span>}
+        items={[
+          { key: "a", label: "Alpha", expanded: false },
+          { key: "b", label: "Beta", expanded: true },
+          { key: "c", label: "Gamma" },
+        ]}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Aktionen öffnen" }));
+    // Both states announce; a row without the prop stays clean.
+    expect(screen.getByRole("menuitem", { name: "Alpha" }).getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByRole("menuitem", { name: "Beta" }).getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("menuitem", { name: "Gamma" }).getAttribute("aria-expanded")).toBeNull();
+  });
+
   it("busy entry: disabled + aria-busy + spinner + busyLabel, skipped by the walk", () => {
     render(
       <Menu

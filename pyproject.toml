@@ -24,6 +24,7 @@ dependencies = [
   "tokenizers>=0.23.3",
   "uvicorn[standard]>=0.54.0",
   "markdown-it-py>=4.2.0",
+  "python-docx>=1.1.2",
 ]
 
 [project.optional-dependencies]

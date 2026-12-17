@@ -4,6 +4,7 @@ verbatim moves; the shared session, repositories and setup guard stay in
 base.py.
 """
 
+import asyncio
 import contextlib
 import zlib
 from pathlib import Path
@@ -25,7 +26,9 @@ from app.kernel.interchange import (
     ArchiveTree,
     open_directory,
     open_zip,
+    serialize_archive,
     write_directory,
+    write_docx,
     zip_bytes,
 )
 from app.kernel.interchange import engine as interchange_engine
@@ -41,9 +44,14 @@ _ARCHIVE = "<archive>"
 
 class InterchangeMixin(WritingServiceBase):
     async def export_novel(
-        self, novel_id: UUID, mode: Literal["path", "zip"], path: str | None
+        self, novel_id: UUID, mode: Literal["path", "zip", "docx", "epub", "pdf"], path: str | None
     ) -> ExportDone | tuple[str, bytes]:
-        """Export one owned novel as a ZIP, or into a directory on disk.
+        """Export one owned novel as a download (ZIP/foreign) or to a directory.
+
+        The download modes share the engine build_novel_archive reading; the
+        ZIP serializes it, DOCX renders it. A mode whose writer has not landed
+        yet refuses by named field here, before any read, so an unwired
+        format is a 422, never a 500.
 
         `zip` returns the title's slug and the deterministic ZIP bytes; `path`
         writes the archive to the target — refusing an existing non-empty
@@ -51,18 +59,28 @@ class InterchangeMixin(WritingServiceBase):
         receipt. The kernel engine reads the rows and raises
         `NovelNotFoundError` for a missing or foreign novel, which becomes
         NotFoundError here; the transport's own failures are the caller's
-        named fields. Both deliveries leave the export's trace:
+        named fields. Every delivery leaves the export's trace:
         `last_exported_at` is written and committed only after the engine
         has read the rows and, in path mode, the directory write has
-        succeeded — the ZIP commits the stamp before the bytes are
+        succeeded — each download commits the stamp before its bytes are
         returned — so a refused or failed export sets nothing.
         """
+        if mode in ("epub", "pdf"):
+            raise FieldRefusedError(("mode",), f'export mode "{mode}" is not available yet')
         try:
-            slug, files = await interchange_engine.export_novel(
+            slug, archive = await interchange_engine.build_novel_archive(
                 self.session, self.user_id, novel_id
             )
         except interchange_engine.NovelNotFoundError:
             raise NotFoundError("novel not found") from None
+        if mode == "docx":
+            # The render is seconds-scale sync work on a big book; off the
+            # event loop, so unrelated requests keep moving while it runs.
+            payload = await asyncio.to_thread(write_docx, archive)
+            await self.novels.touch_exported(novel_id)
+            await self.session.commit()
+            return slug, payload
+        files = serialize_archive(archive)
         if mode == "zip":
             payload = zip_bytes(files)
             await self.novels.touch_exported(novel_id)

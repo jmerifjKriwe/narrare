@@ -39,6 +39,7 @@ the dark face clears the same axe WCAG A/AA floor the setup suite rides
 (``assert_accessible``).
 """
 
+import io
 import json
 import re
 import time
@@ -46,6 +47,7 @@ import zipfile
 from typing import TYPE_CHECKING, TypedDict
 
 import pytest
+from docx import Document
 from playwright.sync_api import Page, Route, expect
 
 from app.capabilities.writing.e2e.helpers import (
@@ -566,8 +568,10 @@ def test_export_lands_the_zip_and_stamps_the_menu(
     expect(menu.get_by_text(LAST_EXPORT, exact=True)).to_be_visible()
     expect(menu.get_by_text("—", exact=True)).to_be_visible()
 
+    # Export expands the format list first (draft Panel A); ZIP is its row.
+    menu.get_by_role("button", name=t("writing.shelf.menu.export")).click()
     with page.expect_download() as download_info:
-        menu.get_by_role("button", name=t("writing.shelf.menu.export")).click()
+        menu.get_by_role("button", name=t("writing.shelf.menu.export.zip")).click()
     download = download_info.value
     assert download.suggested_filename == "der-klang-des-eises.zip"
 
@@ -599,6 +603,49 @@ def test_export_lands_the_zip_and_stamps_the_menu(
     assert _rows(
         "SELECT last_exported_at IS NOT NULL FROM novels WHERE title = :t", {"t": KLANG}
     ) == [(True,)]
+
+
+def test_export_lands_the_docx_and_stamps_the_menu(
+    page: Page, installed: Stack, tmp_path: Path
+) -> None:
+    """Word (DOCX) downloads the real manuscript - Heading 1 the chapter,
+    Heading 2 the titled scene - named after the title's slug, and the
+    receipt stamps the row like the ZIP delivery does."""
+    novel = create_novel(KLANG, genre=KLANG_GENRE, blurb=KLANG_BLURB, target_words=80000)
+    chapter = create_chapter(str(novel["id"]), "Der erste Schnee")
+    write_scene(str(chapter["id"]), word_body(12), title="Erste Szene")
+    create_novel(WINTERHAUS)  # the hero; Klang stands in the grid with its menu
+
+    _goto_shelf(page)
+    menu = _open_card_menu(page, KLANG)
+
+    # Export expands the format list first (draft Panel A); DOCX is its row.
+    menu.get_by_role("button", name=t("writing.shelf.menu.export")).click()
+    with page.expect_download() as download_info:
+        menu.get_by_role("button", name=t("writing.shelf.menu.export.docx")).click()
+    download = download_info.value
+    assert download.suggested_filename == "der-klang-des-eises.docx"
+
+    # The artifact is the real manuscript: reopened with python-docx in-test,
+    # its headings are the chapter and the titled scene, core title carried.
+    artifact = tmp_path / "der-klang-des-eises.docx"
+    download.save_as(artifact)
+    document = Document(io.BytesIO(artifact.read_bytes()))
+    assert document.core_properties.title == KLANG
+    headings: list[tuple[str, str]] = []
+    for paragraph in document.paragraphs:
+        name = paragraph.style.name if paragraph.style is not None else None
+        if name is not None and name.startswith("Heading"):
+            headings.append((name, paragraph.text))
+    assert headings == [("Heading 1", "Der erste Schnee"), ("Heading 2", "Erste Szene")]
+    assert any("Silbe0" in paragraph.text for paragraph in document.paragraphs)
+
+    # The menu stays open and the export trace is on the row, set by the
+    # export alone.
+    expect(menu).to_be_visible()
+    row = get_novel(str(novel["id"]))
+    assert row["last_exported_at"] is not None
+    assert_accessible(page)
 
 
 def test_archive_confirm_leaves_and_wiederherstellen_returns(page: Page, installed: Stack) -> None:

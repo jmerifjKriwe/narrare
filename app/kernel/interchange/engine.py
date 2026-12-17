@@ -91,6 +91,7 @@ __all__ = [
     "ImportReport",
     "Normalization",
     "NovelNotFoundError",
+    "build_novel_archive",
     "export_novel",
     "import_archive",
     "join_scene_sequence",
@@ -110,13 +111,16 @@ def _metadata(tree: ArchiveTree) -> dict[str, Any]:
     return cast("dict[str, Any]", document)
 
 
-async def export_novel(
+async def build_novel_archive(
     session: AsyncSession, user_id: UUID, novel_id: UUID
-) -> tuple[str, dict[str, bytes]]:
-    """One novel as the interchange format: the title's slug and the files.
+) -> tuple[str, NovelArchive]:
+    """One owned novel as the shared archive reading: its slug and hub tree.
 
-    Scoped to the user; a novel that does not exist or belongs to someone
-    else raises `NovelNotFoundError` — the scoped absence is one answer.
+    This is the one read every export format shares — the ZIP serializes the
+    archive, the foreign writers (DOCX, later ePub/PDF) render it — so no
+    format re-reads the rows its own way. Scoped to the user; a novel that
+    does not exist or belongs to someone else raises `NovelNotFoundError`
+    — the scoped absence is one answer.
     """
     novel = await Novels(session, user_id).get(novel_id)
     if novel is None:
@@ -168,7 +172,19 @@ async def export_novel(
             for relation in edges
         ],
     )
-    return slugify(novel.title), serialize_archive(archive)
+    return slugify(novel.title), archive
+
+
+async def export_novel(
+    session: AsyncSession, user_id: UUID, novel_id: UUID
+) -> tuple[str, dict[str, bytes]]:
+    """One novel as the interchange format: the title's slug and the files.
+
+    The ZIP/path deliveries of the shared `build_novel_archive` reading;
+    signature and behavior are the pre-factor contract the tests pin.
+    """
+    slug, archive = await build_novel_archive(session, user_id, novel_id)
+    return slug, serialize_archive(archive)
 
 
 async def import_archive(

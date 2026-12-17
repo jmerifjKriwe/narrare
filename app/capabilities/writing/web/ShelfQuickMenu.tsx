@@ -28,8 +28,11 @@
  * and symbol only, the loss-free message, and „Erneut versuchen", which
  * re-runs the action; an archive retry reopens its confirm first, clears the
  * notice and dispatches nothing until that confirm acts (#1015). Export
- * keeps the menu open so the meta refetches; the ZIP lands through the
- * browser's download seam.
+ * expands the format list under its row (the export-formats draft, Panel
+ * A: ZIP, then DOCX; ePub/PDF join with their writers); choosing a format
+ * runs it with the Export row itself busy/disabled and the list closed
+ * (Panel B), the menu stays open so the meta refetches, and the file lands
+ * through the browser's download seam.
  *
  * Semantics: a non-modal dialog (`role="dialog"`, labelled, the trigger
  * `aria-haspopup`/`aria-expanded`/`aria-controls`); opening moves focus to
@@ -45,6 +48,7 @@
  *
  * Icon faces (spec §6.9): the draft's Material names pin concepts, the app
  * keeps its own glyphs — content_copy → copy, inventory_2 → archive,
+ * folder_zip → archive, description → document, expand_more → chevronDown,
  * unarchive → unarchive, more_vert → moreVert, download → export (the
  * pre-W0 export face), error_outline → warning (the set's failure face),
  * arrow/↺ → refresh; progress_activity is the shell's border spinner.
@@ -63,8 +67,10 @@ import { Menu, type MenuEntry } from "@shell/ui/menu";
 /** The meta line's date face — the draft's „14. Feb. 2026" grammar. */
 const DATE_OPTS = { day: "numeric", month: "short", year: "numeric" } as const;
 
-/** The four actions; archive and restore share the one PATCH. */
-type Action = "duplicate" | "export" | "archive" | "restore";
+/** The actions; archive and restore share the one PATCH. Export splits by
+ *  format (ZIP/DOCX today; ePub/PDF join when their writers land) - the
+ *  expander row itself only opens the format list (draft Panel A). */
+type Action = "duplicate" | "export-zip" | "export-docx" | "archive" | "restore";
 
 /**
  * Hand a blob to the browser as a download: a temporary anchor with the
@@ -99,6 +105,9 @@ export function ShelfQuickMenu({
   const [stagedKey, setStagedKey] = useState<string | null>(null);
   const [busy, setBusy] = useState<Action | null>(null);
   const [error, setError] = useState<Action | null>(null);
+  /** The export format list (draft Panel A): under the Export row, closed
+   *  by default and closed again while a format runs (draft Panel B). */
+  const [formatsOpen, setFormatsOpen] = useState(false);
   const triggerId = useId();
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const exportRowRef = useRef<HTMLButtonElement | null>(null);
@@ -127,6 +136,7 @@ export function ShelfQuickMenu({
   function close(returnFocus: boolean) {
     setMenuOpen(false);
     setStagedKey(null);
+    setFormatsOpen(false);
     if (returnFocus) document.getElementById(triggerId)?.focus();
   }
 
@@ -184,15 +194,19 @@ export function ShelfQuickMenu({
         },
         onError: fail,
       });
-    } else if (action === "export") {
-      exportNovel.mutate(novel.id, {
-        onSuccess: (data) => {
-          downloadBlob(data.blob, data.filename);
-          focusExportOnIdleRef.current = true;
-          setBusy(null);
+    } else if (action === "export-zip" || action === "export-docx") {
+      setFormatsOpen(false);
+      exportNovel.mutate(
+        { novelId: novel.id, format: action === "export-docx" ? "docx" : "zip" },
+        {
+          onSuccess: (data) => {
+            downloadBlob(data.blob, data.filename);
+            focusExportOnIdleRef.current = true;
+            setBusy(null);
+          },
+          onError: fail,
         },
-        onError: fail,
-      });
+      );
     } else {
       archive.mutate(
         { novelId: novel.id, archived: action === "archive" },
@@ -209,7 +223,8 @@ export function ShelfQuickMenu({
 
   const errorKey = {
     duplicate: "writing.shelf.menu.error.duplicate",
-    export: "writing.shelf.menu.error.export",
+    "export-zip": "writing.shelf.menu.error.export",
+    "export-docx": "writing.shelf.menu.error.export",
     archive: "writing.shelf.menu.error.archive",
     restore: "writing.shelf.menu.error.restore",
   } as const;
@@ -220,6 +235,7 @@ export function ShelfQuickMenu({
 
   const staged = stagedKey !== null;
   const busyAny = busy !== null;
+  const exportBusy = busy === "export-zip" || busy === "export-docx";
 
   /** One action row's label face — the draft's label geometry: the tone's
    *  icon span, then the label (the busy swap is the entry's busyLabel:
@@ -256,18 +272,50 @@ export function ShelfQuickMenu({
     {
       key: "export",
       label: rowLabel("export", "text-muted", t("writing.shelf.menu.export")),
-      busy: busy === "export",
+      busy: exportBusy,
       busyLabel: (
         <span className="font-medium text-foreground">{`${t("writing.shelf.menu.export")} …`}</span>
       ),
-      meta: busy === "export" ? t("writing.shelf.menu.wait") : undefined,
+      meta: exportBusy ? (
+        t("writing.shelf.menu.wait")
+      ) : (
+        <span
+          aria-hidden="true"
+          className={`inline-flex transition-transform ${formatsOpen ? "rotate-180" : ""}`}
+        >
+          <Icon name="chevronDown" size={14} />
+        </span>
+      ),
+      // The row discloses the format list: its state must reach assistive
+      // technology, not only the decorative chevron's rotation.
+      expanded: formatsOpen,
       disabled: busyAny,
       keepOpenOnSelect: true,
       refCb: (node) => {
         exportRowRef.current = node;
       },
-      onSelect: () => run("export"),
+      onSelect: () => setFormatsOpen((open) => !open),
     },
+    ...(formatsOpen && !exportBusy
+      ? [
+          {
+            key: "export-zip",
+            label: rowLabel("archive", "text-muted", t("writing.shelf.menu.export.zip")),
+            meta: <Icon name="export" size={14} />,
+            disabled: busyAny,
+            keepOpenOnSelect: true,
+            onSelect: () => run("export-zip"),
+          },
+          {
+            key: "export-docx",
+            label: rowLabel("document", "text-muted", t("writing.shelf.menu.export.docx")),
+            meta: <Icon name="export" size={14} />,
+            disabled: busyAny,
+            keepOpenOnSelect: true,
+            onSelect: () => run("export-docx"),
+          },
+        ]
+      : []),
     archived
       ? {
           key: "restore",
@@ -359,12 +407,22 @@ export function ShelfQuickMenu({
         separatorClassName="my-1 border-t border-rule"
         metaClassName="ml-auto text-meta text-muted"
         itemClassName={({ key, busy: rowBusy, disabled }) => {
+          // Draft Panel A: the format rows sit indented in the container
+          // tone under the opened Export row (the flat Menu rows carry the
+          // strip's face; no wrapper div exists between them).
+          if (key === "export-zip" || key === "export-docx") {
+            const stateClass = disabled ? "opacity-40" : "";
+            const edgeClass = key === "export-zip" ? "border-t border-rule" : "border-b border-rule";
+            return `ml-3 flex w-[calc(100%-0.75rem)] items-center gap-2.5 rounded-[var(--radius-sm)] ${edgeClass} bg-surface-container-low px-2.5 py-1.5 text-left text-meta text-foreground transition-colors hover:bg-surface-container ${stateClass} ${disabled ? "cursor-not-allowed" : ""} ${FOCUS}`;
+          }
           const toneClass =
             key === "restore"
               ? "bg-primary/5 font-medium text-primary hover:bg-primary/10"
               : key === "archive"
                 ? "text-secondary hover:bg-surface-container"
-                : "text-foreground hover:bg-surface-container";
+                : key === "export" && formatsOpen
+                  ? "bg-surface-container font-medium text-primary hover:bg-surface-container"
+                  : "text-foreground hover:bg-surface-container";
           const stateClass = rowBusy ? "bg-surface-container opacity-60" : disabled ? "opacity-40" : "";
           return `flex w-full items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-left text-label transition-colors ${toneClass} ${stateClass} ${disabled ? "cursor-not-allowed" : ""} ${FOCUS}`;
         }}
@@ -384,6 +442,7 @@ export function ShelfQuickMenu({
           // the menu is the reader's answer to it, so it never reappears
           // stale on the next close.
           if (next) setError(null);
+          if (!next) setFormatsOpen(false);
           setMenuOpen(next);
         }}
         stagedConfirmKey={stagedKey}

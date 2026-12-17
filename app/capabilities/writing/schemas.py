@@ -808,9 +808,14 @@ class ActivityRead(BaseModel):
 
 
 class ExportRequest(BaseModel):
-    """One export: into a directory on disk, or as a ZIP download."""
+    """One export: into a directory on disk, or as a download in one format.
 
-    mode: Literal["path", "zip"]
+    Path mode stays archive-only; the download modes are ZIP and the foreign
+    manuscript formats. A download mode whose writer has not landed yet is
+    refused by name at the service, never answered with a server error.
+    """
+
+    mode: Literal["path", "zip", "docx", "epub", "pdf"]
     path: str | None = None
 
 

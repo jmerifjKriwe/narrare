@@ -30,11 +30,14 @@ router = APIRouter(prefix="/api/writing", tags=["writing"])
     response_model=None,
     responses={
         200: {
-            "description": "Path receipt (JSON), or ZIP bytes with their download name",
+            "description": "Path receipt (JSON), or ZIP/DOCX bytes with their download name",
             "model": ExportDone,
             "content": {
                 "application/json": {"schema": {"$ref": "#/components/schemas/ExportDone"}},
                 "application/zip": {"schema": {"type": "string", "format": "binary"}},
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document": {
+                    "schema": {"type": "string", "format": "binary"}
+                },
             },
         },
         404: {"model": WritingErrorRead, "description": "Novel not found"},
@@ -48,24 +51,34 @@ router = APIRouter(prefix="/api/writing", tags=["writing"])
         },
         422: {
             "model": FieldRefusalsRead,
-            "description": ("A missing, unwritable or file target path, named in `detail[].loc`"),
+            "description": (
+                "A missing, unwritable or file target path, or a download "
+                "mode that is not available yet — named in `detail[].loc`"
+            ),
         },
     },
 )
 async def export_novel(
     novel_id: UUID, payload: ExportRequest, service: ServiceDep
 ) -> ExportDone | Response:
-    """Export an owned novel as a ZIP download or into a directory on disk.
+    """Export an owned novel as a ZIP or DOCX download or into a directory on disk.
 
-    The ZIP answer carries ``Content-Disposition: attachment`` named after the
-    title's slug; the path answer is the receipt: where it went and how much.
-    Respond with HTTP 404 for an absent or unowned novel, HTTP 409 when the
-    target exists and is non-empty, or HTTP 422 naming the field for a
-    missing, unwritable or file target path.
+    A download answer carries Content-Disposition: attachment named after the
+    title's slug with the format's extension; the path answer is the receipt:
+    where it went and how much. Respond with HTTP 404 for an absent or
+    unowned novel, HTTP 409 when the target exists and is non-empty, or
+    HTTP 422 naming the field for a missing, unwritable or file target path
+    or a download mode that is not available yet.
     """
     result = await service.export_novel(novel_id, payload.mode, payload.path)
     if isinstance(result, tuple):
         slug, data = result
+        if payload.mode == "docx":
+            return Response(
+                content=data,
+                media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                headers={"Content-Disposition": f'attachment; filename="{slug}.docx"'},
+            )
         return Response(
             content=data,
             media_type="application/zip",

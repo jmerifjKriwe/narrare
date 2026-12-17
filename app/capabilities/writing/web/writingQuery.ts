@@ -185,9 +185,12 @@ export function useDuplicateNovel(): UseMutationResult<Novel, Error, string> {
   });
 }
 
-/** The ZIP answer: the bytes for the browser's download seam, and the name
- *  the Content-Disposition proposed — or a neutral fallback. */
-export type ZipDownload = { blob: Blob; filename: string };
+/** The download answer: the bytes for the browser's download seam, and the
+ *  name the Content-Disposition proposed — or a neutral fallback. */
+export type ExportDownload = { blob: Blob; filename: string };
+
+/** A download format the shelf offers; ZIP stays the default. */
+export type ExportFormat = "zip" | "docx";
 
 /** The name inside `attachment; filename="…"`, when the header carries one. */
 function filenameFromDisposition(header: string | null): string | null {
@@ -196,32 +199,38 @@ function filenameFromDisposition(header: string | null): string | null {
 }
 
 /**
- * Exporting a novel as a ZIP download (the quick menu's Exportieren). The
- * endpoint answers two bodies under one URL — a JSON receipt for a path
- * export, ZIP bytes for a ZIP export — so the call reads the answer as a
- * blob (`parseAs`), never as the JSON receipt it is not; the typed client
- * stays the one door. The filename rides the Content-Disposition the server
- * names after the title's slug. Success invalidates the shelf family: every
- * export advances the row's `last_exported_at`, and the menu's meta line
- * reads it through that refetch. A refusal throws with its status (the ZIP
- * mode's failures are the absent book and the service's own refusals).
+ * Export a novel as a download in one format (the quick menu's Exportieren
+ * format list; ZIP is the default). The endpoint answers two bodies under
+ * one URL — a JSON receipt for a path export, download bytes for a download
+ * export — so the call reads the answer as a blob (`parseAs`), never as the
+ * JSON receipt it is not; the typed client stays the one door. The filename
+ * rides the Content-Disposition the server names after the title's slug.
+ * Success invalidates the shelf family: every export advances the row's
+ * `last_exported_at`, and the menu's meta line reads it through that
+ * refetch. A refusal throws with its status.
  */
-export function useExportNovel(): UseMutationResult<ZipDownload, Error, string> {
+export function useExportNovel(): UseMutationResult<
+  ExportDownload,
+  Error,
+  { novelId: string; format?: ExportFormat }
+> {
   return useMutation({
-    mutationFn: async (novelId: string) => {
+    mutationFn: async ({ novelId, format = "zip" }: { novelId: string; format?: ExportFormat }) => {
       const { data, error, response } = await client.POST("/api/writing/novels/{novel_id}/export", {
         params: { path: { novel_id: novelId } },
-        body: { mode: "zip" },
+        body: { mode: format },
         parseAs: "blob",
       });
       if (!response.ok || !data) throw refused("export refused", response, error);
-      // `parseAs: "blob"` reads the ZIP bytes at runtime; openapi-typesafe-fetch's
-      // init intersection widens the literal, so the inferred result still
-      // names the JSON receipt the ZIP answer is not — one cast at the
-      // boundary, the import upload's own precedent.
+      // `parseAs: "blob"` reads the download bytes at runtime;
+      // openapi-typesafe-fetch's init intersection widens the literal, so the
+      // inferred result still names the JSON receipt the download answer is
+      // not — one cast at the boundary, the import upload's own precedent.
       return {
         blob: data as unknown as Blob,
-        filename: filenameFromDisposition(response.headers.get("content-disposition")) ?? "export.zip",
+        filename:
+          filenameFromDisposition(response.headers.get("content-disposition")) ??
+          (format === "docx" ? "export.docx" : "export.zip"),
       };
     },
     onSuccess: () => {

@@ -1372,6 +1372,15 @@ function openMenu(title: string): HTMLElement {
   fireEvent.click(menuTriggerOf(title));
   return screen.getByRole("dialog");
 }
+/** Open the Export row's format list, then choose one format (draft Panel
+ *  A): the Export row expands, it does not export. */
+function chooseExportFormat(
+  dialog: HTMLElement,
+  formatKey: "writing.shelf.menu.export.zip" | "writing.shelf.menu.export.docx",
+): void {
+  fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, "writing.shelf.menu.export") }));
+  fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, formatKey) }));
+}
 /** The meta line's date face — the draft's „14. Feb. 2026" grammar. */
 const DATE_OPTS = { day: "numeric", month: "short", year: "numeric" } as const;
 const COPY = novelRow({
@@ -1555,7 +1564,7 @@ describe("the shelf — the quick menu opens with the draft's dialog discipline"
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
 
     const dialog = openMenu("Winterhaus");
-    fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, "writing.shelf.menu.export") }));
+    chooseExportFormat(dialog, "writing.shelf.menu.export.zip");
     await waitFor(() => expect(api.POST).toHaveBeenCalled());
     // Busy row copy (pre-swap pin): the caller's ellipsis label and the
     // waiting meta word stand on the acting row.
@@ -1563,6 +1572,7 @@ describe("the shelf — the quick menu opens with the draft's dialog discipline"
     expect(busyRow.textContent).toContain(`${catalogText(de, "writing.shelf.menu.export")} …`);
     expect(busyRow.textContent).toContain(catalogText(de, "writing.shelf.menu.wait"));
     expect(busyRow.hasAttribute("disabled")).toBe(true);
+    expect(busyRow.getAttribute("aria-busy")).toBe("true");
 
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.getByRole("dialog")).toBeTruthy();
@@ -1690,7 +1700,7 @@ describe("the shelf — export lands the artifact and refreshes the meta line", 
     novelsAnswer = async () => reply.get("/api/writing/novels", 200, [HERO, { ...SECOND, last_exported_at: "2026-11-15T12:00:00Z" }, THIRD, FOURTH]);
 
     const dialog = openMenu("Winterhaus");
-    fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, "writing.shelf.menu.export") }));
+    chooseExportFormat(dialog, "writing.shelf.menu.export.zip");
     await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalledWith(blob));
     expect(downloadedName).toBe("winterhaus.zip");
     expect(HTMLAnchorElement.prototype.click).toHaveBeenCalled();
@@ -1706,13 +1716,68 @@ describe("the shelf — export lands the artifact and refreshes the meta line", 
     });
   });
 
+  it("Exportieren expands the format list without exporting; a second click collapses it", async () => {
+    renderShelf();
+    await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
+
+    const dialog = openMenu("Winterhaus");
+    const expander = within(dialog).getByRole("button", { name: catalogText(de, "writing.shelf.menu.export") });
+    // Default collapsed, and the disclosure's state is on the row for
+    // assistive technology, not only in the decorative chevron.
+    expect(expander.getAttribute("aria-expanded")).toBe("false");
+    expect(within(dialog).queryByRole("button", { name: catalogText(de, "writing.shelf.menu.export.zip") })).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: catalogText(de, "writing.shelf.menu.export.docx") })).toBeNull();
+    fireEvent.click(expander);
+    expect(expander.getAttribute("aria-expanded")).toBe("true");
+    // Draft Panel A: ZIP first, then DOCX (ePub/PDF join with their writers).
+    expect(within(dialog).getByRole("button", { name: catalogText(de, "writing.shelf.menu.export.zip") })).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: catalogText(de, "writing.shelf.menu.export.docx") })).toBeTruthy();
+    expect(api.POST).not.toHaveBeenCalledWith(
+      "/api/writing/novels/{novel_id}/export",
+      expect.anything(),
+    );
+    fireEvent.click(expander);
+    expect(expander.getAttribute("aria-expanded")).toBe("false");
+    expect(
+      within(dialog).queryByRole("button", { name: catalogText(de, "writing.shelf.menu.export.docx") }),
+    ).toBeNull();
+  });
+
+  it("export downloads the DOCX the server names and keeps the menu open", async () => {
+    const blob = new Blob(["docx-bytes"], {
+      type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    });
+    exportAnswer = async () => {
+      const answer = reply.post("/api/writing/novels/{novel_id}/export", 200, blob);
+      answer.response.headers.set("Content-Disposition", 'attachment; filename="winterhaus.docx"');
+      return answer;
+    };
+    let downloadedName = "";
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      downloadedName = this.download;
+    });
+    renderShelf();
+    await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
+
+    const dialog = openMenu("Winterhaus");
+    chooseExportFormat(dialog, "writing.shelf.menu.export.docx");
+    await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalledWith(blob));
+    expect(downloadedName).toBe("winterhaus.docx");
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(api.POST).toHaveBeenCalledWith("/api/writing/novels/{novel_id}/export", {
+      params: { path: { novel_id: SECOND.id } },
+      body: { mode: "docx" },
+      parseAs: "blob",
+    });
+  });
+
   it("a refused export names the loss-free error with a retry", async () => {
     exportAnswer = async () => reply.post("/api/writing/novels/{novel_id}/export", 404, { detail: "novel not found" });
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
 
     const dialog = openMenu("Winterhaus");
-    fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, "writing.shelf.menu.export") }));
+    chooseExportFormat(dialog, "writing.shelf.menu.export.zip");
     const alert = await within(cardOf("Winterhaus")).findByRole("alert");
     expect(alert.textContent).toContain(catalogText(de, "writing.shelf.menu.error.export"));
     const retry = within(alert).getByRole("button", { name: catalogText(de, "writing.shelf.error.retry") });
@@ -1980,7 +2045,7 @@ describe("the shelf — the quick menu's review fixes", () => {
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
 
     const dialog = openMenu("Winterhaus");
-    fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, "writing.shelf.menu.export") }));
+    chooseExportFormat(dialog, "writing.shelf.menu.export.zip");
     await waitFor(() => expect(api.POST).toHaveBeenCalled());
     expect(screen.getByRole("dialog")).toBeTruthy();
 
@@ -2026,7 +2091,7 @@ describe("the shelf — the quick menu's review fixes", () => {
 
     const dialog = openMenu("Winterhaus");
     const exportRow = within(dialog).getByRole("button", { name: catalogText(de, "writing.shelf.menu.export") });
-    fireEvent.click(exportRow);
+    chooseExportFormat(dialog, "writing.shelf.menu.export.zip");
     await waitFor(() => expect(api.POST).toHaveBeenCalled());
     // The row is disabled while busy; the browser drops a disabled row's
     // focus to the body. jsdom neither auto-blurs nor blurs a disabled
@@ -2163,7 +2228,7 @@ describe("the shelf — the hero book acts through the same quick menu", () => {
     novelsAnswer = async () => reply.get("/api/writing/novels", 200, [{ ...HERO, last_exported_at: "2026-11-15T12:00:00Z" }, SECOND, THIRD, FOURTH]);
 
     const dialog = openHeroMenu();
-    fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, "writing.shelf.menu.export") }));
+    chooseExportFormat(dialog, "writing.shelf.menu.export.zip");
     await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalledWith(blob));
     expect(downloadedName).toBe("dead-signal.zip");
     expect(screen.getByRole("dialog")).toBeTruthy();
@@ -2322,7 +2387,7 @@ describe("the shelf — the hero book acts through the same quick menu", () => {
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
 
     const dialog = openHeroMenu();
-    fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, "writing.shelf.menu.export") }));
+    chooseExportFormat(dialog, "writing.shelf.menu.export.zip");
     await waitFor(() => expect(api.POST).toHaveBeenCalled());
     expect(screen.getByRole("dialog")).toBeTruthy();
 

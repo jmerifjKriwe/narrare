@@ -272,6 +272,38 @@ generate:
     uv run python -m scripts.export_openapi
     pnpm --dir web generate
 
+# Interchange image proof (contract 2.5 Task 1 hard gate): the production
+# image imports python-docx/lxml and saves/reopens a tiny DOCX. Wrap the
+# build in heavy-slot like every build: heavy-slot run "interchange-docx-proof" -- just interchange-docx-proof
+[group("Gates")]
+interchange-docx-proof:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    docker build -t narrare:interchange-proof .
+    # Shebang recipe: just runs the whole body as one script (a linewise
+    # recipe would run each heredoc line as its own shell command).
+    docker run -i --rm --entrypoint .venv/bin/python narrare:interchange-proof - <<'PY'
+    import io
+
+    import docx
+    import lxml
+    from docx import Document
+
+    d = Document()
+    d.core_properties.title = 'Proof'
+    d.add_heading('Chapter', 1)
+    p = d.add_paragraph('bold ')
+    r = p.add_run('run')
+    r.bold = True
+    b = io.BytesIO()
+    d.save(b)
+    b.seek(0)
+    d2 = Document(b)
+    assert d2.paragraphs[0].style.name == 'Heading 1'
+    assert any(run.bold for para in d2.paragraphs for run in para.runs)
+    print('DOCX_PROOF_OK', docx.__version__, lxml.__version__)
+    PY
+
 # Compares only the generated paths, so unrelated dirt in the working tree does
 # not matter. CI runs it on every PR and every nightly.
 # Regenerate and fail when the committed generated files differ.

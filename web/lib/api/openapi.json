@@ -3140,12 +3140,15 @@
         "type": "object"
       },
       "ExportRequest": {
-        "description": "One export: into a directory on disk, or as a ZIP download.",
+        "description": "One export: into a directory on disk, or as a download in one format.\n\nPath mode stays archive-only; the download modes are ZIP and the foreign\nmanuscript formats. A download mode whose writer has not landed yet is\nrefused by name at the service, never answered with a server error.",
         "properties": {
           "mode": {
             "enum": [
               "path",
-              "zip"
+              "zip",
+              "docx",
+              "epub",
+              "pdf"
             ],
             "title": "Mode",
             "type": "string"
@@ -20130,7 +20133,7 @@
     },
     "/api/writing/novels/{novel_id}/export": {
       "post": {
-        "description": "Export an owned novel as a ZIP download or into a directory on disk.\n\nThe ZIP answer carries ``Content-Disposition: attachment`` named after the\ntitle's slug; the path answer is the receipt: where it went and how much.\nRespond with HTTP 404 for an absent or unowned novel, HTTP 409 when the\ntarget exists and is non-empty, or HTTP 422 naming the field for a\nmissing, unwritable or file target path.",
+        "description": "Export an owned novel as a ZIP or DOCX download or into a directory on disk.\n\nA download answer carries Content-Disposition: attachment named after the\ntitle's slug with the format's extension; the path answer is the receipt:\nwhere it went and how much. Respond with HTTP 404 for an absent or\nunowned novel, HTTP 409 when the target exists and is non-empty, or\nHTTP 422 naming the field for a missing, unwritable or file target path\nor a download mode that is not available yet.",
         "operationId": "export_novel_api_writing_novels__novel_id__export_post",
         "parameters": [
           {
@@ -20162,6 +20165,12 @@
                   "$ref": "#/components/schemas/ExportDone"
                 }
               },
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.document": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
               "application/zip": {
                 "schema": {
                   "format": "binary",
@@ -20169,7 +20178,7 @@
                 }
               }
             },
-            "description": "Path receipt (JSON), or ZIP bytes with their download name"
+            "description": "Path receipt (JSON), or ZIP/DOCX bytes with their download name"
           },
           "404": {
             "content": {
@@ -20202,7 +20211,7 @@
                 }
               }
             },
-            "description": "A missing, unwritable or file target path, named in `detail[].loc`"
+            "description": "A missing, unwritable or file target path, or a download mode that is not available yet — named in `detail[].loc`"
           }
         },
         "summary": "Export Novel",
