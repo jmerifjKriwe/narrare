@@ -181,6 +181,74 @@ def test_shot_writes_only_a_selected_frame(tmp_path: Path) -> None:
     assert page.screenshots == [str(out / "27-causality.png")]
 
 
+class FakeEventPage:
+    """The page surface the browser-error recorder touches: its handlers."""
+
+    def __init__(self) -> None:
+        self.handlers: dict[str, Any] = {}
+
+    def on(self, event: str, handler: Any) -> None:
+        self.handlers[event] = handler
+
+
+class FakeConsoleMessage:
+    def __init__(self, kind: str, text: str) -> None:
+        self.type = kind
+        self.text = text
+
+
+def test_browser_error_recorder_collects_page_and_console_errors() -> None:
+    page = FakeEventPage()
+    watch = screenshots._watch_browser_errors  # pyright: ignore[reportPrivateUsage]
+    errors = watch(cast("Page", page))
+
+    page.handlers["pageerror"](TypeError("boom"))
+    page.handlers["console"](FakeConsoleMessage("error", "bang"))
+    page.handlers["console"](FakeConsoleMessage("warning", "hush"))
+
+    assert errors == ["pageerror: boom", "console.error: bang"]
+
+
+def test_browser_error_report_is_silent_when_clean_and_indented_when_not(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    report = screenshots._report_browser_errors  # pyright: ignore[reportPrivateUsage]
+    report([])
+    assert capsys.readouterr().err == ""
+
+    report(["pageerror: boom", "console.error: bang"])
+    assert capsys.readouterr().err == (
+        "browser errors during the capture:\n  pageerror: boom\n  console.error: bang\n"
+    )
+
+
+def test_capture_reports_browser_errors_only_when_it_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    page = FakeEventPage()
+    frames = [tmp_path / "frame.png"]
+
+    def passing(*_args: Any, **_kwargs: Any) -> list[Path]:
+        return frames
+
+    monkeypatch.setattr(screenshots, "_capture", passing)  # pyright: ignore[reportPrivateUsage]
+    runner = screenshots._capture_reporting_browser_errors  # pyright: ignore[reportPrivateUsage]
+
+    assert runner(cast("Page", page), tmp_path, cast("Any", None), cast("Any", None), ("", ""))
+    assert capsys.readouterr().err == ""
+
+    def failing(*_args: Any, **_kwargs: Any) -> list[Path]:
+        page.handlers["pageerror"](TypeError("masked"))
+        raise RuntimeError("capture failed")
+
+    monkeypatch.setattr(screenshots, "_capture", failing)
+    with pytest.raises(RuntimeError, match="capture failed"):
+        runner(cast("Page", page), tmp_path, cast("Any", None), cast("Any", None), ("", ""))
+    assert "pageerror: masked" in capsys.readouterr().err
+
+
 def test_capture_setup_basis_with_a_filtered_shot_appends_nothing(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

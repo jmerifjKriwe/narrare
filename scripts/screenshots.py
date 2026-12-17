@@ -1310,6 +1310,57 @@ def _capture_setup_basis(
     _append_written(written, _shot(page, out, "45-setup-basis", only=only))
 
 
+def _watch_browser_errors(page: Page) -> list[str]:
+    """Collect the page's uncaught errors and console errors as the capture runs.
+
+    A failing frame's traceback names only the locator that gave up; the
+    browser's own errors (an uncaught TypeError replaces the route with the
+    root error boundary) are otherwise invisible in the capture log. The
+    caller reports them when it fails, so a green run stays quiet.
+    """
+    errors: list[str] = []
+    page.on("pageerror", lambda error: errors.append(f"pageerror: {error}"))
+
+    def remember_console(message: ConsoleMessage) -> None:
+        if message.type == "error":
+            errors.append(f"console.error: {message.text}")
+
+    page.on("console", remember_console)
+    return errors
+
+
+def _report_browser_errors(errors: list[str]) -> None:
+    """Print the collected browser errors to stderr, one indented line each."""
+    if not errors:
+        return
+    print("browser errors during the capture:", file=sys.stderr)
+    for error in errors:
+        print(f"  {error}", file=sys.stderr)
+
+
+def _capture_reporting_browser_errors(
+    page: Page,
+    out: Path,
+    vendor: ChatVendor,
+    api: httpx.Client,
+    local_endpoint: tuple[str, str],
+    shots: Collection[str] | None = None,
+) -> list[Path]:
+    """Walk the frames; a failure names the browser's own errors too.
+
+    A failing frame's traceback names only the locator that gave up, so the
+    collected page and console errors are printed before the failure leaves.
+    A green walk reports nothing: a console error can be logged and be
+    irrelevant to the frame that passed.
+    """
+    errors = _watch_browser_errors(page)
+    try:
+        return _capture(page, out, vendor, api, local_endpoint, shots=shots)
+    except Exception:
+        _report_browser_errors(errors)
+        raise
+
+
 def capture(out: Path, shots: Collection[str] | None = None) -> list[Path]:
     """Boot the stack, seed a writer's novel, and write every frame.
 
@@ -1319,7 +1370,6 @@ def capture(out: Path, shots: Collection[str] | None = None) -> list[Path]:
     """
     out.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
-    browser_errors: list[str] = []
     try:
         with (
             chat_vendor() as vendor,
@@ -1361,17 +1411,6 @@ def capture(out: Path, shots: Collection[str] | None = None) -> list[Path]:
             ) as context,
         ):
             page = context.new_page()
-            # A failing frame's traceback names only the locator that gave up;
-            # the browser's own errors (an uncaught TypeError replaces the
-            # route with the root error boundary) are otherwise invisible in
-            # the capture log. Collect them and print them on the way out.
-            page.on("pageerror", lambda error: browser_errors.append(f"pageerror: {error}"))
-
-            def remember_console(message: ConsoleMessage) -> None:
-                if message.type == "error":
-                    browser_errors.append(f"console.error: {message.text}")
-
-            page.on("console", remember_console)
             # The transcript's stamp is the server's turn time, so the
             # browser clock alone cannot pin it; the fixed label is the one
             # clock the frame shows. The clock itself runs one hour ahead of
@@ -1398,13 +1437,9 @@ def capture(out: Path, shots: Collection[str] | None = None) -> list[Path]:
             _plant_contradiction(api, chapters[2])
             local_endpoint = _route_model(api, vendor)
 
-            written.extend(_capture(page, out, vendor, api, local_endpoint, shots=shots))
-    except Exception:
-        if browser_errors:
-            print("browser errors during the capture:", file=sys.stderr)
-            for error in browser_errors:
-                print(f"  {error}", file=sys.stderr)
-        raise
+            written.extend(
+                _capture_reporting_browser_errors(page, out, vendor, api, local_endpoint, shots)
+            )
     finally:
         # The shared Vite server outlives a pytest module by design; this
         # one-shot recipe must not leave it behind when a frame fails.
