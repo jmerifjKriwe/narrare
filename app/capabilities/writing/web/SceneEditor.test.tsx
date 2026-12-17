@@ -41,12 +41,20 @@ import { applyLocale } from "@shell/lib/locale";
 import { apiMock, reply } from "@shell/lib/test/api";
 import { catalogText, de, merged } from "@shell/lib/test/catalogs";
 
-import { buildSinkAccept, ghostTabAccepts, SceneEditor, sinkCreationFocusBlocked } from "./SceneEditor";
+import {
+  buildSinkAccept,
+  ghostTabAccepts,
+  rewritePopoverTop,
+  SceneEditor,
+  sinkCreationFocusBlocked,
+} from "./SceneEditor";
+import { BAR_GAP } from "./sinkPlugin";
 import { isSplitAcceleratorInput, modShortcutKey, splitDraftFromEditor, splitShortcutLabel } from "./SceneSplit";
 import { sceneDocFromText, sceneTextFromDoc } from "./sceneDoc";
 import { LeaveGuardDialog } from "./WorkspaceStates";
 import { useAutosave, AUTOSAVE_DELAY_MS } from "./useAutosave";
 import type { SinkProposal } from "./chat/chatSinkState";
+import type { RewriteOutcome, RewriteRequest } from "./proposals";
 import type { Continuation, ContinuationPhase, SinkController } from "./workspace";
 
 vi.mock("@shell/lib/api/client", () => ({
@@ -3959,5 +3967,419 @@ describe("the sink acceptance handling — dismiss-first, locks, keyboard, voice
     await waitFor(() => {
       expect(screen.getByTestId("sink-announcement").textContent).toBe("");
     });
+  });
+});
+
+describe("the rewrite door — selection-bar entry and instruction popover (2.2)", () => {
+  async function mountRewrite(
+    body: string,
+    props: { onRewrite?: (request: RewriteRequest) => Promise<RewriteOutcome>; sink?: SinkController } = {},
+  ) {
+    let instance: Editor | null = null;
+    render(
+      <SceneEditor
+        body={body}
+        onChange={() => {}}
+        label="Prosa"
+        onReady={(editor) => {
+          instance = editor;
+        }}
+        {...(props.onRewrite !== undefined ? { onRewrite: props.onRewrite } : {})}
+        {...(props.sink !== undefined ? { sink: props.sink } : {})}
+      />,
+    );
+    await screen.findByRole("textbox");
+    return editorOf(() => instance);
+  }
+
+  it("offers Rewrite only while a selection stands — and never without the page door", async () => {
+    const onRewrite = vi.fn(async (): Promise<RewriteOutcome> => ({ kind: "created" }));
+    const editor = await mountRewrite("Ein Satz zum Umschreiben.", { onRewrite });
+    // Empty caret: no entry (the bar itself stands away).
+    expect(screen.queryByTestId("rewrite-door")).toBeNull();
+    act(() => {
+      editor.commands.setTextSelection({ from: 1, to: 9 });
+    });
+    expect(screen.getByTestId("rewrite-door")).toBeTruthy();
+    expect(
+      within(screen.getByTestId("floating-format-bar")).getByRole("button", {
+        name: catalogText(de, "writing.workspace.proposals.rewrite"),
+      }),
+    ).toBeTruthy();
+    act(() => {
+      editor.commands.setTextSelection(1);
+    });
+    await waitFor(() => expect(screen.queryByTestId("rewrite-door")).toBeNull());
+
+    cleanup();
+    const bare = await mountRewrite("Ein Satz zum Umschreiben.");
+    act(() => {
+      bare.commands.setTextSelection({ from: 1, to: 9 });
+    });
+    await screen.findByTestId("floating-format-bar");
+    expect(screen.queryByTestId("rewrite-door")).toBeNull();
+  });
+
+  it("never competes with a standing sink proposal", async () => {
+    const sink: SinkController = {
+      proposal: sinkProposal(1, 10, "insert"),
+      canInsert: false,
+      canReplace: false,
+      propose: () => {},
+      dismiss: () => {},
+    };
+    const editor = await mountRewrite(SINK_BODY, {
+      onRewrite: async (): Promise<RewriteOutcome> => ({ kind: "created" }),
+      sink,
+    });
+    act(() => {
+      editor.commands.setTextSelection({ from: 1, to: 9 });
+    });
+    // The sink gate stands the whole floating bar down — Rewrite with it.
+    await waitFor(() => expect(screen.queryByTestId("floating-format-bar")).toBeNull());
+    expect(screen.queryByTestId("rewrite-door")).toBeNull();
+  });
+
+  it("popover: tone segment, instruction, cancel — then generate with the captured passage", async () => {
+    const onRewrite = vi.fn(async (_request: RewriteRequest): Promise<RewriteOutcome> => ({
+      kind: "created",
+    }));
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const editor = await mountRewrite("Ein Satz zum Umschreiben.", { onRewrite });
+    act(() => {
+      editor.commands.setTextSelection({ from: 1, to: 9 });
+    });
+    await user.click(screen.getByTestId("rewrite-door"));
+
+    const dialog = screen.getByRole("dialog", {
+      name: catalogText(de, "writing.workspace.proposals.rewriteSelection"),
+    });
+    expect(within(dialog).getByTestId("rewrite-tone-neutral")).toBeTruthy();
+    expect(within(dialog).getByTestId("rewrite-tone-laconic")).toBeTruthy();
+    const poetic = within(dialog).getByTestId("rewrite-tone-poetic");
+    expect(poetic.getAttribute("aria-pressed")).toBe("false");
+    await user.click(poetic);
+    expect(poetic.getAttribute("aria-pressed")).toBe("true");
+
+    // Cancel closes without asking the page.
+    await user.click(
+      within(dialog).getByRole("button", {
+        name: catalogText(de, "writing.workspace.proposals.cancel"),
+      }),
+    );
+    await waitFor(() => expect(screen.queryByTestId("rewrite-popover")).toBeNull());
+    expect(onRewrite).not.toHaveBeenCalled();
+
+    // Reopen (the selection stood through the popover), word the instruction,
+    // generate: the page receives the captured passage byte-exact.
+    await user.click(screen.getByTestId("rewrite-door"));
+    const reopened = screen.getByTestId("rewrite-popover");
+    await user.click(within(reopened).getByTestId("rewrite-tone-poetic"));
+    fireEvent.change(within(reopened).getByTestId("rewrite-instruction"), {
+      target: { value: "knapper formulieren" },
+    });
+    await user.click(
+      within(reopened).getByRole("button", {
+        name: catalogText(de, "writing.workspace.proposals.generate"),
+      }),
+    );
+    await waitFor(() =>
+      expect(onRewrite).toHaveBeenCalledWith({
+        passage: "Ein Satz",
+        tone: "poetic",
+        instruction: "knapper formulieren",
+      }),
+    );
+    await waitFor(() => expect(screen.queryByTestId("rewrite-popover")).toBeNull());
+  });
+
+  it("a no-change answer keeps the popover on its honest sentence", async () => {
+    const onRewrite = vi.fn(async (): Promise<RewriteOutcome> => ({ kind: "no-change" }));
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const editor = await mountRewrite("Ein Satz zum Umschreiben.", { onRewrite });
+    act(() => {
+      editor.commands.setTextSelection({ from: 1, to: 9 });
+    });
+    await user.click(screen.getByTestId("rewrite-door"));
+    await user.click(
+      within(screen.getByTestId("rewrite-popover")).getByRole("button", {
+        name: catalogText(de, "writing.workspace.proposals.generate"),
+      }),
+    );
+    const popover = await screen.findByTestId("rewrite-popover");
+    expect(
+      within(popover).getByText(catalogText(de, "writing.workspace.proposals.noChange")),
+    ).toBeTruthy();
+    await user.click(
+      within(popover).getByRole("button", {
+        name: catalogText(de, "writing.workspace.proposals.close"),
+      }),
+    );
+    await waitFor(() => expect(screen.queryByTestId("rewrite-popover")).toBeNull());
+  });
+
+  it("the popover falls with its selection — no stale passage over a new one", async () => {
+    const onRewrite = vi.fn(async (): Promise<RewriteOutcome> => ({ kind: "created" }));
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const editor = await mountRewrite("Ein Satz zum Umschreiben.", { onRewrite });
+    act(() => {
+      editor.commands.setTextSelection({ from: 1, to: 9 });
+    });
+    await user.click(screen.getByTestId("rewrite-door"));
+    expect(screen.getByTestId("rewrite-popover")).toBeTruthy();
+
+    // The selection collapses: the popover dies with its anchor instead of
+    // outliving it (and holding the ghost's capture down).
+    act(() => {
+      editor.commands.setTextSelection(1);
+    });
+    await waitFor(() => expect(screen.queryByTestId("rewrite-popover")).toBeNull());
+
+    // A new selection reopens the door — closed, with nothing carried over.
+    act(() => {
+      editor.commands.setTextSelection({ from: 10, to: 18 });
+    });
+    const door = await screen.findByTestId("rewrite-door");
+    expect(door.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByTestId("rewrite-popover")).toBeNull();
+
+    // Generate over the NEW selection: the old passage never resurfaces.
+    await user.click(door);
+    const popover = await screen.findByTestId("rewrite-popover");
+    await user.click(
+      within(popover).getByRole("button", {
+        name: catalogText(de, "writing.workspace.proposals.generate"),
+      }),
+    );
+    await waitFor(() =>
+      expect(onRewrite).toHaveBeenCalledWith({
+        passage: "zum Umsc",
+        tone: "neutral",
+        instruction: null,
+      }),
+    );
+  });
+
+  it("Escape closes the popover and the caret lands back in the prose", async () => {
+    const onRewrite = vi.fn(async (): Promise<RewriteOutcome> => ({ kind: "created" }));
+    const editor = await mountRewrite("Ein Satz zum Umschreiben.", { onRewrite });
+    act(() => {
+      editor.commands.setTextSelection({ from: 1, to: 9 });
+    });
+    fireEvent.click(screen.getByTestId("rewrite-door"));
+    const field = screen.getByTestId("rewrite-instruction");
+    fireEvent.keyDown(field, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("rewrite-popover")).toBeNull());
+    await waitFor(() => expect(editor.view.hasFocus()).toBe(true));
+    expect(onRewrite).not.toHaveBeenCalled();
+  });
+
+  it("an error answer keeps the popover open on its sentence", async () => {
+    const onRewrite = vi.fn(
+      async (): Promise<RewriteOutcome> => ({
+        kind: "error",
+        messageKey: "writing.workspace.proposals.errorSelection",
+      }),
+    );
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const editor = await mountRewrite("Ein Satz zum Umschreiben.", { onRewrite });
+    act(() => {
+      editor.commands.setTextSelection({ from: 1, to: 9 });
+    });
+    await user.click(screen.getByTestId("rewrite-door"));
+    const popover = await screen.findByTestId("rewrite-popover");
+    await user.click(
+      within(popover).getByRole("button", {
+        name: catalogText(de, "writing.workspace.proposals.generate"),
+      }),
+    );
+    expect(
+      await screen.findByText(catalogText(de, "writing.workspace.proposals.errorSelection")),
+    ).toBeTruthy();
+    // Still open, still worded — the writer fixes and retries in place.
+    expect(screen.getByTestId("rewrite-popover")).toBeTruthy();
+    expect(screen.getByTestId("rewrite-tone-neutral")).toBeTruthy();
+  });
+
+  it("a mark-shared selection opens the refusal face at the door — nothing sent (2.2 H2)", async () => {
+    const onRewrite = vi.fn(async (): Promise<RewriteOutcome> => ({ kind: "created" }));
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const editor = await mountRewrite("**fett** und klar.", { onRewrite });
+    // Inside the bold run: serializing the fragment would invent the
+    // delimiters around "et" — the door refuses client-side instead.
+    act(() => {
+      editor.commands.setTextSelection({ from: 2, to: 4 });
+    });
+    await user.click(screen.getByTestId("rewrite-door"));
+    const popover = await screen.findByTestId("rewrite-popover");
+    expect(
+      within(popover).getByText(catalogText(de, "writing.workspace.proposals.errorMarkCut")),
+    ).toBeTruthy();
+    expect(
+      within(popover).queryByRole("button", {
+        name: catalogText(de, "writing.workspace.proposals.generate"),
+      }),
+    ).toBeNull();
+    expect(onRewrite).not.toHaveBeenCalled();
+  });
+
+  it("a word cut from a longer marked run refuses even when the fragment exists elsewhere (H2a/H2b)", async () => {
+    const onRewrite = vi.fn(async (): Promise<RewriteOutcome> => ({ kind: "created" }));
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    // (a) "red" cut from "**red fox**" while "**red**" stands later in the
+    // body: the invented-delimiter passage "**red**" would resolve at the
+    // wrong place — refused at the door, nothing sent.
+    const a = await mountRewrite("**red fox** und **red**.", { onRewrite });
+    act(() => {
+      a.commands.setTextSelection({ from: 1, to: 4 });
+    });
+    await user.click(screen.getByTestId("rewrite-door"));
+    const popoverA = await screen.findByTestId("rewrite-popover");
+    expect(
+      within(popoverA).getByText(catalogText(de, "writing.workspace.proposals.errorMarkCut")),
+    ).toBeTruthy();
+    expect(onRewrite).not.toHaveBeenCalled();
+    cleanup();
+
+    // (b) "win" cut from "**winter**" with "**win**" later in the body.
+    const b = await mountRewrite("**winter** kam. **win** stand.", { onRewrite });
+    act(() => {
+      b.commands.setTextSelection({ from: 1, to: 4 });
+    });
+    await user.click(screen.getByTestId("rewrite-door"));
+    const popoverB = await screen.findByTestId("rewrite-popover");
+    expect(
+      within(popoverB).getByText(catalogText(de, "writing.workspace.proposals.errorMarkCut")),
+    ).toBeTruthy();
+    expect(onRewrite).not.toHaveBeenCalled();
+  });
+
+  it("the whole marked run is allowed and passes byte-exact (H2c); plain cuts pass untouched (H2d)", async () => {
+    const onRewrite = vi.fn(async (_request: RewriteRequest): Promise<RewriteOutcome> => ({
+      kind: "created",
+    }));
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const editor = await mountRewrite("**red** und mehr.", { onRewrite });
+    act(() => {
+      editor.commands.setTextSelection({ from: 1, to: 4 });
+    });
+    await user.click(screen.getByTestId("rewrite-door"));
+    const popover = await screen.findByTestId("rewrite-popover");
+    await user.click(
+      within(popover).getByRole("button", {
+        name: catalogText(de, "writing.workspace.proposals.generate"),
+      }),
+    );
+    await waitFor(() =>
+      expect(onRewrite).toHaveBeenCalledWith({
+        passage: "**red**",
+        tone: "neutral",
+        instruction: null,
+      }),
+    );
+    cleanup();
+
+    const plain = await mountRewrite("winter ist kalt.", { onRewrite });
+    act(() => {
+      plain.commands.setTextSelection({ from: 1, to: 4 });
+    });
+    await user.click(screen.getByTestId("rewrite-door"));
+    const plainPopover = await screen.findByTestId("rewrite-popover");
+    await user.click(
+      within(plainPopover).getByRole("button", {
+        name: catalogText(de, "writing.workspace.proposals.generate"),
+      }),
+    );
+    await waitFor(() =>
+      expect(onRewrite).toHaveBeenCalledWith({
+        passage: "win",
+        tone: "neutral",
+        instruction: null,
+      }),
+    );
+  });
+  it("a whole multi-block selection (list included) passes as one canonical passage", async () => {
+    const onRewrite = vi.fn(async (_request: RewriteRequest): Promise<RewriteOutcome> => ({
+      kind: "created",
+    }));
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const body = "Intro.\n\n- eins\n- zwei\n\nOutro.";
+    const editor = await mountRewrite(body, { onRewrite });
+    act(() => {
+      editor.commands.selectAll();
+    });
+    await user.click(screen.getByTestId("rewrite-door"));
+    const popover = await screen.findByTestId("rewrite-popover");
+    await user.click(
+      within(popover).getByRole("button", {
+        name: catalogText(de, "writing.workspace.proposals.generate"),
+      }),
+    );
+    await waitFor(() =>
+      expect(onRewrite).toHaveBeenCalledWith({ passage: body, tone: "neutral", instruction: null }),
+    );
+  });
+
+  it("a selection cut inside one list item opens the honest refusal face — no generate, nothing sent", async () => {
+    const onRewrite = vi.fn(async (): Promise<RewriteOutcome> => ({ kind: "created" }));
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const editor = await mountRewrite("Intro.\n\n- eins\n- zwei\n\nOutro.", { onRewrite });
+    const inside = textPosition(editor, "zwei");
+    act(() => {
+      editor.commands.setTextSelection({ from: inside, to: inside + 2 });
+    });
+    await user.click(screen.getByTestId("rewrite-door"));
+    // Not a silent door: the popover stands on the selection sentence,
+    // with no Generate to send a passage the serializer cannot spell.
+    const popover = await screen.findByTestId("rewrite-popover");
+    expect(
+      within(popover).getByText(catalogText(de, "writing.workspace.proposals.errorSelection")),
+    ).toBeTruthy();
+    expect(
+      within(popover).queryByRole("button", {
+        name: catalogText(de, "writing.workspace.proposals.generate"),
+      }),
+    ).toBeNull();
+    expect(onRewrite).not.toHaveBeenCalled();
+  });});
+
+describe("the rewrite popover's seat — flip geometry (2.2 fix)", () => {
+  it("seats below the selection's last line while the whole face fits", () => {
+    const top = rewritePopoverTop({
+      anchorTop: 100,
+      anchorBottom: 120,
+      barHeight: 36,
+      popoverHeight: 200,
+      viewportHeight: 800,
+    });
+    expect(top).toBe(120 + BAR_GAP + 10);
+  });
+
+  it("tips fully above the bar near the bottom edge — bar buttons uncovered", () => {
+    const args = {
+      anchorTop: 300,
+      anchorBottom: 320,
+      barHeight: 36,
+      popoverHeight: 200,
+      viewportHeight: 400,
+    };
+    const top = rewritePopoverTop(args);
+    const barTop = args.anchorTop - BAR_GAP - args.barHeight;
+    // The popover's bottom edge ends a full gap above the bar's top edge:
+    // seated at z-40 over the bar's z-30, it never covers a bar button.
+    expect(top + args.popoverHeight).toBe(barTop - 10);
+    expect(top + args.popoverHeight).toBeLessThan(barTop);
+  });
+
+  it("neither seat fits: clamps at the 8px viewport margin instead of going negative", () => {
+    const top = rewritePopoverTop({
+      anchorTop: 120,
+      anchorBottom: 550,
+      barHeight: 36,
+      popoverHeight: 240,
+      viewportHeight: 600,
+    });
+    expect(top).toBeGreaterThanOrEqual(8);
+    expect(top).toBe(8);
   });
 });

@@ -64,6 +64,7 @@ function novelRow(overrides: Partial<Novel> & { id: string; title: string }): No
     status: null,
     series_title: null,
     series_volume: null,
+    inherit_series_voice: true,
     archived_at: null,
     target_words: null,
     ...overrides,
@@ -80,6 +81,7 @@ const DEAD_SIGNAL = novelRow({
   status: "draft",
   series_title: "Tiefsee-Chroniken",
   series_volume: 1,
+  inherit_series_voice: true,
   updated_at: "2026-11-14T10:00:00Z",
 });
 const WINTERHAUS = novelRow({
@@ -242,8 +244,9 @@ const settingsRoute = createRoute({
     </>
   ),
 });
-/** The hub's two subpages (#981): the gear door marks the settings area, so
- *  its active face stands on them too — never the shelf's. */
+/** The hub's three subpages (#981; Usage joined with contract 2.8): the gear
+ *  door marks the settings area, so its active face stands on them too —
+ *  never the shelf's. */
 const aiRulesRoute = createRoute({
   getParentRoute: () => testRoot,
   path: "/settings/ai-regeln",
@@ -264,6 +267,16 @@ const promptsRoute = createRoute({
     </>
   ),
 });
+const usageRoute = createRoute({
+  getParentRoute: () => testRoot,
+  path: "/settings/usage",
+  component: () => (
+    <>
+      <p>usage</p>
+      <IconRail />
+    </>
+  ),
+});
 
 /** The statistics page (#1037): writing's second shelf surface — the
  *  shelf door marks the writing area there, never a door of its own. */
@@ -273,6 +286,19 @@ const statisticsRoute = createRoute({
   component: () => (
     <>
       <p>statistics</p>
+      <IconRail />
+    </>
+  ),
+});
+
+/** The scratchpad page (#2.7): the notes door's global target — no book
+ *  param, where the door wears its active face. */
+const notesRoute = createRoute({
+  getParentRoute: () => testRoot,
+  path: "/notes",
+  component: () => (
+    <>
+      <p>notes</p>
       <IconRail />
     </>
   ),
@@ -293,7 +319,9 @@ function renderRail(path = "/rail-test") {
       settingsRoute,
       aiRulesRoute,
       promptsRoute,
+      usageRoute,
       statisticsRoute,
+      notesRoute,
     ]),
     history: createMemoryHistory({ initialEntries: [path] }),
   });
@@ -468,6 +496,20 @@ describe("the rail — nav", () => {
     expect(shelf.getAttribute("aria-current")).toBe("page");
   });
 
+  it("Notizen links to /notes globally and wears the active face there (2.7)", async () => {
+    renderRail("/notes");
+    const notes = await screen.findByRole("link", { name: catalogText(de, "shell.nav.notes") });
+    expect(notes.getAttribute("href")).toBe("/notes");
+    expect(notes.getAttribute("aria-current")).toBe("page");
+    cleanup();
+    // Global like the gear: it opens with no book standing either.
+    novelsAnswer = async () => reply.get("/api/writing/novels", 200, []);
+    renderRail("/rail-test");
+    const global = await screen.findByRole("link", { name: catalogText(de, "shell.nav.notes") });
+    expect(global.getAttribute("href")).toBe("/notes");
+    expect(global.getAttribute("aria-current")).toBeNull();
+  });
+
   it("Bücherregal is not current away from home", async () => {
     renderRail("/rail-test");
     const shelf = await screen.findByRole("link", { name: catalogText(de, "shell.nav.shelf") });
@@ -583,7 +625,7 @@ describe("the rail — nav", () => {
   });
 
   it("the gear door marks the settings area on the hub's subpages too (#981)", async () => {
-    for (const path of ["/settings/ai-regeln", "/settings/prompts"]) {
+    for (const path of ["/settings/ai-regeln", "/settings/prompts", "/settings/usage"]) {
       renderRail(path);
       const current = await screen.findByRole("link", { name: catalogText(de, "shell.nav.settings") });
       expect(current.getAttribute("aria-current")).toBe("page");

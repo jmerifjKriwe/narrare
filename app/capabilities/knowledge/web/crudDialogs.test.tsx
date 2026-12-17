@@ -55,6 +55,7 @@ function entityRow(overrides: Partial<Entity> & { id: string; name: string }): E
     created_at: "2026-11-18T10:00:00Z",
     updated_at: "2026-11-18T10:00:00Z",
     ...overrides,
+    scope: overrides.scope ?? "volume",
   };
 }
 
@@ -131,6 +132,25 @@ describe("EditEntityDialog", () => {
     expect(type.querySelectorAll("option")).toHaveLength(8);
     const desc = screen.getByLabelText(catalogText(de, "knowledge.crud.descriptionLabel")) as HTMLTextAreaElement;
     expect(desc.value).toBe("Leitende Bio-Physikerin.");
+  });
+
+  it("retyping a character away names the voice-profile loss; staying character does not", () => {
+    mount(harnessEdit);
+    openDialog();
+    expect(screen.queryByText(catalogText(de, "knowledge.crud.editRetypeVoiceNote"))).toBeNull();
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.typeLabel")), { target: { value: "location" } });
+    expect(screen.getByText(catalogText(de, "knowledge.crud.editRetypeVoiceNote"))).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.typeLabel")), { target: { value: "character" } });
+    expect(screen.queryByText(catalogText(de, "knowledge.crud.editRetypeVoiceNote"))).toBeNull();
+  });
+
+  it("a non-character entity's edit never names a voice-profile retype loss", () => {
+    mount(harness((close) => <EditEntityDialog entity={STATION} openerId="opener" onClose={close} />));
+    openDialog();
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.typeLabel")), { target: { value: "character" } });
+    expect(screen.queryByText(catalogText(de, "knowledge.crud.editRetypeVoiceNote"))).toBeNull();
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.typeLabel")), { target: { value: "location" } });
+    expect(screen.queryByText(catalogText(de, "knowledge.crud.editRetypeVoiceNote"))).toBeNull();
   });
 
   it("the form header row holds heading and close cross together in one justify-between row", () => {
@@ -280,7 +300,27 @@ describe("DeleteEntityDialog — the destructive confirm family", () => {
     expect(within(dialog).getByText(catalogText(de, "knowledge.crud.deleteEntityTitle"))).toBeTruthy();
     expect(within(dialog).getByText(/Dr\. Maya Chen/)).toBeTruthy();
     expect(within(dialog).getByText(/2 Relationen/)).toBeTruthy();
+    // Maya is a character: the dialog names her voice profile in the loss.
+    expect(within(dialog).getByText(/Sprachprofil wird mit gelöscht/)).toBeTruthy();
+    expect(
+      within(dialog).getByRole("button", { name: catalogText(de, "knowledge.crud.deleteConfirm") }).getAttribute("title"),
+    ).toBe(catalogText(de, "knowledge.crud.deleteEntityNoteWithProfile"));
     expect(document.activeElement).toBe(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.cancel") }));
+  });
+
+  it("a non-character delete names no voice profile — a place has none", () => {
+    mount(
+      harness((close) => (
+        <DeleteEntityDialog entity={STATION} relationCount={0} openerId="opener" onClose={close} />
+      )),
+    );
+    openDialog();
+    const dialog = screen.getByRole("alertdialog");
+    expect(within(dialog).getByText(/Station 7/)).toBeTruthy();
+    expect(within(dialog).queryByText(/Sprachprofil/)).toBeNull();
+    expect(
+      within(dialog).getByRole("button", { name: catalogText(de, "knowledge.crud.deleteConfirm") }).getAttribute("title"),
+    ).toBe(catalogText(de, "knowledge.crud.deleteEntityNote"));
   });
 
   it("confirm fires the real DELETE and closes; the scrim does not dismiss", async () => {
@@ -315,6 +355,45 @@ describe("DeleteEntityDialog — the destructive confirm family", () => {
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText(catalogText(de, "knowledge.crud.deleteError"))).toBeTruthy();
     expect(screen.getByRole("alertdialog")).toBeTruthy();
+  });
+
+  it("a canon 409 names its blockers instead of the generic line (fix round 1, finding 5)", async () => {
+    const canon = entityRow({ id: "c1", name: "Alpha Kanon", novel_id: null, series_id: "s1", scope: "series" });
+    api.DELETE.mockResolvedValue(
+      reply.delete("/api/knowledge/entities/{entity_id}", 409, {
+        detail: "series canon is still referenced by other volumes",
+        canon_count: 1,
+        blockers: [{ novel_id: "22222222-2222-2222-2222-222222222222", count: 2, overlay_count: 1, relation_count: 1 }],
+      }),
+    );
+    const Harness = harness((close) => (
+      <DeleteEntityDialog entity={canon} relationCount={0} openerId="opener" onClose={close} />
+    ));
+    mount(Harness);
+    openDialog();
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.deleteConfirm") }));
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText("Löschen blockiert: 2 Verweise zeigen noch auf diesen Kanon. Entferne sie zuerst.")).toBeTruthy();
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
+  });
+
+  it("a canon-canon-only 409 reads the plain referenced sentence, not an outage", async () => {
+    const canon = entityRow({ id: "c1", name: "Alpha Kanon", novel_id: null, series_id: "s1", scope: "series" });
+    api.DELETE.mockResolvedValue(
+      reply.delete("/api/knowledge/entities/{entity_id}", 409, {
+        detail: "series canon is still referenced by 1 series-canon relation(s); remove the relation(s) first",
+        canon_count: 1,
+        blockers: [],
+      }),
+    );
+    const Harness = harness((close) => (
+      <DeleteEntityDialog entity={canon} relationCount={1} openerId="opener" onClose={close} />
+    ));
+    mount(Harness);
+    openDialog();
+    fireEvent.click(screen.getByRole("button", { name: catalogText(de, "knowledge.crud.deleteConfirm") }));
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText(catalogText(de, "knowledge.canon.deleteBlockedPlain"))).toBeTruthy();
   });
 
   it("the singular relation count reads the locale's own plural", () => {
@@ -533,6 +612,29 @@ describe("MergeDialog — source → target, the confirm family", () => {
     expect(para?.textContent).toContain("Dr. Maya Chen");
     expect(para?.textContent).toContain("ARIA");
     expect(within(body).getByText(catalogText(de, "knowledge.crud.mergeNote"))).toBeTruthy();
+  });
+
+  it("a character source folding into a non-character names the voice profile not carried over", () => {
+    mount(harnessMerge);
+    openDialog();
+    // A character target takes the profile over: no loss to name.
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.mergeTargetLabel")), { target: { value: "e2" } });
+    expect(screen.queryByText(catalogText(de, "knowledge.crud.mergeVoiceNote"))).toBeNull();
+    // A non-character target has no home for it: the note stands.
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.mergeTargetLabel")), { target: { value: "e3" } });
+    expect(screen.getByText(catalogText(de, "knowledge.crud.mergeVoiceNote"))).toBeTruthy();
+  });
+
+  it("a non-character source names no voice-profile loss on merge", () => {
+    const Harness = harness((close) => (
+      <MergeDialog novelId={NOVEL_ID} entities={ENTITIES} source={STATION} openerId="opener" onClose={close} />
+    ));
+    mount(Harness);
+    openDialog();
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.mergeTargetLabel")), { target: { value: "e1" } });
+    expect(screen.queryByText(catalogText(de, "knowledge.crud.mergeVoiceNote"))).toBeNull();
+    fireEvent.change(screen.getByLabelText(catalogText(de, "knowledge.crud.mergeTargetLabel")), { target: { value: "e2" } });
+    expect(screen.queryByText(catalogText(de, "knowledge.crud.mergeVoiceNote"))).toBeNull();
   });
 
   it("confirm is held until a target stands; then the real merge POST fires", async () => {
@@ -968,6 +1070,10 @@ describe("Task 3 sanctioned delta: the footer pairs ride the shared Button at th
     expect(confirm.className.trim()).toBe(
       "inline-flex items-center justify-center gap-1.5 rounded-[var(--radius-control)] transition-colors disabled:cursor-not-allowed disabled:opacity-60 border border-danger text-danger hover:bg-danger/10 h-8 px-3 text-meta focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus",
     );
-    expect(confirm.getAttribute("title")).toBe(catalogText(de, "knowledge.crud.deleteEntityNote"));
+    // Maya is a character: the consequence title is the voice-aware note
+    // (the branch's delete copy), not the bare entity note.
+    expect(confirm.getAttribute("title")).toBe(
+      catalogText(de, "knowledge.crud.deleteEntityNoteWithProfile"),
+    );
   });
 });

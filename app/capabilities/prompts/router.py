@@ -21,7 +21,7 @@ from logging import getLogger
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Path
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.capabilities.prompts.schemas import (
@@ -33,6 +33,8 @@ from app.capabilities.prompts.schemas import (
     PromptPreview,
     PromptPreviewBody,
     PromptRefusalBody,
+    PromptRevisionCompare,
+    PromptRevisionSummary,
     PromptSave,
     PromptSummary,
     ValidationBody,
@@ -86,9 +88,11 @@ _KEY_RESPONSES = _NOT_FOUND_RESPONSES | _REFUSED_RESPONSES
 
 
 @router.get("", response_model=list[PromptSummary], responses=_REFUSED_RESPONSES)
-async def list_prompts(service: ServiceDep, novel_id: UUID | None = None) -> list[PromptSummary]:
-    """Every bundled prompt with its facts and its two override tiers."""
-    return await service.list(novel_id)
+async def list_prompts(
+    service: ServiceDep, novel_id: UUID | None = None, series_id: UUID | None = None
+) -> list[PromptSummary]:
+    """Every bundled prompt with its facts and its override tiers."""
+    return await service.list(novel_id, series_id=series_id)
 
 
 @router.get("/{key}", response_model=PromptDetail, responses=_KEY_RESPONSES)
@@ -96,9 +100,10 @@ async def get_prompt(
     service: ServiceDep,
     key: Annotated[str, Path(min_length=1)],
     novel_id: UUID | None = None,
+    series_id: UUID | None = None,
 ) -> PromptDetail:
     """One prompt as the editor shows it: bundled source, legend, override."""
-    return await service.detail(key, novel_id)
+    return await service.detail(key, novel_id, series_id=series_id)
 
 
 @router.put("/{key}", response_model=PromptDetail, responses=_KEY_RESPONSES)
@@ -108,7 +113,7 @@ async def put_prompt(
     payload: PromptSave,
 ) -> PromptDetail:
     """Validate and save the override for the scope; the fresh detail answers."""
-    return await service.save(key, payload.content, payload.novel_id)
+    return await service.save(key, payload.content, payload.novel_id, series_id=payload.series_id)
 
 
 @router.delete("/{key}", status_code=204, responses=_KEY_RESPONSES)
@@ -116,9 +121,10 @@ async def delete_prompt(
     service: ServiceDep,
     key: Annotated[str, Path(min_length=1)],
     novel_id: UUID | None = None,
+    series_id: UUID | None = None,
 ) -> None:
     """Reset the override for the scope; the other tier is untouched."""
-    await service.delete(key, novel_id)
+    await service.delete(key, novel_id, series_id=series_id)
 
 
 @router.get("/{key}/diff", response_model=PromptDiff, responses=_KEY_RESPONSES)
@@ -126,9 +132,54 @@ async def get_prompt_diff(
     service: ServiceDep,
     key: Annotated[str, Path(min_length=1)],
     novel_id: UUID | None = None,
+    series_id: UUID | None = None,
 ) -> PromptDiff:
     """The bundled template against the override in force for the scope."""
-    return await service.diff(key, novel_id)
+    return await service.diff(key, novel_id, series_id=series_id)
+
+
+@router.get(
+    "/{key}/revisions",
+    response_model=list[PromptRevisionSummary],
+    responses=_KEY_RESPONSES,
+)
+async def list_prompt_revisions(
+    service: ServiceDep,
+    key: Annotated[str, Path(min_length=1)],
+    novel_id: UUID | None = None,
+    series_id: UUID | None = None,
+) -> list[PromptRevisionSummary]:
+    """One scope's revision history, newest first, summaries only."""
+    return await service.revisions(key, novel_id, series_id=series_id)
+
+
+@router.get(
+    "/{key}/revisions/compare",
+    response_model=PromptRevisionCompare,
+    responses=_KEY_RESPONSES,
+)
+async def compare_prompt_revisions(
+    service: ServiceDep,
+    key: Annotated[str, Path(min_length=1)],
+    from_id: Annotated[UUID, Query(alias="from")],
+    to_id: Annotated[UUID, Query(alias="to")],
+) -> PromptRevisionCompare:
+    """Two revisions of one scope with their texts, in asking order."""
+    return await service.compare_revisions(key, from_id, to_id)
+
+
+@router.post(
+    "/{key}/revisions/{revision_id}/restore",
+    response_model=PromptDetail,
+    responses=_KEY_RESPONSES,
+)
+async def restore_prompt_revision(
+    service: ServiceDep,
+    key: Annotated[str, Path(min_length=1)],
+    revision_id: UUID,
+) -> PromptDetail:
+    """Write the revision back as the scope's override; the fresh detail answers."""
+    return await service.restore_revision(key, revision_id)
 
 
 @router.post("/{key}/preview", response_model=PromptPreview, responses=_KEY_RESPONSES)
@@ -136,6 +187,7 @@ async def preview_prompt(
     service: ServiceDep,
     key: Annotated[str, Path(min_length=1)],
     novel_id: UUID | None = None,
+    series_id: UUID | None = None,
     body: PromptPreviewBody | None = None,
 ) -> PromptPreview:
     """Render the draft (or the scope's saved effective) at sample scope.
@@ -148,7 +200,9 @@ async def preview_prompt(
     No model call, nothing persisted; a draft the sandbox refuses is the
     named 422, a contract failure the diagnostic inside the 200.
     """
-    return await service.preview(key, novel_id, body.content if body is not None else None)
+    return await service.preview(
+        key, novel_id, body.content if body is not None else None, series_id=series_id
+    )
 
 
 def _live_test_responses() -> dict[int | str, dict[str, Any]]:
@@ -199,6 +253,7 @@ def _live_test_events(
         "source": prepared.source_mode,
         "provider": prepared.resolved.kind,
         "novel_id": str(prepared.novel_id) if prepared.novel_id is not None else None,
+        "series_id": str(prepared.series_id) if prepared.series_id is not None else None,
         "facts": prepared.facts,
     }
     return answer_events(
@@ -234,6 +289,7 @@ async def live_test_prompt(
         payload.content if payload is not None else None,
         payload.novel_id if payload is not None else None,
         embeddings,
+        series_id=payload.series_id if payload is not None else None,
     )
     # Resolution and assembly read the request's session; the stream's only
     # write is the audit's own short session. The pooled connection goes back

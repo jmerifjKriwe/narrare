@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import DateTime, ForeignKey, Index, String, Uuid, func
+from sqlalchemy import DateTime, ForeignKey, Index, String, Text, Uuid, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.kernel.db.base import UserOwned
@@ -22,8 +22,16 @@ class Series(UserOwned):
     # The name the shelf groups its volumes by. The same width as a
     # novel's title: a series is named like a book, not like a tag.
     title: Mapped[str] = mapped_column(String(200))
+    # The series' own description (Contract 2.6): what the cycle is about,
+    # shown on the overview canvas. NULL until the author answers.
+    description: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC)
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        onupdate=lambda: datetime.now(UTC),
     )
     __table_args__ = (
         # One series per name per user, decided by the database: two

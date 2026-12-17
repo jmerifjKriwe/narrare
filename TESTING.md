@@ -69,6 +69,29 @@ Pure rendering and wiring do not require unit tests.
 
 ## Gates and CI
 
+### Local feedback
+
+Before requesting review, run `just check` and the checks that exercise the
+change, and record the commands and results in the PR's Verification table
+(Lane B: in its evidence folder). Use `just test-file <path>` for a Python
+test file or node, `just test-frontend-changed` for affected web tests, and
+`just test-docs` for documentation. For shared code, also run one
+representative E2E path (`just test-e2e-file <node>`) beside the affected
+tests; CI runs every E2E suite the change owes.
+
+Capability work still owes the green E2E proof its lane demands: a new E2E leg
+for Lane A, and the capability's existing E2E leg for Lane B
+(`just test-e2e <capability>`). `just test-e2e-file <path-or-node>` is the
+inner loop while developing and the proof for a fixed path after review. See
+[AGENTS.md](AGENTS.md#frontend--ui) for the lane rules. Workflow and composite
+action changes still owe the `settings` smoke suite.
+
+`just verify` and `just verify all` are available when you need broad local
+verification. A full local run is optional before review or PR submission;
+the PR checks are required before merge.
+
+### Commands and CI runs
+
 - `just check` — lint, types, the brand invariants and the portable design tokens
   (ruff and Biome for lint, pyright and tsc for types; the brand and
   design-token legs are the private `check-brand` and `check-design-tokens`).
@@ -102,9 +125,9 @@ Pure rendering and wiring do not require unit tests.
   shell argument arrives intact).
 - `just fuzz [seconds]` — a bounded Atheris run over the interchange parser
   (advisory; weekly in CI via `fuzz.yml`, not part of `verify`).
-- `just verify` — check, test, test-frontend and the E2E, plus the production
-  build, with the E2E narrowed the same way; it deliberately omits the CI-only
-  `check-generated`.
+- `just verify` — full check, Python suite, web suite and production build. Only
+  the E2E leg is narrowed by the affected scope. `just verify all` runs every
+  E2E suite too. Both omit the CI-only `check-generated`.
 - `just test-frontend-changed` — only the web tests the working tree touches;
   the inner loop for frontend work. Full suite via `test-frontend`.
 
@@ -115,11 +138,14 @@ jobs are skipped on docs-only PRs: there the lint job substitutes the
 standalone portable-design-token check and `just test-docs` for `just check`,
 while `check-generated` still runs. The E2E narrows to the capabilities a
 change touches and runs in parallel, one runner per capability. A push to
-`main` owes no E2E — the merge tree is the tree the PR tested — and the nightly
-runs every suite, covering direct pushes too, when `main` moved.
+`main` owes no E2E. Submit product code and test infrastructure changes
+through a PR so the E2E checks can run before merge. Documentation-only
+changes, as `scripts/affected.py --docs-only` classifies them, may be pushed
+directly by a maintainer, and the nightly runs every suite, covering direct
+pushes too, when `main` moved.
 
-**Suite discovery.** All seven capability suites are back: `chat`, `knowledge`,
-`planning`, `prompts`, `settings`, `setup` and `writing`. Chat's suite is not a
+**Suite discovery.** All eight capability suites are back: `chat`, `knowledge`,
+`notes`, `planning`, `prompts`, `settings`, `setup` and `writing`. Chat's suite is not a
 chat screen; it proves the built shell, API, database, retrieval and SSE
 contract. The writing suite carries the chat dock UI leg
 (`app/capabilities/writing/e2e/test_chat_dock_e2e.py`). The shell suite
@@ -140,8 +166,10 @@ The guard lives in the fixed per-account `/tmp/narrare-e2e-<uid>`
 account on the machine shares one lock and record set there, different
 accounts are separate), or in `$NARRE_E2E_GUARD_DIR` when that is set.
 
-All of them must pass. No new gate or tool is introduced here: it states
-expectations, not mechanisms. Adding a gate is governed by
+Every gate that is owed must pass: the targeted local checks and the lane's
+E2E proof before review, the required PR checks before merge. No new gate or
+tool is introduced here: it states expectations, not mechanisms. Adding a gate
+is governed by
 [docs/_shared/CONSTRAINTS.md#changing-a-rule](docs/_shared/CONSTRAINTS.md#changing-a-rule).
 
 ## Data and fixtures

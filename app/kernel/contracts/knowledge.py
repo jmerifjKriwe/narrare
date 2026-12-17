@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
+    CheckConstraint,
     DateTime,
     ForeignKey,
     Index,
@@ -12,6 +13,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     Uuid,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -59,9 +61,30 @@ class Entity(UserOwned):
     __tablename__ = "entities"
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
-    novel_id: Mapped[UUID] = mapped_column(ForeignKey("novels.id", ondelete="CASCADE"))
-    name: Mapped[str] = mapped_column(String(200))
-    # One of ENTITY_TYPES. A short string, not an enum type: the set is
+    # Exactly one owner (Contract 2.6, Decision 1 = B, two-tier canon):
+    # a volume entity belongs to its novel, series canon belongs to its
+    # series — ``ck_entities_exact_owner`` below is the database's word.
+    # A novel row cascades with its book; a series with canon standing is
+    # RESTRICTed at the database (Decision 3 = A), so no series delete can
+    # silently take shared canon with it.
+    novel_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("novels.id", ondelete="CASCADE"), index=True
+    )
+    series_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("series.id", ondelete="RESTRICT"), index=True
+    )
+    # A volume overlay: this novel's specialization of one series canon
+    # row (``app/kernel/canon.py`` resolves the shadowing). Novel-scoped
+    # only and never itself, the two CHECKs below; one overlay per canon
+    # per novel is the partial unique index's word. When the canon row
+    # goes, the overlay keeps its own content as a standalone volume
+    # entity — SET NULL, never a cascade.
+    overrides_entity_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("entities.id", ondelete="SET NULL"), index=True
+    )
+    name: Mapped[str] = mapped_column(
+        String(200)
+    )  # One of ENTITY_TYPES. A short string, not an enum type: the set is
     # fixed by the prompt, not by data.
     type: Mapped[str] = mapped_column(String(40))
     # The body is canonical Markdown under the `entity-dossier/1` profile:
@@ -89,6 +112,33 @@ class Entity(UserOwned):
             "search_text",
             postgresql_using="gin",
             postgresql_ops={"search_text": "gin_trgm_ops"},
+        ),
+        # The two-tier ownership rules, decided by the database (the
+        # naming convention expands these suffixes to
+        # ``ck_entities_<suffix>``): exactly one owner; an override only
+        # on a novel row; never an override of itself. A plain volume
+        # entity and a plain series canon row both pass all three.
+        CheckConstraint(
+            "(novel_id IS NOT NULL AND series_id IS NULL)"
+            " OR (novel_id IS NULL AND series_id IS NOT NULL)",
+            name="exact_owner",
+        ),
+        CheckConstraint(
+            "overrides_entity_id IS NULL OR novel_id IS NOT NULL",
+            name="override_is_novel_scoped",
+        ),
+        CheckConstraint(
+            "overrides_entity_id IS NULL OR overrides_entity_id <> id",
+            name="no_self_override",
+        ),
+        # One overlay per canon per novel: the partial form keeps plain
+        # volume entities (overrides NULL) and series canon out of it.
+        Index(
+            "uq_entities_one_override_per_novel_canon",
+            "novel_id",
+            "overrides_entity_id",
+            unique=True,
+            postgresql_where=text("novel_id IS NOT NULL AND overrides_entity_id IS NOT NULL"),
         ),
     )
 

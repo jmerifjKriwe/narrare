@@ -24,6 +24,7 @@ clears the axe WCAG A/AA floor, light and dark.
 import re
 from typing import TYPE_CHECKING
 
+import httpx
 import pytest
 from playwright.sync_api import Locator, Page, expect
 
@@ -38,7 +39,7 @@ from app.capabilities.prompts.e2e.helpers import (
     write_scene,
 )
 from app.kernel.testing.a11y import assert_accessible
-from app.kernel.testing.stack import WEB_URL
+from app.kernel.testing.stack import API_URL, WEB_URL
 from app.kernel.testing.texts import t
 from app.kernel.testing.viewport import assert_page_fits
 
@@ -55,6 +56,8 @@ GLOBAL_STANDARD = t("prompts.catalog.globalStandard")
 GLOBAL_OVERRIDE = t("prompts.catalog.globalOverride")
 ONLY_GLOBAL = t("prompts.catalog.globalOnly")
 INHERITS = "Dead Signal: erbt Global"
+INHERITS_SERIES = "Serienband: erbt Reihe"
+SERIES_STATE = t("prompts.editor.overrideActive.series")
 NOVEL_OVERRIDE = "Dead Signal: Eigener Override aktiv"
 BADGE_ONE = "1 roman-spezifischer Override aktiv"
 SCOPE_GLOBAL = t("prompts.scope.global")
@@ -179,10 +182,10 @@ def test_the_catalog_marks_the_states_and_the_novel_filter_composes(
     ).to_be_visible()
     expect(page.get_by_test_id("override-badge")).to_have_count(0)
 
-    # The hub chrome: three doors, the active face on Prompts, and the door
+    # The hub chrome: four doors, the active face on Prompts, and the door
     # walks back to the siblings.
     nav = page.get_by_role("navigation", name=HUB_LABEL)
-    expect(nav.get_by_role("link")).to_have_count(3)
+    expect(nav.get_by_role("link")).to_have_count(4)
     expect(nav.get_by_role("link", name=t("shell.hub.prompts"))).to_have_attribute(
         "aria-current", "page"
     )
@@ -285,6 +288,59 @@ def test_the_save_gate_refuses_by_name_and_the_honest_save_lands(
     confirm.get_by_test_id("reset-go").click()
     expect(_card(page, "writing.continuation").get_by_text(INHERITS)).to_be_visible()
     expect(_editor(page).get_by_test_id("editor-state")).to_contain_text(INHERIT_STATE)
+    assert_accessible(page)
+
+
+def test_prompt_history_compare_and_restore(page: Page, installed: Stack) -> None:
+    """The revision history end to end: two saves list, two selections
+    compare, a restore lands its text and appends its own entry, and the
+    history survives the reset it outlives."""
+    assert save_override("writing.continuation", "# Fassung A\n{{tail}}").status_code == 200
+    goto_prompts(page)
+    editor = _editor(page)
+
+    # The second save through the editor: the history now holds A and B.
+    textarea = editor.get_by_test_id("draft-textarea")
+    textarea.fill("# Fassung B\n{{tail}}")
+    editor.get_by_test_id("save-button").click()
+    expect(page.get_by_test_id("saved-face")).to_contain_text(SAVED)
+
+    panel = page.get_by_test_id("history-panel")
+    editor.get_by_test_id("history-toggle").click()
+    entries = panel.get_by_test_id("history-entry")
+    expect(entries).to_have_count(2)
+
+    # Compare A against B: select the older entry first, then the newer —
+    # the panes answer in the order the reader asked.
+    entries.nth(1).get_by_test_id("history-compare-button").click()
+    entries.nth(0).get_by_test_id("history-compare-button").click()
+    compare = page.get_by_test_id("revision-compare-panel")
+    expect(compare.get_by_test_id("revision-compare-first")).to_contain_text("# Fassung A")
+    expect(compare.get_by_test_id("revision-compare-second")).to_contain_text("# Fassung B")
+    compare.get_by_test_id("revision-compare-close").click()
+    expect(page.get_by_test_id("revision-compare-panel")).to_have_count(0)
+
+    # Restore A through the confirmation: the draft takes the older text
+    # and the history gains the restore's own entry, now the active one.
+    entries.nth(1).get_by_test_id("history-restore-button").click()
+    dialog = page.get_by_test_id("history-restore-confirm")
+    expect(dialog).to_be_visible()
+    dialog.get_by_test_id("history-restore-go").click()
+    expect(editor.get_by_test_id("draft-textarea")).to_have_value("# Fassung A\n{{tail}}")
+    expect(panel.get_by_test_id("history-entry")).to_have_count(3)
+    expect(panel.get_by_test_id("history-active-badge")).to_have_count(1)
+
+    # The reset removes the override, not the history: no entry is active
+    # any more, and the newest revision still restores A.
+    editor.get_by_test_id("reset-button").click()
+    editor.get_by_test_id("reset-go").click()
+    editor = _editor(page)
+    editor.get_by_test_id("history-toggle").click()
+    expect(panel.get_by_test_id("history-entry")).to_have_count(3)
+    expect(panel.get_by_test_id("history-active-badge")).to_have_count(0)
+    panel.get_by_test_id("history-entry").nth(0).get_by_test_id("history-restore-button").click()
+    page.get_by_test_id("history-restore-go").click()
+    expect(editor.get_by_test_id("draft-textarea")).to_have_value("# Fassung A\n{{tail}}")
     assert_accessible(page)
 
 
@@ -472,3 +528,34 @@ def test_the_prompts_page_holds_one_main_landmark(page: Page, installed: Stack) 
     # row wrap instead of widening the page (the audit's clipped cells).
     page.set_viewport_size({"width": 320, "height": 900})
     assert_page_fits(page)
+
+
+def test_a_member_volume_inherits_the_series_face_in_the_editor(
+    page: Page, installed: Stack
+) -> None:
+    """Fix round 1 (I-1): a volume that inherits its series' voice reads the
+    series tier in the prompts editor — the catalog mark says it inherits
+    the series and the editor's state card names the series override in
+    force, instead of claiming the global tier or no deviation."""
+    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+        series = client.post("/api/writing/series", json={"title": "Reihenname"})
+        assert series.status_code == 201, series.text
+        series_id = str(series.json()["id"])
+        saved = client.put(
+            "/api/prompts/writing.continuation",
+            json={"content": HONEST_DRAFT, "series_id": series_id},
+        )
+        assert saved.status_code == 200, saved.text
+    novel_id = create_novel("Serienband")
+    with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+        linked = client.patch(
+            f"/api/writing/novels/{novel_id}",
+            json={"series_id": series_id, "series_volume": 1},
+        )
+        assert linked.status_code == 200, linked.text
+
+    goto_prompts(page)
+    _select_novel(page, novel_id)
+    expect(_card(page, "writing.continuation").get_by_text(INHERITS_SERIES)).to_be_visible()
+    expect(_editor(page).get_by_test_id("editor-state")).to_contain_text(SERIES_STATE)
+    assert_accessible(page)

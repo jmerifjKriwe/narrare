@@ -5,6 +5,7 @@
 import type { Catalog } from "../catalogs";
 import fr_central from "../../../../i18n/fr.json";
 import fr_knowledge from "../../../../app/capabilities/knowledge/web/i18n/fr.json";
+import fr_notes from "../../../../app/capabilities/notes/web/i18n/fr.json";
 import fr_planning from "../../../../app/capabilities/planning/web/i18n/fr.json";
 import fr_prompts from "../../../../app/capabilities/prompts/web/i18n/fr.json";
 import fr_settings from "../../../../app/capabilities/settings/web/i18n/fr.json";
@@ -14,6 +15,7 @@ import fr_writing from "../../../../app/capabilities/writing/web/i18n/fr.json";
 const fr_merged = {
   ...fr_central,
   ...fr_knowledge,
+  ...fr_notes,
   ...fr_planning,
   ...fr_prompts,
   ...fr_settings,

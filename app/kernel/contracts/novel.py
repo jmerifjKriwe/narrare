@@ -3,10 +3,19 @@
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import DateTime, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.kernel.db.base import UserOwned
+from app.kernel.db.base import ScopedRepository, UserOwned
 from app.kernel.language_tag import LANGUAGE_TAG_MAX_LENGTH
 
 AUTHOR_TYPOLOGIES = ("plotter", "pantser", "plantser")
@@ -36,6 +45,19 @@ at the write."""
 
 class Novel(UserOwned):
     __tablename__ = "novels"
+    # One number per volume inside a series (Contract 2.6, Decision 4 = A):
+    # gaps (1 and 3) and unnumbered spin-offs (NULL volume) stand, a second
+    # "Band 1" in the same series does not. The partial form keeps
+    # standalone books — and linked books without a number — outside it.
+    __table_args__ = (
+        Index(
+            "uq_novels_series_volume",
+            "series_id",
+            "series_volume",
+            unique=True,
+            postgresql_where=text("series_id IS NOT NULL AND series_volume IS NOT NULL"),
+        ),
+    )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     title: Mapped[str] = mapped_column(String(200))
@@ -77,9 +99,29 @@ class Novel(UserOwned):
     # The book's number within its series — meaningful only with a series
     # link, which the writing service boundary enforces.
     series_volume: Mapped[int | None] = mapped_column()
+    # Whether this volume inherits the series' voice and prompt rules
+    # (Contract 2.6): the continuation render carries the series tier
+    # only while this stands. Default True: linking a book to a series
+    # opts it into the shared voice unless the author says otherwise.
+    inherit_series_voice: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default=text("true")
+    )
     # When the book left the main grid; None is on the shelf. A timestamp,
     # not a flag, so the archive view can say when.
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class NovelRepository(ScopedRepository[Novel]):
+    """Novels through the narrowed base: every read is user-scoped.
+
+    The commit always stays with the caller, as everywhere.
+    """
+
+    model = Novel
+
+    async def get(self, novel_id: UUID) -> Novel | None:
+        """The row, scoped: another user's novel answers as absent."""
+        return await self.session.scalar(self.query().where(Novel.id == novel_id))
 
 
 class Chapter(UserOwned):

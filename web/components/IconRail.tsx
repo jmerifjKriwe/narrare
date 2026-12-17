@@ -80,10 +80,10 @@ import { FOCUS, SERIF } from "../ui/card";
 const LABEL =
   "w-0 overflow-hidden whitespace-nowrap opacity-0 transition-[width] duration-200 group-hover/rail:w-auto group-hover/rail:opacity-100 group-focus-within/rail:w-auto group-focus-within/rail:opacity-100 pointer-coarse:w-auto pointer-coarse:opacity-100 max-lg:w-auto max-lg:opacity-100";
 
-/** The nav's five entries in the draft's order. The shelf has its route;
+/** The nav's six entries in the draft's order. The shelf has its route;
  *  the editor, Wissen and Planung doors resolve the active book's surface
- *  at render (workspace, lore graph, chronology); Einstellungen is the one
- *  global door (W7 Task 3) — the settings surface is its own target. */
+ *  at render (workspace, lore graph, chronology); Notizen and Einstellungen
+ *  are global doors (W7 Task 3; 2.7) — their surfaces need no active book. */
 const NAV: readonly {
   label: MessageKey;
   icon: IconName;
@@ -94,6 +94,7 @@ const NAV: readonly {
   { label: "shell.nav.editor", icon: "editNote", note: "shell.nav.editor.note" },
   { label: "shell.nav.knowledge", icon: "hub", note: "shell.nav.knowledge.note" },
   { label: "shell.nav.planning", icon: "schema", note: "shell.nav.planning.note" },
+  { label: "shell.nav.notes", icon: "document", to: "/notes" },
   { label: "shell.nav.settings", icon: "settings", to: "/settings" },
 ];
 
@@ -183,8 +184,9 @@ export function IconRail({
       ),
   });
   // The Einstellungen door's active face: the settings area is matched — the
-  // hub and its two subpages (#981) are one location (the route ids, never a
-  // parsed pathname — the chrome's own discipline). One area, three surfaces.
+  // hub and its three subpages (#981, Usage with contract 2.8) are one location
+  // (the route ids, never a parsed pathname — the chrome's own discipline).
+  // One area, four surfaces.
   // The statistics page (#1037): writing's second shelf surface. The shelf
   // door marks the writing area there by its path, as the shelf door itself
   // is exact — the top bar's statistics face reads the same path.
@@ -195,7 +197,8 @@ export function IconRail({
         (match) =>
           match.routeId === "/settings" ||
           match.routeId === "/settings/ai-regeln" ||
-          match.routeId === "/settings/prompts",
+          match.routeId === "/settings/prompts" ||
+          match.routeId === "/settings/usage",
       ),
   });
 

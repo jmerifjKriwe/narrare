@@ -262,8 +262,8 @@ export function TopBar({
   // The settings face (W7 Task 3): the draft's „Atelier › Einstellungen"
   // crumb on its surface — a global page wears no book, so the shelf face
   // would name the wrong place. The settings location spans the hub and its
-  // subpages (#981): /settings/ai-regeln and /settings/prompts are the same
-  // place, not the shelf.
+  // subpages (#981): /settings/ai-regeln, /settings/prompts and
+  // /settings/usage are the same place, not the shelf.
   const settingsFace = !bookFace && pathname.startsWith("/settings");
   // The statistics face (#1037): writing's second shelf surface — a global
   // page, so the shelf's face would name the wrong place, as on settings.

@@ -12,8 +12,8 @@ The prompt catalog (the Prompts page at `/settings/prompts`, heading **Customize
 ### Scopes: standard and override
 
 - Every directive has a **Standard template (global)** — read-only, bundled with Narrare — and an optional override per scope.
-- **Scope:** offers **Global (atelier default)** and each novel. The catalog badges say where a directive stands: **Global: standard**, **Global: own override active**, **Global only (no novel scope)**, "{novel}: inherits global", "{novel}: own override active". The scope badge counts active novel-specific overrides.
-- A novel without its own override inherits the global one, and the editor says so: "No local deviation is defined for this novel."
+- **Scope:** offers **Global (atelier default)** and each novel. The catalog badges say where a directive stands: **Global: standard**, **Global: own override active**, **Global only (no novel scope)**, "{novel}: inherits global", "{novel}: inherits series", "{novel}: own override active". The scope badge counts active novel-specific overrides.
+- A novel without its own override inherits its series' prompt when the volume inherits the series voice (the series page's **Series voice & prompts**), and the global one otherwise — the editor says which tier is in force: a series override reads "A series-level override is in force", and only with neither tier standing does it say "No local deviation is defined for this novel."
 
 ### Sovereignty guarantee
 

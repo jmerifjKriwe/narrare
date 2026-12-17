@@ -100,6 +100,7 @@ function novelRow(overrides: Partial<Novel> = {}): Novel {
     status: "draft",
     series_title: null,
     series_volume: null,
+    inherit_series_voice: true,
     archived_at: null,
     target_words: 85000,
     ...overrides,
@@ -191,7 +192,11 @@ async function renderDock(
         }
       });
       return (
-        <InspectorDock novel={novel} entry={entryHolder !== undefined ? liveEntry : sceneEntry} />
+        <InspectorDock
+          novel={novel}
+          entry={entryHolder !== undefined ? liveEntry : sceneEntry}
+          flushGate={async () => "v1"}
+        />
       );
     },
   });

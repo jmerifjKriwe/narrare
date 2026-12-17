@@ -104,7 +104,18 @@ import {
   useNovelQuery,
   useSettingsQuery,
 } from "@shell/lib/query";
-import { noteNovelDeletedElsewhere, useActivityQuery } from "./writingQuery";
+import {
+  noteNovelDeletedElsewhere,
+  useActivityQuery,
+  useCreateProposal,
+} from "./writingQuery";
+import {
+  proposalErrorKey,
+  toneInstruction,
+  type ProposalFlushGate,
+  type RewriteOutcome,
+  type RewriteRequest,
+} from "./proposals";
 
 import { BookSettings } from "./BookSettings";
 import { EditorColumn } from "./EditorColumn";
@@ -136,6 +147,8 @@ import {
   useSplitScene,
   useStoryboardQuery,
   useUndoSplit,
+  invalidateSceneReads,
+  invalidateSceneVersionReads,
   sceneTitle,
   type SceneEntry,
   type SinkController,
@@ -412,6 +425,10 @@ export function WorkspacePage() {
   // retry (the leave guard's own rule) — the server continues the SAVED
   // body, and a failed save keeps the ask home.
   const continuation = useContinuation(activeEntry?.scene.id ?? null, autosave.flush);
+  // The rewrite create (contract 2.2): the popover's Generate rides the
+  // same flush-first gate at handleRewrite below; the mutation itself is
+  // the plain POST — the page owns the stamp discipline.
+  const createProposal = useCreateProposal();
   // The prose sink lives beside the continuation (stage 2, spec 8.2):
   // page-owned, the editor instance and split lock fed up from below.
   // The wrapper handed to the dock dismisses the continuation first
@@ -477,6 +494,15 @@ export function WorkspacePage() {
   // stable (a fresh closure per render would re-register the history block).
   const autosaveRef = useRef(autosave);
   autosaveRef.current = autosave;
+
+  // The proposals panel's flush-first gate (contract 2.2): settle the
+  // autosave, then hand back the live document's stamp — null when the
+  // save refused, so no proposal mutation is sent over an unsaved body.
+  const proposalFlushGate = useCallback<ProposalFlushGate>(async () => {
+    const outcome = await autosaveRef.current.flush();
+    if (outcome !== "clean" && outcome !== "saved") return null;
+    return autosaveRef.current.documentVersion();
+  }, []);
 
   // A route leave (the rail's switcher, the topbar's Atelier link, the
   // shelf mini-card, the browser's back) flushes a healthy pending body
@@ -818,6 +844,67 @@ export function WorkspacePage() {
     });
   }
 
+  /** The editor's rewrite door (contract 2.2): FLUSH FIRST (the split
+   *  confirm's own rule), then the one POST carries the captured passage,
+   *  the tone-mapped instruction and the flushed document's stamp. A failed
+   *  flush keeps the popover home on its error — nothing is generated over
+   *  an unsaved tail; a refusal after the flush names its face there too.
+   *  A null proposal is the honest no-change (nothing stored, the panel
+   *  stays as it was). */
+  async function handleRewrite(request: RewriteRequest): Promise<RewriteOutcome> {
+    const entry = activeEntryRef.current;
+    if (entry === null) return { kind: "error", messageKey: "writing.workspace.proposals.errorGeneric" };
+    const flushed = await autosaveRef.current.flush();
+    if (flushed !== "clean" && flushed !== "saved") {
+      return {
+        kind: "error",
+        messageKey: autosaveRef.current.documentConflict()
+          ? "writing.workspace.proposals.errorSceneConflict"
+          : "writing.workspace.proposals.errorFlush",
+      };
+    }
+    const stamp = autosaveRef.current.documentVersion();
+    if (stamp === null) {
+      return { kind: "error", messageKey: "writing.workspace.proposals.errorFlush" };
+    }
+    try {
+      const proposal = await createProposal.mutateAsync({
+        novelId,
+        sceneId: entry.scene.id,
+        passage: request.passage,
+        instruction: toneInstruction(request.tone, request.instruction),
+        expectedVersion: stamp,
+      });
+      return proposal === null ? { kind: "no-change" } : { kind: "created" };
+    } catch (error) {
+      return { kind: "error", messageKey: proposalErrorKey(error) };
+    }
+  }
+
+  /** An accepted hunk's scene (contract 2.2): the returned row is written
+   *  into the scene cache first, then the epoch bump remounts the editor on
+   *  it — the accept's body and stamp land together, exactly like the
+   *  split's cache write. The structure family refetches behind it (the
+   *  chapter's derived counts follow the server's own). */
+  function handleSceneAccepted(scene: Scene) {
+    queryClient.setQueryData<Scene[]>(["scenes", scene.chapter_id], (previous) =>
+      previous?.map((row) => (row.id === scene.id ? scene : row)),
+    );
+    // The epoch bump remounts the ACTIVE editor — only when the accepted
+    // scene is still the active one at answer time (the ref mirror, never
+    // a stale closure): a late accept for a scene the writer has left must
+    // not remount the scene now showing and retire its unsaved draft with
+    // the autosave's key change. The cache write above stands either way;
+    // the refetch below only refreshes reads (no remount, no stamp
+    // adoption), so it may run unconditionally.
+    if (activeEntryRef.current?.scene.id === scene.id) {
+      setSceneEpoch((epoch) => epoch + 1);
+    }
+    invalidateSceneReads(scene.chapter_id, novelId);
+    // The accept re-resolves passage anchors server-side (2.4): the
+    // version/comment reads refetch like the autosave's landing does.
+    invalidateSceneVersionReads(scene.id);
+  }
   /** The editor's confirm — one atomic split. The source body is FLUSHED
    *  first (the leave guard's own rule): the split's compare-and-swap stamp
    *  is the live document's after that flush, and a failed save keeps the
@@ -895,7 +982,13 @@ export function WorkspacePage() {
     // Belt to the editor lock's braces: any draft typed in the window
     // before the lock took effect is dropped with its debounce timer,
     // so it can never land over the restored text under the new stamp.
-    autosave.discard();
+    // Only when the restored scene is still the active one: the shared
+    // autosave may already hold another scene's pending draft (the
+    // writer switched scenes while the restore flew), and discarding
+    // that would silently lose its words (PR #1435 G2).
+    if (restored.id === (activeEntryRef.current?.scene.id ?? null)) {
+      autosave.discard();
+    }
     await queryClient.cancelQueries({ queryKey: ["scenes", restored.chapter_id] });
     queryClient.setQueryData<Scene[]>(["scenes", restored.chapter_id], (rows) =>
       rows === undefined ? rows : rows.map((row) => (row.id === restored.id ? restored : row)),
@@ -1284,6 +1377,7 @@ export function WorkspacePage() {
               }}
               onSplitPanel={setSplitLocked}
               sink={deskSink}
+              onRewrite={handleRewrite}
               versions={{
                 flush: autosave.flush,
                 documentVersion: autosave.documentVersion,
@@ -1321,7 +1415,12 @@ export function WorkspacePage() {
               </div>
               <div className="flex min-h-0 flex-1 lg:h-full">
                 <ChatHost key={novelId} novelId={novelId} sink={chatSink}>
-                  <InspectorDock novel={novel.data} entry={activeEntry ?? undefined} />
+                  <InspectorDock
+                    novel={novel.data}
+                    entry={activeEntry ?? undefined}
+                    flushGate={proposalFlushGate}
+                    onSceneAccepted={handleSceneAccepted}
+                  />
                 </ChatHost>
               </div>
             </div>

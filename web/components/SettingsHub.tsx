@@ -9,9 +9,10 @@
  * its own content. Its labels live in the shared catalogs (`i18n/`) for the
  * same reason: the chrome's text has no capability owner.
  *
- * The draft draws three items; all three routes exist (the Prompts surface
- * joined in PR 3, the commit this item's door went live in — the door and
- * the surface behind it land together, never a door to nowhere).
+ * The draft draws three items; all routes exist (the Prompts surface
+ * joined in PR 3 and Usage in contract 2.8, each in the commit its door
+ * went live in — the door and the surface behind it land together, never
+ * a door to nowhere).
  *
  * The draft's right-hand chip („Lokaler Speicher verifiziert") is not
  * ported: it is invented chrome, a claim no read answers (the Stitch round
@@ -30,12 +31,13 @@ import { FOCUS } from "../ui/card";
  *  route. */
 const ITEMS: ReadonlyArray<{
   to: string;
-  labelKey: "shell.hub.general" | "shell.hub.aiRules" | "shell.hub.prompts";
+  labelKey: "shell.hub.general" | "shell.hub.aiRules" | "shell.hub.prompts" | "shell.hub.usage";
   icon: IconName;
 }> = [
   { to: "/settings", labelKey: "shell.hub.general", icon: "tune" },
   { to: "/settings/ai-regeln", labelKey: "shell.hub.aiRules", icon: "spark" },
   { to: "/settings/prompts", labelKey: "shell.hub.prompts", icon: "document" },
+  { to: "/settings/usage", labelKey: "shell.hub.usage", icon: "insights" },
 ];
 
 export function SettingsHub() {

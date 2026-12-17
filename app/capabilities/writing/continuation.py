@@ -11,10 +11,11 @@ from sqlalchemy import select
 
 from app.capabilities.writing.base import WritingServiceBase
 from app.capabilities.writing.prompts import PredecessorScene, render_continuation, scaffold_length
+from app.kernel.canon import EffectiveCanonRepository, EffectiveEntity
 from app.kernel.content import project_text
 from app.kernel.content.profiles import SCENE_PROFILE_ID
 from app.kernel.context import allocate
-from app.kernel.contracts.models import Chapter, Entity, Scene
+from app.kernel.contracts.models import Chapter, Scene
 
 
 class ContinuationMixin(WritingServiceBase):
@@ -28,6 +29,7 @@ class ContinuationMixin(WritingServiceBase):
         prompt: str | None = None,
         source: str | None = None,
         render_novel_id: UUID | Literal["scene"] | None = "scene",
+        series_id: UUID | None = None,
     ) -> str:
         """The prompt for a scene continuation, or NotFoundError if the scene is not ours.
 
@@ -48,7 +50,10 @@ class ContinuationMixin(WritingServiceBase):
         production continuation's chain — while ``None`` walks the user's
         global chain, the live test's global scope. Without it a global
         test would read the latest scene's novel override over the global
-        template the editor shows.
+        template the editor shows. ``series_id`` (fix round 1) names the
+        request's series context explicitly — the live test's scope — and
+        wins over the scene novel's derivation; absent, the derivation
+        stands (the novel's series while it inherits the series voice).
 
         The unit is the scene (W4 §5). The tail is the active scene's own prose;
         the predecessors are the book's earlier scenes in reading order walked
@@ -89,8 +94,12 @@ class ContinuationMixin(WritingServiceBase):
         # The scan reads the projection: emphasis markers in the stored tail
         # never split a name the writer marked whole (`**Captain** Mira`).
         folded = project_text(tail, SCENE_PROFILE_ID).casefold()
-        ranked: list[tuple[int, Entity]] = []
-        for entity in await self.entities.list_for_novel(chapter.novel_id):
+        ranked: list[tuple[int, EffectiveEntity]] = []
+        effective = await EffectiveCanonRepository(self.session, self.user_id).list_for_novel(
+            chapter.novel_id
+        )
+        for item in effective:
+            entity = item.entity
             positions = [
                 index
                 for index in (
@@ -100,13 +109,36 @@ class ContinuationMixin(WritingServiceBase):
                 if index >= 0
             ]
             if positions:
-                ranked.append((min(positions), entity))
-        ranked.sort(key=lambda pair: (pair[0], pair[1].name))
+                ranked.append((min(positions), item))
+        ranked.sort(key=lambda pair: (pair[0], pair[1].entity.name))
         predecessors = await self._continuation_predecessors(scene, chapter)
         passages = await self._scene_passage_texts(scene.id)
+        # Earlier volumes' blurbs (Decision 5 = A): deterministic text only,
+        # fetched only when the book is a numbered series volume.
+        prior_volumes: list[tuple[int, str, str]] = []
+        if novel is not None and novel.series_id is not None and novel.series_volume is not None:
+            prior_volumes = await self.novels.prior_volume_blurbs(
+                novel.series_id, novel.series_volume
+            )
         scope: UUID | None = (
             chapter.novel_id if isinstance(render_novel_id, str) else render_novel_id
         )
+        # The series prompt tier rides only a novel-scoped resolution
+        # (Contract 2.6 Task 5): a volume that opted out of the series
+        # voice resolves novel -> global exactly as before, and the
+        # global live-test scope never reads a series row. An explicit
+        # ``series_id`` (the live test's request scope, fix round 1) is
+        # the caller's word and wins over the scene novel's derivation —
+        # entry template and includes then resolve at the one scope the
+        # request named, never at two.
+        if series_id is not None:
+            series_scope: UUID | None = series_id if scope is not None else None
+        else:
+            series_scope = (
+                novel.series_id
+                if novel is not None and scope is not None and novel.inherit_series_voice
+                else None
+            )
         return await render_continuation(
             self.session,
             self.user_id,
@@ -115,14 +147,16 @@ class ContinuationMixin(WritingServiceBase):
             novel_title=novel.title if novel else "",
             chapter_title=chapter.title,
             body=scene.body,
-            entities=[entity for _, entity in ranked],
+            entities=[item for _, item in ranked],
             predecessors=predecessors,
             genre=novel.genre if novel else None,
             blurb=novel.blurb if novel else None,
             active_chapter_id=chapter.id,
             prompt=prompt,
             passages=passages,
+            prior_volumes=prior_volumes,
             source=source,
+            series_id=series_scope,
         )
 
     async def _scene_passage_texts(self, scene_id: UUID) -> list[str]:

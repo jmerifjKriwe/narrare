@@ -31,6 +31,7 @@ from app.kernel.db.migrate import prepare_database
 from app.kernel.db.session import CONFIG, DATABASE_URL, Session
 from app.kernel.jobs.router import router as jobs_router
 from app.kernel.jobs.runtime import start_worker, stop_worker
+from app.kernel.llm.router import router as llm_calls_router
 from app.kernel.startup import StartupContext, StartupHook, start_hooks, stop_hooks
 from app.kernel.updates.router import router as updates_router
 from app.kernel.version import __version__
@@ -211,6 +212,7 @@ def create_app(dist: Path | None = None) -> FastAPI:
     # (spec §12.1 keeps capability folders self-contained; these routes belong to
     # no capability).
     app.include_router(jobs_router)
+    app.include_router(llm_calls_router)
     app.include_router(updates_router)
 
     @app.get("/api/health", include_in_schema=False)

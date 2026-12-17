@@ -61,6 +61,7 @@ import { CommentPanel } from "./CommentPanel";
 import { SceneEditor, type CommentSelectionText } from "./SceneEditor";
 import { useSceneCommentsQuery, type SceneComment } from "./structure";
 import type { SceneSplitRequest } from "./SceneSplit";
+import type { RewriteOutcome, RewriteRequest } from "./proposals";
 import { Spinner } from "./TreeDialogs";
 import type { Continuation, SceneEntry, SinkController } from "./workspace";
 import { sceneCodeNumbers, sceneTitle, takeDeskFocus } from "./workspace";
@@ -355,6 +356,7 @@ function ScenePaper({
   onReady,
   onSplitPanel,
   sink,
+  onRewrite,
   versions,
   historyOpen,
   onToggleHistory,
@@ -394,6 +396,9 @@ function ScenePaper({
    *  no comments door and the editor draws no anchors -- the page
    *  passes its autosave flush so creation rides the flush gate. */
   comments?: { flush: () => Promise<FlushOutcome> };
+  /** The rewrite door (contract 2.2): forwarded to the scene editor;
+   *  absent, the selection bar offers no rewrite entry. */
+  onRewrite?: (request: RewriteRequest) => Promise<RewriteOutcome>;
 }) {
   const t = useTranslation();
   const code = sceneCodeNumbers(entry);
@@ -453,6 +458,7 @@ function ScenePaper({
       : {}),
     ...(onSplitPanel !== undefined ? { onSplitPanel } : {}),
     ...(sink !== undefined ? { sink } : {}),
+    ...(onRewrite !== undefined ? { onRewrite } : {}),
     onChange: (body: string) => {
       setWords(countWords(body));
       onBodyChange(body);
@@ -599,6 +605,7 @@ export function EditorColumn({
   onReady,
   onSplitPanel,
   sink,
+  onRewrite,
   versions,
   comments,
 }: {
@@ -667,6 +674,9 @@ export function EditorColumn({
    *  no comments door -- the page passes its autosave flush so the
    *  panel's create rides the split's own flush guard. */
   comments?: { flush: () => Promise<FlushOutcome> };
+  /** The rewrite door (contract 2.2): the page's flush-first create,
+   *  forwarded to the scene paper; zen receives none. */
+  onRewrite?: (request: RewriteRequest) => Promise<RewriteOutcome>;
 }) {
   const t = useTranslation();
   // An absent door stays inert rather than falling back to a retry that
@@ -720,6 +730,7 @@ export function EditorColumn({
             {...(onReady !== undefined ? { onReady } : {})}
             {...(onSplitPanel !== undefined ? { onSplitPanel } : {})}
             {...(sink !== undefined ? { sink } : {})}
+            {...(onRewrite !== undefined ? { onRewrite } : {})}
             {...(versions !== undefined ? { versions } : {})}
             {...(comments !== undefined ? { comments } : {})}
             historyOpen={historyOpen}

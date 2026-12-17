@@ -67,6 +67,7 @@ const TASK_META: Record<
   { titleKey: MessageKey; bodyKey: MessageKey; icon: "editNote" | "chat" | "hub" | "balance" }
 > = {
   "writing.continuation": { titleKey: "settings.ai.task.continuation.title", bodyKey: "settings.ai.task.continuation.body", icon: "editNote" },
+  "writing.rewrite": { titleKey: "settings.ai.task.rewrite.title", bodyKey: "settings.ai.task.rewrite.body", icon: "editNote" },
   "chat.ask": { titleKey: "settings.ai.task.chat.title", bodyKey: "settings.ai.task.chat.body", icon: "chat" },
   "knowledge.extract-entities": { titleKey: "settings.ai.task.extract.title", bodyKey: "settings.ai.task.extract.body", icon: "hub" },
   "knowledge.check-consistency": { titleKey: "settings.ai.task.consistency.title", bodyKey: "settings.ai.task.consistency.body", icon: "balance" },

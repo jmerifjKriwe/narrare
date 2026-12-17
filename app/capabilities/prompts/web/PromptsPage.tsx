@@ -58,6 +58,15 @@ const KEY_ICONS: Readonly<Record<string, IconName>> = {
  *  honest face should the closed set ever change under it. */
 const DEFAULT_KEY = "writing.continuation";
 
+// The series-tier split is declared on each prompt's registration
+// (series_inheritance on the list row, HeyDeer N3): extraction and
+// consistency ride their novel's series whatever the volume's voice
+// opt-out says, while the continuation and chat keys ride it only
+// while the volume inherits the series voice. The editor's series
+// context derives from the current row's declared policy (Greptile
+// F3), so the face/preview/live test a key shows is the scope
+// production executes — no key list lives in this page.
+
 export function PromptsPage() {
   const t = useTranslation();
   usePageTitle(t("prompts.pageTitle"));
@@ -67,12 +76,19 @@ export function PromptsPage() {
   const [tier, setTier] = useState<EditorScope["tier"]>("global");
 
   const novels = useNovelsQuery();
-  const list = usePromptsList(novelId);
+
+  // The chosen volume's series (fix round 1, I-1): the list ask carries
+  // the novel's series whenever the volume belongs to one and the
+  // server resolves the tier per key by the production rule (Greptile
+  // F3) — one list answer marks every key's real face. The novel rows
+  // already carry both facts (Contract 2.6).
+  const chosenNovel =
+    novelId !== null ? (novels.data ?? []).find((novel) => novel.id === novelId) : undefined;
+  const list = usePromptsList(novelId, chosenNovel?.series_id ?? null);
   const resetPending = useResetPending();
 
   // The Geltungsbereich's chosen novel by name, for the chips' labels.
-  const novelTitle =
-    novelId !== null ? (novels.data ?? []).find((novel) => novel.id === novelId)?.title ?? null : null;
+  const novelTitle = chosenNovel?.title ?? null;
 
   // The draft's drawn selection is the editor's first face; a selection the
   // list answers keeps standing (the keys never leave the registry).
@@ -88,9 +104,21 @@ export function PromptsPage() {
   // filtered; the editor's tier falls back to global when it cannot stand.
   const novelChipStands = current !== null && current.novel_scopable && novelId !== null;
   const effectiveTier = novelChipStands ? tier : "global";
+  // The editor's series context, per key (Greptile F3): knowledge keys
+  // ride their volume's series unconditionally, exactly as production
+  // resolves them; the gated keys ride it only while the volume
+  // inherits the series voice. Detail, diff, preview and the live test
+  // all read this one derivation through the editor's scope.
+  const seriesContextId =
+    currentKey !== null &&
+    chosenNovel?.series_id &&
+    (current?.series_inheritance === "unconditional" || chosenNovel.inherit_series_voice)
+      ? chosenNovel.series_id
+      : null;
   const scope: EditorScope = {
     tier: effectiveTier,
     novelId: effectiveTier === "novel" ? novelId : null,
+    seriesId: effectiveTier === "novel" ? seriesContextId : null,
     novelTitle: effectiveTier === "novel" ? novelTitle : null,
     novelChip: novelChipStands,
     filteredNovelTitle: novelTitle,
@@ -100,7 +128,7 @@ export function PromptsPage() {
   const resetRef = useRef(reset);
   resetRef.current = reset;
   const resetRevision = useResetRevision(currentKey, scope.novelId);
-  const detailRead = usePromptDetail(currentKey, scope.novelId);
+  const detailRead = usePromptDetail(currentKey, scope.novelId, scope.seriesId);
 
   function runReset(key: string, novelId: string | null): void {
     reset.mutate({ key, novelId });
@@ -320,7 +348,7 @@ export function PromptsPage() {
 
 /** The catalog mark: the override facts the list answers, spoken in the
  *  states reference's families. */
-function Mark({ row, novelTitle }: { row: { novel_scopable: boolean; override_global: boolean; override_novel: boolean; key: string }; novelTitle: string | null }) {
+function Mark({ row, novelTitle }: { row: { novel_scopable: boolean; override_global: boolean; override_novel: boolean; override_series: boolean; key: string }; novelTitle: string | null }) {
   const t = useTranslation();
   if (!row.novel_scopable) {
     // The global-only key carries its scope fact beside the global mark —
@@ -338,11 +366,13 @@ function Mark({ row, novelTitle }: { row: { novel_scopable: boolean; override_gl
   }
   if (novelTitle !== null) {
     return (
-      <MarkChip accent={row.override_novel}>
+      <MarkChip accent={row.override_novel || row.override_series}>
         <span>
           {row.override_novel
             ? t("prompts.catalog.novelOverride", { novel: novelTitle })
-            : t("prompts.catalog.inherits", { novel: novelTitle })}
+            : row.override_series
+              ? t("prompts.catalog.inheritsSeries", { novel: novelTitle })
+              : t("prompts.catalog.inherits", { novel: novelTitle })}
         </span>
       </MarkChip>
     );

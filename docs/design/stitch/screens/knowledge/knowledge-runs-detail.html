@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+
+<html lang="de"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Narrare — Wissen &amp; Konsistenz</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400..700;1,400..700&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "background": "#fff8f2",
+            "surface-container-highest": "#e9e1d9",
+            "on-secondary-container": "#795c52",
+            "surface-container": "#f4ede4",
+            "area-chat": "#3A637B",
+            "on-tertiary-fixed": "#2f1500",
+            "text-foreground-dark": "#DFDEDA",
+            "text-muted-light": "#6E6B65",
+            "tertiary-container": "#6e3f14",
+            "on-primary-fixed-variant": "#6f371c",
+            "tertiary-fixed-dim": "#fcb882",
+            "bg-canvas-dark": "#16140F",
+            "on-tertiary-fixed-variant": "#693c10",
+            "rule-light": "#EEEBE5",
+            "area-writing": "#914F2F",
+            "amber-focus": "#8F4622",
+            "bg-soft-light": "#EFEBE2",
+            "on-secondary-fixed-variant": "#5a4137",
+            "rule-dark": "#302D28",
+            "primary-container": "#743b1f",
+            "on-secondary": "#ffffff",
+            "cover-pale": "#EEEBE5",
+            "bg-panel-dark": "#1C1914",
+            "area-planning": "#834D7E",
+            "bg-panel-light": "#FDFCF9",
+            "on-error": "#ffffff",
+            "tertiary-fixed": "#ffdcc3",
+            "on-tertiary": "#ffffff",
+            "surface-tint": "#8c4e30",
+            "on-error-container": "#93000a",
+            "surface-dim": "#e0d9d1",
+            "state-warning": "#9A6100",
+            "surface-variant": "#e9e1d9",
+            "bg-card-light": "#FFFFFF",
+            "border-light": "#E0DEDA",
+            "area-knowledge": "#606127",
+            "text-muted-dark": "#89867F",
+            "surface-container-lowest": "#ffffff",
+            "on-secondary-fixed": "#2a170f",
+            "secondary-container": "#fed8ca",
+            "on-surface": "#1e1b16",
+            "on-tertiary-container": "#eead78",
+            "area-settings": "#5A5549",
+            "outline-variant": "#d8c2b9",
+            "on-primary-fixed": "#351000",
+            "on-background": "#1e1b16",
+            "primary-fixed-dim": "#ffb695",
+            "bg-canvas-light": "#F6F3ED",
+            "surface": "#fff8f2",
+            "on-surface-variant": "#53433d",
+            "border-dark": "#35332D",
+            "inverse-primary": "#ffb695",
+            "primary": "#58250b",
+            "inverse-on-surface": "#f7f0e7",
+            "cover-ink": "#24211C",
+            "outline": "#86736c",
+            "error": "#ba1a1a",
+            "tertiary": "#522900",
+            "bg-soft-dark": "#2C2922",
+            "on-primary": "#ffffff",
+            "error-container": "#ffdad6",
+            "on-primary-container": "#f8a884",
+            "secondary-fixed-dim": "#e3bfb2",
+            "cover-sepia": "#743B1F",
+            "secondary": "#74584e",
+            "state-success": "#21763C",
+            "secondary-fixed": "#ffdbce",
+            "bg-card-dark": "#211F1A",
+            "surface-container-low": "#faf2ea",
+            "surface-container-high": "#eee7df",
+            "state-danger": "#AC3031",
+            "inverse-surface": "#33302b",
+            "surface-bright": "#fff8f2",
+            "primary-fixed": "#ffdbcc",
+            "amber-focus-dark": "#F2AD73"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "rail-expanded": "10.5rem",
+            "margin": "1.5rem",
+            "space-xl": "2rem",
+            "space-sm": "0.5rem",
+            "gutter": "1rem",
+            "prose-max-width": "34rem",
+            "container-max": "75rem",
+            "space-lg": "1.5rem",
+            "space-xs": "0.25rem",
+            "space-md": "1rem",
+            "dock-width": "21rem",
+            "rail-collapsed": "3rem"
+          },
+          "fontFamily": {
+            "prose-heading-2": [
+              "EB Garamond"
+            ],
+            "meta-default": [
+              "Plus Jakarta Sans"
+            ],
+            "headline-emph": [
+              "Plus Jakarta Sans"
+            ],
+            "eyebrow-tracked": [
+              "Plus Jakarta Sans"
+            ],
+            "body-default": [
+              "Plus Jakarta Sans"
+            ],
+            "prose-editorial": [
+              "EB Garamond"
+            ],
+            "label-default": [
+              "Plus Jakarta Sans"
+            ],
+            "headline-hero": [
+              "Plus Jakarta Sans"
+            ],
+            "headline-title": [
+              "Plus Jakarta Sans"
+            ],
+            "prose-heading-1": [
+              "EB Garamond"
+            ]
+          },
+          "fontSize": {
+            "prose-heading-2": [
+              "21px",
+              {
+                "lineHeight": "28px",
+                "fontWeight": "600"
+              }
+            ],
+            "meta-default": [
+              "12px",
+              {
+                "lineHeight": "17px",
+                "fontWeight": "400"
+              }
+            ],
+            "headline-emph": [
+              "15px",
+              {
+                "lineHeight": "22px",
+                "fontWeight": "600"
+              }
+            ],
+            "eyebrow-tracked": [
+              "11px",
+              {
+                "lineHeight": "16px",
+                "letterSpacing": "0.08em",
+                "fontWeight": "600"
+              }
+            ],
+            "body-default": [
+              "14px",
+              {
+                "lineHeight": "22px",
+                "fontWeight": "400"
+              }
+            ],
+            "prose-editorial": [
+              "18px",
+              {
+                "lineHeight": "31.5px",
+                "letterSpacing": "0.01em",
+                "fontWeight": "400"
+              }
+            ],
+            "label-default": [
+              "13px",
+              {
+                "lineHeight": "18px",
+                "fontWeight": "500"
+              }
+            ],
+            "headline-hero": [
+              "28px",
+              {
+                "lineHeight": "32px",
+                "letterSpacing": "-0.02em",
+                "fontWeight": "700"
+              }
+            ],
+            "headline-title": [
+              "20px",
+              {
+                "lineHeight": "26px",
+                "letterSpacing": "-0.015em",
+                "fontWeight": "600"
+              }
+            ],
+            "prose-heading-1": [
+              "26px",
+              {
+                "lineHeight": "34px",
+                "letterSpacing": "-0.01em",
+                "fontWeight": "600"
+              }
+            ]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+    }
+  </style>
+</head>
+<body class="bg-bg-canvas-light text-on-surface antialiased min-h-screen flex flex-col">
+<!-- TopNavBar -->
+<header class="bg-surface border-b border-outline-variant w-full">
+<div class="flex justify-between items-center w-full px-8 py-4 max-w-7xl mx-auto">
+<div class="flex items-center gap-3">
+<span class="font-headline-title text-headline-title text-on-surface tracking-tight font-bold">Narrare</span>
+</div>
+<nav aria-label="Workspace-Referenz">
+<a class="text-primary font-label-default text-label-default hover:text-on-surface transition-colors duration-150" href="#">Zustands-Referenz: Schreib-Workspace</a>
+</nav>
+</div>
+</header>
+<!-- Centered Calm Parchment Canvas -->
+<main class="flex-1 flex items-start justify-center px-4 py-8 sm:py-10">
+<!-- Narrow Right Inspector Panel (360px) -->
+<aside aria-label="Wissen-Inspektor" class="w-full max-w-[360px] bg-bg-panel-light border border-border-light rounded-xl shadow-[0_1px_3px_0_rgba(44,24,16,0.05),0_1px_2px_-1px_rgba(44,24,16,0.03)] overflow-hidden">
+<!-- Dock Tabs -->
+<div class="flex items-center border-b border-rule-light px-4 bg-surface-container-low/60">
+<button class="relative py-2.5 px-1 mr-5 font-label-default text-label-default text-primary border-b-2 border-primary-container" type="button">
+          Wissen
+        </button>
+<button class="relative py-2.5 px-1 font-label-default text-label-default text-text-muted-light hover:text-on-surface transition-colors duration-150" type="button">
+          Lore &amp; Graph
+        </button>
+</div>
+<!-- Panel Body -->
+<div class="p-4 space-y-4">
+<!-- 1. KONSISTENZ / Finding Area -->
+<section aria-labelledby="konsistenz-heading" class="space-y-2.5">
+<div class="flex items-center justify-between">
+<h2 class="font-eyebrow-tracked text-eyebrow-tracked uppercase text-text-muted-light" id="konsistenz-heading">
+              KONSISTENZ
+            </h2>
+</div>
+<!-- Compact Finding Card -->
+<article class="bg-bg-card-light border border-border-light border-t-2 border-t-state-warning rounded-lg p-3 space-y-2">
+<div class="flex items-start justify-between gap-2">
+<h3 class="font-headline-emph text-headline-emph text-on-surface leading-snug">
+                Forschungsstation 7 vs. 9
+              </h3>
+<span class="shrink-0 inline-flex items-center px-1.5 py-0.5 rounded font-meta-default text-meta-default font-medium bg-state-warning/10 text-state-warning border border-state-warning/20">
+                Konflikt
+              </span>
+</div>
+<p class="font-body-default text-body-default text-on-surface-variant">
+              In Kap. 1, Sz. 1 als „Station 7“ benannt, im aktuellen Absatz als „Station 9“.
+            </p>
+<div class="pt-0.5 flex items-center justify-end">
+<button class="inline-flex items-center justify-center h-7 px-2.5 rounded font-label-default text-label-default bg-bg-card-light border border-border-light text-on-surface hover:bg-bg-soft-light transition-colors duration-150" type="button">
+                Lauf ansehen
+              </button>
+</div>
+</article>
+</section>
+<!-- Subtle Divider -->
+<div class="border-t border-rule-light"></div>
+<!-- 2. LAUFHISTORIE -->
+<section aria-labelledby="laufhistorie-heading" class="space-y-2.5">
+<h2 class="font-eyebrow-tracked text-eyebrow-tracked uppercase text-text-muted-light" id="laufhistorie-heading">
+            LAUFHISTORIE
+          </h2>
+<!-- Expanded Run Detail Card -->
+<div class="bg-bg-card-light border border-border-light rounded-lg p-3.5 space-y-3.5">
+<!-- Header Row -->
+<div class="flex items-start justify-between gap-2">
+<div class="flex flex-wrap items-center gap-2">
+<h3 class="font-headline-emph text-headline-emph text-on-surface tabular-nums">
+                  Prüfung · 15.12.2026 09:41
+                </h3>
+<span class="inline-flex items-center px-1.5 py-0.5 rounded font-meta-default text-meta-default font-medium bg-state-success/10 text-state-success border border-state-success/20">
+                  Erledigt
+                </span>
+</div>
+<button aria-label="Laufdetail schließen" class="shrink-0 w-6 h-6 inline-flex items-center justify-center rounded text-text-muted-light hover:text-on-surface hover:bg-bg-soft-light transition-colors duration-150" type="button">
+<span class="material-symbols-outlined text-[16px]" data-icon="close">close</span>
+</button>
+</div>
+<!-- Outcome & Quiet Fact Lines -->
+<div class="space-y-1">
+<p class="font-label-default text-label-default text-on-surface">
+                Ergebnis: 12 Befunde
+              </p>
+<div class="space-y-0.5 font-meta-default text-meta-default text-text-muted-light">
+<p>Prompt knowledge.check-consistency · Version a1b2c3</p>
+<p>Modell gpt-5-mini (Anbieter openai)</p>
+</div>
+</div>
+<!-- QUELLEN Block -->
+<div class="space-y-1.5 pt-2 border-t border-rule-light">
+<h4 class="font-eyebrow-tracked text-eyebrow-tracked uppercase text-text-muted-light">
+                QUELLEN
+              </h4>
+<div class="space-y-1">
+<div class="px-2.5 py-1.5 rounded bg-surface-container-low/70 border border-rule-light font-meta-default text-meta-default text-on-surface-variant tabular-nums">
+                  Szene 7f3a… · Hash 9e1c… · 12.480 Zeichen
+                </div>
+<div class="px-2.5 py-1.5 rounded bg-surface-container-low/70 border border-rule-light font-meta-default text-meta-default text-on-surface-variant tabular-nums">
+                  Szene 4b8d… · Hash 3a7f… · 9.140 Zeichen
+                </div>
+</div>
+</div>
+<!-- AUFRUFE Block -->
+<div class="space-y-1.5 pt-2 border-t border-rule-light">
+<h4 class="font-eyebrow-tracked text-eyebrow-tracked uppercase text-text-muted-light">
+                AUFRUFE
+              </h4>
+<div class="space-y-1.5">
+<div class="px-2.5 py-1.5 rounded bg-surface-container-low/70 border border-rule-light font-meta-default text-meta-default text-on-surface-variant tabular-nums leading-relaxed">
+                  gpt-5-mini · erledigt · 1.240 / 310 Tokens · 212 ms · $0.0011
+                </div>
+<div class="px-2.5 py-1.5 rounded bg-state-danger/5 border border-state-danger/20 font-meta-default text-meta-default tabular-nums leading-relaxed">
+<span class="text-on-surface-variant">gpt-5-mini · </span>
+<span class="text-state-danger font-medium">Fehlgeschlagen (timeout)</span>
+<span class="text-on-surface-variant"> · 0 / 0 Tokens · </span>
+<span class="text-text-muted-light">Kosten nicht erfasst</span>
+</div>
+</div>
+<!-- Usage Summary Line -->
+<p class="pt-0.5 font-meta-default text-meta-default text-text-muted-light tabular-nums">
+                Nutzung: 5 Aufrufe · 1 Fehler · $0.0042 gesamt
+              </p>
+</div>
+<!-- BEFUNDE AUS DIESEM LAUF Block -->
+<div class="space-y-1.5 pt-2 border-t border-rule-light">
+<h4 class="font-eyebrow-tracked text-eyebrow-tracked uppercase text-text-muted-light">
+                BEFUNDE AUS DIESEM LAUF
+              </h4>
+<div class="space-y-1.5">
+<!-- Finding Reference Row 1 -->
+<a class="block p-2.5 rounded bg-surface-container-low/50 border border-rule-light hover:bg-bg-soft-light transition-colors duration-150 group" href="#">
+<p class="font-meta-default text-meta-default text-on-surface leading-snug">
+                    Forschungsstation 7 vs. 9 — In Kap. 1, Sz. 1 als „Station 7“ benannt…
+                  </p>
+<div class="mt-1.5 flex items-center justify-between">
+<span class="inline-flex items-center px-1.5 py-0.5 rounded font-meta-default text-meta-default bg-bg-soft-light text-on-surface-variant border border-border-light">
+                      offen
+                    </span>
+<span class="inline-flex items-center gap-0.5 font-meta-default text-meta-default text-primary group-hover:underline">
+                      Zur Karte
+                      <span class="material-symbols-outlined text-[14px]" data-icon="arrow_forward">arrow_forward</span>
+</span>
+</div>
+</a>
+<!-- Finding Reference Row 2 -->
+<a class="block p-2.5 rounded bg-surface-container-low/50 border border-rule-light hover:bg-bg-soft-light transition-colors duration-150 group" href="#">
+<p class="font-meta-default text-meta-default text-on-surface leading-snug">
+                    Zeitsprung nach Schleusenöffnung — Ungeklärte Lücke von 4 Stunden…
+                  </p>
+<div class="mt-1.5 flex items-center justify-between">
+<span class="inline-flex items-center px-1.5 py-0.5 rounded font-meta-default text-meta-default bg-bg-soft-light text-on-surface-variant border border-border-light">
+                      offen
+                    </span>
+<span class="inline-flex items-center gap-0.5 font-meta-default text-meta-default text-primary group-hover:underline">
+                      Zur Karte
+                      <span class="material-symbols-outlined text-[14px]" data-icon="arrow_forward">arrow_forward</span>
+</span>
+</div>
+</a>
+</div>
+</div>
+</div>
+</section>
+</div>
+</aside>
+</main>
+</body></html>
