@@ -6,21 +6,21 @@ door current, the document title naming the page). A fake-kind provider's
 model test lands a real audit row (``settings.test``, the fake answers
 locally — no network ever leaves), and the page then shows the row with
 its fake-zero cost as a real figure, in the by-task table and in the
-by-model table under the fake profile's model id. The period switch to
-7 days refetches and the rows remain. The whole trip runs in one
+by-model table under the fake profile's model id. Switching back to the
+previously viewed 7-day period fetches the new row too. The whole trip runs in one
 document: the model test is reached through the hub's KI-Regeln link and
 the page is re-entered through the hub's Nutzung link — no reload — so
 the return proves the remount re-reads the summary instead of serving
-the cache from the first opening. No prompt or response text ever
-appears: the probe
-prompt the test call audits is absent from the page.
+the cache from the first opening. The probe prompt the test call audits
+is absent from the page.
 """
 
 import re
+from time import monotonic
 from typing import TYPE_CHECKING
 
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Page, Response, expect
 
 from app.capabilities.settings.e2e.helpers import (
     create_fake_provider,
@@ -64,13 +64,22 @@ def _model_row(page: Page, model: str):
     return page.locator(f'[data-testid="usage-model-row"][data-model="{model}"]')
 
 
+def _is_summary_for(answer: Response, days: int) -> bool:
+    return answer.request.method == "GET" and answer.url.endswith(
+        f"/api/llm-calls/summary?days={days}"
+    )
+
+
 def test_the_usage_page_shows_the_empty_state_then_the_model_test_call(
     page: Page, installed: Stack
 ) -> None:
     """Empty first, then populated by a real model test, reached and left
     through the hub's links in one document — no reload: the settings.test
     row shows calls >= 1 with the fake's real-zero cost and zero unpriced
-    calls, and the 7-day period keeps it."""
+    calls, and the cached 7-day period refreshes to show it too."""
+    provider_id = create_fake_provider()
+    create_model(provider_id, name="Lokal-Schreiber", model_id="llama3:8b")
+
     goto_usage(page)
     expect(page.get_by_text(EMPTY)).to_be_visible()
     nav = page.get_by_role("navigation", name=HUB_LABEL)
@@ -79,15 +88,24 @@ def test_the_usage_page_shows_the_empty_state_then_the_model_test_call(
     )
     assert USAGE in page.title()
 
-    provider_id = create_fake_provider()
-    create_model(provider_id, name="Lokal-Schreiber", model_id="llama3:8b")
+    document_start = page.evaluate("performance.timeOrigin")
+    priming_started = monotonic()
+    with page.expect_response(lambda answer: _is_summary_for(answer, 7)) as first_seven_days:
+        page.get_by_role("button", name=LAST7).click()
+    assert first_seven_days.value.ok
+    assert first_seven_days.value.json()["totals"]["calls"] == 0
+    expect(page.get_by_text(EMPTY)).to_be_visible()
+
     nav.get_by_role("link", name=t("shell.hub.aiRules")).click()
     expect_ai_rules(page)
     card = page.locator('[data-testid="model-card"]', has_text="Lokal-Schreiber")
     card.get_by_role("button", name=TEST_BUTTON).click()
     expect(card.get_by_text(TEST_OK)).to_be_visible()
 
-    nav.get_by_role("link", name=t("shell.hub.usage")).click()
+    with page.expect_response(lambda answer: _is_summary_for(answer, 30)) as default_period:
+        nav.get_by_role("link", name=t("shell.hub.usage")).click()
+    assert default_period.value.ok
+    expect(page.get_by_test_id("usage-period-30")).to_have_attribute("aria-pressed", "true")
     row = _task_row(page, "settings.test")
     expect(row).to_be_visible()
     expect(page.get_by_test_id("usage-total-row")).to_be_visible()
@@ -108,15 +126,12 @@ def test_the_usage_page_shows_the_empty_state_then_the_model_test_call(
     assert "—" not in (row.text_content() or "")
     assert PROBE_PROMPT not in page.content()
 
-    with page.expect_response(
-        lambda answer: (
-            answer.request.method == "GET"
-            and "/api/llm-calls/summary" in answer.url
-            and "days=7" in answer.url
-        )
-    ) as answered:
+    assert page.evaluate("performance.timeOrigin") == document_start
+    assert monotonic() - priming_started < 30, "the 7-day cache must still be fresh on the old code"
+    with page.expect_response(lambda answer: _is_summary_for(answer, 7)) as refreshed_seven_days:
         page.get_by_role("button", name=LAST7).click()
-    assert answered.value.status == 200
+    assert refreshed_seven_days.value.ok
+    assert refreshed_seven_days.value.json()["totals"]["calls"] >= 1
     expect(page.get_by_test_id("usage-period-7")).to_have_attribute("aria-pressed", "true")
     expect(_task_row(page, "settings.test")).to_be_visible()
     expect(_model_row(page, "llama3:8b")).to_be_visible()

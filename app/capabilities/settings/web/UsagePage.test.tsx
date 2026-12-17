@@ -6,8 +6,9 @@
  * The pins: the populated payload renders the by-task row, the by-model
  * rows and the totals row (calls, errors, input/output tokens, cost and
  * the unpriced count) with the cost-coverage footnote; switching the
- * period to 7 days refetches with `days=7`; returning to the page refreshes
- * the summary; the empty payload renders the empty-state text with no error face.
+ * period to 7 days refetches with `days=7`; returning refreshes the default
+ * summary and switching back refreshes the cached period; the empty payload
+ * renders the empty-state text with no error face.
  */
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -324,19 +325,32 @@ describe("the populated page", () => {
     );
   });
 
-  it("refreshes the summary on remount within the cache's freshness window", async () => {
+  it("refreshes the default and cached 7-day summaries after returning to Usage", async () => {
+    const requestedDays = () => summaryCalls().map(([, opts]) => opts?.params?.query?.days);
+    const last7 = () => screen.getByRole("button", { name: catalogText(de, "settings.usage.last7") });
+    const emptyText = catalogText(de, "settings.usage.empty");
     const first = renderPage();
     await screen.findByText("writing.continuation");
+
+    fireEvent.click(last7());
+    await screen.findByText("writing.continuation");
+    expect(requestedDays()).toEqual([30, 7]);
     first.unmount();
 
     payload = empty;
     renderPage();
 
+    expect(await screen.findByText(emptyText)).toBeTruthy();
+    expect(screen.getByTestId("usage-period-30").getAttribute("aria-pressed")).toBe("true");
+    expect(requestedDays()).toEqual([30, 7, 30]);
+
+    fireEvent.click(last7());
+    expect(screen.getByText("writing.continuation")).toBeTruthy();
     await waitFor(
-      () => expect(summaryCalls().map(([, opts]) => opts?.params?.query?.days)).toEqual([30, 30]),
+      () => expect(requestedDays()).toEqual([30, 7, 30, 7]),
       { timeout: 2000 },
     );
-    expect(await screen.findByText(catalogText(de, "settings.usage.empty"))).toBeTruthy();
+    expect(await screen.findByText(emptyText)).toBeTruthy();
   });
 });
 

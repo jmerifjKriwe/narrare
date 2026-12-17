@@ -4,8 +4,8 @@
  * reads it, so it does not join the shell's shared seam, and its key stands
  * OUTSIDE the ["settings"] prefix on purpose: a profile write never moves
  * the audit aggregate.
- * Model calls elsewhere in the app change the summary, so a remount
- * re-reads it even within the shared 30-second freshness window.
+ * Model calls elsewhere in the app change the summary, so opening Usage
+ * or selecting a cached period refreshes it while retaining cached data.
  *
  * The read is strict: a refusal or an outage throws, and the page answers
  * with its error face — never dressed-up nulls. A failed background refetch
@@ -25,7 +25,7 @@ export type UsageDaysFilter = 0 | 7 | 30 | 90;
 export function useUsageQuery(days: UsageDaysFilter): UseQueryResult<UsageSummary> {
   return useQuery({
     queryKey: ["settings-usage", days],
-    refetchOnMount: "always",
+    staleTime: 0,
     refetchOnWindowFocus: false,
     queryFn: async () => {
       const { data, response } = await client.GET("/api/llm-calls/summary", {
