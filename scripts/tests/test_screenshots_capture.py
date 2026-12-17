@@ -222,31 +222,18 @@ def test_browser_error_report_is_silent_when_clean_and_indented_when_not(
     )
 
 
-def test_capture_reports_browser_errors_only_when_it_fails(
-    monkeypatch: pytest.MonkeyPatch,
+def test_browser_error_report_on_failure_is_silent_without_a_failure(
     capsys: pytest.CaptureFixture[str],
-    tmp_path: Path,
 ) -> None:
-    page = FakeEventPage()
-    frames = [tmp_path / "frame.png"]
-
-    def passing(*_args: Any, **_kwargs: Any) -> list[Path]:
-        return frames
-
-    monkeypatch.setattr(screenshots, "_capture", passing)  # pyright: ignore[reportPrivateUsage]
-    runner = screenshots._capture_reporting_browser_errors  # pyright: ignore[reportPrivateUsage]
-
-    assert runner(cast("Page", page), tmp_path, cast("Any", None), cast("Any", None), ("", ""))
+    report = screenshots._report_browser_errors_on_failure  # pyright: ignore[reportPrivateUsage]
+    report(["pageerror: boom"])
     assert capsys.readouterr().err == ""
 
-    def failing(*_args: Any, **_kwargs: Any) -> list[Path]:
-        page.handlers["pageerror"](TypeError("masked"))
+    try:
         raise RuntimeError("capture failed")
-
-    monkeypatch.setattr(screenshots, "_capture", failing)
-    with pytest.raises(RuntimeError, match="capture failed"):
-        runner(cast("Page", page), tmp_path, cast("Any", None), cast("Any", None), ("", ""))
-    assert "pageerror: masked" in capsys.readouterr().err
+    except RuntimeError:
+        report(["pageerror: boom"])
+    assert "pageerror: boom" in capsys.readouterr().err
 
 
 def test_capture_setup_basis_with_a_filtered_shot_appends_nothing(

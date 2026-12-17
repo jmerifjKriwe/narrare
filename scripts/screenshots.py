@@ -1338,27 +1338,15 @@ def _report_browser_errors(errors: list[str]) -> None:
         print(f"  {error}", file=sys.stderr)
 
 
-def _capture_reporting_browser_errors(
-    page: Page,
-    out: Path,
-    vendor: ChatVendor,
-    api: httpx.Client,
-    local_endpoint: tuple[str, str],
-    shots: Collection[str] | None = None,
-) -> list[Path]:
-    """Walk the frames; a failure names the browser's own errors too.
+def _report_browser_errors_on_failure(errors: list[str]) -> None:
+    """Report the collected browser errors only while a failure propagates.
 
-    A failing frame's traceback names only the locator that gave up, so the
-    collected page and console errors are printed before the failure leaves.
-    A green walk reports nothing: a console error can be logged and be
-    irrelevant to the frame that passed.
+    The listeners cover the whole run, the setup frames included, but a
+    green run stays silent: a console error can be logged and be irrelevant
+    to the frame that passed.
     """
-    errors = _watch_browser_errors(page)
-    try:
-        return _capture(page, out, vendor, api, local_endpoint, shots=shots)
-    except Exception:
+    if sys.exc_info()[0] is not None:
         _report_browser_errors(errors)
-        raise
 
 
 def capture(out: Path, shots: Collection[str] | None = None) -> list[Path]:
@@ -1370,6 +1358,7 @@ def capture(out: Path, shots: Collection[str] | None = None) -> list[Path]:
     """
     out.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
+    browser_errors: list[str] = []
     try:
         with (
             chat_vendor() as vendor,
@@ -1411,6 +1400,9 @@ def capture(out: Path, shots: Collection[str] | None = None) -> list[Path]:
             ) as context,
         ):
             page = context.new_page()
+            # From the first navigation on: a setup frame that dies on an
+            # uncaught browser error must name it in the log too.
+            browser_errors = _watch_browser_errors(page)
             # The transcript's stamp is the server's turn time, so the
             # browser clock alone cannot pin it; the fixed label is the one
             # clock the frame shows. The clock itself runs one hour ahead of
@@ -1437,10 +1429,9 @@ def capture(out: Path, shots: Collection[str] | None = None) -> list[Path]:
             _plant_contradiction(api, chapters[2])
             local_endpoint = _route_model(api, vendor)
 
-            written.extend(
-                _capture_reporting_browser_errors(page, out, vendor, api, local_endpoint, shots)
-            )
+            written.extend(_capture(page, out, vendor, api, local_endpoint, shots=shots))
     finally:
+        _report_browser_errors_on_failure(browser_errors)
         # The shared Vite server outlives a pytest module by design; this
         # one-shot recipe must not leave it behind when a frame fails.
         stop_shared_web()
