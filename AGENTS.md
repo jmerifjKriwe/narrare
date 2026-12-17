@@ -26,8 +26,13 @@ paths and line numbers plus a direct answer, never a plan or a code change.
 ## Verify
 
 `just check` (fast) · `just test-file <path>` (inner loop) · `just test-e2e-file <path>`
-(one browser test) · `just verify` (the suites the change touches) · `just verify all` (everything) · the capability's E2E.
-A gate counts only when its output was read.
+(one browser test). Follow [TESTING.md#local-feedback](TESTING.md#local-feedback) for the
+targeted local checks and the E2E proof the change owes; PR CI owns the broad
+required checks. `just verify` is an optional full local gate with affected E2E
+selection, and `just verify all` includes every E2E suite. Submit product code
+and test infrastructure changes through a PR. Direct pushes are reserved for
+documentation-only changes (`python3 scripts/affected.py --docs-only --worktree`
+prints `true`). A gate counts only when its output was read.
 
 `just --list` is the whole command surface, no hidden gates.
 - Heavy gates run only via `heavy-slot run "<label>" -- <command>`; `heavy-slot status` shows holder and queue. Gated: `just verify` (every scope), full `just test-e2e`, `just check`, `just test-frontend`, full `just test`/`test-cov`/`test-package-cov`, standalone `just typecheck`, `build`. If the slot wait times out (exit 75), report blocked — never run a gated command directly.

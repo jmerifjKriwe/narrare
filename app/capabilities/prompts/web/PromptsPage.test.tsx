@@ -31,8 +31,9 @@ vi.mock("@shell/lib/api/client", () => ({
   client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
 }));
 
-import type { Novel, PromptDetail, PromptPreview, PromptSummary } from "@shell/lib/api/client";
+import type { Novel, PromptDetail, PromptPreview, PromptRevisionSummary, PromptSummary } from "@shell/lib/api/client";
 import type { Catalog } from "@shell/lib/generated/catalogs";
+import { formatDate } from "@shell/lib/format";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import { apiMock, reply } from "@shell/lib/test/api";
@@ -97,6 +98,7 @@ let novelList: Novel[];
 let summaries: PromptSummary[];
 let details: Record<string, PromptDetail>;
 let novelOverridePresent: boolean;
+let revisionRows: PromptRevisionSummary[];
 
 /** A controllable promise for the reset's in-flight network edges. */
 function deferred<T>(): { promise: Promise<T>; resolve(value: T): void; reject(reason?: unknown): void } {
@@ -153,6 +155,24 @@ function scriptReads(): void {
       }
       return reply.get("/api/prompts/{key}", 200, row);
     }
+    if (path === "/api/prompts/{key}/revisions") {
+      return reply.get("/api/prompts/{key}/revisions", 200, revisionRows);
+    }
+    if (path === "/api/prompts/{key}/revisions/compare") {
+      const query = (init?.params?.query ?? {}) as { from?: string; to?: string };
+      const texts: Record<string, string> = {
+        "rev-1": "Alter Text: {{tail}}",
+        "rev-2": "Neuer Text: {{tail}}",
+      };
+      const byId = (id: string) => ({
+        ...(revisionRows.find((row) => row.id === id) ?? revisionRows[0]!),
+        content: texts[id] ?? "",
+      });
+      return reply.get("/api/prompts/{key}/revisions/compare", 200, {
+        first: byId(query.from ?? ""),
+        second: byId(query.to ?? ""),
+      });
+    }
     if (path === "/api/prompts/{key}/diff") {
       const key = init?.params?.path?.key ?? "";
       const row = details[key] ?? detail();
@@ -206,6 +226,7 @@ beforeEach(() => {
   summaries = baseSummaries();
   details = { "writing.continuation": detail(), "chat.ask": detail(), "knowledge.extract-entities": detail(), "knowledge.check-consistency": detail(), "knowledge.entity-interview": detail() };
   novelOverridePresent = true;
+  revisionRows = [];
   scriptReads();
 });
 
@@ -1575,5 +1596,253 @@ describe("Task 9 — D2 heading conformance and the scope row wrap", () => {
     renderPage();
     const scope = await screen.findByTestId("scope-select");
     expect(scope.className).toContain("flex-wrap");
+  });
+});
+
+describe("the revision history", () => {
+  /** The two revisions the fixture scripts, newest first. */
+  function historyRows(): PromptRevisionSummary[] {
+    return [
+      {
+        id: "rev-2",
+        prompt_key: "writing.continuation",
+        novel_id: null,
+        series_id: null,
+        content_hash: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        source: "save",
+        restored_from: null,
+        created_at: "2026-11-14T09:41:00Z",
+        is_active: true,
+      },
+      {
+        id: "rev-1",
+        prompt_key: "writing.continuation",
+        novel_id: null,
+        series_id: null,
+        content_hash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        source: "restore",
+        restored_from: "rev-0",
+        created_at: "2026-11-10T16:22:00Z",
+        is_active: false,
+      },
+    ];
+  }
+
+  const TEXTS: Record<string, string> = {
+    "rev-1": "Alter Text: {{tail}}",
+    "rev-2": "Neuer Text: {{tail}}",
+  };
+
+  async function openHistory(): Promise<HTMLElement> {
+    const editor = await readyEditor();
+    fireEvent.click(within(editor).getByTestId("history-toggle"));
+    return within(editor).getByTestId("history-panel");
+  }
+
+  it("lists the revisions with provenance, short hash and the active marker", async () => {
+    revisionRows = historyRows();
+    renderPage();
+    const panel = await openHistory();
+    const entries = await within(panel).findAllByTestId("history-entry");
+    expect(entries).toHaveLength(2);
+    const newest = entries[0]!;
+    expect(newest.textContent).toContain(
+      formatDate("2026-11-14T09:41:00Z", { dateStyle: "medium", timeStyle: "short" }),
+    );
+    expect(newest.textContent).toContain(catalogText(de, "prompts.history.source.save"));
+    expect(newest.textContent).toContain(catalogText(de, "prompts.history.active"));
+    expect(newest.textContent).toContain("#bbbbbbbb");
+    const older = entries[1]!;
+    expect(older.textContent).toContain(catalogText(de, "prompts.history.source.restore"));
+    expect(older.textContent).not.toContain(catalogText(de, "prompts.history.active"));
+    expect(within(older).getByTestId("history-restore-button")).toBeTruthy();
+    expect(within(older).getByTestId("history-compare-button")).toBeTruthy();
+    void TEXTS;
+  });
+
+  it("shows the honest empty state for a scope that was never saved", async () => {
+    revisionRows = [];
+    renderPage();
+    const panel = await openHistory();
+    const empty = await within(panel).findByTestId("history-empty");
+    expect(empty.textContent).toBe(catalogText(de, "prompts.history.empty"));
+  });
+
+  it("compares the two selected revisions side by side in selection order", async () => {
+    revisionRows = historyRows();
+    renderPage();
+    const panel = await openHistory();
+    const entries = await within(panel).findAllByTestId("history-entry");
+    // Select the older revision first, then the newer: the panes answer
+    // in the order the reader asked.
+    fireEvent.click(within(entries[1]!).getByTestId("history-compare-button"));
+    fireEvent.click(within(entries[0]!).getByTestId("history-compare-button"));
+    const comparePanel = await screen.findByTestId("revision-compare-panel");
+    const firstPane = await within(comparePanel).findByTestId("revision-compare-first");
+    expect(firstPane.textContent).toContain(TEXTS["rev-1"]);
+    const secondPane = within(comparePanel).getByTestId("revision-compare-second");
+    expect(secondPane.textContent).toContain(TEXTS["rev-2"]);
+  });
+
+  it("restores through the confirmation and lands the older text in the draft", async () => {
+    revisionRows = historyRows();
+    api.POST.mockResolvedValue(
+      reply.post(
+        "/api/prompts/{key}/revisions/{revision_id}/restore",
+        200,
+        detail({
+          override: { scope: "global", content: TEXTS["rev-1"]! },
+          effective_content: TEXTS["rev-1"]!,
+        }),
+      ),
+    );
+    renderPage();
+    const panel = await openHistory();
+    const entries = await within(panel).findAllByTestId("history-entry");
+    fireEvent.click(within(entries[1]!).getByTestId("history-restore-button"));
+    const dialog = await screen.findByTestId("history-restore-confirm");
+    expect(dialog.textContent).toContain(catalogText(de, "prompts.history.restore.title"));
+    fireEvent.click(within(dialog).getByTestId("history-restore-go"));
+    await waitFor(() =>
+      expect(api.POST).toHaveBeenCalledWith(
+        "/api/prompts/{key}/revisions/{revision_id}/restore",
+        expect.objectContaining({
+          params: expect.objectContaining({
+            path: { key: "writing.continuation", revision_id: "rev-1" },
+          }),
+        }),
+      ),
+    );
+    const textarea = await screen.findByTestId("draft-textarea");
+    await waitFor(() => expect((textarea as HTMLTextAreaElement).value).toBe(TEXTS["rev-1"]));
+  });
+
+  function restoredDetail(content: string) {
+    return detail({ override: { scope: "global", content }, effective_content: content });
+  }
+
+  function disabled(testid: string): boolean {
+    const element = screen.getByTestId(testid) as HTMLButtonElement | HTMLTextAreaElement;
+    return element.disabled;
+  }
+
+  async function confirmRestore(panel: HTMLElement, index: number) {
+    const entries = await within(panel).findAllByTestId("history-entry");
+    fireEvent.click(within(entries[index]!).getByTestId("history-restore-button"));
+    fireEvent.click(
+      within(await screen.findByTestId("history-restore-confirm")).getByTestId("history-restore-go"),
+    );
+  }
+
+  it("locks the editor until the restore lands, then frees it with the restored text", async () => {
+    // A restore in flight must not race the draft — no typing, no second
+    // write — or its success would replace edits made after the click.
+    revisionRows = historyRows();
+    const pending = deferred<ReturnType<typeof reply.post>>();
+    api.POST.mockImplementation(() => pending.promise);
+    renderPage();
+    const panel = await openHistory();
+    await confirmRestore(panel, 1);
+    await waitFor(() => expect(api.POST).toHaveBeenCalledTimes(1));
+    expect(disabled("draft-textarea")).toBe(true);
+    expect(disabled("save-button")).toBe(true);
+    expect(disabled("reset-button")).toBe(true);
+    await act(async () => {
+      pending.resolve(
+        reply.post(
+          "/api/prompts/{key}/revisions/{revision_id}/restore",
+          200,
+          restoredDetail(TEXTS["rev-1"]!),
+        ),
+      );
+    });
+    await waitFor(() => expect(disabled("draft-textarea")).toBe(false));
+    expect((screen.getByTestId("draft-textarea") as HTMLTextAreaElement).value).toBe(TEXTS["rev-1"]);
+  });
+
+  it("names unsaved draft edits in the confirmation, and stays quiet without them", async () => {
+    revisionRows = historyRows();
+    renderPage();
+    const panel = await openHistory();
+    const textarea = screen.getByTestId("draft-textarea") as HTMLTextAreaElement;
+    fireEvent.change(textarea, { target: { value: "# Ungespeichert\n{{tail}}" } });
+
+    const entries = await within(panel).findAllByTestId("history-entry");
+    fireEvent.click(within(entries[1]!).getByTestId("history-restore-button"));
+    let dialog = await screen.findByTestId("history-restore-confirm");
+    expect(within(dialog).getByTestId("history-restore-unsaved").textContent).toBe(
+      catalogText(de, "prompts.history.restore.unsaved"),
+    );
+    fireEvent.click(within(dialog).getByTestId("history-restore-cancel"));
+
+    // The draft back at its baseline: the confirmation carries no warning.
+    fireEvent.change(textarea, { target: { value: BUNDLED } });
+    fireEvent.click(within(entries[1]!).getByTestId("history-restore-button"));
+    dialog = await screen.findByTestId("history-restore-confirm");
+    expect(within(dialog).queryByTestId("history-restore-unsaved")).toBeNull();
+  });
+
+  it("keeps only the latest write's refusal: a landed restore clears a failed save's face", async () => {
+    revisionRows = historyRows();
+    api.PUT.mockResolvedValue(
+      reply.put("/api/prompts/{key}", 422, {
+        detail: { reason: "syntax", detail: "unexpected 'endif' at line 3" },
+      }),
+    );
+    renderPage();
+    const editor = await readyEditor();
+    fireEvent.change(within(editor).getByTestId("draft-textarea"), {
+      target: { value: "{% if entities %}" },
+    });
+    fireEvent.click(within(editor).getByTestId("save-button"));
+    expect(await screen.findByTestId("refusal-face")).toBeTruthy();
+
+    api.POST.mockResolvedValue(
+      reply.post(
+        "/api/prompts/{key}/revisions/{revision_id}/restore",
+        200,
+        restoredDetail(TEXTS["rev-1"]!),
+      ),
+    );
+    const panel = await openHistory();
+    await confirmRestore(panel, 1);
+    expect(await screen.findByTestId("saved-face")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByTestId("refusal-face")).toBeNull());
+  });
+
+  it("keeps only the latest write's refusal: a landed save clears a failed restore's face", async () => {
+    revisionRows = historyRows();
+    api.POST.mockResolvedValue(
+      reply.post(
+        "/api/prompts/{key}/revisions/{revision_id}/restore",
+        422,
+        { detail: { reason: "undefined-variable", detail: "nope", name: "nope" } },
+      ),
+    );
+    renderPage();
+    const panel = await openHistory();
+    await confirmRestore(panel, 1);
+    expect(await screen.findByTestId("refusal-face")).toBeTruthy();
+
+    api.PUT.mockResolvedValue(
+      reply.put(
+        "/api/prompts/{key}",
+        200,
+        detail({ override: { scope: "global", content: "# Neu\n{{tail}}" } }),
+      ),
+    );
+    fireEvent.change(screen.getByTestId("draft-textarea"), { target: { value: "# Neu\n{{tail}}" } });
+    fireEvent.click(screen.getByTestId("save-button"));
+    expect(await screen.findByTestId("saved-face")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByTestId("refusal-face")).toBeNull());
+  });
+
+  it("counts the revisions in the locale's plural form", async () => {
+    revisionRows = historyRows().slice(0, 1);
+    renderPage();
+    const panel = await openHistory();
+    await within(panel).findAllByTestId("history-entry");
+    expect(panel.textContent).toContain("1 Eintrag");
+    expect(panel.textContent).not.toContain("Einträge");
   });
 });

@@ -212,8 +212,9 @@ run is never a required check and never blocks a merge. The manifest in
 so the gallery and [docs/screenshots/README.md](docs/screenshots/README.md) stay in
 step.
 
-The daily gate is `just verify` (or `just verify all` before a risky change); see
-[TESTING.md](TESTING.md) for the full test strategy. The stack is Python 3.14,
+Run the [checks that exercise your change](TESTING.md#local-feedback) locally.
+The broad checks run in PR CI; `just verify` is available for a full local run.
+The stack is Python 3.14,
 FastAPI, SQLAlchemy (async), Postgres + pgvector on the backend, and React, Vite,
 TanStack Router, TipTap and Tailwind on the frontend.
 

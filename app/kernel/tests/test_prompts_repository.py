@@ -11,15 +11,21 @@ stacking another, and a delete names one scope only.
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import inspect, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
-from app.kernel.contracts.models import Novel
+from app.kernel.contracts.models import Novel, Series
 from app.kernel.db.base import Base
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
-from app.kernel.prompts.models import PromptTemplate, PromptTemplateRepository
+from app.kernel.prompts.models import (
+    PromptRevision,
+    PromptRevisionRepository,
+    PromptTemplate,
+    PromptTemplateRepository,
+    content_hash,
+)
 
 OWNER = uuid4()
 OTHER = uuid4()
@@ -42,6 +48,43 @@ async def seed_novel(session: AsyncSession, user_id: UUID, title: str) -> Novel:
     session.add(novel)
     await session.flush()
     return novel
+
+
+async def seed_series(session: AsyncSession, user_id: UUID, title: str) -> Series:
+    """The series row a series-scoped override's foreign key reaches."""
+    series = Series(user_id=user_id, title=title)
+    session.add(series)
+    await session.flush()
+    return series
+
+
+async def revision_texts(
+    session: AsyncSession,
+    user_id: UUID,
+    prompt_key: str,
+    novel_id: UUID | None = None,
+    series_id: UUID | None = None,
+) -> list[str]:
+    """The scope's revision texts, newest first.
+
+    The history list deliberately leaves the texts unloaded (a summary
+    needs the hash only), so a test that wants to read them does so itself.
+    """
+    statement = (
+        select(PromptRevision.content)
+        .where(
+            PromptRevision.user_id == user_id,
+            PromptRevision.prompt_key == prompt_key,
+            PromptRevision.novel_id.is_(None)
+            if novel_id is None
+            else PromptRevision.novel_id == novel_id,
+            PromptRevision.series_id.is_(None)
+            if series_id is None
+            else PromptRevision.series_id == series_id,
+        )
+        .order_by(PromptRevision.created_at.desc(), PromptRevision.id.desc())
+    )
+    return list((await session.scalars(statement)).all())
 
 
 @pytest.mark.usefixtures("two_users")
@@ -249,3 +292,158 @@ def test_the_prompt_templates_table_is_registered_with_exactly_these_columns() -
     """Verify model registration exposes exactly the override contract's columns."""
     table = Base.metadata.tables[PromptTemplate.__tablename__]
     assert set(table.columns.keys()) == PROMPT_TEMPLATE_COLUMNS
+
+
+@pytest.mark.usefixtures("two_users")
+async def test_save_snapshots_a_revision_and_a_second_change_snapshots_another() -> None:
+    """Verify every content-changing save appends one immutable revision."""
+    async with Session() as session:
+        repo = PromptTemplateRepository(session, OWNER)
+        revisions = PromptRevisionRepository(session, OWNER)
+        await repo.save("chat.ask", "A", None)
+        first = await revisions.list_for("chat.ask", None)
+        assert await revision_texts(session, OWNER, "chat.ask", None) == ["A"]
+        assert first[0].source == "save"
+        assert first[0].content_hash == content_hash("A")
+        assert first[0].restored_from is None
+        await repo.save("chat.ask", "B", None)
+        both = await revisions.list_for("chat.ask", None)
+        assert await revision_texts(session, OWNER, "chat.ask", None) == ["B", "A"]
+        assert await revisions.get(both[1].id) is not None
+        await session.commit()
+
+
+@pytest.mark.usefixtures("two_users")
+async def test_identical_save_creates_no_revision() -> None:
+    """Verify history records changes: rewriting the same text adds nothing."""
+    async with Session() as session:
+        repo = PromptTemplateRepository(session, OWNER)
+        await repo.save("chat.ask", "A", None)
+        await repo.save("chat.ask", "A", None)
+        revisions = await PromptRevisionRepository(session, OWNER).list_for("chat.ask", None)
+        assert len(revisions) == 1
+        await session.commit()
+
+
+@pytest.mark.usefixtures("two_users")
+async def test_revision_rows_are_scoped_to_their_user_and_scope() -> None:
+    """Verify revisions stay narrowed per user and independent per scope."""
+    async with Session() as session:
+        novel = await seed_novel(session, OWNER, "Scoped")
+        novel_id = novel.id
+        repo = PromptTemplateRepository(session, OWNER)
+        await repo.save("chat.ask", "global words", None)
+        await repo.save("chat.ask", "novel words", novel_id)
+        await session.commit()
+
+    async with Session() as session:
+        assert await PromptRevisionRepository(session, OTHER).list_for("chat.ask", None) == []
+        assert await revision_texts(session, OWNER, "chat.ask", None) == ["global words"]
+        novel_rows = await PromptRevisionRepository(session, OWNER).list_for("chat.ask", novel_id)
+        assert await revision_texts(session, OWNER, "chat.ask", novel_id) == ["novel words"]
+        novel_row = novel_rows[0]
+        assert await PromptRevisionRepository(session, OTHER).get(novel_row.id) is None
+
+
+@pytest.mark.usefixtures("two_users")
+async def test_save_with_restore_source_records_provenance() -> None:
+    """Verify a restore-shaped save stamps source and restored_from on its revision."""
+    async with Session() as session:
+        repo = PromptTemplateRepository(session, OWNER)
+        await repo.save("chat.ask", "A", None)
+        origin = (await PromptRevisionRepository(session, OWNER).list_for("chat.ask", None))[0]
+        await repo.save("chat.ask", "B", None)
+        await repo.save("chat.ask", "A", None, source="restore", restored_from=origin.id)
+        rows = await PromptRevisionRepository(session, OWNER).list_for("chat.ask", None)
+        assert rows[0].source == "restore"
+        assert rows[0].restored_from == origin.id
+        await session.commit()
+
+
+@pytest.mark.usefixtures("two_users")
+async def test_list_for_defers_the_revision_text() -> None:
+    """Verify the history list reads no revision body: a summary needs the
+    hash, not the text, and the list would otherwise read every saved text
+    of the scope."""
+    async with Session() as session:
+        repo = PromptTemplateRepository(session, OWNER)
+        await repo.save("chat.ask", "A", None)
+        await repo.save("chat.ask", "B", None)
+        rows = await PromptRevisionRepository(session, OWNER).list_for("chat.ask", None)
+        assert [row.content_hash for row in rows] == [content_hash("B"), content_hash("A")]
+        assert all("content" in inspect(row).unloaded for row in rows)
+
+
+@pytest.mark.usefixtures("two_users")
+async def test_newest_reads_only_the_latest_revision_of_its_scope() -> None:
+    """Verify the active marker's lookup is one row: the scope's newest, and
+    no other scope's and no other user's."""
+    async with Session() as session:
+        novel = await seed_novel(session, OWNER, "Newest")
+        novel_id = novel.id
+        repo = PromptTemplateRepository(session, OWNER)
+        await repo.save("chat.ask", "global A", None)
+        await repo.save("chat.ask", "global B", None)
+        await repo.save("chat.ask", "novel A", novel_id)
+        await session.commit()
+
+    async with Session() as session:
+        revisions = PromptRevisionRepository(session, OWNER)
+        newest = await revisions.newest("chat.ask", None)
+        assert newest is not None
+        assert newest.content_hash == content_hash("global B")
+        novel_newest = await revisions.newest("chat.ask", novel_id)
+        assert novel_newest is not None
+        assert novel_newest.content_hash == content_hash("novel A")
+        assert await revisions.newest("knowledge.extract-entities", None) is None
+        assert await PromptRevisionRepository(session, OTHER).newest("chat.ask", None) is None
+
+
+@pytest.mark.usefixtures("two_users")
+async def test_a_series_save_keeps_its_revisions_in_the_series_scope() -> None:
+    """Verify the series tier's history is its own: never the global scope's.
+
+    A series save that filed its revision under ``novel_id`` NULL would
+    read as a global revision — and restoring it would write a global
+    override over every book of the user.
+    """
+    async with Session() as session:
+        series_id = (await seed_series(session, OWNER, "Echo")).id
+        repo = PromptTemplateRepository(session, OWNER)
+        await repo.save("chat.ask", "global words", None)
+        await repo.save("chat.ask", "series words", None, series_id=series_id)
+        await repo.save("chat.ask", "series words two", None, series_id=series_id)
+        await session.commit()
+
+    async with Session() as session:
+        revisions = PromptRevisionRepository(session, OWNER)
+        assert await revision_texts(session, OWNER, "chat.ask") == ["global words"]
+        series_rows = await revisions.list_for("chat.ask", series_id=series_id)
+        assert [row.content_hash for row in series_rows] == [
+            content_hash("series words two"),
+            content_hash("series words"),
+        ]
+        newest = await revisions.newest("chat.ask", series_id=series_id)
+        assert newest is not None
+        assert newest.content_hash == content_hash("series words two")
+
+
+PROMPT_REVISION_COLUMNS = {
+    "id",
+    "user_id",
+    "novel_id",
+    "series_id",
+    "prompt_key",
+    "content",
+    "content_hash",
+    "source",
+    "restored_from",
+    "created_at",
+}
+
+
+@pytest.mark.usefixtures("schema")
+def test_the_prompt_revisions_table_is_registered_with_exactly_these_columns() -> None:
+    """Verify model registration exposes exactly the revision contract's columns."""
+    table = Base.metadata.tables[PromptRevision.__tablename__]
+    assert set(table.columns.keys()) == PROMPT_REVISION_COLUMNS

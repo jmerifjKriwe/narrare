@@ -6,6 +6,7 @@ delta on top, and ``effective_content`` is the source a render would use —
 the override's text when one is in force, the bundled template otherwise.
 """
 
+from datetime import datetime  # noqa: TC003
 from typing import Literal
 from uuid import UUID  # noqa: TC003
 
@@ -74,6 +75,40 @@ class PromptDiff(BaseModel):
 
     bundled_content: str
     override_content: str | None
+
+
+class PromptRevisionSummary(BaseModel):
+    """One stored revision without its text: the history list's row.
+
+    ``is_active`` names the revision whose text the scope currently
+    saves — the newest one, and only while its content is the override
+    in force. ``restored_from`` is set on a restore's own new revision.
+    ``novel_id``/``series_id`` name the revision's own scope: a novel's,
+    a series', or neither for the global tier.
+    """
+
+    id: UUID
+    prompt_key: str
+    novel_id: UUID | None
+    series_id: UUID | None
+    content_hash: str
+    source: Literal["save", "restore", "backfill"]
+    restored_from: UUID | None
+    created_at: datetime
+    is_active: bool
+
+
+class PromptRevisionText(PromptRevisionSummary):
+    """One revision with its full text, for the compare read."""
+
+    content: str
+
+
+class PromptRevisionCompare(BaseModel):
+    """Two revisions side by side, in the order the caller asked."""
+
+    first: PromptRevisionText
+    second: PromptRevisionText
 
 
 class PromptRefusal(BaseModel):
