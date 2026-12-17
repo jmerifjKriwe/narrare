@@ -341,6 +341,72 @@ describe("the stale body (two tabs, one scene)", () => {
     });
   });
 
+  it("a draft typed before the epoch bump is retired with the old stamp — never written under the new one", async () => {
+    // The accept race: the writer types while an accept is in flight; the
+    // accept lands, the epoch bumps and the hook adopts the accept's stamp.
+    // The pre-accept draft must die with the old document — sent under the
+    // new stamp the CAS would pass and the accepted text would silently
+    // revert to the pre-accept body.
+    const { result, rerender } = renderHook(
+      (props: { version: string; epoch: string }) =>
+        useAutosave(SCENE, CHAPTER, NOVEL, props.version, props.epoch),
+      { initialProps: { version: "v1", epoch: "desk:0" } },
+    );
+    act(() => result.current.schedule("Getippt vor dem Accept."));
+    expect(result.current.status).toBe("saving");
+    rerender({ version: "v-accepted", epoch: "desk:1" });
+    // The retirement's other half: the engaged status does not stand on
+    // the new document (an in-flight `stale` answer touches neither).
+    expect(result.current.status).toBe("idle");
+    await tick(AUTOSAVE_DELAY_MS + 50);
+    expect(api.PUT).not.toHaveBeenCalled();
+    await act(async () => {
+      await result.current.flush();
+    });
+    expect(api.PUT).not.toHaveBeenCalled();
+
+    // The counter-probe: a draft typed into the NEW document after the bump
+    // saves exactly as before, under the adopted stamp — the retirement
+    // costs the re-initialization nothing (the zen/undo cases above).
+    act(() => result.current.schedule("Im neuen Dokument getippt."));
+    await tick(AUTOSAVE_DELAY_MS);
+    const savedCall = api.PUT.mock.calls[0];
+    expect(savedCall).toBeDefined();
+    expect(savedCall![1].body).toEqual({
+      body: "Im neuen Dokument getippt.",
+      expected_version: "v-accepted",
+    });
+  });
+  it("a standing conflict face falls with the document — the restored body shows no stale conflict", async () => {
+    const { result, rerender } = renderHook(
+      (props: { version: string; epoch: string }) =>
+        useAutosave(SCENE, CHAPTER, NOVEL, props.version, props.epoch),
+      { initialProps: { version: "v1", epoch: "desk:0" } },
+    );
+    api.PUT.mockResolvedValueOnce(conflict());
+    act(() => result.current.schedule("Meine Fassung."));
+    await tick(AUTOSAVE_DELAY_MS);
+    expect(result.current.conflict).toBe(true);
+    expect(result.current.status).toBe("failed");
+
+    // The undo restores the row (epoch bump): the conflict belonged to the
+    // pre-undo document and must not stand on the restored one.
+    rerender({ version: "v-restored", epoch: "desk:1" });
+    expect(result.current.conflict).toBe(false);
+    expect(result.current.status).toBe("idle");
+
+    // And a normal draft after the change is untouched by the reset: it
+    // engages and lands under the restored stamp exactly as before.
+    act(() => result.current.schedule("Nach dem Undo getippt."));
+    expect(result.current.status).toBe("saving");
+    await tick(AUTOSAVE_DELAY_MS);
+    const savedCall = api.PUT.mock.calls[1];
+    expect(savedCall).toBeDefined();
+    expect(savedCall![1].body).toEqual({
+      body: "Nach dem Undo getippt.",
+      expected_version: "v-restored",
+    });
+  });
   it("the overwrite is the explicit unconditional write and adopts the landed stamp", async () => {
     api.PUT.mockResolvedValueOnce(conflict());
     const { result } = mount("v1");

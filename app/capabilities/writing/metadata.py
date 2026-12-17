@@ -77,6 +77,16 @@ def _normalize_status(value: str | None) -> str | None:
     return status
 
 
+def _normalize_inherit_series_voice(value: bool | None) -> bool:
+    # The opt-out switch (Contract 2.6 Task 5): a carried false opts
+    # the volume out of the series voice; a carried null names no
+    # state — the flag is never clearable, refused by field like the
+    # title.
+    if value is None:
+        raise InvalidNovelUpdateError("inherit_series_voice")
+    return value
+
+
 def _normalize_series_volume(value: int | None) -> int | None:
     # A volume counts from one; zero and below name no book. The ceiling
     # is the Integer column's own (WORD_GOAL_MAX, the target's bound) —
@@ -174,6 +184,10 @@ def normalized_novel_updates(changes: NovelUpdate) -> dict[str, object]:
         updates["series_id"] = changes.series_id
     if "series_volume" in provided:
         updates["series_volume"] = _normalize_series_volume(changes.series_volume)
+    if "inherit_series_voice" in provided:
+        updates["inherit_series_voice"] = _normalize_inherit_series_voice(
+            changes.inherit_series_voice
+        )
     if "archived_at" in provided:
         updates["archived_at"] = changes.archived_at
     if "target_words" in provided:

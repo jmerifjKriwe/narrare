@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, NamedTuple
 from uuid import UUID  # noqa: TC003
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, any_, func, or_, select
 
 from app.capabilities.knowledge.models import (
     AnalysisRun,
@@ -94,6 +94,27 @@ async def touch_novel(session: AsyncSession, user_id: UUID, novel_id: UUID) -> N
     )
     if novel is not None:
         novel.updated_at = datetime.now(UTC)
+
+
+async def novel_series_id(session: AsyncSession, user_id: UUID, novel_id: UUID) -> UUID | None:
+    """The series a novel belongs to, scoped - ``None`` for a standalone
+    novel and for one the caller does not own alike (the scope invariant
+    reads both as no shared series). Lives here with ``touch_novel``:
+    the repository file is where this capability's scoped novel reads
+    ride, never hand-written comparisons in the service seams."""
+    novel = await session.scalar(
+        select(Novel).where(Novel.id == novel_id, Novel.user_id == user_id)
+    )
+    return novel.series_id if novel is not None else None
+
+
+async def member_novel_ids(session: AsyncSession, user_id: UUID, series_id: UUID) -> list[UUID]:
+    """Every volume id of one series, scoped - the touch policy's member
+    list (Contract 2.6, base.py ``_touch_series_volumes``)."""
+    rows = await session.scalars(
+        select(Novel.id).where(Novel.series_id == series_id, Novel.user_id == user_id)
+    )
+    return list(rows.all())
 
 
 class DocumentRepository(ScopedRepository[Document]):
@@ -242,21 +263,30 @@ class EntityRepository(ScopedRepository[Entity]):
 
     async def create(
         self,
-        novel_id: UUID,
+        novel_id: UUID | None,
         name: str,
         type: str,  # pylint: disable=redefined-builtin
         content: str,
         aliases: Sequence[str],
         tags: Sequence[str],
+        *,
+        series_id: UUID | None = None,
+        overrides_entity_id: UUID | None = None,
     ) -> Entity:
         """Flush a new entity for this user without committing the transaction.
 
         ``search_text`` is computed here from the identity words — the one
         writer, so the column cannot drift from name, aliases and tags.
+        Exactly one owner rides the row (Contract 2.6): pass the novel
+        for a volume row, the series for a canon row; an overlay passes
+        its novel plus the canon it shadows. The table's CHECKs are the
+        backstop for a caller that passes neither or both.
         """
         entity = Entity(
             user_id=self.user_id,
             novel_id=novel_id,
+            series_id=series_id,
+            overrides_entity_id=overrides_entity_id,
             name=name,
             type=type,
             content=content,
@@ -267,6 +297,37 @@ class EntityRepository(ScopedRepository[Entity]):
         self.session.add(entity)
         await self.session.flush()
         return entity
+
+    async def list_for_series(
+        self,
+        series_id: UUID,
+        *,
+        type: str | None = None,  # pylint: disable=redefined-builtin
+        tag: str | None = None,
+        q: str | None = None,
+    ) -> Sequence[Entity]:
+        """This user's series canon: the series twin of
+        :meth:`list_for_novel`, same filters and trigram tier over
+        ``search_text``, so a novel's effective list can rank its volume
+        rows and its canon by one rule."""
+        statement = self.query().where(Entity.series_id == series_id)
+        if type:
+            statement = statement.where(Entity.type == type)
+        if tag:
+            statement = statement.where(Entity.tags.contains([tag]))
+        needle = (q or "").strip()
+        if needle:
+            similarity = func.word_similarity(
+                func.unaccent(func.lower(needle)),
+                func.unaccent(func.lower(Entity.search_text)),
+            )
+            statement = statement.where(similarity >= ENTITY_SEARCH_THRESHOLD).order_by(
+                similarity.desc(), Entity.created_at
+            )
+        else:
+            statement = statement.order_by(Entity.created_at)
+        result = await self.session.scalars(statement)
+        return result.all()
 
     async def delete(self, entity: Entity) -> None:
         """Mark the supplied entity for deletion; the caller commits the change."""
@@ -296,21 +357,34 @@ class EntityRepository(ScopedRepository[Entity]):
         neither accepted and then cascaded away by the merge, nor slip
         past it unvisited.
         """
+        # ``populate_existing``: the canon moves peek the row unlocked to
+        # choose their novel lock set, then re-read it here under the
+        # locks — the re-read must answer the row as it stands after the
+        # novel-lock wait, not the instance cached at the peek.
         return await self.session.scalar(
-            self.query().where(Entity.id == entity_id).with_for_update()
+            self.query()
+            .where(Entity.id == entity_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
 
     async def lock_end(self, entity_id: UUID) -> Entity | None:
         """The row with its end lock taken (SELECT ... FOR KEY SHARE), scoped.
 
         Every knowledge relation write locks an edge's two ends through
-        this method, one statement per row in ascending id order — not one ``IN`` query
-        with an ``ORDER BY``: above a locking clause the sort decides the
-        output, not the order the row locks are taken in. The merge walks
-        the same pair ascending with ``FOR UPDATE``, which conflicts with
-        this mode; two walks in one order wait for each other instead of
-        deadlocking, and the insert's own foreign-key check finds each end
-        already held at the strength it needs.
+        this method, one statement per row in ascending id order. (One
+        ordered ``ORDER BY id ... FOR UPDATE`` statement would also lock
+        in sorted order — Postgres sorts before locking, the rule the
+        kernel bulk move's batched lock relies on — but these callers
+        need the per-row scoped answer, absent ends included.) The
+        merge walks the same pair ascending with ``FOR UPDATE``, which
+        conflicts with this mode; two walks in one order wait for each
+        other instead of deadlocking, and the insert's own foreign-key
+        check finds each end already held at the strength it needs.
+        ``populate_existing`` is the recheck edge of the novel-first
+        order: callers peeked the ends unlocked to choose their novel
+        lock set, so this re-read must answer what the rows say under
+        the locks, not the cached peek.
 
         Key share, not update: two edge writes that share an end take
         compatible locks and still run together, and a merge or a delete of
@@ -323,7 +397,10 @@ class EntityRepository(ScopedRepository[Entity]):
         with itself, and only ``FOR KEY SHARE`` when both flags ride along.
         """
         return await self.session.scalar(
-            self.query().where(Entity.id == entity_id).with_for_update(read=True, key_share=True)
+            self.query()
+            .where(Entity.id == entity_id)
+            .with_for_update(read=True, key_share=True)
+            .execution_options(populate_existing=True)
         )
 
 
@@ -384,6 +461,39 @@ class RelationRepository(ScopedRepository[EntityRelation]):
             .where(
                 (EntityRelation.from_entity_id.in_(entity_ids))
                 | (EntityRelation.to_entity_id.in_(entity_ids))
+            )
+            .order_by(EntityRelation.created_at)
+        )
+        return result.all()
+
+    async def list_for_both_ends(self, entity_ids: Sequence[UUID]) -> Sequence[EntityRelation]:
+        """Every edge whose both ends stand in the given set, oldest first.
+
+        A novel's graph read (Contract 2.6): the effective canon is the
+        set, and an edge shows exactly when both its ends show — a
+        canon-canon edge with it in every member volume, a volume edge
+        only in its own volume, never a dangling half into another
+        book's row.
+        """
+        if not entity_ids:
+            return []
+        # One array bind per end via ANY (HeyDeer H4), never two IN lists:
+        # an IN list binds one parameter per id, twice over, and past
+        # ~16k effective entities the pair crosses asyncpg's 32767-
+        # argument limit even when no edge exists. ANY binds the whole
+        # set as a single array parameter per end, so the parameter count
+        # stays bounded (user scope + two arrays) whatever the set size,
+        # with semantics identical to the IN pair — both ends in the set,
+        # duplicates and order of the set irrelevant, oldest first. A
+        # subquery over a VALUES list was the alternative: it keeps one
+        # parameter only by inlining the ids as SQL literals and building
+        # a derived set per query, where ANY is the driver's one array.
+        ids = list(entity_ids)
+        result = await self.session.scalars(
+            self.query()
+            .where(
+                EntityRelation.from_entity_id == any_(ids),  # pyright: ignore[reportArgumentType]  # sequence binds as one array
+                EntityRelation.to_entity_id == any_(ids),  # pyright: ignore[reportArgumentType]
             )
             .order_by(EntityRelation.created_at)
         )
@@ -612,7 +722,13 @@ class ConsistencyFindingRepository(ScopedRepository[ConsistencyFinding]):
 
 class UsageFacts(NamedTuple):
     """One run's aggregated audit figures, before the read schema (the
-    kernel-liftable shape contract 2.8 reuses, design section 9)."""
+    kernel-liftable shape contract 2.8 reuses, design section 9).
+
+    priced_calls and unpriced_calls are factual coverage counts over
+    cost_usd, returned alongside the sum in both readings (see
+    usage_facts_for); they default to 0 so the existing positional
+    constructions stay valid.
+    """
 
     calls: int
     errors: int
@@ -620,6 +736,8 @@ class UsageFacts(NamedTuple):
     output_tokens: int | None
     cost_usd: float | None
     latency_ms: int | None
+    priced_calls: int = 0
+    unpriced_calls: int = 0
 
 
 class FindingRefFacts(NamedTuple):
@@ -791,29 +909,48 @@ async def calls_for_runs(
     return [RunCallFacts(*row) for row in rows]
 
 
-def _sum_or_none[T](values: Sequence[T | None]) -> int | float | None:
-    """The sum when every counted call reported the figure, else NULL —
-    unknown is never read as zero (design section 6.3)."""
-    if not values or any(value is None for value in values):
+def _sum_or_none[T](values: Sequence[T | None], *, strict: bool = True) -> int | float | None:
+    """The sum over the reported values, else NULL.
+
+    Strict (the default, design section 6.3): every counted call must
+    have reported the figure, else NULL — unknown is never read as zero.
+    Non-strict (contract 2.8's settled O2 reading): the known values sum,
+    and NULL answers only when no call reported the figure at all.
+    """
+    if strict:
+        if not values or any(value is None for value in values):
+            return None
+        return sum(values)  # type: ignore[operator]
+    known = [value for value in values if value is not None]
+    if not known:
         return None
-    return sum(values)  # type: ignore[operator]
+    return sum(known)  # type: ignore[operator]
 
 
 async def usage_for_runs(
     session: AsyncSession,
     user_id: UUID,
     pairs: Sequence[tuple[UUID, UUID | None]],
+    *,
+    strict: bool = True,
 ) -> dict[UUID, UsageFacts]:
     """One usage record per run, derived from the audit in a single read:
     calls counted once under the section 6.3 predicate, errors are rows
-    recorded as failed, and each figure sums only when every counted call
-    reported it."""
+    recorded as failed, and each figure sums under the ``strict``
+    reading (see _sum_or_none): strict (the default) nulls the figure
+    when any counted call lacks it; ``strict=False`` sums the known
+    values (contract 2.8's O2 reading). The priced / unpriced coverage
+    counts are factual and returned alongside the cost sum in both
+    readings."""
     calls = await calls_for_runs(session, user_id, pairs)
-    return facts_for_calls(pairs, calls)
+    return facts_for_calls(pairs, calls, strict=strict)
 
 
 def facts_for_calls(
-    pairs: Sequence[tuple[UUID, UUID | None]], calls: Sequence[RunCallFacts]
+    pairs: Sequence[tuple[UUID, UUID | None]],
+    calls: Sequence[RunCallFacts],
+    *,
+    strict: bool = True,
 ) -> dict[UUID, UsageFacts]:
     """Attribute already-loaded call facts to their runs (the section 6.3
     predicate, applied in memory) and total each run's usage record. The
@@ -831,16 +968,21 @@ def facts_for_calls(
                 if job_id == call.job_id and call.run_id is None:
                     by_run[run_id].append(call)
                     break
-    return {run_id: usage_facts_for(rows) for run_id, rows in by_run.items()}
+    return {run_id: usage_facts_for(rows, strict=strict) for run_id, rows in by_run.items()}
 
 
-def usage_facts_for(rows: Sequence[RunCallFacts]) -> UsageFacts:
-    """One run's usage record from its attributed call facts: a figure
-    sums only when every counted call reported it, else NULL (never 0)."""
-    input_tokens = _sum_or_none([row.input_tokens for row in rows])
-    output_tokens = _sum_or_none([row.output_tokens for row in rows])
-    cost = _sum_or_none([row.cost_usd for row in rows])
-    latency = _sum_or_none([row.latency_ms for row in rows])
+def usage_facts_for(rows: Sequence[RunCallFacts], *, strict: bool = True) -> UsageFacts:
+    """One run's usage record from its attributed call facts, summed under
+    the ``strict`` reading (see _sum_or_none): strict (the default)
+    nulls the figure when any counted call lacks it; ``strict=False``
+    sums the known values (contract 2.8's O2 reading). The priced /
+    unpriced coverage counts for cost_usd are factual and are returned
+    alongside the sum in both readings, strict or not."""
+    input_tokens = _sum_or_none([row.input_tokens for row in rows], strict=strict)
+    output_tokens = _sum_or_none([row.output_tokens for row in rows], strict=strict)
+    cost = _sum_or_none([row.cost_usd for row in rows], strict=strict)
+    latency = _sum_or_none([row.latency_ms for row in rows], strict=strict)
+    priced_calls = sum(1 for row in rows if row.cost_usd is not None)
     return UsageFacts(
         calls=len(rows),
         errors=sum(1 for row in rows if row.status != "ok" or row.error_code is not None),
@@ -848,14 +990,21 @@ def usage_facts_for(rows: Sequence[RunCallFacts]) -> UsageFacts:
         output_tokens=output_tokens if isinstance(output_tokens, int) else None,
         cost_usd=float(cost) if cost is not None else None,
         latency_ms=latency if isinstance(latency, int) else None,
+        priced_calls=priced_calls,
+        unpriced_calls=len(rows) - priced_calls,
     )
 
 
 async def usage_for_run(
-    session: AsyncSession, user_id: UUID, run_id: UUID, job_id: UUID | None
+    session: AsyncSession,
+    user_id: UUID,
+    run_id: UUID,
+    job_id: UUID | None,
+    *,
+    strict: bool = True,
 ) -> UsageFacts:
     """One run's usage record (the single-run shape contract 2.8 lifts)."""
-    facts = await usage_for_runs(session, user_id, [(run_id, job_id)])
+    facts = await usage_for_runs(session, user_id, [(run_id, job_id)], strict=strict)
     return facts.get(run_id, UsageFacts(0, 0, None, None, None, None))
 
 

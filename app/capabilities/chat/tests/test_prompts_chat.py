@@ -392,6 +392,99 @@ def test_the_free_contract_refuses_a_dropped_purpose_line() -> None:
     assert free_chat_contract(dropped) is False
 
 
+async def _seed_series_volume(title: str, inherit: bool) -> tuple[object, object]:
+    """One series and one volume of it, straight through the session."""
+    from app.kernel.contracts.models import Novel, Series
+
+    async with Session() as session:
+        series = Series(user_id=LOCAL_USER_ID, title=f"Echo {inherit}")
+        session.add(series)
+        await session.flush()
+        novel = Novel(
+            user_id=LOCAL_USER_ID,
+            title=title,
+            series_id=series.id,
+            inherit_series_voice=inherit,
+        )
+        session.add(novel)
+        await session.commit()
+        return series.id, novel.id
+
+
+async def test_the_chat_live_previews_resolve_the_series_tier_like_production(
+    recording_embeddings: RecordingEmbeddings,
+) -> None:
+    """Contract 2.6 fix round: the chat live previews ride the series tier.
+
+    At a novel scope the interview and free-chat assemblies resolve the
+
+    chain at the series tier while the volume inherits the series
+
+    voice, as their production turns do; a volume that opted out
+
+    previews the bundled frame instead.
+
+    """
+    from uuid import UUID as _UUID
+
+    from app.capabilities.chat.prompts import FREE_CHAT_KEY, INTERVIEW_KEY
+    from app.kernel.prompts.models import PromptTemplateRepository
+
+    series_id, inherit_id = await _seed_series_volume("Heir", True)
+    _other_series_id, optout_id = await _seed_series_volume("Optout", False)
+    # Both volumes share one series for the override: point the opt-out at it.
+    async with Session() as session:
+        from sqlalchemy import text as _text
+
+        await session.execute(
+            _text("UPDATE novels SET series_id = :series_id WHERE id = :novel_id"),
+            {"series_id": series_id, "novel_id": optout_id},
+        )
+        await PromptTemplateRepository(session, LOCAL_USER_ID).save(
+            INTERVIEW_KEY, "SERIENINTERVIEW {{ transcript }}", None, series_id=_UUID(str(series_id))
+        )
+        await PromptTemplateRepository(session, LOCAL_USER_ID).save(
+            FREE_CHAT_KEY,
+            "SERIENCHAT {{ question }} {{ transcript }}",
+            None,
+            series_id=_UUID(str(series_id)),
+        )
+        await session.commit()
+
+    resolved = ResolvedProvider(
+        provider=FakeProvider(),
+        profile_id=None,
+        kind="fake",
+        model="fake",
+        context_window=None,
+        max_output_tokens=None,
+        temperature=None,
+        request_timeout=None,
+        base_url=None,
+        api_key=None,
+    )
+
+    async def assemble(key: str, novel_id: object) -> str:
+        async with Session() as session:
+            context = LiveTestContext(
+                session=session,
+                user_id=LOCAL_USER_ID,
+                novel_id=_UUID(str(novel_id)),
+                source=None,
+                resolved=resolved,
+                embeddings=recording_embeddings,
+            )
+            spec = get_registry().spec(key)
+            assert spec.assemble is not None
+            assembled = await spec.assemble(context)
+        return assembled.prompt
+
+    assert "SERIENINTERVIEW" in await assemble(INTERVIEW_KEY, inherit_id)
+    assert "SERIENCHAT" in await assemble(FREE_CHAT_KEY, inherit_id)
+    assert "SERIENINTERVIEW" not in await assemble(INTERVIEW_KEY, optout_id)
+    assert "SERIENCHAT" not in await assemble(FREE_CHAT_KEY, optout_id)
+
+
 async def test_the_free_live_test_embeds_the_sample_question_as_a_query(
     recording_embeddings: RecordingEmbeddings,
 ) -> None:

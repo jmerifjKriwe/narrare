@@ -11,7 +11,7 @@
  * key store's 503), `settings.test` never a dropdown, the resolved number
  * shown as is (uncapped when no ceiling is stored, the cap noted when one
  * bounds it), the fake driver's honest mark instead of the draft's invented
- * „0 Tok. (Offline)“, and the hub chrome that carries the area's three
+ * „0 Tok. (Offline)“, and the hub chrome that carries the area's four
  * routes with the active face on the route the page stands on.
  */
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -136,6 +136,7 @@ function task(overrides: Partial<TaskRow> = {}): TaskRow {
 function freshTasks(): TaskRow[] {
   return [
     task(),
+    task({ task_key: "writing.rewrite" }),
     task({ task_key: "chat.ask" }),
     task({ task_key: "knowledge.extract-entities" }),
     task({ task_key: "knowledge.check-consistency" }),
@@ -160,6 +161,7 @@ function novel(overrides: Partial<NovelRow> = {}): NovelRow {
     genre: null,
     language: null,
     last_exported_at: null,
+    inherit_series_voice: true,
     target_words: 65_000,
     status: "draft",
     archived_at: null,
@@ -292,7 +294,7 @@ afterEach(() => {
   localStorage.clear();
 });
 
-describe("the hub chrome — the three routes of the settings area", () => {
+describe("the hub chrome — the four routes of the settings area", () => {
   it("adds no second main landmark — the shell owns the one (#1019)", async () => {
     renderPage();
     const page = await screen.findByTestId("ai-rules-page");
@@ -300,7 +302,7 @@ describe("the hub chrome — the three routes of the settings area", () => {
     expect(screen.queryAllByRole("main")).toHaveLength(0);
   });
 
-  it("carries Allgemein, KI-Regeln and Prompts, the active face on the route the page stands on", async () => {
+  it("carries Allgemein, KI-Regeln, Prompts and Usage, the active face on the route the page stands on", async () => {
     renderPage();
     await screen.findAllByTestId("task-row");
     const nav = screen.getByRole("navigation", { name: catalogText(de, "shell.hub.label") });
@@ -309,6 +311,7 @@ describe("the hub chrome — the three routes of the settings area", () => {
       catalogText(de, "shell.hub.general"),
       catalogText(de, "shell.hub.aiRules"),
       catalogText(de, "shell.hub.prompts"),
+      catalogText(de, "shell.hub.usage"),
     ]);
     expect(links[1]?.getAttribute("aria-current")).toBe("page");
     expect(links[0]?.getAttribute("aria-current")).toBeNull();
@@ -1123,16 +1126,20 @@ describe("the modelle section — defaults, test faces, discovery, the delete", 
 });
 
 describe("the aufgaben rows — the cascade's honest faces", () => {
-  it("four assignable rows with both selects; settings.test is the audit row and never a dropdown", async () => {
+  it("five assignable rows with both selects; settings.test is the audit row and never a dropdown", async () => {
     renderPage();
     await screen.findAllByTestId("task-row");
     const rows = screen.getAllByTestId("task-row");
-    expect(rows.length).toBe(5);
-    for (const key of ["writing.continuation", "chat.ask", "knowledge.extract-entities", "knowledge.check-consistency"]) {
+    expect(rows.length).toBe(6);
+    for (const key of ["writing.continuation", "writing.rewrite", "chat.ask", "knowledge.extract-entities", "knowledge.check-consistency"]) {
       const row = taskRow(key);
       expect(modelSelect(row)).toBeTruthy();
       expect(profileSelect(row)).toBeTruthy();
     }
+    // The rewrite row carries its own label, never the audit fallback.
+    expect(taskRow("writing.rewrite").textContent).toContain(
+      catalogText(de, "settings.ai.task.rewrite.title"),
+    );
     const audit = taskRow("settings.test");
     expect(audit.querySelector("select")).toBeNull();
     expect(audit.textContent).toContain(catalogText(de, "settings.ai.task.audit.badge"));

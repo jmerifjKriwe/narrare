@@ -21,6 +21,11 @@ from app.kernel.db.testsupport import url_for
 if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine
 
+    from sqlalchemy.ext.asyncio import AsyncConnection
+
+
+_CLIENT_DRAIN_TIMEOUT = 5.0
+
 
 def _off_loop[T](run: Callable[[], Coroutine[Any, Any, T]]) -> T:
     """One worker thread per call, off pytest-asyncio's session loop."""
@@ -46,18 +51,48 @@ def rows(
     return _off_loop(run)
 
 
-def reset(database: str) -> None:
+async def _wait_for_other_clients(connection: AsyncConnection, database: str) -> None:
+    # The API's process can exit before Postgres has rolled back its last
+    # transaction. Wait for its sessions to disappear; never kill sessions here.
+    clients: list[int] = []
+    try:
+        async with asyncio.timeout(_CLIENT_DRAIN_TIMEOUT):
+            while True:
+                # This loop uses the same transaction as the reset.
+                await connection.execute(text("SELECT pg_stat_clear_snapshot()"))
+                result = await connection.execute(
+                    text(
+                        "SELECT pid FROM pg_stat_activity "
+                        "WHERE datname = current_database() AND backend_type = 'client backend' "
+                        "AND pid <> pg_backend_pid()"
+                    )
+                )
+                clients = [pid for (pid,) in result]
+                if not clients:
+                    return
+                await asyncio.sleep(0.05)
+    except TimeoutError as error:
+        raise RuntimeError(f"{database}: clients did not drain before reset: {clients}") from error
+
+
+def reset(database: str, *, wait_for_clients: bool = False) -> None:
     """Empty every user table — back to an uninstalled instance.
 
     The cascade takes the tables' rows, so the list of tables never has to be
     hand-kept (see follow-up #361). ``alembic_version`` stays: the schema is
-    the suite's, only its contents reset.
+    the suite's, only its contents reset. A spawned stack that has stopped
+    its API can require its database to have no other clients before reset.
     """
 
     async def run() -> None:
         engine = create_async_engine(url_for(database))
         try:
             async with engine.begin() as connection:
+                if wait_for_clients:
+                    await _wait_for_other_clients(connection, database)
+                    # Bound lock acquisition even if a session arrives after
+                    # the sample or an internal worker still holds a lock.
+                    await connection.execute(text("SET LOCAL lock_timeout = '1s'"))
                 result = await connection.execute(
                     text(
                         "SELECT tablename FROM pg_tables "

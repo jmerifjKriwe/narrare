@@ -154,10 +154,11 @@ async def _resolve(user_id: UUID, task_key: str) -> ResolvedProvider:
     return resolved
 
 
-def test_the_known_task_keys_are_the_five_capability_tasks() -> None:
+def test_the_known_task_keys_are_the_six_capability_tasks() -> None:
     """Verify the constant Task 4 validates assignments against."""
     assert KNOWN_TASK_KEYS == (
         "writing.continuation",
+        "writing.rewrite",
         "chat.ask",
         "knowledge.extract-entities",
         "knowledge.check-consistency",

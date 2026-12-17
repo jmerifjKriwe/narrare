@@ -21,8 +21,12 @@ from app.capabilities.knowledge.repository import (
     EntitySuggestionRepository,
     RelationRepository,
     RunRepository,
+    member_novel_ids,
+    touch_novel,
 )
+from app.kernel.canon import EffectiveCanonRepository
 from app.kernel.contracts.models import Entity, EntityRelation, Novel
+from app.kernel.contracts.voice_profile import VoiceProfileRepository
 from app.kernel.embeddings import AiDisabled, EmbeddingProvider  # noqa: TC001
 from app.kernel.retrieval import PassageRepository
 
@@ -45,6 +49,8 @@ class KnowledgeServiceBase:
         self.relations = RelationRepository(session, user_id)
         self.suggestions = EntitySuggestionRepository(session, user_id)
         self.findings = ConsistencyFindingRepository(session, user_id)
+        self.canon = EffectiveCanonRepository(session, user_id)
+        self.voice_profiles = VoiceProfileRepository(session, user_id)
         self.runs = RunRepository(session, user_id)
 
     async def _own_novel(self, novel_id: UUID, message: str = "novel not found") -> Novel:
@@ -60,6 +66,120 @@ class KnowledgeServiceBase:
             raise NotFoundError(message)
         return novel
 
+    async def _lock_novels(self, novel_ids: Sequence[UUID]) -> dict[UUID, Novel | None]:
+        """Lock the named novel rows FOR UPDATE, ascending (HeyDeer H2).
+
+        The canon moves' first lock step under the global order — novel
+        row(s) ascending, then canon row ascending: every novel the move
+        membership-rechecks or touches (its own book for a volume row,
+        every member volume for series canon, plus a demote target) is
+        locked here, before any entity row lock, so a concurrent
+        membership or tier change either committed before the locks and
+        is seen by the recheck, or waits for this commit. One statement
+        per row, ascending, through the kernel's one novel-lock seam
+        (``EffectiveCanonRepository.locked_novel``, beside its owned
+        read): per-row reads keep the absent-vs-present answer per id
+        (Postgres would also lock one ordered statement in sorted
+        order — see the kernel bulk lock — but the dict shape is the
+        recheck's evidence). Already-locked rows re-lock at once.
+        """
+        locked: dict[UUID, Novel | None] = {}
+        for novel_id in sorted(set(novel_ids)):
+            locked[novel_id] = await self.canon.locked_novel(novel_id)
+        return locked
+
+    async def _lock_touch_novels(
+        self, entity_ids: Sequence[UUID], extra_novel_ids: Sequence[UUID] = ()
+    ) -> dict[UUID, Novel | None]:
+        """Lock the touch-set novels of the named entities, ascending.
+
+        The relation-write, merge and update arm of the novel-first
+        order (fix round 2, completing H2): the peek chooses only the
+        set — a volume entity's own novel, a canon entity's every
+        member volume (the touch policy's set, see ``_touch_scope``),
+        plus any extra novels — and ``_lock_novels`` takes them
+        FOR UPDATE ascending before any entity lock. Every writer that
+        touches a book after locking entities (relation writes, the
+        merge, an entity correction) takes this first, so its touch
+        UPDATE can never wait on a novel lock held by a writer that is
+        itself waiting on the entity locks — the cycle the novel-first
+        overlay/promote/demote order would otherwise close into a
+        40P01. The dict answers the locked novels for scope rechecks.
+        """
+        return await self._lock_novels(
+            sorted(await self._touch_novel_ids(entity_ids, extra_novel_ids))
+        )
+
+    async def _touch_novel_ids(
+        self, entity_ids: Sequence[UUID], extra_novel_ids: Sequence[UUID] = ()
+    ) -> set[UUID]:
+        """The touch-set novel ids for the named entities, peeked unlocked.
+
+        A volume entity names its novel; a canon entity names every
+        member volume of its series (the touch policy's set). Absent
+        peeks contribute nothing — the locked re-reads downstream
+        answer absence, never this peek.
+        """
+        novel_ids: set[UUID] = set(extra_novel_ids)
+        for entity_id in entity_ids:
+            peek = await self.entities.get(entity_id)
+            if peek is None:
+                continue
+            if peek.novel_id is not None:
+                novel_ids.add(peek.novel_id)
+            elif peek.series_id is not None:
+                novel_ids.update(await member_novel_ids(self.session, self.user_id, peek.series_id))
+        return novel_ids
+
+    async def _ensure_touch_locked(
+        self,
+        entity_ids: Sequence[UUID],
+        locked_novels: dict[UUID, Novel | None],
+        extra_novel_ids: Sequence[UUID] = (),
+    ) -> dict[UUID, Novel | None]:
+        """Lock any touch-set novel not already in the map, ascending.
+
+        The batch doors' reuse seam (fix round 3, L1): callers that
+        pre-locked the whole touch set pass their map in and pay no
+        further novel-lock statements per line — the map is a superset
+        by construction at those call sites (computed from the same
+        targets before the first lock). A novel outside the set (a
+        target whose owner moved under the batch peek) is acquired
+        here, ascending among the newly acquired, before any further
+        entity lock this call makes; the merged map is returned.
+        """
+        wanted = await self._touch_novel_ids(entity_ids, extra_novel_ids)
+        missing = sorted(wanted - set(locked_novels))
+        if not missing:
+            return locked_novels
+        return {**locked_novels, **await self._lock_novels(missing)}
+
+    async def _touch_series_volumes(self, series_id: UUID) -> None:
+        """Touch every member volume of a series (D8, Contract 2.6).
+
+        The touch policy, decided once for every series-tier mutation:
+        a write to series canon moves the effective canon of every
+        volume in the series, so every member's ``updated_at`` advances
+        and no book's export trace reads fresher than its canon. A
+        volume-tier write (an overlay, a plain row) touches only its
+        own novel — see :meth:`_touch_scope`.
+        """
+        for novel_id in await member_novel_ids(self.session, self.user_id, series_id):
+            await touch_novel(self.session, self.user_id, novel_id)
+
+    async def _touch_scope(self, novel_id: UUID | None, series_id: UUID | None) -> None:
+        """Touch the novel(s) whose effective canon a row's write moves:
+        its own novel for a volume row, every member volume for a
+        series canon row (the policy in :meth:`_touch_series_volumes`)."""
+        if novel_id is not None:
+            await touch_novel(self.session, self.user_id, novel_id)
+        elif series_id is not None:
+            await self._touch_series_volumes(series_id)
+
+    async def _touch_entity_scope(self, entity: Entity) -> None:
+        """Touch by the row's own scope (see :meth:`_touch_scope`)."""
+        await self._touch_scope(entity.novel_id, entity.series_id)
+
     async def _lock_ends(self, entity_ids: Sequence[UUID]) -> dict[UUID, Entity]:
         raise NotImplementedError
 
@@ -69,5 +189,6 @@ class KnowledgeServiceBase:
         to_entity_id: UUID,
         relation_type: str,
         note: str | None,
+        locked_novels: dict[UUID, Novel | None] | None = None,
     ) -> EntityRelation:
         raise NotImplementedError

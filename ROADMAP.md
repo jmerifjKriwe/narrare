@@ -85,15 +85,16 @@ the app is usable without touching an API or a `.env` file.
   is live in the workspace dock (stage 1), and the prose sink is the next
   stage (stage 2). The design is
   [`2026-11-20-assistant-sessions-design.md`](docs/superpowers/specs/2026-11-20-assistant-sessions-design.md).
-- **The rebuild's two loose doors.** The third one is closed: the re-embed
+- **The rebuild's loose door.** The third one is closed: the re-embed
   action the embedding-mismatch face owed became the embedding profile itself —
   an app setting with generations, the corpus moved by the background job
-  (2026-12-06). The two left: the activity reading — `GET /api/writing/activity`
-  answers words per day, the streak and the goal, and no surface shows it — and
-  the Structure view (PLAN-003), a read-only view over the storyboard whose
+  (2026-12-06). The activity reading is closed too: `GET /api/writing/activity`
+  answers words per day, the streak and the goal, and the writing statistics
+  page shows it (STATS-001, `live`). The remaining loose door is the
+  Structure view (PLAN-003), a read-only view over the storyboard whose
   structures registry and API remain but which has no surface and no E2E leg.
-  It is not a Phase 0 delivery and not an AI feature. One small wave each, no
-  new contract.
+  It is not a Phase 0 delivery and not an AI feature. One small wave, no new
+  contract.
 
 **Not in this phase, though it looked like it:** the command palette and the help
 centre. The palette draft is universal search — scenes, canon and events beside the
@@ -110,7 +111,7 @@ stage 2 next. Each round is a task in its wave.
 
 **Exit:** configure a model, run an interview that creates an entity, and edit
 the interview's prompt — all in the UI. That is reachable since W9; the phase's
-two remaining loose doors are still open.
+one remaining loose door (the Structure view) is still open.
 
 ## Phase 2 — Contracts
 
@@ -216,7 +217,6 @@ What the roadmap waits for, and why it blocks.
 | Editing | A harmonization round: real fields instead of mock ones, plus states | Wave 3.5 |
 | Production | A verdict, then a harmonization round for the screens v1 never built | Wave 3.7 |
 | Import | A verdict on audio dictation; import door states and export-menu format choices verdicted 2026-12-16 (gap ledger: docs/design/stitch/gaps/2026-12-12-import-export-states.md) | Wave 3.6 and one open decision |
-| Stats | A cost and usage view | Contract 2.8 |
 | Pocket | States, plus the auth and sync story | Wave 3.9 |
 | Knowledge, planning | State sheets (empty, loading, error, many) | Later waves; row-level gaps carry the interim |
 

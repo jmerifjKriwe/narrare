@@ -31,6 +31,7 @@ from uuid import UUID  # noqa: TC003  signatures evaluate
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002  the assemblies' context
 
+from app.kernel.canon import EffectiveCanonRepository
 from app.kernel.contracts.models import ENTITY_TYPES, Chapter, Novel
 from app.kernel.llm import PURPOSE_PREFIX, SOURCE_PREFIX
 from app.kernel.prompts import (
@@ -57,6 +58,70 @@ CHECK_PURPOSE: Final = "check-consistency"
 # overflows on a long chapter; the fake never does, which is why the bound has
 # its own tests. Characters, not bytes: a writer's é is one character.
 BODY_LIMIT = 20_000
+
+# The most of the grounding block any consistency prompt carries, in
+# characters. Grounding lines are name-and-type only, so the cap is a
+# deterministic packing bound, never a count a long name could slip past:
+# volume entities and batch-mentioned series canon ride first (see
+# ``cap_grounding``), and the block stays far under ``BODY_LIMIT`` however
+# large the series grows.
+CANON_GROUNDING_LIMIT: Final = 2_000
+
+
+def grounding_line(name: str, type_: str, scope: str) -> str:
+    """One grounding entry, labelled by canon tier (Contract 2.6 §7.4)."""
+    label = "Series Canon" if scope == "series" else "Volume"
+    return f"[{label}] {name} ({type_})"
+
+
+def cap_grounding(
+    entities: Sequence[tuple[str, str, str] | tuple[str, str]],
+    batch_text: str = "",
+    limit: int = CANON_GROUNDING_LIMIT,
+) -> list[tuple[str, str, str]]:
+    """Rank the canon for one chapter batch and cap it to ``limit`` characters.
+
+    Priority is deterministic: entities the batch text mentions (name,
+    casefolded) first — volume tier before series canon — then the
+    unmentioned remainder, volume before series; each of the four groups
+    keeps the caller's order (the effective canon arrives name-sorted).
+    Mentioned-first within the volume tier matters most at the cap
+    boundary, where an alphabetically-last volume entity the batch
+    actually names must not be the one the packing drops (fix round 1).
+    Packing stops at the first line that would cross the cap, so the kept
+    prefix is exactly what a reader of the prompt sees first. Entries are
+    ``(name, type, scope)`` triples; a bare ``(name, type)`` pair reads as
+    volume scope, today's callers.
+    """
+    normalized: list[tuple[str, str, str]] = []
+    for item in entities:
+        if len(item) > 2:
+            normalized.append((item[0], item[1], item[2]))
+        else:
+            normalized.append((item[0], item[1], "volume"))
+    folded = batch_text.casefold()
+
+    def _mentioned(entry: tuple[str, str, str]) -> bool:
+        return bool(entry[0]) and entry[0].casefold() in folded
+
+    volume = [entry for entry in normalized if entry[2] != "series"]
+    series = [entry for entry in normalized if entry[2] == "series"]
+    mentioned_volume = [entry for entry in volume if _mentioned(entry)]
+    mentioned_volume_ids = {id(entry) for entry in mentioned_volume}
+    rest_volume = [entry for entry in volume if id(entry) not in mentioned_volume_ids]
+    mentioned_series = [entry for entry in series if _mentioned(entry)]
+    mentioned_series_ids = {id(entry) for entry in mentioned_series}
+    rest_series = [entry for entry in series if id(entry) not in mentioned_series_ids]
+    kept: list[tuple[str, str, str]] = []
+    used = 0
+    for entry in [*mentioned_volume, *rest_volume, *mentioned_series, *rest_series]:
+        needed = len(grounding_line(*entry)) + (1 if kept else 0)
+        if used + needed > limit:
+            break
+        kept.append(entry)
+        used += needed
+    return kept
+
 
 EXTRACTION_TEMPLATE = (
     "{{ purpose_line }}\n"
@@ -144,18 +209,26 @@ def extraction_variables(*, chapter_title: str, body: str) -> dict[str, object]:
 
 
 def consistency_variables(
-    *, entities: Sequence[tuple[str, str]], chapters: Sequence[tuple[str, str]]
+    *,
+    entities: Sequence[tuple[str, str, str] | tuple[str, str]],
+    chapters: Sequence[tuple[str, str]],
 ) -> dict[str, object]:
     """The consistency template's variables: the canon and the marked chapters.
 
-    ``entities`` are (name, type) pairs of the novel's accepted entities — the
-    story's canon, grounding what a name refers to; an empty canon grounds
-    itself with today's placeholder line. ``chapters`` are (title, body) pairs
-    in reading order, each body behind the source marker the way a retrieval
-    passage is, so the provider boundary sees every chapter and a test steers
-    the fake's derivation with the chapter texts alone.
+    ``entities`` are the novel's effective canon — ``(name, type, scope)``
+    triples (a bare ``(name, type)`` pair reads as volume scope) — ranked
+    and capped by :func:`cap_grounding` against this batch's prose, each
+    line labelled ``[Series Canon]`` or ``[Volume]``; an empty canon
+    grounds itself with today's placeholder line. ``chapters`` are (title,
+    body) pairs in reading order, each body behind the source marker the
+    way a retrieval passage is, so the provider boundary sees every chapter
+    and a test steers the fake's derivation with the chapter texts alone.
     """
-    grounding = "\n".join(f"{name} ({type_})" for name, type_ in entities)
+    batch_text = "\n".join(body for _, body in chapters)
+    grounding = "\n".join(
+        grounding_line(name, type_, scope)
+        for name, type_, scope in cap_grounding(entities, batch_text)
+    )
     if not grounding:
         grounding = "None accepted yet."
     chapters_text = "\n\n".join(
@@ -239,7 +312,9 @@ def extraction_prompt(*, chapter_title: str, body: str) -> str:
 
 
 def consistency_prompt(
-    *, entities: Sequence[tuple[str, str]], chapters: Sequence[tuple[str, str]]
+    *,
+    entities: Sequence[tuple[str, str, str] | tuple[str, str]],
+    chapters: Sequence[tuple[str, str]],
 ) -> str:
     """The bundled consistency prompt, rendered offline through the registry's template.
 
@@ -301,15 +376,18 @@ async def _assemble_extraction(context: LiveTestContext) -> AssembledContext:
     prose = (await prose_by_chapter(context.session, context.user_id, [chapter.id])).get(
         chapter.id, ""
     )
+    novel = await _latest_novel(context.session, context.user_id, chapter.novel_id)
+    derived = novel.series_id if novel is not None and context.novel_id is not None else None
+    series_id = context.series_id if context.series_id is not None else derived
     prompt = await render(
         context.session,
         context.user_id,
         EXTRACTION_KEY,
         extraction_variables(chapter_title=chapter.title, body=prose[:BODY_LIMIT]),
         novel_id=context.novel_id,
+        series_id=series_id,
         source=context.source,
     )
-    novel = await _latest_novel(context.session, context.user_id, chapter.novel_id)
     facts = {"chapter": chapter.title, "chars": str(min(len(prose), BODY_LIMIT))}
     if novel is not None:
         facts = {"novel": novel.title, **facts}
@@ -319,15 +397,15 @@ async def _assemble_extraction(context: LiveTestContext) -> AssembledContext:
 async def _assemble_consistency(context: LiveTestContext) -> AssembledContext:
     """The live test's consistency: one real pass over the scope's book.
 
-    The same assembly the consistency job runs — the novel's accepted
-    entities as the canon, its chapters packed greedily under the body bound
+    The same assembly the consistency job runs — the novel's effective
+    canon (volume entities plus non-shadowed series canon) as grounding,
+    its chapters packed greedily under the body bound
     — reduced to the first group: one pass is one provider call, what the
     live test's rate limit and audit budget for. The facts name the novel,
     the chapters the pass carries and the canon's size, so a reader sees
     the pass's reach.
     """
     from app.capabilities.knowledge.jobs import chapter_groups, prose_by_chapter
-    from app.capabilities.knowledge.repository import EntityRepository
 
     novel = await _latest_novel(context.session, context.user_id, context.novel_id)
     if novel is None:
@@ -339,8 +417,10 @@ async def _assemble_consistency(context: LiveTestContext) -> AssembledContext:
             .order_by(Chapter.position)
         )
     ).all()
-    entities = await EntityRepository(context.session, context.user_id).list_for_novel(novel.id)
-    canon = [(entity.name, entity.type) for entity in entities]
+    effective = await EffectiveCanonRepository(context.session, context.user_id).list_for_novel(
+        novel.id
+    )
+    canon = [(item.entity.name, item.entity.type, item.scope) for item in effective]
     prose = await prose_by_chapter(
         context.session, context.user_id, [chapter.id for chapter in chapters]
     )
@@ -350,6 +430,8 @@ async def _assemble_consistency(context: LiveTestContext) -> AssembledContext:
             "no chapter fits one pass — every chapter is over the consistency bound"
         )
     group = groups[0]
+    derived = novel.series_id if context.novel_id is not None else None
+    series_id = context.series_id if context.series_id is not None else derived
     prompt = await render(
         context.session,
         context.user_id,
@@ -359,6 +441,7 @@ async def _assemble_consistency(context: LiveTestContext) -> AssembledContext:
             chapters=[(chapter.title, prose.get(chapter.id, "")) for chapter in group],
         ),
         novel_id=context.novel_id,
+        series_id=series_id,
         source=context.source,
     )
     return AssembledContext(
@@ -377,6 +460,7 @@ get_registry().register(
     sample_variables=sample_variables_extraction,
     contract=extraction_contract,
     novel_scopable=True,
+    series_inheritance="unconditional",
     assemble=_assemble_extraction,
 )
 
@@ -386,5 +470,6 @@ get_registry().register(
     sample_variables=sample_variables_consistency,
     contract=consistency_contract,
     novel_scopable=True,
+    series_inheritance="unconditional",
     assemble=_assemble_consistency,
 )

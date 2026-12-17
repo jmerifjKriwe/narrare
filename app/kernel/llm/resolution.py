@@ -63,6 +63,7 @@ own — the same fallback role openai-chat's ``DEFAULT_BASE_URL`` plays."""
 
 KNOWN_TASK_KEYS: tuple[str, ...] = (
     "writing.continuation",
+    "writing.rewrite",
     "chat.ask",
     "knowledge.extract-entities",
     "knowledge.check-consistency",

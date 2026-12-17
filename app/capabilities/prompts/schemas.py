@@ -6,6 +6,7 @@ delta on top, and ``effective_content`` is the source a render would use —
 the override's text when one is in force, the bundled template otherwise.
 """
 
+from datetime import datetime  # noqa: TC003
 from typing import Literal
 from uuid import UUID  # noqa: TC003
 
@@ -22,21 +23,27 @@ class PromptVariable(BaseModel):
 class PromptOverride(BaseModel):
     """The override in force for the scope: which tier answered, its content."""
 
-    scope: Literal["global", "novel"]
+    scope: Literal["global", "series", "novel"]
     content: str
 
 
 class PromptSummary(BaseModel):
-    """One bundled key in the list, with its two override tiers as facts.
+    """One bundled key in the list, with its override tiers as facts.
 
     ``override_novel`` is meaningful only when the read carried a
     ``novel_id``; without one there is no novel tier to ask.
+    ``override_series`` likewise rides the ``series_id`` read.
+    ``series_inheritance`` is the key's declared series-tier policy
+    (HeyDeer N3): the editor derives its series context from this row,
+    never from a duplicated key list.
     """
 
     key: str
     novel_scopable: bool
+    series_inheritance: Literal["inherit", "unconditional"] = "inherit"
     override_global: bool
     override_novel: bool
+    override_series: bool = False
     bundled_summary: str
 
 
@@ -51,10 +58,16 @@ class PromptDetail(BaseModel):
 
 
 class PromptSave(BaseModel):
-    """One override write. ``novel_id`` absent or null saves the global tier."""
+    """One override write, in exactly one scope.
+
+    ``novel_id`` saves that novel's tier, ``series_id`` the series
+    tier — at most one scope may be named; both absent or null saves
+    the global tier.
+    """
 
     content: str
     novel_id: UUID | None = None
+    series_id: UUID | None = None
 
 
 class PromptDiff(BaseModel):
@@ -62,6 +75,40 @@ class PromptDiff(BaseModel):
 
     bundled_content: str
     override_content: str | None
+
+
+class PromptRevisionSummary(BaseModel):
+    """One stored revision without its text: the history list's row.
+
+    ``is_active`` names the revision whose text the scope currently
+    saves — the newest one, and only while its content is the override
+    in force. ``restored_from`` is set on a restore's own new revision.
+    ``novel_id``/``series_id`` name the revision's own scope: a novel's,
+    a series', or neither for the global tier.
+    """
+
+    id: UUID
+    prompt_key: str
+    novel_id: UUID | None
+    series_id: UUID | None
+    content_hash: str
+    source: Literal["save", "restore", "backfill"]
+    restored_from: UUID | None
+    created_at: datetime
+    is_active: bool
+
+
+class PromptRevisionText(PromptRevisionSummary):
+    """One revision with its full text, for the compare read."""
+
+    content: str
+
+
+class PromptRevisionCompare(BaseModel):
+    """Two revisions side by side, in the order the caller asked."""
+
+    first: PromptRevisionText
+    second: PromptRevisionText
 
 
 class PromptRefusal(BaseModel):
@@ -147,10 +194,14 @@ class PromptPreview(BaseModel):
 
 class PromptLiveTestBody(BaseModel):
     """The live test's body: the editor draft (absent = the saved effective)
-    and the scope. An absent body altogether tests the saved effective too."""
+    and the scope. ``series_id`` rides beside ``novel_id`` when the volume
+    inherits that series' voice — the chain then resolves novel ->
+    series -> global exactly as the production render does. An absent
+    body altogether tests the saved effective too."""
 
     content: str | None = None
     novel_id: UUID | None = None
+    series_id: UUID | None = None
 
 
 class PromptCodedDetail(BaseModel):

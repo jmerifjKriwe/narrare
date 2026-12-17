@@ -47,7 +47,11 @@ import {
 import type { Entity, Relation } from "@shell/lib/api/client";
 import { useTranslation } from "@shell/lib/i18n";
 import { usePageTitle } from "@shell/lib/pageTitle";
-import { useAssistantSessionsQuery, useCloseAssistantSession } from "@shell/lib/query";
+import {
+  useAssistantSessionsQuery,
+  useCloseAssistantSession,
+  useNovelQuery,
+} from "@shell/lib/query";
 import { CARD_EYEBROW, FOCUS } from "@shell/ui/card";
 import { Icon } from "@shell/ui/icons";
 import { FOCUSABLE } from "@shell/ui/modalKeys";
@@ -167,6 +171,9 @@ export function LoreGraphPage() {
   // over them (useCanonRoster); the graph's own derivations of it follow.
   const { entityList, relationList, visible: visibleEntities, selected, selectedRelations, entitiesPending, pending, failed, retry } =
     useCanonRoster(novelId, selectedId, { activeType, query, matches: matchesName });
+  // The novel's series (Contract 2.6): gates the promote door in the
+  // dossier dock, as on the dossiers page.
+  const novel = useNovelQuery(novelId);
   const nameById = useMemo(() => new Map(entityList.map((entity) => [entity.id, entity])), [entityList]);
 
   // The one deterministic layout of the whole web; filtering hides nodes and
@@ -881,6 +888,22 @@ export function LoreGraphPage() {
                             <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${theme.dot}`} />
                             {entityTypeLabel(t, entity.type)}
                           </span>
+                          {entity.scope === "series" && (
+                            <span
+                              data-testid="graph-node-series-badge"
+                              className="ml-1 inline-flex items-center rounded-[var(--radius-sm)] bg-secondary/15 px-1.5 py-0.5 text-eyebrow font-bold uppercase tracking-wider text-foreground"
+                            >
+                              {t("knowledge.canon.seriesBadge")}
+                            </span>
+                          )}
+                          {entity.overrides_entity_id != null && (
+                            <span
+                              data-testid="graph-node-overlay-badge"
+                              className="ml-1 inline-flex items-center rounded-[var(--radius-sm)] bg-surface-container-high px-1.5 py-0.5 text-eyebrow font-bold uppercase tracking-wider text-foreground"
+                            >
+                              {t("knowledge.canon.overlayBadge")}
+                            </span>
+                          )}
                           <span className="mt-0.5 block truncate text-label font-semibold text-foreground">{entity.name}</span>
                           {line !== "" && <span className="block truncate text-eyebrow text-muted">{line}</span>}
                         </span>
@@ -995,6 +1018,8 @@ export function LoreGraphPage() {
                 entity={selected}
                 relations={selectedRelations}
                 entities={entityList}
+                novelId={novelId}
+                novelSeriesId={novel.data?.series_id}
                 onClose={() => select(null)}
                 onSelectEntity={(id) => select(id)}
                 focusFallbackId="graph-page"

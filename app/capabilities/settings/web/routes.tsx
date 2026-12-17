@@ -16,6 +16,10 @@ const AiRulesPage = lazy(async () => {
   const page = await import("./ai-rules/AiRulesPage");
   return { default: page.AiRulesPage };
 });
+const UsagePage = lazy(async () => {
+  const page = await import("./UsagePage");
+  return { default: page.UsagePage };
+});
 
 /**
  * The setup gate the settings surface shares with the shelf, the workspace,
@@ -62,8 +66,24 @@ const aiRulesRoute = createRoute({
   component: AiRulesPage,
 });
 
+/**
+ * The Usage surface (contract 2.8) — the hub's fourth page at
+ * `/settings/usage`, the same global facts and the same setup gate as the
+ * routes above: a child shape beside them under the shell root, never
+ * under a book.
+ */
+const usageRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/settings/usage",
+  beforeLoad: async () => {
+    const complete = await queryClient.ensureQueryData(setupStatusQueryOptions);
+    if (!complete) throw redirect({ to: "/setup" });
+  },
+  component: UsagePage,
+});
+
 // The capability route contract: every route this capability mounts under
 // the shell root, as a const tuple. The route consts stand on their own
 // on purpose: a contextual type here degrades createRoute's inference to
 // `any` paths, and with it the router's checked `to=` props.
-export const routes = [settingsRoute, aiRulesRoute] as const;
+export const routes = [settingsRoute, aiRulesRoute, usageRoute] as const;

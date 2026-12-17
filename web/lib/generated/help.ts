@@ -97,6 +97,17 @@ export const helpGroups: readonly HelpGroup[] = [
     },
   },
   {
+    id: "notes.notes",
+    capability: "notes",
+    topic: "notes",
+    surfaces: ["help-centre", "notes"],
+    order: 10,
+    locales: {
+      "en": { title: "Notes", load: () => import("../../../app/capabilities/notes/web/help/en/notes.md?raw")
+                  .then((m) => stripFrontmatter(m.default)) },
+    },
+  },
+  {
     id: "planning.causality",
     capability: "planning",
     topic: "causality",
@@ -302,6 +313,17 @@ export const helpGroups: readonly HelpGroup[] = [
     order: 10,
     locales: {
       "en": { title: "The Bookshelf", load: () => import("../../../app/capabilities/writing/web/help/en/bookshelf.md?raw")
+                  .then((m) => stripFrontmatter(m.default)) },
+    },
+  },
+  {
+    id: "writing.series",
+    capability: "writing",
+    topic: "series",
+    surfaces: ["help-centre", "writing-series"],
+    order: 60,
+    locales: {
+      "en": { title: "Series", load: () => import("../../../app/capabilities/writing/web/help/en/series.md?raw")
                   .then((m) => stripFrontmatter(m.default)) },
     },
   },

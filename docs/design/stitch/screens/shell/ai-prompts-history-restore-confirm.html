@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+
+<html class="light" lang="de"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Narrare — KI-Prompts anpassen</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;family=JetBrains+Mono:wght@400;500&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "on-secondary-fixed-variant": "#5a4137",
+            "surface-variant": "#e9e1d9",
+            "bg-canvas-dark": "#16140F",
+            "bg-panel-dark": "#1C1914",
+            "bg-canvas-light": "#F6F3ED",
+            "secondary-fixed-dim": "#e3bfb2",
+            "primary-fixed": "#ffdbcc",
+            "amber-focus": "#8F4622",
+            "surface-container-lowest": "#ffffff",
+            "error-container": "#ffdad6",
+            "rule-light": "#EEEBE5",
+            "inverse-on-surface": "#f7f0e7",
+            "outline": "#86736c",
+            "on-secondary-container": "#795c52",
+            "on-secondary-fixed": "#2a170f",
+            "tertiary-fixed": "#ffdcc3",
+            "on-surface": "#1e1b16",
+            "on-tertiary": "#ffffff",
+            "on-primary-fixed-variant": "#6f371c",
+            "surface": "#fff8f2",
+            "surface-container-highest": "#e9e1d9",
+            "text-muted-light": "#6E6B65",
+            "on-primary": "#ffffff",
+            "surface-container-high": "#eee7df",
+            "amber-focus-dark": "#F2AD73",
+            "background": "#fff8f2",
+            "outline-variant": "#d8c2b9",
+            "inverse-surface": "#33302b",
+            "rule-dark": "#302D28",
+            "border-light": "#E0DEDA",
+            "text-muted-dark": "#89867F",
+            "bg-panel-light": "#FDFCF9",
+            "on-error-container": "#93000a",
+            "area-planning": "#834D7E",
+            "on-tertiary-fixed": "#2f1500",
+            "bg-soft-dark": "#2C2922",
+            "surface-tint": "#8c4e30",
+            "primary-container": "#743b1f",
+            "on-tertiary-container": "#eead78",
+            "state-success": "#21763C",
+            "text-foreground-dark": "#DFDEDA",
+            "state-danger": "#AC3031",
+            "primary-fixed-dim": "#ffb695",
+            "surface-container-low": "#faf2ea",
+            "on-primary-fixed": "#351000",
+            "on-secondary": "#ffffff",
+            "error": "#ba1a1a",
+            "border-dark": "#35332D",
+            "area-writing": "#914F2F",
+            "tertiary-fixed-dim": "#fcb882",
+            "cover-sepia": "#743B1F",
+            "on-background": "#1e1b16",
+            "on-error": "#ffffff",
+            "primary": "#58250b",
+            "bg-soft-light": "#EFEBE2",
+            "secondary-container": "#fed8ca",
+            "on-primary-container": "#f8a884",
+            "surface-container": "#f4ede4",
+            "secondary": "#74584e",
+            "state-warning": "#9A6100",
+            "tertiary": "#522900",
+            "cover-ink": "#24211C",
+            "surface-dim": "#e0d9d1",
+            "on-surface-variant": "#53433d",
+            "tertiary-container": "#6e3f14",
+            "area-settings": "#5A5549",
+            "on-tertiary-fixed-variant": "#693c10",
+            "bg-card-dark": "#211F1A",
+            "inverse-primary": "#ffb695",
+            "cover-pale": "#EEEBE5",
+            "secondary-fixed": "#ffdbce",
+            "area-knowledge": "#606127",
+            "area-chat": "#3A637B",
+            "bg-card-light": "#FFFFFF",
+            "surface-bright": "#fff8f2"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "container-max": "75rem",
+            "gutter": "1rem",
+            "space-sm": "0.5rem",
+            "space-xl": "2rem",
+            "dock-width": "21rem",
+            "space-lg": "1.5rem",
+            "space-md": "1rem",
+            "margin": "1.5rem",
+            "rail-expanded": "10.5rem",
+            "space-xs": "0.25rem",
+            "prose-max-width": "34rem",
+            "rail-collapsed": "3rem"
+          },
+          "fontFamily": {
+            "prose-heading-2": [
+              "EB Garamond"
+            ],
+            "prose-editorial": [
+              "EB Garamond"
+            ],
+            "eyebrow-tracked": [
+              "Plus Jakarta Sans"
+            ],
+            "prose-heading-1": [
+              "EB Garamond"
+            ],
+            "headline-hero": [
+              "Plus Jakarta Sans"
+            ],
+            "body-default": [
+              "Plus Jakarta Sans"
+            ],
+            "headline-emph": [
+              "Plus Jakarta Sans"
+            ],
+            "meta-default": [
+              "Plus Jakarta Sans"
+            ],
+            "headline-title": [
+              "Plus Jakarta Sans"
+            ],
+            "label-default": [
+              "Plus Jakarta Sans"
+            ]
+          },
+          "fontSize": {
+            "prose-heading-2": [
+              "21px",
+              {
+                "lineHeight": "28px",
+                "fontWeight": "600"
+              }
+            ],
+            "prose-editorial": [
+              "18px",
+              {
+                "lineHeight": "31.5px",
+                "letterSpacing": "0.01em",
+                "fontWeight": "400"
+              }
+            ],
+            "eyebrow-tracked": [
+              "11px",
+              {
+                "lineHeight": "16px",
+                "letterSpacing": "0.08em",
+                "fontWeight": "600"
+              }
+            ],
+            "prose-heading-1": [
+              "26px",
+              {
+                "lineHeight": "34px",
+                "letterSpacing": "-0.01em",
+                "fontWeight": "600"
+              }
+            ],
+            "headline-hero": [
+              "28px",
+              {
+                "lineHeight": "32px",
+                "letterSpacing": "-0.02em",
+                "fontWeight": "700"
+              }
+            ],
+            "body-default": [
+              "14px",
+              {
+                "lineHeight": "22px",
+                "fontWeight": "400"
+              }
+            ],
+            "headline-emph": [
+              "15px",
+              {
+                "lineHeight": "22px",
+                "fontWeight": "600"
+              }
+            ],
+            "meta-default": [
+              "12px",
+              {
+                "lineHeight": "17px",
+                "fontWeight": "400"
+              }
+            ],
+            "headline-title": [
+              "20px",
+              {
+                "lineHeight": "26px",
+                "letterSpacing": "-0.015em",
+                "fontWeight": "600"
+              }
+            ],
+            "label-default": [
+              "13px",
+              {
+                "lineHeight": "18px",
+                "fontWeight": "500"
+              }
+            ]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+      font-size: 20px;
+      line-height: 1;
+      user-select: none;
+    }
+    .font-mono-code {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body-default text-body-default antialiased selection:bg-primary-fixed selection:text-on-primary-fixed">
+<!-- SideNavBar (Shared Component) -->
+<aside class="fixed left-0 top-0 bottom-0 z-40 w-20 flex flex-col items-center justify-between py-4 bg-surface-container-low dark:bg-surface-container-low border-r border-outline-variant dark:border-outline-variant">
+<div class="w-full flex flex-col items-center">
+<!-- Brand Seal -->
+<div class="mb-6 flex flex-col items-center" title="Narrare Atelier Siegel Monogramm">
+<div class="w-10 h-10 rounded-lg bg-primary-container text-on-primary flex items-center justify-center font-prose-heading-1 text-prose-heading-1 tracking-wide">
+          N
+        </div>
+<span class="mt-1.5 font-eyebrow-tracked text-eyebrow-tracked text-primary dark:text-primary">Narrare</span>
+</div>
+<!-- Primary Navigation Tabs -->
+<nav aria-label="Hauptnavigation" class="w-full flex flex-col">
+<a class="w-full text-on-surface-variant dark:text-on-surface-variant hover:text-on-surface dark:hover:text-on-surface hover:bg-surface-container-high dark:hover:bg-surface-container-high py-3 px-2 flex flex-col items-center justify-center transition-colors duration-150 ease-out active:scale-95" href="#">
+<span class="material-symbols-outlined mb-1">local_library</span>
+<span class="font-meta-default text-meta-default text-center leading-tight">Bibliothek</span>
+</a>
+<a class="w-full text-on-surface-variant dark:text-on-surface-variant hover:text-on-surface dark:hover:text-on-surface hover:bg-surface-container-high dark:hover:bg-surface-container-high py-3 px-2 flex flex-col items-center justify-center transition-colors duration-150 ease-out active:scale-95" href="#">
+<span class="material-symbols-outlined mb-1">edit_note</span>
+<span class="font-meta-default text-meta-default text-center leading-tight">Manuskript</span>
+</a>
+<a class="w-full text-on-surface-variant dark:text-on-surface-variant hover:text-on-surface dark:hover:text-on-surface hover:bg-surface-container-high dark:hover:bg-surface-container-high py-3 px-2 flex flex-col items-center justify-center transition-colors duration-150 ease-out active:scale-95" href="#">
+<span class="material-symbols-outlined mb-1">account_tree</span>
+<span class="font-meta-default text-meta-default text-center leading-tight">Lore-Graph</span>
+</a>
+<a class="w-full text-on-surface-variant dark:text-on-surface-variant hover:text-on-surface dark:hover:text-on-surface hover:bg-surface-container-high dark:hover:bg-surface-container-high py-3 px-2 flex flex-col items-center justify-center transition-colors duration-150 ease-out active:scale-95" href="#">
+<span class="material-symbols-outlined mb-1">fact_check</span>
+<span class="font-meta-default text-meta-default text-center leading-tight">Konsistenz</span>
+</a>
+<a aria-current="page" class="w-full text-primary dark:text-primary border-l-2 border-primary dark:border-primary bg-surface-container dark:bg-surface-container py-3 px-2 flex flex-col items-center justify-center transition-colors duration-150 ease-out active:scale-95" href="#">
+<span class="material-symbols-outlined mb-1" style="font-variation-settings: 'FILL' 1;">settings</span>
+<span class="font-meta-default text-meta-default font-medium text-center leading-tight">Einstellungen</span>
+</a>
+</nav>
+</div>
+<!-- Footer Navigation Tabs -->
+<div class="w-full flex flex-col border-t border-outline-variant pt-2">
+<a class="w-full text-on-surface-variant dark:text-on-surface-variant hover:text-on-surface dark:hover:text-on-surface hover:bg-surface-container-high dark:hover:bg-surface-container-high py-2.5 px-2 flex flex-col items-center justify-center transition-colors duration-150 ease-out active:scale-95" href="#">
+<span class="material-symbols-outlined mb-0.5">menu_book</span>
+<span class="font-meta-default text-meta-default text-center leading-tight">Dokumentation</span>
+</a>
+<a class="w-full text-on-surface-variant dark:text-on-surface-variant hover:text-on-surface dark:hover:text-on-surface hover:bg-surface-container-high dark:hover:bg-surface-container-high py-2.5 px-2 flex flex-col items-center justify-center transition-colors duration-150 ease-out active:scale-95" href="#">
+<span class="material-symbols-outlined mb-0.5">help_outline</span>
+<span class="font-meta-default text-meta-default text-center leading-tight">Hilfe</span>
+</a>
+<a class="w-full text-on-surface-variant dark:text-on-surface-variant hover:text-on-surface dark:hover:text-on-surface hover:bg-surface-container-high dark:hover:bg-surface-container-high py-2.5 px-2 flex flex-col items-center justify-center transition-colors duration-150 ease-out active:scale-95" href="#">
+<span class="material-symbols-outlined mb-0.5">logout</span>
+<span class="font-meta-default text-meta-default text-center leading-tight">Abmelden</span>
+</a>
+</div>
+</aside>
+<!-- TopNavBar (Shared Component) -->
+<header class="fixed top-0 left-20 right-0 z-30 h-16 flex items-center justify-between px-6 bg-surface dark:bg-surface border-b border-outline-variant dark:border-outline-variant">
+<div class="flex items-center gap-6">
+<span class="font-prose-heading-1 text-prose-heading-1 text-on-surface dark:text-on-surface font-bold tracking-tight">Narrare</span>
+<nav aria-label="Bereichsnavigation" class="flex items-center gap-4">
+<a class="font-label-default text-label-default text-on-surface-variant dark:text-on-surface-variant hover:text-primary dark:hover:text-primary transition-colors duration-150 ease-out" href="#">Atelier</a>
+<span class="text-outline-variant">/</span>
+<a aria-current="page" class="font-label-default text-label-default text-on-surface dark:text-on-surface font-medium hover:text-primary dark:hover:text-primary transition-colors duration-150 ease-out" href="#">Einstellungen</a>
+</nav>
+</div>
+<div class="flex items-center gap-3">
+<button class="h-7 px-3 rounded-lg border border-border-light bg-bg-card-light text-on-surface font-label-default text-label-default hover:bg-bg-soft-light transition-colors duration-150 ease-out active:opacity-80" type="button">
+        Verwerfen
+      </button>
+<button class="h-7 px-3 rounded-lg bg-primary-container text-on-primary font-label-default text-label-default hover:bg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-focus focus-visible:ring-offset-1 transition-colors duration-150 ease-out active:opacity-80" type="button">
+        Änderungen speichern
+      </button>
+<div class="h-4 w-px bg-outline-variant mx-1"></div>
+<button aria-label="Sprache wechseln" class="w-7 h-7 rounded-lg flex items-center justify-center text-on-surface-variant hover:text-primary hover:bg-bg-soft-light transition-colors duration-150 ease-out" type="button">
+<span class="material-symbols-outlined">language</span>
+</button>
+<button aria-label="Farbschema wechseln" class="w-7 h-7 rounded-lg flex items-center justify-center text-on-surface-variant hover:text-primary hover:bg-bg-soft-light transition-colors duration-150 ease-out" type="button">
+<span class="material-symbols-outlined">dark_mode</span>
+</button>
+</div>
+</header>
+<!-- Main Workspace -->
+<main class="pl-20 pt-16 min-h-screen flex bg-bg-canvas-light">
+<!-- 1. Settings navigation rail on the left -->
+<aside class="w-56 shrink-0 bg-bg-panel-light border-r border-border-light py-6 px-4 flex flex-col">
+<div class="px-2 mb-4">
+<h1 class="font-prose-heading-2 text-prose-heading-2 text-on-surface">Atelier-Einstellungen</h1>
+<p class="font-meta-default text-meta-default text-text-muted-light mt-0.5">Konfiguration &amp; Vorlagen</p>
+</div>
+<nav aria-label="Einstellungsbereiche" class="flex flex-col gap-1">
+<a class="px-3 py-2 rounded-lg font-label-default text-label-default text-on-surface-variant hover:bg-bg-soft-light hover:text-on-surface transition-colors" href="#">
+          Allgemein
+        </a>
+<a class="px-3 py-2 rounded-lg font-label-default text-label-default text-on-surface-variant hover:bg-bg-soft-light hover:text-on-surface transition-colors" href="#">
+          KI-Regeln
+        </a>
+<a aria-current="page" class="px-3 py-2 rounded-lg font-label-default text-label-default bg-bg-soft-light text-primary font-semibold border-l-2 border-primary-container" href="#">
+          KI-Prompts
+        </a>
+<a class="px-3 py-2 rounded-lg font-label-default text-label-default text-on-surface-variant hover:bg-bg-soft-light hover:text-on-surface transition-colors" href="#">
+          Stimmprofil
+        </a>
+</nav>
+</aside>
+<!-- 2. Prompt list column -->
+<section aria-label="Prompt-Vorlagen" class="w-72 shrink-0 bg-bg-panel-light border-r border-border-light py-6 px-4 flex flex-col">
+<div class="px-1 mb-4">
+<span class="font-eyebrow-tracked text-eyebrow-tracked text-text-muted-light uppercase">KI-Prompts anpassen</span>
+<p class="font-meta-default text-meta-default text-text-muted-light mt-1">4 gebündelte Vorlagen</p>
+</div>
+<div class="flex flex-col gap-2" id="prompt-list">
+<!-- Prompt 1: Selected + Override -->
+<button class="prompt-item w-full text-left p-3 rounded-lg border border-primary-container bg-bg-card-light shadow-sm transition-colors" data-prompt="writing.continuation" type="button">
+<div class="flex items-center justify-between gap-2">
+<span class="font-headline-emph text-headline-emph text-on-surface">Text fortsetzen</span>
+<span class="px-1.5 py-0.5 rounded bg-secondary-container text-on-secondary-container font-meta-default text-meta-default font-medium">Override</span>
+</div>
+<div class="mt-1 font-mono-code text-xs text-text-muted-light">writing.continuation</div>
+</button>
+<!-- Prompt 2 -->
+<button class="prompt-item w-full text-left p-3 rounded-lg border border-border-light bg-transparent hover:bg-bg-soft-light transition-colors" data-prompt="chat.ask" type="button">
+<div class="flex items-center justify-between gap-2">
+<span class="font-headline-emph text-headline-emph text-on-surface">Chat</span>
+</div>
+<div class="mt-1 font-mono-code text-xs text-text-muted-light">chat.ask</div>
+</button>
+<!-- Prompt 3: Override -->
+<button class="prompt-item w-full text-left p-3 rounded-lg border border-border-light bg-transparent hover:bg-bg-soft-light transition-colors" data-prompt="knowledge.extract-entities" type="button">
+<div class="flex items-center justify-between gap-2">
+<span class="font-headline-emph text-headline-emph text-on-surface">Entitäten extrahieren</span>
+<span class="px-1.5 py-0.5 rounded bg-secondary-container text-on-secondary-container font-meta-default text-meta-default font-medium">Override</span>
+</div>
+<div class="mt-1 font-mono-code text-xs text-text-muted-light">knowledge.extract-entities</div>
+</button>
+<!-- Prompt 4 -->
+<button class="prompt-item w-full text-left p-3 rounded-lg border border-border-light bg-transparent hover:bg-bg-soft-light transition-colors" data-prompt="knowledge.check-consistency" type="button">
+<div class="flex items-center justify-between gap-2">
+<span class="font-headline-emph text-headline-emph text-on-surface">Konsistenz prüfen</span>
+</div>
+<div class="mt-1 font-mono-code text-xs text-text-muted-light">knowledge.check-consistency</div>
+</button>
+</div>
+</section>
+<!-- 3. Editor card (main area) & 4. Revision history section -->
+<section class="flex-1 min-w-0 py-6 px-8 flex flex-col gap-6 overflow-y-auto">
+<!-- 3. Editor Card -->
+<div class="bg-bg-card-light border border-border-light rounded-xl shadow-[0_1px_3px_0_rgba(44,24,16,0.05),0_1px_2px_-1px_rgba(44,24,16,0.03)] flex flex-col">
+<!-- Card Header -->
+<div class="px-6 py-4 border-b border-rule-light flex flex-wrap items-center justify-between gap-4">
+<div class="flex items-baseline gap-3">
+<h2 class="font-prose-heading-1 text-prose-heading-1 text-on-surface">Text fortsetzen</h2>
+<code class="font-mono-code text-xs px-2 py-0.5 rounded bg-surface-container text-on-surface-variant border border-outline-variant">writing.continuation</code>
+</div>
+<!-- Scope Chips -->
+<div aria-label="Geltungsbereich" class="inline-flex items-center p-0.5 rounded-lg bg-surface-container border border-border-light" role="group">
+<button aria-pressed="true" class="scope-chip px-3 py-1 rounded-md font-label-default text-label-default bg-bg-card-light text-primary shadow-sm border border-border-light transition-colors" type="button">
+              Global
+            </button>
+<button aria-pressed="false" class="scope-chip px-3 py-1 rounded-md font-label-default text-label-default text-on-surface-variant hover:text-on-surface transition-colors" type="button">
+              Pro Buch
+            </button>
+</div>
+</div>
+<!-- Variable Legend -->
+<div class="px-6 py-3 bg-surface-container-low border-b border-rule-light flex flex-wrap items-center gap-x-5 gap-y-2">
+<span class="font-eyebrow-tracked text-eyebrow-tracked text-text-muted-light uppercase">Variablen</span>
+<div class="flex flex-wrap items-center gap-2.5">
+<div class="inline-flex items-center gap-1.5 text-xs">
+<code class="font-mono-code px-1.5 py-0.5 rounded bg-bg-card-light border border-border-light text-primary">{{chapter_title}}</code>
+<span class="font-meta-default text-meta-default text-text-muted-light">„Kapitel 2 — Nevada Echoes“</span>
+</div>
+<div class="inline-flex items-center gap-1.5 text-xs">
+<code class="font-mono-code px-1.5 py-0.5 rounded bg-bg-card-light border border-border-light text-primary">{{tail}}</code>
+<span class="font-meta-default text-meta-default text-text-muted-light">„Fließtext-Puffer“</span>
+</div>
+<div class="inline-flex items-center gap-1.5 text-xs">
+<code class="font-mono-code px-1.5 py-0.5 rounded bg-bg-card-light border border-border-light text-primary">{{entities_section}}</code>
+<span class="font-meta-default text-meta-default text-text-muted-light">„Lore-Figuren“</span>
+</div>
+<div class="inline-flex items-center gap-1.5 text-xs">
+<code class="font-mono-code px-1.5 py-0.5 rounded bg-bg-card-light border border-border-light text-primary">{{tone_directive}}</code>
+<span class="font-meta-default text-meta-default text-text-muted-light">„Lakonisch“</span>
+</div>
+</div>
+</div>
+<!-- Monospace Textarea -->
+<div class="p-6">
+<label class="sr-only" for="prompt-template-editor">Prompt-Vorlage bearbeiten</label>
+<textarea class="w-full font-mono-code text-[13px] leading-relaxed p-4 rounded-lg bg-surface-container-lowest border border-border-light text-on-surface focus:outline-none focus:border-amber-focus focus:ring-2 focus:ring-amber-focus/20 resize-y" id="prompt-template-editor" rows="12" spellcheck="false">{# System-Direktive für literarische Manuskript-Fortsetzung #}
+Du bist ein präziser literarischer Co-Autor im Narrare-Atelier.
+Setze das Manuskript nahtlos im bestehenden Stil fort, ohne Meta-Kommentare.
+
+Aktuelles Kapitel: {{chapter_title}}
+Tonfall &amp; Rhythmus: {{tone_directive}}
+
+{% if entities_section %}
+Relevante Lore-Referenzen (strikt einhalten):
+{{entities_section}}
+{% endif %}
+
+Bisheriger Fließtext-Puffer:
+{{tail}}
+
+Aufgabe:
+Schreibe die nächsten 2–3 Absätze in deutscher Sprache. Wahre Erzählperspektive, Zeitform und sensorische Dichte.</textarea>
+</div>
+<!-- Toolbar Row -->
+<div class="px-6 py-3.5 border-t border-rule-light bg-bg-panel-light rounded-b-xl flex flex-wrap items-center justify-between gap-3">
+<div class="flex items-center gap-2">
+<button class="h-7 px-3 rounded-lg border border-border-light bg-bg-card-light text-on-surface font-label-default text-label-default hover:bg-bg-soft-light inline-flex items-center gap-1.5 transition-colors" type="button">
+<span class="material-symbols-outlined text-[16px]">difference</span>
+<span>Diff-Ansicht</span>
+</button>
+<button class="h-7 px-3 rounded-lg text-on-surface-variant font-label-default text-label-default hover:bg-bg-soft-light hover:text-on-surface inline-flex items-center gap-1.5 transition-colors" type="button">
+<span class="material-symbols-outlined text-[16px]">restart_alt</span>
+<span>Zurücksetzen</span>
+</button>
+</div>
+<div class="flex items-center gap-2">
+<button class="h-7 px-3 rounded-lg border border-border-light bg-bg-card-light text-on-surface font-label-default text-label-default hover:bg-bg-soft-light inline-flex items-center gap-1.5 transition-colors" type="button">
+<span class="material-symbols-outlined text-[16px]">visibility</span>
+<span>Vorschau</span>
+</button>
+<button class="h-7 px-3.5 rounded-lg bg-primary-container text-on-primary font-label-default text-label-default hover:bg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-focus focus-visible:ring-offset-1 inline-flex items-center gap-1.5 transition-colors" type="button">
+<span class="material-symbols-outlined text-[16px]">save</span>
+<span>Speichern</span>
+</button>
+</div>
+</div>
+</div>
+<!-- 4. Revision History Section -->
+<div class="bg-bg-card-light border border-border-light rounded-xl shadow-[0_1px_3px_0_rgba(44,24,16,0.05),0_1px_2px_-1px_rgba(44,24,16,0.03)] overflow-hidden">
+<button aria-controls="history-content" aria-expanded="true" class="w-full px-6 py-3.5 flex items-center justify-between bg-bg-panel-light hover:bg-bg-soft-light transition-colors text-left" id="history-toggle" type="button">
+<div class="flex items-center gap-2.5">
+<span class="font-prose-heading-2 text-prose-heading-2 text-on-surface">Versionsverlauf</span>
+<span class="font-meta-default text-meta-default text-text-muted-light">(3 Einträge)</span>
+</div>
+<span class="material-symbols-outlined text-on-surface-variant transition-transform duration-150" id="history-chevron">expand_less</span>
+</button>
+<div class="divide-y divide-rule-light border-t border-rule-light" id="history-content">
+<!-- Row 1: SELECTED Vergleichen -->
+<div class="px-6 py-3.5 flex flex-wrap items-center justify-between gap-4 hover:bg-surface-container-low/60 transition-colors">
+<div class="flex flex-wrap items-center gap-3 min-w-0">
+<span class="font-label-default text-label-default text-on-surface tabular-nums">14. November 2026, 09:41</span>
+<span class="font-body-default text-body-default text-on-surface-variant">Gespeichert</span>
+<span class="px-2 py-0.5 rounded-full bg-state-success/10 text-state-success font-meta-default text-meta-default font-medium border border-state-success/20">Aktiv</span>
+<code class="font-mono-code text-xs px-2 py-0.5 rounded bg-surface-container text-on-surface-variant border border-outline-variant">#a3f9c1e2</code>
+</div>
+<div class="flex items-center gap-2">
+<button aria-pressed="true" class="compare-btn h-7 px-3 rounded-lg border border-primary-container bg-primary-fixed/40 text-primary font-label-default text-label-default transition-colors" type="button">
+                Vergleichen
+              </button>
+<button class="h-7 px-3 rounded-lg border border-border-light bg-bg-card-light text-on-surface font-label-default text-label-default hover:bg-bg-soft-light transition-colors" type="button">
+                Wiederherstellen
+              </button>
+</div>
+</div>
+<!-- Row 2: SELECTED Vergleichen -->
+<div class="px-6 py-3.5 flex flex-wrap items-center justify-between gap-4 hover:bg-surface-container-low/60 transition-colors">
+<div class="flex flex-wrap items-center gap-3 min-w-0">
+<span class="font-label-default text-label-default text-on-surface tabular-nums">10. November 2026, 16:22</span>
+<span class="font-body-default text-body-default text-on-surface-variant">Wiederhergestellt von 3. November 2026</span>
+<code class="font-mono-code text-xs px-2 py-0.5 rounded bg-surface-container text-on-surface-variant border border-outline-variant">#7c4e9b10</code>
+</div>
+<div class="flex items-center gap-2">
+<button aria-pressed="true" class="compare-btn h-7 px-3 rounded-lg border border-primary-container bg-primary-fixed/40 text-primary font-label-default text-label-default transition-colors" type="button">
+                Vergleichen
+              </button>
+<button class="h-7 px-3 rounded-lg border border-border-light bg-bg-card-light text-on-surface font-label-default text-label-default hover:bg-bg-soft-light transition-colors" type="button">
+                Wiederherstellen
+              </button>
+</div>
+</div>
+<!-- Row 3: Unselected Vergleichen -->
+<div class="px-6 py-3.5 flex flex-wrap items-center justify-between gap-4 hover:bg-surface-container-low/60 transition-colors">
+<div class="flex flex-wrap items-center gap-3 min-w-0">
+<span class="font-label-default text-label-default text-on-surface tabular-nums">3. November 2026, 11:05</span>
+<span class="font-body-default text-body-default text-on-surface-variant">Ausgangswert</span>
+<code class="font-mono-code text-xs px-2 py-0.5 rounded bg-surface-container text-on-surface-variant border border-outline-variant">#1f8a04d9</code>
+</div>
+<div class="flex items-center gap-2">
+<button aria-pressed="false" class="compare-btn h-7 px-3 rounded-lg border border-border-light bg-bg-card-light text-on-surface-variant hover:bg-bg-soft-light hover:text-on-surface font-label-default text-label-default transition-colors" type="button">
+                Vergleichen
+              </button>
+<button class="h-7 px-3 rounded-lg border border-border-light bg-bg-card-light text-on-surface font-label-default text-label-default hover:bg-bg-soft-light transition-colors" type="button">
+                Wiederherstellen
+              </button>
+</div>
+</div>
+</div>
+</div>
+</section>
+</main>
+<script>
+    // Scope chips toggle
+    document.querySelectorAll('.scope-chip').forEach(chip => {
+      chip.addEventListener('click', () => {
+        document.querySelectorAll('.scope-chip').forEach(c => {
+          c.setAttribute('aria-pressed', 'false');
+          c.className = 'scope-chip px-3 py-1 rounded-md font-label-default text-label-default text-on-surface-variant hover:text-on-surface transition-colors';
+        });
+        chip.setAttribute('aria-pressed', 'true');
+        chip.className = 'scope-chip px-3 py-1 rounded-md font-label-default text-label-default bg-bg-card-light text-primary shadow-sm border border-border-light transition-colors';
+      });
+    });
+
+    // Revision history collapse toggle
+    const historyToggle = document.getElementById('history-toggle');
+    const historyContent = document.getElementById('history-content');
+    const historyChevron = document.getElementById('history-chevron');
+    historyToggle.addEventListener('click', () => {
+      const expanded = historyToggle.getAttribute('aria-expanded') === 'true';
+      historyToggle.setAttribute('aria-expanded', String(!expanded));
+      historyContent.classList.toggle('hidden', expanded);
+      historyChevron.textContent = expanded ? 'expand_more' : 'expand_less';
+    });
+
+    // Compare button toggle
+    document.querySelectorAll('.compare-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const isPressed = btn.getAttribute('aria-pressed') === 'true';
+        btn.setAttribute('aria-pressed', String(!isPressed));
+        if (!isPressed) {
+          btn.className = 'compare-btn h-7 px-3 rounded-lg border border-primary-container bg-primary-fixed/40 text-primary font-label-default text-label-default transition-colors';
+        } else {
+          btn.className = 'compare-btn h-7 px-3 rounded-lg border border-border-light bg-bg-card-light text-on-surface-variant hover:bg-bg-soft-light hover:text-on-surface font-label-default text-label-default transition-colors';
+        }
+      });
+    });
+  </script>
+<div aria-labelledby="restore-modal-title" aria-modal="true" class="fixed inset-0 bg-black/40 backdrop-blur-[1px] z-50 flex items-center justify-center p-4" role="dialog"><div class="bg-surface-container-lowest border border-border-light rounded-xl shadow-lg max-w-md w-full p-6 flex flex-col gap-4"><h2 class="font-prose-heading-1 text-prose-heading-1 text-on-surface" id="restore-modal-title">Version wiederherstellen?</h2><div class="flex flex-col gap-2.5 font-body-default text-body-default text-on-surface-variant"><p>Soll der Prompt-Text vom <span class="font-medium text-on-surface">10. November 2026, 16:22</span> wieder als aktiver Override übernommen werden?</p><p>Der aktuelle Text wird durch die ältere Fassung ersetzt. Die Wiederherstellung selbst wird als neuer Eintrag im Versionsverlauf gespeichert, sodass nichts verloren geht.</p></div><div class="flex items-center justify-end gap-2 pt-2"><button class="h-8 px-3.5 rounded-lg border border-border-light bg-bg-card-light text-on-surface font-label-default text-label-default hover:bg-bg-soft-light transition-colors duration-150 ease-out active:opacity-80" type="button">Abbrechen</button><button class="h-8 px-3.5 rounded-lg bg-primary-container text-on-primary font-label-default text-label-default hover:bg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-focus focus-visible:ring-offset-1 transition-colors duration-150 ease-out active:opacity-80" type="button">Wiederherstellen</button></div></div></div></body></html>

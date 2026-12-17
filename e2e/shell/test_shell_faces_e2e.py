@@ -36,11 +36,13 @@ from contextlib import suppress
 from typing import TYPE_CHECKING
 
 import pytest
-from playwright.sync_api import Error, Page, Route, expect
+from playwright.sync_api import Browser, Error, Page, Route, expect
 
 from app.kernel.testing.a11y import assert_accessible
+from app.kernel.testing.db_rows import reset
 from app.kernel.testing.stack import WEB_URL
 from app.kernel.testing.texts import t
+from e2e.shell.helpers import DATABASE, complete_setup, delete_novel
 
 if TYPE_CHECKING:
     from app.kernel.testing.stack import Stack
@@ -48,6 +50,17 @@ if TYPE_CHECKING:
 pytestmark = [pytest.mark.e2e, pytest.mark.timeout(240)]
 
 BASE = WEB_URL
+
+# The route-loading test's own budget (#1412 recurrence, CI run
+# 49604234583): its stages sum well past the module's 240s func timeout
+# under CI stall load, so the worker was killed mid-mount-wait instead
+# of failing the heading assertion. 480s covers the honest stage sum
+# (goto 30 + door 30 + held 15 + face 30 + axe + release 90 + mount 240
+# + hidden 30 + slack), and the release/mount waits derive from the deadline
+# below so a genuine stall still fails as an assertion first. A request that
+# never answers is not a budget problem (#1467: the held chunk's submodule
+# asks were orphaned by route teardown, see _release).
+_ROUTE_LOADING_TIMEOUT_S = 480
 
 
 def _hold(page: Page, pattern: str) -> list[Route]:
@@ -70,14 +83,58 @@ def _wait_held(page: Page, held: list[Route]) -> None:
     assert held, "the held ask never reached the route handler"
 
 
+@pytest.fixture(scope="module")
+def _statistics_chunk_warmed(browser: Browser, stack: Stack) -> None:
+    """Warm the dev-server transform for the statistics graph, once.
+
+    Module-scoped (once per worker) and outside any test's timed
+    function: the route-loading test used to carry this warmup in its
+    body, where its 90s budget stacked on the stages the 240s func
+    timeout then killed mid-assert (#1412 recurrence, CI run
+    49604234583). The measured page keeps its own cold context, so its
+    chunk request still pends at the hold — only the server-side
+    transform cache is warm.
+
+    The one-time install mirrors ``installed`` (function-scoped, so a
+    module fixture cannot depend on it): ``installed`` re-installs
+    before every test anyway, so this reset is overwritten losslessly.
+    """
+    reset(DATABASE)
+    result = complete_setup()
+    delete_novel(str(result["novel_id"]))
+    warm_context = browser.new_context(locale="de-DE")
+    try:
+        warm = warm_context.new_page()
+        warm.goto(BASE + "/statistics")
+        expect(warm.get_by_role("heading", name=t("writing.statistics.title"))).to_be_visible(
+            timeout=90_000
+        )
+    finally:
+        warm_context.close()
+
+
 def _release(page: Page, pattern: str, held: list[Route]) -> None:
-    for route in held:
+    """Drop the hold, then answer every route it kept.
+
+    The drain is a loop over a list the route handler appends to from the
+    dispatcher thread: a one-shot iteration could leave a late ask
+    intercepted forever. Unrouting first stops new matches, and the
+    pop-loop then answers whatever is left.
+
+    The route-loading hang itself was upstream: Chromium request pauses
+    were orphaned when the page's last route went away
+    (microsoft/playwright#43619, fixed in 1.65 and floored in pyproject).
+    This helper is the code that drops that last route, so its release
+    stays a drain rather than a one-shot snapshot.
+    """
+    page.unroute(pattern)
+    while held:
+        route = held.pop()
         # The browser may already have settled this ask (aborted and
         # re-issued while held): nothing is left to release on it, and
         # failing the release would mask the face the test just proved.
         with suppress(Error):
             route.continue_()
-    page.unroute(pattern)
 
 
 def test_the_boot_face_stands_while_the_settings_ask_pends(page: Page, installed: Stack) -> None:
@@ -116,27 +173,27 @@ def test_the_shelf_error_face_answers_a_refused_novels_ask(page: Page, installed
     assert_accessible(page)
 
 
-def test_the_route_loading_face_stands_while_the_chunk_pends(page: Page, installed: Stack) -> None:
+@pytest.mark.timeout(_ROUTE_LOADING_TIMEOUT_S)
+def test_the_route_loading_face_stands_while_the_chunk_pends(
+    page: Page, installed: Stack, _statistics_chunk_warmed: None
+) -> None:
     """Held StatisticsPage chunk, in-app navigation: the loading face
     stands instead of a blank main while the chunk is awaited."""
-    # Warm the dev-server transform in a throwaway context first (#1412
-    # recurrence, PR #1427 CI at 7e09a0531): the post-release stage used to
-    # include the first Vite transform of the statistics graph, which under
-    # full-suite load blew the 90s budget while isolated runs take seconds.
-    # The measured page keeps a cold browser cache (its own context), so
-    # the request below still pends at the hold — only the server-side
-    # transform cache is warm, leaving download + mount as the timed stage.
-    browser = page.context.browser
-    assert browser is not None
-    warm_context = browser.new_context(locale="de-DE")
-    try:
-        warm = warm_context.new_page()
-        warm.goto(BASE + "/statistics")
-        expect(warm.get_by_role("heading", name=t("writing.statistics.title"))).to_be_visible(
-            timeout=90_000
-        )
-    finally:
-        warm_context.close()
+    # The transform warmup lives in the module-scoped fixture above —
+    # outside this timed function, so its budget cannot stack toward
+    # the kill analysed at _ROUTE_LOADING_TIMEOUT_S. The measured page
+    # keeps a cold browser cache (its own context), so the chunk
+    # request below still pends at the hold.
+    # Deadline-derived stage waits: caps unchanged (door/face 30s,
+    # release 90s, mount 240s, hidden 30s), but the release wait
+    # reserves the mount+hidden stages and the mount wait reserves the
+    # hidden check, so a genuine stall fails as its own assertion
+    # while budget remains — never as a worker-level timeout kill.
+    deadline = time.monotonic() + _ROUTE_LOADING_TIMEOUT_S
+
+    def remaining_ms(reserve_s: int) -> int:
+        return max(1_000, int((deadline - reserve_s - time.monotonic()) * 1000))
+
     page.goto(BASE + "/")
     door = page.get_by_role("link", name=t("writing.shelf.banner.stats"))
     expect(door).to_be_visible(timeout=30_000)
@@ -148,11 +205,11 @@ def test_the_route_loading_face_stands_while_the_chunk_pends(page: Page, install
         assert_accessible(page)
     finally:
         # Synchronise the release on the chunk response itself (the settings
-        # suite's held-route pattern): the resumed download completing is
-        # the signal, not a wall-clock hope.
+        # suite's held-route pattern): the answer to the held ask is the
+        # signal that the hold is gone, not a wall-clock hope.
         with page.expect_response(
             lambda answer: "StatisticsPage" in answer.url and answer.request.method == "GET",
-            timeout=90_000,
+            timeout=min(90_000, remaining_ms(240 + 30)),
         ) as arrived:
             _release(page, "**/*StatisticsPage*", held)
     assert arrived.value.status == 200
@@ -166,9 +223,13 @@ def test_the_route_loading_face_stands_while_the_chunk_pends(page: Page, install
     # 49579376420: the gw1 neighbour took 91s; local leg: mount still
     # pending 90s after its last input). 240s is ~2.6x the largest stall
     # quantum observed; the face-hidden check after the heading is then a
-    # consistency assert, not a stage.
+    # consistency assert, not a stage. The cap is additionally bounded
+    # by the deadline-derived remainder above (reserving 40s: the
+    # hidden check's 30s plus a 10s tail, so it never races the
+    # deadline kill by milliseconds), so the 480s func budget is never
+    # the thing that fires.
     expect(page.get_by_role("heading", name=t("writing.statistics.title"))).to_be_visible(
-        timeout=240_000
+        timeout=min(240_000, remaining_ms(40))
     )
     expect(page.get_by_test_id("shell-route-loading")).to_be_hidden(timeout=30_000)
 

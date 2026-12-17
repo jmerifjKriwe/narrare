@@ -20,6 +20,7 @@ from app.capabilities.knowledge.parsing import parse_entities
 from app.capabilities.knowledge.prompts import BODY_LIMIT, EXTRACTION_KEY, extraction_variables
 from app.capabilities.knowledge.prose import owner, projected_prose
 from app.capabilities.knowledge.repository import EntitySuggestionRepository, scenes_for_chapter
+from app.kernel.canon import EffectiveCanonRepository
 from app.kernel.contracts.models import ENTITY_TYPES, Chapter
 from app.kernel.errors import ErrorCode, NotConfiguredError
 from app.kernel.jobs import JobFailed
@@ -122,6 +123,8 @@ async def extract_entities(
     # from, as read — including any beyond the prompt-side cut below.
     scenes = await scenes_for_chapter(session, owner(job), chapter_id)
     body = projected_prose(scenes).get(chapter.id, "")
+    novel = await EffectiveCanonRepository(session, owner(job)).owned_novel(chapter.novel_id)
+    series_id = novel.series_id if novel is not None else None
     truncated = len(body) > BODY_LIMIT
     versions = await materialise_scenes(
         session,
@@ -136,12 +139,23 @@ async def extract_entities(
     # away from the recorded `prompt_version`. The cut stays here: the body
     # behind the marker is never over the bound. A render the chain refuses
     # raises PromptRenderError, which fails this row the way a
-    # MalformedAnswerError does — a failed, named job, nothing written.
-    prompt_map = await prompt_sources(session, owner(job), EXTRACTION_KEY, chapter.novel_id)
+    # MalformedAnswerError does — a failed, named job, nothing written. The
+    # chain the snapshot walks is the effective one with its series tier:
+    # the novel's override, else its series row (the novel's series,
+    # unconditionally, as the consistency job rides it), else the global
+    # one, else the bundled template (Contract 2.6 prompt scope, Rule 7).
+    prompt_map = await prompt_sources(
+        session, owner(job), EXTRACTION_KEY, chapter.novel_id, series_id=series_id
+    )
     identity = PromptIdentity(
         EXTRACTION_KEY,
         await prompt_fingerprint(
-            session, owner(job), EXTRACTION_KEY, chapter.novel_id, sources=prompt_map
+            session,
+            owner(job),
+            EXTRACTION_KEY,
+            chapter.novel_id,
+            series_id=series_id,
+            sources=prompt_map,
         ),
     )
     prompt = await render(
@@ -150,6 +164,7 @@ async def extract_entities(
         EXTRACTION_KEY,
         extraction_variables(chapter_title=chapter.title, body=body[:BODY_LIMIT]),
         novel_id=chapter.novel_id,
+        series_id=series_id,
         source=prompt_map[EXTRACTION_KEY],
         sources=prompt_map,
     )

@@ -80,8 +80,13 @@ class NovelRead(BaseModel):
     # read, None when the book stands alone; ``archived_at`` is when the
     # book left the main grid, None while it is on the shelf.
     status: str | None = None
+    series_id: UUID | None = None
     series_title: str | None = None
     series_volume: int | None = None
+    # Whether this volume inherits the series voice/prompt rules
+    # (Contract 2.6 Task 5); the column defaults True, so a linked book
+    # inherits unless its settings say otherwise.
+    inherit_series_voice: bool = True
     archived_at: datetime | None = None
     # The word pair's second figure: the target the wizard bound (or a
     # later dialog sets), read straight off the row. None until the book
@@ -131,6 +136,9 @@ class NovelUpdate(BaseModel):
     status: str | None = None
     series_id: UUID | None = None
     series_volume: int | None = None
+    # The series-voice opt-out (Contract 2.6 Task 5): carried only,
+    # never clearable — a null is refused by name at the boundary.
+    inherit_series_voice: bool | None = None
     archived_at: datetime | None = None
     target_words: int | None = None
     author_typology: str | None = None
@@ -152,7 +160,74 @@ class SeriesRead(BaseModel):
 
     id: UUID
     title: str
+    description: str | None = None
     created_at: datetime
+    updated_at: datetime
+    # Derived, not stored: how many books the series groups, and how much
+    # shared canon it owns (Contract 2.6 — counted through the kernel's
+    # EffectiveCanonRepository, so the shelf never guesses it).
+    volume_count: int = 0
+    canon_count: int = 0
+
+
+class SeriesVolumeRead(BaseModel):
+    """One volume on the series canvas: the book's own facts plus its
+    derived word count and its series-voice opt-out (Task 5)."""
+
+    id: UUID
+    title: str
+    series_volume: int | None = None
+    status: str | None = None
+    word_count: int = 0
+    target_words: int | None = None
+    blurb: str | None = None
+    inherit_series_voice: bool = True
+
+
+class SeriesDetailRead(SeriesRead):
+    """The series with its volumes in number order (unnumbered last)."""
+
+    volumes: list[SeriesVolumeRead] = []
+
+
+class SeriesUpdate(BaseModel):
+    """The PATCH body: only the fields present are the change, the novel
+    update's rule. A carried ``null`` description clears it; the title is
+    trimmed and never clearable — a nameless series is refused by field
+    at the service boundary."""
+
+    title: str | None = Field(default=None, max_length=200)
+    description: str | None = None
+
+
+class CanonBlockerRead(BaseModel):
+    """One volume holding against a series canon move: its id, the
+    total count and the overlay/relation split behind it."""
+
+    novel_id: UUID
+    count: int
+    overlay_count: int
+    relation_count: int
+
+
+class SeriesCanonConflictRead(BaseModel):
+    """The 409 body of a series canon conflict: the sentence, how much
+    canon the series owns, and the volumes blocking the move - the
+    typed shape the delete and unlink doors answer with."""
+
+    detail: str
+    canon_count: int = 0
+    blockers: list[CanonBlockerRead] = []
+
+
+class SeriesDeleteRequest(BaseModel):
+    """The DELETE body's canon choice (Contract 2.6, Decision 3 = A):
+    with canon in play the caller names ``demote`` (with the surviving
+    volume) or ``delete`` explicitly — the service refuses by name
+    (409/422) instead of guessing."""
+
+    canon_action: Literal["demote", "delete"] | None = None
+    demote_to_novel_id: UUID | None = None
 
 
 class ChapterCreate(BaseModel):
@@ -334,6 +409,140 @@ class SceneRead(BaseModel):
     # value a body write carries back as ``expected_version``. A title or
     # label edit leaves it alone, so only a second writer's prose moves it.
     body_version: str = ""
+
+
+class ProposalCreate(BaseModel):
+    """The rewrite-creation body: the selection, the instruction, the stamp.
+
+    ``passage`` is the canonical selection text exactly as it stands in the
+    scene body — the server resolves it to its unique occurrence and stores
+    that occurrence as the proposal's base, so a passage that moved or now
+    occurs twice refuses (409) instead of generating over a guess.
+    ``instruction`` is the writer's optional rewrite instruction (the chat
+    question's 1-2000 bound, ``SceneContinue``'s own) — the explicit user
+    origin the proposal records. ``expected_version`` is the flush-first
+    scene stamp (the read's ``body_version``): creation is a
+    compare-and-swap at generation time. Accept, by contrast, carries no
+    client stamp — the proposal's stored stamp is the compare value there.
+    """
+
+    passage: str = Field(min_length=1)
+    instruction: str | None = Field(default=None, min_length=1, max_length=2000)
+    expected_version: str = Field(min_length=1, max_length=64)
+
+
+class ProposalHunkRead(BaseModel):
+    """One hunk as the panel reads it: its region, replacement and decision.
+
+    ``base_start``/``base_end`` offset into the proposal's ``base_passage``;
+    ``quote`` is that exact base segment (empty for a pure insertion), so
+    the base face needs no second derivation. ``replacement`` is the
+    proposed canonical text, markers included, applied opaque on accept.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    proposal_id: UUID
+    ordinal: int
+    base_start: int
+    base_end: int
+    replacement: str
+    quote: str
+    prefix: str
+    suffix: str
+    status: Literal["pending", "accepted", "discarded"]
+    decided_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ProposalRead(BaseModel):
+    """One proposal with its hunks: the panel's read model (contract 2.2).
+
+    ``body_version`` is the proposal's running compare-and-swap stamp — the
+    scene stamp at generation, advanced by every accept this proposal
+    made. ``job_id``/``run_id``/``source_version_id`` ride as values (the
+    2.1/2.4 seams) and are null until those contracts cover writing runs.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    novel_id: UUID
+    scene_id: UUID
+    kind: str
+    status: Literal["pending", "partially_applied", "applied", "discarded", "stale"]
+    body_version: str
+    base_passage: str
+    base_start: int
+    instruction: str | None
+    prompt_version: str | None
+    schema_version: str | None
+    model_config_hash: str | None
+    job_id: UUID | None
+    run_id: UUID | None
+    source_version_id: UUID | None
+    created_at: datetime
+    updated_at: datetime
+    hunks: list[ProposalHunkRead] = Field(default_factory=list[ProposalHunkRead])
+
+
+class ProposalCreateResult(BaseModel):
+    """The creation answer: the stored proposal, or ``None`` for no change.
+
+    A generation that returns the base passage unchanged diffs to zero
+    hunks, and a proposal with no hunks is never stored (design section
+    6): ``proposal`` is then null and the surface says so honestly instead
+    of opening an empty panel.
+    """
+
+    proposal: ProposalRead | None
+
+
+class ProposalStaleDetail(BaseModel):
+    code: ErrorCode = ErrorCode.PROPOSAL_STALE
+    proposal_id: UUID
+    scene: SceneRead
+
+
+class ProposalStaleRead(BaseModel):
+    """The 409 body for a stale accept: the stored scene the proposal raced."""
+
+    detail: ProposalStaleDetail
+
+
+class HunkAlreadyDecidedDetail(BaseModel):
+    code: ErrorCode = ErrorCode.HUNK_ALREADY_DECIDED
+    proposal_id: UUID
+    hunk_id: UUID
+
+
+class HunkAlreadyDecidedRead(BaseModel):
+    """The 409 body for a second decision on a decided hunk (exactly-once)."""
+
+    detail: HunkAlreadyDecidedDetail
+
+
+class CodedErrorDetailRead(BaseModel):
+    """One coded refusal detail: the closed code, and its sentence when it has one."""
+
+    code: ErrorCode
+    detail: str | None = None
+
+
+class CodedErrorRead(BaseModel):
+    """The coded refusals' body create inherits from the kernel (409/502/503).
+
+    The shape carries the create door's coded refusals:
+    ``NotConfiguredError`` (409 ``llm-not-configured``/``ai-disabled``, no
+    provider call ran), ``ProposalProviderError`` (502 ``provider-error``)
+    and ``KeyUnavailableError`` (503 ``key-unavailable``, the saved key
+    could not be retrieved — likewise no call ran). The proposal-specific
+    409s carry their own detail models above.
+    """
+
+    detail: CodedErrorDetailRead
 
 
 class SceneVersionCreate(BaseModel):

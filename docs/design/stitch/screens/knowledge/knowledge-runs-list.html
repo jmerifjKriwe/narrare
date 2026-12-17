@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+
+<html class="light" lang="de"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Narrare — Inspector Dock</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400..700;1,400..700&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "tertiary": "#522900",
+            "on-primary": "#ffffff",
+            "primary-fixed": "#ffdbcc",
+            "background": "#fff8f2",
+            "rule-light": "#EEEBE5",
+            "on-background": "#1e1b16",
+            "rule-dark": "#302D28",
+            "state-success": "#21763C",
+            "on-tertiary-container": "#eead78",
+            "primary-fixed-dim": "#ffb695",
+            "primary": "#58250b",
+            "on-primary-container": "#f8a884",
+            "surface-container": "#f4ede4",
+            "bg-card-light": "#FFFFFF",
+            "inverse-surface": "#33302b",
+            "surface-container-high": "#eee7df",
+            "text-muted-light": "#6E6B65",
+            "error-container": "#ffdad6",
+            "surface-container-lowest": "#ffffff",
+            "secondary": "#74584e",
+            "area-settings": "#5A5549",
+            "surface-dim": "#e0d9d1",
+            "on-tertiary-fixed-variant": "#693c10",
+            "primary-container": "#743b1f",
+            "surface-tint": "#8c4e30",
+            "bg-soft-dark": "#2C2922",
+            "on-tertiary-fixed": "#2f1500",
+            "outline": "#86736c",
+            "surface-variant": "#e9e1d9",
+            "bg-canvas-light": "#F6F3ED",
+            "border-light": "#E0DEDA",
+            "cover-ink": "#24211C",
+            "error": "#ba1a1a",
+            "state-warning": "#9A6100",
+            "tertiary-fixed-dim": "#fcb882",
+            "on-surface": "#1e1b16",
+            "bg-soft-light": "#EFEBE2",
+            "on-secondary": "#ffffff",
+            "secondary-container": "#fed8ca",
+            "secondary-fixed": "#ffdbce",
+            "state-danger": "#AC3031",
+            "surface-container-highest": "#e9e1d9",
+            "bg-card-dark": "#211F1A",
+            "bg-panel-dark": "#1C1914",
+            "on-tertiary": "#ffffff",
+            "on-secondary-fixed": "#2a170f",
+            "border-dark": "#35332D",
+            "on-secondary-fixed-variant": "#5a4137",
+            "on-secondary-container": "#795c52",
+            "on-surface-variant": "#53433d",
+            "amber-focus": "#8F4622",
+            "tertiary-fixed": "#ffdcc3",
+            "cover-sepia": "#743B1F",
+            "cover-pale": "#EEEBE5",
+            "area-planning": "#834D7E",
+            "area-chat": "#3A637B",
+            "tertiary-container": "#6e3f14",
+            "bg-canvas-dark": "#16140F",
+            "text-muted-dark": "#89867F",
+            "on-primary-fixed": "#351000",
+            "amber-focus-dark": "#F2AD73",
+            "inverse-on-surface": "#f7f0e7",
+            "surface-bright": "#fff8f2",
+            "outline-variant": "#d8c2b9",
+            "on-error-container": "#93000a",
+            "surface-container-low": "#faf2ea",
+            "inverse-primary": "#ffb695",
+            "on-error": "#ffffff",
+            "area-knowledge": "#606127",
+            "bg-panel-light": "#FDFCF9",
+            "text-foreground-dark": "#DFDEDA",
+            "surface": "#fff8f2",
+            "area-writing": "#914F2F",
+            "secondary-fixed-dim": "#e3bfb2",
+            "on-primary-fixed-variant": "#6f371c"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "dock-width": "21rem",
+            "space-xl": "2rem",
+            "container-max": "75rem",
+            "prose-max-width": "34rem",
+            "rail-expanded": "10.5rem",
+            "space-sm": "0.5rem",
+            "margin": "1.5rem",
+            "space-xs": "0.25rem",
+            "gutter": "1rem",
+            "space-lg": "1.5rem",
+            "space-md": "1rem",
+            "rail-collapsed": "3rem"
+          },
+          "fontFamily": {
+            "prose-heading-2": ["EB Garamond"],
+            "prose-editorial": ["EB Garamond"],
+            "eyebrow-tracked": ["Plus Jakarta Sans"],
+            "headline-emph": ["Plus Jakarta Sans"],
+            "label-default": ["Plus Jakarta Sans"],
+            "prose-heading-1": ["EB Garamond"],
+            "headline-hero": ["Plus Jakarta Sans"],
+            "headline-title": ["Plus Jakarta Sans"],
+            "meta-default": ["Plus Jakarta Sans"],
+            "body-default": ["Plus Jakarta Sans"]
+          },
+          "fontSize": {
+            "prose-heading-2": ["21px", { "lineHeight": "28px", "fontWeight": "600" }],
+            "prose-editorial": ["18px", { "lineHeight": "31.5px", "letterSpacing": "0.01em", "fontWeight": "400" }],
+            "eyebrow-tracked": ["11px", { "lineHeight": "16px", "letterSpacing": "0.08em", "fontWeight": "600" }],
+            "headline-emph": ["15px", { "lineHeight": "22px", "fontWeight": "600" }],
+            "label-default": ["13px", { "lineHeight": "18px", "fontWeight": "500" }],
+            "prose-heading-1": ["26px", { "lineHeight": "34px", "letterSpacing": "-0.01em", "fontWeight": "600" }],
+            "headline-hero": ["28px", { "lineHeight": "32px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "headline-title": ["20px", { "lineHeight": "26px", "letterSpacing": "-0.015em", "fontWeight": "600" }],
+            "meta-default": ["12px", { "lineHeight": "17px", "fontWeight": "400" }],
+            "body-default": ["14px", { "lineHeight": "22px", "fontWeight": "400" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+    }
+    .dock-scroll::-webkit-scrollbar {
+      width: 5px;
+    }
+    .dock-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .dock-scroll::-webkit-scrollbar-thumb {
+      background: #E0DEDA;
+      border-radius: 9999px;
+    }
+    .dock-scroll::-webkit-scrollbar-thumb:hover {
+      background: #d8c2b9;
+    }
+  </style>
+</head>
+<body class="bg-surface-container-low text-on-surface min-h-screen flex items-center justify-center p-space-md sm:p-space-xl antialiased selection:bg-primary-fixed selection:text-on-primary-fixed">
+<!-- Centered 360px Right Inspector Dock Panel -->
+<aside aria-label="Inspektor-Dock" class="w-full max-w-[360px] bg-bg-panel-light border border-border-light rounded-xl flex flex-col overflow-hidden shadow-[0_1px_3px_0_rgba(44,24,16,0.05),0_1px_2px_-1px_rgba(44,24,16,0.03)] max-h-[860px]">
+<!-- Dock Header: Scene Context + Tabs -->
+<header class="bg-bg-panel-light border-b border-border-light shrink-0">
+<div class="px-space-md pt-3 pb-2 flex items-center justify-between gap-2">
+<div class="flex items-center gap-1.5 min-w-0">
+<span class="material-symbols-outlined text-primary-container text-[16px] shrink-0">menu_book</span>
+<span class="font-label-default text-label-default text-on-surface truncate">K1 · S2 · Das Signal im Permafrost</span>
+</div>
+<span class="material-symbols-outlined text-text-muted-light text-[16px] shrink-0 cursor-pointer hover:text-on-surface transition-colors" title="Dock anheften">dock_to_right</span>
+</div>
+<!-- Dock Tabs -->
+<nav aria-label="Inspektor-Reiter" class="px-space-md flex items-center gap-5">
+<button class="pb-2 font-label-default text-label-default text-primary-container border-b-2 border-primary-container transition-colors" type="button">
+          Wissen
+        </button>
+<button class="pb-2 font-label-default text-label-default text-text-muted-light hover:text-on-surface border-b-2 border-transparent transition-colors" type="button">
+          Lore &amp; Graph
+        </button>
+</nav>
+</header>
+<!-- Vertical Scrolling Dock Content -->
+<div class="flex-1 overflow-y-auto dock-scroll divide-y divide-rule-light">
+<!-- 1. EXTRAKTION -->
+<section class="px-space-md py-3.5 space-y-2">
+<h2 class="font-eyebrow-tracked text-eyebrow-tracked text-text-muted-light uppercase">EXTRAKTION</h2>
+<div class="flex items-center justify-between gap-2">
+<button class="h-7 px-2.5 bg-bg-card-light border border-border-light rounded-lg font-label-default text-label-default text-on-surface hover:bg-bg-soft-light transition-colors inline-flex items-center gap-1.5 focus:outline-none focus:ring-2 focus:ring-amber-focus focus:ring-offset-1" type="button">
+<span class="material-symbols-outlined text-[15px] text-primary-container">document_scanner</span>
+<span>Kapitel durchsuchen</span>
+</button>
+<span class="inline-flex items-center gap-1.5 font-meta-default text-meta-default text-text-muted-light">
+<span class="w-1.5 h-1.5 rounded-full bg-state-success"></span>
+<span>Bereit</span>
+</span>
+</div>
+</section>
+<!-- 2. KONSISTENZ -->
+<section class="px-space-md py-3.5 space-y-2.5">
+<div class="flex items-center justify-between">
+<h2 class="font-eyebrow-tracked text-eyebrow-tracked text-text-muted-light uppercase">KONSISTENZ</h2>
+</div>
+<button class="w-full h-7 px-2.5 bg-bg-card-light border border-border-light rounded-lg font-label-default text-label-default text-on-surface hover:bg-bg-soft-light transition-colors inline-flex items-center justify-center gap-1.5 focus:outline-none focus:ring-2 focus:ring-amber-focus focus:ring-offset-1" type="button">
+<span class="material-symbols-outlined text-[15px] text-primary-container">fact_check</span>
+<span>Ganzes Buch prüfen</span>
+</button>
+<!-- Compact Finding Card -->
+<div class="bg-bg-card-light border border-border-light border-t-2 border-t-state-warning rounded-lg p-2.5 space-y-2 shadow-[0_1px_2px_rgba(44,24,16,0.03)]">
+<div class="flex items-start justify-between gap-2">
+<div class="flex items-center gap-1.5 min-w-0">
+<span class="material-symbols-outlined text-state-warning text-[16px] shrink-0">warning</span>
+<span class="font-label-default text-label-default text-on-surface font-semibold truncate">Forschungsstation 7 vs. 9</span>
+</div>
+<span class="font-meta-default text-meta-default text-state-warning shrink-0">Konflikt</span>
+</div>
+<p class="font-meta-default text-meta-default text-text-muted-light leading-relaxed">
+            In Kap. 1, Sz. 1 als „Station 7“ benannt, im aktuellen Absatz als „Station 9“.
+          </p>
+<div class="flex items-center gap-2 pt-0.5">
+<button class="flex-1 h-7 px-2.5 bg-primary-container text-on-primary rounded-lg font-label-default text-label-default hover:bg-primary transition-colors focus:outline-none focus:ring-2 focus:ring-amber-focus focus:ring-offset-1" type="button">
+              Übernehmen
+            </button>
+<button class="flex-1 h-7 px-2.5 bg-bg-card-light border border-border-light text-text-muted-light rounded-lg font-label-default text-label-default hover:bg-bg-soft-light hover:text-on-surface transition-colors focus:outline-none focus:ring-2 focus:ring-amber-focus focus:ring-offset-1" type="button">
+              Verwerfen
+            </button>
+</div>
+</div>
+</section>
+<!-- 3. ENTITÄTEN -->
+<section class="px-space-md py-3.5 space-y-2">
+<div class="flex items-center justify-between">
+<h2 class="font-eyebrow-tracked text-eyebrow-tracked text-text-muted-light uppercase">ENTITÄTEN</h2>
+<span class="font-meta-default text-meta-default text-text-muted-light tabular-nums">3</span>
+</div>
+<ul class="space-y-1">
+<li>
+<button class="w-full px-2 py-1.5 rounded-lg flex items-center justify-between gap-2 hover:bg-bg-soft-light transition-colors text-left group" type="button">
+<span class="flex items-center gap-2 min-w-0">
+<span class="material-symbols-outlined text-[16px] text-area-writing shrink-0">person</span>
+<span class="font-label-default text-label-default text-on-surface truncate">Dr. Maya Chen (Figur)</span>
+</span>
+<span class="material-symbols-outlined text-[15px] text-text-muted-light opacity-0 group-hover:opacity-100 transition-opacity">chevron_right</span>
+</button>
+</li>
+<li>
+<button class="w-full px-2 py-1.5 rounded-lg flex items-center justify-between gap-2 hover:bg-bg-soft-light transition-colors text-left group" type="button">
+<span class="flex items-center gap-2 min-w-0">
+<span class="material-symbols-outlined text-[16px] text-area-chat shrink-0">memory</span>
+<span class="font-label-default text-label-default text-on-surface truncate">ARIA (KI-System)</span>
+</span>
+<span class="material-symbols-outlined text-[15px] text-text-muted-light opacity-0 group-hover:opacity-100 transition-opacity">chevron_right</span>
+</button>
+</li>
+<li>
+<button class="w-full px-2 py-1.5 rounded-lg flex items-center justify-between gap-2 hover:bg-bg-soft-light transition-colors text-left group" type="button">
+<span class="flex items-center gap-2 min-w-0">
+<span class="material-symbols-outlined text-[16px] text-area-knowledge shrink-0">location_on</span>
+<span class="font-label-default text-label-default text-on-surface truncate">Forschungsstation 7 (Ort)</span>
+</span>
+<span class="material-symbols-outlined text-[15px] text-text-muted-light opacity-0 group-hover:opacity-100 transition-opacity">chevron_right</span>
+</button>
+</li>
+</ul>
+</section>
+<!-- 4. KONTEXTQUELLEN -->
+<section class="px-space-md py-3.5 space-y-2">
+<div class="flex items-center justify-between gap-2">
+<h2 class="font-eyebrow-tracked text-eyebrow-tracked text-text-muted-light uppercase">KONTEXTQUELLEN</h2>
+<button class="h-6 px-2 bg-bg-card-light border border-border-light rounded-lg font-meta-default text-meta-default font-medium text-on-surface hover:bg-bg-soft-light transition-colors focus:outline-none focus:ring-2 focus:ring-amber-focus focus:ring-offset-1" type="button">
+            + Quelle anhängen
+          </button>
+</div>
+<div class="px-2.5 py-1.5 bg-bg-card-light border border-border-light rounded-lg flex items-center justify-between gap-2 hover:bg-bg-soft-light transition-colors cursor-pointer">
+<span class="flex items-center gap-2 min-w-0">
+<span class="material-symbols-outlined text-[15px] text-text-muted-light shrink-0">description</span>
+<span class="font-label-default text-label-default text-on-surface truncate">Stationsnotizen · Kap. 1</span>
+</span>
+<span class="material-symbols-outlined text-[15px] text-text-muted-light shrink-0">close</span>
+</div>
+</section>
+<!-- 5. LAUFHISTORIE -->
+<section class="px-space-md py-3.5 space-y-2.5">
+<h2 class="font-eyebrow-tracked text-eyebrow-tracked text-text-muted-light uppercase">LAUFHISTORIE</h2>
+<!-- Filter Chips -->
+<div aria-label="Laufhistorie filtern" class="flex items-center gap-1.5" role="tablist">
+<button class="filter-chip h-6 px-2.5 rounded-full font-meta-default text-meta-default font-medium bg-primary-container text-on-primary border border-primary-container transition-colors" data-filter="Alle" type="button">
+            Alle
+          </button>
+<button class="filter-chip h-6 px-2.5 rounded-full font-meta-default text-meta-default font-medium bg-bg-card-light text-text-muted-light border border-border-light hover:bg-bg-soft-light hover:text-on-surface transition-colors" data-filter="Prüfung" type="button">
+            Prüfung
+          </button>
+<button class="filter-chip h-6 px-2.5 rounded-full font-meta-default text-meta-default font-medium bg-bg-card-light text-text-muted-light border border-border-light hover:bg-bg-soft-light hover:text-on-surface transition-colors" data-filter="Extraktion" type="button">
+            Extraktion
+          </button>
+</div>
+<!-- Stacked Run Rows -->
+<div class="space-y-2" id="run-list">
+<!-- Run 1 -->
+<button class="run-row w-full text-left p-2.5 bg-bg-card-light border border-border-light rounded-lg hover:border-amber-focus hover:bg-bg-soft-light transition-colors group" data-kind="Prüfung" type="button">
+<div class="flex items-center justify-between gap-2">
+<span class="font-meta-default text-meta-default text-on-surface font-medium tabular-nums">15.12.2026 · 09:41</span>
+<div class="flex items-center gap-1.5 shrink-0">
+<span class="px-1.5 py-0.5 rounded bg-bg-soft-light font-meta-default text-meta-default text-on-surface">Prüfung</span>
+<span class="px-1.5 py-0.5 rounded bg-surface-container font-meta-default text-meta-default text-state-success font-medium">Erledigt</span>
+<span class="material-symbols-outlined text-[15px] text-text-muted-light group-hover:text-on-surface transition-colors">chevron_right</span>
+</div>
+</div>
+<div class="mt-1 font-label-default text-label-default text-on-surface tabular-nums">
+              12 Befunde · 34 Quellen
+            </div>
+<div class="mt-0.5 font-meta-default text-meta-default text-text-muted-light tabular-nums">
+              5 Aufrufe · 0 Fehler · $0.0042
+            </div>
+</button>
+<!-- Run 2 -->
+<button class="run-row w-full text-left p-2.5 bg-bg-card-light border border-border-light rounded-lg hover:border-amber-focus hover:bg-bg-soft-light transition-colors group" data-kind="Extraktion" type="button">
+<div class="flex items-center justify-between gap-2">
+<span class="font-meta-default text-meta-default text-on-surface font-medium tabular-nums">14.12.2026 · 18:02</span>
+<div class="flex items-center gap-1.5 shrink-0">
+<span class="px-1.5 py-0.5 rounded bg-bg-soft-light font-meta-default text-meta-default text-on-surface">Extraktion</span>
+<span class="px-1.5 py-0.5 rounded bg-surface-container font-meta-default text-meta-default text-state-success font-medium">Erledigt</span>
+<span class="material-symbols-outlined text-[15px] text-text-muted-light group-hover:text-on-surface transition-colors">chevron_right</span>
+</div>
+</div>
+<div class="mt-1 font-label-default text-label-default text-on-surface tabular-nums">
+              7 Vorschläge · 3 Quellen
+            </div>
+<div class="mt-0.5 font-meta-default text-meta-default text-text-muted-light tabular-nums">
+              1 Aufruf · 0 Fehler · Kosten nicht erfasst
+            </div>
+</button>
+<!-- Run 3 -->
+<button class="run-row w-full text-left p-2.5 bg-bg-card-light border border-border-light rounded-lg hover:border-amber-focus hover:bg-bg-soft-light transition-colors group" data-kind="Prüfung" type="button">
+<div class="flex items-center justify-between gap-2">
+<span class="font-meta-default text-meta-default text-on-surface font-medium tabular-nums">14.12.2026 · 11:15</span>
+<div class="flex items-center gap-1.5 shrink-0">
+<span class="px-1.5 py-0.5 rounded bg-bg-soft-light font-meta-default text-meta-default text-on-surface">Prüfung</span>
+<span class="px-1.5 py-0.5 rounded bg-bg-soft-light font-meta-default text-meta-default text-text-muted-light">Status unbekannt</span>
+<span class="material-symbols-outlined text-[15px] text-text-muted-light group-hover:text-on-surface transition-colors">chevron_right</span>
+</div>
+</div>
+<div class="mt-1 font-label-default text-label-default text-on-surface tabular-nums">
+              0 Befunde · 2 Quellen
+            </div>
+<div class="mt-0.5 font-meta-default text-meta-default text-text-muted-light tabular-nums">
+              0 Aufrufe · Kosten nicht erfasst
+            </div>
+</button>
+</div>
+<!-- Muted Footer Note -->
+<p class="pt-0.5 font-meta-default text-meta-default text-text-muted-light">
+          Es werden höchstens 200 Läufe angezeigt – ältere Läufe fehlen.
+        </p>
+</section>
+</div>
+</aside>
+<script>
+    const chips = document.querySelectorAll('.filter-chip');
+    const rows = document.querySelectorAll('.run-row');
+
+    chips.forEach((chip) => {
+      chip.addEventListener('click', () => {
+        const filter = chip.getAttribute('data-filter');
+
+        chips.forEach((c) => {
+          c.classList.remove('bg-primary-container', 'text-on-primary', 'border-primary-container');
+          c.classList.add('bg-bg-card-light', 'text-text-muted-light', 'border-border-light');
+        });
+        chip.classList.remove('bg-bg-card-light', 'text-text-muted-light', 'border-border-light');
+        chip.classList.add('bg-primary-container', 'text-on-primary', 'border-primary-container');
+
+        rows.forEach((row) => {
+          const kind = row.getAttribute('data-kind');
+          row.style.display = (filter === 'Alle' || kind === filter) ? 'block' : 'none';
+        });
+      });
+    });
+  </script>
+</body></html>

@@ -11,6 +11,7 @@ export function novel(overrides: Partial<Novel> = {}): Novel {
     created_at: "2026-01-01T00:00:00Z",
     genre: null,
     id: "11111111-1111-4111-8111-111111111111",
+    inherit_series_voice: true,
     language: null,
     last_exported_at: null,
     title: "A Novel",

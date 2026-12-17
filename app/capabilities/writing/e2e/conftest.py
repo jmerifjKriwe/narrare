@@ -69,6 +69,14 @@ def bare_stack() -> Iterator[Stack]:
     yield running
 
 
+def _reset_database(stack: Stack) -> None:
+    if ATTACH:
+        reset(DATABASE)
+    else:
+        # Leftover requests from the previous page can deadlock with TRUNCATE.
+        stack.reset_database()
+
+
 @pytest.fixture
 def installed(stack: Stack) -> Stack:
     """Every shelf test starts on a freshly installed, empty shelf.
@@ -77,7 +85,7 @@ def installed(stack: Stack) -> Stack:
     instance is installed (the user row exists, carrying the atelier's four
     answers setup wrote) and the shelf's population is the test's own to seed.
     """
-    reset(DATABASE)
+    _reset_database(stack)
     result = complete_setup()
     delete_novel(str(result["novel_id"]))
     return stack
@@ -90,7 +98,7 @@ def installed_with_atelier(stack: Stack) -> Stack:
     face of the new-book dialog (spec 7) reads its answers from the user row
     setup wrote in the same transaction. The population is exactly the setup
     book; the test seeds nothing else."""
-    reset(DATABASE)
+    _reset_database(stack)
     complete_setup()
     return stack
 
@@ -98,5 +106,5 @@ def installed_with_atelier(stack: Stack) -> Stack:
 @pytest.fixture
 def uninstalled(stack: Stack) -> Stack:
     """The suite instance's second face: emptied, nobody has set up yet."""
-    reset(DATABASE)
+    _reset_database(stack)
     return stack

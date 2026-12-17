@@ -2185,6 +2185,73 @@ async def test_a_refused_prompt_answers_502_prompt_refused(
 
 
 @pytest.mark.usefixtures("two_users")
+@pytest.mark.usefixtures("two_users")
+async def test_the_interview_uses_the_series_override_only_while_the_volume_inherits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Contract 2.6 fix round: knowledge.entity-interview threads the series tier.
+
+    A series-level override reaches the turn prompt for a volume that
+
+    inherits the series voice; opting out skips the tier and the bundled
+
+    interview frame stands - the chat keys honour inherit_series_voice.
+
+    """
+    from app.kernel.contracts.models import Series
+
+    novel = await _seed_novel()
+    async with Session() as session:
+        series = Series(user_id=LOCAL_USER_ID, title="Echo")
+        session.add(series)
+        await session.flush()
+        await session.execute(
+            text(
+                "UPDATE novels SET series_id = :series_id, inherit_series_voice = true "
+                "WHERE id = :novel_id"
+            ),
+            {"series_id": series.id, "novel_id": novel.id},
+        )
+        await session.commit()
+        series_id = series.id
+    async with Session() as session:
+        await PromptTemplateRepository(session, LOCAL_USER_ID).save(
+            interviews.INTERVIEW_KEY,
+            "SERIENINTERVIEW {{ transcript }}",
+            None,
+            series_id=series_id,
+        )
+        await session.commit()
+    answer = json.dumps({"reply": "Notiert.", "slots": {}, "relations": []}, ensure_ascii=False)
+    first_provider = _StubProvider([answer])
+    monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(first_provider))
+    first_session = await _seed_session(novel)
+    async with _client() as client:
+        first = await client.post(
+            f"/api/chat/sessions/{first_session}/turns", json={"text": "Sie heißt Mira."}
+        )
+    assert first.status_code == 200, first.text
+    assert "SERIENINTERVIEW" in _user_prompt(first_provider.requests[0])
+
+    async with Session() as session:
+        await session.execute(
+            text("UPDATE novels SET inherit_series_voice = false WHERE id = :novel_id"),
+            {"novel_id": novel.id},
+        )
+        await session.commit()
+    second_provider = _StubProvider([answer])
+    monkeypatch.setattr(chat_turns, "resolve_provider", _resolving(second_provider))
+    second_session = await _seed_session(novel)
+    async with _client() as client:
+        second = await client.post(
+            f"/api/chat/sessions/{second_session}/turns", json={"text": "Er heißt Bram."}
+        )
+    assert second.status_code == 200, second.text
+    second_prompt = _user_prompt(second_provider.requests[0])
+    assert "SERIENINTERVIEW" not in second_prompt
+    assert "PURPOSE: entity-interview" in second_prompt
+
+
 async def test_fill_all_marks_only_the_alias_the_model_adds(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
