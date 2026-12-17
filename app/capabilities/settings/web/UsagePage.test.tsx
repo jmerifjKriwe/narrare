@@ -6,9 +6,8 @@
  * The pins: the populated payload renders the by-task row, the by-model
  * rows and the totals row (calls, errors, input/output tokens, cost and
  * the unpriced count) with the cost-coverage footnote; switching the
- * period to 7 days refetches
- * with `days=7`; the empty payload renders the empty-state text with no
- * error face.
+ * period to 7 days refetches with `days=7`; returning to the page refreshes
+ * the summary; the empty payload renders the empty-state text with no error face.
  */
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -323,6 +322,21 @@ describe("the populated page", () => {
         ),
       ).toBe(true),
     );
+  });
+
+  it("refreshes the summary on remount within the cache's freshness window", async () => {
+    const first = renderPage();
+    await screen.findByText("writing.continuation");
+    first.unmount();
+
+    payload = empty;
+    renderPage();
+
+    await waitFor(
+      () => expect(summaryCalls().map(([, opts]) => opts?.params?.query?.days)).toEqual([30, 30]),
+      { timeout: 2000 },
+    );
+    expect(await screen.findByText(catalogText(de, "settings.usage.empty"))).toBeTruthy();
   });
 });
 

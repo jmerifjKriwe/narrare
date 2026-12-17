@@ -7,7 +7,11 @@ model test lands a real audit row (``settings.test``, the fake answers
 locally — no network ever leaves), and the page then shows the row with
 its fake-zero cost as a real figure, in the by-task table and in the
 by-model table under the fake profile's model id. The period switch to
-7 days refetches and the rows remain. No prompt or response text ever
+7 days refetches and the rows remain. The whole trip runs in one
+document: the model test is reached through the hub's KI-Regeln link and
+the page is re-entered through the hub's Nutzung link — no reload — so
+the return proves the remount re-reads the summary instead of serving
+the cache from the first opening. No prompt or response text ever
 appears: the probe
 prompt the test call audits is absent from the page.
 """
@@ -21,7 +25,7 @@ from playwright.sync_api import Page, expect
 from app.capabilities.settings.e2e.helpers import (
     create_fake_provider,
     create_model,
-    goto_ai_rules,
+    expect_ai_rules,
 )
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.stack import WEB_URL
@@ -63,7 +67,8 @@ def _model_row(page: Page, model: str):
 def test_the_usage_page_shows_the_empty_state_then_the_model_test_call(
     page: Page, installed: Stack
 ) -> None:
-    """Empty first, then populated by a real model test: the settings.test
+    """Empty first, then populated by a real model test, reached and left
+    through the hub's links in one document — no reload: the settings.test
     row shows calls >= 1 with the fake's real-zero cost and zero unpriced
     calls, and the 7-day period keeps it."""
     goto_usage(page)
@@ -76,13 +81,13 @@ def test_the_usage_page_shows_the_empty_state_then_the_model_test_call(
 
     provider_id = create_fake_provider()
     create_model(provider_id, name="Lokal-Schreiber", model_id="llama3:8b")
-    goto_ai_rules(page)
+    nav.get_by_role("link", name=t("shell.hub.aiRules")).click()
+    expect_ai_rules(page)
     card = page.locator('[data-testid="model-card"]', has_text="Lokal-Schreiber")
     card.get_by_role("button", name=TEST_BUTTON).click()
     expect(card.get_by_text(TEST_OK)).to_be_visible()
 
-    goto_usage(page)
-    page.reload()
+    nav.get_by_role("link", name=t("shell.hub.usage")).click()
     row = _task_row(page, "settings.test")
     expect(row).to_be_visible()
     expect(page.get_by_test_id("usage-total-row")).to_be_visible()
