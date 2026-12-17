@@ -14,10 +14,12 @@ refusing a drifted or unknown-revision one by name (D3.4, D4, D6).
 """
 
 import asyncio
+import hashlib
 import shutil
 import subprocess
 import sys
 import threading
+from datetime import UTC, datetime
 from os import environ, utime
 from pathlib import Path
 from time import monotonic
@@ -29,7 +31,7 @@ from alembic import command
 from alembic.script import ScriptDirectory
 from sqlalchemy import Uuid, event, text
 from sqlalchemy.engine import make_url
-from sqlalchemy.exc import ProgrammingError
+from sqlalchemy.exc import IntegrityError, ProgrammingError
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.kernel.auth import LOCAL_USER_ID
@@ -2843,3 +2845,637 @@ async def test_concurrent_starts_migrate_once(url: str) -> None:
             assert rows == 1
     finally:
         await engine.dispose()
+
+
+# ---------------------------------------------------------------------------
+# A data-carrying replay: the prompt revisions backfill
+# ---------------------------------------------------------------------------
+
+PROMPT_REVISIONS_PREDECESSOR = "b9108c98649d"
+"""The head before the prompt revisions step, named as the replay's first stop."""
+
+
+async def test_prompt_revisions_step_backfills_existing_overrides(url: str) -> None:
+    """Every live override becomes one backfill revision, scope and hash intact.
+
+    The gate replays real history over real rows: upgrade to the revision
+    before prompt revisions, seed one global and one novel override with a
+    known updated_at, upgrade to head. Each override then has exactly one
+    revision carrying its own scope and content, stamped with the row's
+    updated_at, hashed over the UTF-8 text alone.
+    """
+    await drop_every_table(url)
+    await asyncio.to_thread(command.upgrade, alembic_config(url), PROMPT_REVISIONS_PREDECESSOR)
+
+    user_id, novel_id = uuid4(), uuid4()
+    stamped = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
+    engine = create_async_engine(url)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text("INSERT INTO users (id, created_at) VALUES (:id, now())"),
+                {"id": user_id},
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO novels (id, user_id, title, created_at, updated_at) "
+                    "VALUES (:id, :user_id, 'Backfilled', now(), now())"
+                ),
+                {"id": novel_id, "user_id": user_id},
+            )
+            for scope_novel_id, content in ((None, "global words"), (novel_id, "novel words")):
+                await connection.execute(
+                    text(
+                        "INSERT INTO prompt_templates "
+                        "(id, user_id, novel_id, prompt_key, content, created_at, updated_at) "
+                        "VALUES (:id, :user_id, :novel_id, 'chat.ask', :content, :at, :at)"
+                    ),
+                    {
+                        "id": uuid4(),
+                        "user_id": user_id,
+                        "novel_id": scope_novel_id,
+                        "content": content,
+                        "at": stamped,
+                    },
+                )
+    finally:
+        await engine.dispose()
+
+    await asyncio.to_thread(command.upgrade, alembic_config(url), "head")
+
+    engine = create_async_engine(url)
+    try:
+        async with engine.connect() as connection:
+            rows = (
+                await connection.execute(
+                    text(
+                        "SELECT novel_id, source, content, content_hash, created_at "
+                        "FROM prompt_revisions ORDER BY content"
+                    )
+                )
+            ).all()
+    finally:
+        await engine.dispose()
+
+    assert len(rows) == 2
+    by_content = {row[2]: row for row in rows}
+    for content, scope_novel_id in (("global words", None), ("novel words", novel_id)):
+        row = by_content[content]
+        assert row[0] == scope_novel_id
+        assert row[1] == "backfill"
+        assert row[3] == hashlib.sha256(content.encode()).hexdigest()
+        assert row[4] == stamped
+
+
+# ---------------------------------------------------------------------------
+# A data-carrying replay: the prompt revisions backfill meets the series tier
+# ---------------------------------------------------------------------------
+
+PROMPT_REVISIONS_SERIES_STEP = "1223d8e4af11"
+"""The series prompt tier revision: from here an override can be series-scoped."""
+
+
+async def test_prompt_revisions_backfill_carries_every_scope_and_never_duplicates(
+    url: str,
+) -> None:
+    """One baseline revision per override, in its own scope — and never two.
+
+    The replay walks the merged history the way a real database meets it.
+    First the table step alone (77416c1dce70): a database that stopped
+    there holds a baseline an earlier build of that step wrote by hand.
+    Then, past the series tier, a series override and a novel override
+    join the global one. Upgrading to head must give every override
+    exactly one baseline in its own scope: the hand-written one is not
+    written a second time, and the series override is not filed under
+    the global tier.
+    """
+    await drop_every_table(url)
+    await asyncio.to_thread(command.upgrade, alembic_config(url), "77416c1dce70")
+
+    user_id, novel_id, series_id = uuid4(), uuid4(), uuid4()
+    stamped = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
+    engine = create_async_engine(url)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text("INSERT INTO users (id, created_at) VALUES (:id, now())"),
+                {"id": user_id},
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO prompt_templates "
+                    "(id, user_id, novel_id, prompt_key, content, created_at, updated_at) "
+                    "VALUES (:id, :user_id, NULL, 'chat.ask', 'global words', :at, :at)"
+                ),
+                {"id": uuid4(), "user_id": user_id, "at": stamped},
+            )
+            # What the first build of the table step left behind.
+            await connection.execute(
+                text(
+                    "INSERT INTO prompt_revisions (id, user_id, novel_id, prompt_key, "
+                    "content, content_hash, source, created_at) "
+                    "VALUES (:id, :user_id, NULL, 'chat.ask', 'global words', "
+                    ":hash, 'backfill', :at)"
+                ),
+                {
+                    "id": uuid4(),
+                    "user_id": user_id,
+                    "hash": hashlib.sha256(b"global words").hexdigest(),
+                    "at": stamped,
+                },
+            )
+    finally:
+        await engine.dispose()
+
+    await asyncio.to_thread(command.upgrade, alembic_config(url), PROMPT_REVISIONS_SERIES_STEP)
+
+    engine = create_async_engine(url)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text(
+                    "INSERT INTO series (id, user_id, title, created_at, updated_at) "
+                    "VALUES (:id, :user_id, 'Echo', now(), now())"
+                ),
+                {"id": series_id, "user_id": user_id},
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO novels (id, user_id, title, created_at, updated_at) "
+                    "VALUES (:id, :user_id, 'Band', now(), now())"
+                ),
+                {"id": novel_id, "user_id": user_id},
+            )
+            for scope_novel_id, scope_series_id, content in (
+                (novel_id, None, "novel words"),
+                (None, series_id, "series words"),
+            ):
+                await connection.execute(
+                    text(
+                        "INSERT INTO prompt_templates (id, user_id, novel_id, series_id, "
+                        "prompt_key, content, created_at, updated_at) "
+                        "VALUES (:id, :user_id, :novel_id, :series_id, 'chat.ask', "
+                        ":content, now(), now())"
+                    ),
+                    {
+                        "id": uuid4(),
+                        "user_id": user_id,
+                        "novel_id": scope_novel_id,
+                        "series_id": scope_series_id,
+                        "content": content,
+                    },
+                )
+    finally:
+        await engine.dispose()
+
+    await asyncio.to_thread(command.upgrade, alembic_config(url), "head")
+
+    engine = create_async_engine(url)
+    try:
+        async with engine.connect() as connection:
+            rows = (
+                await connection.execute(
+                    text("SELECT novel_id, series_id, source, content FROM prompt_revisions")
+                )
+            ).all()
+    finally:
+        await engine.dispose()
+
+    assert len(rows) == 3
+    assert {tuple(row) for row in rows} == {
+        (None, None, "backfill", "global words"),
+        (novel_id, None, "backfill", "novel words"),
+        (None, series_id, "backfill", "series words"),
+    }
+    assert await _models_diff(url) == []
+    assert await _version_row(url) == head_revision()
+
+
+# ---------------------------------------------------------------------------
+# A data-carrying replay: the series lifecycle step (Contract 2.6 Task 1)
+# ---------------------------------------------------------------------------
+
+SERIES_LIFECYCLE_PREDECESSOR = "bed4cdecd2b1"
+"""The head the series lifecycle step grows from (Decision 4 = A)."""
+
+
+async def test_series_lifecycle_revision_deduplicates_volumes_and_refuses_downgrade(
+    url: str,
+) -> None:
+    """Legacy duplicate volumes dedupe by age; the index then refuses new ones.
+
+    The gate replays real history over real rows: upgrade to the head before
+    this step, seed one series whose two books both claim volume 1 (plus a
+    volume 3 and a second series with its own volume 1), upgrade to head.
+    The earlier ``created_at`` keeps 1, the later book's number becomes
+    NULL, the other series is untouched, the series row gains its
+    description (NULL) and an ``updated_at`` backfilled from ``created_at``,
+    a fresh duplicate insert is refused by ``uq_novels_series_volume``, and
+    the revision's downgrade carries the house refusal.
+    """
+    await drop_every_table(url)
+    await asyncio.to_thread(command.upgrade, alembic_config(url), SERIES_LIFECYCLE_PREDECESSOR)
+
+    user_id, series_id, other_series_id = uuid4(), uuid4(), uuid4()
+    earliest, later, third, foreign = uuid4(), uuid4(), uuid4(), uuid4()
+    engine = create_async_engine(url)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text("INSERT INTO users (id, created_at) VALUES (:id, now())"),
+                {"id": user_id},
+            )
+            for row_id, title, stamp in (
+                (series_id, "Echo", datetime(2026, 1, 1, 10, tzinfo=UTC)),
+                (other_series_id, "Andere Reihe", datetime(2026, 1, 1, 10, tzinfo=UTC)),
+            ):
+                await connection.execute(
+                    text(
+                        "INSERT INTO series (id, user_id, title, created_at) "
+                        "VALUES (:id, :user_id, :title, :stamp)"
+                    ),
+                    {"id": row_id, "user_id": user_id, "title": title, "stamp": stamp},
+                )
+            for novel_id, title, owner_series, volume, stamp in (
+                (earliest, "Früher Band", series_id, 1, datetime(2026, 1, 1, 10, tzinfo=UTC)),
+                (later, "Später Band", series_id, 1, datetime(2026, 1, 2, 10, tzinfo=UTC)),
+                (third, "Dritter Band", series_id, 3, datetime(2026, 1, 3, 10, tzinfo=UTC)),
+                (foreign, "Fremder Band", other_series_id, 1, datetime(2026, 1, 4, 10, tzinfo=UTC)),
+            ):
+                await connection.execute(
+                    text(
+                        "INSERT INTO novels (id, user_id, title, series_id,"
+                        " series_volume, created_at, updated_at)"
+                        " VALUES (:id, :user_id, :title, :series_id, :volume, :stamp, :stamp)"
+                    ),
+                    {
+                        "id": novel_id,
+                        "user_id": user_id,
+                        "title": title,
+                        "series_id": owner_series,
+                        "volume": volume,
+                        "stamp": stamp,
+                    },
+                )
+    finally:
+        await engine.dispose()
+
+    await asyncio.to_thread(command.upgrade, alembic_config(url), "head")
+
+    engine = create_async_engine(url)
+    try:
+        async with engine.connect() as connection:
+            volumes = {
+                str(novel_id): volume
+                for novel_id, volume in (
+                    await connection.execute(text("SELECT id, series_volume FROM novels"))
+                ).all()
+            }
+            description, created_at, updated_at = (
+                await connection.execute(
+                    text("SELECT description, created_at, updated_at FROM series WHERE id = :id"),
+                    {"id": series_id},
+                )
+            ).one()
+        # The unique index refuses a new duplicate outright.
+        try:
+            async with engine.begin() as connection:
+                await connection.execute(
+                    text(
+                        "INSERT INTO novels (id, user_id, title, series_id,"
+                        " series_volume, created_at, updated_at)"
+                        " VALUES (:id, :user_id, 'Duplikat', :series_id, 1, now(), now())"
+                    ),
+                    {"id": uuid4(), "user_id": user_id, "series_id": series_id},
+                )
+        except IntegrityError:
+            pass
+        else:
+            raise AssertionError("a duplicate series volume landed past the unique index")
+    finally:
+        await engine.dispose()
+
+    assert volumes[str(earliest)] == 1
+    assert volumes[str(later)] is None
+    assert volumes[str(third)] == 3
+    assert volumes[str(foreign)] == 1
+    assert description is None
+    assert updated_at == created_at
+    assert await _models_diff(url) == []
+
+    revision = ScriptDirectory.from_config(default_config()).get_revision(head_revision())
+    assert revision is not None
+    with pytest.raises(RuntimeError) as refused:
+        revision.module.downgrade()
+    assert "downgrade is not supported" in str(refused.value)
+    assert "pre-migration dump" in str(refused.value)
+    assert await _version_row(url) == head_revision()
+
+
+# ---------------------------------------------------------------------------
+# A data-carrying replay: entities learn series canon (Contract 2.6 Task 2)
+# ---------------------------------------------------------------------------
+
+SERIES_CANON_PREDECESSOR = "801cee179ec9"
+"""The revision before the series-canon step, named as the replay's first
+stop (the atelier-step precedent): what the test is about is exactly what
+lies between the two upgrades — a legacy novel-owned entity carried over
+the XOR schema untouched, and the new constraints standing at head."""
+
+
+async def test_entities_series_canon_constraints_and_no_downgrade(url: str) -> None:
+    """Legacy entities survive; the XOR, override and RESTRICT rules stand.
+
+    The gate replays real history over real rows: upgrade to the head before
+    this step, seed a user, a series, a linked novel and one legacy
+    novel-owned entity, upgrade to head. The legacy row keeps its novel
+    owner (``series_id``/``overrides_entity_id`` NULL). Then each new rule
+    refuses its own insert in its own transaction: both owners NULL and
+    both set (``ck_entities_exact_owner``), a series-owned override
+    (``ck_entities_override_is_novel_scoped``), a self-override
+    (``ck_entities_no_self_override``), a second overlay of one canon in
+    one novel (``uq_entities_one_override_per_novel_canon``), and a raw
+    ``DELETE FROM series`` while canon stands (``ON DELETE RESTRICT``).
+    The revision's downgrade carries the house refusal.
+    """
+    await drop_every_table(url)
+    await asyncio.to_thread(command.upgrade, alembic_config(url), SERIES_CANON_PREDECESSOR)
+
+    user_id, series_id, novel_id = uuid4(), uuid4(), uuid4()
+    legacy_id, canon_id, overlay_id = uuid4(), uuid4(), uuid4()
+    entity_sql = (
+        "INSERT INTO entities (id, user_id, novel_id, series_id, overrides_entity_id,"
+        " name, type, content, aliases, tags, search_text, created_at, updated_at)"
+        " VALUES (:id, :user_id, :novel_id, :series_id, :overrides_entity_id, 'X',"
+        " 'generic', '', '[]'::jsonb, '[]'::jsonb, 'x', now(), now())"
+    )
+    engine = create_async_engine(url)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text("INSERT INTO users (id, created_at) VALUES (:id, now())"),
+                {"id": user_id},
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO series (id, user_id, title, created_at, updated_at)"
+                    " VALUES (:id, :user_id, 'Echo', now(), now())"
+                ),
+                {"id": series_id, "user_id": user_id},
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO novels (id, user_id, title, series_id, series_volume,"
+                    " created_at, updated_at)"
+                    " VALUES (:id, :user_id, 'Band Eins', :series_id, 1, now(), now())"
+                ),
+                {"id": novel_id, "user_id": user_id, "series_id": series_id},
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO entities (id, user_id, novel_id, name, type, content,"
+                    " aliases, tags, search_text, created_at, updated_at)"
+                    " VALUES (:id, :user_id, :novel_id, 'Alt', 'generic', '',"
+                    " '[]'::jsonb, '[]'::jsonb, 'alt', now(), now())"
+                ),
+                {"id": legacy_id, "user_id": user_id, "novel_id": novel_id},
+            )
+    finally:
+        await engine.dispose()
+
+    await asyncio.to_thread(command.upgrade, alembic_config(url), "head")
+
+    engine = create_async_engine(url)
+    try:
+        async with engine.begin() as connection:
+            legacy = (
+                await connection.execute(
+                    text(
+                        "SELECT novel_id, series_id, overrides_entity_id FROM entities"
+                        " WHERE id = :id"
+                    ),
+                    {"id": legacy_id},
+                )
+            ).one()
+            # The valid shapes land: one series canon row, one overlay of it.
+            await connection.execute(
+                text(entity_sql),
+                {
+                    "id": canon_id,
+                    "user_id": user_id,
+                    "novel_id": None,
+                    "series_id": series_id,
+                    "overrides_entity_id": None,
+                },
+            )
+            await connection.execute(
+                text(entity_sql),
+                {
+                    "id": overlay_id,
+                    "user_id": user_id,
+                    "novel_id": novel_id,
+                    "series_id": None,
+                    "overrides_entity_id": canon_id,
+                },
+            )
+        assert tuple(legacy) == (novel_id, None, None)
+
+        async def refused(label: str, sql: str, params: dict[str, object]) -> None:
+            try:
+                async with engine.begin() as connection:
+                    await connection.execute(text(sql), params)
+            except IntegrityError:
+                return
+            raise AssertionError(f"{label} landed past the entities canon constraints")
+
+        base: dict[str, object] = {
+            "user_id": user_id,
+            "novel_id": None,
+            "series_id": None,
+            "overrides_entity_id": None,
+        }
+        await refused(
+            "an ownerless entity",
+            entity_sql,
+            {**base, "id": uuid4()},
+        )
+        await refused(
+            "a doubly-owned entity",
+            entity_sql,
+            {**base, "id": uuid4(), "novel_id": novel_id, "series_id": series_id},
+        )
+        await refused(
+            "a series-owned override",
+            entity_sql,
+            {**base, "id": uuid4(), "series_id": series_id, "overrides_entity_id": canon_id},
+        )
+        self_id = uuid4()
+        await refused(
+            "a self-override",
+            entity_sql,
+            {**base, "id": self_id, "novel_id": novel_id, "overrides_entity_id": self_id},
+        )
+        await refused(
+            "a second overlay of one canon in one novel",
+            entity_sql,
+            {**base, "id": uuid4(), "novel_id": novel_id, "overrides_entity_id": canon_id},
+        )
+        await refused(
+            "a raw series delete while canon stands",
+            "DELETE FROM series WHERE id = :series_id",
+            {"series_id": series_id},
+        )
+    finally:
+        await engine.dispose()
+
+    assert await _models_diff(url) == []
+
+    revision = ScriptDirectory.from_config(default_config()).get_revision(head_revision())
+    assert revision is not None
+    with pytest.raises(RuntimeError) as refused_downgrade:
+        revision.module.downgrade()
+    assert "downgrade is not supported" in str(refused_downgrade.value)
+    assert "pre-migration dump" in str(refused_downgrade.value)
+    assert await _version_row(url) == head_revision()
+
+
+# ---------------------------------------------------------------------------
+# A data-carrying replay: prompt templates learn the series tier
+# (Contract 2.6 Task 5)
+# ---------------------------------------------------------------------------
+
+SERIES_PROMPT_PREDECESSOR = "0fdc2c2a5156"
+"""The head before the series prompt tier step (the entities canon step):
+the replay upgrades from exactly there, so what the test is about is one
+revision — the series tier, its scope check, and the voice flag."""
+
+
+async def test_series_prompt_tier_constraints_and_no_downgrade(url: str) -> None:
+    """Legacy rows survive; the scope check and partial uniques stand.
+
+    The gate replays real history over real rows: upgrade to the head
+    before this step, seed a user, a series, a linked novel and one
+    legacy global override, upgrade to head. The legacy novel gains
+    ``inherit_series_voice = True`` and the legacy override stays
+    global. Then each new rule refuses its own insert in its own
+    transaction: both scopes at once
+    (``ck_prompt_templates_at_most_one_scope``), a second series-scoped
+    row for one key (``uq_prompt_templates_series_scope``), and a second
+    global row (``uq_prompt_templates_one_global_per_key``) — while one
+    series row, one novel row and one global row for the same key stand
+    side by side. The revision's downgrade carries the house refusal.
+    """
+    await drop_every_table(url)
+    await asyncio.to_thread(command.upgrade, alembic_config(url), SERIES_PROMPT_PREDECESSOR)
+
+    user_id, series_id, novel_id, legacy_row_id = uuid4(), uuid4(), uuid4(), uuid4()
+    prompt_sql = (
+        "INSERT INTO prompt_templates (id, user_id, novel_id, series_id, prompt_key,"
+        " content, created_at, updated_at)"
+        " VALUES (:id, :user_id, :novel_id, :series_id, :prompt_key, 'x', now(), now())"
+    )
+    engine = create_async_engine(url)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text("INSERT INTO users (id, created_at) VALUES (:id, now())"),
+                {"id": user_id},
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO series (id, user_id, title, created_at, updated_at)"
+                    " VALUES (:id, :user_id, 'Echo', now(), now())"
+                ),
+                {"id": series_id, "user_id": user_id},
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO novels (id, user_id, title, series_id, series_volume,"
+                    " created_at, updated_at)"
+                    " VALUES (:id, :user_id, 'Band Eins', :series_id, 1, now(), now())"
+                ),
+                {"id": novel_id, "user_id": user_id, "series_id": series_id},
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO prompt_templates (id, user_id, novel_id, prompt_key,"
+                    " content, created_at, updated_at)"
+                    " VALUES (:id, :user_id, NULL, 'writing.continuation', 'legacy', now(), now())"
+                ),
+                {"id": legacy_row_id, "user_id": user_id},
+            )
+    finally:
+        await engine.dispose()
+
+    await asyncio.to_thread(command.upgrade, alembic_config(url), "head")
+
+    engine = create_async_engine(url)
+    try:
+        async with engine.begin() as connection:
+            inherit, legacy = (
+                (
+                    await connection.execute(
+                        text("SELECT inherit_series_voice FROM novels WHERE id = :id"),
+                        {"id": novel_id},
+                    )
+                ).one(),
+                (
+                    await connection.execute(
+                        text(
+                            "SELECT novel_id, series_id, content FROM prompt_templates"
+                            " WHERE id = :id"
+                        ),
+                        {"id": legacy_row_id},
+                    )
+                ).one(),
+            )
+            # The three scopes of one key stand side by side.
+            base: dict[str, object] = {
+                "user_id": user_id,
+                "prompt_key": "writing.continuation",
+                "novel_id": None,
+                "series_id": None,
+            }
+            await connection.execute(
+                text(prompt_sql),
+                {**base, "id": uuid4(), "series_id": series_id},
+            )
+            await connection.execute(
+                text(prompt_sql),
+                {**base, "id": uuid4(), "novel_id": novel_id},
+            )
+        assert inherit[0] is True
+        assert tuple(legacy) == (None, None, "legacy")
+
+        async def refused(label: str, params: dict[str, object]) -> None:
+            try:
+                async with engine.begin() as connection:
+                    await connection.execute(text(prompt_sql), params)
+            except IntegrityError:
+                return
+            raise AssertionError(f"{label} landed past the prompt tier constraints")
+
+        await refused(
+            "a doubly-scoped override",
+            {**base, "id": uuid4(), "novel_id": novel_id, "series_id": series_id},
+        )
+        await refused(
+            "a second series-scoped override for one key",
+            {**base, "id": uuid4(), "series_id": series_id},
+        )
+        await refused(
+            "a second global override for one key",
+            {**base, "id": uuid4()},
+        )
+    finally:
+        await engine.dispose()
+
+    assert await _models_diff(url) == []
+
+    revision = ScriptDirectory.from_config(default_config()).get_revision(head_revision())
+    assert revision is not None
+    with pytest.raises(RuntimeError) as refused_downgrade:
+        revision.module.downgrade()
+    assert "downgrade is not supported" in str(refused_downgrade.value)
+    assert "pre-migration dump" in str(refused_downgrade.value)
+    assert await _version_row(url) == head_revision()

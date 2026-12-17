@@ -146,8 +146,8 @@ change ships as two files in **one commit** — the model change and its revisio
    - a downgrade ships without a body: the pre-migration dump is the way
      back (design D6, ADR-103) — raise, like the baseline's `downgrade()`;
    - data moves (backfills, re-embeddings, rebuilds) are jobs, never revisions.
-4. **Run the gates:** `just check && just test`. The migration tests
-   (`app/kernel/db/tests/test_migrations.py`) prove that upgrading an empty
+4. **Run the migration tests:** `just test-file app/kernel/db/tests/test_migrations.py`.
+   They prove that upgrading an empty
    database to head equals the models, that the 0.2.0 snapshot bootstraps
    with its prose intact, and that drifted or ahead databases are
    refused at startup. Operator note: the first bootstrap of an
@@ -177,27 +177,24 @@ change ships as two files in **one commit** — the model change and its revisio
 
 ## Before You PR
 
-Git hooks are installed by `just dev-setup`: format, lint, the typecheck of the
-changed files, the secret scan, the commit-message check and the web tests the
-change reaches run on every commit. On push, `uv-lock` always checks the lockfile
-and the full typecheck (`pyright-full`) runs when the push touches Python or
-dependency files; no hook runs the Python suites. CI runs on pull requests and on
-pushes to `main` only — not on feature-branch pushes without a PR. Its unit and
-web suites run in full on both; the browser E2E matrix covers the capabilities
-the PR touches (`--none` on a main push), not a complete sweep. A green local
-commit or push has verified only what its hooks reached; `just verify` is the
-local full gate. Bypassing a hook
-(`--no-verify`) is forbidden. A new hook type reaches an existing clone through
+Before requesting review, follow the
+[targeted local workflow](TESTING.md#local-feedback), including the E2E proof
+the change owes. Use a pull request for product code and test infrastructure
+changes. Required PR checks cover the full Python and web suites, the build,
+and the affected E2E suites on code PRs. Maintainers may push documentation-only
+changes directly, because the push workflow on `main` does not run browser
+E2E. A change is documentation-only when
+`python3 scripts/affected.py --docs-only --worktree` prints `true`; a Markdown
+file elsewhere in the tree does not count.
+
+Git hooks are installed by `just dev-setup`. On commit they scan staged changes
+for secrets and check the message. Python files trigger Ruff and Python type
+checks; web and locale files trigger a web typecheck and affected web tests.
+On push, `uv-lock` always checks the lockfile;
+`pyright-full` runs when the push touches Python or dependency files. A feature
+branch push without a PR does not run CI. Bypassing a hook (`--no-verify`) is
+forbidden. A new hook type reaches an existing clone through
 `pre-commit install --install-hooks` once.
-
-Before opening a PR, run the full gate locally:
-
-```bash
-just verify          # check, both test suites, the affected capability E2E suites,
-                     # the web build; `just verify all` before a risky change
-```
-
-It must pass cleanly.
 
 **The README's images.** On a fresh checkout, `uv run playwright install chromium`
 once — `just dev-setup` installs the Python package, not the browser itself. Then

@@ -47,6 +47,7 @@ every UI-relevant push, and a run that changes no frame opens no PR.
 import argparse
 import json
 import shutil
+import sys
 import tempfile
 import time
 from datetime import UTC, datetime, timedelta
@@ -56,7 +57,7 @@ from typing import TYPE_CHECKING
 from uuid import uuid4
 
 import httpx
-from playwright.sync_api import Locator, expect, sync_playwright
+from playwright.sync_api import ConsoleMessage, Locator, expect, sync_playwright
 
 from app.kernel.testing.jobs import wait_for_job
 from app.kernel.testing.stack import API_PORT, WEB_PORT, run_stack, stop_shared_web
@@ -957,9 +958,13 @@ def _capture(
     expect(ghost).to_contain_text("relay clicked")
     # The `done` frame swaps the streaming ghost for the pending one — a new
     # node under the same test id — so the locator above can detach between
-    # the text and the scroll. The announcement is filled only at that
-    # transition; wait for it, then re-acquire the ghost it swapped.
-    expect(page.get_by_test_id("ghost-announcement")).not_to_be_empty()
+    # the text and the scroll. The announcement is no landmark for that swap
+    # (the stream's start fills it too); the accept pill exists only on the
+    # pending face, so waiting for it means the swap has landed and the node
+    # below no longer detaches under the scroll.
+    expect(
+        page.get_by_test_id("ghost-preview").locator("button[aria-keyshortcuts]")
+    ).to_be_visible()
     ghost = page.get_by_test_id("ghost-preview")
     ghost.scroll_into_view_if_needed()
     _append_written(written, _shot(page, out, "35-workspace-continuation", only=shots))
@@ -1305,6 +1310,45 @@ def _capture_setup_basis(
     _append_written(written, _shot(page, out, "45-setup-basis", only=only))
 
 
+def _watch_browser_errors(page: Page) -> list[str]:
+    """Collect the page's uncaught errors and console errors as the capture runs.
+
+    A failing frame's traceback names only the locator that gave up; the
+    browser's own errors (an uncaught TypeError replaces the route with the
+    root error boundary) are otherwise invisible in the capture log. The
+    caller reports them when it fails, so a green run stays quiet.
+    """
+    errors: list[str] = []
+    page.on("pageerror", lambda error: errors.append(f"pageerror: {error}"))
+
+    def remember_console(message: ConsoleMessage) -> None:
+        if message.type == "error":
+            errors.append(f"console.error: {message.text}")
+
+    page.on("console", remember_console)
+    return errors
+
+
+def _report_browser_errors(errors: list[str]) -> None:
+    """Print the collected browser errors to stderr, one indented line each."""
+    if not errors:
+        return
+    print("browser errors during the capture:", file=sys.stderr)
+    for error in errors:
+        print(f"  {error}", file=sys.stderr)
+
+
+def _report_browser_errors_on_failure(errors: list[str]) -> None:
+    """Report the collected browser errors only while a failure propagates.
+
+    The listeners cover the whole run, the setup frames included, but a
+    green run stays silent: a console error can be logged and be irrelevant
+    to the frame that passed.
+    """
+    if sys.exc_info()[0] is not None:
+        _report_browser_errors(errors)
+
+
 def capture(out: Path, shots: Collection[str] | None = None) -> list[Path]:
     """Boot the stack, seed a writer's novel, and write every frame.
 
@@ -1314,6 +1358,7 @@ def capture(out: Path, shots: Collection[str] | None = None) -> list[Path]:
     """
     out.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
+    browser_errors: list[str] = []
     try:
         with (
             chat_vendor() as vendor,
@@ -1355,6 +1400,9 @@ def capture(out: Path, shots: Collection[str] | None = None) -> list[Path]:
             ) as context,
         ):
             page = context.new_page()
+            # From the first navigation on: a setup frame that dies on an
+            # uncaught browser error must name it in the log too.
+            browser_errors = _watch_browser_errors(page)
             # The transcript's stamp is the server's turn time, so the
             # browser clock alone cannot pin it; the fixed label is the one
             # clock the frame shows. The clock itself runs one hour ahead of
@@ -1383,6 +1431,7 @@ def capture(out: Path, shots: Collection[str] | None = None) -> list[Path]:
 
             written.extend(_capture(page, out, vendor, api, local_endpoint, shots=shots))
     finally:
+        _report_browser_errors_on_failure(browser_errors)
         # The shared Vite server outlives a pytest module by design; this
         # one-shot recipe must not leave it behind when a frame fails.
         stop_shared_web()

@@ -151,3 +151,10 @@ def test_a_reset_before_the_process_exits_reports_the_process(
 
     assert "process exited 3" in str(excinfo.value)
     assert "address already in use" in str(excinfo.value)
+
+
+def test_http_success_cannot_hide_a_dead_child(monkeypatch: pytest.MonkeyPatch) -> None:
+    _install_fakes(monkeypatch, [200])
+    process = cast("subprocess.Popen[bytes]", FakeProcess(3, b"address already in use\n"))
+    with pytest.raises(RuntimeError, match="process exited 3"):
+        stack._wait_for(URL, timeout=10, process=process)  # pyright: ignore[reportPrivateUsage]

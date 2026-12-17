@@ -89,6 +89,18 @@ class NovelRepository(ScopedRepository[Novel]):
     async def get(self, novel_id: UUID) -> Novel | None:
         return await self.session.scalar(self.query().where(Novel.id == novel_id))
 
+    async def list_for_series(self, series_id: UUID) -> Sequence[Novel]:
+        """Every volume of one series, scoped, in volume order
+        (unnumbered last by creation) - the bulk canon moves' member
+        list: touching or unlinking rides the scoped repository, never
+        a hand-written user comparison in the service."""
+        result = await self.session.scalars(
+            self.query()
+            .where(Novel.series_id == series_id)
+            .order_by(Novel.series_volume.asc().nulls_last(), Novel.created_at)
+        )
+        return result.all()
+
     async def save(self, novel: Novel, changes: dict[str, Any]) -> Novel:
         """Apply a metadata edit and flush; the commit is the caller's.
 
@@ -161,6 +173,7 @@ class NovelRepository(ScopedRepository[Novel]):
             canon_strictness=source.canon_strictness,
             status=source.status,
             series_id=source.series_id,
+            inherit_series_voice=source.inherit_series_voice,
         )
         self.session.add(novel)
         await self.session.flush()
@@ -193,3 +206,45 @@ class NovelRepository(ScopedRepository[Novel]):
             .where(Novel.id == novel_id, Novel.user_id == self.user_id)
             .values(last_exported_at=datetime.now(UTC), updated_at=Novel.updated_at)
         )
+
+    async def series_volume_counts(self) -> dict[UUID, int]:
+        """How many books each linked series groups, one grouped query
+        over this user's novels — the shelf list's derived fact, never
+        one count per series row."""
+        rows = await self.session.execute(
+            select(Novel.series_id, func.count())
+            .where(Novel.user_id == self.user_id, Novel.series_id.is_not(None))
+            .group_by(Novel.series_id)
+        )
+        return {series_id: int(count) for series_id, count in rows.all() if series_id is not None}
+
+    async def prior_volume_blurbs(
+        self, series_id: UUID, before_volume: int
+    ) -> list[tuple[int, str, str]]:
+        """Earlier volumes' blurbs for the continuation's prior-volumes block.
+
+        One scoped query (Contract 2.6 Task 4, Decision 5 = A): this user's
+        novels in ``series_id`` numbered strictly before ``before_volume``
+        with a non-empty blurb, newest volume first — the order the packer
+        spends its capped slice in. Later volumes never ride: a continuation
+        builds on what precedes the book, not on what follows it. Returns
+        ``(series_volume, title, blurb)`` triples.
+        """
+        rows = (
+            await self.session.scalars(
+                self.query()
+                .where(
+                    Novel.series_id == series_id,
+                    Novel.series_volume.is_not(None),
+                    Novel.series_volume < before_volume,
+                    Novel.blurb.is_not(None),
+                    Novel.blurb != "",
+                )
+                .order_by(Novel.series_volume.desc())
+            )
+        ).all()
+        return [
+            (novel.series_volume, novel.title, novel.blurb)
+            for novel in rows
+            if novel.series_volume is not None and novel.blurb and novel.blurb.strip()
+        ]

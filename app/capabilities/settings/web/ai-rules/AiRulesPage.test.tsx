@@ -11,7 +11,7 @@
  * key store's 503), `settings.test` never a dropdown, the resolved number
  * shown as is (uncapped when no ceiling is stored, the cap noted when one
  * bounds it), the fake driver's honest mark instead of the draft's invented
- * „0 Tok. (Offline)“, and the hub chrome that carries the area's three
+ * „0 Tok. (Offline)“, and the hub chrome that carries the area's four
  * routes with the active face on the route the page stands on.
  */
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -161,6 +161,7 @@ function novel(overrides: Partial<NovelRow> = {}): NovelRow {
     genre: null,
     language: null,
     last_exported_at: null,
+    inherit_series_voice: true,
     target_words: 65_000,
     status: "draft",
     archived_at: null,
@@ -293,7 +294,7 @@ afterEach(() => {
   localStorage.clear();
 });
 
-describe("the hub chrome — the three routes of the settings area", () => {
+describe("the hub chrome — the four routes of the settings area", () => {
   it("adds no second main landmark — the shell owns the one (#1019)", async () => {
     renderPage();
     const page = await screen.findByTestId("ai-rules-page");
@@ -301,7 +302,7 @@ describe("the hub chrome — the three routes of the settings area", () => {
     expect(screen.queryAllByRole("main")).toHaveLength(0);
   });
 
-  it("carries Allgemein, KI-Regeln and Prompts, the active face on the route the page stands on", async () => {
+  it("carries Allgemein, KI-Regeln, Prompts and Usage, the active face on the route the page stands on", async () => {
     renderPage();
     await screen.findAllByTestId("task-row");
     const nav = screen.getByRole("navigation", { name: catalogText(de, "shell.hub.label") });
@@ -310,6 +311,7 @@ describe("the hub chrome — the three routes of the settings area", () => {
       catalogText(de, "shell.hub.general"),
       catalogText(de, "shell.hub.aiRules"),
       catalogText(de, "shell.hub.prompts"),
+      catalogText(de, "shell.hub.usage"),
     ]);
     expect(links[1]?.getAttribute("aria-current")).toBe("page");
     expect(links[0]?.getAttribute("aria-current")).toBeNull();

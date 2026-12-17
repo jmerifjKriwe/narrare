@@ -7,8 +7,9 @@ trailing newline kept (a saved template renders byte-identical), built fresh
 per call: a render carries no state a later render can see. Its loader
 resolves ``{% include 'key' %}`` through the caller's ``include`` callback —
 ``render_source`` only turns a name into source. :func:`render` is the chain
-walker on top: it picks the source through the effective chain (novel row →
-user-global row → bundled) and feeds ``render_source`` the callback that
+walker on top: it picks the source through the effective chain (novel row
+→ series row in a series context → user-global row → bundled) and feeds
+``render_source`` the callback that
 resolves every include through the same chain in the same scope.
 
 Every refusal names itself with a ``PromptRenderError`` reason: a broken
@@ -370,14 +371,16 @@ async def render(
     variables: Mapping[str, object],
     *,
     novel_id: UUID | None = None,
+    series_id: UUID | None = None,
     source: str | None = None,
     sources: Mapping[str, str] | None = None,
 ) -> str:
     """Render the prompt ``key`` through the effective chain and return the text.
 
     The source is the user's override in force for the scope — the novel's
-    row, else the global one (:meth:`PromptTemplateRepository.effective`) —
-    and the registry's bundled template when neither exists. An unknown key
+    row, else the series row when a series context rides, else the global
+    one (:meth:`PromptTemplateRepository.effective`) — and the registry's
+    bundled template when none exists. An unknown key
     is a ``KeyError`` before any read: the key set is closed, users override
     keys they never invent them, and the caller frames that as its 404.
     Render failures re-raise ``PromptRenderError`` with their named reason.
@@ -401,9 +404,10 @@ async def render(
     always, byte for byte today's behavior.
 
     Includes resolve through the same chain in the same scope (same session,
-    user and ``novel_id``): the repository owns the preference, and each
-    resolved key costs one ``effective()`` lookup — the novel tier first when
-    scoped, the global tier behind it; a key included twice costs nothing the
+    user, ``novel_id`` and ``series_id``): the repository owns the
+    preference, and each resolved key costs one ``effective()`` lookup —
+    the novel tier first when scoped, the series tier behind it in a
+    series context, the global tier last; a key included twice costs nothing the
     second time, the environment caching what it loaded. Jinja's loader is
     synchronous while the chain's reads are async, so the render runs off the
     event loop and each include walks back onto it — the loop stays free to
@@ -424,7 +428,7 @@ async def render(
     spec = registry.spec(key)  # an unknown key is the caller's 404, not a refusal
     repository = PromptTemplateRepository(session, user_id)
     if source is None:
-        override = await repository.effective(key, novel_id)
+        override = await repository.effective(key, novel_id, series_id=series_id)
         source = override.content if override is not None else spec.template
 
     loop = asyncio.get_running_loop()
@@ -435,7 +439,9 @@ async def render(
         if sources is not None and name in sources:
             return sources[name]
         included_spec = registry.spec(name)  # unknown -> KeyError -> include-missing
-        row = asyncio.run_coroutine_threadsafe(repository.effective(name, novel_id), loop).result()
+        row = asyncio.run_coroutine_threadsafe(
+            repository.effective(name, novel_id, series_id=series_id), loop
+        ).result()
         return row.content if row is not None else included_spec.template
 
     inner = asyncio.ensure_future(

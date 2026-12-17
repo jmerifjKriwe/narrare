@@ -64,13 +64,14 @@ server do not collide. See `.env.example` (Dev database ports).
 ## Daily gates
 
 ```bash
-just check              # lint, types, the brand invariants and the portable design tokens
-just test-file <path>   # one test file or node
-just verify             # the suites the change touches
+just check                    # lint, types, the brand invariants and the portable design tokens
+just test-file <path>         # one test file or node
+just test-frontend-changed    # the web tests the change reaches
 ```
 
-`just verify all` runs everything, and `just --list` is the whole command
-surface.
+The checks a change owes before review, including its E2E proof, are in
+[Local feedback](../../TESTING.md#local-feedback). `just verify` is the optional
+full local gate, and `just --list` is the whole command surface.
 
 ## Where the rest is
 

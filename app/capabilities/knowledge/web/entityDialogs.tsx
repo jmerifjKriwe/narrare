@@ -26,10 +26,14 @@ import {
 
 export function EditEntityDialog({
   entity,
+  novelId,
   openerId,
   onClose,
 }: {
   entity: Entity;
+  /** The page's novel (the invalidation target): a canon row's own
+   *  novel_id is null, the surface's novel is where the edit happened. */
+  novelId?: string;
   openerId: string;
   onClose: () => void;
 }) {
@@ -39,7 +43,7 @@ export function EditEntityDialog({
   const [content, setContent] = useState(entity.content);
   const [attempted, setAttempted] = useState(false);
   const [error, setError] = useState(false);
-  const update = useUpdateEntity(entity.novel_id);
+  const update = useUpdateEntity(novelId ?? entity.novel_id ?? "");
   const busy = update.isPending;
   const dirty = name !== entity.name || type !== entity.type || content !== entity.content;
   // The edit's Escape hold (#1024): while a write runs or answers stand
@@ -101,6 +105,7 @@ export function EditEntityDialog({
 
 export function DeleteEntityDialog({
   entity,
+  novelId,
   relationCount,
   openerId,
   onClose,
@@ -108,6 +113,7 @@ export function DeleteEntityDialog({
   fallbackFocusId = "entity-dossier",
 }: {
   entity: Entity;
+  novelId?: string;
   relationCount: number;
   openerId: string;
   onClose: () => void;
@@ -117,8 +123,8 @@ export function DeleteEntityDialog({
   fallbackFocusId?: string;
 }) {
   const t = useTranslation();
-  const [error, setError] = useState(false);
-  const remove = useDeleteEntity(entity.novel_id);
+  const [error, setError] = useState<string | null>(null);
+  const remove = useDeleteEntity(novelId ?? entity.novel_id ?? "");
   const busy = remove.isPending;
   // A running write outranks Escape with its own sentence (#1024).
   const escapeRefusal = useEscapeRefusal(busy, false);
@@ -127,14 +133,30 @@ export function DeleteEntityDialog({
   const retiredRef = useRef(false);
 
   function confirm() {
-    setError(false);
+    setError(null);
     remove.mutate(entity.id, {
       onSuccess: () => {
         retiredRef.current = true;
         onDeleted?.();
         onClose();
       },
-      onError: () => setError(true),
+      onError: (cause) => {
+        // The typed canon 409 names its blockers (fix round 1, finding
+        // 5): surface the count - or, for a canon-canon-only reference
+        // with no volume to name, the plain referenced sentence -
+        // instead of the generic failure line.
+        const blockers = (cause as { extra?: { blockers?: { count: number }[] } }).extra
+          ?.blockers;
+        const count = blockers?.reduce((sum, row) => sum + row.count, 0) ?? 0;
+        const status = (cause as { status?: number }).status;
+        setError(
+          count > 0
+            ? t("knowledge.canon.deleteBlocked", { count })
+            : status === 409
+              ? t("knowledge.canon.deleteBlockedPlain")
+              : t("knowledge.crud.deleteError"),
+        );
+      },
     });
   }
 
@@ -154,7 +176,8 @@ export function DeleteEntityDialog({
       )}
       openerId={openerId}
       busy={busy}
-      error={error}
+      error={error !== null}
+      errorMessage={error ?? undefined}
       onClose={onClose}
       refusal={escapeRefusal}
       cancelRef={cancelRef}

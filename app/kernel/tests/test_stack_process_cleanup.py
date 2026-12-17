@@ -112,8 +112,8 @@ class _FakeProcess:
     def __init__(self, pid: int) -> None:
         self.pid = pid
 
-    def poll(self) -> None:
-        return None
+    def poll(self) -> int:
+        return 0
 
     def wait(self, timeout: float | None = None) -> int:
         return 0
@@ -601,3 +601,65 @@ def test_spawn_api_symlinked_record_destination_leaves_victim_intact(
 
     assert signals == [(31345, signal.SIGTERM)]
     assert victim.read_text(encoding="utf-8") == "keep me"
+
+
+@pytest.mark.parametrize("leader_alive", [True, False], ids=["leader", "descendant"])
+def test_failed_stop_keeps_registry_and_log_until_the_group_is_gone(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, leader_alive: bool
+) -> None:
+    spawned = mock.Mock(spec=subprocess.Popen, pid=31299)
+    spawned.poll.return_value = None if leader_alive else 0
+    spawned.wait.return_value = 0  # Old code must fail the assertion without hanging.
+    spawned._log_file = mock.Mock()
+    signal_group = mock.Mock()
+    monkeypatch.setattr(stack, "_signal_group", signal_group)
+    monkeypatch.setattr(stack, "_group_exists", mock.Mock(return_value=True))
+    monkeypatch.setattr(stack, "SHUTDOWN_TIMEOUT", 0.0)
+    monkeypatch.setenv("NARRE_E2E_GUARD_DIR", str(tmp_path / "guard"))
+    monkeypatch.setenv("NARRE_E2E_RUN_ID", "4242-1")
+    monkeypatch.setenv("NARRE_E2E_RUN_OWNER_PID", "4242")
+    stack.record_process(stack.ProcessRecord("4242-1", 4242, 31299, 31299, 8000, "api", "uvicorn"))
+
+    with pytest.raises(RuntimeError, match="still running"):
+        stack._stop(spawned)  # pyright: ignore[reportPrivateUsage]
+    assert signal_group.call_args_list == [
+        mock.call(31299, signal.SIGTERM),
+        mock.call(31299, signal.SIGKILL),
+    ]
+    spawned.wait.assert_not_called()
+    spawned._log_file.close.assert_not_called()
+    assert [record.pid for record in read_records()] == [31299]
+
+    spawned.poll.return_value = 0
+    monkeypatch.setattr(stack, "_group_exists", mock.Mock(return_value=False))
+    stack._stop(spawned)  # pyright: ignore[reportPrivateUsage]
+    spawned._log_file.close.assert_called_once()
+    assert read_records() == []
+
+
+@pytest.mark.parametrize("web_fails", [False, True], ids=["api-only", "api-and-web"])
+def test_failed_api_teardown_still_attempts_web_cleanup(
+    monkeypatch: pytest.MonkeyPatch, web_fails: bool
+) -> None:
+    import app.conftest as root_conftest
+
+    api_failure = RuntimeError("API group still running")
+    web_failure = RuntimeError("Vite group still running") if web_fails else None
+    stop_api = mock.Mock(side_effect=api_failure)
+    stop_web = mock.Mock(side_effect=web_failure)
+    monkeypatch.setattr(stack, "stop_capability_stacks", stop_api)
+    monkeypatch.setattr(stack, "stop_shared_web", stop_web)
+
+    fixture = root_conftest._stop_the_shared_web  # pyright: ignore[reportPrivateUsage]
+    teardown = fixture._fixture_function()  # pyright: ignore[reportPrivateUsage]
+    next(teardown)
+    with pytest.raises(RuntimeError) as excinfo:
+        next(teardown)
+
+    stop_api.assert_called_once_with()
+    stop_web.assert_called_once_with()
+    if web_failure is None:
+        assert excinfo.value is api_failure
+    else:
+        assert excinfo.value is web_failure
+        assert excinfo.value.__context__ is api_failure

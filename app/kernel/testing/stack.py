@@ -48,6 +48,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.db.init import reset_schema
 from app.kernel.db.testsupport import ensure_database, url_for
+from app.kernel.testing import db_rows
 from app.kernel.testing.e2e_guard import (
     RUN_ID_ENV,
     RUN_OWNER_ENV,
@@ -183,10 +184,10 @@ def _wait_for(
 ) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
+        ready = False
         try:
             with urlopen(url, timeout=2) as response:  # noqa: S310  fixed localhost URL
-                if response.status < 500:
-                    return
+                ready = response.status < 500
         except URLError, TimeoutError, ConnectionError:
             time.sleep(0.5)
         if process is not None and process.poll() is not None:
@@ -195,6 +196,8 @@ def _wait_for(
                 f"{url} did not answer within {timeout}s; process exited "
                 f"{process.returncode}:\n{output}"
             )
+        if ready:
+            return
     # Timed out: capture whatever the process printed.
     output = _read_log(process) if process is not None else ""
     raise RuntimeError(f"{url} did not answer within {timeout}s:\n{output}")
@@ -244,6 +247,7 @@ def _prepare(database: str, seed_user: bool) -> None:
     Runs in a worker thread: pytest-asyncio keeps a session loop running, and
     ``asyncio.run`` refuses to start a second one in the same thread.
     """
+    _require_reset_database_available(database)
     ensure_database(database)
     # Explicit URL per stack: the process environment is set once, but several
     # capability stacks run one after another in the same pytest process.
@@ -296,17 +300,29 @@ def _run_identity() -> tuple[str, int] | None:
     return (run_id, owner_pid)
 
 
-def _spawn_api(environment: dict[str, str]) -> subprocess.Popen[bytes]:
+def _spawn_api(
+    environment: dict[str, str], *, socket_fd: int | None = None
+) -> subprocess.Popen[bytes]:
     _fd, _ = tempfile.mkstemp(prefix="narrare-api-")
     log_file = os.fdopen(_fd, "w+b")
-    proc = subprocess.Popen(  # noqa: S603  fixed argument list, this interpreter
-        [sys.executable, "-m", "uvicorn", "app.api.main:app", "--port", str(API_PORT)],
-        cwd=ROOT,
-        env=environment,
-        start_new_session=True,
-        stdout=log_file,
-        stderr=subprocess.STDOUT,
-    )
+    command = [sys.executable, "-m", "uvicorn", "app.api.main:app", "--port", str(API_PORT)]
+    # Keep --port in argv for the orphan reaper's identity check. --fd
+    # tells Uvicorn to serve the socket we already bound instead.
+    if socket_fd is not None:
+        command.extend(["--fd", str(socket_fd)])
+    try:
+        proc = subprocess.Popen(  # noqa: S603  fixed argument list, this interpreter
+            command,
+            cwd=ROOT,
+            env=environment,
+            start_new_session=True,
+            pass_fds=(socket_fd,) if socket_fd is not None else (),
+            stdout=log_file,
+            stderr=subprocess.STDOUT,
+        )
+    except BaseException:
+        log_file.close()
+        raise
     proc._log_file = log_file  # type: ignore[attr-defined]
     identity = _run_identity()
     if identity is not None:
@@ -395,7 +411,10 @@ def _stop(process: subprocess.Popen[bytes]) -> None:
         while _group_exists(pgid) and time.monotonic() < deadline:
             process.poll()
             time.sleep(0.1)
-    process.wait()
+    # poll() reaps the leader without blocking. Never discard the log or
+    # guard record if any part of the group survived both signal budgets.
+    if process.poll() is None or _group_exists(pgid):
+        raise RuntimeError(f"process group {pgid} is still running after SIGTERM and SIGKILL")
     log_file = getattr(process, "_log_file", None)
     if log_file is not None:
         log_file.close()
@@ -465,6 +484,14 @@ def _spawn_web() -> subprocess.Popen[bytes]:
 
 
 _shared_web: subprocess.Popen[bytes] | None = None
+# Only an opt-in guarded fixture reset can quarantine a database. Keep this
+# independent of the cache so handing the port to another key cannot clear it.
+_REFUSED_RESET_DATABASES: set[str] = set()
+
+
+def _require_reset_database_available(database: str) -> None:
+    if not ATTACH and database in _REFUSED_RESET_DATABASES:
+        raise RuntimeError(f"{database}: reset was refused; database cannot be reused in this run")
 
 
 def _shared_web_process() -> subprocess.Popen[bytes]:
@@ -536,13 +563,52 @@ class Stack:
         _stop(self.api)
 
     def start_api(self) -> None:
-        if self.api is None:
+        api = self.api
+        if api is None:
             raise RuntimeError(
                 "this stack is attached to a running instance; the API is the"
                 " container's process and cannot be restarted from the test"
             )
-        self.api = _spawn_api(self.environment)
-        _wait_for(f"{API_URL}/openapi.json")
+        _require_reset_database_available(self.database)
+        if api.poll() is None or _group_exists(api.pid):
+            raise RuntimeError(f"API process group {api.pid} is still running; refusing to replace")
+        # A foreign listener can win the port while the database is reset.
+        # Keep our listening socket open through readiness so only the
+        # replacement that inherits it can answer the probe.
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            listener.bind(("127.0.0.1", API_PORT))
+            listener.listen()
+            self.api = _spawn_api(self.environment, socket_fd=listener.fileno())
+            try:
+                _wait_for(f"{API_URL}/openapi.json", process=self.api)
+            except BaseException as error:
+                try:
+                    self.stop_api()
+                except Exception as stop_error:
+                    error.add_note(f"Replacement API cleanup failed: {stop_error}")
+                raise
+
+    def reset_database(self) -> None:
+        """Empty the spawned stack between API processes, then wait for readiness."""
+        if (
+            ATTACH
+            or self.api is None
+            or not self.database
+            or self.environment.get("NARRE_DATABASE_URL") != url_for(self.database)
+        ):
+            raise RuntimeError("this spawned stack does not own the reset database")
+        _require_reset_database_available(self.database)
+        self.stop_api()
+        _wait_for_free_port(API_PORT)
+        # If the drain or reset fails, leave the API stopped; never serve a
+        # fixture whose data is not known to have been reset.
+        try:
+            db_rows.reset(self.database, wait_for_clients=True)
+        except Exception:
+            _REFUSED_RESET_DATABASES.add(self.database)
+            raise
+        self.start_api()
 
 
 def _environment(database: str, env: dict[str, str] | None) -> dict[str, str]:
@@ -753,12 +819,14 @@ def acquire_stack(
     its database reset and its API restarted on the requested environment.
     """
     key = _cache_key(capability, env, seed_user)
+    _require_reset_database_available(database)
     # Hand over the port if another key currently owns it.
     for other in list(_CAPABILITY_STACKS):
         if other != key:
-            other_stack = _CAPABILITY_STACKS.pop(other)
+            other_stack = _CAPABILITY_STACKS[other]
             if other_stack.api is not None:
                 _stop(other_stack.api)
+            del _CAPABILITY_STACKS[other]
 
     cached = _CAPABILITY_STACKS.get(key)
     if cached is not None and (cached.api is None or cached.api.poll() is None):
@@ -769,23 +837,27 @@ def acquire_stack(
         # asked for, so no process state and no mutated environment crosses
         # the module boundary. An attached stack (no API process) is neither
         # reset nor restarted.
+        _require_reset_database_available(cached.database)
+        if cached.api is not None:
+            cached.stop_api()
         if not ATTACH and cached.database:
             with ThreadPoolExecutor(max_workers=1) as pool:
                 pool.submit(_reset_cached_stack, cached.database, cached.seed_user).result()
         if cached.api is not None:
             cached.environment = _environment(database, env)
-            cached.stop_api()
             cached.start_api()
         return cached
     if cached is not None:
-        # Died without a clean teardown: drop the stale entry.
+        # The dead leader may still have descendants. Keep the handle if
+        # stopping its group fails, rather than rebuilding under that group.
+        cached.stop_api()
         del _CAPABILITY_STACKS[key]
     return _start_capability_stack(capability, database=database, seed_user=seed_user, env=env)
 
 
 def stop_capability_stacks() -> None:
     """End every cached capability stack. Called at session teardown."""
-    for stack in list(_CAPABILITY_STACKS.values()):
+    for key, stack in list(_CAPABILITY_STACKS.items()):
         if stack.api is not None:
             _stop(stack.api)
-    _CAPABILITY_STACKS.clear()
+        del _CAPABILITY_STACKS[key]

@@ -30,7 +30,9 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     Uuid,
+    any_,
     text,
+    update,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -125,10 +127,9 @@ def normalize_voice_list(values: Sequence[str] | None) -> list[str]:
 class VoiceProfile(UserOwned):
     """One speaker's voice: an author's (global or per novel) or a character's.
 
-    entity_id hangs the character row off its entity; novel_id is copied
-    from the entity at creation and immutable for characters, and for
-    authors NULL is the user-wide default tier. created_at and updated_at
-    ride every row; edits are in-place (D6).
+    entity_id hangs the character row off its entity; novel_id follows
+    the entity's current novel and is NULL for series canon. For authors,
+    NULL is the user-wide default tier. Edits are in-place (D6).
     """
 
     __tablename__ = "voice_profiles"
@@ -218,6 +219,25 @@ class VoiceProfileRepository(ScopedRepository[VoiceProfile]):
                 VoiceProfile.subject_kind == "character",
                 VoiceProfile.entity_id == entity_id,
             )
+        )
+
+    async def move_character_profiles(
+        self, entity_ids: Sequence[UUID], novel_id: UUID | None
+    ) -> None:
+        """Move existing profiles under their entities' locks in the caller's transaction.
+
+        A move changes scope only; the speaker's voice and its timestamps stay intact.
+        """
+        if not entity_ids:
+            return
+        await self.session.execute(
+            update(VoiceProfile)
+            .where(
+                self.owned(),
+                VoiceProfile.subject_kind == "character",
+                VoiceProfile.entity_id == any_(list(entity_ids)),  # pyright: ignore[reportArgumentType]  # sequence binds as one array
+            )
+            .values(novel_id=novel_id, updated_at=VoiceProfile.updated_at)
         )
 
     async def by_author_scope(self, novel_id: UUID | None) -> VoiceProfile | None:

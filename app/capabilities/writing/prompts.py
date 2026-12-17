@@ -41,6 +41,7 @@ from uuid import UUID  # noqa: TC003
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
 from app.capabilities.writing.passages import PASSAGES_HEADING, PASSAGES_INTRO, passage_block
+from app.kernel.canon import EffectiveEntity
 from app.kernel.content import project_text
 from app.kernel.content.profiles import SCENE_PROFILE_ID
 from app.kernel.context import BudgetImpossibleError, ContextBudgets
@@ -78,6 +79,7 @@ class PredecessorScene:
 _ENTITIES_HEADING = "Referenced entities:"
 _PREDECESSORS_HEADING = "Previous chapters:"
 _STYLE_HEADING = "Style notes:"
+_PRIOR_VOLUMES_HEADING = "Prior volumes:"
 _INSTRUCTION_HEADING = "Writer's instruction:"
 # Heading + the heading's newline + the blank section separator. A slice below
 # this cannot hold its section whole, so the section is omitted — a slice never
@@ -140,13 +142,14 @@ def _packed_variables(
     budgets: ContextBudgets,
     novel_title: str,
     chapter_title: str,
-    entities: Sequence[Entity],
+    entities: Sequence[Entity | EffectiveEntity],
     predecessors: Sequence[PredecessorScene],
     genre: str | None,
     blurb: str | None,
     active_chapter_id: UUID | None = None,
     prompt: str | None = None,
     passages: Sequence[str] = (),
+    prior_volumes: Sequence[tuple[int, str, str]] = (),
 ) -> tuple[dict[str, str], int]:
     """The template's variables: the sections packed within their slices.
 
@@ -205,10 +208,27 @@ def _packed_variables(
         entities_block = _entities_block(entities, entities_budget)
         if entities_block:
             variables["entities_section"] = entities_block + "\n\n"
-    if recent_budget >= len(_PREDECESSORS_HEADING) + _SECTION_OVERHEAD and predecessors:
-        predecessors_block = _predecessors_block(predecessors, active_chapter_id, recent_budget)
-        if predecessors_block:
-            variables["predecessors_section"] = predecessors_block + "\n\n"
+    # Prior-volume blurbs (Decision 5 = A) ride inside the recent-chapters
+    # slice, capped to at most 30% of what passages left of it and packed
+    # first: ``recent_budget`` already carries the passages' cut, so 30% of
+    # it is also at most 30% of ``budgets.recent_chapters`` — and the
+    # same-novel predecessors keep at least 70% of the remainder instead of
+    # being starved when passages took the slice's first share (fix round 1).
+    prior_budget = recent_budget * 30 // 100
+    prior_block = (
+        _prior_volumes_block(prior_volumes, prior_budget)
+        if prior_volumes and prior_budget >= len(_PRIOR_VOLUMES_HEADING) + _SECTION_OVERHEAD
+        else ""
+    )
+    predecessors_budget = recent_budget - (len(prior_block) + 2 if prior_block else 0)
+    predecessors_block = ""
+    if predecessors_budget >= len(_PREDECESSORS_HEADING) + _SECTION_OVERHEAD and predecessors:
+        predecessors_block = _predecessors_block(
+            predecessors, active_chapter_id, predecessors_budget
+        )
+    predecessor_sections = [block for block in (prior_block, predecessors_block) if block]
+    if predecessor_sections:
+        variables["predecessors_section"] = "\n\n".join(predecessor_sections) + "\n\n"
     if budgets.style_hints >= len(_STYLE_HEADING) + _SECTION_OVERHEAD and (
         genre is not None or blurb is not None
     ):
@@ -338,13 +358,14 @@ def continuation_prompt(
     novel_title: str,
     chapter_title: str,
     body: str,
-    entities: Sequence[Entity] = (),
+    entities: Sequence[Entity | EffectiveEntity] = (),
     predecessors: Sequence[PredecessorScene] = (),
     genre: str | None = None,
     blurb: str | None = None,
     active_chapter_id: UUID | None = None,
     prompt: str | None = None,
     passages: Sequence[str] = (),
+    prior_volumes: Sequence[tuple[int, str, str]] = (),
 ) -> str:
     """The bundled continuation prompt, rendered offline inside the four budgets.
 
@@ -390,6 +411,7 @@ def continuation_prompt(
         active_chapter_id,
         prompt,
         passages=passages,
+        prior_volumes=prior_volumes,
     )
     return asyncio.run(
         _fit_tail(
@@ -411,14 +433,16 @@ async def render_continuation(
     novel_title: str,
     chapter_title: str,
     body: str,
-    entities: Sequence[Entity],
+    entities: Sequence[Entity | EffectiveEntity],
     predecessors: Sequence[PredecessorScene],
     genre: str | None,
     blurb: str | None,
+    prior_volumes: Sequence[tuple[int, str, str]] = (),
     active_chapter_id: UUID | None = None,
     prompt: str | None = None,
     passages: Sequence[str] = (),
     source: str | None = None,
+    series_id: UUID | None = None,
 ) -> str:
     """The continuation prompt through the effective chain, the budgets held.
 
@@ -448,7 +472,13 @@ async def render_continuation(
 
     async def chain(variables: dict[str, str]) -> str:
         return await render(
-            session, user_id, CONTINUATION_KEY, variables, novel_id=novel_id, source=source
+            session,
+            user_id,
+            CONTINUATION_KEY,
+            variables,
+            novel_id=novel_id,
+            series_id=series_id,
+            source=source,
         )
 
     variables, excess = _packed_variables(
@@ -462,6 +492,7 @@ async def render_continuation(
         active_chapter_id,
         prompt,
         passages=passages,
+        prior_volumes=prior_volumes,
     )
     rendered = await _fit_tail(
         chain, budgets, project_text(body, SCENE_PROFILE_ID), variables, passage_excess=excess
@@ -476,13 +507,23 @@ async def render_continuation(
     return rendered
 
 
-def _entities_block(entities: Sequence[Entity], budget: int) -> str:
-    """Pack the entities into their slice; the skip is silent, the slice full."""
+def _entities_block(entities: Sequence[Entity | EffectiveEntity], budget: int) -> str:
+    """Pack the entities into their slice; the skip is silent, the slice full.
+
+    Series canon entries carry their scope in the line — ``({type} ·
+    Series Canon)`` — so the model can tell shared canon from this volume's
+    own rows (a plain ``Entity`` and a volume overlay read unlabelled, as
+    before). The label is part of the packed line: an entry that only fits
+    degraded still names its scope.
+    """
     heading = _ENTITIES_HEADING
     entries: list[str] = []
     used = len(heading) + _SECTION_OVERHEAD
-    for entity in entities:
-        line = f"{entity.name} ({entity.type})"
+    for item in entities:
+        entity = item.entity if isinstance(item, EffectiveEntity) else item
+        scope = item.scope if isinstance(item, EffectiveEntity) else "volume"
+        suffix = " · Series Canon" if scope == "series" else ""
+        line = f"{entity.name} ({entity.type}{suffix})"
         body = project_text(entity.content, "entity-dossier/1", entity.name)
         for entry in (f"### {line}\n{body}", line):
             join = 1 if entries else 0
@@ -490,6 +531,37 @@ def _entities_block(entities: Sequence[Entity], budget: int) -> str:
                 entries.append(entry)
                 used += join + len(entry)
                 break
+    if not entries:
+        return ""
+    return heading + "".join(f"\n{entry}" for entry in entries)
+
+
+def _prior_volumes_block(volumes: Sequence[tuple[int, str, str]], budget: int) -> str:
+    """Pack earlier volumes' blurbs into their capped slice, newest first.
+
+    Decision 5 = A: deterministic blurb text of earlier numbered volumes —
+    no LLM-generated summary. Each entry is ``### Volume {n}: {title}``
+    over the blurb's head hard-cut to the room left, so a huge blurb fills
+    the slice and stops the packing instead of overflowing it; blank
+    blurbs carry nothing and are skipped. Input order is trusted from the
+    repository (descending); the sort keeps the pure builder honest for
+    any caller.
+    """
+    heading = _PRIOR_VOLUMES_HEADING
+    entries: list[str] = []
+    used = len(heading) + _SECTION_OVERHEAD
+    for volume, title, blurb in sorted(volumes, key=lambda item: -item[0]):
+        text = blurb.strip()
+        if not text:
+            continue
+        join = 1 if entries else 0
+        head = f"### Volume {volume}: {title}\n"
+        room = budget - used - join - len(head)
+        if room <= 0:
+            break
+        entry = head + text[:room]
+        entries.append(entry)
+        used += join + len(entry)
     if not entries:
         return ""
     return heading + "".join(f"\n{entry}" for entry in entries)
@@ -580,6 +652,7 @@ async def _assemble_live(context: LiveTestContext) -> AssembledContext:
         max_output_tokens=context.resolved.resolved_output_tokens,
         model=context.resolved.model,
         render_novel_id=context.novel_id,
+        series_id=context.series_id,
     )
     chapter = await service.get_chapter(scene.chapter_id, message="scene not found")
     novel = await service.novels.get(chapter.novel_id)

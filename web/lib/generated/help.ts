@@ -317,6 +317,17 @@ export const helpGroups: readonly HelpGroup[] = [
     },
   },
   {
+    id: "writing.series",
+    capability: "writing",
+    topic: "series",
+    surfaces: ["help-centre", "writing-series"],
+    order: 60,
+    locales: {
+      "en": { title: "Series", load: () => import("../../../app/capabilities/writing/web/help/en/series.md?raw")
+                  .then((m) => stripFrontmatter(m.default)) },
+    },
+  },
+  {
     id: "writing.statistics",
     capability: "writing",
     topic: "statistics",

@@ -28,7 +28,7 @@ vi.mock("@shell/lib/api/client", () => ({
   client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
 }));
 
-import { type Entity, type Relation } from "@shell/lib/api/client";
+import { type Entity, type Novel, type Relation } from "@shell/lib/api/client";
 import type { Catalog } from "@shell/lib/generated/catalogs";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
@@ -93,6 +93,9 @@ const GRAPH_PATH = "/novels/$novelId/knowledge/graph";
 function entityRow(overrides: Partial<Entity> & { id: string; name: string }): Entity {
   return {
     novel_id: NOVEL_ID,
+    series_id: null,
+    overrides_entity_id: null,
+    scope: "volume",
     type: "character",
     aliases: [],
     tags: [],
@@ -131,12 +134,56 @@ const R3 = relationRow({ id: "r3", from_entity_id: "e2", to_entity_id: "e3", rel
 let entities: Entity[];
 let relations: Relation[];
 
+/** The novel's series for the canon doors (Contract 2.6): null stands a
+ *  standalone book, a value offers promote on volume rows. */
+const SERIES_ID = "22222222-2222-2222-2222-222222222222";
+let novelSeriesId: string | null = null;
+
+function novelRow(): Novel {
+  return {
+    id: NOVEL_ID,
+    title: "Der Nebel",
+    genre: null,
+    blurb: null,
+    author: null,
+    language: null,
+    chapter_count: 3,
+    word_count: 1200,
+    created_at: "2026-11-18T10:00:00Z",
+    updated_at: "2026-11-18T10:00:00Z",
+    last_exported_at: null,
+    series_id: novelSeriesId,
+    series_title: novelSeriesId !== null ? "Echo" : null,
+    series_volume: novelSeriesId !== null ? 1 : null,
+    inherit_series_voice: true,
+  };
+}
+
+const CANON = entityRow({
+  id: "c1",
+  name: "Alpha Kanon",
+  content: "Der Kanon.",
+  novel_id: null,
+  series_id: SERIES_ID,
+  scope: "series",
+});
+const OVERLAY = entityRow({
+  id: "o1",
+  name: "Alpha Kanon",
+  content: "Bandfassung.",
+  novel_id: NOVEL_ID,
+  overrides_entity_id: "c1",
+});
+
 function baseGet(path: string) {
   if (path === "/api/knowledge/novels/{novel_id}/entities") {
     return Promise.resolve(reply.get("/api/knowledge/novels/{novel_id}/entities", 200, entities));
   }
   if (path === "/api/knowledge/novels/{novel_id}/relations") {
     return Promise.resolve(reply.get("/api/knowledge/novels/{novel_id}/relations", 200, relations));
+  }
+  if (path === "/api/writing/novels/{novel_id}") {
+    return Promise.resolve(reply.get("/api/writing/novels/{novel_id}", 200, novelRow()));
   }
   if (path === "/api/knowledge/entities/{entity_id}/voice-profile") {
     return Promise.resolve(reply.get("/api/knowledge/entities/{entity_id}/voice-profile", 404, { detail: "voice profile not found" }));
@@ -193,6 +240,7 @@ beforeEach(() => {
   vi.stubGlobal("navigator", { language: "de-DE", languages: ["de-DE"] });
   entities = [MAYA, ARIA, STATION, RELIKT];
   relations = [R1, R2, R3];
+  novelSeriesId = null;
   api.GET.mockImplementation(baseGet);
 });
 
@@ -797,5 +845,114 @@ describe("Task 7: the dossiers page carries one visible h1", () => {
     expect(h1).toHaveLength(1);
     expect(h1[0]!.textContent).toContain(catalogText(de, "knowledge.dossiers.title"));
     expect(screen.getByRole("heading", { level: 2, name: MAYA.name })).toBeTruthy();
+  });
+});
+
+describe("series canon badges and doors (Contract 2.6 Task 3)", () => {
+  async function selectCard(index: number): Promise<void> {
+    const cards = await screen.findAllByTestId("dossier-card");
+    fireEvent.click(within(cards[index]!).getByRole("button"));
+    await screen.findByTestId("entity-dossier");
+  }
+
+  it("badges series canon and volume overlays on the cards and in the dossier", async () => {
+    entities = [CANON, OVERLAY, MAYA];
+    relations = [];
+    await renderDossiers();
+    expect((await screen.findByTestId("dossier-card-series-badge")).textContent).toBe(
+      catalogText(de, "knowledge.canon.seriesBadge"),
+    );
+    expect(screen.getByTestId("dossier-card-overlay-badge").textContent).toBe(
+      catalogText(de, "knowledge.canon.overlayBadge"),
+    );
+    await selectCard(0);
+    expect(screen.getByTestId("dossier-series-badge").textContent).toBe(
+      catalogText(de, "knowledge.canon.seriesBadge"),
+    );
+    expect(screen.queryByTestId("dossier-overlay-badge")).toBeNull();
+    await selectCard(1);
+    expect(screen.getByTestId("dossier-overlay-badge").textContent).toBe(
+      catalogText(de, "knowledge.canon.overlayBadge"),
+    );
+  });
+
+  it("offers promote on a volume row only while the novel stands in a series", async () => {
+    api.POST.mockResolvedValue(
+      reply.post(
+        "/api/knowledge/entities/{entity_id}/promote",
+        200,
+        entityRow({ id: "e1", name: MAYA.name, novel_id: null, series_id: SERIES_ID, scope: "series" }),
+      ),
+    );
+    novelSeriesId = SERIES_ID;
+    await renderDossiers();
+    await selectCard(0);
+    const promoteButton = await screen.findByTestId("dossier-promote");
+    expect(promoteButton.textContent).toContain(catalogText(de, "knowledge.canon.promote"));
+    fireEvent.click(promoteButton);
+    await waitFor(() =>
+      expect(api.POST.mock.calls.some(([p]) => p === "/api/knowledge/entities/{entity_id}/promote")).toBe(
+        true,
+      ),
+    );
+  });
+
+  it("hides promote on a standalone novel", async () => {
+    await renderDossiers();
+    await selectCard(0);
+    await waitFor(() => expect(screen.queryByTestId("dossier-promote")).toBeNull());
+  });
+
+  it("customize creates the overlay and selects it", async () => {
+    entities = [CANON, OVERLAY, MAYA];
+    relations = [];
+    novelSeriesId = SERIES_ID;
+    api.POST.mockImplementation(async (path: string) => {
+      if (path === "/api/knowledge/novels/{novel_id}/entities/{canon_entity_id}/override") {
+        return reply.post(
+          "/api/knowledge/novels/{novel_id}/entities/{canon_entity_id}/override",
+          201,
+          OVERLAY,
+        );
+      }
+      throw new Error(`unexpected POST: ${path}`);
+    });
+    await renderDossiers();
+    await selectCard(0);
+    fireEvent.click(await screen.findByTestId("dossier-customize"));
+    // The overlay stands selected afterwards: its badge replaces the canon face.
+    expect(await screen.findByTestId("dossier-overlay-badge")).toBeTruthy();
+    expect(
+      api.POST.mock.calls.some(
+        ([p]) => p === "/api/knowledge/novels/{novel_id}/entities/{canon_entity_id}/override",
+      ),
+    ).toBe(true);
+  });
+
+  it("surfaces the demote 409 conflict with its blocker count", async () => {
+    entities = [CANON, MAYA];
+    relations = [];
+    novelSeriesId = SERIES_ID;
+    api.POST.mockResolvedValue(
+      reply.post("/api/knowledge/entities/{entity_id}/demote", 409, {
+        detail: "series canon is still referenced by other volumes",
+        canon_count: 1,
+        blockers: [
+          {
+            novel_id: "33333333-3333-3333-3333-333333333333",
+            count: 2,
+            overlay_count: 1,
+            relation_count: 1,
+          },
+        ],
+      }),
+    );
+    await renderDossiers();
+    await selectCard(0);
+    fireEvent.click(await screen.findByTestId("dossier-demote"));
+    const conflict = await screen.findByTestId("dossier-canon-conflict");
+    expect(conflict.textContent).toBe(
+      "Herabstufen blockiert: 2 Verweise zeigen noch auf diesen Kanon. Entferne sie zuerst.",
+    );
   });
 });

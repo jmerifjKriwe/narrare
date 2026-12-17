@@ -18,10 +18,12 @@
  */
 
 import type { Novel } from "@shell/lib/api/client";
+import { Link } from "@tanstack/react-router";
 import { BookCover } from "@shell/lib/cover/BookCover";
 import { useTranslation, type MessageKey } from "@shell/lib/i18n";
 import { formatRelative } from "@shell/lib/time";
 import { Icon } from "@shell/ui/icons";
+import { FOCUS } from "@shell/ui/card";
 
 import { progress } from "./shelf";
 import { ShelfQuickMenu } from "./ShelfQuickMenu";
@@ -85,6 +87,15 @@ export function ProgressTrack({
 export function BookCard({ novel }: { novel: Novel }) {
   const t = useTranslation();
   const result = progress(novel.word_count, novel.target_words);
+  const seriesLabel =
+    novel.series_title == null
+      ? null
+      : novel.series_volume != null
+        ? t("writing.shelf.hero.series", {
+            series: novel.series_title,
+            volume: novel.series_volume,
+          })
+        : novel.series_title;
   return (
     <article className="group relative flex flex-col justify-between rounded-[var(--radius-surface)] border border-border bg-surface shadow-card transition-[box-shadow] duration-200 hover:shadow-overlay">
       {/* The cover pedestal — the book object at shelf size. It rounds its
@@ -126,6 +137,20 @@ export function BookCard({ novel }: { novel: Novel }) {
               {novel.genre}
             </span>
           )}
+          {seriesLabel !== null &&
+            (novel.series_id != null ? (
+              <Link
+                to="/series/$seriesId"
+                params={{ seriesId: novel.series_id }}
+                className={`mt-1 inline-block rounded-full bg-surface-container-high px-2 py-0.5 text-eyebrow tracking-wide text-secondary transition-colors hover:text-foreground ${FOCUS}`}
+              >
+                {seriesLabel}
+              </Link>
+            ) : (
+              <span className="mt-1 inline-block rounded-full bg-surface-container-high px-2 py-0.5 text-eyebrow tracking-wide text-secondary">
+                {seriesLabel}
+              </span>
+            ))}
           {novel.blurb != null && (
             <p className="mt-1.5 line-clamp-2 text-meta text-muted">{novel.blurb}</p>
           )}
