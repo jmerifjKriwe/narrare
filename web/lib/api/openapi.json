@@ -4307,6 +4307,81 @@
         "title": "ModelUpdate",
         "type": "object"
       },
+      "ModelUsage": {
+        "description": "One model's measures under one provider kind, tokens and cost included.",
+        "properties": {
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "errors": {
+            "title": "Errors",
+            "type": "integer"
+          },
+          "input_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Tokens"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
+          },
+          "priced_calls": {
+            "title": "Priced Calls",
+            "type": "integer"
+          },
+          "provider_kind": {
+            "title": "Provider Kind",
+            "type": "string"
+          },
+          "unpriced_calls": {
+            "title": "Unpriced Calls",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "calls",
+          "errors",
+          "input_tokens",
+          "output_tokens",
+          "cost_usd",
+          "priced_calls",
+          "unpriced_calls",
+          "model",
+          "provider_kind"
+        ],
+        "title": "ModelUsage",
+        "type": "object"
+      },
       "NormalizationRead": {
         "description": "One construct the content profile changed on import, and what it became.\n\n`file` is the archive-side path, `surface` names the profile (`scene` or\n`entity`), and `construct`/`action` are the pipeline's stable keys.",
         "properties": {
@@ -10569,6 +10644,76 @@
         "title": "TaskEffectiveRead",
         "type": "object"
       },
+      "TaskUsage": {
+        "description": "One task key's measures, tokens and cost included.",
+        "properties": {
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "errors": {
+            "title": "Errors",
+            "type": "integer"
+          },
+          "input_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Tokens"
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
+          },
+          "priced_calls": {
+            "title": "Priced Calls",
+            "type": "integer"
+          },
+          "task_key": {
+            "title": "Task Key",
+            "type": "string"
+          },
+          "unpriced_calls": {
+            "title": "Unpriced Calls",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "calls",
+          "errors",
+          "input_tokens",
+          "output_tokens",
+          "cost_usd",
+          "priced_calls",
+          "unpriced_calls",
+          "task_key"
+        ],
+        "title": "TaskUsage",
+        "type": "object"
+      },
       "TimelineEventCreate": {
         "description": "The POST body: one event on the novel's timeline.\n\nThe body carries no timestamps: those are the server's own. ``position``\nis the manual order (null leaves the event unordered, listed last);\n``date_label`` is the optional free-text date; ``character_names`` are\nfree-text names for now — no KB linkage in this slice.",
         "properties": {
@@ -11069,6 +11214,105 @@
           "latency_ms"
         ],
         "title": "UsageRead",
+        "type": "object"
+      },
+      "UsageSummary": {
+        "description": "The summary payload: the period, its totals and the grouped rows.\n\nTotals are summed in Python from the by-task groups, so\n``sum(by_task.calls) == totals.calls`` holds by construction. Both\ngroupings come from the one statement that reads them, so they\npartition the same snapshot and ``sum(by_model.calls) == totals.calls``\nholds likewise (never by a second read racing a committing call).",
+        "properties": {
+          "by_model": {
+            "items": {
+              "$ref": "#/components/schemas/ModelUsage"
+            },
+            "title": "By Model",
+            "type": "array"
+          },
+          "by_task": {
+            "items": {
+              "$ref": "#/components/schemas/TaskUsage"
+            },
+            "title": "By Task",
+            "type": "array"
+          },
+          "period_days": {
+            "title": "Period Days",
+            "type": "integer"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/UsageTotals"
+          }
+        },
+        "required": [
+          "period_days",
+          "totals",
+          "by_task",
+          "by_model"
+        ],
+        "title": "UsageSummary",
+        "type": "object"
+      },
+      "UsageTotals": {
+        "description": "One aggregate's measures: calls and errors always count; tokens and\ncost are NULL when no counted call reported them.",
+        "properties": {
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "errors": {
+            "title": "Errors",
+            "type": "integer"
+          },
+          "input_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Tokens"
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
+          },
+          "priced_calls": {
+            "title": "Priced Calls",
+            "type": "integer"
+          },
+          "unpriced_calls": {
+            "title": "Unpriced Calls",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "calls",
+          "errors",
+          "input_tokens",
+          "output_tokens",
+          "cost_usd",
+          "priced_calls",
+          "unpriced_calls"
+        ],
+        "title": "UsageTotals",
         "type": "object"
       },
       "ValidationBody": {
@@ -14823,6 +15067,56 @@
         "summary": "Discard Suggestion",
         "tags": [
           "knowledge"
+        ]
+      }
+    },
+    "/api/llm-calls/summary": {
+      "get": {
+        "description": "Return the caller's model-call totals and per-task/per-model spend.",
+        "operationId": "get_usage_summary_api_llm_calls_summary_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "enum": [
+                0,
+                7,
+                30,
+                90
+              ],
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Usage Summary",
+        "tags": [
+          "llm-calls"
         ]
       }
     },

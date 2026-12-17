@@ -23,6 +23,7 @@ from app.capabilities.knowledge.evidence import (
     start_run,
 )
 from app.capabilities.knowledge.prompts import CONSISTENCY_KEY
+from app.capabilities.knowledge.repository import usage_for_run
 from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.contracts.models import ConsistencyFinding, Novel, User
 from app.kernel.db.session import Session
@@ -328,3 +329,99 @@ async def test_foreign_and_absent_read_as_404() -> None:
     assert by_run.status_code == 404 and by_run.json() == {"detail": "run not found"}
     assert absent.status_code == 404
     assert absent_novel.status_code == 404
+
+
+async def test_usage_aggregation_strict_default_and_known_sums_on_the_same_rows() -> None:
+    """The 2.8 parameterization: default strict keeps section 6.3 exactly (any
+    NULL figure nulls it); strict=False sums the known values (O2), NULL only
+    when no call reported the figure."""
+    async with Session() as session:
+        _novel, run_id, job_id = await _seed_run(session)
+        await _call(session, run_id=run_id, job_id=job_id)
+        await _call(
+            session,
+            run_id=run_id,
+            job_id=job_id,
+            status="error",
+            error_code="extraction-failed",
+            input_tokens=None,
+            output_tokens=None,
+            cost_usd=None,
+            latency_ms=5,
+        )
+        _n, null_run_id, null_job_id = await _seed_run(session, novel=_novel)
+        await _call(
+            session,
+            run_id=null_run_id,
+            job_id=null_job_id,
+            status="error",
+            error_code="extraction-failed",
+            input_tokens=None,
+            output_tokens=None,
+            cost_usd=None,
+            latency_ms=7,
+        )
+        strict = await usage_for_run(session, LOCAL_USER_ID, run_id, job_id)
+        known = await usage_for_run(session, LOCAL_USER_ID, run_id, job_id, strict=False)
+        known_null = await usage_for_run(
+            session, LOCAL_USER_ID, null_run_id, null_job_id, strict=False
+        )
+    assert (strict.calls, strict.errors, strict.latency_ms) == (2, 1, 15)
+    assert strict.input_tokens is None
+    assert strict.output_tokens is None
+    assert strict.cost_usd is None
+    assert (known.calls, known.errors, known.latency_ms) == (2, 1, 15)
+    assert known.input_tokens == 100
+    assert known.output_tokens == 50
+    assert known.cost_usd == pytest.approx(0.25)
+    assert known_null.calls == 1
+    assert known_null.input_tokens is None
+    assert known_null.output_tokens is None
+    assert known_null.cost_usd is None
+    assert known_null.latency_ms == 7
+
+
+async def test_usage_facts_cost_coverage_counts_in_both_readings() -> None:
+    """Verify priced/unpriced coverage counts are factual in both readings
+    (F2): a mixed run, a fully priced run and a fully unpriced run each
+    carry the same counts strict or not; only the cost sum changes."""
+    async with Session() as session:
+        novel, mixed_id, mixed_job = await _seed_run(session)
+        await _call(session, run_id=mixed_id, job_id=mixed_job, cost_usd=0.25)
+        await _call(session, run_id=mixed_id, job_id=mixed_job, cost_usd=None)
+        _n, priced_id, priced_job = await _seed_run(session, novel=novel)
+        await _call(session, run_id=priced_id, job_id=priced_job, cost_usd=0.25)
+        await _call(session, run_id=priced_id, job_id=priced_job, cost_usd=0.5)
+        _n, unpriced_id, unpriced_job = await _seed_run(session, novel=novel)
+        await _call(session, run_id=unpriced_id, job_id=unpriced_job, cost_usd=None)
+        await _call(session, run_id=unpriced_id, job_id=unpriced_job, cost_usd=None)
+        mixed_strict = await usage_for_run(session, LOCAL_USER_ID, mixed_id, mixed_job)
+        mixed_known = await usage_for_run(session, LOCAL_USER_ID, mixed_id, mixed_job, strict=False)
+        priced_strict = await usage_for_run(session, LOCAL_USER_ID, priced_id, priced_job)
+        priced_known = await usage_for_run(
+            session, LOCAL_USER_ID, priced_id, priced_job, strict=False
+        )
+        unpriced_strict = await usage_for_run(session, LOCAL_USER_ID, unpriced_id, unpriced_job)
+        unpriced_known = await usage_for_run(
+            session, LOCAL_USER_ID, unpriced_id, unpriced_job, strict=False
+        )
+    # (a) Mixed: strict nulls the cost sum; known sums the priced row.
+    # The coverage counts are the same factual figures in both readings.
+    assert mixed_known.cost_usd == pytest.approx(0.25)
+    assert (mixed_known.priced_calls, mixed_known.unpriced_calls) == (1, 1)
+    assert mixed_strict.cost_usd is None
+    assert (mixed_strict.priced_calls, mixed_strict.unpriced_calls) == (1, 1)
+    # (b) Fully priced: no unpriced calls and the same cost either way.
+    assert priced_known.cost_usd == pytest.approx(0.75)
+    assert priced_strict.cost_usd == pytest.approx(0.75)
+    assert (priced_known.priced_calls, priced_known.unpriced_calls) == (2, 0)
+    assert (priced_strict.priced_calls, priced_strict.unpriced_calls) == (2, 0)
+    # (c) Fully unpriced: no priced calls, every call unpriced, cost NULL.
+    assert unpriced_known.calls == 2
+    assert unpriced_known.cost_usd is None
+    assert unpriced_strict.cost_usd is None
+    assert (unpriced_known.priced_calls, unpriced_known.unpriced_calls) == (0, unpriced_known.calls)
+    assert (unpriced_strict.priced_calls, unpriced_strict.unpriced_calls) == (
+        0,
+        unpriced_strict.calls,
+    )

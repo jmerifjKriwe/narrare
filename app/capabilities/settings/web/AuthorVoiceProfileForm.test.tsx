@@ -374,8 +374,13 @@ describe("the Stimmprofil section", () => {
     defaultRow = voiceRow({ diction: "Standard" });
     renderForm();
     await waitFor(() => expect(field("settings.voice.core.diction").value).toBe("Standard"));
+    await screen.findByRole("option", { name: "Dead Signal" });
     fireEvent.change(scopeSelect(), { target: { value: BOOK_ID } });
-    await waitFor(() => expect(field("settings.voice.core.diction").value).toBe("Standard"));
+    await waitFor(() => {
+      expect(scopeSelect().value).toBe(BOOK_ID);
+      expect(field("settings.voice.core.diction").disabled).toBe(false);
+      expect(field("settings.voice.core.diction").value).toBe("Standard");
+    });
 
     fireEvent.change(field("settings.voice.core.diction"), { target: { value: "Entwurf" } });
     expect(saveButton().disabled).toBe(false);

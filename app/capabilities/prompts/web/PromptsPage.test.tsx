@@ -1495,7 +1495,7 @@ describe("the honest gates and the shared chrome", () => {
     expect(await screen.findByText(catalogText(de, "prompts.loading"))).toBeTruthy();
   });
 
-  it("the hub chrome carries the three routes, the active face on Prompts", async () => {
+  it("the hub chrome carries the four routes, the active face on Prompts", async () => {
     renderPage();
     await readyEditor();
     const nav = screen.getByRole("navigation", { name: catalogText(de, "shell.hub.label") });
@@ -1504,6 +1504,7 @@ describe("the honest gates and the shared chrome", () => {
       catalogText(de, "shell.hub.general"),
       catalogText(de, "shell.hub.aiRules"),
       catalogText(de, "shell.hub.prompts"),
+      catalogText(de, "shell.hub.usage"),
     ]);
     expect(links[2]?.getAttribute("aria-current")).toBe("page");
   });

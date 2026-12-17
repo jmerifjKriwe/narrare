@@ -17,7 +17,7 @@ wire and the answers kept. ``settings.test`` renders as the audit row it is:
 never a dropdown. The pointer door walks to the book's workspace with the
 dialog's deep link and the Buch-Einstellungen dialog stands open — the
 ruling-1 record, no second editor. The hub chrome carries the settings
-area's three routes on BOTH settings pages, the active face exact, and the
+area's four routes on every settings page, the active face exact, and the
 direct AI-Regeln load names Atelier / Einstellungen in the topbar, never the
 shelf crumb. Every rendered face also clears the axe WCAG A/AA floor, light
 and dark.
@@ -92,16 +92,19 @@ def _task_row(page: Page, task_key: str):
 
 
 def test_the_hub_chrome_carries_the_area_routes_on_both_pages(page: Page, installed: Stack) -> None:
-    """The shared nav: Allgemein + KI-Regeln + Prompts (the third door went
+    """The shared nav: Allgemein + KI-Regeln + Prompts + Usage (each door went
     live with its surface in the same commit), the active face exact on the
     route each page stands on, the Allgemein content standing below it."""
     goto_settings(page)
     nav = page.get_by_role("navigation", name=HUB_LABEL)
     links = nav.get_by_role("link")
-    expect(links).to_have_count(3)
+    expect(links).to_have_count(4)
     expect(nav.get_by_role("link", name=GENERAL)).to_have_attribute("aria-current", "page")
     expect(nav.get_by_role("link", name=AI_RULES)).not_to_have_attribute("aria-current", "page")
     expect(nav.get_by_role("link", name=t("shell.hub.prompts"))).not_to_have_attribute(
+        "aria-current", "page"
+    )
+    expect(nav.get_by_role("link", name=t("shell.hub.usage"))).not_to_have_attribute(
         "aria-current", "page"
     )
     # The Allgemein content stands below the chrome (the chrome sits above it,
