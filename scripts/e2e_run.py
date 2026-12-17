@@ -383,11 +383,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     # anywhere but first token is therefore an unrecognised-argument error
     # from the full-entry parser below, never a silent ignore.
     raw = list(sys.argv[1:] if argv is None else argv)
+    if raw and raw[0] == "--local":
+        from scripts import e2e_local
+
+        return e2e_local.run_local(raw[1:])
     if raw and raw[0] == "--passthrough":
         return run_passthrough(raw[1:])
     parser = argparse.ArgumentParser(
         prog="scripts.e2e_run",
-        description="Run the capability E2E suites (full) or one file/node (passthrough).",
+        description=(
+            "Run the capability E2E suites (full), one file/node (passthrough),"
+            " or named proof nodes under a wall-clock budget (--local)."
+        ),
         epilog="Single-file form: --passthrough must be the first argument; "
         "everything after it goes to pytest verbatim.",
     )

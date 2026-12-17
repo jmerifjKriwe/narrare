@@ -834,3 +834,25 @@ def test_lock_is_held_unavailable_guard_counts_held(tmp_path: Path) -> None:
     guard_file = tmp_path / "guard-file"
     guard_file.write_text("not a dir", encoding="utf-8")
     assert lock_is_held(environ={"NARRE_E2E_GUARD_DIR": str(guard_file)}) is True
+
+
+# --- record ownership --------------------------------------------------------
+
+
+def test_record_owns_group_requires_env_and_api_markers(env: dict[str, str]) -> None:
+    api = _record(run_id="run-1", kind="api", marker="uvicorn", port=8100, pid=10, pgid=10)
+    env_hit = "\x00" + e2e_guard.RUN_ID_ENV + "=run-1\x00"
+
+    def owns(members: list[tuple[str, str]]) -> bool:
+        return e2e_guard.record_owns_group(api, read_group_members=lambda _pgid: members)
+
+    assert owns([("uvicorn app.api.main:app --port 8100", env_hit)]) is True
+    assert owns([("uvicorn app.api.main:app --port 8100", "\x00OTHER=1\x00")]) is False
+    # an api record additionally needs its marker and port on the cmdline
+    assert owns([("uvicorn app.api.main:app --port 9999", env_hit)]) is False
+    assert owns([]) is False
+    web = _record(run_id="run-1", kind="web", marker="vite", port=3100, pid=11, pgid=11)
+    assert (
+        e2e_guard.record_owns_group(web, read_group_members=lambda _pgid: [("vite", env_hit)])
+        is True
+    )

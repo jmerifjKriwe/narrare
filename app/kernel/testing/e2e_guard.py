@@ -508,6 +508,29 @@ def _read_group_members(pgid: int) -> Sequence[tuple[str, str]]:
     return members
 
 
+def record_owns_group(
+    record: ProcessRecord,
+    *,
+    read_group_members: Callable[[int], Sequence[tuple[str, str]]] = _read_group_members,
+) -> bool:
+    """Whether a live group still belongs to this record's run.
+
+    A group counts as owned only while one of its members carries the
+    record's run id in its environment — and, for an API record, still names
+    the recorded marker and port on its command line. An empty scan or a
+    missing marker reads as not-owned, so cleanup never signals a group that
+    pid reuse or a stale record may have reassigned.
+    """
+    members = read_group_members(record.pgid)
+    if not members or not record.marker:
+        return False
+    return any(
+        _env_carries_run_id(member_environ, record.run_id)
+        and (record.kind != "api" or (record.marker in cmdline and str(record.port) in cmdline))
+        for cmdline, member_environ in members
+    )
+
+
 def reap_orphaned_stacks(
     current_run_id: str,
     *,

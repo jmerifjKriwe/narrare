@@ -82,9 +82,12 @@ tests; CI runs every E2E suite the change owes.
 Capability work still owes the green E2E proof its lane demands: a new E2E leg
 for Lane A, and the capability's existing E2E leg for Lane B
 (`just test-e2e <capability>`). `just test-e2e-file <path-or-node>` is the
-inner loop while developing and the proof for a fixed path after review. See
-[AGENTS.md](AGENTS.md#frontend--ui) for the lane rules. Workflow and composite
-action changes still owe the `settings` smoke suite.
+inner loop while developing and the proof for a fixed path after review.
+`just test-e2e-local <node>…` runs exactly named proof nodes under a
+five-minute wall clock (selection, setup, run and cleanup included) and
+reports unfinished proofs as incomplete; it never replaces the lane's proof.
+See [AGENTS.md](AGENTS.md#frontend--ui) for the lane rules. Workflow and
+composite action changes still owe the `settings` smoke suite.
 
 `just verify` and `just verify all` are available when you need broad local
 verification. A full local run is optional before review or PR submission;
