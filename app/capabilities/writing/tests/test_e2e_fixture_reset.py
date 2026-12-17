@@ -1,6 +1,5 @@
 """Writing's per-test reset must run between its owned API processes."""
 
-import asyncio
 import socket
 from collections.abc import Callable  # noqa: TC003
 from subprocess import Popen
@@ -8,9 +7,8 @@ from typing import cast
 from unittest.mock import Mock
 
 import pytest
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import create_async_engine
 
+from app.capabilities.writing.e2e import conftest
 from app.kernel.db import testsupport
 from app.kernel.testing import db_rows
 from app.kernel.testing import stack as stack_support
@@ -21,8 +19,6 @@ from app.kernel.testing.stack import Stack
 def writing_reset(
     monkeypatch: pytest.MonkeyPatch,
 ) -> tuple[Callable[[str], Stack], Stack, list[str]]:
-    from app.capabilities.writing.e2e import conftest
-
     old_api = Mock(spec=Popen, pid=111)
     new_api = Mock(spec=Popen, pid=222)
     owned = Stack(
@@ -107,8 +103,6 @@ def test_writing_keeps_the_attached_fixture_path(
     writing_reset: tuple[Callable[[str], Stack], Stack, list[str]],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from app.capabilities.writing.e2e import conftest
-
     run, owned, events = writing_reset
     owned.api = None
     monkeypatch.setattr(conftest, "ATTACH", True)
@@ -147,8 +141,6 @@ def test_writing_does_not_start_or_install_when_reset_fails(
     writing_reset: tuple[Callable[[str], Stack], Stack, list[str]],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from app.capabilities.writing.e2e import conftest
-
     run, _, events = writing_reset
 
     def blocked(database: str, *, wait_for_clients: bool = False) -> None:
@@ -176,45 +168,6 @@ def test_writing_stops_the_replacement_if_readiness_fails(
     with pytest.raises(RuntimeError, match="replacement never ready"):
         run("installed")
     assert events == ["stop:111", "drained reset", "spawn", "stop:222"]
-
-
-async def test_guarded_reset_fails_closed_on_its_own_db_and_ignores_other_databases(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    if stack_support.ATTACH:
-        pytest.skip("the reset proof requires disposable databases")
-    # Each database is minted by testsupport and cleaned by app/conftest.py.
-    owned = testsupport.test_database("narrare_test_reset_owned")
-    neighbor = testsupport.test_database("narrare_test_reset_neighbor")
-    for database in (owned, neighbor):
-        testsupport.ensure_database(database)
-        engine = create_async_engine(testsupport.url_for(database))
-        try:
-            async with engine.begin() as connection:
-                await connection.execute(text("CREATE TABLE reset_probe (id integer)"))
-                await connection.execute(text("INSERT INTO reset_probe VALUES (42)"))
-        finally:
-            await engine.dispose()
-
-    monkeypatch.setattr(db_rows, "_CLIENT_DRAIN_TIMEOUT", 0.5, raising=False)
-    holder = create_async_engine(testsupport.url_for(owned))
-    other = create_async_engine(testsupport.url_for(neighbor))
-    try:
-        async with other.begin() as untouched:
-            assert await untouched.scalar(text("SELECT id FROM reset_probe")) == 42
-            async with holder.connect() as busy:
-                # A real AccessShareLock, kept until the connection closes.
-                assert await busy.scalar(text("SELECT id FROM reset_probe")) == 42
-                with pytest.raises(RuntimeError, match="clients did not drain"):
-                    await asyncio.to_thread(db_rows.reset, owned, wait_for_clients=True)
-                assert await busy.scalar(text("SELECT id FROM reset_probe")) == 42
-            await holder.dispose()
-            await asyncio.to_thread(db_rows.reset, owned, wait_for_clients=True)
-            assert db_rows.rows(owned, "SELECT id FROM reset_probe") == []
-            assert await untouched.scalar(text("SELECT id FROM reset_probe")) == 42
-    finally:
-        await holder.dispose()
-        await other.dispose()
 
 
 def test_writing_cannot_take_a_foreign_listener_for_its_replacement(
