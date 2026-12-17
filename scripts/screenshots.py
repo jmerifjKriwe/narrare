@@ -47,6 +47,7 @@ every UI-relevant push, and a run that changes no frame opens no PR.
 import argparse
 import json
 import shutil
+import sys
 import tempfile
 import time
 from datetime import UTC, datetime, timedelta
@@ -56,7 +57,7 @@ from typing import TYPE_CHECKING
 from uuid import uuid4
 
 import httpx
-from playwright.sync_api import Locator, expect, sync_playwright
+from playwright.sync_api import ConsoleMessage, Locator, expect, sync_playwright
 
 from app.kernel.testing.jobs import wait_for_job
 from app.kernel.testing.stack import API_PORT, WEB_PORT, run_stack, stop_shared_web
@@ -957,9 +958,13 @@ def _capture(
     expect(ghost).to_contain_text("relay clicked")
     # The `done` frame swaps the streaming ghost for the pending one — a new
     # node under the same test id — so the locator above can detach between
-    # the text and the scroll. The announcement is filled only at that
-    # transition; wait for it, then re-acquire the ghost it swapped.
-    expect(page.get_by_test_id("ghost-announcement")).not_to_be_empty()
+    # the text and the scroll. The announcement is no landmark for that swap
+    # (the stream's start fills it too); the accept pill exists only on the
+    # pending face, so waiting for it means the swap has landed and the node
+    # below no longer detaches under the scroll.
+    expect(
+        page.get_by_test_id("ghost-preview").locator("button[aria-keyshortcuts]")
+    ).to_be_visible()
     ghost = page.get_by_test_id("ghost-preview")
     ghost.scroll_into_view_if_needed()
     _append_written(written, _shot(page, out, "35-workspace-continuation", only=shots))
@@ -1314,6 +1319,7 @@ def capture(out: Path, shots: Collection[str] | None = None) -> list[Path]:
     """
     out.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
+    browser_errors: list[str] = []
     try:
         with (
             chat_vendor() as vendor,
@@ -1355,6 +1361,17 @@ def capture(out: Path, shots: Collection[str] | None = None) -> list[Path]:
             ) as context,
         ):
             page = context.new_page()
+            # A failing frame's traceback names only the locator that gave up;
+            # the browser's own errors (an uncaught TypeError replaces the
+            # route with the root error boundary) are otherwise invisible in
+            # the capture log. Collect them and print them on the way out.
+            page.on("pageerror", lambda error: browser_errors.append(f"pageerror: {error}"))
+
+            def remember_console(message: ConsoleMessage) -> None:
+                if message.type == "error":
+                    browser_errors.append(f"console.error: {message.text}")
+
+            page.on("console", remember_console)
             # The transcript's stamp is the server's turn time, so the
             # browser clock alone cannot pin it; the fixed label is the one
             # clock the frame shows. The clock itself runs one hour ahead of
@@ -1382,6 +1399,12 @@ def capture(out: Path, shots: Collection[str] | None = None) -> list[Path]:
             local_endpoint = _route_model(api, vendor)
 
             written.extend(_capture(page, out, vendor, api, local_endpoint, shots=shots))
+    except Exception:
+        if browser_errors:
+            print("browser errors during the capture:", file=sys.stderr)
+            for error in browser_errors:
+                print(f"  {error}", file=sys.stderr)
+        raise
     finally:
         # The shared Vite server outlives a pytest module by design; this
         # one-shot recipe must not leave it behind when a frame fails.
