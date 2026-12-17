@@ -99,11 +99,13 @@ Each failure below applies the standing rules — Owner:
 - The scoped re-review reads only the diff A→B plus the findings it answers —
   one re-review, at most. Do not re-read tree B as a whole or repeat a finding
   already posted.
-- The change commits only after this review is green. The implementer ran
-  `just verify` once before the first review; after fixes, only the gate covering
-  each fixed path is owed (`just check` for code, the capability's E2E file or
-  test file for a UI or logic path, the static checks for prose alone), not a
-  second full `just verify`.
+- The change commits only after this review is green. Before the first review,
+  the implementer runs the [targeted local checks](TESTING.md#local-feedback),
+  including the existing capability E2E leg that proves the change. After fixes,
+  rerun the checks that cover each fixed path (`just check` for code, the
+  capability's E2E file or test file for a UI or logic path, the static checks
+  for prose alone). The full suites and the build are required in PR CI rather
+  than as a local review prerequisite.
 - Evidence lives in `.superpowers/sdd/lane-b-<slug>/` — tree hashes A and B, the
   diff A→B, exact commands and output, review, fix round, re-review — and is not
   committed.

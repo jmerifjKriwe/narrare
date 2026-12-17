@@ -4307,6 +4307,81 @@
         "title": "ModelUpdate",
         "type": "object"
       },
+      "ModelUsage": {
+        "description": "One model's measures under one provider kind, tokens and cost included.",
+        "properties": {
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "errors": {
+            "title": "Errors",
+            "type": "integer"
+          },
+          "input_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Tokens"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
+          },
+          "priced_calls": {
+            "title": "Priced Calls",
+            "type": "integer"
+          },
+          "provider_kind": {
+            "title": "Provider Kind",
+            "type": "string"
+          },
+          "unpriced_calls": {
+            "title": "Unpriced Calls",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "calls",
+          "errors",
+          "input_tokens",
+          "output_tokens",
+          "cost_usd",
+          "priced_calls",
+          "unpriced_calls",
+          "model",
+          "provider_kind"
+        ],
+        "title": "ModelUsage",
+        "type": "object"
+      },
       "NormalizationRead": {
         "description": "One construct the content profile changed on import, and what it became.\n\n`file` is the archive-side path, `surface` names the profile (`scene` or\n`entity`), and `construct`/`action` are the pipeline's stable keys.",
         "properties": {
@@ -5569,6 +5644,198 @@
           "detail"
         ],
         "title": "PromptRefusalBody",
+        "type": "object"
+      },
+      "PromptRevisionCompare": {
+        "description": "Two revisions side by side, in the order the caller asked.",
+        "properties": {
+          "first": {
+            "$ref": "#/components/schemas/PromptRevisionText"
+          },
+          "second": {
+            "$ref": "#/components/schemas/PromptRevisionText"
+          }
+        },
+        "required": [
+          "first",
+          "second"
+        ],
+        "title": "PromptRevisionCompare",
+        "type": "object"
+      },
+      "PromptRevisionSummary": {
+        "description": "One stored revision without its text: the history list's row.\n\n``is_active`` names the revision whose text the scope currently\nsaves — the newest one, and only while its content is the override\nin force. ``restored_from`` is set on a restore's own new revision.\n``novel_id``/``series_id`` name the revision's own scope: a novel's,\na series', or neither for the global tier.",
+        "properties": {
+          "content_hash": {
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "novel_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Novel Id"
+          },
+          "prompt_key": {
+            "title": "Prompt Key",
+            "type": "string"
+          },
+          "restored_from": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Restored From"
+          },
+          "series_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Id"
+          },
+          "source": {
+            "enum": [
+              "save",
+              "restore",
+              "backfill"
+            ],
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "prompt_key",
+          "novel_id",
+          "series_id",
+          "content_hash",
+          "source",
+          "restored_from",
+          "created_at",
+          "is_active"
+        ],
+        "title": "PromptRevisionSummary",
+        "type": "object"
+      },
+      "PromptRevisionText": {
+        "description": "One revision with its full text, for the compare read.",
+        "properties": {
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "content_hash": {
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "novel_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Novel Id"
+          },
+          "prompt_key": {
+            "title": "Prompt Key",
+            "type": "string"
+          },
+          "restored_from": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Restored From"
+          },
+          "series_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Id"
+          },
+          "source": {
+            "enum": [
+              "save",
+              "restore",
+              "backfill"
+            ],
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "prompt_key",
+          "novel_id",
+          "series_id",
+          "content_hash",
+          "source",
+          "restored_from",
+          "created_at",
+          "is_active",
+          "content"
+        ],
+        "title": "PromptRevisionText",
         "type": "object"
       },
       "PromptSave": {
@@ -10377,6 +10644,76 @@
         "title": "TaskEffectiveRead",
         "type": "object"
       },
+      "TaskUsage": {
+        "description": "One task key's measures, tokens and cost included.",
+        "properties": {
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "errors": {
+            "title": "Errors",
+            "type": "integer"
+          },
+          "input_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Tokens"
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
+          },
+          "priced_calls": {
+            "title": "Priced Calls",
+            "type": "integer"
+          },
+          "task_key": {
+            "title": "Task Key",
+            "type": "string"
+          },
+          "unpriced_calls": {
+            "title": "Unpriced Calls",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "calls",
+          "errors",
+          "input_tokens",
+          "output_tokens",
+          "cost_usd",
+          "priced_calls",
+          "unpriced_calls",
+          "task_key"
+        ],
+        "title": "TaskUsage",
+        "type": "object"
+      },
       "TimelineEventCreate": {
         "description": "The POST body: one event on the novel's timeline.\n\nThe body carries no timestamps: those are the server's own. ``position``\nis the manual order (null leaves the event unordered, listed last);\n``date_label`` is the optional free-text date; ``character_names`` are\nfree-text names for now — no KB linkage in this slice.",
         "properties": {
@@ -10877,6 +11214,105 @@
           "latency_ms"
         ],
         "title": "UsageRead",
+        "type": "object"
+      },
+      "UsageSummary": {
+        "description": "The summary payload: the period, its totals and the grouped rows.\n\nTotals are summed in Python from the by-task groups, so\n``sum(by_task.calls) == totals.calls`` holds by construction. Both\ngroupings come from the one statement that reads them, so they\npartition the same snapshot and ``sum(by_model.calls) == totals.calls``\nholds likewise (never by a second read racing a committing call).",
+        "properties": {
+          "by_model": {
+            "items": {
+              "$ref": "#/components/schemas/ModelUsage"
+            },
+            "title": "By Model",
+            "type": "array"
+          },
+          "by_task": {
+            "items": {
+              "$ref": "#/components/schemas/TaskUsage"
+            },
+            "title": "By Task",
+            "type": "array"
+          },
+          "period_days": {
+            "title": "Period Days",
+            "type": "integer"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/UsageTotals"
+          }
+        },
+        "required": [
+          "period_days",
+          "totals",
+          "by_task",
+          "by_model"
+        ],
+        "title": "UsageSummary",
+        "type": "object"
+      },
+      "UsageTotals": {
+        "description": "One aggregate's measures: calls and errors always count; tokens and\ncost are NULL when no counted call reported them.",
+        "properties": {
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "errors": {
+            "title": "Errors",
+            "type": "integer"
+          },
+          "input_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Tokens"
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
+          },
+          "priced_calls": {
+            "title": "Priced Calls",
+            "type": "integer"
+          },
+          "unpriced_calls": {
+            "title": "Unpriced Calls",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "calls",
+          "errors",
+          "input_tokens",
+          "output_tokens",
+          "cost_usd",
+          "priced_calls",
+          "unpriced_calls"
+        ],
+        "title": "UsageTotals",
         "type": "object"
       },
       "ValidationBody": {
@@ -14634,6 +15070,56 @@
         ]
       }
     },
+    "/api/llm-calls/summary": {
+      "get": {
+        "description": "Return the caller's model-call totals and per-task/per-model spend.",
+        "operationId": "get_usage_summary_api_llm_calls_summary_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "enum": [
+                0,
+                7,
+                30,
+                90
+              ],
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Usage Summary",
+        "tags": [
+          "llm-calls"
+        ]
+      }
+    },
     "/api/notes": {
       "get": {
         "description": "List the owner's notes, newest first, under the type/tag/text filters.\n\nThe text filter is a plain substring search over body and title — no\nprovider is involved, so an unconfigured instance searches the same way.",
@@ -16337,6 +16823,260 @@
           }
         },
         "summary": "Preview Prompt",
+        "tags": [
+          "prompts"
+        ]
+      }
+    },
+    "/api/prompts/{key}/revisions": {
+      "get": {
+        "description": "One scope's revision history, newest first, summaries only.",
+        "operationId": "list_prompt_revisions_api_prompts__key__revisions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "novel_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Novel Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "series_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Series Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PromptRevisionSummary"
+                  },
+                  "title": "Response List Prompt Revisions Api Prompts  Key  Revisions Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptKeyNotFound"
+                }
+              }
+            },
+            "description": "No bundled prompt carries this key."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PromptRefusalBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationBody"
+                    }
+                  ],
+                  "title": "Response 422 List Prompt Revisions Api Prompts  Key  Revisions Get"
+                }
+              }
+            },
+            "description": "Refused by name — or the request failed validation."
+          }
+        },
+        "summary": "List Prompt Revisions",
+        "tags": [
+          "prompts"
+        ]
+      }
+    },
+    "/api/prompts/{key}/revisions/compare": {
+      "get": {
+        "description": "Two revisions of one scope with their texts, in asking order.",
+        "operationId": "compare_prompt_revisions_api_prompts__key__revisions_compare_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "From",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "To",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptRevisionCompare"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptKeyNotFound"
+                }
+              }
+            },
+            "description": "No bundled prompt carries this key."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PromptRefusalBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationBody"
+                    }
+                  ],
+                  "title": "Response 422 Compare Prompt Revisions Api Prompts  Key  Revisions Compare Get"
+                }
+              }
+            },
+            "description": "Refused by name — or the request failed validation."
+          }
+        },
+        "summary": "Compare Prompt Revisions",
+        "tags": [
+          "prompts"
+        ]
+      }
+    },
+    "/api/prompts/{key}/revisions/{revision_id}/restore": {
+      "post": {
+        "description": "Write the revision back as the scope's override; the fresh detail answers.",
+        "operationId": "restore_prompt_revision_api_prompts__key__revisions__revision_id__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "revision_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Revision Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptKeyNotFound"
+                }
+              }
+            },
+            "description": "No bundled prompt carries this key."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PromptRefusalBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationBody"
+                    }
+                  ],
+                  "title": "Response 422 Restore Prompt Revision Api Prompts  Key  Revisions  Revision Id  Restore Post"
+                }
+              }
+            },
+            "description": "Refused by name — or the request failed validation."
+          }
+        },
+        "summary": "Restore Prompt Revision",
         "tags": [
           "prompts"
         ]

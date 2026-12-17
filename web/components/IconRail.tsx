@@ -184,8 +184,9 @@ export function IconRail({
       ),
   });
   // The Einstellungen door's active face: the settings area is matched — the
-  // hub and its two subpages (#981) are one location (the route ids, never a
-  // parsed pathname — the chrome's own discipline). One area, three surfaces.
+  // hub and its three subpages (#981, Usage with contract 2.8) are one location
+  // (the route ids, never a parsed pathname — the chrome's own discipline).
+  // One area, four surfaces.
   // The statistics page (#1037): writing's second shelf surface. The shelf
   // door marks the writing area there by its path, as the shelf door itself
   // is exact — the top bar's statistics face reads the same path.
@@ -196,7 +197,8 @@ export function IconRail({
         (match) =>
           match.routeId === "/settings" ||
           match.routeId === "/settings/ai-regeln" ||
-          match.routeId === "/settings/prompts",
+          match.routeId === "/settings/prompts" ||
+          match.routeId === "/settings/usage",
       ),
   });
 

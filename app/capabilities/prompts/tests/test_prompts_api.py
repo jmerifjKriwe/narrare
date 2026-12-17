@@ -9,13 +9,13 @@ land, the loser as the update, never a 500.
 """
 
 import asyncio
-from contextlib import suppress
-from typing import TYPE_CHECKING
-from uuid import UUID
+from time import monotonic
+from typing import TYPE_CHECKING, Any
+from uuid import UUID, uuid4
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import text
+from sqlalchemy import select, text
 
 from app.api.main import app
 from app.capabilities.prompts.service import (
@@ -30,9 +30,17 @@ from app.kernel.contracts.models import Novel
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
 from app.kernel.prompts import get_registry
-from app.kernel.prompts.models import PromptTemplateRepository
+from app.kernel.prompts.models import (
+    PromptRevision,
+    PromptRevisionRepository,
+    PromptTemplate,
+    PromptTemplateRepository,
+    content_hash,
+)
 
 if TYPE_CHECKING:
+    from datetime import datetime
+
     from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.timeout(30)
@@ -431,27 +439,33 @@ async def test_a_novel_id_of_another_user_is_a_named_422() -> None:
 # --- the atomic upsert ------------------------------------------------------
 
 
-async def test_two_saves_racing_on_an_empty_scope_both_land(
-    monkeypatch: pytest.MonkeyPatch,
+async def _waiting_advisory_locks() -> int:
+    """The advisory locks some transaction is waiting for right now."""
+    async with Session() as session:
+        waiting = await session.scalar(
+            text("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted")
+        )
+    return int(waiting or 0)
+
+
+async def _race_two_saves(
+    monkeypatch: pytest.MonkeyPatch, *, before: str | None, held: str, blocked: str
 ) -> None:
-    """The stale-read window: the loser of the read lands as the update, never a 500.
+    """Freeze one save right after its scope read while a sibling save starts.
 
-    The loser's scope read is held on its empty result — provably, before the
-    sibling may save — and released only after the sibling's commit; the save
-    must then still land, one row, no ``IntegrityError``. The atomic upsert
-    issues no scope read at all, so on it the hold never engages (the wait
-    times out quietly) and the two saves simply land one after the other —
-    the assertion is theirs either way. Real ASGI requests serialize too
-    narrowly to hit this window on demand, so the read is held, the way the
-    settings suite freezes its create race.
+    The frozen session has taken the scope's advisory lock and read the
+    override; the sibling's save then has to wait on that lock — observed in
+    ``pg_locks`` — and resumes on the committed text once the frozen save
+    lands. Real ASGI requests serialize too narrowly to hit this window on
+    demand, so the read is held, the way the settings suite freezes its
+    create race.
     """
-
     from app.kernel.prompts.models import PromptTemplateRepository
 
-    original_row = PromptTemplateRepository._row  # pyright: ignore[reportPrivateUsage]  the frozen read is the seam the old save read through
-    stale_sessions: list[AsyncSession] = []
+    original_row = PromptTemplateRepository._row  # pyright: ignore[reportPrivateUsage]  the frozen read is the seam the save reads through
+    frozen: list[AsyncSession] = []
     read_held = asyncio.Event()
-    sibling_done = asyncio.Event()
+    release = asyncio.Event()
 
     async def held_row(
         self: PromptTemplateRepository,
@@ -462,31 +476,448 @@ async def test_two_saves_racing_on_an_empty_scope_both_land(
         fresh: bool = False,
     ) -> object:
         snapshot = await original_row(self, prompt_key, novel_id, series_id=series_id, fresh=fresh)
-        if stale_sessions and self.session is stale_sessions[0] and snapshot is None:
-            # Only the stale read waits: the atomic save's re-read after its
-            # upsert already sees a row and must pass through untouched.
+        if frozen and self.session is frozen[0] and not read_held.is_set():
+            # Only the frozen save's first read waits; its re-read after the
+            # upsert already stands past the decision.
             read_held.set()
-            await sibling_done.wait()
+            await release.wait()
         return snapshot
 
     monkeypatch.setattr(PromptTemplateRepository, "_row", held_row)
 
-    async with Session() as stale, Session() as sibling:
-        stale_sessions.append(stale)
-        stale_save = asyncio.create_task(
-            PromptService(stale, LOCAL_USER_ID).save(CONTINUATION, "the stale save", None)
+    if before is not None:
+        async with Session() as seed:
+            await PromptService(seed, LOCAL_USER_ID).save(CONTINUATION, before, None)
+
+    async with Session() as first, Session() as second:
+        frozen.append(first)
+        first_save = asyncio.create_task(
+            PromptService(first, LOCAL_USER_ID).save(CONTINUATION, held, None)
         )
-        # No read, no window: on the atomic upsert the hold never engages
-        # and the wait times out quietly.
-        with suppress(TimeoutError):
-            await asyncio.wait_for(read_held.wait(), 1)
-        await PromptService(sibling, LOCAL_USER_ID).save(CONTINUATION, "the fresh save", None)
-        sibling_done.set()
-        await asyncio.wait_for(stale_save, 10)
+        await asyncio.wait_for(read_held.wait(), 5)
+        second_save = asyncio.create_task(
+            PromptService(second, LOCAL_USER_ID).save(CONTINUATION, blocked, None)
+        )
+        deadline = monotonic() + 5
+        while await _waiting_advisory_locks() == 0:
+            assert monotonic() < deadline, "the sibling save never waited on the scope lock"
+            await asyncio.sleep(0.05)
+        assert not second_save.done()  # held at the lock, not merely slow
+        release.set()
+        await asyncio.wait_for(first_save, 10)
+        await asyncio.wait_for(second_save, 10)
+
+
+async def _revision_contents() -> list[str]:
+    """The continuation key's global revision texts, newest first.
+
+    The history list leaves the texts unloaded, so this reads them itself.
+    """
+    async with Session() as session:
+        rows = await session.scalars(
+            select(PromptRevision.content)
+            .where(
+                PromptRevision.user_id == LOCAL_USER_ID,
+                PromptRevision.prompt_key == CONTINUATION,
+                PromptRevision.novel_id.is_(None),
+            )
+            .order_by(PromptRevision.created_at.desc(), PromptRevision.id.desc())
+        )
+    return list(rows.all())
+
+
+async def test_two_saves_racing_on_an_empty_scope_land_in_order_and_leave_two_revisions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Both saves land — one row, never a 500 — each change with its revision.
+
+    The second save waits for the first one's commit and lands as the
+    update, so the final row is the later save's, deterministically.
+    """
+    await _race_two_saves(
+        monkeypatch, before=None, held="the first save", blocked="the second save"
+    )
 
     rows = await _rows()
     assert len(rows) == 1
-    assert rows[0][2] in ("the stale save", "the fresh save")
+    assert rows[0][2] == "the second save"
+    assert await _revision_contents() == ["the second save", "the first save"]
+
+
+async def test_a_save_that_reverts_a_racing_change_leaves_its_revision(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A save writing the text it read must still record the change it makes.
+
+    Both saves read ``start``; the frozen one commits ``held`` first. The
+    sibling writes ``start`` again — a real change against the committed
+    text — and its revision must exist, or the history ends at ``held``
+    with no active entry.
+    """
+    await _race_two_saves(monkeypatch, before="start", held="held", blocked="start")
+
+    rows = await _rows()
+    assert rows[0][2] == "start"
+    assert await _revision_contents() == ["start", "held", "start"]
+
+
+async def test_racing_saves_of_the_same_text_leave_one_new_revision(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The second save finds its own text already in force: nothing to record."""
+    await _race_two_saves(monkeypatch, before="start", held="held", blocked="held")
+
+    assert await _revision_contents() == ["held", "start"]
+
+
+# --- revision history: list, compare, restore ------------------------------
+
+
+async def _list_revisions(
+    client: AsyncClient, novel_id: UUID | None = None, series_id: UUID | None = None
+) -> list[dict[str, Any]]:
+    """The scope's revision summaries, in wire order: a novel's, a series', or the global tier's."""
+    scope: dict[str, str] = {}
+    if novel_id is not None:
+        scope["novel_id"] = str(novel_id)
+    if series_id is not None:
+        scope["series_id"] = str(series_id)
+    response = await client.get(f"/api/prompts/{CONTINUATION}/revisions", params=scope or None)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+async def _put(client: AsyncClient, content: str, novel_id: UUID | None = None) -> None:
+    """One valid global-or-novel save of the continuation key."""
+    payload: dict[str, object] = {"content": content}
+    if novel_id is not None:
+        payload["novel_id"] = str(novel_id)
+    saved = await client.put(f"/api/prompts/{CONTINUATION}", json=payload)
+    assert saved.status_code == 200, saved.text
+
+
+async def test_revisions_list_summaries_newest_first_without_content() -> None:
+    """Two saves list two summaries, newest first, active marked, no text leaked."""
+    async with _client() as client:
+        await _put(client, "First: {{ tail }}")
+        await _put(client, "Second: {{ tail }}")
+        summaries = await _list_revisions(client)
+        assert len(summaries) == 2
+        newest, oldest = summaries
+        assert newest["content_hash"] == content_hash("Second: {{ tail }}")
+        assert oldest["content_hash"] == content_hash("First: {{ tail }}")
+        assert newest["source"] == oldest["source"] == "save"
+        assert newest["is_active"] is True
+        assert oldest["is_active"] is False
+        assert newest["restored_from"] is None
+        assert "content" not in newest
+
+        deleted = await client.delete(f"/api/prompts/{CONTINUATION}")
+        assert deleted.status_code == 204
+        after_reset = await _list_revisions(client)
+        assert [row["content_hash"] for row in after_reset] == [
+            newest["content_hash"],
+            oldest["content_hash"],
+        ]
+        assert all(row["is_active"] is False for row in after_reset)
+
+
+async def test_revisions_are_user_and_scope_scoped() -> None:
+    """Another user's revisions never list; the novel tier lists its own only."""
+    novel_id = await _novel()
+    other = UUID("00000000-0000-0000-0000-000000000003")
+    await seed_user(other)
+    async with Session() as session:
+        await PromptRevisionRepository(session, other).record(
+            CONTINUATION, "Foreign: {{ tail }}", "save"
+        )
+        await session.commit()
+
+    async with _client() as client:
+        await _put(client, "Global: {{ tail }}")
+        await _put(client, "Novel: {{ tail }}", novel_id)
+        global_rows = await _list_revisions(client)
+        assert [row["content_hash"] for row in global_rows] == [content_hash("Global: {{ tail }}")]
+        novel_rows = await _list_revisions(client, novel_id)
+        assert [row["content_hash"] for row in novel_rows] == [content_hash("Novel: {{ tail }}")]
+        assert novel_rows[0]["novel_id"] == str(novel_id)
+
+
+async def test_a_series_override_keeps_its_history_in_the_series_scope() -> None:
+    """Series saves list, restore and outlive their reset in the series scope only.
+
+    The series revision answers with ``series_id`` and no novel; the
+    global tier's history does not list it; restoring writes the series
+    tier back, also after the series reset; and a revision of the global
+    tier does not compare against one of the series tier.
+    """
+    series_id = await _series()
+    async with _client() as client:
+        first = "Series one: {{ novel_title }}"
+        second = "Series two: {{ novel_title }}"
+        for text in (first, second):
+            saved = await client.put(
+                f"/api/prompts/{CONTINUATION}",
+                json={"content": text, "series_id": str(series_id)},
+            )
+            assert saved.status_code == 200, saved.text
+        series_rows = await _list_revisions(client, series_id=series_id)
+        assert [row["content_hash"] for row in series_rows] == [
+            content_hash(second),
+            content_hash(first),
+        ]
+        assert all(
+            row["series_id"] == str(series_id) and row["novel_id"] is None for row in series_rows
+        )
+        assert await _list_revisions(client) == []
+
+        older = series_rows[1]["id"]
+        restored = await client.post(f"/api/prompts/{CONTINUATION}/revisions/{older}/restore")
+        assert restored.status_code == 200, restored.text
+        assert restored.json()["override"] == {"scope": "series", "content": first}
+
+        reset = await client.delete(
+            f"/api/prompts/{CONTINUATION}", params={"series_id": str(series_id)}
+        )
+        assert reset.status_code == 204
+        assert len(await _list_revisions(client, series_id=series_id)) == 3
+        restored = await client.post(f"/api/prompts/{CONTINUATION}/revisions/{older}/restore")
+        assert restored.status_code == 200, restored.text
+        assert restored.json()["override"]["scope"] == "series"
+
+        await _put(client, "Global: {{ tail }}")
+        global_id = (await _list_revisions(client))[0]["id"]
+        crossed = await client.get(
+            f"/api/prompts/{CONTINUATION}/revisions/compare",
+            params={"from": global_id, "to": older},
+        )
+        assert crossed.status_code == 422
+        assert crossed.json()["detail"]["reason"] == "revision-scope"
+
+
+async def test_compare_returns_both_texts_in_parameter_order() -> None:
+    """from/to answer as first/second — the order the caller asked in."""
+    async with _client() as client:
+        await _put(client, "First: {{ tail }}")
+        await _put(client, "Second: {{ tail }}")
+        summaries = await _list_revisions(client)
+        newest, oldest = summaries
+        compared = await client.get(
+            f"/api/prompts/{CONTINUATION}/revisions/compare",
+            params={"from": oldest["id"], "to": newest["id"]},
+        )
+        assert compared.status_code == 200, compared.text
+        body = compared.json()
+        assert body["first"]["content"] == "First: {{ tail }}"
+        assert body["second"]["content"] == "Second: {{ tail }}"
+        assert body["first"]["id"] == oldest["id"]
+
+
+async def test_compare_refuses_other_scope_and_unknown_or_foreign_ids() -> None:
+    """Cross-scope compare is the named 422; unknown and foreign ids are 404."""
+    novel_id = await _novel()
+    other = UUID("00000000-0000-0000-0000-000000000004")
+    await seed_user(other)
+    async with Session() as session:
+        foreign = await PromptRevisionRepository(session, other).record(
+            CONTINUATION, "Foreign: {{ tail }}", "save"
+        )
+        foreign_id = foreign.id
+        await session.commit()
+
+    async with _client() as client:
+        await _put(client, "Global: {{ tail }}")
+        await _put(client, "Novel: {{ tail }}", novel_id)
+        global_id = (await _list_revisions(client))[0]["id"]
+        novel_rev_id = (await _list_revisions(client, novel_id))[0]["id"]
+
+        crossed = await client.get(
+            f"/api/prompts/{CONTINUATION}/revisions/compare",
+            params={"from": global_id, "to": novel_rev_id},
+        )
+        assert crossed.status_code == 422
+        assert crossed.json()["detail"]["reason"] == "revision-scope"
+
+        unknown = await client.get(
+            f"/api/prompts/{CONTINUATION}/revisions/compare",
+            params={"from": global_id, "to": str(uuid4())},
+        )
+        assert unknown.status_code == 404
+
+        foreign_compare = await client.get(
+            f"/api/prompts/{CONTINUATION}/revisions/compare",
+            params={"from": global_id, "to": str(foreign_id)},
+        )
+        assert foreign_compare.status_code == 404
+
+        foreign_restore = await client.post(
+            f"/api/prompts/{CONTINUATION}/revisions/{foreign_id}/restore"
+        )
+        assert foreign_restore.status_code == 404
+
+
+async def test_restore_creates_a_new_revision_with_provenance() -> None:
+    """Restoring the older text writes it back and stamps the new revision."""
+    async with _client() as client:
+        await _put(client, "First: {{ tail }}")
+        await _put(client, "Second: {{ tail }}")
+        summaries = await _list_revisions(client)
+        newest, oldest = summaries
+
+        restored = await client.post(
+            f"/api/prompts/{CONTINUATION}/revisions/{oldest['id']}/restore"
+        )
+        assert restored.status_code == 200, restored.text
+        assert restored.json()["effective_content"] == "First: {{ tail }}"
+
+        after = await _list_revisions(client)
+        assert len(after) == 3
+        assert after[0]["source"] == "restore"
+        assert after[0]["restored_from"] == oldest["id"]
+        assert after[0]["content_hash"] == oldest["content_hash"]
+        assert after[0]["is_active"] is True
+        assert after[1]["id"] == newest["id"]
+
+
+async def test_restore_after_reset_recreates_the_override() -> None:
+    """Reset removes the row, not the history: the revision restores it."""
+    async with _client() as client:
+        await _put(client, "Kept: {{ tail }}")
+        revision_id = (await _list_revisions(client))[0]["id"]
+        deleted = await client.delete(f"/api/prompts/{CONTINUATION}")
+        assert deleted.status_code == 204
+        restored = await client.post(f"/api/prompts/{CONTINUATION}/revisions/{revision_id}/restore")
+        assert restored.status_code == 200, restored.text
+        assert restored.json()["override"] == {"scope": "global", "content": "Kept: {{ tail }}"}
+
+
+async def test_restore_of_now_invalid_text_is_refused_and_changes_nothing() -> None:
+    """A revision seeding invalid text restores through the gate — and is refused.
+
+    The invalid revision is seeded directly (the API could never have
+    accepted it): restore must run the same validation as save, refuse
+    by name, and leave the current override and the history untouched.
+    """
+    async with Session() as session:
+        invalid = await PromptRevisionRepository(session, LOCAL_USER_ID).record(
+            CONTINUATION, "Hello {{ nope }}", "save"
+        )
+        invalid_id = invalid.id
+        await session.commit()
+
+    async with _client() as client:
+        await _put(client, "Current: {{ tail }}")
+        before = await _list_revisions(client)
+        refused = await client.post(f"/api/prompts/{CONTINUATION}/revisions/{invalid_id}/restore")
+        assert refused.status_code == 422
+        assert refused.json()["detail"]["reason"] == "undefined-variable"
+        detail = await client.get(f"/api/prompts/{CONTINUATION}")
+        assert detail.json()["effective_content"] == "Current: {{ tail }}"
+        assert await _list_revisions(client) == before
+
+
+async def test_restore_of_current_content_is_a_noop() -> None:
+    """Restoring the text already in force adds no revision."""
+    async with _client() as client:
+        await _put(client, "Only: {{ tail }}")
+        revision_id = (await _list_revisions(client))[0]["id"]
+        restored = await client.post(f"/api/prompts/{CONTINUATION}/revisions/{revision_id}/restore")
+        assert restored.status_code == 200, restored.text
+        assert len(await _list_revisions(client)) == 1
+
+
+async def _override_updated_at() -> datetime | None:
+    """The global override row's last write time."""
+    async with Session() as session:
+        return await session.scalar(
+            text(
+                "SELECT updated_at FROM prompt_templates "
+                "WHERE prompt_key = :key AND novel_id IS NULL"
+            ),
+            {"key": CONTINUATION},
+        )
+
+
+async def test_restoring_the_text_in_force_writes_nothing() -> None:
+    """The identical restore is a true no-op: the override's timestamp stays."""
+    async with _client() as client:
+        await _put(client, "Only: {{ tail }}")
+        before = await _override_updated_at()
+        revision_id = (await _list_revisions(client))[0]["id"]
+
+        restored = await client.post(f"/api/prompts/{CONTINUATION}/revisions/{revision_id}/restore")
+        assert restored.status_code == 200, restored.text
+        assert await _override_updated_at() == before
+        assert len(await _list_revisions(client)) == 1
+
+
+async def test_restoring_the_text_in_force_runs_no_gate() -> None:
+    """A revision equal to the override needs no validation: nothing changes.
+
+    The in-force text is seeded the way an older rule set allowed it (the
+    API could not save it today). Restoring its own revision must not run
+    the gate against a text nobody changes — the no-op answers the current
+    detail.
+    """
+    stale = "Hello {{ nope }}"
+    async with Session() as session:
+        session.add(
+            PromptTemplate(
+                user_id=LOCAL_USER_ID,
+                novel_id=None,
+                prompt_key=CONTINUATION,
+                content=stale,
+            )
+        )
+        stale_revision = await PromptRevisionRepository(session, LOCAL_USER_ID).record(
+            CONTINUATION, stale, "save"
+        )
+        stale_id = stale_revision.id
+        await session.commit()
+
+    async with _client() as client:
+        restored = await client.post(f"/api/prompts/{CONTINUATION}/revisions/{stale_id}/restore")
+        assert restored.status_code == 200, restored.text
+        assert restored.json()["effective_content"] == stale
+        assert len(await _list_revisions(client)) == 1
+
+
+async def test_restore_and_compare_under_another_key_read_as_not_found() -> None:
+    """A revision of one key addressed under another key is a 404, never a write.
+
+    The cross-key ruling (spec §6: addressed under a different key reads
+    as not found) guards the restore path in particular: without it, one
+    key's text would validate under another key's rules and land as that
+    key's override.
+    """
+    async with _client() as client:
+        await _put(client, "First: {{ tail }}")
+        revision_id = (await _list_revisions(client))[0]["id"]
+
+        restored = await client.post(f"/api/prompts/{CHAT}/revisions/{revision_id}/restore")
+        assert restored.status_code == 404
+
+        compared = await client.get(
+            f"/api/prompts/{CHAT}/revisions/compare",
+            params={"from": revision_id, "to": revision_id},
+        )
+        assert compared.status_code == 404
+
+        chat = await client.get(f"/api/prompts/{CHAT}")
+        assert chat.json()["override"] is None
+
+
+async def test_compare_a_revision_against_itself_is_refused() -> None:
+    """Comparing a revision with itself is the named revision-scope 422."""
+    async with _client() as client:
+        await _put(client, "Only: {{ tail }}")
+        revision_id = (await _list_revisions(client))[0]["id"]
+        compared = await client.get(
+            f"/api/prompts/{CONTINUATION}/revisions/compare",
+            params={"from": revision_id, "to": revision_id},
+        )
+        assert compared.status_code == 422
+        assert compared.json()["detail"]["reason"] == "revision-scope"
 
 
 # --- the series tier (Contract 2.6 Task 5) ----------------------------------

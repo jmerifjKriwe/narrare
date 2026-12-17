@@ -722,7 +722,13 @@ class ConsistencyFindingRepository(ScopedRepository[ConsistencyFinding]):
 
 class UsageFacts(NamedTuple):
     """One run's aggregated audit figures, before the read schema (the
-    kernel-liftable shape contract 2.8 reuses, design section 9)."""
+    kernel-liftable shape contract 2.8 reuses, design section 9).
+
+    priced_calls and unpriced_calls are factual coverage counts over
+    cost_usd, returned alongside the sum in both readings (see
+    usage_facts_for); they default to 0 so the existing positional
+    constructions stay valid.
+    """
 
     calls: int
     errors: int
@@ -730,6 +736,8 @@ class UsageFacts(NamedTuple):
     output_tokens: int | None
     cost_usd: float | None
     latency_ms: int | None
+    priced_calls: int = 0
+    unpriced_calls: int = 0
 
 
 class FindingRefFacts(NamedTuple):
@@ -901,29 +909,48 @@ async def calls_for_runs(
     return [RunCallFacts(*row) for row in rows]
 
 
-def _sum_or_none[T](values: Sequence[T | None]) -> int | float | None:
-    """The sum when every counted call reported the figure, else NULL —
-    unknown is never read as zero (design section 6.3)."""
-    if not values or any(value is None for value in values):
+def _sum_or_none[T](values: Sequence[T | None], *, strict: bool = True) -> int | float | None:
+    """The sum over the reported values, else NULL.
+
+    Strict (the default, design section 6.3): every counted call must
+    have reported the figure, else NULL — unknown is never read as zero.
+    Non-strict (contract 2.8's settled O2 reading): the known values sum,
+    and NULL answers only when no call reported the figure at all.
+    """
+    if strict:
+        if not values or any(value is None for value in values):
+            return None
+        return sum(values)  # type: ignore[operator]
+    known = [value for value in values if value is not None]
+    if not known:
         return None
-    return sum(values)  # type: ignore[operator]
+    return sum(known)  # type: ignore[operator]
 
 
 async def usage_for_runs(
     session: AsyncSession,
     user_id: UUID,
     pairs: Sequence[tuple[UUID, UUID | None]],
+    *,
+    strict: bool = True,
 ) -> dict[UUID, UsageFacts]:
     """One usage record per run, derived from the audit in a single read:
     calls counted once under the section 6.3 predicate, errors are rows
-    recorded as failed, and each figure sums only when every counted call
-    reported it."""
+    recorded as failed, and each figure sums under the ``strict``
+    reading (see _sum_or_none): strict (the default) nulls the figure
+    when any counted call lacks it; ``strict=False`` sums the known
+    values (contract 2.8's O2 reading). The priced / unpriced coverage
+    counts are factual and returned alongside the cost sum in both
+    readings."""
     calls = await calls_for_runs(session, user_id, pairs)
-    return facts_for_calls(pairs, calls)
+    return facts_for_calls(pairs, calls, strict=strict)
 
 
 def facts_for_calls(
-    pairs: Sequence[tuple[UUID, UUID | None]], calls: Sequence[RunCallFacts]
+    pairs: Sequence[tuple[UUID, UUID | None]],
+    calls: Sequence[RunCallFacts],
+    *,
+    strict: bool = True,
 ) -> dict[UUID, UsageFacts]:
     """Attribute already-loaded call facts to their runs (the section 6.3
     predicate, applied in memory) and total each run's usage record. The
@@ -941,16 +968,21 @@ def facts_for_calls(
                 if job_id == call.job_id and call.run_id is None:
                     by_run[run_id].append(call)
                     break
-    return {run_id: usage_facts_for(rows) for run_id, rows in by_run.items()}
+    return {run_id: usage_facts_for(rows, strict=strict) for run_id, rows in by_run.items()}
 
 
-def usage_facts_for(rows: Sequence[RunCallFacts]) -> UsageFacts:
-    """One run's usage record from its attributed call facts: a figure
-    sums only when every counted call reported it, else NULL (never 0)."""
-    input_tokens = _sum_or_none([row.input_tokens for row in rows])
-    output_tokens = _sum_or_none([row.output_tokens for row in rows])
-    cost = _sum_or_none([row.cost_usd for row in rows])
-    latency = _sum_or_none([row.latency_ms for row in rows])
+def usage_facts_for(rows: Sequence[RunCallFacts], *, strict: bool = True) -> UsageFacts:
+    """One run's usage record from its attributed call facts, summed under
+    the ``strict`` reading (see _sum_or_none): strict (the default)
+    nulls the figure when any counted call lacks it; ``strict=False``
+    sums the known values (contract 2.8's O2 reading). The priced /
+    unpriced coverage counts for cost_usd are factual and are returned
+    alongside the sum in both readings, strict or not."""
+    input_tokens = _sum_or_none([row.input_tokens for row in rows], strict=strict)
+    output_tokens = _sum_or_none([row.output_tokens for row in rows], strict=strict)
+    cost = _sum_or_none([row.cost_usd for row in rows], strict=strict)
+    latency = _sum_or_none([row.latency_ms for row in rows], strict=strict)
+    priced_calls = sum(1 for row in rows if row.cost_usd is not None)
     return UsageFacts(
         calls=len(rows),
         errors=sum(1 for row in rows if row.status != "ok" or row.error_code is not None),
@@ -958,14 +990,21 @@ def usage_facts_for(rows: Sequence[RunCallFacts]) -> UsageFacts:
         output_tokens=output_tokens if isinstance(output_tokens, int) else None,
         cost_usd=float(cost) if cost is not None else None,
         latency_ms=latency if isinstance(latency, int) else None,
+        priced_calls=priced_calls,
+        unpriced_calls=len(rows) - priced_calls,
     )
 
 
 async def usage_for_run(
-    session: AsyncSession, user_id: UUID, run_id: UUID, job_id: UUID | None
+    session: AsyncSession,
+    user_id: UUID,
+    run_id: UUID,
+    job_id: UUID | None,
+    *,
+    strict: bool = True,
 ) -> UsageFacts:
     """One run's usage record (the single-run shape contract 2.8 lifts)."""
-    facts = await usage_for_runs(session, user_id, [(run_id, job_id)])
+    facts = await usage_for_runs(session, user_id, [(run_id, job_id)], strict=strict)
     return facts.get(run_id, UsageFacts(0, 0, None, None, None, None))
 
 

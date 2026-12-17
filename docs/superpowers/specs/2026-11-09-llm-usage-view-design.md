@@ -1,7 +1,7 @@
 # Spec: LLM Usage View
 
 **Date:** 2026-11-09
-**Status:** Proposed
+**Status:** Superseded by the [2026-12-12 stats-and-cost design](2026-12-12-phase2-28-stats-and-cost-design.md)
 **Author:** Coordinator
 
 ---
