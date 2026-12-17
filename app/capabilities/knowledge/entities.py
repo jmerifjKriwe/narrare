@@ -61,7 +61,7 @@ from app.kernel.contracts.voice_profile import (
     apply_voice_changes,
     validate_subject_fields,
 )
-from app.kernel.db.sqlstate import FOREIGN_KEY_VIOLATION, UNIQUE_VIOLATION
+from app.kernel.db.sqlstate import FOREIGN_KEY_VIOLATION, UNIQUE_VIOLATION, foreign_key_constraint
 
 
 class SkippedRelation(NamedTuple):
@@ -1230,12 +1230,17 @@ class EntityMixin(KnowledgeServiceBase):
                     async with self.session.begin_nested():
                         self.session.add(candidate)
                         await self.session.flush()
-                except IntegrityError:
+                except IntegrityError as error:
                     # First PATCHes serialize on the entity. If the unique
                     # backstop does fire, roll back only the insert savepoint:
                     # the novel and entity locks still protect the scope.
                     row = await self.voice_profiles.by_entity(entity.id)
                     if row is None:
+                        if foreign_key_constraint(error) in {
+                            "fk_voice_profiles_entity_id_entities",
+                            "fk_voice_profiles_novel_id_novels",
+                        }:
+                            raise NotFoundError("entity not found") from None
                         raise
                 else:
                     row = candidate
