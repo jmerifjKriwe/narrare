@@ -390,8 +390,9 @@ class SceneMixin(WritingServiceBase):
         scene's or user's version is a 404), a carried
         ``expected_version`` is the compare-and-swap stamp against the
         committed body (a moved stamp raises ``SceneConflictError``
-        carrying the stored scene and writes nothing), then the body
-        write, its word-count delta and the novel touch land through
+        carrying the stored scene and writes nothing). Preserve changed
+        outgoing text as a manual snapshot unless already latest.
+        The body write, word-count delta and novel touch land through
         the scene repository's save, a ``restore`` row naming its
         source is appended, and the one commit closes the transaction.
         When the live text already equals the target, the live scene
@@ -422,6 +423,7 @@ class SceneMixin(WritingServiceBase):
             await self.session.refresh(scene)
             (words,) = await self.scenes.count_words(scene.body)
             return self._scene_with_words(scene, words)
+        await self.append_scene_version(scene, kind="manual")
         old_words, new_words = await self.scenes.count_words(old_body, target.text)
         delta = new_words - old_words
         scene = await self.scenes.save(scene, {"body": target.text}, novel_id)
