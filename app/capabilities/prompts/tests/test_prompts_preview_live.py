@@ -1165,3 +1165,30 @@ async def test_a_live_test_for_a_gated_key_on_an_opted_out_volume_is_refused() -
         assert refused.status_code == 422
         assert refused.json()["detail"]["reason"] == "series-scope"
     assert await _audit_rows() == []
+
+
+async def test_the_series_context_guard_refuses_a_gated_key_on_an_opted_out_volume() -> None:
+    """Unit pin under the API-level 422: ``_require_series_context``
+    itself refuses the opted-out volume at a gated key's series scope,
+    and stands once the volume inherits, so the pin names the opt-out
+    gate, not the series membership (the router test above rides the
+    same refusal through the HTTP face)."""
+    series_id, novel_id = await _series_volume(inherit=False)
+    async with Session() as session:
+        service = prompts_service.PromptService(session, LOCAL_USER_ID)
+        spec = get_registry().spec(CONTINUATION)
+        with pytest.raises(prompts_service.PromptRefusedError) as refused:
+            await service._require_series_context(  # pyright: ignore[reportPrivateUsage]
+                spec, novel_id, series_id
+            )
+        assert refused.value.reason == "series-scope"
+        assert (
+            str(refused.value)
+            == "this volume does not inherit that series; test it at the volume's own scope"
+        )
+        # The same volume inheriting stands: the opt-out is the gate.
+        novel = await session.get(Novel, novel_id)
+        assert novel is not None
+        novel.inherit_series_voice = True
+        await session.commit()
+        await service._require_series_context(spec, novel_id, series_id)  # pyright: ignore[reportPrivateUsage]
