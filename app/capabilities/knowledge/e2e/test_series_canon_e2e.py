@@ -121,6 +121,18 @@ def test_shared_series_canon_promote_override_demote_and_safe_delete(
     overlay.raise_for_status()
     overlay_id = str(overlay.json()["id"])
 
+    # Demoting into the overlaying target is refused naming that volume
+    # (Greptile F2), through the real API and database.
+    target_blocked = _api(
+        "POST",
+        f"/api/knowledge/entities/{hero_id}/demote",
+        json={"target_novel_id": vol2_id},
+    )
+    assert target_blocked.status_code == 409, target_blocked.text
+    assert target_blocked.json()["blockers"] == [
+        {"novel_id": vol2_id, "count": 1, "overlay_count": 1, "relation_count": 0}
+    ]
+
     _goto_dossiers(page, vol2_id)
     _select_card(page, NAME)
     expect(page.get_by_test_id("entity-dossier")).to_contain_text(OVERLAY_TEXT)

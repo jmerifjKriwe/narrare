@@ -218,8 +218,13 @@ describe("the passage picker", () => {
     );
 
     settleAttach(reply.post("/api/writing/scenes/{scene_id}/passages", 201, PASSAGE));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "opener" }));
+    // A close that rides a settled mutation is not a sync commit: React
+    // removes the dialog in one task and runs the passive cleanup that
+    // returns focus in the next.
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "opener" }));
+    });
   });
 });
 
@@ -290,9 +295,9 @@ describe("the detach confirm", () => {
     expect(onClose).not.toHaveBeenCalled();
 
     settleDetach(reply.delete("/api/writing/scenes/{scene_id}/passages/{passage_id}", 204, undefined));
-    // The focus return lives in a passive effect cleanup: the wait covers
-    // the condition itself — the dialog gone AND the opener holding focus —
-    // so the assertion tests the contract, not the scheduler.
+    // A close that rides a settled mutation is not a sync commit: React
+    // removes the dialog in one task and runs the passive cleanup that
+    // returns focus in the next.
     await waitFor(() => {
       expect(screen.queryByRole("alertdialog")).toBeNull();
       expect(document.activeElement).toBe(screen.getByRole("button", { name: "opener" }));

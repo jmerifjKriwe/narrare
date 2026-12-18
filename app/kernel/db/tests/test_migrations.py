@@ -3059,6 +3059,21 @@ SERIES_LIFECYCLE_PREDECESSOR = "bed4cdecd2b1"
 """The head the series lifecycle step grows from (Decision 4 = A)."""
 
 
+def _refused_index(error: IntegrityError) -> str | None:
+    """The violated unique index's name, as the driver reported it.
+
+    The sqlstate helper's shape: SQLAlchemy's asyncpg adapter leaves the
+    diagnostics on the original cause, and PostgreSQL names the index
+    there — ``uq_novels_series_volume`` is a plain unique index, not a
+    constraint, so the catalog's constraint lists stay silent about it.
+    """
+    for candidate in (error.orig, getattr(error.orig, "__cause__", None)):
+        name = getattr(candidate, "constraint_name", None)
+        if isinstance(name, str):
+            return name
+    return None
+
+
 async def test_series_lifecycle_revision_deduplicates_volumes_and_refuses_downgrade(
     url: str,
 ) -> None:
@@ -3148,8 +3163,8 @@ async def test_series_lifecycle_revision_deduplicates_volumes_and_refuses_downgr
                     ),
                     {"id": uuid4(), "user_id": user_id, "series_id": series_id},
                 )
-        except IntegrityError:
-            pass
+        except IntegrityError as duplicate:
+            assert _refused_index(duplicate) == "uq_novels_series_volume"
         else:
             raise AssertionError("a duplicate series volume landed past the unique index")
     finally:
@@ -3280,11 +3295,12 @@ async def test_entities_series_canon_constraints_and_no_downgrade(url: str) -> N
             )
         assert tuple(legacy) == (novel_id, None, None)
 
-        async def refused(label: str, sql: str, params: dict[str, object]) -> None:
+        async def refused(label: str, sql: str, params: dict[str, object], expected: str) -> None:
             try:
                 async with engine.begin() as connection:
                     await connection.execute(text(sql), params)
-            except IntegrityError:
+            except IntegrityError as violation:
+                assert _refused_index(violation) == expected
                 return
             raise AssertionError(f"{label} landed past the entities canon constraints")
 
@@ -3298,32 +3314,38 @@ async def test_entities_series_canon_constraints_and_no_downgrade(url: str) -> N
             "an ownerless entity",
             entity_sql,
             {**base, "id": uuid4()},
+            "ck_entities_exact_owner",
         )
         await refused(
             "a doubly-owned entity",
             entity_sql,
             {**base, "id": uuid4(), "novel_id": novel_id, "series_id": series_id},
+            "ck_entities_exact_owner",
         )
         await refused(
             "a series-owned override",
             entity_sql,
             {**base, "id": uuid4(), "series_id": series_id, "overrides_entity_id": canon_id},
+            "ck_entities_override_is_novel_scoped",
         )
         self_id = uuid4()
         await refused(
             "a self-override",
             entity_sql,
             {**base, "id": self_id, "novel_id": novel_id, "overrides_entity_id": self_id},
+            "ck_entities_no_self_override",
         )
         await refused(
             "a second overlay of one canon in one novel",
             entity_sql,
             {**base, "id": uuid4(), "novel_id": novel_id, "overrides_entity_id": canon_id},
+            "uq_entities_one_override_per_novel_canon",
         )
         await refused(
             "a raw series delete while canon stands",
             "DELETE FROM series WHERE id = :series_id",
             {"series_id": series_id},
+            "fk_entities_series_id_series",
         )
     finally:
         await engine.dispose()
@@ -3429,6 +3451,14 @@ async def test_series_prompt_tier_constraints_and_no_downgrade(url: str) -> None
                     )
                 ).one(),
             )
+            # The series FK is the delete backstop (migration 1223d8e4af11):
+            # a series delete takes its override rows with it.
+            cascade: str | None = await connection.scalar(
+                text(
+                    "SELECT confdeltype FROM pg_constraint "
+                    "WHERE conname = 'fk_prompt_templates_series_id_series'"
+                )
+            )
             # The three scopes of one key stand side by side.
             base: dict[str, object] = {
                 "user_id": user_id,
@@ -3446,26 +3476,31 @@ async def test_series_prompt_tier_constraints_and_no_downgrade(url: str) -> None
             )
         assert inherit[0] is True
         assert tuple(legacy) == (None, None, "legacy")
+        assert cascade == b"c"  # pg_constraint's code for CASCADE (a bytea char)
 
-        async def refused(label: str, params: dict[str, object]) -> None:
+        async def refused(label: str, params: dict[str, object], expected: str) -> None:
             try:
                 async with engine.begin() as connection:
                     await connection.execute(text(prompt_sql), params)
-            except IntegrityError:
+            except IntegrityError as violation:
+                assert _refused_index(violation) == expected
                 return
             raise AssertionError(f"{label} landed past the prompt tier constraints")
 
         await refused(
             "a doubly-scoped override",
             {**base, "id": uuid4(), "novel_id": novel_id, "series_id": series_id},
+            "ck_prompt_templates_at_most_one_scope",
         )
         await refused(
             "a second series-scoped override for one key",
             {**base, "id": uuid4(), "series_id": series_id},
+            "uq_prompt_templates_series_scope",
         )
         await refused(
             "a second global override for one key",
             {**base, "id": uuid4()},
+            "uq_prompt_templates_one_global_per_key",
         )
     finally:
         await engine.dispose()

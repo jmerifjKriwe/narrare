@@ -209,6 +209,49 @@ async def test_standalone_novel_sees_only_its_own_entities() -> None:
         assert await repo.list_for_novel(uuid4()) == []
 
 
+async def test_canon_reference_counts_expose_shared_blockers_and_metadata() -> None:
+    seed = await _seed()
+    async with Session() as session:
+        repo = EffectiveCanonRepository(session, OWNER)
+        counts = await repo.canon_reference_counts({seed.canon_id})
+        assert counts.referenced is True
+        assert counts.has_overlay is True
+        assert counts.canon_relations == 1
+        assert set(counts.blockers.pairs) == {
+            (seed.vol1_id, 1),
+            (seed.vol2_id, 2),
+        }
+        split = {str(row["novel_id"]): row for row in counts.blockers.to_dicts()}
+        assert split[str(seed.vol2_id)] == {
+            "novel_id": str(seed.vol2_id),
+            "count": 2,
+            "overlay_count": 1,
+            "relation_count": 1,
+        }
+
+        # F2: the target volume's own overlay still blocks; only its
+        # relations are excluded where the canon row lands.
+        target = await repo.canon_reference_counts(
+            {seed.canon_id}, exclude_relation_novel_id=seed.vol2_id
+        )
+        assert set(target.blockers.pairs) == {
+            (seed.vol1_id, 1),
+            (seed.vol2_id, 1),
+        }
+        assert {str(row["novel_id"]): row for row in target.blockers.to_dicts()}[str(seed.vol2_id)][
+            "relation_count"
+        ] == 0
+
+        # Unlink narrows both overlays and relations to one volume.
+        unlink = await repo.canon_reference_counts({seed.canon_id}, only_novel_id=seed.vol2_id)
+        assert unlink.blockers.pairs == ((seed.vol2_id, 2),)
+
+        empty = await repo.canon_reference_counts(set())
+        assert not empty.blockers
+        assert empty.referenced is False and empty.has_overlay is False
+        assert empty.canon_relations == 0
+
+
 async def test_series_canon_blockers_ignore_target_and_series_internal_edges() -> None:
     seed = await _seed()
     async with Session() as session:

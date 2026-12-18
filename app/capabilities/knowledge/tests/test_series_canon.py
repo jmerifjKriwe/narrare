@@ -1315,6 +1315,17 @@ async def test_series_canon_mutations_touch_affected_volumes() -> None:
         assert stamps[ids["vol2_id"]] > SENTINEL
         assert stamps[ids["solo_id"]] == SENTINEL
 
+        # The delete arm: removing a canon row rides the same policy,
+        # every member volume's trace advances, the outsider's stands.
+        beta = await _create_canon(client, ids["series_id"], "Beta")
+        await _reset_timestamps(ids["vol1_id"], ids["vol2_id"], ids["solo_id"])
+        removed = await client.delete(f"/api/knowledge/entities/{beta['id']}")
+        assert removed.status_code == 204
+        stamps = await _timestamps(ids["vol1_id"], ids["vol2_id"], ids["solo_id"])
+        assert stamps[ids["vol1_id"]] > SENTINEL
+        assert stamps[ids["vol2_id"]] > SENTINEL
+        assert stamps[ids["solo_id"]] == SENTINEL
+
 
 async def test_bulk_demote_on_series_delete_touches_target_volume() -> None:
     """Carry-over (c), the bulk arm: deleting the series with demote moves
@@ -1615,6 +1626,9 @@ async def test_include_overridden_shows_shadowed_canon_on_both_read_paths() -> N
         )
         assert searched_shown.status_code == 200, searched_shown.text
         assert ids_of(searched_shown.json()) == {canon_id, overlay_id}
+        # The q tier's kernel order: one term hit both tiers here, the
+        # volume's own row first, the surviving canon behind it.
+        assert [str(row["id"]) for row in searched_shown.json()] == [overlay_id, canon_id]
 
 
 async def test_create_series_entity_with_relation_lines_and_scope_rollback() -> None:
