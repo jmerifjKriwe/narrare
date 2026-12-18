@@ -2184,8 +2184,6 @@ async def test_a_refused_prompt_answers_502_prompt_refused(
     assert await _audit_rows() == []
 
 
-@pytest.mark.usefixtures("two_users")
-@pytest.mark.usefixtures("two_users")
 async def test_the_interview_uses_the_series_override_only_while_the_volume_inherits(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2252,6 +2250,7 @@ async def test_the_interview_uses_the_series_override_only_while_the_volume_inhe
     assert "PURPOSE: entity-interview" in second_prompt
 
 
+@pytest.mark.usefixtures("two_users")
 async def test_fill_all_marks_only_the_alias_the_model_adds(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
