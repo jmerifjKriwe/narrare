@@ -1,4 +1,5 @@
-"""E2E entry point shared by the ``test-e2e`` and ``test-e2e-file`` recipes.
+"""E2E entry point shared by the ``test-e2e``, ``test-e2e-file`` and
+``test-e2e-local`` recipes.
 
 Both recipes used to carry the same bash preamble — trace-flag assembly and
 ``rm -rf test-results`` — so a second run destroyed the first failure's
@@ -38,7 +39,12 @@ bodies this replaces, so no anchoring happens here.
 
 CLI: ``uv run python -m scripts.e2e_run --scope SCOPE --workers N`` for the
 full entry, ``uv run python -m scripts.e2e_run --passthrough "$@"`` for the
-single-file form. Stdlib only.
+single-file form, and ``uv run python -m scripts.e2e_run --local NODE...``
+for the bounded named-proof run supervised by ``scripts.e2e_local``. The
+guarded runs differ in lock inheritance: full and passthrough pass the lock
+fd to their pytest child, while the local entry's supervisor process owns
+the lock for the whole supervised lifetime and passes it to nobody. Stdlib
+only.
 """
 
 from __future__ import annotations

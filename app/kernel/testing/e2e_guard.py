@@ -508,6 +508,31 @@ def _read_group_members(pgid: int) -> Sequence[tuple[str, str]]:
     return members
 
 
+def record_ownership(
+    record: ProcessRecord,
+    *,
+    read_group_members: Callable[[int], Sequence[tuple[str, str]]] = _read_group_members,
+) -> bool | None:
+    """Tri-state ownership of a live group: owned, foreign, or unknown.
+
+    True means a member carries the record's run id (and, for an API record,
+    still names the recorded marker and port on its command line). False
+    means the scan is readable and named no member of this run — the group
+    is confirmed foreign and may be forgotten without a signal. None means
+    the scan is unavailable (no readable member) and ownership cannot be
+    established: callers must fail closed — retain the record, signal
+    nothing, and keep any guard held.
+    """
+    members = read_group_members(record.pgid)
+    if not members or not record.marker:
+        return None
+    return any(
+        _env_carries_run_id(member_environ, record.run_id)
+        and (record.kind != "api" or (record.marker in cmdline and str(record.port) in cmdline))
+        for cmdline, member_environ in members
+    )
+
+
 def record_owns_group(
     record: ProcessRecord,
     *,
@@ -519,16 +544,49 @@ def record_owns_group(
     record's run id in its environment — and, for an API record, still names
     the recorded marker and port on its command line. An empty scan or a
     missing marker reads as not-owned, so cleanup never signals a group that
-    pid reuse or a stale record may have reassigned.
+    pid reuse or a stale record may have reassigned. Callers that must
+    distinguish an unreadable scan from a confirmed foreign group use
+    :func:`record_ownership` instead.
     """
-    members = read_group_members(record.pgid)
-    if not members or not record.marker:
-        return False
-    return any(
-        _env_carries_run_id(member_environ, record.run_id)
-        and (record.kind != "api" or (record.marker in cmdline and str(record.port) in cmdline))
-        for cmdline, member_environ in members
-    )
+    return record_ownership(record, read_group_members=read_group_members) is True
+
+
+def scan_run_groups(
+    run_id: str,
+    *,
+    exclude: Sequence[int] = (),
+) -> list[int] | None:
+    """Live process groups whose members carry this run id, or None unknown.
+
+    The registry records a stack only after it was spawned, so a group that
+    died to publish — or a record that was already forgotten — can still be
+    alive on the machine. This scan walks /proc once and collects the pgid
+    of every live process whose environment names the run id; the run id is
+    per-run (pid plus a nanosecond stamp), so a hit identifies the group as
+    this run's own. `exclude` removes groups decided elsewhere (the own
+    group and groups already handled from their records). A /proc listing
+    failure returns None: the caller must treat every group's ownership as
+    unknown and fail closed, never as safely foreign.
+    """
+    found: set[int] = set()
+    excluded = set(exclude)
+    try:
+        entries = list(Path("/proc").iterdir())
+    except OSError:
+        return None
+    for entry in entries:
+        if not entry.name.isdigit():
+            continue
+        pid = int(entry.name)
+        try:
+            pgid = os.getpgid(pid)
+        except OSError:
+            continue
+        if pgid in excluded or pgid in found:
+            continue
+        if _env_carries_run_id(_read_environ(pid), run_id):
+            found.add(pgid)
+    return sorted(found)
 
 
 def reap_orphaned_stacks(

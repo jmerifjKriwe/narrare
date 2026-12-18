@@ -856,3 +856,51 @@ def test_record_owns_group_requires_env_and_api_markers(env: dict[str, str]) -> 
         e2e_guard.record_owns_group(web, read_group_members=lambda _pgid: [("vite", env_hit)])
         is True
     )
+
+
+# --- run-group scan ----------------------------------------------------------
+
+
+def test_scan_run_groups_finds_only_the_named_run(tmp_path: Path) -> None:
+    """A real /proc scan: only groups whose member carries the run id match."""
+    clean_env = {k: v for k, v in os.environ.items() if k != e2e_guard.RUN_ID_ENV}
+    ours = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(30)"],
+        env={**clean_env, e2e_guard.RUN_ID_ENV: "scan-run-1"},
+        start_new_session=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    other = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(30)"],
+        env=clean_env,
+        start_new_session=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        found = e2e_guard.scan_run_groups("scan-run-1", exclude=(os.getpgid(0),))
+        assert found is not None
+        assert ours.pid in found
+        assert other.pid not in found
+        assert e2e_guard.scan_run_groups("scan-run-absent", exclude=(os.getpgid(0),)) == []
+    finally:
+        for proc in (ours, other):
+            proc.kill()
+            proc.wait(timeout=10)
+
+
+def test_scan_run_groups_excludes_named_groups(tmp_path: Path) -> None:
+    clean_env = {k: v for k, v in os.environ.items() if k != e2e_guard.RUN_ID_ENV}
+    ours = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(30)"],
+        env={**clean_env, e2e_guard.RUN_ID_ENV: "scan-run-2"},
+        start_new_session=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        assert e2e_guard.scan_run_groups("scan-run-2", exclude=(ours.pid,)) == []
+    finally:
+        ours.kill()
+        ours.wait(timeout=10)
