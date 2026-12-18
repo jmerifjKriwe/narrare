@@ -19,7 +19,7 @@ import type { Scene } from "@shell/lib/api/client";
 import { formatDate } from "@shell/lib/format";
 import { type MessageKey, useTranslation } from "@shell/lib/i18n";
 import { FOCUS } from "@shell/ui/card";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import type { FlushOutcome } from "./useAutosave";
 import { VersionDiff } from "./VersionDiff";
@@ -56,7 +56,8 @@ export function VersionHistory({
   flush,
   documentVersion,
   onRestored,
-  onRestoreBusyChange,
+  restoreBusy,
+  runRestore,
 }: {
   /** The active scene whose history this panel reads. */
   sceneId: string;
@@ -71,11 +72,10 @@ export function VersionHistory({
   documentVersion: () => string | null;
   /** A landed restore: the page writes the returned scene into its
    *  cache and remounts the editor on the restored body. */
-  onRestored?: (scene: Scene) => void;
-  /** The restore window (flush through landing): the host locks the
-   *  editor for exactly this span, so typing cannot queue an autosave
-   *  draft that resurrects over the restored text (PR #1435 F2). */
-  onRestoreBusyChange?: (busy: boolean) => void;
+  onRestored?: (scene: Scene) => void | Promise<void>;
+  /** The workspace holds the scene read-only through flush and landing. */
+  restoreBusy: boolean;
+  runRestore: (restore: () => Promise<void>) => Promise<void>;
 }) {
   const t = useTranslation();
   const versions = useSceneVersionsQuery(sceneId);
@@ -96,14 +96,7 @@ export function VersionHistory({
   // back to this face's confirmation with the same row and dirty cap.
   const [diffRow, setDiffRow] = useState<SceneVersion | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [restoreBusy, setRestoreBusy] = useState(false);
   const busy = restoreBusy || snapshot.isPending || restore.isPending;
-
-  // A panel unmounted mid-restore (the epoch remount) must not leave the
-  // host's editor locked forever.
-  useEffect(() => {
-    return () => onRestoreBusyChange?.(false);
-  }, [onRestoreBusyChange]);
 
   /** The split's flush gate: only a clean or landed flush may carry the
    *  next write -- a failed save took nothing over, and the face says so
@@ -130,39 +123,33 @@ export function VersionHistory({
 
   async function handleRestore(snapshotFirst: boolean) {
     const row = pendingRestore?.row;
-    if (row === undefined) return;
-    // Lock before the first await: from here through the landing the
-    // host editor is read-only, so no new pending autosave draft can
-    // be queued against the pre-restore stamp (PR #1435 F2).
-    setRestoreBusy(true);
-    onRestoreBusyChange?.(true);
-    setNotice(null);
-    try {
-      if (!(await flushGate())) return;
-      if (snapshotFirst) {
-        await snapshot.mutateAsync({});
-      }
-      const restored = await restore.mutateAsync({
-        versionId: row.id,
-        expectedVersion: documentVersion(),
-      });
-      setPendingRestore(null);
-      setStoredScene(null);
-      onRestored?.(restored);
-    } catch (error) {
-      const stored = (error as { storedScene?: Scene | null }).storedScene;
-      if (stored) {
-        // The 409's stored scene: another writer's text is the truth
-        // the refused restore raced -- show it, never a silent retry.
-        setStoredScene(stored);
+    if (row === undefined || busy) return;
+    await runRestore(async () => {
+      setNotice(null);
+      try {
+        if (!(await flushGate())) return;
+        // Read this scene's flushed stamp before the snapshot can yield to
+        // navigation and the shared autosave starts tracking another scene.
+        const expectedVersion = documentVersion();
+        if (snapshotFirst) {
+          await snapshot.mutateAsync({});
+        }
+        const restored = await restore.mutateAsync({ versionId: row.id, expectedVersion });
+        await onRestored?.(restored);
         setPendingRestore(null);
-      } else {
-        setNotice(t("writing.versions.restoreFailed"));
+        setStoredScene(null);
+      } catch (error) {
+        const stored = (error as { storedScene?: Scene | null }).storedScene;
+        if (stored) {
+          // The 409's stored scene: another writer's text is the truth
+          // the refused restore raced -- show it, never a silent retry.
+          setStoredScene(stored);
+          setPendingRestore(null);
+        } else {
+          setNotice(t("writing.versions.restoreFailed"));
+        }
       }
-    } finally {
-      setRestoreBusy(false);
-      onRestoreBusyChange?.(false);
-    }
+    });
   }
 
   const kindName = (kind: string): string => {
@@ -334,12 +321,13 @@ export function VersionHistory({
                     type="button"
                     data-testid="version-restore-door"
                     aria-label={t("writing.versions.restore")}
+                    disabled={busy}
                     onClick={() => {
                       setStoredScene(null);
                       setNotice(null);
                       setPendingRestore({ row, dirty });
                     }}
-                    className={`${DOOR_BUTTON} ${FOCUS}`}
+                    className={`${DOOR_BUTTON} ${FOCUS} disabled:cursor-not-allowed disabled:opacity-60`}
                   >
                     {t("writing.versions.restore")}
                   </button>
@@ -355,11 +343,13 @@ export function VersionHistory({
           sceneId={sceneId}
           versionId={diffRow.id}
           against="live"
-          onRestoreRequest={() => {
-            setStoredScene(null);
-            setNotice(null);
-            setPendingRestore({ row: diffRow, dirty });
-          }}
+          {...(!busy ? {
+            onRestoreRequest: () => {
+              setStoredScene(null);
+              setNotice(null);
+              setPendingRestore({ row: diffRow, dirty });
+            },
+          } : {})}
           onClose={() => setDiffRow(null)}
         />
       )}

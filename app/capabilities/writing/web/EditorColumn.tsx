@@ -121,6 +121,7 @@ function Ribbon({
   onEnterZen,
   onEditTarget,
   zenBusy,
+  restoreBusy,
   versionsOpen,
   onToggleVersions,
 }: {
@@ -130,6 +131,7 @@ function Ribbon({
   onEnterZen: () => void;
   onEditTarget: () => void;
   zenBusy: boolean;
+  restoreBusy: boolean;
   /** The version-history panel's state, when the page handed the
    *  column its autosave doors: the Verlauf door then toggles the same
    *  panel the scene-header door toggles. Absent, the door keeps its
@@ -193,8 +195,8 @@ function Ribbon({
           id="workspace-focus-door"
           ref={focusDoorRef}
           onClick={onEnterZen}
-          disabled={zenBusy}
-          className={`flex items-center gap-1 rounded-[var(--radius-sm)] border border-border/70 bg-surface-container-low/40 px-2.5 py-1 text-meta text-muted transition-colors hover:text-foreground ${FOCUS} ${zenBusy ? "cursor-not-allowed opacity-60" : ""}`}
+          disabled={zenBusy || restoreBusy}
+          className={`flex items-center gap-1 rounded-[var(--radius-sm)] border border-border/70 bg-surface-container-low/40 px-2.5 py-1 text-meta text-muted transition-colors hover:text-foreground ${FOCUS} disabled:cursor-not-allowed disabled:opacity-60`}
         >
           {zenBusy ? <Spinner tone="muted" /> : <Icon name="focus" size={12} />}
           {/* The icon-only phone face keeps the door's name (WCAG 2.5.3: the
@@ -340,6 +342,13 @@ function AnchoredSceneEditor({
 /** The paper card's scene face — the draft's anatomy, the row's own data,
  *  the live prose. Keyed per scene by the column: the word count resets with
  *  the document, the editor initializes once. */
+type VersionHistoryDoors = {
+  flush: () => Promise<FlushOutcome>;
+  documentVersion: () => string | null;
+  onRestored?: (scene: Scene) => Promise<void>;
+  runSceneRestore: (sceneId: string, restore: () => Promise<void>) => Promise<void>;
+};
+
 function ScenePaper({
   novel,
   entry,
@@ -351,6 +360,7 @@ function ScenePaper({
   continuation,
   overlayOpen,
   zenBusy,
+  restoreBusy,
   onSplit,
   splitRequest,
   onReady,
@@ -372,6 +382,7 @@ function ScenePaper({
   continuation: Continuation;
   overlayOpen: boolean;
   zenBusy: boolean;
+  restoreBusy: boolean;
   onSplit?: (request: SceneSplitRequest) => Promise<MessageKey | null>;
   splitRequest?: { token: number; sceneId: string };
   onReady?: (editor: Editor | null) => void;
@@ -383,11 +394,7 @@ function ScenePaper({
   /** The autosave doors the version history flushes through (2.4): the
    *  page owns the autosave, the paper only hands its flush and stamp
    *  to the history face mounted in the scene header below. */
-  versions?: {
-    flush: () => Promise<FlushOutcome>;
-    documentVersion: () => string | null;
-    onRestored?: (scene: Scene) => void;
-  };
+  versions?: VersionHistoryDoors;
   /** The history panel's open state, owned by EditorColumn so the
    *  ribbon door and the scene-header door toggle one panel. */
   historyOpen?: boolean;
@@ -418,9 +425,6 @@ function ScenePaper({
   // The paper remounts per scene, so all three reset with the scene.
   const editorRef = useRef<Editor | null>(null);
   const [commentsOpen, setCommentsOpen] = useState(false);
-  // The restore window: VersionHistory locks the editor from its flush
-  // through the landing, so no edit can queue against the old stamp.
-  const [historyRestoreBusy, setHistoryRestoreBusy] = useState(false);
   const [commentSelection, setCommentSelection] = useState<CommentSelectionText | null>(null);
   const jumpToPassage = useCallback((comment: SceneComment) => {
     const instance = editorRef.current;
@@ -441,7 +445,7 @@ function ScenePaper({
     continuation,
     overlayOpen,
     language: novel.language ?? null,
-    editable: !zenBusy && !historyRestoreBusy,
+    editable: !zenBusy && !restoreBusy,
     ...(onSplit !== undefined ? { onSplit } : {}),
     ...(splitRequest !== undefined ? { splitRequest } : {}),
     onReady: (instance: Editor | null) => {
@@ -540,7 +544,8 @@ function ScenePaper({
             flush={versions.flush}
             documentVersion={versions.documentVersion}
             {...(versions.onRestored !== undefined ? { onRestored: versions.onRestored } : {})}
-            onRestoreBusyChange={setHistoryRestoreBusy}
+            restoreBusy={restoreBusy}
+            runRestore={(restore) => versions.runSceneRestore(entry.scene.id, restore)}
           />
         )}
         {comments !== undefined && commentsOpen && (
@@ -599,6 +604,7 @@ export function EditorColumn({
   continuation,
   overlayOpen = false,
   zenBusy,
+  restoreBusy = false,
   inert = false,
   onSplit,
   splitRequest,
@@ -646,6 +652,8 @@ export function EditorColumn({
    *  → swap): the Fokus door wears the family's busy face and the prose is
    *  locked — keystrokes in the window would die with the unmount. */
   zenBusy: boolean;
+  /** The active scene has a workspace-owned restore in flight. */
+  restoreBusy?: boolean;
   /** A phone drawer stands over the editor (#1011): the covered column is
    *  inert, so the keyboard and assistive tech stay in the open panel. */
   inert?: boolean;
@@ -665,11 +673,7 @@ export function EditorColumn({
   /** The version-history doors (2.4): absent, the scene header carries
    *  no history door -- the page passes its autosave flush, stamp and
    *  restore landing so the face rides the split's own flush guard. */
-  versions?: {
-    flush: () => Promise<FlushOutcome>;
-    documentVersion: () => string | null;
-    onRestored?: (scene: Scene) => void;
-  };
+  versions?: VersionHistoryDoors;
   /** The comment doors (2.4 Task 4): absent, the scene header carries
    *  no comments door -- the page passes its autosave flush so the
    *  panel's create rides the split's own flush guard. */
@@ -701,7 +705,7 @@ export function EditorColumn({
       className="relative flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-surface-container-low"
     >
       {entry !== null && (
-        <Ribbon novel={novel} entry={entry} status={status} onEnterZen={onEnterZen} onEditTarget={onEditTarget} zenBusy={zenBusy} {...(versions !== undefined ? { versionsOpen: historyOpen, onToggleVersions: toggleHistory } : {})} />
+        <Ribbon novel={novel} entry={entry} status={status} onEnterZen={onEnterZen} onEditTarget={onEditTarget} zenBusy={zenBusy} restoreBusy={restoreBusy} {...(versions !== undefined ? { versionsOpen: historyOpen, onToggleVersions: toggleHistory } : {})} />
       )}
       {/* The scrolling stage — tabIndex gives the scroll region keyboard
           access (axe scrollable-region-focusable); the prose itself is a
@@ -725,6 +729,7 @@ export function EditorColumn({
             continuation={continuation}
             overlayOpen={overlayOpen}
             zenBusy={zenBusy}
+            restoreBusy={restoreBusy}
             {...(onSplit !== undefined ? { onSplit } : {})}
             {...(splitRequest !== undefined ? { splitRequest } : {})}
             {...(onReady !== undefined ? { onReady } : {})}

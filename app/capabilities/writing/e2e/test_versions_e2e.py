@@ -8,6 +8,8 @@ roundtrip, the restored body after a reload. The stale-stamp restore
 is asserted through the API helper the browser's own door uses.
 """
 
+import re
+import time
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -25,6 +27,8 @@ from app.kernel.testing.stack import API_URL
 from app.kernel.testing.texts import t
 
 if TYPE_CHECKING:
+    from playwright.sync_api import Route
+
     from app.kernel.testing.stack import Stack
 
 pytestmark = [pytest.mark.e2e, pytest.mark.timeout(240)]
@@ -137,6 +141,103 @@ def test_snapshot_immediately_after_typing_flushes_first(installed: Stack, page:
     text = _version_detail(scene_id, rows[0]["id"])["text"]
     assert text.startswith(ALPHA)
     assert "Gamma follows." in text
+
+
+def test_scene_restore_stays_locked_after_switching_away_and_back(
+    installed: Stack, page: Page
+) -> None:
+    novel = create_novel("Das Versions-Buch")
+    novel_id = str(novel["id"])
+    chapter = create_chapter(novel_id, "Erstes Kapitel")
+    chapter_id = str(chapter["id"])
+    scene_a = write_scene(chapter_id, ALPHA, title="Szene Alpha")
+    write_scene(chapter_id, "Beta scene text.", title="Szene Beta")
+    scene_id = str(scene_a["id"])
+
+    _open(page, novel_id)
+    tree = page.get_by_test_id("explorer-tree")
+    alpha_row = tree.get_by_role("button", name=re.compile("Szene Alpha"))
+    beta_row = tree.get_by_role("button", name=re.compile("Szene Beta"))
+    alpha_row.click()
+    _open_history(page)
+    page.get_by_test_id("version-snapshot").click()
+    expect(page.get_by_test_id("version-row")).to_have_count(1)
+    _type_at_end(page, " Newer draft.")
+    await_stored_body_containing(scene_id, "Newer draft.")
+    # The restore door snapshots the browser's dirty state; wait for the save
+    # face to settle before opening the confirm, or it shows the dirty branch.
+    expect(page.get_by_text(t("writing.workspace.foot.saved"))).to_be_visible()
+
+    held: list[Route] = []
+    restore_url = f"**/api/writing/scenes/{scene_id}/versions/*/restore"
+
+    def hold_restore(route: Route) -> None:
+        if route.request.method == "POST":
+            held.append(route)
+            return
+        route.continue_()
+
+    page.route(restore_url, hold_restore)
+    prose = page.get_by_role("textbox", name=PROSE)
+    try:
+        page.get_by_test_id("version-row").get_by_test_id("version-restore-door").click()
+        page.get_by_test_id("version-restore-confirm-button").click()
+        deadline = time.monotonic() + 10
+        while not held and time.monotonic() < deadline:
+            page.wait_for_timeout(50)
+        assert held, "the restore POST never reached the route handler"
+
+        beta_row.click()
+        expect(prose).to_have_text("Beta scene text.")
+        # Playwright's editable state reads aria-readonly for a role="textbox"
+        # and ignores contenteditable, so the attribute is the honest signal
+        # for the desk editor's read-only state.
+        expect(prose).to_have_attribute("contenteditable", "true")
+        alpha_row.click()
+        expect(prose).to_have_text(f"{ALPHA} Newer draft.")
+        expect(prose).to_have_attribute("contenteditable", "false")
+        _type_at_end(page, " Lost keystrokes.")
+        expect(prose).to_have_text(f"{ALPHA} Newer draft.")
+
+        # The Zen refusal is synchronous: the Fokus door must never wear the
+        # busy face. Holding the chapter's scenes read keeps the busy window
+        # a missing guard would open standing, so the idle-label expect
+        # cannot pass over a label that flips and returns within one round
+        # trip of the transition it should never have started.
+        held_reads: list[Route] = []
+
+        def hold_reads(route: Route) -> None:
+            if route.request.method == "GET":
+                held_reads.append(route)
+                return
+            route.continue_()
+
+        chapter_scenes_read = "**/api/writing/chapters/*/scenes"
+        focus_door = page.locator("#workspace-focus-door")
+        page.route(chapter_scenes_read, hold_reads)
+        try:
+            page.keyboard.press("F9")
+            expect(focus_door).to_have_text(t("writing.workspace.ribbon.focus"))
+            assert not held_reads, "the Zen transition started although the scene is restoring"
+            expect(tree).to_be_visible()
+            expect(page.get_by_test_id("zen-mode")).to_have_count(0)
+        finally:
+            try:
+                for route in held_reads:
+                    route.continue_()
+            finally:
+                page.unroute(chapter_scenes_read, hold_reads)
+    finally:
+        try:
+            for route in held:
+                route.continue_()
+        finally:
+            page.unroute(restore_url, hold_restore)
+
+    expect(prose).to_have_text(ALPHA)
+    expect(prose).to_have_attribute("contenteditable", "true")
+    _type_at_end(page, " Saved after restore.")
+    await_stored_body_containing(scene_id, f"{ALPHA} Saved after restore.")
 
 
 def test_diff_from_history_highlights_and_restores_from_diff_view(

@@ -2963,7 +2963,244 @@ describe("a late hunk accept lands without remounting the scene now showing (2.2
   });
 });
 
-describe("a restore landing beside another scene's draft (PR #1435 G2)", () => {
+describe("scene version restores", () => {
+  const restorePath = "/api/writing/scenes/{scene_id}/versions/{version_id}/restore";
+
+  function answerVersionHistory() {
+    const baseGet = api.GET.getMockImplementation();
+    api.GET.mockImplementation(async (path, init) => {
+      if (path !== "/api/writing/scenes/{scene_id}/versions") return baseGet!(path, init);
+      const sceneId = init?.params?.path?.scene_id ?? "";
+      return reply.get("/api/writing/scenes/{scene_id}/versions", 200, [{
+        id: `old-${sceneId}`,
+        scene_id: sceneId,
+        novel_id: NOVEL_ID,
+        kind: "manual",
+        label: null,
+        restored_from_version_id: null,
+        char_count: 42,
+        content_hash: `hash-${sceneId}`,
+        created_at: "2026-12-14T10:00:00Z",
+        is_live: false,
+      }]);
+    });
+  }
+
+  async function openVersionHistory() {
+    fireEvent.click(await screen.findByTestId("version-history-door"));
+    return screen.findByTestId("version-restore-door");
+  }
+
+  async function selectScene(scene: Scene) {
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(`Szene \\d · ${scene.title}`) }));
+    await screen.findByRole("heading", { level: 1, name: scene.title ?? "" });
+  }
+
+  function proseBox() {
+    return screen.getByRole("textbox", { name: catalogText(de, "writing.workspace.editor.proseLabel") });
+  }
+
+  it("locks before the flush, keeps the lock across remounts, and releases scenes independently", async () => {
+    answerVersionHistory();
+    const finishSave = Promise.withResolvers<void>();
+    const basePut = putSceneAnswer;
+    putSceneAnswer = async (sceneId, body) => {
+      await finishSave.promise;
+      return basePut(sceneId, body);
+    };
+    const restores = new Map<string, (scene: Scene) => void>();
+    const basePost = api.POST.getMockImplementation();
+    api.POST.mockImplementation(async (path, init) => {
+      if (path !== restorePath) return basePost!(path, init);
+      const sceneId = init?.params?.path?.scene_id ?? "";
+      const restored = await new Promise<Scene>((resolve) => restores.set(sceneId, resolve));
+      liveScenes = liveScenes.map((scene) => scene.id === restored.id ? restored : scene);
+      return reply.post(restorePath, 200, restored);
+    });
+
+    await renderWorkspace();
+    await findColdWorkspaceHeading(S12.title ?? "");
+    await typeIntoProse(DRAFT_WORDS);
+    fireEvent.click(await openVersionHistory());
+    const confirm = screen.getByTestId("version-restore-now");
+    // Two confirmations in the same render: only the acquiring one may run.
+    act(() => {
+      fireEvent.click(confirm);
+      fireEvent.click(confirm);
+    });
+    await waitFor(() => expect(proseBox().getAttribute("contenteditable")).toBe("false"));
+    await waitFor(() => expect(api.PUT).toHaveBeenCalledWith(
+      "/api/writing/scenes/{scene_id}", expect.objectContaining({ body: expect.anything() }),
+    ));
+    expect(api.POST.mock.calls.filter(([path]) => path === restorePath)).toHaveLength(0);
+    finishSave.resolve();
+    await waitFor(() => expect(restores.has(S12.id)).toBe(true));
+
+    // Closing just the panel does not release the editor.
+    fireEvent.click(screen.getByTestId("version-history-door"));
+    expect(screen.queryByTestId("version-history")).toBeNull();
+    expect(proseBox().getAttribute("contenteditable")).toBe("false");
+    await selectScene(S11);
+    await waitFor(() => expect(proseBox().getAttribute("contenteditable")).toBe("true"));
+    await pressZenKey("F9");
+    await screen.findByTestId("zen-mode");
+    await pressZenKey("Escape");
+    await screen.findByTestId("explorer-tree");
+
+    await selectScene(S12);
+    await waitFor(() => expect(proseBox().getAttribute("contenteditable")).toBe("false"));
+    // Sync act: commit the keydown's state without draining the transition
+    // chain — async act would run flush → invalidate → re-check to its end
+    // and close the busy window before any assertion could see it.
+    act(() => {
+      fireEvent.keyDown(document, { key: "F9" });
+    });
+    // The refusal is synchronous: the Fokus door keeps its idle name. A
+    // missing guard calls setZenTransition(true) in this same commit and
+    // flips the name to focusBusy, so this lookup fails while the busy
+    // window the old zen-mode absence check could not see still stands.
+    expect(
+      screen
+        .getByRole("button", { name: catalogText(de, "writing.workspace.ribbon.focus") })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+    expect(screen.queryByTestId("zen-mode")).toBeNull();
+    expect((await openVersionHistory()).hasAttribute("disabled")).toBe(true);
+
+    await selectScene(S11);
+    fireEvent.click(await openVersionHistory());
+    fireEvent.click(screen.getByTestId("version-restore-confirm-button"));
+    await waitFor(() => expect(restores.has(S11.id)).toBe(true));
+    expect(api.POST.mock.calls.filter(([path]) => path === restorePath)).toHaveLength(2);
+    await act(async () => restores.get(S12.id)!({
+      ...S12, body: "Restored Alpha.", body_version: "restored-s12",
+    }));
+    expect(proseBox().getAttribute("contenteditable")).toBe("false");
+
+    await selectScene(S12);
+    expect(proseBox().textContent).toBe("Restored Alpha.");
+    await waitFor(() => expect(proseBox().getAttribute("contenteditable")).toBe("true"));
+    await selectScene(S11);
+    await waitFor(() => expect(proseBox().getAttribute("contenteditable")).toBe("false"));
+    await act(async () => restores.get(S11.id)!({
+      ...S11, body: "Restored Beta.", body_version: "restored-s11",
+    }));
+    await waitFor(() => {
+      expect(proseBox().getAttribute("contenteditable")).toBe("true");
+      expect(proseBox().textContent).toBe("Restored Beta.");
+    });
+  });
+
+  it("shows a refused restore, unlocks the editor, and keeps the original prose", async () => {
+    answerVersionHistory();
+    const decline = Promise.withResolvers<void>();
+    const basePost = api.POST.getMockImplementation();
+    api.POST.mockImplementation(async (path, init) => {
+      if (path !== restorePath) return basePost!(path, init);
+      await decline.promise;
+      // The endpoint's declared not-found refusal (WritingErrorRead): no
+      // stored scene, so the face shows the plain restore-failed notice.
+      return reply.post(restorePath, 404, { detail: "Scene or version not found" });
+    });
+
+    await renderWorkspace();
+    await findColdWorkspaceHeading(S12.title ?? "");
+    const before = proseBox().textContent;
+    fireEvent.click(await openVersionHistory());
+    fireEvent.click(screen.getByTestId("version-restore-confirm-button"));
+    await waitFor(() => expect(proseBox().getAttribute("contenteditable")).toBe("false"));
+    decline.resolve();
+
+    await within(screen.getByTestId("version-history")).findByText(
+      catalogText(de, "writing.versions.restoreFailed"),
+    );
+    await waitFor(() => expect(proseBox().getAttribute("contenteditable")).toBe("true"));
+    expect(proseBox().textContent).toBe(before);
+  });
+
+  it("lands a restore even when cancelling stale scene reads fails", async () => {
+    answerVersionHistory();
+    const basePost = api.POST.getMockImplementation();
+    api.POST.mockImplementation(async (path, init) => {
+      if (path !== restorePath) return basePost!(path, init);
+      const restored = { ...S12, body: "Restored under a failed cancel.", body_version: "restored-s12" };
+      liveScenes = liveScenes.map((scene) => (scene.id === restored.id ? restored : scene));
+      return reply.post(restorePath, 200, restored);
+    });
+    // The cancel is only belt to the restore's braces: the server already
+    // restored, so its refusal must not turn the landing into a failure.
+    const cancel = vi
+      .spyOn(queryClient, "cancelQueries")
+      .mockRejectedValueOnce(new Error("cancel failed"));
+    try {
+      await renderWorkspace();
+      await findColdWorkspaceHeading(S12.title ?? "");
+      fireEvent.click(await openVersionHistory());
+      fireEvent.click(screen.getByTestId("version-restore-confirm-button"));
+
+      await waitFor(() =>
+        expect(proseBox().textContent).toBe("Restored under a failed cancel."),
+      );
+      await waitFor(() => expect(proseBox().getAttribute("contenteditable")).toBe("true"));
+      // The landing remounts the scene key, closing the panel: no
+      // restore-failed notice may stand anywhere on the page.
+      expect(
+        screen.queryByText(catalogText(de, "writing.versions.restoreFailed")),
+      ).toBeNull();
+      expect(cancel).toHaveBeenCalled();
+    } finally {
+      cancel.mockRestore();
+    }
+  });
+
+  it("does not enter Zen when a restore starts for the target scene during the transition", async () => {
+    answerVersionHistory();
+    const finishSave = Promise.withResolvers<void>();
+    const basePut = putSceneAnswer;
+    putSceneAnswer = async (sceneId, body) => {
+      await finishSave.promise;
+      return basePut(sceneId, body);
+    };
+    const restores = new Map<string, (scene: Scene) => void>();
+    const basePost = api.POST.getMockImplementation();
+    api.POST.mockImplementation(async (path, init) => {
+      if (path !== restorePath) return basePost!(path, init);
+      const sceneId = init?.params?.path?.scene_id ?? "";
+      const restored = await new Promise<Scene>((resolve) => restores.set(sceneId, resolve));
+      liveScenes = liveScenes.map((scene) => (scene.id === restored.id ? restored : scene));
+      return reply.post(restorePath, 200, restored);
+    });
+
+    await renderWorkspace();
+    await findColdWorkspaceHeading(S12.title ?? "");
+    await typeIntoProse(DRAFT_WORDS);
+    // The transition waits on the held save.
+    await pressZenKey("F9");
+    // A restore for the same scene starts while the transition stands: the
+    // lock is taken synchronously, its own flush waits behind the same save.
+    fireEvent.click(await openVersionHistory());
+    fireEvent.click(screen.getByTestId("version-restore-now"));
+    expect(api.POST.mock.calls.filter(([path]) => path === restorePath)).toHaveLength(0);
+    finishSave.resolve();
+    // The transition completes — the Fokus door returns to its idle name —
+    // and the post-await re-check refuses Zen for the now-restoring scene.
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("button", { name: catalogText(de, "writing.workspace.ribbon.focus") })
+          .hasAttribute("disabled"),
+      ).toBe(true),
+    );
+    expect(screen.queryByTestId("zen-mode")).toBeNull();
+    await waitFor(() =>
+      expect(api.POST.mock.calls.filter(([path]) => path === restorePath)).toHaveLength(1),
+    );
+    await act(async () =>
+      restores.get(S12.id)!({ ...S12, body: "Restored Alpha.", body_version: "restored-s12" }),
+    );
+    await waitFor(() => expect(proseBox().getAttribute("contenteditable")).toBe("true"));
+  });
+
   it("test_restore_landing_keeps_other_scene_pending_draft", async () => {
     // The versions read is the one path this test overrides (the
     // default mock would throw on it); the restore POST is held
