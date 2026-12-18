@@ -34,7 +34,6 @@ from app.capabilities.knowledge.repository import (
     PENDING,
     entity_search_text,
     member_novel_ids,
-    novel_series_id,
     touch_novel,
 )
 from app.capabilities.knowledge.schemas import (  # noqa: TC001
@@ -447,7 +446,8 @@ class EntityMixin(KnowledgeServiceBase):
         if peek is not None:
             if peek.novel_id is not None:
                 novel_ids.add(peek.novel_id)
-                peek_series_id = await novel_series_id(self.session, self.user_id, peek.novel_id)
+                peek_novel = await self.canon.owned_novel(peek.novel_id)
+                peek_series_id = peek_novel.series_id if peek_novel is not None else None
                 if peek_series_id is not None:
                     novel_ids.update(
                         await member_novel_ids(self.session, self.user_id, peek_series_id)
@@ -486,13 +486,9 @@ class EntityMixin(KnowledgeServiceBase):
         # cascading shared canon out of every volume is the demote
         # guard's whole point. Clear the references first, then it goes.
         if series_id is not None:
-            (
-                blockers,
-                referenced,
-                _has_overlay,
-                canon_relations,
-            ) = await self._canon_reference_counts(entity.id)
-            if referenced:
+            references = await self.canon.canon_reference_counts({entity.id})
+            blockers = references.blockers.to_dicts()
+            if references.referenced:
                 # Name what to clear: volume blockers when volumes hold
                 # references, the canon-canon count when only those stand
                 # (finding 5 - an empty blockers list must not read as
@@ -500,7 +496,7 @@ class EntityMixin(KnowledgeServiceBase):
                 message = (
                     "series canon is still referenced by other volumes"
                     if blockers
-                    else f"series canon is still referenced by {canon_relations} "
+                    else f"series canon is still referenced by {references.canon_relations} "
                     "series-canon relation(s); remove the relation(s) first"
                 )
                 raise CanonConflictError(message, canon_count=1, blockers=blockers)
@@ -708,17 +704,12 @@ class EntityMixin(KnowledgeServiceBase):
                 canon_count=0,
             )
         if source.series_id is not None:
-            (
-                blockers,
-                _referenced,
-                has_overlay,
-                _canon_relations,
-            ) = await self._canon_reference_counts(source.id)
-            if has_overlay:
+            references = await self.canon.canon_reference_counts({source.id})
+            if references.has_overlay:
                 raise CanonConflictError(
                     "series canon is still referenced by other volumes",
                     canon_count=1,
-                    blockers=blockers,
+                    blockers=references.blockers.to_dicts(),
                 )
 
         # Edges first: the dedupe runs inside this transaction, before the
@@ -772,82 +763,6 @@ class EntityMixin(KnowledgeServiceBase):
         await self._touch_entity_scope(target)
         await self.session.commit()
         return target
-
-    async def _canon_reference_counts(
-        self,
-        canon_id: UUID,
-        *,
-        exclude_novel_id: UUID | None = None,
-        target_overlay_blocks: bool = False,
-    ) -> tuple[list[dict[str, object]], bool, bool, int]:
-        """What still references one canon row, counted per volume.
-
-        Returns the blocker dicts (the kernel CanonBlockers wire shape:
-        novel id, total, overlay/relation split - in novel id order),
-        whether anything references the row at all, whether an overlay
-        stands on it, and how many canon-canon relations reference it.
-        Overlays count under their owning volume; relations count under
-        the far end's volume. The excluded volume (a demote target)
-        keeps its own relations valid where the row lands - the edge
-        still joins two rows of that book - while its overlay blocks
-        when ``target_overlay_blocks`` stands (Greptile F2): demoting
-        the canon under its own overlay would leave both versions
-        effective, so the move refuses and names the target volume
-        instead. A canon-canon edge names no volume in the blockers -
-        it never blocks a demote (the far end stays canon of the
-        series) though it does make the row referenced for a delete,
-        counted in the fourth value so the refusal can name what to
-        clear (finding 5). Reads stay scoped.
-        """
-        overlay_rows = (
-            await self.session.scalars(
-                self.entities.query().where(
-                    Entity.overrides_entity_id == canon_id,
-                    Entity.novel_id.is_not(None),
-                )
-            )
-        ).all()
-        overlays: dict[UUID, int] = {}
-        has_overlay = False
-        for row in overlay_rows:
-            has_overlay = True
-            if row.novel_id is None:
-                continue
-            if row.novel_id == exclude_novel_id and not target_overlay_blocks:
-                continue
-            overlays[row.novel_id] = overlays.get(row.novel_id, 0) + 1
-        relations_count: dict[UUID, int] = {}
-        canon_relations = 0
-        referenced = has_overlay
-        for relation in await self.relations.list_for_entity(canon_id):
-            referenced = True
-            far_id = (
-                relation.to_entity_id
-                if relation.from_entity_id == canon_id
-                else relation.from_entity_id
-            )
-            if far_id == canon_id:
-                canon_relations += 1
-                continue
-            far = await self.entities.get(far_id)
-            if far is None:
-                continue
-            if far.novel_id is None:
-                canon_relations += 1
-                continue
-            if far.novel_id == exclude_novel_id:
-                continue
-            relations_count[far.novel_id] = relations_count.get(far.novel_id, 0) + 1
-        blockers: list[dict[str, object]] = [
-            {
-                "novel_id": str(novel_id),
-                "count": overlays.get(novel_id, 0) + relations_count.get(novel_id, 0),
-                "overlay_count": overlays.get(novel_id, 0),
-                "relation_count": relations_count.get(novel_id, 0),
-            }
-            for novel_id in sorted({*overlays, *relations_count}, key=str)
-        ]
-        return blockers, referenced, has_overlay, canon_relations
 
     async def list_series_entities(self, series_id: UUID) -> Sequence[Entity]:
         """All canon rows of one owned series, name order.
@@ -967,10 +882,8 @@ class EntityMixin(KnowledgeServiceBase):
             novel = (await self._lock_novels([entity.novel_id])).get(entity.novel_id)
         if novel is None or novel.series_id is None:
             raise EntityConflictError("the entity's novel is not part of a series")
-        _blockers, _referenced, has_overlay, _canon_relations = await self._canon_reference_counts(
-            entity.id
-        )
-        if has_overlay:
+        references = await self.canon.canon_reference_counts({entity.id})
+        if references.has_overlay:
             raise EntityConflictError("another volume already overrides this entity")
         series_id = novel.series_id
         entity.novel_id = None
@@ -1018,9 +931,10 @@ class EntityMixin(KnowledgeServiceBase):
             raise InvalidDemoteTargetError
         if target.series_id != entity.series_id:
             raise InvalidDemoteTargetError
-        blockers, _referenced, _has_overlay, _canon_relations = await self._canon_reference_counts(
-            entity.id, exclude_novel_id=target.id, target_overlay_blocks=True
+        references = await self.canon.canon_reference_counts(
+            {entity.id}, exclude_relation_novel_id=target.id
         )
+        blockers = references.blockers.to_dicts()
         if blockers:
             # The target's own overlay blocks too (Greptile F2): demoting
             # the canon into the volume whose overlay shadows it would

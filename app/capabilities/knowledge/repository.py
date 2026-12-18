@@ -96,18 +96,6 @@ async def touch_novel(session: AsyncSession, user_id: UUID, novel_id: UUID) -> N
         novel.updated_at = datetime.now(UTC)
 
 
-async def novel_series_id(session: AsyncSession, user_id: UUID, novel_id: UUID) -> UUID | None:
-    """The series a novel belongs to, scoped - ``None`` for a standalone
-    novel and for one the caller does not own alike (the scope invariant
-    reads both as no shared series). Lives here with ``touch_novel``:
-    the repository file is where this capability's scoped novel reads
-    ride, never hand-written comparisons in the service seams."""
-    novel = await session.scalar(
-        select(Novel).where(Novel.id == novel_id, Novel.user_id == user_id)
-    )
-    return novel.series_id if novel is not None else None
-
-
 async def member_novel_ids(session: AsyncSession, user_id: UUID, series_id: UUID) -> list[UUID]:
     """Every volume id of one series, scoped - the touch policy's member
     list (Contract 2.6, base.py ``_touch_series_volumes``)."""
