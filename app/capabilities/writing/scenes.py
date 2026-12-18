@@ -235,22 +235,17 @@ class SceneMixin(WritingServiceBase):
         chapter = await self.get_chapter(scene.chapter_id, message="scene not found")
         novel_id = chapter.novel_id
         await lock_novel(self.session, user_id=self.user_id, novel_id=novel_id)
-        # The OLD body is re-read under the lock: the get above may have
-        # loaded it before a concurrent save committed (a double-fired
-        # autosave), and a diff counted from that stale snapshot would
-        # land on the day's row twice. The second writer waits, then reads
-        # the first writer's committed scene (positions.py).
-        old_body = await self.scenes.committed_body(scene_id)
-        if old_body is None:
-            # A delete committed while this save waited for the lock: the
-            # row is gone, and the answer is the one every absent scene gets.
+        # Reload the instance under the lock: if another writer committed B
+        # after we read A, assigning A to the stale instance emits no UPDATE.
+        # The version check, activity diff and write must all start from B.
+        fresh = await self.scenes.get_fresh(scene_id)
+        if fresh is None:
             raise NotFoundError("scene not found")
+        scene = fresh
+        old_body = scene.body
         expected = changes.expected_version
         body_written = changes.body is not None and "body" in changes.model_fields_set
         if expected is not None and body_written and expected != body_version(old_body):
-            # The stored row is the truth the conflict face shows; refresh
-            # the pre-lock instance, which may predate the other writer.
-            await self.session.refresh(scene)
             (words,) = await self.scenes.count_words(scene.body)
             raise SceneConflictError(self._scene_with_words(scene, words))
         updates = self._scene_updates(changes)
