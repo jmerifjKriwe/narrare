@@ -15,6 +15,9 @@ from uuid import UUID, uuid4
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import delete
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.main import app
 from app.capabilities.settings.schemas import AuthorVoiceProfileUpdate
@@ -25,6 +28,7 @@ from app.capabilities.settings.voice_errors import (
 )
 from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.contracts.models import Novel
+from app.kernel.contracts.voice_profile import VoiceProfile
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
 
@@ -182,6 +186,54 @@ async def test_a_foreign_or_absent_novel_answers_404_and_writes_nothing() -> Non
         )
         assert absent.status_code == 404, absent.text
         assert (await client.get(PATH)).status_code == 404
+
+
+async def test_first_author_patch_answers_404_if_the_novel_is_deleted_after_validation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    book = await _novel()
+    owned_novel = getattr(SettingsService, "_owned_novel")  # noqa: B009
+
+    async def delete_after_read(service: SettingsService, novel_id: UUID) -> Novel:
+        novel = await owned_novel(service, novel_id)
+        async with Session() as deleting:
+            await deleting.execute(delete(Novel).where(Novel.id == novel_id))
+            await deleting.commit()
+        return novel
+
+    monkeypatch.setattr(SettingsService, "_owned_novel", delete_after_read)
+    async with _client() as client:
+        response = await client.patch(
+            PATH, params={"novel_id": str(book.id)}, json={"diction": "knapp"}
+        )
+    assert response.status_code == 404, response.text
+    assert response.json() == {"detail": "novel not found"}
+
+
+@pytest.mark.parametrize(
+    ("novel_scoped", "sqlstate"),
+    [(False, "23503"), (True, "23503"), (True, "23514")],
+    ids=["default-user-fk", "novel-user-fk", "check"],
+)
+async def test_first_author_patch_propagates_unrelated_insert_constraint_failures(
+    monkeypatch: pytest.MonkeyPatch, novel_scoped: bool, sqlstate: str
+) -> None:
+    params = {"novel_id": str((await _novel()).id)} if novel_scoped else {}
+    add = AsyncSession.add
+
+    def add_invalid_profile(session: AsyncSession, instance: object) -> None:
+        if isinstance(instance, VoiceProfile):
+            if sqlstate == "23503":
+                instance.user_id = uuid4()
+            else:
+                instance.subject_kind = "invalid"
+        add(session, instance)
+
+    monkeypatch.setattr(AsyncSession, "add", add_invalid_profile)
+    async with _client() as client:
+        with pytest.raises(IntegrityError) as failure:
+            await client.patch(PATH, params=params, json={"diction": "knapp"})
+    assert getattr(failure.value.orig, "sqlstate", None) == sqlstate
 
 
 async def test_a_second_user_neither_reads_nor_overwrites_the_local_rows() -> None:

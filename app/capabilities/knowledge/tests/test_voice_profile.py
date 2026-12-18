@@ -16,7 +16,8 @@ from uuid import UUID, uuid4
 import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import func, select, text
-from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.main import app
 from app.capabilities.knowledge.schemas import EntityUpdate, VoiceProfileUpdate
@@ -72,6 +73,40 @@ async def test_get_answers_404_until_a_row_exists() -> None:
     async with _client() as client:
         missing = await client.get(_path(mira.id))
         assert missing.status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("field", "sqlstate"),
+    [
+        ("entity_id", None),
+        ("novel_id", None),
+        ("user_id", "23503"),
+        ("subject_kind", "23514"),
+    ],
+)
+async def test_first_character_patch_distinguishes_insert_constraint_failures(
+    monkeypatch: pytest.MonkeyPatch, field: str, sqlstate: str | None
+) -> None:
+    mira = await _character()
+    add = AsyncSession.add
+
+    def add_invalid_profile(session: AsyncSession, instance: object) -> None:
+        # A concurrent delete cannot pass the PATCH's row locks. Make the
+        # candidate invalid instead, so PostgreSQL rejects the real insert.
+        if isinstance(instance, VoiceProfile):
+            setattr(instance, field, "invalid" if field == "subject_kind" else uuid4())
+        add(session, instance)
+
+    monkeypatch.setattr(AsyncSession, "add", add_invalid_profile)
+    async with _client() as client:
+        if sqlstate is None:
+            response = await client.patch(_path(mira.id), json={"diction": "knapp"})
+            assert response.status_code == 404, response.text
+            assert response.json() == {"detail": "entity not found"}
+        else:
+            with pytest.raises(IntegrityError) as failure:
+                await client.patch(_path(mira.id), json={"diction": "knapp"})
+            assert getattr(failure.value.orig, "sqlstate", None) == sqlstate
 
 
 async def test_patch_creates_the_row_and_get_returns_it() -> None:
