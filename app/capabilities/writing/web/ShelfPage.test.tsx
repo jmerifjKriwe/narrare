@@ -48,7 +48,7 @@ import { apiMock, reply } from "@shell/lib/test/api";
 import { settings } from "@shell/lib/test/fixtures";
 import { formatRelative } from "@shell/lib/time";
 import { rootRoute } from "@shell/routes/__root";
-import { catalogText, de, en, merged } from "@shell/lib/test/catalogs";
+import { catalogText, de, en } from "@shell/lib/test/catalogs";
 import { FOCUS } from "@shell/ui/card";
 import type { Catalog } from "@shell/lib/generated/catalogs";
 
@@ -63,24 +63,6 @@ const shelfRoute = createRoute({
 });
 
 const api = apiMock();
-
-// The disabled doors' caption, not a programme name (#979): the shelf's
-// captures are read as product pages, not as a build plan.
-const DOORS_NOTE = {
-  en: "More options become available later.",
-  de: "Weitere Optionen werden später verfügbar.",
-  fr: "D'autres options seront disponibles plus tard.",
-} as const;
-
-describe("the disabled-door note speaks to the reader", () => {
-  it("is value-neutral in every catalog, never a wave or build-out", () => {
-    for (const locale of ["en", "de", "fr"] as const) {
-      const note = catalogText(merged[locale], "writing.shelf.comingSoon");
-      expect(note).toBe(DOORS_NOTE[locale]);
-      expect(note).not.toMatch(/wave|welle|vague|build-out|aufbau/i);
-    }
-  });
-});
 
 /** A novel row as the API answers it — the shelf's own facts. */
 function novelRow(overrides: Partial<Novel> & { id: string; title: string }): Novel {
@@ -253,6 +235,16 @@ let createAnswer: (body: {
 > = async () => {
   throw new Error("create not scripted");
 };
+/** The import door's upload (2.5), scriptable per test. The default refuses
+ *  loudly so an unscripted upload is a test defect, not a silent pass; the
+ *  abort scripts answer through the signal the door passes. */
+type ImportAnswer =
+  | ReturnType<typeof reply.post<"/api/writing/novels/import", 201>>
+  | ReturnType<typeof reply.post<"/api/writing/novels/import", 422>>;
+let importAnswer: (body: unknown, signal: AbortSignal | undefined) => Promise<ImportAnswer> =
+  async () => {
+    throw new Error("import not scripted");
+  };
 
 function scriptApi() {
   api.GET.mockImplementation(async (path: string, init?: { params?: { query?: { include_archived?: boolean }; path?: Record<string, string> } }) => {
@@ -274,6 +266,9 @@ function scriptApi() {
   api.POST.mockImplementation(async (path: string, init?: { params?: { path?: { novel_id?: string } }; body?: { title?: string; genre?: string; target_words?: number } }) => {
     const novelId = init?.params?.path?.novel_id ?? "";
     if (path === "/api/writing/novels") return createAnswer(init?.body ?? {});
+    if (path === "/api/writing/novels/import") {
+      return importAnswer(init?.body, (init as { signal?: AbortSignal } | undefined)?.signal);
+    }
     if (path === "/api/writing/novels/{novel_id}/duplicate") return duplicateAnswer(novelId);
     if (path === "/api/writing/novels/{novel_id}/export") return exportAnswer(novelId);
     throw new Error(`unexpected request: ${path}`);
@@ -316,6 +311,9 @@ beforeEach(() => {
   chaptersAnswer = async () => reply.get("/api/writing/novels/{novel_id}/chapters", 200, []);
   scenesAnswer = async () => reply.get("/api/writing/chapters/{chapter_id}/scenes", 200, []);
   archivedAnswer = async () => reply.get("/api/writing/novels", 200, [...SHELF_ROWS, ARCHIVED]);
+  importAnswer = async () => {
+    throw new Error("import not scripted");
+  };
   duplicateAnswer = async () => {
     throw new Error("duplicate not scripted");
   };
@@ -529,10 +527,9 @@ describe("the shelf — every door honest about what is not built yet", () => {
     const lore = screen.getByRole("link", { name: catalogText(de, "writing.shelf.hero.lore") });
     expect(lore.getAttribute("href")).toBe(`/novels/${HERO.id}/knowledge/graph`);
     expect(lore.hasAttribute("aria-describedby")).toBe(false);
-    expect(within(heroSection()).queryByText(catalogText(de, "writing.shelf.comingSoon"))).toBeNull();
   });
 
-  it("the top bar's new-book door opens the dialog; import stays disabled with the note", async () => {
+  it("the top bar's new-book door opens the dialog; the import door opens Panel A's card", async () => {
     renderShelf();
     await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
 
@@ -544,12 +541,257 @@ describe("the shelf — every door honest about what is not built yet", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
 
-    // The import wave has not landed: its door keeps the drafted note.
-    const imported = screen.getByRole("button", { name: catalogText(de, "writing.shelf.import") });
-    expect(imported.hasAttribute("disabled")).toBe(true);
-    const noteId = imported.getAttribute("aria-describedby");
-    expect(document.getElementById(noteId as string)?.textContent).toBe(catalogText(de, "writing.shelf.comingSoon"));
+    // 2.5 made the import door real: enabled, and its trigger OPENS Panel
+    // A's narrow idle card — the draft's dropzone face, chips naming only
+    // what the door accepts in this task (DOCX, Narrare archive), the
+    // auto-detect hint, the browse link. The one file input accepts the
+    // same pair.
+    const imported = screen.getByTestId("shelf-import-door");
+    expect(imported.hasAttribute("disabled")).toBe(false);
+    const input = document.querySelector('input[data-testid="shelf-import-door-input"]') as HTMLInputElement;
+    expect(input.getAttribute("accept")).toBe(".docx,.zip");
+    expect(screen.queryByTestId("shelf-import-door-card")).toBeNull();
+    // The trigger is the card's disclosure: aria-expanded speaks the state,
+    // aria-controls names the card it opens (MenuEntry.expanded, Task 1).
+    expect(imported.getAttribute("aria-expanded")).toBe("false");
+    expect(imported.getAttribute("aria-controls")).toBeTruthy();
+    // The browser focuses a clicked button; the door must not blur it away.
+    imported.focus();
+    fireEvent.click(imported);
+    // Focus stays on the trigger — no blur to body when the card opens.
+    expect(document.activeElement).toBe(imported);
+    const card = screen.getByTestId("shelf-import-door-card");
+    expect(imported.getAttribute("aria-expanded")).toBe("true");
+    expect(imported.getAttribute("aria-controls")).toBe(card.getAttribute("id"));
+    expect(card.textContent).toContain(catalogText(de, "writing.shelf.import.card.title"));
+    expect(card.textContent).toContain(catalogText(de, "writing.shelf.import.card.browse"));
+    expect(screen.getByTestId("shelf-import-door-chip-docx").textContent).toBe(
+      catalogText(de, "writing.shelf.import.card.chips.docx"),
+    );
+    expect(screen.getByTestId("shelf-import-door-chip-zip").textContent).toBe(
+      catalogText(de, "writing.shelf.import.card.chips.zip"),
+    );
+    expect(card.textContent).toContain(catalogText(de, "writing.shelf.import.card.detect"));
+    // A second trigger click closes the card again — the disclosure, not a
+    // second face.
+    fireEvent.click(imported);
+    expect(screen.queryByTestId("shelf-import-door-card")).toBeNull();
   });
+
+
+describe("the import door — the shelf-import-door-states faces on the shelf", () => {
+  /** The receipt the backend answers with: one table and two footnotes lost. */
+  const importReport = {
+    novel_id: "33333333-3333-3333-3333-333333333333",
+    chapters_new: 14,
+    chapters_revised: 0,
+    chapters_already_current: 0,
+    entities_new: 0,
+    entities_revised: 0,
+    entities_renamed: 0,
+    entities_already_current: 0,
+    relations_created: 0,
+    relations_already_current: 0,
+    unanchored_comments: 0,
+    conflicts: [],
+    metadata_conflicts: [],
+    normalizations: [],
+    warnings: [
+      { code: "table", count: 1, source: "word/document.xml" },
+      { code: "footnote", count: 2, source: "word/footnotes.xml" },
+    ],
+  };
+
+  it("the pick runs the busy card into the report with counts and loss lines", async () => {
+    let resolveImport: (answer: ImportAnswer) => void = () => {};
+    let sentBody: unknown = null;
+    importAnswer = (body) =>
+      new Promise<ImportAnswer>((resolve) => {
+        resolveImport = resolve;
+        sentBody = body;
+      });
+    renderShelf();
+    await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
+    const input = document.querySelector(
+      'input[data-testid="shelf-import-door-input"]',
+    ) as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [new File(["Prosa"], "Manuskript.docx")] } });
+
+    // Panel B: the busy card — name, size, the wait. No percent: the
+    // client cannot know one, and a guess would not be honest. No Cancel:
+    // the transport cannot tell the byte upload from the server's work, so
+    // a control could not honestly promise either.
+    const busy = await screen.findByTestId("shelf-import-door-busy");
+    expect(busy.textContent).toContain("Manuskript.docx");
+    expect(busy.textContent).toContain("KB");
+    expect(busy.textContent).toContain(catalogText(de, "writing.shelf.import.busy"));
+    expect(busy.textContent).not.toMatch(/%\s*$/);
+    expect(screen.getByTestId("shelf-import-door").hasAttribute("disabled")).toBe(true);
+
+    // The door sends multipart with the file inside — the one field.
+    expect((sentBody as FormData).get("archive")).toBeInstanceOf(File);
+    // The settle's refetch answers the shelf with the imported book on it.
+    novelsAnswer = async () =>
+      reply.get("/api/writing/novels", 200, [
+        ...SHELF_ROWS,
+        novelRow({ id: importReport.novel_id, title: "Importiertes Buch", updated_at: "2026-12-17T10:00:00Z" }),
+      ]);
+    resolveImport(reply.post("/api/writing/novels/import", 201, importReport));
+    await act(async () => {});
+    const report = await screen.findByTestId("shelf-import-door-report");
+    expect(report.textContent).toContain(catalogText(de, "writing.shelf.import.done.title"));
+    // The counts line in the German plural.
+    expect(report.textContent).toContain("Neues Buch angelegt: 14 Kapitel");
+    // The named losses, one line per class, the German plural for two.
+    expect(report.textContent).toContain(t("writing.shelf.import.loss.table", { count: 1 }));
+    expect(report.textContent).toContain("2 Fußnoten wurden nicht übernommen.");
+    // Panel C's "Zum Buch": the link to the book the report names.
+    const open = screen.getByTestId("shelf-import-door-open");
+    expect(open.getAttribute("href")).toBe(`/novels/${importReport.novel_id}`);
+
+    // The settle's refetch brought the new book onto the shelf.
+    expect(await screen.findByRole("heading", { level: 2, name: "Importiertes Buch" })).toBeTruthy();
+  });
+
+  it("a refusal renders its code's sentence in the Panel D geometry", async () => {
+    importAnswer = async () =>
+      reply.post("/api/writing/novels/import", 422, {
+        detail: { code: "container-invalid", file: "word/document.xml", reason: "broken XML" },
+      });
+    renderShelf();
+    await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
+    const input = document.querySelector(
+      'input[data-testid="shelf-import-door-input"]',
+    ) as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [new File(["Prosa"], "Manuskript.docx")] } });
+
+    const failure = await screen.findByTestId("shelf-import-door-error");
+    // The full sentence in the reader's language — wraps, never truncated.
+    expect(failure.textContent).toContain(catalogText(de, "errors.containerInvalid"));
+    // The retry stacked below the sentence.
+    expect(screen.getByTestId("shelf-import-door-retry").textContent).toBe(
+      catalogText(de, "writing.shelf.error.retry"),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("one shared import: both door triggers wait together, the receipt survives the population", async () => {
+    // The empty shelf first: the import runs from the empty panel's door.
+    novelsAnswer = async () => reply.get("/api/writing/novels", 200, []);
+    let resolveImport: (answer: ImportAnswer) => void = () => {};
+    importAnswer = () =>
+      new Promise<ImportAnswer>((resolve) => {
+        resolveImport = resolve;
+      });
+    renderShelf();
+    await screen.findByText(catalogText(de, "writing.shelf.empty.title"));
+    const input = document.querySelector(
+      'input[data-testid="shelf-import-door-input"]',
+    ) as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [new File(["Prosa"], "Manuskript.docx")] } });
+    await screen.findByTestId("shelf-import-door-busy");
+    // ONE shared import: BOTH triggers wait, the empty panel's and the top
+    // bar's — no second import can race the first.
+    expect(screen.getByTestId("shelf-import-empty-door").hasAttribute("disabled")).toBe(true);
+    expect(screen.getByTestId("shelf-import-door").hasAttribute("disabled")).toBe(true);
+    // The faces live at the shelf: exactly ONE busy card on screen, no
+    // second copy beside the empty panel's trigger.
+    expect(document.querySelectorAll('[data-testid$="-busy"]')).toHaveLength(1);
+    // Panel B replaces Panel A while the import runs: the standing card is
+    // gone, so no live browse control stands beside the busy face — no
+    // second import can start from it.
+    expect(document.querySelectorAll('[data-testid$="-card"]')).toHaveLength(0);
+    expect(screen.queryByTestId("shelf-import-empty-door-card")).toBeNull();
+
+    // The settle's refetch answers with the imported book: the empty panel
+    // retires with the population — the receipt stays, at the door that
+    // survives, with the book link it carries.
+    novelsAnswer = async () =>
+      reply.get("/api/writing/novels", 200, [
+        ...SHELF_ROWS,
+        novelRow({ id: importReport.novel_id, title: "Importiertes Buch", updated_at: "2026-12-17T10:00:00Z" }),
+      ]);
+    resolveImport(reply.post("/api/writing/novels/import", 201, importReport));
+    const report = await screen.findByTestId("shelf-import-door-report");
+    expect(report.textContent).toContain(catalogText(de, "writing.shelf.import.done.title"));
+    expect(screen.getByTestId("shelf-import-door-open").getAttribute("href")).toBe(
+      `/novels/${importReport.novel_id}`
+    );
+    // The receipt, too, is the shelf's one face: exactly one status card,
+    // and no empty-door copy beside it.
+    expect(document.querySelectorAll('[data-testid$="-report"]')).toHaveLength(1);
+    expect(await screen.findByRole("heading", { level: 2, name: "Importiertes Buch" })).toBeTruthy();
+  });
+
+  it("a dismissed picker keeps the failure, and the same file retries", async () => {
+    let attempts = 0;
+    importAnswer = async () => {
+      attempts += 1;
+      if (attempts === 1) {
+        return reply.post("/api/writing/novels/import", 422, {
+          detail: { code: "container-invalid", file: "word/document.xml", reason: "broken XML" },
+        });
+      }
+      return reply.post("/api/writing/novels/import", 201, importReport);
+    };
+    renderShelf();
+    await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
+    const input = document.querySelector(
+      'input[data-testid="shelf-import-door-input"]',
+    ) as HTMLInputElement;
+    const file = new File(["Prosa"], "Manuskript.docx");
+    fireEvent.change(input, { target: { files: [file] } });
+    await screen.findByTestId("shelf-import-door-error");
+
+    // Retry opens the picker; the reader dismisses it — the failure stays
+    // on screen, the sentence is not lost to a dismissal.
+    fireEvent.click(screen.getByTestId("shelf-import-door-retry"));
+    expect(screen.getByTestId("shelf-import-door-error")).toBeTruthy();
+
+    // The SAME file again: the input reset lets change fire, attempt two
+    // runs, and its receipt answers.
+    fireEvent.change(input, { target: { files: [file] } });
+    await screen.findByTestId("shelf-import-door-report");
+    expect(attempts).toBe(2);
+  });
+
+  it("the empty shelf's import shows ONE failure face — one alert, one retry", async () => {
+    novelsAnswer = async () => reply.get("/api/writing/novels", 200, []);
+    importAnswer = async () =>
+      reply.post("/api/writing/novels/import", 422, {
+        detail: { code: "container-invalid", file: "word/document.xml", reason: "broken XML" },
+      });
+    renderShelf();
+    await screen.findByText(catalogText(de, "writing.shelf.empty.title"));
+    fireEvent.change(screen.getByTestId("shelf-import-door-input") as HTMLInputElement, {
+      target: { files: [new File(["Prosa"], "Manuskript.docx")] },
+    });
+    await screen.findByTestId("shelf-import-door-error");
+    // The failure is the shelf's one face: a single alert with a single
+    // retry — never a second copy beside the panel's trigger.
+    expect(document.querySelectorAll('[role="alert"]')).toHaveLength(1);
+    expect(document.querySelectorAll('[data-testid$="-error"]')).toHaveLength(1);
+    // The idle face returns with the failure settled: the panel's standing
+    // card, still the one door card on screen.
+    expect(screen.getByTestId("shelf-import-empty-door-card")).toBeTruthy();
+    expect(document.querySelectorAll('[data-testid$="-card"]')).toHaveLength(1);
+  });
+
+  it("opening the picker leaves focus on the control that used it", async () => {
+    renderShelf();
+    await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
+    const door = screen.getByTestId("shelf-import-door");
+    door.focus();
+    fireEvent.click(door);
+    expect(document.activeElement).toBe(door);
+    const browse = screen.getByTestId("shelf-import-door-browse");
+    browse.focus();
+    fireEvent.click(browse);
+    // The picker is no page surface; dismissing it must not have dropped
+    // focus to body — it stays on the control the reader used.
+    expect(document.activeElement).toBe(browse);
+  });
+});
 
   it("the view chrome stands inert — the quick menu is live", async () => {
     renderShelf();
@@ -816,18 +1058,29 @@ describe("the shelf — loading, error and empty answer per the drafts", () => {
     expect(screen.getByText("0")).toBeTruthy();
 
     // The empty panel's new-book door is real (Task 9) — both copies of it
-    // open the dialog; the import door keeps the drafted note.
+    // open the dialog; the import door is real (2.5) beside it, no note.
     const doors = screen.getAllByRole("button", { name: catalogText(de, "writing.shelf.newBook") });
     expect(doors).toHaveLength(2);
     for (const door of doors) expect(door.hasAttribute("disabled")).toBe(false);
     fireEvent.click(doors[1]!);
     expect(screen.getByRole("dialog").getAttribute("aria-modal")).toBe("true");
     fireEvent.keyDown(document, { key: "Escape" });
-    const imported = screen.getByRole("button", { name: catalogText(de, "writing.shelf.empty.import") });
-    expect(imported.hasAttribute("disabled")).toBe(true);
-    const noteId = imported.getAttribute("aria-describedby");
-    expect(document.getElementById(noteId as string)?.textContent).toBe(catalogText(de, "writing.shelf.comingSoon"));
-    expect(screen.getByText(catalogText(de, "writing.shelf.empty.formats"))).toBeTruthy();
+    expect(screen.getByTestId("shelf-import-empty-door").hasAttribute("disabled")).toBe(false);
+    // The panel keeps ONE door face consistent with its geometry: Panel A's
+    // idle card stands here — heading, browse link, chips (ruling 6: only
+    // what the door accepts now), auto-detect hint — and the top bar's card
+    // is closed beside it.
+    const card = screen.getByTestId("shelf-import-empty-door-card");
+    expect(card.textContent).toContain(catalogText(de, "writing.shelf.import.card.title"));
+    expect(card.textContent).toContain(catalogText(de, "writing.shelf.import.card.browse"));
+    expect(screen.getByTestId("shelf-import-empty-door-chip-docx").textContent).toBe(
+      catalogText(de, "writing.shelf.import.card.chips.docx"),
+    );
+    expect(screen.getByTestId("shelf-import-empty-door-chip-zip").textContent).toBe(
+      catalogText(de, "writing.shelf.import.card.chips.zip"),
+    );
+    expect(card.textContent).toContain(catalogText(de, "writing.shelf.import.card.detect"));
+    expect(screen.queryByTestId("shelf-import-door-card")).toBeNull();
     // No grid, no search chrome — the empty draft carries neither.
     expect(screen.queryAllByRole("article")).toHaveLength(0);
     expect(screen.queryByPlaceholderText(catalogText(de, "writing.shelf.search.placeholder"))).toBeNull();

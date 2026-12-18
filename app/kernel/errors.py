@@ -24,6 +24,9 @@ class ErrorCode(StrEnum):
     AI_DISABLED = "ai-disabled"
     ARCHIVE_INVALID = "archive_invalid"
     BUDGET_REFUSED = "budget-refused"
+    CONTAINER_ENCRYPTED = "container-encrypted"
+    CONTAINER_INVALID = "container-invalid"
+    CONTAINER_OVERSIZED = "container-oversized"
     DEFAULT_PROFILE = "default-profile"
     DOCUMENT_EMPTY = "document-empty"
     EMBEDDING_MISMATCH = "embedding-mismatch"
@@ -31,7 +34,9 @@ class ErrorCode(StrEnum):
     ENTITY_INVALID = "entity-invalid"
     ENTITY_TYPE_REQUIRED = "entity-type-required"
     ENTITY_TYPE_UNKNOWN = "entity-type-unknown"
+    ENTITY_UNSAFE = "entity-unsafe"
     EXTRACTION_FAILED = "extraction-failed"
+    FORMAT_UNKNOWN = "format-unknown"
     HUNK_ALREADY_DECIDED = "hunk_already_decided"
     JOB_LANE_BUSY = "job-lane-busy"
     KEY_UNAVAILABLE = "key-unavailable"
@@ -56,6 +61,7 @@ class ErrorCode(StrEnum):
     SESSION_CLOSED = "session-closed"
     SUGGESTION_MISMATCH = "suggestion-mismatch"
     TARGET_NOT_EMPTY = "target_not_empty"
+    UNTITLED_MANUSCRIPT = "untitled-manuscript"
     UNKNOWN = "unknown"
 
 

@@ -8,6 +8,9 @@ export const ERROR_CODES = [
   "ai-disabled",
   "archive_invalid",
   "budget-refused",
+  "container-encrypted",
+  "container-invalid",
+  "container-oversized",
   "default-profile",
   "document-empty",
   "embedding-mismatch",
@@ -15,7 +18,9 @@ export const ERROR_CODES = [
   "entity-invalid",
   "entity-type-required",
   "entity-type-unknown",
+  "entity-unsafe",
   "extraction-failed",
+  "format-unknown",
   "hunk_already_decided",
   "job-lane-busy",
   "key-unavailable",
@@ -40,6 +45,7 @@ export const ERROR_CODES = [
   "session-closed",
   "suggestion-mismatch",
   "target_not_empty",
+  "untitled-manuscript",
   "unknown",
 ] as const;
 

@@ -23,6 +23,8 @@ export type Activity = components["schemas"]["ActivityRead"];
 export type ActivityPoint = components["schemas"]["ActivityPoint"];
 export type ActivityNovel = components["schemas"]["ActivityNovel"];
 export type SetupResult = components["schemas"]["SetupResult"];
+/** What one import did, per class — the receipt the shelf door renders. */
+export type ImportReport = components["schemas"]["ImportReportRead"];
 export type Chapter = components["schemas"]["ChapterRead"];
 /** Writing's prose scene (W4 §5). The generated schema prefixes both
  *  capabilities' SceneRead — writing's and planning's — because the bare

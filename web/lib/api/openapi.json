@@ -3032,6 +3032,9 @@
           "ai-disabled",
           "archive_invalid",
           "budget-refused",
+          "container-encrypted",
+          "container-invalid",
+          "container-oversized",
           "default-profile",
           "document-empty",
           "embedding-mismatch",
@@ -3039,7 +3042,9 @@
           "entity-invalid",
           "entity-type-required",
           "entity-type-unknown",
+          "entity-unsafe",
           "extraction-failed",
+          "format-unknown",
           "hunk_already_decided",
           "job-lane-busy",
           "key-unavailable",
@@ -3064,6 +3069,7 @@
           "session-closed",
           "suggestion-mismatch",
           "target_not_empty",
+          "untitled-manuscript",
           "unknown"
         ],
         "title": "ErrorCode",
@@ -3339,6 +3345,38 @@
         "title": "FindingRefRead",
         "type": "object"
       },
+      "ForeignContainerRead": {
+        "description": "The 422 detail when a foreign container or its content is refused.\n\n`code` names the failure class (unknown format, unreadable, oversized,\nencrypted, entity-unsafe, untitled) and carries its own de/en/fr sentence;\n`file` names the entry or part at fault; `reason` is the technical\ndetail, the fallback a client uses for a code it does not know.",
+        "properties": {
+          "code": {
+            "enum": [
+              "container-encrypted",
+              "container-invalid",
+              "container-oversized",
+              "entity-unsafe",
+              "format-unknown",
+              "untitled-manuscript"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "file": {
+            "title": "File",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "file",
+          "reason"
+        ],
+        "title": "ForeignContainerRead",
+        "type": "object"
+      },
       "FreeTurnCreate": {
         "description": "One free-chat turn: what the writer sent, or a regenerate of the last answer.\n\n``text`` may be empty only when ``regenerate`` asks for a second answer to\nthe stored question; the two shapes never mix.",
         "properties": {
@@ -3408,7 +3446,7 @@
         "type": "object"
       },
       "ImportRefusalsRead": {
-        "description": "The import's 422 body: a refused field, or the offending archive file.",
+        "description": "The import's 422 body: a refused field, the offending archive file, or\nthe refused foreign container.",
         "properties": {
           "detail": {
             "anyOf": [
@@ -3420,6 +3458,9 @@
               },
               {
                 "$ref": "#/components/schemas/ArchiveInvalidRead"
+              },
+              {
+                "$ref": "#/components/schemas/ForeignContainerRead"
               }
             ],
             "title": "Detail"
@@ -3432,7 +3473,7 @@
         "type": "object"
       },
       "ImportReportRead": {
-        "description": "What one import did, per class — the engine's report, field by field.\n\nEvery matched item lands in exactly one of new / revised / renamed /\nalready_current; an item a conflict refused increments nothing.",
+        "description": "What one import did, per class — the engine's report, field by field.\n\nEvery matched item lands in exactly one of new / revised / renamed /\nalready_current; an item a conflict refused increments nothing. `warnings`\nis the mandatory loss channel (design D2): present on every answer,\nempty unless a foreign-format converter named what it dropped.",
         "properties": {
           "chapters_already_current": {
             "title": "Chapters Already Current",
@@ -3499,6 +3540,13 @@
           "unanchored_comments": {
             "title": "Unanchored Comments",
             "type": "integer"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/ImportWarningRead"
+            },
+            "title": "Warnings",
+            "type": "array"
           }
         },
         "required": [
@@ -3515,9 +3563,34 @@
           "unanchored_comments",
           "conflicts",
           "metadata_conflicts",
-          "normalizations"
+          "normalizations",
+          "warnings"
         ],
         "title": "ImportReportRead",
+        "type": "object"
+      },
+      "ImportWarningRead": {
+        "description": "One named loss class a foreign-format import dropped, with how many.\n\n`code` is the stable machine key the shelf door localizes into a plural\nsentence; `count` is the dropped instances; `source` names the file or\npackage part they lived in — a receipt row, plain strings by contract.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "count",
+          "source"
+        ],
+        "title": "ImportWarningRead",
         "type": "object"
       },
       "InterviewNotConfiguredBody": {
@@ -19619,7 +19692,7 @@
     },
     "/api/writing/novels/import": {
       "post": {
-        "description": "Import one archive as a new novel, or merged into an owned one.\n\nThe archive arrives as an upload or as a server-side path — exactly one\nof the two. Respond with HTTP 404 for an absent or unowned target novel,\nHTTP 413 for an oversized archive, HTTP 422 naming the field for a\nsource contract break or an unreachable path, HTTP 422 with the offending\nfile named for an unreadable or malformed archive, or HTTP 409 for a\nnew-novel import before setup (`setup required`).",
+        "description": "Import one archive as a new novel, or merged into an owned one.\n\nThe upload's format is detected by content, never by its name: a Narrare\narchive or a DOCX. The archive arrives as an upload or as a server-side\npath — exactly one of the two. Respond with HTTP 404 for an absent or\nunowned target novel, HTTP 413 for an oversized archive, HTTP 422 naming\nthe field for a source contract break or an unreachable path, HTTP 422\nwith the offending file named for an unreadable or malformed archive or a\nrefused foreign container, or HTTP 409 for a new-novel import before\nsetup (`setup required`).",
         "operationId": "import_novel_api_writing_novels_import_post",
         "requestBody": {
           "content": {
@@ -19676,7 +19749,7 @@
                 }
               }
             },
-            "description": "A source contract break, named in `detail[].loc`, or an unreadable archive whose file is named in `detail.file`"
+            "description": "A source contract break, named in `detail[].loc`; an unreadable archive whose file is named in `detail.file`; or a refused foreign container whose class is named in `detail.code` (unknown format, unreadable, oversized, encrypted, entity-unsafe, untitled)"
           }
         },
         "summary": "Import Novel",

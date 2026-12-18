@@ -290,8 +290,13 @@ describe("the detach confirm", () => {
     expect(onClose).not.toHaveBeenCalled();
 
     settleDetach(reply.delete("/api/writing/scenes/{scene_id}/passages/{passage_id}", 204, undefined));
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "opener" }));
+    // The focus return lives in a passive effect cleanup: the wait covers
+    // the condition itself — the dialog gone AND the opener holding focus —
+    // so the assertion tests the contract, not the scheduler.
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "opener" }));
+    });
   });
 
   it("Escape pristine cancels and returns focus to the opener", async () => {

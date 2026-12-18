@@ -36,7 +36,10 @@ real book-switcher menu, the topbar's breadcrumb, word total, interim save
 chip, disabled ⌘K chip (#882), the language chip as the real switcher, the
 tri-state theme toggle and the user block's author_name → email fallback; and
 the dark face clears the same axe WCAG A/AA floor the setup suite rides
-(``assert_accessible``).
+(``assert_accessible``). The import door is real (contract 2.5, D6/D2/D9):
+a DOCX with a table lands as a new novel, the report names the dropped
+table, the chapter prose reads in the editor, and a Word file saved
+without properties imports under its file name's stem.
 """
 
 import io
@@ -646,6 +649,63 @@ def test_export_lands_the_docx_and_stamps_the_menu(
     row = get_novel(str(novel["id"]))
     assert row["last_exported_at"] is not None
     assert_accessible(page)
+
+
+def test_import_lands_the_docx_and_reports_the_table_loss(
+    page: Page, installed: Stack, tmp_path: Path
+) -> None:
+    """D6/D2: a DOCX with a table imports at the shelf door as a new novel —
+    the report names the dropped table, the book stands on the shelf, and
+    the chapter prose reads in the editor. The DOCX is generated in-test with
+    python-docx, a generator independent of the reader."""
+    document = Document()
+    document.core_properties.title = "Verlustreich"
+    document.add_heading("Kapitel eins", level=1)
+    document.add_heading("Anfang", level=2)
+    document.add_paragraph("Die erste Szene beginnt hier.")
+    document.add_table(rows=2, cols=2)
+    buffer = io.BytesIO()
+    document.save(buffer)
+    manuscript = tmp_path / "verlustreich.docx"
+    manuscript.write_bytes(buffer.getvalue())
+
+    _goto_shelf(page)
+    page.get_by_test_id("shelf-import-door-input").set_input_files(str(manuscript))
+
+    # Panel C: the report names the table (one instance) and the new book.
+    report = page.get_by_test_id("shelf-import-door-report")
+    expect(report).to_be_visible()
+    # The one-form of the shipped plural (writing.shelf.import.loss.table, count 1).
+    expect(report).to_contain_text("1 Tabelle wurde nicht übernommen (Inhalt fehlt im Text).")
+    expect(report).to_contain_text("Neues Buch angelegt: 1 Kapitel")
+
+    # The book stands on the shelf — the settle refetch put it there — and
+    # the report's own door opens it: the chapter prose reads in the editor.
+    expect(page.get_by_role("heading", name="Verlustreich", exact=True)).to_be_visible()
+    report.get_by_test_id("shelf-import-door-open").click()
+    expect(page).to_have_url(re.compile(r".*/novels/[^/]+$"))
+    expect(page.get_by_role("heading", name="Anfang", exact=True)).to_be_visible()
+    expect(page.get_by_text("Die erste Szene beginnt hier.")).to_be_visible()
+
+
+def test_import_names_a_title_less_docx_by_its_file_name(
+    page: Page, installed: Stack, tmp_path: Path
+) -> None:
+    """D9: a Word file saved without properties imports under its file
+    name's stem — the normal case, never refused, never invented."""
+    document = Document()
+    document.add_heading("Kapitel eins", level=1)
+    document.add_paragraph("Nur Prosa, kein Titel im Dateikern.")
+    buffer = io.BytesIO()
+    document.save(buffer)
+    manuscript = tmp_path / "Mein Import.docx"
+    manuscript.write_bytes(buffer.getvalue())
+
+    _goto_shelf(page)
+    page.get_by_test_id("shelf-import-door-input").set_input_files(str(manuscript))
+
+    expect(page.get_by_test_id("shelf-import-door-report")).to_be_visible()
+    expect(page.get_by_role("heading", name="Mein Import", exact=True)).to_be_visible()
 
 
 def test_archive_confirm_leaves_and_wiederherstellen_returns(page: Page, installed: Stack) -> None:

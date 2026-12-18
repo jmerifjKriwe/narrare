@@ -11,7 +11,7 @@ import io
 import struct
 import zipfile
 from datetime import datetime
-from typing import TYPE_CHECKING
+from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
@@ -34,9 +34,6 @@ from app.kernel.interchange import (
     serialize_archive,
     zip_bytes,
 )
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 pytestmark = pytest.mark.timeout(60)
 
@@ -71,13 +68,17 @@ def _archive_zip(title: str) -> bytes:
 
 
 def _encrypted_zip() -> bytes:
-    """Valid ZIP bytes whose one entry claims encryption.
+    """Valid archive-shaped ZIP bytes whose entries claim encryption.
 
     `zipfile` refuses `read()` with RuntimeError ("password required") — the
     failure an archive from an encryption tool arrives with, not BadZipFile.
+    The metadata.json marker stays readable (encryption covers entry bytes,
+    never the central directory), so detection names the archive and the
+    read path is what fails.
     """
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_STORED) as bundle:
+        bundle.writestr(zipfile.ZipInfo("metadata.json"), b'{"title": "X"}')
         bundle.writestr(zipfile.ZipInfo("secret.txt"), b"hello")
     data = bytearray(buffer.getvalue())
     for signature, flag_offset in ((b"PK\x03\x04", 6), (b"PK\x01\x02", 8)):
@@ -368,6 +369,7 @@ async def test_import_zip_as_new_novel() -> None:
             "conflicts",
             "metadata_conflicts",
             "normalizations",
+            "warnings",
         }
         novel_id = UUID(report["novel_id"])
         assert report["chapters_new"] == 1
@@ -376,6 +378,8 @@ async def test_import_zip_as_new_novel() -> None:
         assert report["conflicts"] == []
         assert report["metadata_conflicts"] == []
         assert report["normalizations"] == []
+        # The warnings channel is mandatory: a clean archive import has none.
+        assert report["warnings"] == []
 
         # Real state, through the API: the novel, its chapter, its entity exist.
         novel = await client.get(f"/api/writing/novels/{novel_id}")
@@ -725,3 +729,259 @@ async def test_foreign_novel_is_404() -> None:
             f"/api/writing/novels/{foreign_id}/export", json={"mode": "zip"}
         )
         assert response.status_code == 404
+
+
+# ---- foreign formats at the same door (design D1/D2/D6/D9) ----
+
+
+def _docx_bytes(title: str | None = None) -> bytes:
+    """A small DOCX through python-docx directly: the reader's independent generator."""
+    document = Document()
+    if title is not None:
+        document.core_properties.title = title
+    document.add_heading("Kapitel eins", level=1)
+    document.add_paragraph("Der Anfang.")
+    buffer = io.BytesIO()
+    document.save(buffer)
+    return buffer.getvalue()
+
+
+def _docx_with_table() -> bytes:
+    document = Document()
+    document.add_heading("Kapitel eins", level=1)
+    document.add_paragraph("Der Anfang.")
+    document.add_table(rows=2, cols=2)
+    buffer = io.BytesIO()
+    document.save(buffer)
+    return buffer.getvalue()
+
+
+def _foreign_zip(entries: dict[str, bytes]) -> bytes:
+    """A DOCX-shaped container: the two markers plus the caller's entries."""
+    payload = {
+        "[Content_Types].xml": b"<Types/>",
+        "word/document.xml": b"<w:document/>",
+        **entries,
+    }
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED) as bundle:
+        for name, data in payload.items():
+            bundle.writestr(name, data)
+    return buffer.getvalue()
+
+
+async def test_import_docx_as_new_novel() -> None:
+    """A DOCX upload becomes a new novel; the core-properties title names it."""
+    async with _client() as client:
+        response = await client.post(
+            "/api/writing/novels/import",
+            files={"archive": ("manuskript.docx", _docx_bytes(title="Der Nebel"))},
+        )
+        assert response.status_code == 201, response.text
+        report = response.json()
+        assert report["chapters_new"] == 1
+        assert report["warnings"] == []
+        novel = await client.get(f"/api/writing/novels/{report['novel_id']}")
+        assert novel.json()["title"] == "Der Nebel"
+        chapters = await client.get(f"/api/writing/novels/{report['novel_id']}/chapters")
+        assert [chapter["title"] for chapter in chapters.json()] == ["Kapitel eins"]
+
+
+async def test_import_docx_reports_the_named_table_loss() -> None:
+    """D2: a dropped table is named in the report's warnings channel."""
+    async with _client() as client:
+        response = await client.post(
+            "/api/writing/novels/import",
+            files={"archive": ("manuskript.docx", _docx_with_table())},
+        )
+        assert response.status_code == 201, response.text
+        assert response.json()["warnings"] == [
+            {"code": "table", "count": 1, "source": "word/document.xml"}
+        ]
+
+
+async def test_import_docx_title_comes_from_the_file_name_stem() -> None:
+    """D9: a Word file saved without properties imports under its stem."""
+    async with _client() as client:
+        response = await client.post(
+            "/api/writing/novels/import",
+            files={"archive": ("Mein Import.docx", _docx_bytes())},
+        )
+        assert response.status_code == 201, response.text
+        novel = await client.get(f"/api/writing/novels/{response.json()['novel_id']}")
+        assert novel.json()["title"] == "Mein Import"
+
+
+async def test_import_docx_without_any_title_source_is_refused() -> None:
+    """D9's last resort: no core title and no usable file name is a named
+    refusal, never a stored invented title."""
+    async with _client() as client:
+        response = await client.post(
+            "/api/writing/novels/import",
+            files={"archive": (".docx", _docx_bytes())},
+        )
+        assert response.status_code == 422
+        detail = response.json()["detail"]
+        assert detail["code"] == "untitled-manuscript"
+        assert detail["file"] == "<archive>"
+
+
+async def test_import_unknown_format_is_refused_by_name() -> None:
+    """Not a ZIP at all, and a ZIP with neither format's signature: both are
+    the named unknown format, not a library's crash."""
+    plain_zip = io.BytesIO()
+    with zipfile.ZipFile(plain_zip, "w") as bundle:
+        bundle.writestr("roman.md", b"Text")
+    async with _client() as client:
+        for payload in (b"kein container", plain_zip.getvalue()):
+            response = await client.post(
+                "/api/writing/novels/import", files={"archive": ("datei.bin", payload)}
+            )
+            assert response.status_code == 422
+            assert response.json()["detail"]["code"] == "format-unknown"
+
+
+async def test_import_oversized_foreign_container_is_refused_before_the_library() -> None:
+    """A lying header expands far past the tree cap while the compressed
+    bytes stay tiny: the pre-scan refuses, the 20 MB cap never fired."""
+    data = bytearray(_foreign_zip({}))
+    central = data.find(b"PK\x01\x02")
+    struct.pack_into("<I", data, central + 24, 200_000_000)
+    async with _client() as client:
+        response = await client.post(
+            "/api/writing/novels/import", files={"archive": ("bombe.docx", bytes(data))}
+        )
+        assert response.status_code == 422
+        detail = response.json()["detail"]
+        assert detail["code"] == "container-oversized"
+        assert "expands" in detail["reason"]
+
+
+async def test_import_entity_unsafe_container_is_refused() -> None:
+    dtd = (
+        b"<?xml version='1.0'?>"
+        b"<!DOCTYPE document [<!ENTITY a 'aaaa'><!ENTITY b '&a;&a;'>]> <w:document/>"
+    )
+    async with _client() as client:
+        response = await client.post(
+            "/api/writing/novels/import",
+            files={"archive": ("dokument.docx", _foreign_zip({"word/settings.xml": dtd}))},
+        )
+        assert response.status_code == 422
+        detail = response.json()["detail"]
+        assert detail["code"] == "entity-unsafe"
+        assert detail["file"] == "word/settings.xml"
+
+
+async def test_import_encrypted_foreign_container_is_refused() -> None:
+    data = bytearray(_foreign_zip({}))
+    for signature, flag_offset in ((b"PK\x03\x04", 6), (b"PK\x01\x02", 8)):
+        position = 0
+        while (found := data.find(signature, position)) >= 0:
+            flags = struct.unpack_from("<H", data, found + flag_offset)[0]
+            struct.pack_into("<H", data, found + flag_offset, flags | 0x1)
+            position = found + 4
+    async with _client() as client:
+        response = await client.post(
+            "/api/writing/novels/import", files={"archive": ("locked.docx", bytes(data))}
+        )
+        assert response.status_code == 422
+        assert response.json()["detail"]["code"] == "container-encrypted"
+
+
+async def test_import_archive_at_the_door_as_a_new_novel() -> None:
+    """D6: the same door accepts a Narrare archive as a new novel — its title
+    is the metadata.json's own."""
+    async with _client() as client:
+        response = await client.post(
+            "/api/writing/novels/import",
+            files={"archive": ("der-import.zip", _archive_zip("Am Regal"))},
+        )
+        assert response.status_code == 201, response.text
+        novel = await client.get(f"/api/writing/novels/{response.json()['novel_id']}")
+        assert novel.json()["title"] == "Am Regal"
+
+
+_LOSSY_FIXTURE = (
+    Path(__file__).resolve().parents[3]
+    / "kernel"
+    / "tests"
+    / "fixtures"
+    / "interchange"
+    / "lossy.docx"
+)
+
+
+def _damaged_docx_bytes() -> bytes:
+    """The committed lossy fixture with one flipped payload byte in its
+    image part: python-docx unpacks every related part's blob at open, so
+    the damage is the file's fault there — ordinary corruption, no exploit."""
+    data = bytearray(_LOSSY_FIXTURE.read_bytes())
+    name_at = data.find(b"word/media/image1.png")
+    local = data.rfind(b"PK\x03\x04", 0, name_at)
+    name_length = struct.unpack_from("<H", data, local + 26)[0]
+    extra_length = struct.unpack_from("<H", data, local + 28)[0]
+    data[local + 30 + name_length + extra_length] ^= 0xFF
+    return bytes(data)
+
+
+async def test_import_docx_with_a_damaged_binary_part_is_422_named() -> None:
+    """A DOCX whose image part is corrupted answers the named container
+    refusal at the door — never a 500, the open failure is the file's."""
+    async with _client() as client:
+        response = await client.post(
+            "/api/writing/novels/import",
+            files={"archive": ("beschaedigt.docx", _damaged_docx_bytes())},
+        )
+        assert response.status_code == 422, response.text
+        detail = response.json()["detail"]
+        assert detail["code"] == "container-invalid"
+        # The open is of the document as a whole; the reason carries the
+        # decoder's answer (the damaged stream), the code the surface
+        # localizes is the stable one.
+        assert "decompressing" in detail["reason"] or "unreadable" in detail["reason"]
+
+
+async def test_import_native_merge_without_metadata_still_merges() -> None:
+    """The native merge the 2.x shelf shipped: ZIP bytes holding only
+    chapters/*.md (and kb/*.md), no metadata.json. The format's metadata is
+    optional on the merge path, so content-based detection must not turn the
+    format's own merge into a foreign file."""
+    full = zip_bytes(
+        serialize_archive(
+            NovelArchive(
+                title="Der Nebel",
+                chapters=[ChapterFile(title="Aus dem Merge", position=0, body="Der Merge.\n")],
+                entities=[
+                    EntityFile(name="Vega", type="location", aliases=[], tags=[], body="Station.\n")
+                ],
+            )
+        )
+    )
+    buffer = io.BytesIO()
+    with (
+        zipfile.ZipFile(io.BytesIO(full)) as source,
+        zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as target,
+    ):
+        for info in source.infolist():
+            if info.filename != "metadata.json":
+                target.writestr(info, source.read(info))
+    merge = buffer.getvalue()
+
+    async with _client() as client:
+        novel_id = await _create_novel(client, "Der Nebel", chapter="Erstes Kapitel")
+        merged = await client.post(
+            "/api/writing/novels/import",
+            files={"archive": ("merge.zip", merge)},
+            data={"novel_id": str(novel_id)},
+        )
+        assert merged.status_code == 201, merged.text
+        report = merged.json()
+        assert UUID(report["novel_id"]) == novel_id
+        assert report["chapters_new"] == 1
+        assert report["entities_new"] == 1
+        chapters = await client.get(f"/api/writing/novels/{novel_id}/chapters")
+        assert [chapter["title"] for chapter in chapters.json()] == [
+            "Erstes Kapitel",
+            "Aus dem Merge",
+        ]

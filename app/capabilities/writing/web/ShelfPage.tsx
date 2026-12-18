@@ -10,6 +10,7 @@ import { Icon, type IconName } from "@shell/ui/icons";
 
 import { pickHero, shelfGrid } from "./shelf";
 import { filterGrid, genreFacets, hasActiveFilters, matchesFilters, statusFacets } from "./shelfFilter";
+import { ImportDoor, ImportDoorCard, ImportDoorFaces, useImportDoor } from "./ImportDoor";
 import { NewBookDialog } from "./NewBookDialog";
 import { ShelfBanner } from "./ShelfBanner";
 import { BookCard } from "./ShelfBookCard";
@@ -110,8 +111,6 @@ export function ShelfPage() {
   // The atelier's activity aggregate — the streak chip's read; the banner
   // subscribes to the same key, so one ask serves both surfaces.
   const activity = useActivityQuery();
-  const doorsNoteId = useId();
-  const emptyNoteId = useId();
   usePageTitle(t("writing.shelf.title"));
 
   // The workspace's 404 degrade (W4 Task 11): the book the workspace tried
@@ -122,6 +121,16 @@ export function ShelfPage() {
   useEffect(() => {
     if (takeNovelDeletedElsewhere()) setDeletedElsewhere(true);
   }, []);
+
+  // The import door (2.5): ONE import state at the shelf, handed to both
+  // door copies — the top bar's and the empty panel's. Two independent
+  // door states lost the receipt when the empty panel unmounted after the
+  // population refetch, and let the two triggers race; the shared state
+  // waits together and keeps the receipt at the door that survives.
+  const importDoor = useImportDoor();
+  // The idle card's disclosure wiring: the trigger's aria-controls names
+  // the card, aria-expanded speaks its state (MenuEntry.expanded, Task 1).
+  const importCardId = useId();
 
   // The new-book dialog (Task 9): transient page state — the dialog holds
   // its own answers and forgets them on unmount. The opener is remembered
@@ -270,36 +279,51 @@ export function ShelfPage() {
               label={t("writing.shelf.metrics.streakLabel")}
             />
             {/* The primary actions — the new-book door opens Task 9's
-                dialog; the import door stays disabled, its future-facing
-                note shared with the adjacent live new-book CTA. */}
-            <div className="flex flex-col items-start gap-1 pl-2">
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled
-                  aria-describedby={doorsNoteId}
-                  className="flex h-9 cursor-not-allowed items-center gap-1.5 rounded-[var(--radius-control)] border border-border bg-surface-container px-3 text-label text-foreground opacity-50 shadow-card"
-                >
-                  <Icon name="uploadFile" size={17} />
-                  <span>{t("writing.shelf.import")}</span>
-                </button>
-                <button
-                  type="button"
-                  id="shelf-new-book-door"
-                  ref={topNewBookRef}
-                  onClick={openDialog}
-                  className={`flex h-9 items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-3.5 text-label font-semibold text-primary-foreground shadow-card transition-opacity hover:opacity-95 ${FOCUS}`}
-                >
-                  <Icon name="plus" size={17} />
-                  <span>{t("writing.shelf.newBook")}</span>
-                </button>
-              </div>
-              <p id={doorsNoteId} className="text-meta text-muted">
-                {t("writing.shelf.comingSoon")}
-              </p>
+                dialog; the import door is real (2.5): the trigger opens
+                Panel A's idle card (a permanent card has no place in the
+                header row); the empty panel keeps the card standing in its
+                own geometry, and the two never show at once. */}
+            <div className="flex items-center gap-2 pl-2">
+              <ImportDoor
+                label={t("writing.shelf.import")}
+                testId="shelf-import-door"
+                door={importDoor}
+                onTrigger={importDoor.toggleCard}
+                ariaControls={importCardId}
+              />
+              <button
+                type="button"
+                id="shelf-new-book-door"
+                ref={topNewBookRef}
+                onClick={openDialog}
+                className={`flex h-9 items-center gap-1.5 rounded-[var(--radius-control)] bg-primary px-3.5 text-label font-semibold text-primary-foreground shadow-card transition-opacity hover:opacity-95 ${FOCUS}`}
+              >
+                <Icon name="plus" size={17} />
+                <span>{t("writing.shelf.newBook")}</span>
+              </button>
             </div>
           </div>
+          {/* Panel A's idle card, opened by the door trigger — under the
+              door column, the one idle face on the populated shelf. */}
+          {importDoor.cardOpen && (
+            <div className="flex justify-end">
+              <ImportDoorCard id={importCardId} testId="shelf-import-door" door={importDoor} />
+            </div>
+          )}
         </div>
+
+        {/* The one file input and the shared import faces (busy, report,
+            failure) — rendered once by the state's owner, whichever door
+            copy triggered the import. */}
+        <input
+          ref={importDoor.inputRef}
+          type="file"
+          accept=".docx,.zip"
+          className="hidden"
+          data-testid="shelf-import-door-input"
+          onChange={importDoor.onPicked}
+        />
+        <ImportDoorFaces testId="shelf-import-door" door={importDoor} />
 
         {/* The deleted-elsewhere note — the workspace's 404 degrade, once. */}
         {deletedElsewhere && (
@@ -323,10 +347,10 @@ export function ShelfPage() {
           <ShelfError error={lastError.current} retrying={retrying} onRetry={retry} />
         ) : hero === null && gridAll.length === 0 ? (
           <ShelfEmpty
-            noteId={emptyNoteId}
             archiveIncluded={includeArchived}
             onBrowseArchive={() => setIncludeArchived(true)}
             onNewBook={openDialog}
+            door={importDoor}
           />
         ) : (
           <>

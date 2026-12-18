@@ -8,7 +8,7 @@ import asyncio
 import contextlib
 import zlib
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 from uuid import UUID  # noqa: TC003
 from zipfile import BadZipFile
 
@@ -17,6 +17,7 @@ from app.capabilities.writing.errors import (
     ArchiveInvalidError,
     ArchiveTooLargeError,
     FieldRefusedError,
+    ForeignContainerError,
     NotFoundError,
     TargetNotEmptyError,
 )
@@ -32,6 +33,15 @@ from app.kernel.interchange import (
     zip_bytes,
 )
 from app.kernel.interchange import engine as interchange_engine
+from app.kernel.interchange.container import (
+    ARCHIVE_FORMAT,
+    ContainerRefusedError,
+    sniff_format,
+)
+from app.kernel.interchange.docx import read_docx
+
+if TYPE_CHECKING:
+    from app.kernel.interchange.report import LossWarning
 
 MAX_ARCHIVE_BYTES = 20_000_000
 """One archive, at most — read whole before it is parsed, so an unbounded
@@ -40,6 +50,11 @@ upload would hold the worker for no good novel (the knowledge cap's reason)."""
 
 _ARCHIVE = "<archive>"
 """The whole archive, when no single file is at fault — the engine's own word."""
+
+
+def _foreign_refusal(error: ContainerRefusedError) -> ForeignContainerError:
+    """The kernel's container refusal as the capability's coded 422."""
+    return ForeignContainerError(error.code, error.file, error.reason)
 
 
 class InterchangeMixin(WritingServiceBase):
@@ -132,11 +147,19 @@ class InterchangeMixin(WritingServiceBase):
         )
 
     async def import_novel(
-        self, *, archive: bytes | None, path: str | None, novel_id: UUID | None
+        self,
+        *,
+        archive: bytes | None,
+        path: str | None,
+        novel_id: UUID | None,
+        filename: str | None = None,
     ) -> interchange_engine.ImportReport:
         """Import one archive — upload bytes or a server-side directory — as a
         new novel when `novel_id` is None, merged into the owned novel otherwise.
 
+        The upload's format is detected by content, never by name: a Narrare
+        archive reads through the archive transport, a DOCX through the
+        foreign reader (`filename` is the D9 title chain's second source).
         Exactly one source is required, named by field when the request breaks
         that; an oversized upload refuses before it is parsed; a malformed one
         refuses with the offending file named. A new-novel import writes rows
@@ -151,6 +174,7 @@ class InterchangeMixin(WritingServiceBase):
         if novel_id is None:
             await self._require_user()
         tree: ArchiveTree
+        converter_warnings: list[LossWarning] = []
         if path is not None and archive is not None:
             raise FieldRefusedError(("archive", "path"), "give archive or path, not both")
         if path is not None:
@@ -171,24 +195,46 @@ class InterchangeMixin(WritingServiceBase):
             if len(archive) > MAX_ARCHIVE_BYTES:
                 raise ArchiveTooLargeError
             try:
-                tree = open_zip(archive)
-            except (BadZipFile, RuntimeError, NotImplementedError, zlib.error, EOFError) as error:
-                # BadZipFile is the malformed container; RuntimeError is an
-                # encrypted entry (password required), NotImplementedError an
-                # unsupported compression method; zlib.error is a damaged or
-                # truncated deflate stream and EOFError one that ends before
-                # its marker. All are the archive's fault, never the server's.
-                raise ArchiveInvalidError(_ARCHIVE, str(error)) from None
-            except ArchiveError as error:
-                # The entry claiming more than the uncompressed cap: named.
-                raise ArchiveInvalidError(error.path, error.reason) from None
+                kind = sniff_format(archive)
+            except ContainerRefusedError as error:
+                # Not a ZIP at all, or a ZIP with neither format's signature.
+                raise _foreign_refusal(error) from None
+            if kind == ARCHIVE_FORMAT:
+                try:
+                    tree = open_zip(archive)
+                except (
+                    BadZipFile,
+                    RuntimeError,
+                    NotImplementedError,
+                    zlib.error,
+                    EOFError,
+                ) as error:
+                    # BadZipFile is the malformed container; RuntimeError is an
+                    # encrypted entry (password required), NotImplementedError an
+                    # unsupported compression method; zlib.error is a damaged or
+                    # truncated deflate stream and EOFError one that ends before
+                    # its marker. All are the archive's fault, never the server's.
+                    raise ArchiveInvalidError(_ARCHIVE, str(error)) from None
+                except ArchiveError as error:
+                    # The entry claiming more than the uncompressed cap: named.
+                    raise ArchiveInvalidError(error.path, error.reason) from None
+            else:
+                # The foreign reading is CPU-bound parse work; off the event
+                # loop like its mirror, the DOCX export.
+                try:
+                    hub, converter_warnings = await asyncio.to_thread(
+                        read_docx, archive, source_name=filename or ""
+                    )
+                except ContainerRefusedError as error:
+                    raise _foreign_refusal(error) from None
+                tree = ArchiveTree(serialize_archive(hub))
         else:
             raise FieldRefusedError(
                 ("archive", "path"), "exactly one of archive or path is required"
             )
         before_replace, after_replace = self._import_lifecycle_hooks()
         try:
-            return await interchange_engine.import_archive(
+            report = await interchange_engine.import_archive(
                 self.session,
                 self.user_id,
                 tree,
@@ -200,3 +246,8 @@ class InterchangeMixin(WritingServiceBase):
             raise NotFoundError("novel not found") from None
         except ArchiveError as error:
             raise ArchiveInvalidError(error.path, error.reason) from None
+        if converter_warnings:
+            # The one receipt: the converter's named losses ride the engine's
+            # report — a foreign import answers exactly one object.
+            report.warnings.extend(converter_warnings)
+        return report

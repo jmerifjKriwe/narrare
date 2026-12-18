@@ -861,11 +861,28 @@ class NormalizationRead(BaseModel):
     action: str
 
 
+class ImportWarningRead(BaseModel):
+    """One named loss class a foreign-format import dropped, with how many.
+
+    `code` is the stable machine key the shelf door localizes into a plural
+    sentence; `count` is the dropped instances; `source` names the file or
+    package part they lived in — a receipt row, plain strings by contract.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    code: str
+    count: int
+    source: str
+
+
 class ImportReportRead(BaseModel):
     """What one import did, per class — the engine's report, field by field.
 
     Every matched item lands in exactly one of new / revised / renamed /
-    already_current; an item a conflict refused increments nothing.
+    already_current; an item a conflict refused increments nothing. `warnings`
+    is the mandatory loss channel (design D2): present on every answer,
+    empty unless a foreign-format converter named what it dropped.
     """
 
     model_config = ConfigDict(from_attributes=True)
@@ -884,6 +901,7 @@ class ImportReportRead(BaseModel):
     conflicts: list[ConflictRead]
     metadata_conflicts: list[str]
     normalizations: list[NormalizationRead]
+    warnings: list[ImportWarningRead]
 
 
 class FieldRefusalRead(BaseModel):
@@ -908,7 +926,29 @@ class ArchiveInvalidRead(BaseModel):
     reason: str
 
 
-class ImportRefusalsRead(BaseModel):
-    """The import's 422 body: a refused field, or the offending archive file."""
+class ForeignContainerRead(BaseModel):
+    """The 422 detail when a foreign container or its content is refused.
 
-    detail: list[FieldRefusalRead] | ArchiveInvalidRead
+    `code` names the failure class (unknown format, unreadable, oversized,
+    encrypted, entity-unsafe, untitled) and carries its own de/en/fr sentence;
+    `file` names the entry or part at fault; `reason` is the technical
+    detail, the fallback a client uses for a code it does not know.
+    """
+
+    code: Literal[
+        "container-encrypted",
+        "container-invalid",
+        "container-oversized",
+        "entity-unsafe",
+        "format-unknown",
+        "untitled-manuscript",
+    ]
+    file: str
+    reason: str
+
+
+class ImportRefusalsRead(BaseModel):
+    """The import's 422 body: a refused field, the offending archive file, or
+    the refused foreign container."""
+
+    detail: list[FieldRefusalRead] | ArchiveInvalidRead | ForeignContainerRead

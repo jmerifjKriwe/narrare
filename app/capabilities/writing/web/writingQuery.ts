@@ -19,6 +19,7 @@ import {
   type Activity,
   type Chunk,
   type Hit,
+  type ImportReport,
   type Novel,
   type NovelCreate,
   type ProposalRead,
@@ -234,6 +235,34 @@ export function useExportNovel(): UseMutationResult<
       };
     },
     onSuccess: () => {
+      void invalidateNovelShelf();
+    },
+  });
+}
+
+/**
+ * Import one file at the shelf's door: the upload's bytes as multipart, the
+ * format detected server-side, the receipt back. The typed client reports
+ * no upload progress and no transfer-finished boundary, so the busy face
+ * stays an honest indeterminate wait and offers no Cancel — once the
+ * server holds the bytes, the import runs to completion. The hook refetches
+ * the shelf on every settled outcome, so the shelf always shows what the
+ * server holds (success adds the book, a refusal leaves it as it was).
+ */
+export function useImportNovel(): UseMutationResult<ImportReport, Error, { file: File }> {
+  return useMutation({
+    mutationFn: async ({ file }: { file: File }) => {
+      const form = new FormData();
+      form.append("archive", file);
+      // openapi-typesafe-fetch widens the multipart body to its declared
+      // string fields — the upload's own precedent (useUploadDocument).
+      const { data, error, response } = await client.POST("/api/writing/novels/import", {
+        body: form as unknown as { archive: string },
+      });
+      if (!response.ok || !data) throw refused("import refused", response, error);
+      return data;
+    },
+    onSettled: () => {
       void invalidateNovelShelf();
     },
   });

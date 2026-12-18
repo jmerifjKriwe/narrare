@@ -56,6 +56,22 @@ class Normalization:
 
 
 @dataclass
+class LossWarning:
+    """One named loss class a foreign-format converter dropped, with how many.
+
+    ``code`` is the stable machine key (the element class); ``count`` is
+    how many instances of the class were dropped; ``source`` names the file
+    or package part they lived in (the DOCX part name, ``<archive>`` when no
+    single part is at fault). The surface renders a localized plural sentence
+    from code and count -- it never parses English.
+    """
+
+    code: str
+    count: int
+    source: str
+
+
+@dataclass
 class ImportReport:
     """What one import did, per class — the receipt, nothing silent.
 
@@ -72,6 +88,17 @@ class ImportReport:
     the chapter's new scenes. The engine itself never counts them --
     it knows no comment table; the field rides the report so the
     receipt stays one object.
+
+    ``warnings`` is the mandatory loss channel (design D2): every
+    report carries the list, defaulting to empty, so a foreign-format
+    converter can name what it dropped without the channel being
+    optional per task. ``LossWarning`` deviates from the Conflict and
+    Normalization shapes on purpose: a warning aggregates one element
+    CLASS with a count of the dropped instances -- neither existing
+    record carries a count, and the receipt names a loss per class,
+    not per item. ``code`` is the stable machine key the shelf door
+    localizes into a plural sentence; ``source`` names the file or
+    package part the losses lived in.
     """
 
     novel_id: UUID
@@ -88,3 +115,4 @@ class ImportReport:
     conflicts: list[Conflict] = field(default_factory=list[Conflict])
     metadata_conflicts: list[str] = field(default_factory=list[str])
     normalizations: list[Normalization] = field(default_factory=list[Normalization])
+    warnings: list[LossWarning] = field(default_factory=list[LossWarning])

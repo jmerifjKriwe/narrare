@@ -2178,12 +2178,14 @@ export interface paths {
          * Import Novel
          * @description Import one archive as a new novel, or merged into an owned one.
          *
-         *     The archive arrives as an upload or as a server-side path — exactly one
-         *     of the two. Respond with HTTP 404 for an absent or unowned target novel,
-         *     HTTP 413 for an oversized archive, HTTP 422 naming the field for a
-         *     source contract break or an unreachable path, HTTP 422 with the offending
-         *     file named for an unreadable or malformed archive, or HTTP 409 for a
-         *     new-novel import before setup (`setup required`).
+         *     The upload's format is detected by content, never by its name: a Narrare
+         *     archive or a DOCX. The archive arrives as an upload or as a server-side
+         *     path — exactly one of the two. Respond with HTTP 404 for an absent or
+         *     unowned target novel, HTTP 413 for an oversized archive, HTTP 422 naming
+         *     the field for a source contract break or an unreachable path, HTTP 422
+         *     with the offending file named for an unreadable or malformed archive or a
+         *     refused foreign container, or HTTP 409 for a new-novel import before
+         *     setup (`setup required`).
          */
         post: operations["import_novel_api_writing_novels_import_post"];
         delete?: never;
@@ -4310,7 +4312,7 @@ export interface components {
          *     serializes as itself.
          * @enum {string}
          */
-        ErrorCode: "ai-disabled" | "archive_invalid" | "budget-refused" | "default-profile" | "document-empty" | "embedding-mismatch" | "embedding-not-configured" | "entity-invalid" | "entity-type-required" | "entity-type-unknown" | "extraction-failed" | "hunk_already_decided" | "job-lane-busy" | "key-unavailable" | "llm-not-configured" | "mode-unknown" | "model-not-found" | "no-context" | "not-found" | "order_mismatch" | "output-profile" | "prompt-refused" | "proposal-stale" | "provider-auth" | "provider-error" | "provider-has-models" | "provider-unavailable" | "rate-limited" | "relation-duplicate" | "relation-limit" | "relation-target-invalid" | "scene_conflict" | "session-closed" | "suggestion-mismatch" | "target_not_empty" | "unknown";
+        ErrorCode: "ai-disabled" | "archive_invalid" | "budget-refused" | "container-encrypted" | "container-invalid" | "container-oversized" | "default-profile" | "document-empty" | "embedding-mismatch" | "embedding-not-configured" | "entity-invalid" | "entity-type-required" | "entity-type-unknown" | "entity-unsafe" | "extraction-failed" | "format-unknown" | "hunk_already_decided" | "job-lane-busy" | "key-unavailable" | "llm-not-configured" | "mode-unknown" | "model-not-found" | "no-context" | "not-found" | "order_mismatch" | "output-profile" | "prompt-refused" | "proposal-stale" | "provider-auth" | "provider-error" | "provider-has-models" | "provider-unavailable" | "rate-limited" | "relation-duplicate" | "relation-limit" | "relation-target-invalid" | "scene_conflict" | "session-closed" | "suggestion-mismatch" | "target_not_empty" | "untitled-manuscript" | "unknown";
         /**
          * EvidenceRead
          * @description One finding's quote, as the read model answers it: the reading and its
@@ -4453,6 +4455,26 @@ export interface components {
             summary: string;
         };
         /**
+         * ForeignContainerRead
+         * @description The 422 detail when a foreign container or its content is refused.
+         *
+         *     `code` names the failure class (unknown format, unreadable, oversized,
+         *     encrypted, entity-unsafe, untitled) and carries its own de/en/fr sentence;
+         *     `file` names the entry or part at fault; `reason` is the technical
+         *     detail, the fallback a client uses for a code it does not know.
+         */
+        ForeignContainerRead: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "container-encrypted" | "container-invalid" | "container-oversized" | "entity-unsafe" | "format-unknown" | "untitled-manuscript";
+            /** File */
+            file: string;
+            /** Reason */
+            reason: string;
+        };
+        /**
          * FreeTurnCreate
          * @description One free-chat turn: what the writer sent, or a regenerate of the last answer.
          *
@@ -4500,18 +4522,21 @@ export interface components {
         };
         /**
          * ImportRefusalsRead
-         * @description The import's 422 body: a refused field, or the offending archive file.
+         * @description The import's 422 body: a refused field, the offending archive file, or
+         *     the refused foreign container.
          */
         ImportRefusalsRead: {
             /** Detail */
-            detail: components["schemas"]["FieldRefusalRead"][] | components["schemas"]["ArchiveInvalidRead"];
+            detail: components["schemas"]["FieldRefusalRead"][] | components["schemas"]["ArchiveInvalidRead"] | components["schemas"]["ForeignContainerRead"];
         };
         /**
          * ImportReportRead
          * @description What one import did, per class — the engine's report, field by field.
          *
          *     Every matched item lands in exactly one of new / revised / renamed /
-         *     already_current; an item a conflict refused increments nothing.
+         *     already_current; an item a conflict refused increments nothing. `warnings`
+         *     is the mandatory loss channel (design D2): present on every answer,
+         *     empty unless a foreign-format converter named what it dropped.
          */
         ImportReportRead: {
             /** Chapters Already Current */
@@ -4545,6 +4570,24 @@ export interface components {
             relations_created: number;
             /** Unanchored Comments */
             unanchored_comments: number;
+            /** Warnings */
+            warnings: components["schemas"]["ImportWarningRead"][];
+        };
+        /**
+         * ImportWarningRead
+         * @description One named loss class a foreign-format import dropped, with how many.
+         *
+         *     `code` is the stable machine key the shelf door localizes into a plural
+         *     sentence; `count` is the dropped instances; `source` names the file or
+         *     package part they lived in — a receipt row, plain strings by contract.
+         */
+        ImportWarningRead: {
+            /** Code */
+            code: string;
+            /** Count */
+            count: number;
+            /** Source */
+            source: string;
         };
         /**
          * InterviewNotConfiguredBody
@@ -13622,7 +13665,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description A source contract break, named in `detail[].loc`, or an unreadable archive whose file is named in `detail.file` */
+            /** @description A source contract break, named in `detail[].loc`; an unreadable archive whose file is named in `detail.file`; or a refused foreign container whose class is named in `detail.code` (unknown format, unreadable, oversized, encrypted, entity-unsafe, untitled) */
             422: {
                 headers: {
                     [name: string]: unknown;

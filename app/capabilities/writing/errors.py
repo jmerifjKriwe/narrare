@@ -189,6 +189,29 @@ class ArchiveInvalidError(CodedError):
         return coded(self.code, file=self.file, reason=self.reason)
 
 
+class ForeignContainerError(CodedError):
+    """A foreign container the import refuses; the code names the class.
+
+    The interchange's own refusal (an unknown format, an unreadable or
+    oversized container, an encrypted entry, entity-unsafe XML, a manuscript
+    without any title source), translated from the kernel's ContainerRefused:
+    the stable code carries the sentence in de/en/fr, `file` names the entry
+    or part at fault (`<archive>` when none is), `reason` stays the
+    technical detail for logs and tests.
+    """
+
+    status = 422
+
+    def __init__(self, code: ErrorCode, file: str, reason: str) -> None:
+        self.code = code
+        self.file = file
+        self.reason = reason
+        super().__init__(f"{file}: {reason}")
+
+    def payload(self) -> dict[str, object]:
+        return coded(self.code, file=self.file, reason=self.reason)
+
+
 class DuplicateSeriesError(DomainError):
     """The user already owns a series with this name, case-insensitively —
     one atelier, one series per name (the settings select resolves links by

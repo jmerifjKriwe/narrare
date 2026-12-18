@@ -1,8 +1,8 @@
 /**
  * The unpopulated shelf — the `shelf-empty` draft's panel: the blank book
  * object under two soft glows, the du-tone invitation, and the two doors
- * (new book → Task 9's dialog, real; import → the import wave, honestly
- * disabled with the drafted note). The metrics strip above answers zero.
+ * (new book → Task 9's dialog, real; import → the import door, real since
+ * contract 2.5, the same component the top bar mounts). The metrics strip above answers zero.
  *
  * The blank book is the draft's own object for the *absence* of a book —
  * ported as a static decoration (aria-hidden), not a BookCover: the cover
@@ -24,6 +24,8 @@ import { useTranslation } from "@shell/lib/i18n";
 import { Icon } from "@shell/ui/icons";
 import type { MouseEvent } from "react";
 import { FOCUS, SERIF } from "@shell/ui/card";
+
+import { ImportDoor, ImportDoorCard, type ImportDoorController } from "./ImportDoor";
 
 /** The cover system's dark rim (BookCover's RIM): transparent in light. */
 const RIM = "border-y border-r [border-color:var(--cover-rim)]";
@@ -63,15 +65,15 @@ function BlankBook() {
 }
 
 export function ShelfEmpty({
-  noteId,
   archiveIncluded,
   onBrowseArchive,
   onNewBook,
+  door,
 }: {
-  noteId: string;
   archiveIncluded: boolean;
   onBrowseArchive: () => void;
   onNewBook: (event: MouseEvent<HTMLButtonElement>) => void;
+  door: ImportDoorController;
 }) {
   const t = useTranslation();
   return (
@@ -105,29 +107,28 @@ export function ShelfEmpty({
           <Icon name="plus" size={18} />
           <span>{t("writing.shelf.newBook")}</span>
         </button>
-        {/* The import door stays disabled; its future-facing note is shared
-            with the adjacent live new-book CTA. */}
-        <button
-          type="button"
-          disabled
-          aria-describedby={noteId}
-          className="inline-flex h-10 cursor-not-allowed items-center gap-2 rounded-[var(--radius-control)] border border-rule bg-surface px-4 text-label text-foreground opacity-50 shadow-card"
-        >
-          <span className="text-area-writing">
-            <Icon name="uploadFile" size={18} />
-          </span>
-          <span>{t("writing.shelf.empty.import")}</span>
-        </button>
+        {/* The import door is real (2.5): the same door component the top
+            bar mounts, over the ONE shared import state — the empty shelf's
+            own way in. The panel keeps ONE door face consistent with its
+            geometry: Panel A's idle card stands here while idle, and the
+            trigger — the panel's prominent door — opens the picker
+            straight away. When the door's card is opened at the top bar,
+            the standing one steps aside: one face, never two. */}
+        <ImportDoor
+          label={t("writing.shelf.empty.import")}
+          testId="shelf-import-empty-door"
+          door={door}
+          onTrigger={door.openPicker}
+        />
       </div>
-      <div className="relative z-10 pt-4">
-        <p className="flex items-center justify-center gap-1.5 text-meta text-muted">
-          <Icon name="document" size={15} />
-          <span>{t("writing.shelf.empty.formats")}</span>
-        </p>
-        <p id={noteId} className="mt-2 text-meta text-muted">
-          {t("writing.shelf.comingSoon")}
-        </p>
-      </div>
+      {/* Panel B replaces Panel A while the one import runs: the standing
+          card mounts only while idle, so no live browse control stands
+          beside the busy face. */}
+      {!door.cardOpen && !door.busy && (
+        <div className="relative z-10 flex w-full justify-center pt-4">
+          <ImportDoorCard testId="shelf-import-empty-door" door={door} />
+        </div>
+      )}
       {/* The archive door — real, the draft's ghost link. With the archive
           already asked and empty, the draft's own honest line stands. */}
       <div className="relative z-10 pt-4">

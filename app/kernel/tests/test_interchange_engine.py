@@ -629,6 +629,23 @@ async def test_import_reports_every_degraded_construct(a_user: None) -> None:
     assert {n.file for n in report.normalizations} == {"chapters/neu.md", "kb/mira.md"}
 
 
+def test_the_report_carries_the_warnings_channel() -> None:
+    """The warnings channel is mandatory: present, defaulting to empty, so no
+    import can land without the channel a named element loss needs (D2)."""
+    report = ImportReport(novel_id=uuid4())
+    assert report.warnings == []
+
+
+async def test_an_archive_import_reports_no_element_losses(a_user: None) -> None:
+    """A clean archive import carries an empty warnings list: the channel is
+    present on every report, and the archive format's own degradations are
+    normalizations -- never element losses."""
+    novel_id = await _seed_novel()
+    report = await _import(ArchiveTree({"chapters/neu.md": b"## Eins\n\nDer Anfang.\n"}), novel_id)
+    assert report.chapters_new == 1
+    assert report.warnings == []
+
+
 async def test_a_revision_replaces_the_scenes_with_the_file_sequence(
     a_user: None,
 ) -> None:

@@ -92,6 +92,9 @@ export const CODE_KEY: Record<ErrorCode, MessageKey> = {
   "ai-disabled": "errors.aiDisabled",
   archive_invalid: "errors.refused",
   "budget-refused": "errors.budgetRefused",
+  "container-encrypted": "errors.containerEncrypted",
+  "container-invalid": "errors.containerInvalid",
+  "container-oversized": "errors.containerOversized",
   "default-profile": "errors.defaultProfile",
   "document-empty": "errors.documentEmpty",
   "embedding-mismatch": "errors.embeddingMismatch",
@@ -99,7 +102,9 @@ export const CODE_KEY: Record<ErrorCode, MessageKey> = {
   "entity-invalid": "errors.refused",
   "entity-type-required": "errors.refused",
   "entity-type-unknown": "errors.refused",
+  "entity-unsafe": "errors.entityUnsafe",
   "extraction-failed": "errors.answerUnreadable",
+  "format-unknown": "errors.formatUnknown",
   hunk_already_decided: "errors.refused",
   "job-lane-busy": "errors.jobLaneBusy",
   "key-unavailable": "errors.keyUnavailable",
@@ -124,6 +129,7 @@ export const CODE_KEY: Record<ErrorCode, MessageKey> = {
   "session-closed": "errors.closed",
   "suggestion-mismatch": "errors.changedMeanwhile",
   target_not_empty: "errors.refused",
+  "untitled-manuscript": "errors.untitledManuscript",
   unknown: "errors.unexpected",
 };
 

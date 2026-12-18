@@ -107,8 +107,11 @@ async def export_novel(
         422: {
             "model": ImportRefusalsRead,
             "description": (
-                "A source contract break, named in `detail[].loc`, or an "
-                "unreadable archive whose file is named in `detail.file`"
+                "A source contract break, named in `detail[].loc`; an "
+                "unreadable archive whose file is named in `detail.file`; or "
+                "a refused foreign container whose class is named in "
+                "`detail.code` (unknown format, unreadable, oversized, "
+                "encrypted, entity-unsafe, untitled)"
             ),
         },
     },
@@ -121,12 +124,14 @@ async def import_novel(
 ) -> ImportReportRead:
     """Import one archive as a new novel, or merged into an owned one.
 
-    The archive arrives as an upload or as a server-side path — exactly one
-    of the two. Respond with HTTP 404 for an absent or unowned target novel,
-    HTTP 413 for an oversized archive, HTTP 422 naming the field for a
-    source contract break or an unreachable path, HTTP 422 with the offending
-    file named for an unreadable or malformed archive, or HTTP 409 for a
-    new-novel import before setup (`setup required`).
+    The upload's format is detected by content, never by its name: a Narrare
+    archive or a DOCX. The archive arrives as an upload or as a server-side
+    path — exactly one of the two. Respond with HTTP 404 for an absent or
+    unowned target novel, HTTP 413 for an oversized archive, HTTP 422 naming
+    the field for a source contract break or an unreachable path, HTTP 422
+    with the offending file named for an unreadable or malformed archive or a
+    refused foreign container, or HTTP 409 for a new-novel import before
+    setup (`setup required`).
     """
     # The cap is checked on the upload's reported size before `read()` loads
     # it; the service keeps the authoritative check on the actual bytes.
@@ -136,5 +141,9 @@ async def import_novel(
     if archive is not None and archive.size is not None and archive.size > MAX_ARCHIVE_BYTES:
         raise HTTPException(status_code=413, detail="archive too large")
     data = await archive.read() if archive is not None else None
-    report = await service.import_novel(archive=data, path=path, novel_id=novel_id)
+    # The upload's name is the title chain's second source (D9): a Word file
+    # saved without properties imports under its file name's stem.
+    report = await service.import_novel(
+        archive=data, path=path, novel_id=novel_id, filename=archive.filename if archive else None
+    )
     return ImportReportRead.model_validate(report, from_attributes=True)
