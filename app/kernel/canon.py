@@ -18,7 +18,7 @@ transaction and never commit: the caller decides when the whole seam
 lands.
 """
 
-from collections.abc import Iterator, Sequence  # noqa: TC003
+from collections.abc import Iterable, Iterator, Sequence  # noqa: TC003
 from dataclasses import dataclass
 from typing import Literal
 from uuid import UUID  # noqa: TC003
@@ -108,6 +108,23 @@ class CanonBlockers:
             }
             for blocker in self.blockers
         ]
+
+
+@dataclass(frozen=True)
+class CanonReferenceCounts:
+    """What references one canon row or a series' canon, counted.
+
+    ``blockers`` is the volume-attributed refusal arithmetic shared by
+    demote and unlink guards. The remaining fields keep the knowledge
+    checks that need more than the blocker rows: whether anything at all
+    references the canon, whether an overlay stands on it, and how many
+    self/canon-to-canon edges exist for the delete refusal's wording.
+    """
+
+    blockers: CanonBlockers
+    referenced: bool
+    has_overlay: bool
+    canon_relations: int
 
 
 def demote_blocked_detail(
@@ -343,63 +360,63 @@ class EffectiveCanonRepository(ScopedRepository[Entity]):
         rows = (await self.session.scalars(self.query().where(Entity.series_id == series_id))).all()
         return {entity.id for entity in rows}
 
-    async def _overlay_counts(
-        self, canon_ids: set[UUID], *, exclude_novel_id: UUID | None
-    ) -> dict[UUID, int]:
-        """Overlays on this canon per owning volume, an excluded volume
-        left out when the caller names one. The demote reads pass no
-        exclusion: a target volume's own overlay blocks the move
-        (Greptile F2), unlike its edges, which stay valid in place."""
-        if not canon_ids:
-            return {}
-        rows = (
+    async def canon_reference_counts(
+        self,
+        canon_ids: Iterable[UUID],
+        *,
+        only_novel_id: UUID | None = None,
+        exclude_relation_novel_id: UUID | None = None,
+    ) -> CanonReferenceCounts:
+        """What references these canon rows, counted per volume.
+
+        One primitive for the single-row knowledge guards and the series
+        wide move guards (Greptile F2): overlays always count under their
+        owning volume — a demote target's own overlay blocks the move —
+        while an excluded relation volume's edges stay valid in place and
+        never count. ``only_novel_id`` narrows the blocker counts for both
+        overlays and relations to one volume — the unlink ask — while
+        ``has_overlay`` still reports any overlay standing on the canon.
+        Self-edges and canon-to-canon edges move with the canon and name
+        no volume, so they never block; they set ``referenced`` and
+        increment ``canon_relations`` for the delete refusal's wording.
+        Reads stay user-scoped."""
+        ids = set(canon_ids)
+        if not ids:
+            return CanonReferenceCounts(CanonBlockers(), False, False, 0)
+        overlay_rows = (
             await self.session.scalars(
                 self.query().where(
-                    Entity.overrides_entity_id.in_(canon_ids),
+                    Entity.overrides_entity_id.in_(ids),
                     Entity.novel_id.is_not(None),
                 )
             )
         ).all()
-        counts: dict[UUID, int] = {}
-        for entity in rows:
-            if entity.novel_id is None or entity.novel_id == exclude_novel_id:
+        overlays: dict[UUID, int] = {}
+        has_overlay = False
+        for entity in overlay_rows:
+            has_overlay = True
+            if entity.novel_id is None:
                 continue
-            counts[entity.novel_id] = counts.get(entity.novel_id, 0) + 1
-        return counts
+            if only_novel_id is not None and entity.novel_id != only_novel_id:
+                continue
+            overlays[entity.novel_id] = overlays.get(entity.novel_id, 0) + 1
 
-    async def _relation_counts(
-        self,
-        canon_ids: set[UUID],
-        *,
-        exclude_novel_id: UUID | None,
-        only_novel_id: UUID | None,
-    ) -> dict[UUID, int]:
-        """Edges into this canon per other-end volume.
-
-        An edge between two canon rows moves with the canon and never
-        counts; an edge from the excluded volume (a demote's target)
-        stays valid in place and never counts; an edge whose far end is
-        no volume's entity (another series' canon) has no volume to
-        name and never counts. ``only_novel_id`` narrows to one volume's
-        edges — the unlink ask.
-        """
-        if not canon_ids:
-            return {}
         relations = (
             await self.session.scalars(
                 select(EntityRelation).where(
                     EntityRelation.user_id == self.user_id,
                     or_(
-                        EntityRelation.from_entity_id.in_(canon_ids),
-                        EntityRelation.to_entity_id.in_(canon_ids),
+                        EntityRelation.from_entity_id.in_(ids),
+                        EntityRelation.to_entity_id.in_(ids),
                     ),
                 )
             )
         ).all()
+        referenced = has_overlay or bool(relations)
+        canon_relations = 0
+        relation_counts: dict[UUID, int] = {}
         far_ids = {
-            relation.to_entity_id
-            if relation.from_entity_id in canon_ids
-            else relation.from_entity_id
+            relation.to_entity_id if relation.from_entity_id in ids else relation.from_entity_id
             for relation in relations
         }
         far_by_id: dict[UUID, Entity] = {}
@@ -408,29 +425,29 @@ class EffectiveCanonRepository(ScopedRepository[Entity]):
                 await self.session.scalars(self.query().where(Entity.id.in_(far_ids)))
             ).all()
             far_by_id = {entity.id: entity for entity in far_rows}
-        counts: dict[UUID, int] = {}
         for relation in relations:
-            from_in = relation.from_entity_id in canon_ids
-            to_in = relation.to_entity_id in canon_ids
+            from_in = relation.from_entity_id in ids
+            to_in = relation.to_entity_id in ids
             if from_in == to_in:
+                canon_relations += 1
                 continue
             far = far_by_id.get(relation.to_entity_id if from_in else relation.from_entity_id)
-            if far is None or far.novel_id is None:
-                # A far canon row has no volume to name. Edges between
-                # this series' own canon rows move together and never
-                # block; an edge into ANOTHER series' canon cannot exist
-                # - the knowledge relation scope invariant (Contract 2.6
-                # Task 3, knowledge/relations.py _scope_compatible) refuses
-                # cross-series edges at creation - so this skip hides no
-                # blocker a volume could clear. Pinned by
-                # test_relation_scope_invariant_blocks_cross_series_links.
+            if far is None:
                 continue
-            if far.novel_id == exclude_novel_id:
+            if far.novel_id is None:
+                canon_relations += 1
                 continue
             if only_novel_id is not None and far.novel_id != only_novel_id:
                 continue
-            counts[far.novel_id] = counts.get(far.novel_id, 0) + 1
-        return counts
+            if far.novel_id == exclude_relation_novel_id:
+                continue
+            relation_counts[far.novel_id] = relation_counts.get(far.novel_id, 0) + 1
+        return CanonReferenceCounts(
+            blockers=_blockers(overlays, relation_counts),
+            referenced=referenced,
+            has_overlay=has_overlay,
+            canon_relations=canon_relations,
+        )
 
     async def series_canon_blockers(self, series_id: UUID, target_novel_id: UUID) -> CanonBlockers:
         """What a bulk demote of this series' canon into ``target_novel_id``
@@ -442,12 +459,10 @@ class EffectiveCanonRepository(ScopedRepository[Entity]):
         target's own edges stay valid where the canon lands, and edges
         between two canon rows move together — neither blocks."""
         canon_ids = await self._canon_ids(series_id)
-        return _blockers(
-            await self._overlay_counts(canon_ids, exclude_novel_id=None),
-            await self._relation_counts(
-                canon_ids, exclude_novel_id=target_novel_id, only_novel_id=None
-            ),
+        counts = await self.canon_reference_counts(
+            canon_ids, exclude_relation_novel_id=target_novel_id
         )
+        return counts.blockers
 
     async def novel_unlink_blockers(self, novel_id: UUID, old_series_id: UUID) -> CanonBlockers:
         """What this novel holds against ``old_series_id``'s canon: its
@@ -455,12 +470,8 @@ class EffectiveCanonRepository(ScopedRepository[Entity]):
         the unlink (the writing service's 409) — leaving a series never
         silently deletes overlays or graph edges."""
         canon_ids = await self._canon_ids(old_series_id)
-        overlays = await self._overlay_counts(canon_ids, exclude_novel_id=None)
-        overlays = {owner: count for owner, count in overlays.items() if owner == novel_id}
-        relations = await self._relation_counts(
-            canon_ids, exclude_novel_id=None, only_novel_id=novel_id
-        )
-        return _blockers(overlays, relations)
+        counts = await self.canon_reference_counts(canon_ids, only_novel_id=novel_id)
+        return counts.blockers
 
     async def demote_all_series_canon(self, series_id: UUID, target_novel_id: UUID) -> int:
         """Move every canon row of the series into the target novel, in
