@@ -904,3 +904,97 @@ def test_scan_run_groups_excludes_named_groups(tmp_path: Path) -> None:
     finally:
         ours.kill()
         ours.wait(timeout=10)
+
+
+def test_record_ownership_zombie_member_is_unknown() -> None:
+    """A member whose environ is unreadable (a zombie) is unknown, not foreign.
+
+    The old boolean read an empty environ as confirmed-foreign, which let a
+    record be forgotten while a group member could not be identified at all.
+    """
+    proc = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(30)"],
+        start_new_session=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    proc.kill()  # dead, deliberately not reaped: a zombie until we wait()
+    try:
+        # the SIGKILL must have taken effect before the ownership read: wait
+        # for the zombie state (or the reaped path) to be observable, never
+        # an unconditional sleep
+        deadline = time.monotonic() + 10.0
+        while time.monotonic() < deadline:
+            try:
+                state = (
+                    Path(f"/proc/{proc.pid}/stat")
+                    .read_text(encoding="utf-8")
+                    .rsplit(")", 1)[1]
+                    .split()[0]
+                )
+            except OSError, IndexError:
+                break  # already reaped: the member is gone, which also reads unknown
+            if state == "Z":
+                break
+            time.sleep(0.05)
+        record = _record(
+            run_id="run-zombie",
+            kind="web",
+            marker="vite",
+            port=3100,
+            pid=proc.pid,
+            pgid=proc.pid,
+        )
+        assert e2e_guard.record_ownership(record) is None  # unknown: fail closed
+        assert e2e_guard.record_owns_group(record) is False  # the bool stays bool
+    finally:
+        proc.wait(timeout=10)
+
+
+def test_group_matches_run_id_tri_state(tmp_path: Path) -> None:
+    """True / False / None per member readability: None never reads foreign."""
+    clean_env = {k: v for k, v in os.environ.items() if k != e2e_guard.RUN_ID_ENV}
+    ours = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(30)"],
+        env={**clean_env, e2e_guard.RUN_ID_ENV: "tri-run"},
+        start_new_session=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    foreign = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(30)"],
+        env=clean_env,
+        start_new_session=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    zombie = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(30)"],
+        env={**clean_env, e2e_guard.RUN_ID_ENV: "tri-run"},
+        start_new_session=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    zombie.kill()  # SIGKILL, deliberately not reaped: zombie-only group
+    deadline = time.monotonic() + 10.0
+    while time.monotonic() < deadline:
+        try:
+            state = (
+                Path(f"/proc/{zombie.pid}/stat").read_text(encoding="utf-8").rsplit(")", 1)[1]
+            ).split()[0]
+        except OSError, IndexError:
+            break  # reaped early: the None case still holds via no readable member
+        if state == "Z":
+            break
+        time.sleep(0.05)
+    try:
+        assert e2e_guard.group_matches_run_id(ours.pid, "tri-run") is True
+        assert e2e_guard.group_matches_run_id(foreign.pid, "tri-run") is False
+        assert e2e_guard.group_matches_run_id(zombie.pid, "tri-run") is None
+        assert e2e_guard.group_matches_run_id(ours.pid, "other-run") is False
+    finally:
+        for proc in (ours, foreign, zombie):
+            with contextlib.suppress(Exception):
+                proc.kill()
+            with contextlib.suppress(Exception):
+                proc.wait(timeout=10)

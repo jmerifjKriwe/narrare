@@ -22,6 +22,7 @@ import os
 import signal
 import subprocess  # nosec B404 - fixed argv helpers under test, no shell
 import sys
+import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -40,7 +41,6 @@ from scripts import e2e_local
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Mapping, Sequence
-
 NODE = (
     "app/capabilities/notes/e2e/test_notes_e2e.py"
     "::test_capture_edit_delete_round_trip_through_the_rail_door[chromium]"
@@ -49,7 +49,6 @@ NODE2 = (
     "app/capabilities/prompts/e2e/test_prompts_e2e.py"
     "::test_the_catalog_marks_the_states_and_the_novel_filter_composes[chromium]"
 )
-
 DEVNULL = subprocess.DEVNULL
 
 
@@ -272,6 +271,30 @@ def test_probe() -> None:
     return f".superpowers/sdd/probes/{path.name}::test_probe"
 
 
+def _install_uv_shim(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Replace the real `uv run pytest` chain with a direct pytest exec.
+
+    The forked tests below race the supervisor's in-budget deadline against
+    two real `uv run` boot chains (~3-6 s under load); the stand-in starts
+    pytest directly so the deadline always lands mid-probe-sleep. The run id
+    environment and the process-group shape are unchanged.
+    """
+    uvbin = tmp_path / "uvbin"
+    uvbin.mkdir(parents=True, exist_ok=True)
+    shim = uvbin / "uv"
+    shim.write_text(
+        f"#!{sys.executable}\n"
+        "import os, sys\n"
+        "args = sys.argv[1:]\n"
+        "if args and args[0] == 'run':\n"
+        "    args = args[1:]\n"
+        "os.execv(sys.executable, [sys.executable, '-m', *args])\n",
+        encoding="utf-8",
+    )
+    shim.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{uvbin}:{os.environ['PATH']}")
+
+
 def _wait_guard_free(timeout_s: float = 30.0) -> None:
     deadline = time.monotonic() + timeout_s
     while lock_is_held(environ=os.environ) and time.monotonic() < deadline:
@@ -299,9 +322,6 @@ def _group_alive(pgid: int) -> bool:
         if state != "Z":
             return True
     return False
-
-
-# --- selection validation ---------------------------------------------------
 
 
 def test_empty_or_unknown_proof_is_not_green(tmp_path: Path) -> None:
@@ -345,9 +365,6 @@ def test_local_busy_reports_three_from_the_supervisor_process() -> None:
         assert lock_is_held(environ=os.environ)  # the test's own lock is untouched
 
 
-# --- deadline: setup, selection and the run share one budget -----------------
-
-
 def test_local_deadline_includes_selection_and_setup() -> None:
     # Phase 1: blocked selection. The collection child never exits and burns
     # the budget; the runner child must never be launched.
@@ -381,8 +398,17 @@ def test_local_deadline_includes_selection_and_setup() -> None:
     assert (4660, signal.SIGKILL) in sigs
 
     # Phase 2: blocked setup. Guard setup alone exhausts the same budget;
-    # nothing is spawned at all.
+    # nothing is spawned at all - no collection child, no runner child.
     setup_clock = FakeClock()
+    setup_calls: list[tuple[str, ...]] = []
+    setup_runs: list[tuple[str, ...]] = []
+
+    def setup_factory(cmd: Sequence[str], env: Mapping[str, str], lock_fd: int | None) -> FakeChild:
+        if "--collect-only" in cmd:
+            setup_calls.append(tuple(cmd))
+            return FakeChild(pid=4711, exit_code=0)
+        setup_runs.append(tuple(cmd))
+        return FakeChild(pid=4711, exit_code=0)
 
     @contextmanager
     def blocked_guard(
@@ -406,8 +432,11 @@ def test_local_deadline_includes_selection_and_setup() -> None:
         monotonic=setup_clock.monotonic,
         sleep=setup_clock.sleep,
         guard=blocked_guard,
+        spawn=setup_factory,
     )
     assert rc2 == 4
+    assert setup_calls == []  # no collection child either
+    assert setup_runs == []  # and no runner child
 
 
 def test_zero_budget_exit_without_child_is_four() -> None:
@@ -470,9 +499,6 @@ def test_unknown_collection_is_rejected_without_a_launch() -> None:
     )
     assert rc == 2
     assert factory.run_calls == []  # type: ignore[attr-defined]
-
-
-# --- outcome sourcing --------------------------------------------------------
 
 
 def test_failed_named_proof_beats_pending() -> None:
@@ -563,9 +589,6 @@ def test_spawn_failure_is_runner_error() -> None:
         raise FileNotFoundError("uv")
 
     assert e2e_local.run_local([node], budget_s=30.0, in_process=True, spawn=factory) == 2
-
-
-# --- evidence visibility -----------------------------------------------------
 
 
 def test_pending_cleanup_still_prints_accumulated_evidence(
@@ -667,9 +690,6 @@ def test_unanswered_supervisor_prints_evidence_and_returns_four(
     assert started and started[0].nodes == (node,)
 
 
-# --- real subprocess boundary ------------------------------------------------
-
-
 def test_named_proof_passes_via_reply_of_the_supervisor_process() -> None:
     node = _write_probe("assert True", name="pass")
     try:
@@ -733,6 +753,7 @@ def test_cleanup_past_deadline_returns_4_and_keeps_guard(
     sentinel group is never signalled.
     """
     monkeypatch.setenv("NARRE_E2E_SHUTDOWN_TIMEOUT", "8")
+    _install_uv_shim(tmp_path, monkeypatch)
     pgid_dir = tmp_path / "pgids"
     pgid_dir.mkdir()
     recorded_file = pgid_dir / "recorded"
@@ -779,6 +800,7 @@ def test_unrecorded_stack_is_found_by_the_ownership_scan(
     old janitor design this group leaked forever.
     """
     monkeypatch.setenv("NARRE_E2E_SHUTDOWN_TIMEOUT", "8")
+    _install_uv_shim(tmp_path, monkeypatch)
     pgid_dir = tmp_path / "pgids"
     pgid_dir.mkdir()
     unrecorded_file = pgid_dir / "unrecorded"
@@ -797,9 +819,6 @@ def test_unrecorded_stack_is_found_by_the_ownership_scan(
                 os.killpg(int(unrecorded_file.read_text(encoding="utf-8")), signal.SIGKILL)
 
 
-# --- output routing ----------------------------------------------------------
-
-
 def test_build_local_command_routes_output_into_the_workspace(tmp_path: Path) -> None:
     workspace = tmp_path / "ws"
     cmd = e2e_local.build_local_command([NODE], workspace)
@@ -810,23 +829,21 @@ def test_local_run_never_touches_the_real_results_dir(tmp_path: Path) -> None:
     results = Path("test-results")
     existed = results.exists()
     results.mkdir(exist_ok=True)
-    keep = results / "keep-local-check.txt"
-    keep.write_text("mine", encoding="utf-8")
+    keep = results / f"keep-local-check-{os.getpid()}-{time.time_ns()}.txt"
+    fd = os.open(keep, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)  # exclusive
+    os.close(fd)
     node = _write_probe("assert True", name="results")
     prev_before = {p.name for p in Path(".").glob("test-results.prev-*")}
     try:
         assert e2e_local.run_local([node], in_process=True) == 0
-        assert keep.read_text(encoding="utf-8") == "mine"
+        assert keep.exists()  # the exclusively created sentinel survived intact
         prev_after = {p.name for p in Path(".").glob("test-results.prev-*")}
         assert prev_after == prev_before
     finally:
-        keep.unlink(missing_ok=True)
+        keep.unlink(missing_ok=True)  # only this file is removed
         if not existed:
             with contextlib.suppress(OSError):
                 results.rmdir()
-
-
-# --- owned cleanup -----------------------------------------------------------
 
 
 def test_owned_cleanup_does_not_signal_unrelated_group() -> None:
@@ -1022,9 +1039,6 @@ def test_unavailable_scan_keeps_unrecorded_group_alone() -> None:
     assert killed == []
 
 
-# --- round 2: exception-path guard, selection expiry, artifacts, signals -----
-
-
 def test_exception_cleanup_signals_only_under_the_guard(tmp_path: Path) -> None:
     """A supervisor exception cleans up with the guard still held.
 
@@ -1037,14 +1051,59 @@ def test_exception_cleanup_signals_only_under_the_guard(tmp_path: Path) -> None:
     node = _write_probe("assert True", name="boom")
     pgids: dict[str, int] = {}
     runner_procs: list[subprocess.Popen[bytes]] = []
+    prober_procs: list[subprocess.Popen[bytes]] = []
     real = _sleeper_factory(term_resistant=False)
     state = {"spawned": False, "raised": False}
     signals: list[tuple[int, signal.Signals]] = []
     signal_times: list[float] = []
     real_time = time.monotonic
+    probe_out = tmp_path / "probe.jsonl"
+    guard_dir_env = os.environ["NARRE_E2E_GUARD_DIR"]
+
+    probe_code = (
+        "import json, sys, time, traceback\n"
+        "out = open(sys.argv[2], 'a', encoding='utf-8')\n"
+        "attempts = 0\n"
+        "error = ''\n"
+        "try:\n"
+        "    from app.kernel.testing.e2e_guard import E2eRunBusyError, run_lock\n"
+        "    env = {'NARRE_E2E_GUARD_DIR': sys.argv[1]}\n"
+        "    end = time.monotonic() + float(sys.argv[3])\n"
+        "    while time.monotonic() < end:\n"
+        "        try:\n"
+        "            with run_lock(environ=env):\n"
+        "                out.write(json.dumps({'attempt': attempts, 'busy': False, "
+        "'t': time.monotonic()}) + '\\n')\n"
+        "                out.flush()\n"
+        "                break\n"
+        "        except E2eRunBusyError:\n"
+        "            attempts += 1\n"
+        "            out.write(json.dumps({'attempt': attempts, 'busy': True, "
+        "'t': time.monotonic()}) + '\\n')\n"
+        "            out.flush()\n"
+        "        time.sleep(0.05)\n"
+        "except Exception:\n"
+        "    error = traceback.format_exc()\n"
+        "    out.write(json.dumps({'error': error}) + '\\n')\n"
+        "    out.flush()\n"
+    )
+
+    def busy_results() -> int:
+        count = 0
+        with contextlib.suppress(OSError):
+            for line in probe_out.read_text(encoding="utf-8").splitlines():
+                with contextlib.suppress(ValueError):
+                    if json.loads(line).get("busy") is True:
+                        count += 1
+        return count
 
     def monotonic() -> float:
         if state["spawned"] and not state["raised"]:
+            # the competing prober must have hit the held guard before the
+            # fault fires: the exclusion was exercised, not merely raced
+            give_up = real_time() + 10.0
+            while real_time() < give_up and busy_results() == 0:
+                time.sleep(0.05)
             state["raised"] = True
             raise RuntimeError("boom")
         return real_time()
@@ -1059,6 +1118,15 @@ def test_exception_cleanup_signals_only_under_the_guard(tmp_path: Path) -> None:
         pgids["runner"] = proc.pid
         runner_procs.append(proc)  # kept and reaped in finally, no GC warning
         state["spawned"] = True
+        # start the competing prober from inside the guarded body: the guard
+        # is demonstrably held here, so it cannot win the free lock first
+        prober = subprocess.Popen(  # noqa: S603 - fixed argv test helper
+            [sys.executable, "-c", probe_code, guard_dir_env, str(probe_out), "30"],
+            env={**os.environ, "PYTHONPATH": str(Path.cwd())},
+            stdout=DEVNULL,
+            stderr=DEVNULL,
+        )
+        prober_procs.append(prober)
         return proc
 
     def signal_group(pgid: int, sig: signal.Signals) -> None:
@@ -1067,33 +1135,6 @@ def test_exception_cleanup_signals_only_under_the_guard(tmp_path: Path) -> None:
         signals.append((pgid, sig))
         os.killpg(pgid, sig)  # real kill: the plain sleeper dies on TERM
 
-    probe_code = (
-        "import json, sys, time, traceback\n"
-        "result = {'failures': 0, 'first_success': None, 'error': ''}\n"
-        "try:\n"
-        "    from app.kernel.testing.e2e_guard import E2eRunBusyError, run_lock\n"
-        "    env = {'NARRE_E2E_GUARD_DIR': sys.argv[1]}\n"
-        "    end = time.monotonic() + float(sys.argv[3])\n"
-        "    while time.monotonic() < end:\n"
-        "        try:\n"
-        "            with run_lock(environ=env):\n"
-        "                result['first_success'] = time.monotonic()\n"
-        "                break\n"
-        "        except E2eRunBusyError:\n"
-        "            result['failures'] += 1\n"
-        "        time.sleep(0.05)\n"
-        "except Exception:\n"
-        "    result['error'] = traceback.format_exc()\n"
-        "open(sys.argv[2], 'w', encoding='utf-8').write(json.dumps(result))\n"
-    )
-    probe_out = tmp_path / "probe.json"
-    guard_dir_env = os.environ["NARRE_E2E_GUARD_DIR"]
-    probe = subprocess.Popen(  # noqa: S603 - fixed argv test helper
-        [sys.executable, "-c", probe_code, guard_dir_env, str(probe_out), "30"],
-        env={**os.environ, "PYTHONPATH": str(Path.cwd())},
-        stdout=DEVNULL,
-        stderr=DEVNULL,
-    )
     try:
         rc = e2e_local.run_local(
             [node],
@@ -1108,21 +1149,29 @@ def test_exception_cleanup_signals_only_under_the_guard(tmp_path: Path) -> None:
         for proc in runner_procs:  # reap our own zombie before the group check
             with contextlib.suppress(Exception):
                 proc.wait(timeout=5)
+        entries: list[dict[str, object]] = []
         for _ in range(200):
-            if probe_out.exists():
-                break
+            with contextlib.suppress(OSError):
+                entries = [
+                    json.loads(line)
+                    for line in probe_out.read_text(encoding="utf-8").splitlines()
+                    if line.strip()
+                ]
+                if any(entry.get("busy") is False for entry in entries):
+                    break
             time.sleep(0.1)
-        result = json.loads(probe_out.read_text(encoding="utf-8"))
-        assert result["error"] == "", result["error"]
-        assert result["failures"] >= 1  # blocked while the owned group lived
-        assert result["first_success"] is not None
-        assert result["first_success"] >= signal_times[0]  # freed only after death
+        assert not any(entry.get("error") for entry in entries), entries
+        assert any(entry.get("busy") is True for entry in entries)  # it hit the guard
+        successes = [entry.get("t") for entry in entries if entry.get("busy") is False]
+        assert successes and successes[0] >= signal_times[0]  # acquired only after death
         assert "runner" in pgids
         with pytest.raises(ProcessLookupError):
             os.killpg(pgids["runner"], 0)
     finally:
-        probe.kill()
-        probe.wait(timeout=10)
+        for probe in prober_procs:
+            with contextlib.suppress(Exception):
+                probe.kill()
+                probe.wait(timeout=5)
         for proc in runner_procs:
             with contextlib.suppress(Exception):
                 proc.wait(timeout=5)
@@ -1145,6 +1194,7 @@ def test_selection_expiry_keeps_guard_until_death_is_confirmed(
     in its guarded continuation, and an unrelated sentinel is untouched.
     """
     monkeypatch.setenv("NARRE_E2E_SHUTDOWN_TIMEOUT", "6")
+    _install_uv_shim(tmp_path, monkeypatch)
     collect_file = tmp_path / "collect-pgid"
     monkeypatch.setenv("COLLECT_PID_FILE", str(collect_file))
     # the per-test subdir keeps the arming conftest unshared with every other
@@ -1183,26 +1233,6 @@ def test_selection_expiry_keeps_guard_until_death_is_confirmed(
         assert "cleanup is still running" in captured.err  # unverified reached the caller
         assert lock_is_held(environ=os.environ)  # held while death is unverified
         assert _group_alive(collect_pgid)  # TERM-resistant: no confirmed death yet
-        from app.kernel.testing import e2e_guard as _g
-
-        _env_raw = Path(f"/proc/{collect_pgid}/environ").read_bytes().decode(errors="replace")
-        _run_value = ""
-        for _part in _env_raw.split("\x00"):
-            if _part.startswith(RUN_ID_ENV + "="):
-                _run_value = _part.partition("=")[2]
-        _scan_now = _g.scan_run_groups(_run_value) if _run_value else None
-        _held_later = None
-        (tmp_path / "diag.json").write_text(
-            json.dumps(
-                {
-                    "pgid": collect_pgid,
-                    "run_value": _run_value,
-                    "scan_now": _scan_now,
-                    "env_hit": ("\x00" + RUN_ID_ENV + "=") in ("\x00" + _env_raw),
-                }
-            ),
-            encoding="utf-8",
-        )
         _wait_guard_free()
         assert not _group_alive(collect_pgid)  # the continuation finished the kill
         assert sentinel.poll() is None
@@ -1328,3 +1358,708 @@ def test_forked_runner_dies_on_term_without_the_grace_wait(
                 os.killpg(int(pgid_file.read_text(encoding="utf-8")), signal.SIGKILL)
         proc.kill()
         proc.wait(timeout=10)
+
+
+def test_catchall_reply_is_written_before_the_continuation_escalates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The catch-all answers before its guarded continuation escalates.
+
+    A real TERM-resistant runner child plus an exception in the watch loop
+    leave the bounded cleanup unverified at the budget's end. Every SIGKILL
+    must fire only after the reply file exists, so the caller always has its
+    answer before the unbounded cleanup starts killing.
+    """
+    monkeypatch.setenv("NARRE_E2E_SHUTDOWN_TIMEOUT", "1")
+    node = _write_probe("assert True", name="replyorder")
+    pgids: dict[str, int] = {}
+    runner_procs: list[subprocess.Popen[bytes]] = []
+    real = _sleeper_factory(term_resistant=True)
+    state = {"spawned": False, "raised": False}
+    signals: list[tuple[int, signal.Signals, bool]] = []
+    real_time = time.monotonic
+    started = real_time()
+
+    def monotonic() -> float:
+        # the fault fires inside [hard - grace, test_deadline): the handler's
+        # bounded cleanup then runs out of budget during its TERM wait and
+        # cannot escalate, so the unverified path (reply first, then the
+        # guarded continuation) is what actually executes
+        now = real_time()
+        if state["spawned"] and not state["raised"] and now - started >= 5.2:
+            state["raised"] = True
+            raise RuntimeError("boom")
+        return now
+
+    def spawn(
+        cmd: Sequence[str], env: Mapping[str, str], lock_fd: int | None
+    ) -> subprocess.Popen[bytes] | FakeChild:
+        if "--collect-only" in cmd:
+            _write_collect_sink(env, [node])
+            return FakeChild(pid=4660, exit_code=0)
+        proc = real(cmd, env, lock_fd)
+        pgids["runner"] = proc.pid
+        runner_procs.append(proc)
+        threading.Thread(target=proc.wait, daemon=True).start()
+        state["spawned"] = True
+        return proc
+
+    def signal_group(pgid: int, sig: signal.Signals) -> None:
+        guard_root = Path(os.environ["NARRE_E2E_GUARD_DIR"])
+        replies = list(guard_root.glob("local-*/reply.json"))
+        signals.append((pgid, sig, bool(replies)))
+        os.killpg(pgid, sig)  # real kill
+
+    try:
+        rc = e2e_local.run_local(
+            [node],
+            budget_s=6.0,
+            in_process=True,
+            monotonic=monotonic,
+            spawn=spawn,
+            signal_group=signal_group,
+        )
+        assert rc == 4
+        kills = [entry for entry in signals if entry[1] == signal.SIGKILL]
+        assert kills, signals
+        assert all(entry[2] for entry in kills), signals  # reply existed first
+        assert "runner" in pgids
+        for proc in runner_procs:
+            with contextlib.suppress(Exception):
+                proc.wait(timeout=5)
+        assert not _group_alive(pgids["runner"])
+    finally:
+        for proc in runner_procs:
+            with contextlib.suppress(Exception):
+                proc.wait(timeout=5)
+        if "runner" in pgids:
+            with contextlib.suppress(OSError):
+                os.killpg(pgids["runner"], signal.SIGKILL)
+
+
+def test_second_fault_in_the_handler_answers_and_keeps_the_guard(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A fault inside the exception handler must never drop the guard.
+
+    The first fault fires in the watch loop, the second inside the handler's
+    own cleanup. The supervisor answers 4 with both faults in the message,
+    leaves the owned group to the guarded continuation, and the group is
+    verifiably dead before the guard is released.
+    """
+    node = _write_probe("assert True", name="doublefault")
+    pgids: dict[str, int] = {}
+    runner_procs: list[subprocess.Popen[bytes]] = []
+    real = _sleeper_factory(term_resistant=False)
+    state = {"spawned": False, "raised": 0}
+    real_time = time.monotonic
+    alive_calls = {"n": 0}
+
+    def monotonic() -> float:
+        if state["spawned"] and state["raised"] == 0:
+            state["raised"] = 1
+            raise RuntimeError("boom")
+        return real_time()
+
+    def spawn(
+        cmd: Sequence[str], env: Mapping[str, str], lock_fd: int | None
+    ) -> subprocess.Popen[bytes] | FakeChild:
+        if "--collect-only" in cmd:
+            _write_collect_sink(env, [node])
+            return FakeChild(pid=4660, exit_code=0)
+        proc = real(cmd, env, lock_fd)
+        pgids["runner"] = proc.pid
+        runner_procs.append(proc)
+        # a delayed reaper: once the deadline TERM lands, the zombie member
+        # is reaped and the guarded continuation can resolve
+        threading.Thread(target=proc.wait, daemon=True).start()
+        state["spawned"] = True
+        return proc
+
+    def group_alive(pgid: int) -> bool:
+        alive_calls["n"] += 1
+        if alive_calls["n"] == 1:
+            raise OSError("second fault")
+        try:
+            os.killpg(pgid, 0)
+        except OSError:
+            return False
+        return True
+
+    try:
+        rc = e2e_local.run_local(
+            [node],
+            budget_s=30.0,
+            in_process=True,
+            monotonic=monotonic,
+            spawn=spawn,
+            group_alive=group_alive,
+        )
+        assert rc == 4  # unverified cleanup: never a bare 2
+        err = capsys.readouterr().err
+        assert "boom" in err  # the first fault is in the message
+        assert "second fault" in err  # so is the handler's own fault
+        assert "runner" in pgids
+        for proc in runner_procs:
+            with contextlib.suppress(Exception):
+                proc.wait(timeout=5)
+        assert not _group_alive(pgids["runner"])  # the continuation finished it
+    finally:
+        for proc in runner_procs:
+            with contextlib.suppress(Exception):
+                proc.wait(timeout=5)
+        if "runner" in pgids:
+            with contextlib.suppress(OSError):
+                os.killpg(pgids["runner"], signal.SIGKILL)
+
+
+def test_supervisor_argv_carries_no_environment_payload(tmp_path: Path) -> None:
+    """The forked supervisor gets the environment, not an argv copy of it.
+
+    The whole environment packed into one argv entry breaks past E2BIG and
+    sits readable in /proc/<pid>/cmdline for the supervisor's lifetime; the
+    payload travels through the process environment instead.
+    """
+    spec = e2e_local.SupervisionSpec(
+        nodes=(NODE,),
+        budget_s=8.0,
+        env={**os.environ, "NARRE_TEST_ENV_SENTINEL": "secret-value-xyz"},
+        workspace=tmp_path / "ws",
+    )
+    argv = e2e_local._supervisor_argv(spec)  # pyright: ignore[reportPrivateUsage]
+    assert not any("secret-value-xyz" in part for part in argv)
+    assert not any("NARRE_TEST_ENV_SENTINEL" in part for part in argv)
+    assert NODE in " ".join(argv)  # the payload that matters still travels
+
+
+def test_broken_collection_is_a_runner_error_with_excerpt(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A failed collection names itself and carries the child's excerpt.
+
+    An import or conftest error inside the collect child is a runner error,
+    not an unknown id; the reply names the collection failure and quotes the
+    child's own stderr.
+    """
+    probe_dir = Path.cwd() / ".superpowers" / "sdd" / "probes" / "broken-r3"
+    probe_dir.mkdir(parents=True, exist_ok=True)
+    (probe_dir / "test_broken_probe.py").write_text("def test_probe(:\n", encoding="utf-8")
+    node = ".superpowers/sdd/probes/broken-r3/test_broken_probe.py::test_probe"
+    try:
+        rc = e2e_local.run_local([node], in_process=True)
+        assert rc == 2
+        err = capsys.readouterr().err
+        assert "exact-collection run failed" in err
+        assert "test_broken_probe" in err  # the child's stderr excerpt
+    finally:
+        import shutil
+
+        shutil.rmtree(probe_dir, ignore_errors=True)
+
+
+def test_unknown_collection_message_names_the_id(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    node = _write_probe("assert True", name="unknownname")
+    run_child = FakeChild(pid=4711)
+    factory = _collecting_factory(run_child, collected=[], collect_code=5)
+    try:
+        rc = e2e_local.run_local(
+            [node],
+            budget_s=30.0,
+            in_process=True,
+            spawn=factory,
+            scan_run_groups=lambda _run_id: [],
+            group_alive=lambda _pgid: False,
+        )
+        assert rc == 2
+        err = capsys.readouterr().err
+        assert node in err  # the id is named, not a generic failure
+        assert "collection failed" not in err  # the child exited, not failed
+    finally:
+        (Path.cwd() / node.partition("::")[0]).unlink(missing_ok=True)
+
+
+def test_exit4_without_retained_artifacts_leaves_no_workspace(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A run that retains nothing removes its own workspace."""
+    clock = FakeClock()
+
+    @contextmanager
+    def slow_guard(
+        workers: int, *, environ: Mapping[str, str] | None = None
+    ) -> Generator[tuple[dict[str, str], int | None]]:
+        clock.advance(99.0)
+        yield (
+            {
+                RUN_ID_ENV: "run-x",
+                RUN_OWNER_ENV: "1",
+                "NARRE_E2E_API_PORT": "8000",
+                "NARRE_E2E_WEB_PORT": "3100",
+            },
+            None,
+        )
+
+    rc = e2e_local.run_local(
+        [NODE],
+        budget_s=10.0,
+        in_process=True,
+        monotonic=clock.monotonic,
+        sleep=clock.sleep,
+        guard=slow_guard,
+    )
+    assert rc == 4
+    guard_root = Path(os.environ["NARRE_E2E_GUARD_DIR"])
+    assert list(guard_root.glob("local-*")) == []  # nothing retained, nothing left
+    captured = capsys.readouterr()
+    assert "failure artifacts kept" not in captured.out  # and nothing is claimed
+
+
+def test_guard_setup_exception_answers_runner_error(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A fault during guard setup is a runner error, before anything is owned."""
+    child = FakeChild()
+    factory = _recording_factory(child)
+
+    @contextmanager
+    def exploding_guard(
+        workers: int, *, environ: Mapping[str, str] | None = None
+    ) -> Generator[tuple[dict[str, str], int | None]]:
+        raise RuntimeError("guard setup exploded")
+        yield {}, None  # pragma: no cover - never reached
+
+    rc = e2e_local.run_local([NODE], in_process=True, guard=exploding_guard, spawn=factory)
+    assert rc == 2
+    err = capsys.readouterr().err
+    assert "runner error" in err
+    assert "guard setup exploded" in err
+    assert factory.calls == []  # type: ignore[attr-defined]  # nothing launched
+
+
+def test_orphaned_caller_workspace_is_discarded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A caller that dies before the supervisor answers leaves no litter.
+
+    The spawner's pid travels in the payload — a post-fork getppid would
+    already name the reaper for a caller that died before that line — so the
+    supervisor detects orphaning even for an early caller death, and the
+    unread reply plus the nothing-retained workspace are discarded.
+    """
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    spec = e2e_local.SupervisionSpec(
+        nodes=(NODE,), budget_s=8.0, env=dict(os.environ), workspace=workspace
+    )
+    payload = e2e_local._spec_to_json(spec)  # pyright: ignore[reportPrivateUsage]
+    assert json.loads(payload)["parent_pid"] == os.getpid()
+
+    caller_code = (
+        "import os, subprocess, sys\n"
+        "inner = 'import sys; from scripts.e2e_local import supervisor_main; "
+        "supervisor_main(sys.argv[1])'\n"
+        "subprocess.Popen(\n"
+        "    [sys.executable, '-c', inner, sys.argv[1]],\n"
+        "    cwd=os.environ['NARRE_REPO'], env=os.environ,\n"
+        "    stdout=subprocess.DEVNULL, stderr=open(os.environ['SUP_LOG'], 'wb'), "
+        "start_new_session=True,\n"
+        ")\n"
+        "os._exit(0)\n"
+    )
+    monkeypatch.setenv("SUP_LOG", str(tmp_path / "sup.log"))
+    # the lock stays held for the whole wait: the supervisor hits busy, answers
+    # 3 at once, and its orphan check then discards the unread reply and the
+    # empty workspace while this process keeps the guard held
+    with run_lock():
+        caller = subprocess.Popen(  # noqa: S603 - fixed argv test helper
+            [sys.executable, "-c", caller_code, payload],
+            env={**os.environ, "PYTHONPATH": str(Path.cwd()), "NARRE_REPO": str(Path.cwd())},
+            stdout=DEVNULL,
+            stderr=DEVNULL,
+        )
+        caller.wait(timeout=10)  # the caller dies right after spawning
+        deadline = time.monotonic() + 20.0
+        while workspace.exists() and time.monotonic() < deadline:
+            time.sleep(0.1)
+        assert lock_is_held(environ=os.environ)  # the test's own lock is untouched
+    assert not workspace.exists()  # orphaned: unread reply + workspace discarded
+
+
+def test_supervisor_death_keeps_the_guard_with_the_runner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A SIGKILLed supervisor must not free the guard while the runner lives.
+
+    The runner child inherits the guard's lock fd, so killing the supervisor
+    mid-run cannot let a successor acquire the machine while the runner (or
+    its stacks) is still up. Without the inherited fd the lock dies with the
+    supervisor and the exclusion breaks.
+    """
+    monkeypatch.setenv("NARRE_E2E_SHUTDOWN_TIMEOUT", "8")
+    _install_uv_shim(tmp_path, monkeypatch)
+    pgid_file = tmp_path / "runner-pgid"
+    monkeypatch.setenv("RUNNER_PGID_FILE", str(pgid_file))
+    probes = Path.cwd() / ".superpowers" / "sdd" / "probes"
+    probes.mkdir(parents=True, exist_ok=True)
+    path = probes / "test_local_probe_lockhold.py"
+    path.write_text(
+        "import os, time\n"
+        "from pathlib import Path\n"
+        "import pytest\n\n"
+        "pytestmark = [pytest.mark.e2e]\n\n\n"
+        "def test_probe() -> None:\n"
+        "    Path(os.environ['RUNNER_PGID_FILE']).write_text(str(os.getpgid(0)), "
+        "encoding='utf-8')\n"
+        "    time.sleep(60)\n",
+        encoding="utf-8",
+    )
+    node = f".superpowers/sdd/probes/{path.name}::test_probe"
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    spec = e2e_local.SupervisionSpec(
+        nodes=(node,), budget_s=24.0, env=dict(os.environ), workspace=workspace
+    )
+    proc = subprocess.Popen(  # noqa: S603 - fixed argv test helper
+        e2e_local._supervisor_argv(spec),  # pyright: ignore[reportPrivateUsage]
+        cwd=Path.cwd(),
+        env={**os.environ, "PYTHONPATH": str(Path.cwd())},
+        stdout=DEVNULL,
+        stderr=DEVNULL,
+        start_new_session=True,
+    )
+    try:
+        deadline = time.monotonic() + 20.0
+        while not pgid_file.exists() and time.monotonic() < deadline:
+            time.sleep(0.1)
+        assert pgid_file.exists(), "the runner never started"
+        runner_pgid = int(pgid_file.read_text(encoding="utf-8"))
+        proc.kill()  # SIGKILL the supervisor mid-run
+        proc.wait(timeout=10)
+        assert _group_alive(runner_pgid)  # the runner itself lives on
+        assert lock_is_held(environ=os.environ)  # and the exclusion survived
+    finally:
+        if pgid_file.exists():
+            with contextlib.suppress(OSError):
+                os.killpg(int(pgid_file.read_text(encoding="utf-8")), signal.SIGKILL)
+        with contextlib.suppress(Exception):
+            proc.kill()
+            proc.wait(timeout=10)
+
+
+def test_halted_runner_with_all_phases_passed_is_not_green() -> None:
+    """A deadline-halted runner is exit 4 even when every phase passed.
+
+    pytest can block in session-finish (dropping the databases) after every
+    named proof reported passed; the supervisor halts it at the deadline and
+    the contract calls that run incomplete, never green.
+    """
+    result = e2e_local.summarize(
+        named=[NODE],
+        collected={NODE},
+        reports={NODE: {"setup": "passed", "call": "passed", "teardown": "passed"}},
+        child_rc=None,
+        cleanup_pending=False,
+        halted=True,
+    )
+    assert result.exit_code == 4
+    assert result.passed == [NODE]  # the evidence stays visible
+
+
+def test_reply_published_before_the_exit_observation_is_honored(tmp_path: Path) -> None:
+    """A reply published between the reply-read and the exit-observation wins.
+
+    The caller loop reads the reply first and polls the supervisor second;
+    a supervisor that publishes and exits in that gap must hand over its
+    reply, not be reported as dead without one.
+    """
+    node = _write_probe("assert True", name="latereply")
+    started: list[e2e_local.SupervisionSpec] = []
+
+    class LateReplier:
+        """First poll: publishes the reply, then reports the process exited."""
+
+        def __init__(self, workspace: Path) -> None:
+            self.workspace = workspace
+            self.polls = 0
+
+        def poll(self) -> int | None:
+            self.polls += 1
+            if self.polls == 1:
+                reply = {
+                    "exit_code": 0,
+                    "passed": [node],
+                    "failed": [],
+                    "pending": [],
+                    "verified": True,
+                    "detail": "",
+                }
+                tmp = self.workspace / (e2e_local.REPLY_FILE + ".tmp")
+                tmp.write_text(json.dumps(reply), encoding="utf-8")
+                os.replace(tmp, self.workspace / e2e_local.REPLY_FILE)
+            return 0  # exited
+
+    def supervisor(spec: e2e_local.SupervisionSpec) -> LateReplier:
+        started.append(spec)
+        return LateReplier(spec.workspace)
+
+    clock = FakeClock()
+    rc = e2e_local.run_local(
+        [node],
+        budget_s=30.0,
+        monotonic=clock.monotonic,
+        sleep=clock.sleep,
+        supervisor=supervisor,
+    )
+    assert rc == 0  # the committed reply is honored, not "died without reporting"
+    assert started and started[0].nodes == (node,)
+
+
+def test_scanned_group_is_rechecked_before_term() -> None:
+    """A scanned pgid is ownership-checked again right before the TERM.
+
+    The phase scan is a snapshot; a pgid it named can be gone and reused by
+    the time the loop reaches it, so every signal needs a fresh confirmation.
+    """
+    scans: list[list[int]] = [[101], []]  # phase scan sees 101, fresh check: foreign
+    killed: list[tuple[int, signal.Signals]] = []
+
+    def scan(_run_id: str) -> list[int]:
+        return scans.pop(0) if scans else []
+
+    def signal_group(pgid: int, sig: signal.Signals) -> None:
+        killed.append((pgid, sig))
+
+    clock = FakeClock()
+    verified = e2e_local.cleanup_owned(
+        "run-ours",
+        child_pgid=0,
+        grace=1.0,
+        monotonic=clock.monotonic,
+        sleep=clock.sleep,
+        signal_group=signal_group,
+        group_alive=lambda _pgid: True,
+        records=[],
+        forget=lambda _run_id, _pid: None,
+        scan_run_groups=scan,
+    )
+    assert killed == []  # the reused pgid was never signalled
+    assert verified is True  # confirmed foreign at the fresh check
+
+
+def test_pytest_addopts_are_dropped_from_the_children(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only the named nodes run: PYTEST_ADDOPTS cannot reach either child."""
+    monkeypatch.setenv("PYTEST_ADDOPTS", "-k nothing_matches_this")
+    node = _write_probe("assert True", name="addopts")
+    captured_envs: list[dict[str, str]] = []
+    run_child = FakeChild(pid=4711, exit_code=0)
+
+    def spawn(cmd: Sequence[str], env: Mapping[str, str], lock_fd: int | None) -> FakeChild:
+        captured_envs.append(dict(env))
+        if "--collect-only" in cmd:
+            _write_collect_sink(env, [node])
+            return FakeChild(pid=4660, exit_code=0)
+        sink = Path(env[e2e_local.REPORT_ENV])
+        sink.parent.mkdir(parents=True, exist_ok=True)
+        sink.write_text(
+            "\n".join(
+                json.dumps({"event": "report", "nodeid": node, "when": phase, "outcome": "passed"})
+                for phase in ("setup", "call", "teardown")
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        return run_child
+
+    try:
+        rc = e2e_local.run_local(
+            [node],
+            budget_s=30.0,
+            in_process=True,
+            spawn=spawn,
+            scan_run_groups=lambda _run_id: [],
+            group_alive=lambda _pgid: False,
+        )
+        assert rc == 0
+        assert len(captured_envs) == 2  # collect and run children
+        for env in captured_envs:
+            assert "PYTEST_ADDOPTS" not in env
+    finally:
+        (Path.cwd() / node.partition("::")[0]).unlink(missing_ok=True)
+
+
+def test_prelaunch_exits_run_the_guarded_cleanup(tmp_path: Path) -> None:
+    """Both pre-launch exits resolve owned groups before answering.
+
+    The stem rejection and the deadline-before-launch reply may carry
+    verified=True only after the guarded scan/cleanup ran, so nothing owned
+    can survive behind a pre-launch reply. A recording scan seam proves the
+    cleanup ran on both exits.
+    """
+    scans: list[str] = []
+
+    def recording_scan(run_id: str) -> list[int]:
+        scans.append(run_id)
+        return []
+
+    run_child = FakeChild(pid=4711, exit_code=0)
+    clock = FakeClock()
+
+    jumped = {"v": False}
+    started = time.monotonic()
+
+    def deadline_monotonic() -> float:
+        # real time until the collect child returned, then one second past
+        # the pre-launch deadline (start + 3000 - reserve 30 = start + 2970)
+        if jumped["v"]:
+            return started + 2971.0  # just past the deadline (start + 2970)
+        return time.monotonic()
+
+    def deadline_spawn(
+        cmd: Sequence[str], env: Mapping[str, str], lock_fd: int | None
+    ) -> FakeChild:
+        if "--collect-only" in cmd:
+            _write_collect_sink(env, [NODE])
+            jumped["v"] = True  # selection done: the pre-launch deadline fires next
+            return FakeChild(pid=4660, exit_code=0)
+        raise AssertionError("no runner child may be launched past the deadline")
+
+    try:
+        rc_stem = e2e_local.run_local(
+            [NODE],
+            budget_s=30.0,
+            in_process=True,
+            spawn=_collecting_factory(run_child, collected=[]),
+            scan_run_groups=recording_scan,
+            group_alive=lambda _pgid: False,
+        )
+        assert rc_stem == 2
+        assert scans, "stem rejection skipped the guarded cleanup"
+        rc_deadline = e2e_local.run_local(
+            [NODE],
+            budget_s=3000.0,
+            in_process=True,
+            monotonic=deadline_monotonic,
+            sleep=clock.sleep,
+            spawn=deadline_spawn,
+            scan_run_groups=recording_scan,
+            group_alive=lambda _pgid: False,
+        )
+        assert rc_deadline == 4
+        assert len(scans) >= 2, "deadline-before-launch skipped the guarded cleanup"
+    finally:
+        pass
+
+
+def test_unknown_scan_at_the_escalation_recheck_halts_the_kill() -> None:
+    """A None scan at the TERM->KILL escalation is unknown: no KILL, unresolved.
+
+    A scan that cannot read the members establishes nothing. Collapsing it to
+    False made the escalation report the group confirmed-foreign and return
+    resolved while it still lived. Unknown halts the escalation instead: the
+    record and the guard stay, and the caller is answered with pending
+    cleanup.
+    """
+    scans: list[list[int] | None] = [[101], [101], None]
+    killed: list[tuple[int, signal.Signals]] = []
+
+    def scan(_run_id: str) -> list[int] | None:
+        return scans.pop(0) if scans else None
+
+    def signal_group(pgid: int, sig: signal.Signals) -> None:
+        killed.append((pgid, sig))
+
+    clock = FakeClock()
+    verified = e2e_local.cleanup_owned(
+        "run-ours",
+        child_pgid=0,
+        grace=1.0,
+        monotonic=clock.monotonic,
+        sleep=clock.sleep,
+        signal_group=signal_group,
+        group_alive=lambda _pgid: True,
+        records=[],
+        forget=lambda _run_id, _pid: None,
+        scan_run_groups=scan,
+    )
+    assert killed == [(101, signal.SIGTERM)]  # TERM fired, escalation halted
+    assert verified is False  # unknown identity keeps the record and the guard
+
+
+def test_escalation_unknown_scan_answers_4_with_pending_cleanup(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An unknown scan at the escalation re-check answers 4 with pending cleanup.
+
+    The runner finished green, but its process group survived and the fresh
+    scan at the TERM->KILL escalation could not read the members: cleanup is
+    unverified, so the reply is exit 4 with the cleanup-pending note - never a
+    green answer while a live group's identity is unknown.
+    """
+    node = _write_probe("assert True", name="escalationscan")
+    killed: list[tuple[int, signal.Signals]] = []
+
+    def signal_group(pgid: int, sig: signal.Signals) -> None:
+        killed.append((pgid, sig))
+
+    scans: list[list[int] | None] = [[4711], [4711], None]
+
+    def scan(_run_id: str) -> list[int] | None:
+        return scans.pop(0) if scans else []
+
+    run_child = FakeChild(pid=4711, exit_code=0)
+    clock = FakeClock()
+
+    def spawn(cmd: Sequence[str], env: Mapping[str, str], lock_fd: int | None) -> FakeChild:
+        if "--collect-only" in cmd:
+            _write_collect_sink(env, [node])
+            return FakeChild(pid=4660, exit_code=0)
+        sink = Path(env[e2e_local.REPORT_ENV])
+        sink.parent.mkdir(parents=True, exist_ok=True)
+        sink.write_text(
+            "\n".join(
+                json.dumps({"event": "report", "nodeid": node, "when": phase, "outcome": "passed"})
+                for phase in ("setup", "call", "teardown")
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        return run_child
+
+    try:
+        rc = e2e_local.run_local(
+            [node],
+            budget_s=30.0,
+            in_process=True,
+            monotonic=clock.monotonic,
+            sleep=clock.sleep,
+            spawn=spawn,
+            signal_group=signal_group,
+            group_alive=lambda _pgid: True,
+            scan_run_groups=scan,
+        )
+        captured = capsys.readouterr()
+        assert rc == 4  # unverified cleanup: pending, never green
+        assert "cleanup is still running" in captured.err
+        assert killed == [(4711, signal.SIGTERM)]  # escalation halted, no KILL
+    finally:
+        (Path.cwd() / node.partition("::")[0]).unlink(missing_ok=True)
+
+
+def test_runner_stdout_is_kept_in_the_workspace_on_failure() -> None:
+    """The runner's stdout lands in the workspace and survives a failed run."""
+    node = _write_probe('print("hello-stdout-marker")\n    assert False', name="stdoutlog")
+    guard_root = Path(os.environ["NARRE_E2E_GUARD_DIR"])
+    try:
+        assert e2e_local.run_local([node], in_process=True) == 1
+        workspaces = list(guard_root.glob("local-*"))
+        assert workspaces, "the failed run kept no workspace"
+        kept = workspaces[0]
+        log = kept / "runner-stdout.log"
+        assert log.exists(), "the runner stdout was discarded"
+        assert "hello-stdout-marker" in log.read_text(encoding="utf-8")
+    finally:
+        (Path.cwd() / node.partition("::")[0]).unlink(missing_ok=True)

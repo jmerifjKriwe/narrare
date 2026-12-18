@@ -70,6 +70,9 @@ from app.kernel.testing.e2e_guard import (
     read_records,
     record_ownership,
 )
+from app.kernel.testing.e2e_guard import (
+    group_matches_run_id as _guard_group_matches_run_id,
+)
 from app.kernel.testing.e2e_guard import scan_run_groups as _guard_scan_run_groups
 from scripts import e2e_run as entry
 
@@ -96,6 +99,7 @@ if TYPE_CHECKING:
     ScanFn = Callable[[str], Sequence[int] | None]
 
 REPORT_ENV = "NARRE_E2E_LOCAL_REPORT"
+COLLECT_STDERR_FILE = "collect-stderr.log"
 LOCAL_BUDGET_S = 300.0
 _LOCAL_POLL_S = 0.1
 _TERM_POLL_S = 0.05
@@ -106,11 +110,17 @@ ROOT = Path(__file__).resolve().parents[1]
 REPLY_FILE = "reply.json"
 RUN_REPORT_FILE = "report.jsonl"
 COLLECT_REPORT_FILE = "collect.jsonl"
+RUNNER_STDOUT_FILE = "runner-stdout.log"
+COLLECT_STDERR_KEEP = 400
 RESULTS_SUBDIR = "results"
 
 
 class LocalUsageError(Exception):
     """The requested selection cannot be a named proof."""
+
+
+class LocalCollectionError(Exception):
+    """The exact-collection child failed; carries its own excerpt."""
 
 
 @dataclass(frozen=True)
@@ -182,14 +192,44 @@ def _default_group_alive(pgid: int) -> bool:
 def _default_spawn(
     cmd: Sequence[str], env: Mapping[str, str], lock_fd: int | None
 ) -> subprocess.Popen[bytes]:
-    return subprocess.Popen(  # noqa: S603 - argv built here from validated node ids
-        [*cmd],
-        cwd=ROOT,
-        env={**env, "PYTHONPATH": str(ROOT) + os.pathsep + env.get("PYTHONPATH", "")},
-        pass_fds=(lock_fd,) if lock_fd is not None else (),
-        stdout=subprocess.DEVNULL if "--collect-only" in cmd else None,
-        start_new_session=True,
-    )
+    collect = "--collect-only" in cmd
+    stderr_fd: int | None = None
+    stdout_fd: int | None = None
+    if collect:
+        sink = env.get(REPORT_ENV, "")
+        if sink:
+            # the collect child's own stderr lands in the run's workspace, so
+            # a failed collection can quote it instead of a generic message
+            stderr_fd = os.open(
+                Path(sink).parent / COLLECT_STDERR_FILE,
+                os.O_WRONLY | os.O_CREAT | os.O_APPEND,
+                0o600,
+            )
+    else:
+        sink = env.get(REPORT_ENV, "")
+        if sink:
+            # the runner's stdout goes to the run's workspace: the supervisor's
+            # own stdout is discarded, and a failed run keeps the output
+            stdout_fd = os.open(
+                Path(sink).parent / RUNNER_STDOUT_FILE,
+                os.O_WRONLY | os.O_CREAT | os.O_APPEND,
+                0o600,
+            )
+    try:
+        return subprocess.Popen(  # noqa: S603 - argv built here from validated node ids
+            [*cmd],
+            cwd=ROOT,
+            env={**env, "PYTHONPATH": str(ROOT) + os.pathsep + env.get("PYTHONPATH", "")},
+            pass_fds=(lock_fd,) if lock_fd is not None else (),
+            stdout=stdout_fd if stdout_fd is not None else None,
+            stderr=stderr_fd,
+            start_new_session=True,
+        )
+    finally:
+        if stderr_fd is not None:
+            os.close(stderr_fd)
+        if stdout_fd is not None:
+            os.close(stdout_fd)
 
 
 def _default_scan(run_id: str, *, excluded: Sequence[int]) -> Sequence[int] | None:
@@ -375,6 +415,17 @@ def _match_named(
     return eff_collected, eff_reports
 
 
+def _collection_failure_message(rc: int, workspace: Path) -> str:
+    """The runner-error message for a failed collection, with an excerpt."""
+    excerpt = ""
+    try:
+        raw = (workspace / COLLECT_STDERR_FILE).read_text(encoding="utf-8", errors="replace")
+        excerpt = raw.strip()[-COLLECT_STDERR_KEEP:]
+    except OSError:
+        return f"the exact-collection run failed (pytest exit {rc})"
+    return f"the exact-collection run failed (pytest exit {rc}): {excerpt}"
+
+
 def _resolve_exact(named: Sequence[str], collected: set[str]) -> list[str]:
     """Caller spellings that each name exactly one collected node.
 
@@ -404,6 +455,7 @@ def summarize(
     *,
     child_rc: int | None,
     cleanup_pending: bool,
+    halted: bool = False,
 ) -> LocalResult:
     """Classify the named proofs from reported phases, not from argv.
 
@@ -443,6 +495,10 @@ def summarize(
     elif failed:
         exit_code = 1
     elif pending:
+        exit_code = 4
+    elif halted:
+        # the deadline interrupted the runner after it reported: the proofs
+        # may have passed, but the run never completed, so it is not green
         exit_code = 4
     elif child_rc == 1:
         exit_code = 2  # a failing exit with no failing report is not green either
@@ -537,7 +593,9 @@ def cleanup_owned(
 
     def _scan_contains(pgid: int) -> bool | None:
         found = _scan()
-        return None if found is None else pgid in found
+        if found is None:
+            return None  # the scan could not read: unknown, never foreign
+        return pgid in found
 
     def _record_owns_now(record: ProcessRecord) -> bool | None:
         if read_members is not None:
@@ -586,6 +644,10 @@ def cleanup_owned(
                 continue
             if not group_alive(pgid):
                 continue
+            # the phase scan is a snapshot: re-check ownership right before
+            # the signal, so a pgid reused since the scan is never signalled
+            if _scan_contains(pgid) is not True:
+                continue
             handled.add(pgid)
             if not _terminate_group(
                 pgid,
@@ -600,12 +662,26 @@ def cleanup_owned(
                 unresolved = True
     if child_pgid > 0 and child_pgid not in handled and group_alive(child_pgid):
         handled.add(child_pgid)
-        carries = _scan_contains(child_pgid)
+        # the child is ours by construction (this body spawned it), so a
+        # listed group with an unreadable environ (a lingering zombie after
+        # the deadline kill) is unresolved and keeps the guard until it is
+        # reaped; a readable scan naming another run means the pgid was
+        # recycled and is left alone
+        if scan_run_groups is not None:
+            carries = _scan_contains(child_pgid)
+        else:
+            carries = _guard_group_matches_run_id(child_pgid, run_id)
+
+        def _child_owns() -> bool | None:
+            if scan_run_groups is not None:
+                return _scan_contains(child_pgid)
+            return _guard_group_matches_run_id(child_pgid, run_id)
+
         if carries is None:
             unresolved = True  # identity unreadable: fail closed, signal nothing
         elif carries and not _terminate_group(
             child_pgid,
-            owns_now=lambda: _scan_contains(child_pgid),
+            owns_now=_child_owns,
             grace=grace,
             until=until,
             monotonic=monotonic,
@@ -700,6 +776,7 @@ def _collect_exact(
     spec: SupervisionSpec,
     child_env: Mapping[str, str],
     run_id: str,
+    lock_fd: int | None,
     bounds: _Bounds,
     test_deadline: float,
     hard: float,
@@ -713,11 +790,16 @@ def _collect_exact(
     """
     sink = spec.workspace / COLLECT_REPORT_FILE
     env = {**child_env, REPORT_ENV: str(sink)}
-    child = bounds.spawn(build_collect_command(list(spec.nodes)), env, None)
+    env.pop("PYTEST_ADDOPTS", None)  # only the named nodes may run
+    child = bounds.spawn(build_collect_command(list(spec.nodes)), env, lock_fd)
     while True:
         rc = child.poll()
         if rc is not None:
             collected, _reports = _read_report(sink)
+            if rc not in (0, 5):
+                # an import or conftest error: a runner error with the child's
+                # own words, never a misleading unknown-id message
+                raise LocalCollectionError(_collection_failure_message(rc, spec.workspace))
             return collected, child.pid
         now = bounds.monotonic()
         if now >= test_deadline:
@@ -751,23 +833,24 @@ def _finish_cleanup(
     rather than releasing it blind. The caller has already received its
     answer by the time this runs.
     """
-    _trace_round = 0
     while True:
-        verified = cleanup_owned(
-            run_id,
-            child_pgid,
-            grace=grace,
-            monotonic=bounds.monotonic,
-            sleep=bounds.sleep,
-            signal_group=bounds.signal_group,
-            group_alive=bounds.group_alive,
-            environ=environ,
-            forget=bounds.forget,
-            read_members=read_members,
-            scan_run_groups=bounds.scan,
-        )
-        if verified:
-            return
+        # total on purpose: a fault in a round parks the guard (fail closed)
+        # instead of escaping and dropping it with owned groups alive
+        with contextlib.suppress(Exception):
+            if cleanup_owned(
+                run_id,
+                child_pgid,
+                grace=grace,
+                monotonic=bounds.monotonic,
+                sleep=bounds.sleep,
+                signal_group=bounds.signal_group,
+                group_alive=bounds.group_alive,
+                environ=environ,
+                forget=bounds.forget,
+                read_members=read_members,
+                scan_run_groups=bounds.scan,
+            ):
+                return
         bounds.sleep(_CONTINUATION_PAUSE_S)
 
 
@@ -835,6 +918,26 @@ def _sweep_workspace(workspace: Path, *, keep: Sequence[str] = ()) -> None:
         return
 
 
+def _discard_when_only_reply(workspace: Path) -> None:
+    """Remove the workspace once the reply was consumed and nothing remains.
+
+    The reply file is the caller's answer: the caller deletes it after
+    reading, and only then may the per-run directory go away — a workspace
+    with the reply still in it is never discarded here. A directory with no
+    reply file and no non-empty content held no artifacts, so removing it
+    keeps the guard root free of litter.
+    """
+    try:
+        if (workspace / REPLY_FILE).exists():
+            return
+        retaining = [path_item for path_item in workspace.iterdir() if path_item.stat().st_size > 0]
+    except OSError:
+        return
+    if retaining:
+        return
+    shutil.rmtree(workspace, ignore_errors=True)
+
+
 def _pending_result(named: Sequence[str]) -> LocalResult:
     return LocalResult(exit_code=4, pending=list(named))
 
@@ -864,8 +967,10 @@ def _supervise(
     try:
         run_guard = guard if guard is not None else entry._run_guard  # pyright: ignore[reportPrivateUsage]
         with run_guard(1, environ=spec.env) as guard_pair:
-            child_env, _lock_fd = guard_pair
-            return _supervised_in_guard(spec, child_env, bounds, test_deadline, hard, grace)
+            child_env, lock_fd = guard_pair
+            return _supervised_in_guard(
+                spec, child_env, lock_fd, bounds, test_deadline, hard, grace
+            )
     except E2eRunBusyError as exc:
         reply = Reply(
             LocalResult(exit_code=3, pending=list(spec.nodes)),
@@ -893,6 +998,7 @@ def _reply_now(spec: SupervisionSpec, reply: Reply) -> Reply:
 def _supervised_in_guard(
     spec: SupervisionSpec,
     child_env: Mapping[str, str],
+    lock_fd: int | None,
     bounds: _Bounds,
     test_deadline: float,
     hard: float,
@@ -904,19 +1010,21 @@ def _supervised_in_guard(
     when death cannot be confirmed, the unbounded continuation — so the
     guard is never released with an owned group alive. Exceptions are caught
     here, inside the guard. A supervisor failure never reads green, whatever
-    the report claimed.
+    the report claimed. The runner and collection children inherit the guard
+    fd: if the supervisor is killed mid-run, exclusion survives until they
+    are gone instead of freeing the machine under them.
     """
     clock = bounds.monotonic
     child_pgid = 0
+    run_id = child_env[RUN_ID_ENV]
     try:
-        run_id = child_env[RUN_ID_ENV]
         if clock() >= test_deadline:
             return _reply_now(
                 spec,
                 Reply(_pending_result(spec.nodes), True, "budget expired during guard setup"),
             )
         collected, collect_pgid = _collect_exact(
-            spec, child_env, run_id, bounds, test_deadline, hard, grace
+            spec, child_env, run_id, lock_fd, bounds, test_deadline, hard, grace
         )
         child_pgid = collect_pgid
         if collected is None:
@@ -951,18 +1059,53 @@ def _supervised_in_guard(
                     read_members=bounds.read_members,
                 )
             return reply
+
+        def _prelaunch_reply(reply: Reply) -> Reply:
+            """Resolve owned groups before a pre-launch answer.
+
+            Nothing should be owned at these exits (the collect child has
+            already exited and no stack runs before launch), but the guarded
+            scan/cleanup runs anyway, so a verified reply cannot leave an
+            owned group behind.
+            """
+            verified = cleanup_owned(
+                run_id,
+                collect_pgid,
+                grace=grace,
+                until=hard,
+                monotonic=bounds.monotonic,
+                sleep=bounds.sleep,
+                signal_group=bounds.signal_group,
+                group_alive=bounds.group_alive,
+                environ=spec.env,
+                forget=bounds.forget,
+                read_members=bounds.read_members,
+                scan_run_groups=bounds.scan,
+            )
+            if not verified:
+                _finish_cleanup(
+                    run_id,
+                    collect_pgid,
+                    bounds=bounds,
+                    grace=grace,
+                    environ=spec.env,
+                    read_members=bounds.read_members,
+                )
+            return _reply_now(spec, replace(reply, verified=verified))
+
         try:
             exact = _resolve_exact(spec.nodes, collected)
         except LocalUsageError as exc:
-            return _reply_now(
-                spec, Reply(LocalResult(exit_code=2, pending=list(spec.nodes)), True, str(exc))
+            return _prelaunch_reply(
+                Reply(LocalResult(exit_code=2, pending=list(spec.nodes)), True, str(exc))
             )
         if clock() >= test_deadline:
-            return _reply_now(
-                spec, Reply(_pending_result(spec.nodes), True, "budget expired before the run")
+            return _prelaunch_reply(
+                Reply(_pending_result(spec.nodes), True, "budget expired before the run")
             )
         run_env = {**child_env, REPORT_ENV: str(spec.workspace / RUN_REPORT_FILE)}
-        child = bounds.spawn(build_local_command(exact, spec.workspace), run_env, None)
+        run_env.pop("PYTEST_ADDOPTS", None)  # only the named nodes may run
+        child = bounds.spawn(build_local_command(exact, spec.workspace), run_env, lock_fd)
         child_pgid = child.pid
         killed, child_rc = _watch(child, bounds, run_id, test_deadline, hard, grace)
         collected_run, reports = _read_report(spec.workspace / RUN_REPORT_FILE)
@@ -987,6 +1130,7 @@ def _supervised_in_guard(
             reports,
             child_rc=None if killed else child_rc,
             cleanup_pending=not verified,
+            halted=killed,
         )
         reply = Reply(
             result=result,
@@ -1010,46 +1154,47 @@ def _supervised_in_guard(
         return reply
     except Exception as exc:  # still inside the guard: owned groups may exist
         failure = f"{type(exc).__name__}: {exc}"
-        run_id = child_env[RUN_ID_ENV]
-        verified = cleanup_owned(
-            run_id,
-            child_pgid,
-            grace=grace,
-            until=hard,
-            monotonic=bounds.monotonic,
-            sleep=bounds.sleep,
-            signal_group=bounds.signal_group,
-            group_alive=bounds.group_alive,
-            environ=spec.env,
-            forget=bounds.forget,
-            read_members=bounds.read_members,
-            scan_run_groups=bounds.scan,
-        )
-        if not verified:
-            _finish_cleanup(
+        verified = False
+        reply: Reply
+        try:
+            verified = cleanup_owned(
                 run_id,
                 child_pgid,
-                bounds=bounds,
                 grace=grace,
+                until=hard,
+                monotonic=bounds.monotonic,
+                sleep=bounds.sleep,
+                signal_group=bounds.signal_group,
+                group_alive=bounds.group_alive,
                 environ=spec.env,
+                forget=bounds.forget,
                 read_members=bounds.read_members,
+                scan_run_groups=bounds.scan,
             )
-        collected_run, reports = _read_report(spec.workspace / RUN_REPORT_FILE)
-        collected_run, reports = _match_named(list(spec.nodes), collected_run, reports)
-        partial = summarize(
-            list(spec.nodes),
-            collected_run,
-            reports,
-            child_rc=None,
-            cleanup_pending=not verified,
-        )
-        result = replace(partial, exit_code=4 if not verified else 2)
-        reply = Reply(result=result, verified=verified, detail=f"runner error: {failure}")
+            collected_run, reports = _read_report(spec.workspace / RUN_REPORT_FILE)
+            collected_run, reports = _match_named(list(spec.nodes), collected_run, reports)
+            partial = summarize(
+                list(spec.nodes),
+                collected_run,
+                reports,
+                child_rc=None,
+                cleanup_pending=not verified,
+            )
+            result = replace(partial, exit_code=4 if not verified else 2)
+            reply = Reply(result=result, verified=verified, detail=f"runner error: {failure}")
+        except Exception as second:  # fail closed: answer from what is known
+            reply = Reply(
+                result=LocalResult(exit_code=4, pending=list(spec.nodes)),
+                verified=False,
+                detail=(
+                    f"runner error: {failure}; cleanup fault: {type(second).__name__}: {second}"
+                ),
+            )
         # reply first, continuation after: the caller reads its answer while
         # the unbounded cleanup keeps the guard
         with contextlib.suppress(OSError):
             _write_reply(spec.workspace, reply)
-        if not verified:
+        if not reply.verified:
             _finish_cleanup(
                 run_id,
                 child_pgid,
@@ -1106,14 +1251,20 @@ def supervisor_main(payload: str) -> None:
     caught disposition resets to the default on exec, so the runner child
     and its stacks keep their default TERM handlers; an ignored disposition
     would survive exec and make every deadline overrun wait out the grace
-    before the KILL.
+    before the KILL. The spawner's pid travels in the payload, so orphaning
+    is detected even when the caller died before this process started; the
+    unread reply and an empty workspace are then discarded.
     """
     _install_supervisor_signal_handlers()
     data = json.loads(payload)
+    # the spawner's pid travels in the payload: a caller that died before
+    # this process started would otherwise make a getppid() comparison name
+    # the reaper twice, and the orphan cleanup would never fire
+    parent_pid = int(cast("int", data["parent_pid"]))
     spec = SupervisionSpec(
         nodes=tuple(str(node) for node in cast("list[object]", data["nodes"])),
         budget_s=float(data["budget_s"]),
-        env=cast("dict[str, str]", data["env"]),
+        env=dict(os.environ),
         workspace=Path(cast("str", data["workspace"])),
     )
     _supervise(
@@ -1129,23 +1280,39 @@ def supervisor_main(payload: str) -> None:
             scan=None,
         ),
     )
+    if os.getppid() != parent_pid:
+        # the caller is gone; its reply will never be read
+        with contextlib.suppress(OSError):
+            (spec.workspace / REPLY_FILE).unlink(missing_ok=True)
+        _discard_when_only_reply(spec.workspace)
 
 
 def _spec_to_json(spec: SupervisionSpec) -> str:
+    """The supervisor's payload; deliberately without the environment.
+
+    The environment travels through the forked process's own environment
+    (`_spawn_supervisor` passes `spec.env` to Popen): one argv entry with
+    the whole environment would break past E2BIG and sit readable in
+    /proc/<pid>/cmdline for the supervisor's lifetime.
+    """
     return json.dumps(
         {
             "nodes": list(spec.nodes),
             "budget_s": spec.budget_s,
-            "env": dict(spec.env),
+            "parent_pid": os.getpid(),
             "workspace": str(spec.workspace),
         }
     )
 
 
+def _supervisor_argv(spec: SupervisionSpec) -> list[str]:
+    return [sys.executable, "-c", _SUPERVISOR_CODE, _spec_to_json(spec)]
+
+
 def _spawn_supervisor(spec: SupervisionSpec) -> subprocess.Popen[bytes]:
     env = {**spec.env, "PYTHONPATH": str(ROOT) + os.pathsep + spec.env.get("PYTHONPATH", "")}
     return subprocess.Popen(  # noqa: S603 - fixed argv supervisor entry
-        [sys.executable, "-c", _SUPERVISOR_CODE, _spec_to_json(spec)],
+        _supervisor_argv(spec),
         cwd=ROOT,
         env=env,
         start_new_session=True,
@@ -1194,7 +1361,7 @@ def _print_result(result: LocalResult, named: Sequence[str], *, note: str = "") 
 
 def _note_artifacts(result: LocalResult, workspace: Path) -> None:
     """Point at the retained workspace on every exit but a clean success."""
-    if result.exit_code != 0:
+    if result.exit_code != 0 and workspace.exists():
         print(f"e2e-local: failure artifacts kept in {workspace}")
 
 
@@ -1247,13 +1414,19 @@ def _run_supervised(
         if now >= response_deadline:
             break
         sleep(min(_LOCAL_POLL_S, max(0.01, response_deadline - now)))
+    if exited:
+        # the supervisor publishes the reply right before it exits: the loop
+        # can observe the exit one beat before the read, so look once more
+        # and report a dead supervisor only when that final read finds nothing
+        reply = _read_reply(spec.workspace)
     if reply is not None:
         _print_reply(reply, list(spec.nodes))
-        _note_artifacts(reply.result, spec.workspace)
         with contextlib.suppress(OSError):
             (spec.workspace / REPLY_FILE).unlink(missing_ok=True)
-            if reply.result.exit_code == 0:
-                shutil.rmtree(spec.workspace, ignore_errors=True)
+        _discard_when_only_reply(spec.workspace)
+        _note_artifacts(reply.result, spec.workspace)
+        if reply.result.exit_code == 0:
+            shutil.rmtree(spec.workspace, ignore_errors=True)
         return reply.result.exit_code
     result = _evidence_result(spec)
     if exited:
@@ -1333,6 +1506,9 @@ def run_local(
         )
         reply = _supervise(spec, bounds=bounds, guard=guard)
         _print_reply(reply, named)
+        with contextlib.suppress(OSError):
+            (spec.workspace / REPLY_FILE).unlink(missing_ok=True)
+        _discard_when_only_reply(spec.workspace)
         _note_artifacts(reply.result, spec.workspace)
         return reply.result.exit_code
     return _run_supervised(

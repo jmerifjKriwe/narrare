@@ -517,20 +517,29 @@ def record_ownership(
 
     True means a member carries the record's run id (and, for an API record,
     still names the recorded marker and port on its command line). False
-    means the scan is readable and named no member of this run — the group
-    is confirmed foreign and may be forgotten without a signal. None means
-    the scan is unavailable (no readable member) and ownership cannot be
-    established: callers must fail closed — retain the record, signal
-    nothing, and keep any guard held.
+    means at least one member's environment is readable and none names this
+    run — the group is confirmed foreign and may be forgotten without a
+    signal. None means ownership cannot be established: the scan found no
+    member at all, or every member's environment is unreadable or empty (a
+    zombie) — callers must fail closed: retain the record, signal nothing,
+    and keep any guard held. A member that cannot be read never counts as
+    evidence of foreignness.
     """
     members = read_group_members(record.pgid)
     if not members or not record.marker:
         return None
-    return any(
-        _env_carries_run_id(member_environ, record.run_id)
-        and (record.kind != "api" or (record.marker in cmdline and str(record.port) in cmdline))
-        for cmdline, member_environ in members
-    )
+    readable = False
+    for cmdline, member_environ in members:
+        if not member_environ:
+            # a zombie or an otherwise unreadable member establishes nothing:
+            # it must never tip a live group into confirmed-foreign
+            continue
+        readable = True
+        if _env_carries_run_id(member_environ, record.run_id) and (
+            record.kind != "api" or (record.marker in cmdline and str(record.port) in cmdline)
+        ):
+            return True
+    return None if not readable else False
 
 
 def record_owns_group(
@@ -551,6 +560,41 @@ def record_owns_group(
     return record_ownership(record, read_group_members=read_group_members) is True
 
 
+def group_matches_run_id(pgid: int, run_id: str) -> bool | None:
+    """Tri-state identity of ONE live process group for this run id.
+
+    True: a member's environment names the run id. False: at least one
+    member's environment is readable and none names the run id — the group
+    is confirmed not ours. None: the group has no readable member at all
+    (a zombie-only group, or members mid-exec): identity cannot be
+    established, and callers must fail closed — never signal, never count
+    the group as resolved. Scoped to the members of pgid only, so unrelated
+    groups on the machine cannot influence the answer.
+    """
+    readable = False
+    try:
+        entries = list(Path("/proc").iterdir())
+    except OSError:
+        return None
+    for entry in entries:
+        if not entry.name.isdigit():
+            continue
+        pid = int(entry.name)
+        try:
+            if os.getpgid(pid) != pgid:
+                continue
+        except OSError:
+            continue
+        environ = _read_environ(pid)
+        if _env_carries_run_id(environ, run_id):
+            return True
+        if environ:
+            readable = True
+    if readable:
+        return False
+    return None
+
+
 def scan_run_groups(
     run_id: str,
     *,
@@ -566,7 +610,12 @@ def scan_run_groups(
     this run's own. `exclude` removes groups decided elsewhere (the own
     group and groups already handled from their records). A /proc listing
     failure returns None: the caller must treat every group's ownership as
-    unknown and fail closed, never as safely foreign.
+    unknown and fail closed, never as safely foreign. Groups with no env
+    match — other users' processes, kernel threads, non-dumpable browsers,
+    zombies — read as foreign, which is correct: this runner only ever
+    signals groups a member of which carries its own run id, and its own
+    children inherit a readable environment. Identity ambiguity at the
+    record level is handled by `record_ownership`'s tri-state instead.
     """
     found: set[int] = set()
     excluded = set(exclude)

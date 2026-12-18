@@ -85,7 +85,18 @@ for Lane A, and the capability's existing E2E leg for Lane B
 inner loop while developing and the proof for a fixed path after review.
 `just test-e2e-local <node>…` runs exactly named proof nodes under a
 five-minute wall clock (selection, setup, run and cleanup included) and
-reports unfinished proofs as incomplete; it never replaces the lane's proof.
+reports unfinished proofs as incomplete; the answer arrives within the
+budget plus a supervisor-startup allowance of up to six seconds, so a hung
+supervisor is never waited on indefinitely. Exit codes: 0 every named proof passed, 1 a
+named proof failed, 2 invalid selection or runner error (a failed
+collection names the child's own error), 3 the machine guard is busy, 4
+the budget expired or cleanup could not be verified. On unverified cleanup
+the command answers 4 with the evidence collected so far while a
+supervisor process keeps the machine guard and finishes the kills, so a
+follow-up run exits 3 until the owned groups are gone. Failing or
+incomplete runs keep their per-run failure artifacts (traces, screenshots,
+per-node report) and print the retained path; a clean success leaves
+nothing behind. It never replaces the lane's proof.
 See [AGENTS.md](AGENTS.md#frontend--ui) for the lane rules. Workflow and
 composite action changes still owe the `settings` smoke suite.
 
