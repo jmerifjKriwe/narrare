@@ -20,6 +20,68 @@ Commits follow [Conventional Commits](https://www.conventionalcommits.org/).
 
 ---
 
+## [0.11.0](https://github.com/jmerifjKriwe/narrare/compare/v0.10.2...v0.11.0) (2026-12-18)
+
+
+### ✨ Features
+
+* **knowledge:** share series canon across volumes with promote, demote, and overlays ([@jmerifj](https://github.com/jmerifj)Kriwe) ([0b33800](https://github.com/jmerifjKriwe/narrare/commit/0b33800905f03d896ee2815ee9b1e0ec0603e8c4))
+* **knowledge:** show run history in the knowledge dock ([@jmerifj](https://github.com/jmerifj)Kriwe) ([055ec2a](https://github.com/jmerifjKriwe/narrare/commit/055ec2aeb44f5b07cb73ddc1b870fbdcab1f0dc5))
+* **notes:** add the scratchpad outside every novel (2.7) ([@jmerifj](https://github.com/jmerifj)Kriwe) ([5074e0b](https://github.com/jmerifjKriwe/narrare/commit/5074e0bcd5f94322e1d24bb2d96a20ff80415770))
+* **prompts:** add series prompt tier and volume voice inheritance ([@jmerifj](https://github.com/jmerifj)Kriwe) ([fbefb8d](https://github.com/jmerifjKriwe/narrare/commit/fbefb8d760ef924e2667bb4f4cc9e83ea6673872))
+* **prompts:** keep each revision in its override's scope, series included ([@jmerifj](https://github.com/jmerifj)Kriwe) ([16719aa](https://github.com/jmerifjKriwe/narrare/commit/16719aa7d3ec46d8b0f781b1a8b450b14105c9d2))
+* **prompts:** list, compare and restore prompt override revisions via API ([@jmerifj](https://github.com/jmerifj)Kriwe) ([5a81764](https://github.com/jmerifjKriwe/narrare/commit/5a81764d6ddc3456ec20faf2b9e3463e44f15437))
+* **prompts:** show revision history with compare and restore in the prompt editor ([@jmerifj](https://github.com/jmerifj)Kriwe) ([176e6d8](https://github.com/jmerifjKriwe/narrare/commit/176e6d8bbf16e905554cd751d559ccf2681eeff7))
+* **prompts:** store a revision with every prompt override save ([@jmerifj](https://github.com/jmerifj)Kriwe) ([a20e9fa](https://github.com/jmerifjKriwe/narrare/commit/a20e9fa86c8255c9905d4e355cd81512605f857d))
+* **settings:** per-model spend in the usage summary ([@jmerifj](https://github.com/jmerifj)Kriwe) ([3495541](https://github.com/jmerifjKriwe/narrare/commit/34955413a0dea5e17c0effd67c6ea9f81d7f0309))
+* **settings:** usage summary read and cost page (by task) ([@jmerifj](https://github.com/jmerifj)Kriwe) ([56696a9](https://github.com/jmerifjKriwe/narrare/commit/56696a94bd7b30369a4a133ba2d468a86d14d0e0))
+* **writing:** add series lifecycle contract and shelf-adjacent overview canvas ([@jmerifj](https://github.com/jmerifj)Kriwe) ([c459641](https://github.com/jmerifjKriwe/narrare/commit/c4596412e57a7b388b839b3cf21d39b7f3fff9d5))
+* **writing:** wire shared series canon into continuation context and consistency checks ([@jmerifj](https://github.com/jmerifj)Kriwe) ([3a1708f](https://github.com/jmerifjKriwe/narrare/commit/3a1708ffed36d6feb17b18c808409c0e58d6de83))
+
+
+### 🐛 Bug Fixes
+
+* **knowledge:** complete the novel-before-entity lock order ([@jmerifj](https://github.com/jmerifj)Kriwe) ([f81f658](https://github.com/jmerifjKriwe/narrare/commit/f81f6584f84587b8e25e3690331ce46a6877c976))
+* **knowledge:** lock canon moves and refuse demote onto an overlaying volume ([@jmerifj](https://github.com/jmerifj)Kriwe) ([dbc7910](https://github.com/jmerifjKriwe/narrare/commit/dbc791008591cc31c99b9aa7287e3779beee6982)), refs [#1454](https://github.com/jmerifjKriwe/narrare/issues/1454)
+* **knowledge:** lock novels before entity inserts and reuse batch locks ([@jmerifj](https://github.com/jmerifj)Kriwe) ([54f0447](https://github.com/jmerifjKriwe/narrare/commit/54f0447dd73cb696154c4ac3d430ca0391ec23fa)), refs [#1463](https://github.com/jmerifjKriwe/narrare/issues/1463)
+* **knowledge:** name unchecked chapters and cut input in the run history ([@jmerifj](https://github.com/jmerifj)Kriwe) ([5d12077](https://github.com/jmerifjKriwe/narrare/commit/5d12077e2ded70501203af057986ad92079c7658))
+* **knowledge:** place run detail inline and localize statuses ([@jmerifj](https://github.com/jmerifj)Kriwe) ([45a51a5](https://github.com/jmerifjKriwe/narrare/commit/45a51a55aea8eeb59b03e3451b010d6485f16f45))
+* **knowledge:** preserve voices when characters move between volumes and canon ([@jmerifj](https://github.com/jmerifj)Kriwe) ([3e52d8d](https://github.com/jmerifjKriwe/narrare/commit/3e52d8d07e7c9b0326e7eb97a3e611659f90abaa))
+* **knowledge:** serialise membership changes with canon reference creation and bound graph query parameters ([@jmerifj](https://github.com/jmerifj)Kriwe) ([f27c5d3](https://github.com/jmerifjKriwe/narrare/commit/f27c5d3436f93bb68a68ad9db2021338dcb76ed8))
+* **notes:** protect unsaved scratchpad edits and stale selection (PR [#1465](https://github.com/jmerifjKriwe/narrare/issues/1465)) ([@jmerifj](https://github.com/jmerifj)Kriwe) ([6b14d14](https://github.com/jmerifjKriwe/narrare/commit/6b14d140c4a9b82804f88009aba605dcc4690e7d))
+* **notes:** trust only settled lists and keep the leave guard armed (PR [#1465](https://github.com/jmerifjKriwe/narrare/issues/1465)) ([@jmerifj](https://github.com/jmerifj)Kriwe) ([b6da238](https://github.com/jmerifjKriwe/narrare/commit/b6da238a877af0c2d26ee504951a20e14a2ae39c))
+* **prompts:** align editor and live-test series scope per key, seed series voice panel from effective template ([@jmerifj](https://github.com/jmerifj)Kriwe) ([6dcb730](https://github.com/jmerifjKriwe/narrare/commit/6dcb730f9b0ef94af0a805ad0290db1165226927)), refs [#1459](https://github.com/jmerifjKriwe/narrare/issues/1459)
+* **prompts:** declare series inheritance on each registered prompt instead of duplicated key lists ([@jmerifj](https://github.com/jmerifj)Kriwe) ([ad323a5](https://github.com/jmerifjKriwe/narrare/commit/ad323a517588a1d3e35697e6900c9e7b2d23a471))
+* **prompts:** hold the editor while a restore runs and name the draft it replaces ([@jmerifj](https://github.com/jmerifj)Kriwe) ([d29bf93](https://github.com/jmerifjKriwe/narrare/commit/d29bf93d0397051d52ff75fd59d1832faa62d3f8))
+* **prompts:** make restoring the text in force a true no-op ([@jmerifj](https://github.com/jmerifj)Kriwe) ([de2b34c](https://github.com/jmerifjKriwe/narrare/commit/de2b34c3773e9ba20ce511567a23a61d95a84a78))
+* **prompts:** serialize saves on one scope so every change leaves a revision ([@jmerifj](https://github.com/jmerifj)Kriwe) ([5c8ce61](https://github.com/jmerifjKriwe/narrare/commit/5c8ce619289991c86f9203979030e232e9c30891))
+* report missing voice profile targets as not found ([@jmerifj](https://github.com/jmerifj)Kriwe) ([014d0bd](https://github.com/jmerifjKriwe/narrare/commit/014d0bdfc2960e47bbbd4c6b47381f678ebb594c)), refs [#1433](https://github.com/jmerifjKriwe/narrare/issues/1433)
+* **series:** localise target-blocker copy in canon dialogs ([@jmerifj](https://github.com/jmerifj)Kriwe) ([b26dbac](https://github.com/jmerifjKriwe/narrare/commit/b26dbaca2f2267707c5098e05391253c1ea1d101))
+* **series:** refuse bulk demote past a concurrent single demote and name target-only blockers honestly ([@jmerifj](https://github.com/jmerifj)Kriwe) ([9ac5637](https://github.com/jmerifjKriwe/narrare/commit/9ac563799b2d992a3d108fc6497ba80b193b00b3)), refs [#1454](https://github.com/jmerifjKriwe/narrare/issues/1454) [#1459](https://github.com/jmerifjKriwe/narrare/issues/1459)
+* **series:** thread series prompt tier to every resolver and surface canon blockers honestly ([@jmerifj](https://github.com/jmerifj)Kriwe) ([7295b87](https://github.com/jmerifjKriwe/narrare/commit/7295b87f36a3464278cb8b53100a4a814e58ead3))
+* **settings:** extract shared usage table measures ([@jmerifj](https://github.com/jmerifj)Kriwe) ([47ee93b](https://github.com/jmerifjKriwe/narrare/commit/47ee93b5796561fa17f61aa25f5dd89062c8c282))
+* **settings:** honest summary invariant and usage edge cases ([@jmerifj](https://github.com/jmerifj)Kriwe) ([d97ea55](https://github.com/jmerifjKriwe/narrare/commit/d97ea552b3be825976a1e7ad7e970e18f6bc344e))
+* **settings:** mark usage in the rail gear door and pin summary edge cases ([@jmerifj](https://github.com/jmerifj)Kriwe) ([619c000](https://github.com/jmerifjKriwe/narrare/commit/619c000c8196fede594bfac510cc3ce5e2495f69))
+* **settings:** read usage groupings in one statement and carry cost coverage on run facts ([@jmerifj](https://github.com/jmerifj)Kriwe) ([aaa2da3](https://github.com/jmerifjKriwe/narrare/commit/aaa2da3fd867905a8e39d4c737b8d146401acc69))
+* **settings:** refresh previously viewed usage periods ([@jmerifj](https://github.com/jmerifj)Kriwe) ([706bf71](https://github.com/jmerifjKriwe/narrare/commit/706bf71ea8c1209def1b89eeab66c1f38b588395))
+* **settings:** refresh usage when returning to the page ([@jmerifj](https://github.com/jmerifj)Kriwe) ([555f939](https://github.com/jmerifjKriwe/narrare/commit/555f9395ec9a9b5723bd18ea5ea3aed2de0638d8))
+* **setup:** bind the release app to loopback by default ([@jmerifj](https://github.com/jmerifj)Kriwe) ([2cae5a7](https://github.com/jmerifjKriwe/narrare/commit/2cae5a72146031e8758e2d769a242bfcec7d9795))
+* **web:** ignore the pre-save read echo after a voice save ([@jmerifj](https://github.com/jmerifj)Kriwe) ([0afc1d3](https://github.com/jmerifjKriwe/narrare/commit/0afc1d3ae716debbad73b3e287a43ef9cce9429e))
+* **web:** keep saved voice answers visible and books honest about availability ([@jmerifj](https://github.com/jmerifj)Kriwe) ([8bd6057](https://github.com/jmerifjKriwe/narrare/commit/8bd60578e8a504f0177102523079db43ccd39b90))
+* **web:** keep saved voice answers while the refetch settles ([@jmerifj](https://github.com/jmerifj)Kriwe) ([6fbc3aa](https://github.com/jmerifjKriwe/narrare/commit/6fbc3aaa6ae2ccc763bcc3b444bd931499e28ffa))
+* **web:** label an unavailable book instead of the atelier default ([@jmerifj](https://github.com/jmerifj)Kriwe) ([b556773](https://github.com/jmerifjKriwe/narrare/commit/b556773c196ecc3c80c9a50fd2fcb92f6a8cb135))
+* **writing:** keep accepted hunks when the editor changes scene mid-accept ([@jmerifj](https://github.com/jmerifj)Kriwe) ([bd9b5bd](https://github.com/jmerifjKriwe/narrare/commit/bd9b5bd81426a6143a9fea9ff490e190f8cd4d78))
+* **writing:** keep late accepts from disturbing other scenes ([@jmerifj](https://github.com/jmerifj)Kriwe) ([eedd469](https://github.com/jmerifjKriwe/narrare/commit/eedd469cfc37678871a7ac12010b9defc0297717))
+* **writing:** keep the scene editor locked during restore ([@jmerifj](https://github.com/jmerifj)Kriwe) ([6fe119c](https://github.com/jmerifjKriwe/narrare/commit/6fe119c88bd970726b2a26b532e379fa9d184cc9)), refs [#1447](https://github.com/jmerifjKriwe/narrare/issues/1447)
+* **writing:** re-resolve comment anchors after a hunk accept ([@jmerifj](https://github.com/jmerifj)Kriwe) ([1b82ed3](https://github.com/jmerifjKriwe/narrare/commit/1b82ed3dad9471282b8fa28ee92e5ba2fd268ef9))
+* **writing:** refresh series canvas and volume relations after membership and overlay edits ([@jmerifj](https://github.com/jmerifj)Kriwe) ([8536134](https://github.com/jmerifjKriwe/narrare/commit/853613456624bb2ec40556c33a6a57d306712e04))
+* **writing:** scope the restore draft discard to the restored scene ([@jmerifj](https://github.com/jmerifj)Kriwe) ([86d82fa](https://github.com/jmerifjKriwe/narrare/commit/86d82fa5af5fffaa179cc13c90a08ff38acc5025))
+
+
+### ⚡ Performance
+
+* **prompts:** read revision summaries without their texts ([@jmerifj](https://github.com/jmerifj)Kriwe) ([ed18ed2](https://github.com/jmerifjKriwe/narrare/commit/ed18ed297a641e57b02bc041f3abb6968b0762f9))
+
 ## [0.10.2](https://github.com/jmerifjKriwe/narrare/compare/v0.10.1...v0.10.2) (2026-12-15)
 
 
