@@ -430,11 +430,9 @@ async def test_a_series_save_keeps_its_revisions_in_the_series_scope() -> None:
 
 @pytest.mark.usefixtures("two_users")
 async def test_a_save_naming_both_scopes_refuses_the_named_value_error() -> None:
-    """The repository names the both-scopes programming error itself.
+    """Verify the repository rejects a save naming both scopes without writing an override.
 
-    The API layer translates the named refusal into its 422 (the
-    prompts-API pin); the guard it translates lives here, and it fires
-    before any statement, so no row ever lands.
+    The repository guard runs independently of the prompt service's validation.
     """
     async with Session() as session:
         novel_id = (await seed_novel(session, OWNER, "Der Nebel")).id
@@ -444,10 +442,8 @@ async def test_a_save_naming_both_scopes_refuses_the_named_value_error() -> None
             ValueError, match="a prompt override lives in at most one scope: novel or series"
         ):
             await repo.save("chat.ask", "both scopes", novel_id, series_id=series_id)
-        await session.rollback()
-
-    async with Session() as session:
         assert (await session.scalars(select(PromptTemplate))).all() == []
+        await session.rollback()
 
 
 PROMPT_REVISION_COLUMNS = {
