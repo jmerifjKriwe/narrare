@@ -27,8 +27,9 @@ Narrare is single-tenant and self-operated: one user, one database, one instance
 your own machine or a server you operate.
 
 Narrare has no login; the fixed local user is not authentication. The image binds
-`0.0.0.0` and the compose file publishes the port on every host interface, while the
-origin guard refuses cross-origin browser writes and any request whose Host
+`0.0.0.0` inside the container. The release compose file publishes the port on
+`127.0.0.1` unless you set `NARRE_BIND_IP` to another address. The origin
+guard refuses cross-origin browser writes and any request whose Host
 hostname does not belong to the deployment's allowed origins (the loopback defaults plus
 `NARRE_ALLOWED_ORIGINS`) — access by LAN IP or hostname therefore needs that
 origin configured, reads included. The boundary is therefore the
@@ -40,8 +41,8 @@ reverse proxy in front of it does not replace that restriction: anyone who can r
 the backend port directly bypasses the proxy's authentication and has owner access,
 so with a proxy in front the backend port must still be restricted to the proxy (and
 any trusted clients you deliberately allow) — loopback-only publish when the proxy
-runs on the same host, firewall or security-group source restriction when it runs in
-a separate container or on another host. The
+runs directly on the host, a private network without a published backend port for
+a container proxy, or firewall or security-group source restrictions for a remote proxy. The
 [reverse-proxy page](docs/user/reverse-proxy.md#restrict-direct-access-to-the-backend-port)
 has the procedure.
 
