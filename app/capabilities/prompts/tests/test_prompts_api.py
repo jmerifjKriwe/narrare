@@ -449,7 +449,12 @@ async def _waiting_advisory_locks() -> int:
 
 
 async def _race_two_saves(
-    monkeypatch: pytest.MonkeyPatch, *, before: str | None, held: str, blocked: str
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    before: str | None,
+    held: str,
+    blocked: str,
+    series_id: UUID | None = None,
 ) -> None:
     """Freeze one save right after its scope read while a sibling save starts.
 
@@ -487,16 +492,20 @@ async def _race_two_saves(
 
     if before is not None:
         async with Session() as seed:
-            await PromptService(seed, LOCAL_USER_ID).save(CONTINUATION, before, None)
+            await PromptService(seed, LOCAL_USER_ID).save(
+                CONTINUATION, before, None, series_id=series_id
+            )
 
     async with Session() as first, Session() as second:
         frozen.append(first)
         first_save = asyncio.create_task(
-            PromptService(first, LOCAL_USER_ID).save(CONTINUATION, held, None)
+            PromptService(first, LOCAL_USER_ID).save(CONTINUATION, held, None, series_id=series_id)
         )
         await asyncio.wait_for(read_held.wait(), 5)
         second_save = asyncio.create_task(
-            PromptService(second, LOCAL_USER_ID).save(CONTINUATION, blocked, None)
+            PromptService(second, LOCAL_USER_ID).save(
+                CONTINUATION, blocked, None, series_id=series_id
+            )
         )
         deadline = monotonic() + 5
         while await _waiting_advisory_locks() == 0:
@@ -508,10 +517,12 @@ async def _race_two_saves(
         await asyncio.wait_for(second_save, 10)
 
 
-async def _revision_contents() -> list[str]:
-    """The continuation key's global revision texts, newest first.
+async def _revision_contents(series_id: UUID | None = None) -> list[str]:
+    """The continuation key's revision texts for a scope, newest first.
 
-    The history list leaves the texts unloaded, so this reads them itself.
+    The history list leaves the texts unloaded, so this reads them
+    itself. No scope named means the global tier: a series row's
+    ``novel_id`` is NULL too, so the series scope is named explicitly.
     """
     async with Session() as session:
         rows = await session.scalars(
@@ -520,10 +531,27 @@ async def _revision_contents() -> list[str]:
                 PromptRevision.user_id == LOCAL_USER_ID,
                 PromptRevision.prompt_key == CONTINUATION,
                 PromptRevision.novel_id.is_(None),
+                PromptRevision.series_id.is_(None)
+                if series_id is None
+                else PromptRevision.series_id == series_id,
             )
             .order_by(PromptRevision.created_at.desc(), PromptRevision.id.desc())
         )
     return list(rows.all())
+
+
+async def _series_scope_rows(series_id: UUID) -> list[tuple[str, str]]:
+    """The series scope's stored overrides: prompt key and content."""
+    async with Session() as session:
+        found = (
+            await session.execute(
+                text(
+                    "SELECT prompt_key, content FROM prompt_templates WHERE series_id = :series_id"
+                ),
+                {"series_id": series_id},
+            )
+        ).all()
+    return [(row.prompt_key, row.content) for row in found]
 
 
 async def test_two_saves_racing_on_an_empty_scope_land_in_order_and_leave_two_revisions(
@@ -568,6 +596,35 @@ async def test_racing_saves_of_the_same_text_leave_one_new_revision(
     await _race_two_saves(monkeypatch, before="start", held="held", blocked="held")
 
     assert await _revision_contents() == ["held", "start"]
+
+
+async def test_two_saves_racing_on_a_series_scope_land_in_order_and_leave_two_revisions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The series tier upserts the same way: one row, two revisions.
+
+    The global races never reach the series branch of the upsert, with
+    its own partial index and advisory lane, so this pins that branch on
+    a real series: the loser lands as the update against the winner's
+    committed text, never a second row, never a 500.
+    """
+    series_id = await _series()
+    await _race_two_saves(
+        monkeypatch,
+        before=None,
+        held="the first series save",
+        blocked="the second series save",
+        series_id=series_id,
+    )
+
+    assert await _series_scope_rows(series_id) == [(CONTINUATION, "the second series save")]
+    assert await _revision_contents(series_id) == [
+        "the second series save",
+        "the first series save",
+    ]
+    # One row in all, carrying the series scope: the race never leaked
+    # into the global tier beside it.
+    assert await _rows() == [(CONTINUATION, None, "the second series save")]
 
 
 # --- revision history: list, compare, restore ------------------------------
