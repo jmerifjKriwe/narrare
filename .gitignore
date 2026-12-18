@@ -109,3 +109,5 @@ mutants/
 # OpenCode local config (user/agent-specific, not project config)
 .opencode/
 opencode.json
+
+review/
