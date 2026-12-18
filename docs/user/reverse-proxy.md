@@ -2,9 +2,9 @@
 
 Narrare has no login, and the fixed local user is not authentication: every
 request that reaches the API is the local owner, whether it arrives through a
-proxy or straight at the port. The image binds `0.0.0.0`, and the compose
-file publishes the port on every host interface, while the origin guard
-refuses cross-origin browser writes and every request — reads included —
+proxy or straight at the port. The image binds `0.0.0.0` inside the container.
+The release compose file publishes the port on `127.0.0.1` by default.
+The origin guard refuses cross-origin browser writes and every request — reads included —
 whose Host hostname is not one of the deployment's allowed origins (see
 `NARRE_ALLOWED_ORIGINS` below). A request with no `Origin` header passes
 the Origin check, but never with an unconfigured Host. Anyone who can reach port 8000 directly therefore has owner
@@ -39,24 +39,21 @@ lives at the proxy, direct access to the backend port must therefore be
 restricted to the proxy — plus any trusted clients you deliberately allow,
 knowing each of them has owner access without going through the proxy:
 
-- **Proxy on the same host** — publish the port on loopback only. In the
-  compose file, replace the `ports` entry with:
-
-  ```yaml
-  - "127.0.0.1:${NARRE_PORT:-8000}:8000"
-  ```
-
-  For the single container, publish with `-p 127.0.0.1:8000:8000` instead of
-  `-p 8000:8000`. A proxy running on the host then reaches Narrare at
-  `127.0.0.1:<port>`, and nothing off the host can reach the port directly.
-
-- **Proxy in a separate container or on another host** — restrict the
-  published port with the host firewall or the cloud security group, so it
-  accepts connections only from the proxy's source address (and from any
-  trusted clients you deliberately keep). This keeps the proxy's own
-  connection working while everyone else is turned away from the port;
-  a loopback bind would cut a proxy on another host off instead, so use
-  the source restriction in this topology.
+- **Proxy running directly on the host** — leave `NARRE_BIND_IP` unset in
+  the current release compose file, or use `-p 127.0.0.1:8000:8000` for a
+  single container. Forward to `http://127.0.0.1:8000`, adjusting the port
+  to match `NARRE_PORT`.
+- **Proxy in another container on the same host** — remove the entire
+  `ports` block from `app` and put the proxy and `app` on a shared private
+  Docker network. For example, add the proxy as a service in the same
+  Compose project on its default network and forward to `http://app:8000`.
+  Publish only the proxy's ports. Keep untrusted containers off this network.
+  For a single container omit `-p` and forward to `http://narrare:8000` on
+  their shared user-defined network.
+- **Proxy on another host** — first restrict the published port to the
+  proxy's source address with a firewall that filters Docker traffic or a
+  security group. Set `NARRE_BIND_IP` to the backend host's private address
+  (for example `192.168.1.50`) and forward to that address and `NARRE_PORT`.
 
 For the compose installation, set the proxy origin in `.env`:
 

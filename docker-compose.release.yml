@@ -14,9 +14,9 @@ services:
     image: ${NARRE_IMAGE:-ghcr.io/jmerifjkriwe/narrare:latest}
     restart: unless-stopped
     ports:
-      # Change NARRE_PORT when 8000 is taken. Everything is same-origin, so
-      # this is also the address the shell is served from.
-      - "${NARRE_PORT:-8000}:8000"
+      # Anyone who reaches this port has owner access. For a trusted LAN,
+      # restrict traffic first, then set NARRE_BIND_IP to the host's LAN IP.
+      - "${NARRE_BIND_IP:-127.0.0.1}:${NARRE_PORT:-8000}:8000"
     extra_hosts:
       # Names the host machine inside the container, so an embedding or chat
       # model served on the host itself is http://host.docker.internal:<port>/v1
@@ -60,7 +60,8 @@ services:
       # NARRE_PORT on both loopback spellings. An explicit value replaces that
       # derived list: include http://localhost:<NARRE_PORT> and
       # http://127.0.0.1:<NARRE_PORT> yourself when loopback access on a custom
-      # port is wanted, plus any LAN or reverse-proxy origin.
+      # port is wanted. Add the exact LAN origin (e.g. http://192.168.1.50:8000)
+      # or proxy origin. NARRE_BIND_IP alone does not change this list.
       NARRE_ALLOWED_ORIGINS: ${NARRE_ALLOWED_ORIGINS:-http://localhost:${NARRE_PORT:-8000},http://127.0.0.1:${NARRE_PORT:-8000}}
       # The release check asks GitHub for the latest release. Set the URL to
       # `off` to disable it; the cache seconds default to one hour, and 0
