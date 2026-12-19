@@ -10,7 +10,7 @@ and to the scene in the path; anything else is a 404.
 
 import hashlib
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
 
 import pytest
@@ -20,6 +20,9 @@ from sqlalchemy import text
 from app.api.main import app
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
+
+if TYPE_CHECKING:
+    from app.kernel.contracts.novel import Scene
 
 pytestmark = pytest.mark.timeout(60)
 
@@ -214,13 +217,61 @@ async def test_restore_appends_row_and_touches_no_other() -> None:
         assert len(await _history(client, scene["id"])) == len(before) + 1
 
 
-async def test_restore_to_latest_version_text_appends_restore_row() -> None:
-    """The everyday restore: the only version is also the newest row.
+async def test_restore_equal_body_with_different_latest_version_writes_nothing() -> None:
+    async with _client() as client:
+        scene = await _create_scene(client)
+        first = await _snapshot(client, scene["id"])
+        await _edit(client, scene["id"], BRAVO)
+        await _snapshot(client, scene["id"])
+        live = await _edit(client, scene["id"], ALPHA)
+        before = await _history(client, scene["id"])
 
-    Snapshot, edit without snapshotting, restore that sole version --
-    the restore row must still append (dedup answers consecutive
-    snapshots, never a restore), newest first, naming its source.
-    """
+        response = await client.post(
+            f"/api/writing/scenes/{scene['id']}/versions/{first['id']}/restore",
+            json={"expected_version": live["body_version"]},
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["body"] == ALPHA
+        assert await _history(client, scene["id"]) == before
+
+
+async def test_failed_restore_rolls_back_preserved_body_and_restore() -> None:
+    from app.capabilities.writing.schemas import SceneRestore
+    from app.capabilities.writing.service import WritingService
+
+    class FailingRestore(WritingService):
+        async def _reresolve_scene(self, scene: Scene) -> None:
+            rows = await self.scene_versions.list_for_scene(scene.id)
+            assert [(row.kind, row.text) for row in rows] == [
+                ("restore", ALPHA),
+                ("manual", BRAVO),
+                ("manual", ALPHA),
+            ]
+            raise RuntimeError("anchor resolution failed")
+
+    async with _client() as client:
+        scene = await _create_scene(client)
+        first = await _snapshot(client, scene["id"])
+        edited = await _edit(client, scene["id"], BRAVO)
+        before = await _history(client, scene["id"])
+        url = f"/api/writing/scenes/{scene['id']}"
+        stored = (await client.get(url)).json()
+        assert stored["body"] == BRAVO
+
+        with pytest.raises(RuntimeError, match="anchor resolution failed"):
+            async with Session() as session:
+                service = FailingRestore(session, UUID("00000000-0000-0000-0000-000000000001"))
+                await service.restore_scene_version(
+                    UUID(scene["id"]),
+                    UUID(first["id"]),
+                    SceneRestore(expected_version=edited["body_version"]),
+                )
+
+        assert (await client.get(url)).json() == stored
+        assert await _history(client, scene["id"]) == before
+
+
+async def test_restore_preserves_autosaved_text() -> None:
     async with _client() as client:
         scene = await _create_scene(client, ALPHA)
         only = await _snapshot(client, scene["id"], "alpha")
@@ -234,10 +285,24 @@ async def test_restore_to_latest_version_text_appends_restore_row() -> None:
         assert response.json()["body"] == ALPHA
 
         history = await _history(client, scene["id"])
-        assert [row["kind"] for row in history] == ["restore", "manual"]
+        live = (await client.get(f"/api/writing/scenes/{scene['id']}")).json()
+        assert live["body"] == ALPHA
+        details = [await _detail(client, scene["id"], row["id"]) for row in history]
+        assert [row["text"] for row in details] == [ALPHA, BRAVO, ALPHA]
+        assert [row["kind"] for row in history] == ["restore", "manual", "manual"]
         assert history[0]["restored_from_version_id"] == only["id"]
-        assert history[1]["id"] == only["id"]
-        assert (await _detail(client, scene["id"], history[0]["id"]))["text"] == ALPHA
+        assert history[2]["id"] == only["id"]
+
+        saved = next(row for row in details if row["text"] == BRAVO)
+        recovered = await client.post(
+            f"/api/writing/scenes/{scene['id']}/versions/{saved['id']}/restore",
+            json={"expected_version": live["body_version"]},
+        )
+        assert recovered.status_code == 200, recovered.text
+        assert (await client.get(f"/api/writing/scenes/{scene['id']}")).json()["body"] == BRAVO
+        final = await _history(client, scene["id"])
+        assert final[0]["restored_from_version_id"] == saved["id"]
+        assert [row["id"] for row in final[1:]] == [row["id"] for row in history]
 
 
 async def _seed_foreign_version(scene_id: UUID) -> str:
@@ -962,5 +1027,8 @@ async def test_restore_without_expected_version_writes_over_concurrent_body() ->
 
         after = (await client.get(f"/api/writing/scenes/{scene_id}")).json()
         assert after["body"] == ALPHA
-        kinds = [row["kind"] for row in await _history(client, scene["id"])]
-        assert kinds == ["restore", "manual"]
+        history = await _history(client, scene["id"])
+        assert [row["kind"] for row in history] == ["restore", "manual", "manual"]
+        assert history[0]["restored_from_version_id"] == version["id"]
+        assert (await _detail(client, scene["id"], history[1]["id"]))["text"] == BRAVO
+        assert history[2]["id"] == version["id"]

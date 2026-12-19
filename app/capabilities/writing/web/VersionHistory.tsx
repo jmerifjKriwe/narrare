@@ -8,10 +8,10 @@
  * split does, so both follow its guard verbatim: flush the autosave,
  * gate on the outcome being clean/saved, then carry the flushed
  * document stamp (`WorkspacePage`'s handleSplit pattern, `useAutosave`
- * unchanged). A restore clicked while the editor held unsaved text
- * confirms first, with "snapshot current text, then restore" as the
- * default door -- the author refuses that door explicitly or the
- * discarded text exists as a version. A refused restore (409: another
+ * unchanged). Both dirty confirmation actions flush edits. A direct
+ * restore preserves the outgoing text in the restore transaction.
+ * The primary action saves a version separately first, so it remains
+ * available even if the restore fails. A refused restore (409: another
  * writer saved first) surfaces the stored scene here; save conflicts
  * meanwhile ride the foot's own indicator in EditorColumn. The failure
  * itself -- notice and stored scene -- is not this face's state (#1478):
@@ -65,9 +65,7 @@ const FAILURE_KEYS = {
 const DOOR_BUTTON =
   "flex items-center gap-1 rounded-[var(--radius-control)] border border-border/70 bg-surface-container-low/40 px-2.5 py-1 text-meta text-muted transition-colors hover:text-foreground";
 
-/** The snapshot-first door is the confirmation's primary action: the
- *  filled primary face (the passage dialogs' own primary), so the eye
- *  lands on the door that keeps the unsaved text. */
+/** Saving a version before restoring is the primary action. */
 const PRIMARY_BUTTON =
   "flex items-center gap-1 rounded-[var(--radius-control)] border border-primary bg-primary px-2.5 py-1 text-meta font-semibold text-primary-foreground transition-opacity hover:opacity-95";
 
