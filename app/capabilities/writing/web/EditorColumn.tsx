@@ -349,9 +349,12 @@ type VersionHistoryDoors = {
   runSceneRestore: (sceneId: string, restore: () => Promise<void>) => Promise<void>;
   /** The scene's persisted restore failure (#1478) and its patch
    *  setter: the page owns the store, the doors read it and merge
-   *  patches per slot; both slots null deletes the entry. */
+   *  patches per slot; both slots null deletes the entry. Writes carry
+   *  the flight's stamp from beginSceneWrite -- a superseded flight's
+   *  late write is dropped. */
   restoreFailure: (sceneId: string) => RestoreFailure;
-  setRestoreFailure: (sceneId: string, patch: Partial<RestoreFailure>) => void;
+  beginSceneWrite: (sceneId: string) => number;
+  setRestoreFailure: (sceneId: string, patch: Partial<RestoreFailure>, stamp: number) => void;
 };
 
 function ScenePaper({
@@ -552,7 +555,8 @@ function ScenePaper({
             restoreBusy={restoreBusy}
             runRestore={(restore) => versions.runSceneRestore(entry.scene.id, restore)}
             failure={versions.restoreFailure(entry.scene.id)}
-            onFailure={(patch) => versions.setRestoreFailure(entry.scene.id, patch)}
+            beginWrite={() => versions.beginSceneWrite(entry.scene.id)}
+            onFailure={(patch, stamp) => versions.setRestoreFailure(entry.scene.id, patch, stamp)}
           />
         )}
         {comments !== undefined && commentsOpen && (

@@ -81,9 +81,11 @@ function renderHistory(
   const documentVersion = vi.fn(() => "v-after-flush");
   // The page's persisted entry, held here as state (#1478): the harness
   // keeps the failure across the face's re-renders, merges every patch
-  // per slot like the page's store does, and records the patches, so the
-  // assertions read what the real page projects.
+  // per slot, and records the patches, so the assertions read what the
+  // real page projects. It does not replay the page's stamp check: the
+  // superseded-flight rule is exercised by the WorkspacePage tests.
   const failures: Array<Partial<RestoreFailure>> = [];
+  let writeStamps = 0;
   function Harness() {
     const [failure, setFailure] = useState<RestoreFailure>({ notice: null, conflict: null });
     return (
@@ -99,6 +101,7 @@ function renderHistory(
           restoreBusy={false}
           runRestore={props.runRestore ?? ((restore) => restore())}
           failure={failure}
+          beginWrite={() => ++writeStamps}
           onFailure={(patch) => {
             failures.push(patch);
             setFailure((current) => ({ ...current, ...patch }));

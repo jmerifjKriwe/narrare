@@ -286,21 +286,36 @@ export function WorkspacePage() {
   // the 409's conflict), the state projects it, so the failure survives
   // the panel's unmounts (a scene switch, a closed door) and dies with
   // the page. Writes merge per slot; both slots null deletes the entry.
+  // Each write also carries its flight's stamp: beginSceneWrite hands out
+  // the scene's next one, and a write whose stamp no longer matches is
+  // dropped -- a superseded flight (a slow snapshot answering after the
+  // restore it raced) never overwrites the newest flight's outcome.
   const restoreFailures = useRef(new Map<string, RestoreFailure>());
+  const sceneWriteStamps = useRef(new Map<string, number>());
   const [restoreFailureByScene, setRestoreFailureByScene] = useState<ReadonlyMap<string, RestoreFailure>>(
     () => new Map(),
   );
-  const setRestoreFailure = useCallback((sceneId: string, patch: Partial<RestoreFailure>) => {
-    const map = restoreFailures.current;
-    const current = map.get(sceneId) ?? { notice: null, conflict: null };
-    const next = { ...current, ...patch };
-    if (next.notice === null && next.conflict === null) {
-      map.delete(sceneId);
-    } else {
-      map.set(sceneId, next);
-    }
-    setRestoreFailureByScene(new Map(map));
+  const beginSceneWrite = useCallback((sceneId: string) => {
+    const stamps = sceneWriteStamps.current;
+    const next = (stamps.get(sceneId) ?? 0) + 1;
+    stamps.set(sceneId, next);
+    return next;
   }, []);
+  const setRestoreFailure = useCallback(
+    (sceneId: string, patch: Partial<RestoreFailure>, stamp: number) => {
+      if (sceneWriteStamps.current.get(sceneId) !== stamp) return;
+      const map = restoreFailures.current;
+      const current = map.get(sceneId) ?? { notice: null, conflict: null };
+      const next = { ...current, ...patch };
+      if (next.notice === null && next.conflict === null) {
+        map.delete(sceneId);
+      } else {
+        map.set(sceneId, next);
+      }
+      setRestoreFailureByScene(new Map(map));
+    },
+    [],
+  );
   // Stage 2 (spec 8.2.1/8.7): the live desk editor instance as state —
   // the sink hook subscribes per instance, so a per-scene remount must
   // re-run it; the split panel's lock the editor reports up. A dying
@@ -1438,6 +1453,7 @@ export function WorkspacePage() {
                 runSceneRestore,
                 restoreFailure: (sceneId) =>
                   restoreFailureByScene.get(sceneId) ?? { notice: null, conflict: null },
+                beginSceneWrite,
                 setRestoreFailure,
               }}
               comments={{ flush: autosave.flush }}

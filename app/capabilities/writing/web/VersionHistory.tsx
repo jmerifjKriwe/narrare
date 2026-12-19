@@ -83,6 +83,7 @@ export function VersionHistory({
   runRestore,
   failure,
   onFailure,
+  beginWrite,
 }: {
   /** The active scene whose history this panel reads. */
   sceneId: string;
@@ -107,8 +108,13 @@ export function VersionHistory({
   failure: RestoreFailure;
   /** The page's patch-style setter (#1478): each write patches its slot
    *  only, mirroring the old setters one for one -- a notice write never
-   *  touches the conflict and vice versa. */
-  onFailure: (patch: Partial<RestoreFailure>) => void;
+   *  touches the conflict and vice versa. It carries the flight's write
+   *  stamp: a flight that lost its scene's newest-action race writes
+   *  nothing. */
+  onFailure: (patch: Partial<RestoreFailure>, stamp: number) => void;
+  /** Begins this scene's next write flight and returns its stamp (#1478):
+   *  taken once per user action, before the flight's first write. */
+  beginWrite: () => number;
 }) {
   const t = useTranslation();
   const versions = useSceneVersionsQuery(sceneId);
@@ -138,23 +144,24 @@ export function VersionHistory({
   /** The split's flush gate: only a clean or landed flush may carry the
    *  next write -- a failed save took nothing over, and the face says so
    *  instead of snapshotting the previous text. */
-  async function flushGate(): Promise<boolean> {
+  async function flushGate(stamp: number): Promise<boolean> {
     const outcome = await flush();
     if (outcome !== "clean" && outcome !== "saved") {
-      onFailure({ notice: "flush_failed" });
+      onFailure({ notice: "flush_failed" }, stamp);
       return false;
     }
     return true;
   }
 
   async function handleSnapshot() {
-    onFailure({ notice: null });
-    if (!(await flushGate())) return;
+    const stamp = beginWrite();
+    onFailure({ notice: null }, stamp);
+    if (!(await flushGate(stamp))) return;
     try {
       await snapshot.mutateAsync({ label: label.trim() || null });
       setLabel("");
     } catch {
-      onFailure({ notice: "snapshot_failed" });
+      onFailure({ notice: "snapshot_failed" }, stamp);
     }
   }
 
@@ -162,9 +169,13 @@ export function VersionHistory({
     const row = pendingRestore?.row;
     if (row === undefined || busy) return;
     await runRestore(async () => {
-      onFailure({ notice: null });
+      // The stamp is taken after the lock: a competing restore for this
+      // scene returns from the lock without running, so it never
+      // supersedes ours -- the newest flight per scene wins.
+      const stamp = beginWrite();
+      onFailure({ notice: null }, stamp);
       try {
-        if (!(await flushGate())) return;
+        if (!(await flushGate(stamp))) return;
         // Read this scene's flushed stamp before the snapshot can yield to
         // navigation and the shared autosave starts tracking another scene.
         const expectedVersion = documentVersion();
@@ -177,16 +188,16 @@ export function VersionHistory({
         // Faithful to the old setter: only the conflict slot clears
         // (the notice is already null since the restore's start); with
         // both slots null the page drops the entry.
-        onFailure({ conflict: null });
+        onFailure({ conflict: null }, stamp);
       } catch (error) {
         const stored = (error as { storedScene?: Scene | null }).storedScene;
         if (stored) {
           // The 409's stored scene: another writer's text is the truth
           // the refused restore raced -- show it, never a silent retry.
-          onFailure({ conflict: stored });
+          onFailure({ conflict: stored }, stamp);
           setPendingRestore(null);
         } else {
-          onFailure({ notice: "restore_failed" });
+          onFailure({ notice: "restore_failed" }, stamp);
         }
       }
     });
@@ -363,7 +374,10 @@ export function VersionHistory({
                     aria-label={t("writing.versions.restore")}
                     disabled={busy}
                     onClick={() => {
-                      onFailure({ notice: null, conflict: null });
+                      // A new user action: a fresh stamp clears both
+                      // slots, dropping a pending older flight's future
+                      // writes -- the newest action wins.
+                      onFailure({ notice: null, conflict: null }, beginWrite());
                       setPendingRestore({ row, dirty });
                     }}
                     className={`${DOOR_BUTTON} ${FOCUS} disabled:cursor-not-allowed disabled:opacity-60`}
@@ -384,7 +398,7 @@ export function VersionHistory({
           against="live"
           {...(!busy ? {
             onRestoreRequest: () => {
-              onFailure({ notice: null, conflict: null });
+              onFailure({ notice: null, conflict: null }, beginWrite());
               setPendingRestore({ row: diffRow, dirty });
             },
           } : {})}

@@ -20,6 +20,7 @@ from app.capabilities.writing.e2e.helpers import (
     await_stored_body_containing,
     create_chapter,
     create_novel,
+    patch_scene,
     workspace_url,
     write_scene,
 )
@@ -283,6 +284,76 @@ def test_refused_restore_notice_survives_switching_scenes(installed: Stack, page
         expect(notice).to_have_text(t("writing.versions.restoreFailed"))
     finally:
         page.unroute(restore_url, refuse_restore)
+
+
+def test_conflict_body_survives_switching_scenes(installed: Stack, page: Page) -> None:
+    novel = create_novel("Das Versions-Buch")
+    novel_id = str(novel["id"])
+    chapter = create_chapter(novel_id, "Erstes Kapitel")
+    chapter_id = str(chapter["id"])
+    scene_a = write_scene(chapter_id, ALPHA, title="Szene Alpha")
+    write_scene(chapter_id, "Beta scene text.", title="Szene Beta")
+    scene_id = str(scene_a["id"])
+
+    _open(page, novel_id)
+    tree = page.get_by_test_id("explorer-tree")
+    alpha_row = tree.get_by_role("button", name=re.compile("Szene Alpha"))
+    beta_row = tree.get_by_role("button", name=re.compile("Szene Beta"))
+    alpha_row.click()
+    _open_history(page)
+    page.get_by_test_id("version-snapshot").click()
+    expect(page.get_by_test_id("version-row")).to_have_count(1)
+    # A snapshot equal to the live body reads live; a landed draft makes
+    # the row stale, so its restore door stands.
+    _type_at_end(page, " Newer draft.")
+    await_stored_body_containing(scene_id, "Newer draft.")
+    expect(page.get_by_text(t("writing.workspace.foot.saved"))).to_be_visible()
+
+    # The restore POST is held; while it flies, another writer saves
+    # Alpha for real (the current stamp, so the write lands) and the
+    # stored body changes under the held restore's stale one.
+    held: list[Route] = []
+    restore_url = f"**/api/writing/scenes/{scene_id}/versions/*/restore"
+
+    def hold_restore(route: Route) -> None:
+        if route.request.method == "POST":
+            held.append(route)
+            return
+        route.continue_()
+
+    page.route(restore_url, hold_restore)
+    competing = "Der Konkurrent hat zuerst gespeichert."
+    try:
+        page.get_by_test_id("version-row").get_by_test_id("version-restore-door").click()
+        page.get_by_test_id("version-restore-confirm-button").click()
+        deadline = time.monotonic() + 10
+        while not held and time.monotonic() < deadline:
+            page.wait_for_timeout(50)
+        assert held, "the restore POST never reached the route handler"
+        with httpx.Client(base_url=API_URL, timeout=30.0) as client:
+            scene = client.get(f"/api/writing/scenes/{scene_id}").json()
+        patch_scene(scene_id, body=competing, expected_version=scene["body_version"])
+
+        # Released, the server answers the held restore with a real 409
+        # whose stored scene carries the competing body.
+        held[0].continue_()
+        held.clear()
+        conflict = page.get_by_test_id("version-restore-conflict")
+        expect(conflict).to_be_visible()
+        expect(conflict).to_contain_text(competing)
+
+        # The panel unmounts on a scene switch; the conflict must not
+        # die with it: coming back and reopening shows the same body.
+        beta_row.click()
+        alpha_row.click()
+        _open_history(page)
+        expect(page.get_by_test_id("version-restore-conflict")).to_contain_text(competing)
+    finally:
+        try:
+            for route in held:
+                route.continue_()
+        finally:
+            page.unroute(restore_url, hold_restore)
 
 
 def test_diff_from_history_highlights_and_restores_from_diff_view(

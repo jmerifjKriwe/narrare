@@ -3194,6 +3194,79 @@ describe("scene version restores", () => {
     expect(proseBox().getAttribute("contenteditable")).toBe("true");
   });
 
+  it("drops a superseded snapshot's late failure beside a newer restore", async () => {
+    answerVersionHistory();
+    const snapshotFlight = Promise.withResolvers<void>();
+    let heldSnapshots = 0;
+    let snapshotRejections = 0;
+    let restoreCount = 0;
+    const restored = { ...S12, body: "Restored last.", body_version: "restored-s12" };
+    const basePost = api.POST.getMockImplementation();
+    api.POST.mockImplementation(async (path, init) => {
+      if (path === "/api/writing/scenes/{scene_id}/versions") {
+        // The snapshot flight is held across the panel's unmount, then
+        // answers with a failure -- the superseded write under test.
+        heldSnapshots += 1;
+        await snapshotFlight.promise;
+        snapshotRejections += 1;
+        return reply.post("/api/writing/scenes/{scene_id}/versions", 404, { detail: "snapshot refused" });
+      }
+      if (path !== restorePath) return basePost!(path, init);
+      restoreCount += 1;
+      if (restoreCount === 1) {
+        return reply.post(restorePath, 404, { detail: "Scene or version not found" });
+      }
+      liveScenes = liveScenes.map((scene) => (scene.id === restored.id ? restored : scene));
+      return reply.post(restorePath, 200, restored);
+    });
+
+    await renderWorkspace();
+    await findColdWorkspaceHeading(S12.title ?? "");
+
+    // A slow manual snapshot stays in flight across a scene switch and
+    // the panel's remount.
+    fireEvent.click(await openVersionHistory());
+    fireEvent.click(screen.getByTestId("version-snapshot"));
+    await waitFor(() => expect(heldSnapshots).toBe(1));
+    await selectScene(S11);
+    await selectScene(S12);
+    fireEvent.click(await screen.findByTestId("version-history-door"));
+
+    // The restore starts (stamping after the snapshot) and fails: its
+    // notice stands while the snapshot is still pending.
+    fireEvent.click(screen.getByTestId("version-restore-door"));
+    fireEvent.click(screen.getByTestId("version-restore-confirm-button"));
+    expect(
+      await within(screen.getByTestId("version-history")).findByText(
+        catalogText(de, "writing.versions.restoreFailed"),
+      ),
+    ).toBeTruthy();
+
+    // The stale snapshot rejects now: its write carries the older
+    // stamp and is dropped -- the notice never flips to snapshot_failed.
+    await act(async () => snapshotFlight.resolve());
+    await waitFor(() => expect(snapshotRejections).toBe(1));
+    await act(async () => {});
+    expect(
+      within(screen.getByTestId("version-history")).getByText(
+        catalogText(de, "writing.versions.restoreFailed"),
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(catalogText(de, "writing.versions.snapshotFailed"))).toBeNull();
+
+    // A retry that lands clears the entry for good: the panel closes on
+    // the epoch bump, the reopened one shows no notice at all.
+    fireEvent.click(screen.getByTestId("version-restore-door"));
+    fireEvent.click(screen.getByTestId("version-restore-confirm-button"));
+    await waitFor(() => expect(screen.queryByTestId("version-history")).toBeNull());
+    await waitFor(() => expect(proseBox().textContent).toBe("Restored last."));
+    await waitFor(() => expect(proseBox().getAttribute("contenteditable")).toBe("true"));
+    fireEvent.click(await openVersionHistory());
+    expect(screen.queryByText(catalogText(de, "writing.versions.restoreFailed"))).toBeNull();
+    expect(screen.queryByText(catalogText(de, "writing.versions.snapshotFailed"))).toBeNull();
+    expect(proseBox().textContent).toBe("Restored last.");
+  });
+
   it("keeps the 409's stored scene with its scene across scene switches", async () => {
     answerVersionHistory();
     const stored = { ...S12, id: "s-other", body: "The other tab's text.", body_version: "v-other" };
