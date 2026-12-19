@@ -189,13 +189,14 @@ def test_scene_restore_stays_locked_after_switching_away_and_back(
 
         beta_row.click()
         expect(prose).to_have_text("Beta scene text.")
-        # Playwright's editable state reads aria-readonly for a role="textbox"
-        # and ignores contenteditable, so the attribute is the honest signal
-        # for the desk editor's read-only state.
+        # The editable scene editor carries no aria-readonly; the held restore
+        # locks it and the attribute states the read-only state to assistive tech.
         expect(prose).to_have_attribute("contenteditable", "true")
+        expect(prose).not_to_have_attribute("aria-readonly", "true")
         alpha_row.click()
         expect(prose).to_have_text(f"{ALPHA} Newer draft.")
         expect(prose).to_have_attribute("contenteditable", "false")
+        expect(prose).to_have_attribute("aria-readonly", "true")
         _type_at_end(page, " Lost keystrokes.")
         expect(prose).to_have_text(f"{ALPHA} Newer draft.")
 
@@ -236,6 +237,7 @@ def test_scene_restore_stays_locked_after_switching_away_and_back(
 
     expect(prose).to_have_text(ALPHA)
     expect(prose).to_have_attribute("contenteditable", "true")
+    expect(prose).not_to_have_attribute("aria-readonly", "true")
     _type_at_end(page, " Saved after restore.")
     await_stored_body_containing(scene_id, f"{ALPHA} Saved after restore.")
 
