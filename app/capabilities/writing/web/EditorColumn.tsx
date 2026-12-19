@@ -54,7 +54,7 @@ import { TextSelection } from "@tiptap/pm/state";
 import { useCallback, useMemo, useRef, useState, type ComponentProps } from "react";
 
 import { PromptBar } from "./PromptBar";
-import { VersionHistory } from "./VersionHistory";
+import { VersionHistory, type RestoreFailure } from "./VersionHistory";
 import type { FlushOutcome } from "./useAutosave";
 import { buildAnchorIndex, normalSpanToEditorRange } from "./anchorMap";
 import { CommentPanel } from "./CommentPanel";
@@ -347,6 +347,11 @@ type VersionHistoryDoors = {
   documentVersion: () => string | null;
   onRestored?: (scene: Scene) => Promise<void>;
   runSceneRestore: (sceneId: string, restore: () => Promise<void>) => Promise<void>;
+  /** The scene's persisted restore failure (#1478) and its patch
+   *  setter: the page owns the store, the doors read it and merge
+   *  patches per slot; both slots null deletes the entry. */
+  restoreFailure: (sceneId: string) => RestoreFailure;
+  setRestoreFailure: (sceneId: string, patch: Partial<RestoreFailure>) => void;
 };
 
 function ScenePaper({
@@ -546,6 +551,8 @@ function ScenePaper({
             {...(versions.onRestored !== undefined ? { onRestored: versions.onRestored } : {})}
             restoreBusy={restoreBusy}
             runRestore={(restore) => versions.runSceneRestore(entry.scene.id, restore)}
+            failure={versions.restoreFailure(entry.scene.id)}
+            onFailure={(patch) => versions.setRestoreFailure(entry.scene.id, patch)}
           />
         )}
         {comments !== undefined && commentsOpen && (

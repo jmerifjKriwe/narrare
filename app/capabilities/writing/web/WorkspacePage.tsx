@@ -125,6 +125,7 @@ import { ChatHost } from "./chat/ChatDock";
 import { InspectorDock } from "./InspectorDock";
 import { DeleteTreeDialog, TreeEditDialog } from "./TreeDialogs";
 import type { SceneSplitRequest } from "./SceneSplit";
+import type { RestoreFailure } from "./VersionHistory";
 import { useAutosave } from "./useAutosave";
 import {
   clearDeskFocus,
@@ -279,6 +280,26 @@ export function WorkspacePage() {
       locks.delete(sceneId);
       setRestoringScenes(new Set(locks));
     }
+  }, []);
+  // #1478 — a failed restore's notice is kept with its scene, not with the
+  // history face: the ref holds one two-slot entry per scene (the notice,
+  // the 409's conflict), the state projects it, so the failure survives
+  // the panel's unmounts (a scene switch, a closed door) and dies with
+  // the page. Writes merge per slot; both slots null deletes the entry.
+  const restoreFailures = useRef(new Map<string, RestoreFailure>());
+  const [restoreFailureByScene, setRestoreFailureByScene] = useState<ReadonlyMap<string, RestoreFailure>>(
+    () => new Map(),
+  );
+  const setRestoreFailure = useCallback((sceneId: string, patch: Partial<RestoreFailure>) => {
+    const map = restoreFailures.current;
+    const current = map.get(sceneId) ?? { notice: null, conflict: null };
+    const next = { ...current, ...patch };
+    if (next.notice === null && next.conflict === null) {
+      map.delete(sceneId);
+    } else {
+      map.set(sceneId, next);
+    }
+    setRestoreFailureByScene(new Map(map));
   }, []);
   // Stage 2 (spec 8.2.1/8.7): the live desk editor instance as state —
   // the sink hook subscribes per instance, so a per-scene remount must
@@ -1415,6 +1436,9 @@ export function WorkspacePage() {
                 documentVersion: autosave.documentVersion,
                 onRestored: handleVersionRestored,
                 runSceneRestore,
+                restoreFailure: (sceneId) =>
+                  restoreFailureByScene.get(sceneId) ?? { notice: null, conflict: null },
+                setRestoreFailure,
               }}
               comments={{ flush: autosave.flush }}
             />

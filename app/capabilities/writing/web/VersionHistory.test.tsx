@@ -12,6 +12,7 @@ import { cleanup, configure, fireEvent, render, screen, waitFor, within } from "
 configure({ asyncUtilTimeout: 5000 });
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useState } from "react";
 
 vi.mock("@shell/lib/api/client", () => ({
   client: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn() },
@@ -22,7 +23,7 @@ import { applyLocale } from "@shell/lib/locale";
 import { catalogText, de } from "@shell/lib/test/catalogs";
 
 import type { SceneVersion } from "./structure";
-import { VersionHistory } from "./VersionHistory";
+import { VersionHistory, type RestoreFailure } from "./VersionHistory";
 
 const get = vi.mocked(client.GET);
 const post = vi.mocked(client.POST);
@@ -78,22 +79,36 @@ function renderHistory(
     return props.flushImpl !== undefined ? props.flushImpl() : (props.flushOutcome ?? "saved");
   });
   const documentVersion = vi.fn(() => "v-after-flush");
-  const utils = render(
-    <QueryClientProvider client={queryClient}>
-      <VersionHistory
-        sceneId="s1"
-        chapterId="c1"
-        novelId="n1"
-        dirty={props.dirty ?? false}
-        flush={flush}
-        documentVersion={documentVersion}
-        {...(props.onRestored !== undefined ? { onRestored: props.onRestored } : {})}
-        restoreBusy={false}
-        runRestore={props.runRestore ?? ((restore) => restore())}
-      />
-    </QueryClientProvider>,
-  );
-  return { ...utils, flush, documentVersion };
+  // The page's persisted entry, held here as state (#1478): the harness
+  // keeps the failure across the face's re-renders, merges every patch
+  // per slot like the page's store does, and records the patches, so the
+  // assertions read what the real page projects.
+  const failures: Array<Partial<RestoreFailure>> = [];
+  function Harness() {
+    const [failure, setFailure] = useState<RestoreFailure>({ notice: null, conflict: null });
+    return (
+      <QueryClientProvider client={queryClient}>
+        <VersionHistory
+          sceneId="s1"
+          chapterId="c1"
+          novelId="n1"
+          dirty={props.dirty ?? false}
+          flush={flush}
+          documentVersion={documentVersion}
+          {...(props.onRestored !== undefined ? { onRestored: props.onRestored } : {})}
+          restoreBusy={false}
+          runRestore={props.runRestore ?? ((restore) => restore())}
+          failure={failure}
+          onFailure={(patch) => {
+            failures.push(patch);
+            setFailure((current) => ({ ...current, ...patch }));
+          }}
+        />
+      </QueryClientProvider>
+    );
+  }
+  const utils = render(<Harness />);
+  return { ...utils, flush, documentVersion, failures };
 }
 
 function answerVersions(rows: SceneVersion[]) {
@@ -211,6 +226,59 @@ describe("the version history face", () => {
     const conflict = await screen.findByTestId("version-restore-conflict");
     expect(conflict.textContent).toContain(catalogText(de, "writing.versions.conflictTitle"));
     expect(conflict.textContent).toContain("Stored other text.");
+  });
+
+  it("test_restore_404_shows_plain_failure_and_reports_it", async () => {
+    answerVersions([versionRow()]);
+    post.mockImplementation((async () => ({
+      data: undefined,
+      error: { detail: "Scene or version not found" },
+      response: { ok: false, status: 404 },
+    })) as never);
+    const { failures } = renderHistory();
+
+    fireEvent.click(await screen.findByTestId("version-restore-door"));
+    fireEvent.click(await screen.findByTestId("version-restore-confirm-button"));
+
+    const notice = await screen.findByRole("alert");
+    expect(notice.textContent).toContain(catalogText(de, "writing.versions.restoreFailed"));
+    expect(failures.at(-1)).toEqual({ notice: "restore_failed" });
+  });
+
+  it("test_snapshot_keeps_a_standing_conflict_block", async () => {
+    // The notice and the conflict are independent slots (#1478): a
+    // manual snapshot clears or sets the notice beside a standing
+    // conflict -- exactly the old setters.
+    answerVersions([versionRow()]);
+    const stored = sceneRow({ body: "Stored other text.", body_version: "v-stored" });
+    let failSnapshot = false;
+    post.mockImplementation((async (path: string) => {
+      if (path.includes("/restore")) {
+        return { data: undefined, error: { detail: { code: "scene_conflict", scene: stored } },
+          response: { ok: false, status: 409 } };
+      }
+      if (failSnapshot) {
+        return { data: undefined, error: { detail: "snapshot refused" }, response: { ok: false, status: 500 } };
+      }
+      return { data: versionRow({ id: "v-new" }), response: { ok: true, status: 201 } };
+    }) as never);
+    renderHistory();
+
+    // Land the 409: the conflict block stands.
+    fireEvent.click(await screen.findByTestId("version-restore-door"));
+    fireEvent.click(await screen.findByTestId("version-restore-confirm-button"));
+    expect((await screen.findByTestId("version-restore-conflict")).textContent).toContain("Stored other text.");
+
+    // A landed snapshot clears the notice beside it -- the conflict
+    // block is untouched; a refused one raises its notice beside it.
+    fireEvent.click(screen.getByTestId("version-snapshot"));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+    expect(screen.getByTestId("version-restore-conflict").textContent).toContain("Stored other text.");
+
+    failSnapshot = true;
+    fireEvent.click(screen.getByTestId("version-snapshot"));
+    expect(await screen.findByText(catalogText(de, "writing.versions.snapshotFailed"))).toBeTruthy();
+    expect(screen.getByTestId("version-restore-conflict").textContent).toContain("Stored other text.");
   });
 
   it("test_snapshot_flush_failure_posts_nothing", async () => {
