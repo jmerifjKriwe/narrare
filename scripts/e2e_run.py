@@ -1,4 +1,5 @@
-"""E2E entry point shared by the ``test-e2e`` and ``test-e2e-file`` recipes.
+"""E2E entry point shared by the ``test-e2e``, ``test-e2e-file`` and
+``test-e2e-local`` recipes.
 
 Both recipes used to carry the same bash preamble — trace-flag assembly and
 ``rm -rf test-results`` — so a second run destroyed the first failure's
@@ -38,7 +39,13 @@ bodies this replaces, so no anchoring happens here.
 
 CLI: ``uv run python -m scripts.e2e_run --scope SCOPE --workers N`` for the
 full entry, ``uv run python -m scripts.e2e_run --passthrough "$@"`` for the
-single-file form. Stdlib only.
+single-file form, and ``uv run python -m scripts.e2e_run --local NODE...``
+for the bounded named-proof run supervised by ``scripts.e2e_local``. The
+guarded runs differ in lock inheritance: full and passthrough pass the lock
+fd to their pytest child, while the local entry's supervisor process owns
+the lock for the whole supervised lifetime; the fd itself travels to both
+of its pytest children (pass_fds), so the exclusion survives a supervisor
+crash - ownership stays with the supervisor either way. Stdlib only.
 """
 
 from __future__ import annotations
@@ -383,11 +390,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     # anywhere but first token is therefore an unrecognised-argument error
     # from the full-entry parser below, never a silent ignore.
     raw = list(sys.argv[1:] if argv is None else argv)
+    if raw and raw[0] == "--local":
+        from scripts import e2e_local
+
+        return e2e_local.run_local(raw[1:])
     if raw and raw[0] == "--passthrough":
         return run_passthrough(raw[1:])
     parser = argparse.ArgumentParser(
         prog="scripts.e2e_run",
-        description="Run the capability E2E suites (full) or one file/node (passthrough).",
+        description=(
+            "Run the capability E2E suites (full), one file/node (passthrough),"
+            " or named proof nodes under a wall-clock budget (--local)."
+        ),
         epilog="Single-file form: --passthrough must be the first argument; "
         "everything after it goes to pytest verbatim.",
     )
