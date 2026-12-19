@@ -73,6 +73,7 @@ from app.kernel.testing.e2e_guard import (
     reap_orphaned_stacks,
     run_lock,
 )
+from scripts.e2e_matrix import shard_paths
 from scripts.worker_count import WorkerDecision, echo_text, resolve_workers
 
 if TYPE_CHECKING:
@@ -317,6 +318,7 @@ def _invoke_runner(
 def run_full(
     scope: str,
     workers: str = "",
+    shard: str = "1/1",
     *,
     results_dir: Path = RESULTS_DIR,
     runner: Runner | None = None,
@@ -346,6 +348,7 @@ def run_full(
     if not paths:
         print(EMPTY_SCOPE_MESSAGE, flush=True)
         return 0
+    paths = shard_paths(paths, shard)
     decision = (
         worker_resolver(workers) if worker_resolver is not None else resolve_workers("e2e", workers)
     )
@@ -407,9 +410,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument("--scope", default="affected", help="capability, all, or affected")
     parser.add_argument("--workers", default="", help="explicit xdist count; empty auto-sizes")
+    parser.add_argument(
+        "--shard",
+        default="1/1",
+        help="1-based shard slice K/N of the suite's spec files; default 1/1",
+    )
     args = parser.parse_args(raw)
     try:
-        return run_full(args.scope, args.workers)
+        return run_full(args.scope, args.workers, args.shard)
     except ValueError as exc:
         print(f"e2e_run: {exc}", file=sys.stderr)
         return 2

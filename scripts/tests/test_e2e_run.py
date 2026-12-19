@@ -272,6 +272,114 @@ def test_run_full_renames_aside_then_runs_pytest(
     assert "E2E on 2 worker(s)" in capsys.readouterr().out
 
 
+def test_run_full_shard_selects_spec_files_with_same_pytest_flags(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    suite = tmp_path / "suite"
+    suite.mkdir()
+    (suite / "test_a_e2e.py").write_text("def test_a():\n    pass\n", encoding="utf-8")
+    (suite / "test_b_e2e.py").write_text("def test_b():\n    pass\n", encoding="utf-8")
+    results = tmp_path / "results"
+    monkeypatch.setenv("NARRE_E2E_TRACE", "1")
+
+    first = FakeRunner()
+    assert (
+        e2e_run.run_full(
+            "settings",
+            "2",
+            "1/2",
+            results_dir=results,
+            runner=first,
+            path_resolver=lambda scope: [str(suite)],
+            worker_resolver=_explicit(2),
+            now=FIXED_NOW,
+        )
+        == 0
+    )
+    assert first.commands == [
+        [
+            "uv",
+            "run",
+            "pytest",
+            str(suite / "test_a_e2e.py"),
+            "-v",
+            "-m",
+            "e2e",
+            "--timeout=240",
+            "--tracing=retain-on-failure",
+            "--screenshot=only-on-failure",
+            "-n",
+            "2",
+        ]
+    ]
+    capsys.readouterr()
+
+    second = FakeRunner()
+    assert (
+        e2e_run.run_full(
+            "settings",
+            "2",
+            "2/2",
+            results_dir=results,
+            runner=second,
+            path_resolver=lambda scope: [str(suite)],
+            worker_resolver=_explicit(2),
+            now=FIXED_NOW,
+        )
+        == 0
+    )
+    assert second.commands[0][3] == str(suite / "test_b_e2e.py")
+    assert str(suite) not in second.commands[0]
+    assert "-n" in second.commands[0] and second.commands[0][-1] == "2"
+
+
+def test_run_full_single_shard_keeps_resolved_directory_paths(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    runner = FakeRunner()
+    assert (
+        e2e_run.run_full(
+            "settings",
+            "2",
+            "1/1",
+            results_dir=tmp_path / "results",
+            runner=runner,
+            path_resolver=lambda scope: ["app/capabilities/settings/e2e"],
+            worker_resolver=_explicit(2),
+            now=FIXED_NOW,
+        )
+        == 0
+    )
+    assert runner.commands[0][3] == "app/capabilities/settings/e2e"
+
+
+@pytest.mark.parametrize("spec", ["0/1", "1/2"])
+def test_run_full_invalid_shard_raises_before_guard(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, spec: str
+) -> None:
+    suite = tmp_path / "suite"
+    suite.mkdir()
+    (suite / "test_only_e2e.py").write_text("def test_only():\n    pass\n", encoding="utf-8")
+
+    def fail_guard(*args: object, **kwargs: object) -> object:
+        raise AssertionError("guard reached: bad shard must fail first")
+
+    monkeypatch.setattr(e2e_run, "_run_guard", fail_guard)
+    with pytest.raises(ValueError):
+        e2e_run.run_full(
+            "settings",
+            "2",
+            spec,
+            results_dir=tmp_path / "results",
+            runner=FakeRunner(),
+            path_resolver=lambda scope: [str(suite)],
+            worker_resolver=_explicit(2),
+            now=FIXED_NOW,
+        )
+
+
 def test_run_full_empty_scope_exits_zero_without_pytest_and_without_renaming(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -901,14 +1009,29 @@ def test_reap_runs_inside_lock_before_allocate(
 def test_main_full_form(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: dict[str, object] = {}
 
-    def fake_full(scope: str, workers: str, **kwargs: object) -> int:
+    def fake_full(scope: str, workers: str = "", shard: str = "1/1") -> int:
         seen["scope"] = scope
         seen["workers"] = workers
+        seen["shard"] = shard
         return 0
 
     monkeypatch.setattr(e2e_run, "run_full", fake_full)
     assert e2e_run.main(["--scope", "settings", "--workers", "2"]) == 0
-    assert seen == {"scope": "settings", "workers": "2"}
+    assert seen == {"scope": "settings", "workers": "2", "shard": "1/1"}
+
+
+def test_main_forwards_shard_to_run_full(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: dict[str, object] = {}
+
+    def fake_full(scope: str, workers: str = "", shard: str = "1/1") -> int:
+        seen["scope"] = scope
+        seen["workers"] = workers
+        seen["shard"] = shard
+        return 0
+
+    monkeypatch.setattr(e2e_run, "run_full", fake_full)
+    assert e2e_run.main(["--scope", "settings", "--workers", "2", "--shard", "1/2"]) == 0
+    assert seen == {"scope": "settings", "workers": "2", "shard": "1/2"}
 
 
 def test_main_passthrough_form_keeps_spaces_argv_fidelity(
@@ -957,6 +1080,21 @@ def test_main_mixed_full_and_passthrough_flags_are_an_error() -> None:
     with pytest.raises(SystemExit) as excinfo:
         e2e_run.main(["--scope", "settings", "--passthrough", "x"])
     assert excinfo.value.code == 2
+
+
+def test_main_invalid_shard_exits_two(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def fake_resolve(scope: str, runner: e2e_run.Runner | None = None) -> list[str]:
+        return [str(tmp_path)]
+
+    def fail_guard(*args: object, **kwargs: object) -> object:
+        raise AssertionError("guard reached: bad shard must exit 2 first")
+
+    monkeypatch.setattr(e2e_run, "resolve_affected", fake_resolve)
+    monkeypatch.setattr(e2e_run, "_run_guard", fail_guard)
+    assert e2e_run.main(["--scope", "settings", "--shard", "0/1"]) == 2
+    assert "e2e_run:" in capsys.readouterr().err
 
 
 def test_main_bad_workers_exits_two(
