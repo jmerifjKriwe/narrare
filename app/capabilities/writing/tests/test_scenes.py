@@ -17,8 +17,9 @@ localized placeholder's state, stored as "" — a rendering, not a value.
 import asyncio
 import json
 from datetime import datetime
+from hashlib import sha256
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
 
 import pytest
@@ -26,15 +27,24 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import delete, text
 
 from app.api.main import app
+from app.capabilities.writing import scenes
 from app.capabilities.writing.repository import SceneRepository
-from app.capabilities.writing.schemas import SceneUpdate
-from app.capabilities.writing.service import NotFoundError, OrderMismatchError, WritingService
+from app.capabilities.writing.schemas import SceneSplitUndo, SceneUpdate
+from app.capabilities.writing.service import (
+    NotFoundError,
+    OrderMismatchError,
+    SceneConflictError,
+    WritingService,
+)
 from app.kernel.auth import LOCAL_USER_ID
 from app.kernel.content import project_text
 from app.kernel.content.profiles import SCENE_PROFILE_ID
 from app.kernel.contracts.models import Scene
 from app.kernel.db.session import Session
 from app.kernel.db.testsupport import seed_user
+
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.timeout(60)
 
@@ -384,14 +394,14 @@ async def test_a_scene_deleted_while_the_save_waits_for_the_lock_is_404(
 
     reached = asyncio.Event()
     release = asyncio.Event()
-    original = SceneRepository.committed_body
+    original = SceneRepository.get_fresh
 
-    async def committed_body_gated(repository: SceneRepository, scene_id: UUID) -> str | None:
+    async def get_fresh_gated(repository: SceneRepository, scene_id: UUID) -> Scene | None:
         reached.set()
         await release.wait()
         return await original(repository, scene_id)
 
-    monkeypatch.setattr(SceneRepository, "committed_body", committed_body_gated)
+    monkeypatch.setattr(SceneRepository, "get_fresh", get_fresh_gated)
 
     async with Session() as session:
         save = asyncio.create_task(
@@ -411,6 +421,117 @@ async def test_a_scene_deleted_while_the_save_waits_for_the_lock_is_404(
     async with _client() as client:
         read = await client.get(f"/api/writing/scenes/{scene['id']}")
     assert read.status_code == 404
+
+
+@pytest.mark.parametrize("mode", ["overwrite", "current", "stale"])
+async def test_overwrite_refreshes_scene_after_lock(
+    monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    """A save back to A must overwrite an intervening B, unless its stamp is stale."""
+    async with _client() as client:
+        chapter_id = await _create_chapter(client, await _create_novel(client))
+        scene = await _create_scene(client, chapter_id, body="A")
+    scene_id = UUID(scene["id"])
+    version_b = sha256(b"B").hexdigest()
+    changes = SceneUpdate(body="A")
+    if mode == "current":
+        changes = SceneUpdate(body="A", expected_version=version_b)
+    elif mode == "stale":
+        changes = SceneUpdate(body="A", expected_version=scene["body_version"])
+
+    lock = scenes.lock_novel
+    committed = False
+
+    async def commit_b_before_lock(session: AsyncSession, *, user_id: UUID, novel_id: UUID) -> None:
+        nonlocal committed
+        if session is first:
+            # Observe the actual pre-lock load without fetching or seeding it.
+            (loaded,) = [row for row in first.identity_map.values() if isinstance(row, Scene)]
+            assert loaded.id == scene_id and loaded.body == "A"
+            async with Session() as second:
+                saved = await WritingService(second, LOCAL_USER_ID).update_scene(
+                    scene_id, SceneUpdate(body="B", expected_version=scene["body_version"])
+                )
+                assert saved.body_version == version_b
+            committed = True
+        await lock(session, user_id=user_id, novel_id=novel_id)
+
+    monkeypatch.setattr(scenes, "lock_novel", commit_b_before_lock)
+    async with Session() as first:
+        service = WritingService(first, LOCAL_USER_ID)
+        if mode == "stale":
+            with pytest.raises(SceneConflictError) as conflict:
+                await service.update_scene(scene_id, changes)
+            assert conflict.value.current.body == "B"
+            assert conflict.value.current.body_version == version_b
+        else:
+            result = await service.update_scene(scene_id, changes)
+            assert result.body == "A"
+            assert result.body_version == scene["body_version"]
+
+    assert committed
+    async with Session() as third:
+        stored = await SceneRepository(third, LOCAL_USER_ID).get(scene_id)
+        assert stored is not None
+        assert stored.body == ("B" if mode == "stale" else "A")
+
+
+@pytest.mark.parametrize("mode", ["overwrite", "stale"])
+async def test_undo_split_refreshes_scene_after_lock(
+    monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    """An undo back to "A B" must overwrite an intervening "A", unless its stamp is stale."""
+    async with _client() as client:
+        chapter_id = await _create_chapter(client, await _create_novel(client))
+        scene = await _create_scene(client, chapter_id, body="A B")
+        successor = await _create_scene(client, chapter_id, body="B")
+    scene_id = UUID(scene["id"])
+    successor_id = UUID(successor["id"])
+    version_a = sha256(b"A").hexdigest()
+    undo = SceneSplitUndo(body="A B", next_scene_id=successor_id)
+    if mode == "stale":
+        undo = SceneSplitUndo(
+            body="A B", next_scene_id=successor_id, expected_version=scene["body_version"]
+        )
+
+    lock = scenes.lock_novel
+    committed = False
+
+    async def commit_a_before_lock(session: AsyncSession, *, user_id: UUID, novel_id: UUID) -> None:
+        nonlocal committed
+        if session is first:
+            # Observe the actual pre-lock load without fetching or seeding it.
+            (loaded,) = [row for row in first.identity_map.values() if isinstance(row, Scene)]
+            assert loaded.id == scene_id and loaded.body == "A B"
+            async with Session() as second:
+                saved = await WritingService(second, LOCAL_USER_ID).update_scene(
+                    scene_id, SceneUpdate(body="A", expected_version=scene["body_version"])
+                )
+                assert saved.body_version == version_a
+            committed = True
+        await lock(session, user_id=user_id, novel_id=novel_id)
+
+    monkeypatch.setattr(scenes, "lock_novel", commit_a_before_lock)
+    async with Session() as first:
+        service = WritingService(first, LOCAL_USER_ID)
+        if mode == "stale":
+            with pytest.raises(SceneConflictError) as conflict:
+                await service.undo_scene_split(scene_id, undo)
+            assert conflict.value.current.body == "A"
+            assert conflict.value.current.body_version == version_a
+        else:
+            result = await service.undo_scene_split(scene_id, undo)
+            assert result.body == "A B"
+            assert result.body_version == scene["body_version"]
+
+    assert committed
+    async with Session() as third:
+        stored_scenes = SceneRepository(third, LOCAL_USER_ID)
+        stored = await stored_scenes.get(scene_id)
+        assert stored is not None
+        assert stored.body == ("A" if mode == "stale" else "A B")
+        successor_row = await stored_scenes.get(successor_id)
+        assert (successor_row is None) == (mode == "overwrite")
 
 
 async def test_an_absent_expected_version_is_the_named_overwrite() -> None:

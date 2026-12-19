@@ -2,3 +2,11 @@ i18n/*.json merge=narrare-json
 web/lib/generated/* merge=narrare-generated
 web/lib/api/openapi.json merge=narrare-generated
 web/lib/api/schema.d.ts merge=narrare-generated
+
+# Documentation: design record, specs, plans and Stitch material
+docs/** linguist-documentation
+
+# Generated artifacts: collapsed in GitHub diffs
+web/lib/generated/* linguist-generated
+web/lib/api/openapi.json linguist-generated
+web/lib/api/schema.d.ts linguist-generated

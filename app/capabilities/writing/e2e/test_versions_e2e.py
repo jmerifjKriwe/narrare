@@ -125,6 +125,38 @@ def test_snapshot_edit_snapshot_restore_roundtrip(installed: Stack, page: Page) 
     assert scene["body"] == ALPHA
 
 
+def test_restore_and_recover_autosaved_text(installed: Stack, page: Page) -> None:
+    novel_id, scene_id = _seed_scene()
+    _open(page, novel_id)
+    _open_history(page)
+    page.get_by_test_id("version-snapshot").click()
+    rows = page.get_by_test_id("version-row")
+    expect(rows).to_have_count(1)
+
+    # Wait for both persistence and the clean confirmation path. No second snapshot.
+    bravo = f"{ALPHA} Bravo follows."
+    _type_at_end(page, " Bravo follows.")
+    await_stored_body_containing(scene_id, bravo)
+    expect(page.get_by_text(t("writing.workspace.foot.saved"))).to_be_visible()
+    assert len(_version_rows(scene_id)) == 1
+    rows.get_by_test_id("version-restore-door").click()
+    page.get_by_test_id("version-restore-confirm-button").click()
+    prose = page.get_by_role("textbox", name=PROSE)
+    expect(prose).to_have_text(ALPHA)
+
+    _open_history(page)
+    expect(rows).to_have_count(3)
+    history = _version_rows(scene_id)
+    assert _version_detail(scene_id, history[1]["id"])["text"] == bravo
+    saved = page.locator(f'[data-version-id="{history[1]["id"]}"]')
+    saved.get_by_test_id("version-restore-door").click()
+    page.get_by_test_id("version-restore-confirm-button").click()
+    expect(prose).to_have_text(bravo)
+    await_stored_body_containing(scene_id, bravo)
+    _open(page, novel_id)
+    expect(prose).to_have_text(bravo)
+
+
 def test_snapshot_immediately_after_typing_flushes_first(installed: Stack, page: Page) -> None:
     novel_id, scene_id = _seed_scene()
     _open(page, novel_id)
@@ -189,13 +221,14 @@ def test_scene_restore_stays_locked_after_switching_away_and_back(
 
         beta_row.click()
         expect(prose).to_have_text("Beta scene text.")
-        # Playwright's editable state reads aria-readonly for a role="textbox"
-        # and ignores contenteditable, so the attribute is the honest signal
-        # for the desk editor's read-only state.
+        # The editable scene editor carries no aria-readonly; the held restore
+        # locks it and the attribute states the read-only state to assistive tech.
         expect(prose).to_have_attribute("contenteditable", "true")
+        expect(prose).not_to_have_attribute("aria-readonly", "true")
         alpha_row.click()
         expect(prose).to_have_text(f"{ALPHA} Newer draft.")
         expect(prose).to_have_attribute("contenteditable", "false")
+        expect(prose).to_have_attribute("aria-readonly", "true")
         _type_at_end(page, " Lost keystrokes.")
         expect(prose).to_have_text(f"{ALPHA} Newer draft.")
 
@@ -236,6 +269,7 @@ def test_scene_restore_stays_locked_after_switching_away_and_back(
 
     expect(prose).to_have_text(ALPHA)
     expect(prose).to_have_attribute("contenteditable", "true")
+    expect(prose).not_to_have_attribute("aria-readonly", "true")
     _type_at_end(page, " Saved after restore.")
     await_stored_body_containing(scene_id, f"{ALPHA} Saved after restore.")
 
@@ -289,13 +323,15 @@ def test_diff_from_history_highlights_and_restores_from_diff_view(
     # restore's epoch remount closed the history panel, so the door
     # opens it again first.)
     _open_history(page)
-    page.get_by_test_id("version-row").nth(1).get_by_test_id("version-diff-door").click()
+    expect(page.get_by_test_id("version-row")).to_have_count(3)
+    page.get_by_test_id("version-row").nth(2).get_by_test_id("version-diff-door").click()
     expect(page.get_by_test_id("version-diff")).to_be_visible()
     expect(page.get_by_test_id("version-diff-hunk")).to_have_attribute("data-kind", "equal")
     expect(page.get_by_test_id("version-diff-changed")).to_have_count(0)
 
     history = _version_rows(scene_id)
-    assert len(history) == 2
+    assert len(history) == 3
+    assert history[0]["restored_from_version_id"] == history[2]["id"]
     assert history[0]["kind"] == "restore"
     assert _version_detail(scene_id, history[0]["id"])["text"] == body
 
