@@ -163,10 +163,12 @@ roadmap's design-debt section.
 
 | Feature | What it is | State | Phase |
 |---|---|---|---|
-| Import a Narrare archive | Move a project between instances, conflicts reported | `backend` | `3` |
-| Export a manuscript | ZIP download from the shelf quick menu | `live` | `3` |
-| Import DOCX, Scrivener, ePub | Bring an existing manuscript in, structure intact | `designed` | `3` |
-| Export PDF, ePub, DOCX (IO-001) | A finished file, downloaded from the browser | `designed` | `3` |
+| Import a Narrare archive | Move a project between instances, conflicts reported | `live` | `3` |
+| Export a manuscript | ZIP, DOCX and ePub downloads from the shelf quick menu | `live` | `3` |
+| Import DOCX, ePub | Bring an existing manuscript in, structure intact | `live` | `3` |
+| Export DOCX, ePub | A finished file, downloaded from the browser | `live` | `3` |
+| Import Scrivener | Bring a Scrivener project in, structure intact — follows as 2.5b | `designed` | `3` |
+| Export PDF (IO-001) | A finished PDF, downloaded from the browser — follows as 2.5b | `designed` | `3` |
 | Typesetting studio | Trim size, fonts, front matter, preview | `designed` | `3` |
 | Corpus pass (IO-002) | Extract the canon from an imported manuscript in one run | `designed` | `3` |
 | Audio dictation | Speak a scene, get prose and lore | `designed` | `later` |

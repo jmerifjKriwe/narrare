@@ -250,6 +250,30 @@ def test_two_numbered_lists_carry_distinct_numbering_instances() -> None:
     assert defined[second_list] == style_abstract
 
 
+def test_writer_overrides_the_instances_start() -> None:
+    """An ordered list that does not begin at 1 gives its fresh numbering
+    instance a start override (ISO 29500's w:lvlOverride/w:startOverride on
+    the w:num) — Word's own way to begin ONE instance at its own number
+    without touching the shared definition. A list beginning at 1 writes
+    none: the definition's start already says 1."""
+    archive = NovelArchive(
+        title="T",
+        chapters=[
+            ChapterFile(title="C", position=0, body="5. fuenf\n6. sechs\n\n1. erstens\n"),
+        ],
+    )
+    numbering = _reopen(write_docx(archive)).part.numbering_part.element
+    overrides: dict[int, str] = {}
+    for num in numbering.findall(_W_NUM):
+        level = num.find(qn("w:lvlOverride"))
+        if level is None:
+            continue
+        start = level.find(qn("w:startOverride"))
+        if start is not None:
+            overrides[int(num.get(_W_NUMID))] = start.get(_W_VAL) or ""
+    assert sorted(overrides.values()) == ["5"]
+
+
 def test_thematic_break_is_a_bordered_paragraph() -> None:
     document = _reopen(write_docx(_archive()))
     bordered_at = [i for i, p in enumerate(document.paragraphs) if "w:pBdr" in p._p.xml]
@@ -956,6 +980,73 @@ def test_reader_unresolvable_direct_numbering_defaults_to_ordered() -> None:
     _set_num_pr(unknown, 99, 0)
     archive, _ = read_docx(_save(document), source_name="probe.docx")
     assert "1. ohne Definition" in archive.chapters[0].body
+
+
+def _numbering_with_start(document: Any, start: int, *, override: int | None = None) -> int:
+    """One foreign numbering definition whose first level begins at `start`
+    (the abstract's w:start), bound to a fresh instance — optionally with
+    that instance's own w:startOverride, the answer Word reads first. The
+    XML write is this file's own; the shapes are ISO 29500's, the abstract
+    inserted before the existing num instances."""
+    numbering: Any = document.part.numbering_part.element
+    abstracts = numbering.findall(qn("w:abstractNum"))
+    abstract_id = max((int(a.get(qn("w:abstractNumId"))) for a in abstracts), default=0) + 1
+    abstract = cast("Any", OxmlElement)("w:abstractNum")
+    abstract.set(qn("w:abstractNumId"), str(abstract_id))
+    level = cast("Any", OxmlElement)("w:lvl")
+    level.set(qn("w:ilvl"), "0")
+    fmt = cast("Any", OxmlElement)("w:numFmt")
+    fmt.set(qn("w:val"), "decimal")
+    level.append(fmt)
+    begin = cast("Any", OxmlElement)("w:start")
+    begin.set(qn("w:val"), str(start))
+    level.append(begin)
+    abstract.append(level)
+    first_num = numbering.find(_W_NUM)
+    if first_num is not None:
+        first_num.addprevious(abstract)
+    else:
+        numbering.append(abstract)
+    nums = numbering.findall(_W_NUM)
+    num_id = max((int(num.get(_W_NUMID)) for num in nums), default=0) + 1
+    num = cast("Any", OxmlElement)("w:num")
+    num.set(qn("w:numId"), str(num_id))
+    reference = cast("Any", OxmlElement)("w:abstractNumId")
+    reference.set(qn("w:val"), str(abstract_id))
+    num.append(reference)
+    if override is not None:
+        level_override = cast("Any", OxmlElement)("w:lvlOverride")
+        level_override.set(qn("w:ilvl"), "0")
+        start_override = cast("Any", OxmlElement)("w:startOverride")
+        start_override.set(qn("w:val"), str(override))
+        level_override.append(start_override)
+        num.append(level_override)
+    numbering.append(num)
+    return num_id
+
+
+def test_reader_reads_the_definitions_start() -> None:
+    """A foreign numbering definition whose level begins at 5: the list is
+    counted from 5 — w:start read beside the numFmt that already decides
+    bullet or number, the start no longer a silent loss on import."""
+    document = Document()
+    _heading(document, "Kapitel", 1)
+    item = _para(document, "erster")
+    _set_num_pr(item, _numbering_with_start(document, 5), 0)
+    archive, warnings = read_docx(_save(document), source_name="probe.docx")
+    assert warnings == []
+    assert "5. erster" in archive.chapters[0].body
+
+
+def test_reader_the_instances_start_override_wins() -> None:
+    """The instance's w:startOverride overrides the definition's w:start:
+    two instances on one abstract read each one's own beginning."""
+    document = Document()
+    _heading(document, "Kapitel", 1)
+    item = _para(document, "erster")
+    _set_num_pr(item, _numbering_with_start(document, 5, override=7), 0)
+    archive, _ = read_docx(_save(document), source_name="probe.docx")
+    assert "7. erster" in archive.chapters[0].body
 
 
 def test_reader_clamps_a_foreign_list_depth() -> None:

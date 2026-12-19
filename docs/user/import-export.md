@@ -1,36 +1,95 @@
 # Import and export
 
-Narrare can take a book out of an instance as a portable archive, and an
-operator can bring such an archive into another instance over the API. Only
-the way out has a door in the interface: **there is no import button in this
-build**. Exporting from the shelf is the normal user path; importing, and
-exporting to a directory on the server, are operator operations described
-below.
+A book leaves an instance through the bookshelf's quick menu and enters one
+through the bookshelf's import door — both doors live in this build's
+interface. The menu downloads a book as a Narrare archive (ZIP), a Word
+manuscript (DOCX) or an ePub; the door takes a Narrare archive, a DOCX or
+an ePub and turns it into a new book on the shelf. PDF export and Scrivener
+import are not part of this build yet — they follow in a later release.
+
+## Import a manuscript
+
+Choose a file at the shelf's import door. The door reads the file by its
+content, never by its name: a Narrare archive, a Word manuscript or an ePub
+all work, whatever the file is called. The import always creates a new
+book — it never merges into or overwrites an existing one — and answers
+with a report that names what was not taken over (below) and the new book,
+which opens straight from the report.
+
+What the readers understand:
+
+- **Word manuscript (DOCX).** Heading 1 opens a chapter, Heading 2 a scene;
+  the scene prose — paragraphs, hard breaks, emphasis and strong runs,
+  lists, thematic breaks — is taken over. Tables drop, and the report says
+  so.
+- **ePub.** The spine is the chapter order, one content document one
+  chapter, and the same heading rule splits the scenes inside a chapter. A
+  chapter that carries no title of its own comes back under the book's
+  title. Tables, images, scripts and embedded media drop, and the report
+  names every class with its count.
+- **Narrare archive.** The format an export writes (below): the whole book
+  with its knowledge entries, moved between instances with conflicts
+  reported.
+
+A file that carries no title of its own — a Word file saved without
+properties, an ePub without a package title — imports under the file
+name's stem: `Mein Import.docx` becomes the book "Mein Import". Nothing is
+invented, and a missing title is never a refusal.
+
+An upload over 20 MB is refused before it is read. The import door always
+creates a new book; merging an archive into an existing book is the API's
+own form, described under [Move a project between
+instances](#move-a-project-between-instances).
 
 ## Export a manuscript
 
 Open a book's quick menu on the bookshelf — from the shelf hero or a book
-card — and choose **Export** (**Exportieren** or **Exporter**, depending on
-the interface language). The book downloads as a ZIP file named
-`<title-slug>.zip` (its title's slug), and the menu's last-export line shows
-the export date.
+card — and choose **Export**. The menu lists the formats, the download
+starts at once, named after the title's slug (`<title-slug>.zip`, `.docx`
+or `.epub`), and the menu's last-export line shows the export date.
 
-The archive holds the whole book in Narrare's interchange format: a
-`metadata.json` index (title, author, genre, blurb and language when present
-— plus a display-only `title_en` when present — the chapters in their order,
-and the relations between knowledge-base entries by name), one Markdown file per
-chapter under `chapters/` whose frontmatter carries the chapter's title and
-position, and its `id` and `updated` stamp when it has them, and one Markdown
-file per knowledge-base entry under `kb/` whose frontmatter carries its type,
-name, aliases and tags, likewise with `id` and `updated` when present.
-Nothing else is packed: the ZIP is the book's text and its knowledge entries,
-readable outside Narrare as plain files.
+**Narrare archive (ZIP).** The archive holds the whole book in Narrare's
+interchange format: a `metadata.json` index (title, author, genre, blurb
+and language when present — plus a display-only `title_en` when present —
+the chapters in their order, and the relations between knowledge-base
+entries by name), one Markdown file per chapter under `chapters/` whose
+frontmatter carries the chapter's title and position, and its `id` and
+`updated` stamp when it has them, and one Markdown file per knowledge-base
+entry under `kb/` whose frontmatter carries its type, name, aliases and
+tags, likewise with `id` and `updated` when present. Nothing else is
+packed: the ZIP is the book's text and its knowledge entries, readable
+outside Narrare as plain files.
+
+**Word manuscript (DOCX).** Heading 1 is a chapter, Heading 2 a titled
+scene; an untitled scene among titled ones carries an empty Heading 2, a
+lone untitled scene carries none, and a chapter without scenes carries its
+Heading 1 alone. The core properties carry the title, the author and the
+language when present. The scene prose is the subset above; an ordered
+list keeps its start number.
+
+**ePub.** An EPUB 3 book: the package carries the novel's title, author
+and language, the spine is the chapter order, and the chapter documents
+follow the same heading rule as the Word export. An ordered list keeps its
+start number. An ePub exported from a book
+with no language writes the undetermined language tag `und` as its one
+`dc:language` — the package's honest absence statement, not an invented
+language; importing such a book brings no language.
+
+## What the import does not take over
+
+The import is honest about losses. The report names what was not taken
+over, per class and with a count — tables, images, scripts, embedded
+media, and anything else outside the understood subset while its words are
+kept as plain prose. Nothing vanishes silently, and nothing is invented:
+the book the door creates carries exactly what the report says.
 
 ## Move a project between instances
 
-Moving a project means exporting it on the source instance and importing the
-archive on the target instance. The export half is the shelf download above;
-on a server you control you can also export straight into a directory.
+Moving a project means exporting it on the source instance and importing
+the archive on the target instance. The export half is the shelf download
+above; on a server you control you can also export straight into a
+directory. The upload half is the shelf's import door for a person at the
+browser, and an API call for scripts and automation.
 
 ### Server paths in the packaged installation
 
@@ -75,8 +134,8 @@ many chapters and entries it holds. The target must not already hold files:
 an existing non-empty directory is refused rather than overwritten, so an
 export never shrinks what a previous one wrote.
 
-The import half has no surface in the interface — it is an API call. As an
-upload, creating a new book:
+The import half has the shelf's import door for uploads; as an API call,
+creating a new book:
 
 ```bash
 curl -X POST http://localhost:8000/api/writing/novels/import \
@@ -140,12 +199,12 @@ already holds files, and `422` naming the `path` field when no path is
 given, the path is unwritable, or it names an existing file. A target
 directory that does not exist yet is created.
 
-## What this is not
+## Not in this build
 
-This page is about moving a Narrare project archive between instances. It is
-not manuscript import: bringing an existing manuscript into a new book is a
-separate feature that this build does not surface yet — the setup wizard's
-**Bring an existing manuscript** stays disabled and says so, as the
-[user guide's setup section](guide.md#first-run-the-setup-wizard) records.
-An archive import expects Narrare's own format, the one an export writes;
-it does not read a loose manuscript file.
+PDF export and Scrivener import follow in a later release; this page
+describes what the build ships. The setup wizard's **Bring an existing manuscript** card
+stays disabled and says so — the shelf's import door above is this build's
+manuscript import, not the wizard's (see the
+[user guide's setup section](guide.md#first-run-the-setup-wizard)). The
+archive import on this page moves Narrare's own format; a loose manuscript
+file is read by the door's DOCX and ePub readers, never as an archive.

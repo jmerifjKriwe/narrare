@@ -59,11 +59,14 @@ across an upgrade.
 
 Language carries nothing invented: dc:language and the documents' lang
 attribute carry the archive's language when it has one; when it has
-none, no lang is guessed - the documents render an empty lang attribute
-(ebooklib's `item.lang or book.language` fallback reads the book's own
-language, set to the empty string here) and the package keeps no
-dc:language. The EPUB 3 spec asks for exactly one dc:language; the
-mirror refuses to invent one, and that honest gap is this docstring.
+none, no language is guessed. The package still writes exactly one
+dc:language, as EPUB 3 requires - the BCP-47 undetermined tag "und",
+the honest absence statement a reader understands as "no language",
+not an invented one. The documents' lang attributes stay as the Task 4
+implementer set them: empty when the archive has no language (ebooklib's
+`item.lang or book.language` fallback reads the book's own language, set
+to the empty string here). The reader mirrors the rule: a package whose
+dc:language is "und" imports no language - the absence travels.
 """
 
 from __future__ import annotations
@@ -129,6 +132,12 @@ real zone (ebooklib converts the mtime to local time for the ZIP entries,
 and zipfile refuses timestamps before 1980). The entries themselves are
 re-packed at ZIP_EPOCH; this instant survives only in dcterms:modified,
 pinned here so the package never carries a wall clock."""
+
+_UNDETERMINED = "und"
+"""The BCP-47 undetermined language tag: the package's one dc:language when
+the archive carries none. EPUB 3 requires exactly one dc:language, and
+"und" states the absence instead of inventing a language; the reader
+reads it back as absent (the module docstring's rule)."""
 
 
 def _content_identifier(archive: NovelArchive) -> str:
@@ -267,9 +276,13 @@ def write_epub(archive: NovelArchive) -> bytes:
         book.set_language(archive.language)
     else:
         # No language carried, none invented - see the module docstring:
-        # the documents' lang renders empty and the package keeps no
-        # dc:language, rather than a guessed "en".
+        # the documents' lang renders empty, while the package writes the
+        # BCP-47 undetermined tag (EPUB 3's one dc:language), rather than
+        # a guessed "en".
         book.language = ""
+        # ebooklib's own metadata surface is partially typed (no stubs for
+        # the parameter dict); the entry is the package's one dc:language.
+        book.add_metadata("DC", "language", _UNDETERMINED)  # pyright: ignore[reportUnknownMemberType]  # ebooklib partial types; the docx file's convention
     chapters: list[epub.EpubHtml] = []
     for index, chapter in enumerate(archive.chapters):
         item = epub.EpubHtml(
@@ -1019,7 +1032,8 @@ def read_epub(data: bytes, *, source_name: str = "") -> tuple[NovelArchive, list
     1, else the D9 chain's answer (dc:title, then the upload's file name
     stem, then the named untitled refusal). dc:creator and dc:language are
     present or absent, never invented - a language rides only when the hub's
-    own tag grammar accepts it, an unusable one is omitted, not mangled. The
+    own tag grammar accepts it, an unusable one is omitted, not mangled, and
+    the undetermined tag "und" reads as the absence it states. The
     spine's own non-content entries (a spined NCX, a cover page) are skipped
     without a count, and so is the nav document in the spine; a linear="no"
     XHTML CONTENT document is no chapter, but its leaving the reading order
@@ -1035,6 +1049,11 @@ def read_epub(data: bytes, *, source_name: str = "") -> tuple[NovelArchive, list
     manifest, spine, metadata = _package_structure(_markup_part(parts, package_path), package_path)
     title = resolve_title(metadata.title, source_name)
     language = metadata.language.strip()
+    if language.casefold() == _UNDETERMINED:
+        # The writer's own absence statement (and any book that says the
+        # same, in whatever case BCP-47 allows): the undetermined tag
+        # imports no language - nothing is invented on the way back in.
+        language = ""
     author = metadata.author.strip()
     toc_titles = _toc_titles(parts, manifest, package_dir)
     losses = LossLedger()

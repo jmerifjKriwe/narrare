@@ -129,18 +129,58 @@ def test_metadata_carries_title_author_and_language() -> None:
     assert _html_lang(data, "EPUB/chapter00.xhtml") == "de"
 
 
-def test_absent_author_and_language_are_not_invented() -> None:
+def test_absent_language_writes_the_undetermined_tag_documents_stay_empty() -> None:
+    """The owner ruling (2026-12-19): EPUB 3 requires exactly one
+    dc:language, and a language-less book that writes none is invalid. The
+    package falls back to the BCP-47 undetermined tag "und" - the honest
+    absence statement, never an invented language - while the documents'
+    lang attributes stay empty, exactly as the Task 4 implementer set them."""
     archive = NovelArchive(
         title="Ohne Herkunft", chapters=[ChapterFile(title="Kapitel", position=0, body="Prosa.\n")]
     )
     data = write_epub(archive)
     book = read_book(data)
     assert book.get_metadata("DC", "creator") == []
-    assert book.get_metadata("DC", "language") == []
-    # No language carried, none invented: the stored documents' lang renders
-    # empty - never ebooklib's "en" default - and so does the nav's.
+    assert book.get_metadata("DC", "language") == [("und", {})]
+    # The documents' lang still renders empty - never ebooklib's "en"
+    # default, and not the package's "und" either - and so does the nav's.
     assert _html_lang(data, "EPUB/chapter00.xhtml") == ""
     assert _html_lang(data, "EPUB/nav.xhtml") == ""
+
+
+def test_read_epub_reads_the_undetermined_tag_as_absent() -> None:
+    """The mirror of the fallback: the writer's own language-less book reads
+    back with no language - "und" is the absence statement, and importing
+    it invents no language."""
+    archive = NovelArchive(
+        title="Ohne Herkunft", chapters=[ChapterFile(title="Kapitel", position=0, body="Prosa.\n")]
+    )
+    imported, warnings = read_epub(write_epub(archive), source_name="ohne.epub")
+    assert warnings == []
+    assert imported.language is None
+    assert imported.title == "Ohne Herkunft"
+
+
+def test_read_epub_reads_the_undetermined_tag_case_insensitive() -> None:
+    """BCP-47 tags are case-insensitive: a package that shouts the
+    undetermined tag ("UND", "Und") states the same absence, and no
+    language is invented from it either."""
+    package = (
+        b'<?xml version="1.0" encoding="utf-8"?>'
+        b'<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">'
+        b'<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">'
+        b"<dc:title>Probe</dc:title><dc:language>UND</dc:language></metadata>"
+        b"<manifest>"
+        b'<item id="c1" href="kapitel.xhtml" media-type="application/xhtml+xml"/>'
+        b"</manifest>"
+        b'<spine><itemref idref="c1"/></spine>'
+        b"</package>"
+    )
+    imported, warnings = read_epub(
+        _probe_epub(_MINIMAL_CHAPTER, package=package), source_name="probe.epub"
+    )
+    assert warnings == []
+    assert imported.language is None
 
 
 def test_identifier_is_content_derived() -> None:

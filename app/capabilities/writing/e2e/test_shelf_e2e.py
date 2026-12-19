@@ -43,7 +43,9 @@ table, the chapter prose reads in the editor, and a Word file saved
 without properties imports under its file name's stem; an EPUB with
 images, a script, a table and media lands the same way with every loss
 class named, and an EPUB without a package title imports under its file
-name's stem.
+name's stem. The contract closes its circle (2.5a): an exported DOCX and
+an exported ePub come back through the same door as new books — the
+round trip — and open with their chapter prose reading in the editor.
 """
 
 import io
@@ -126,6 +128,11 @@ KLANG_BLURB = "Eine Spur im ewigen Eis, die nicht schmilzt."
 GAERTNERIN = "Die Gärtnerin von Lyon"
 WINTERHAUS = "Winterhaus"
 COPY_TITLE = '„Der Klang des Eises (Kopie)"'
+
+# The round trip's own book (the contract legs): seeded through the API,
+# exported through the menu, imported back through the door.
+ROUNDTRIP = "Rundreise"
+ROUNDTRIP_CHAPTER = "Ankunft"
 
 
 # #905's two scopes: the atelier standard, written through the settings PATCH
@@ -809,6 +816,135 @@ def test_import_names_a_title_less_epub_by_its_file_name(
 
     expect(page.get_by_test_id("shelf-import-door-report")).to_be_visible()
     expect(page.get_by_role("heading", name="Mein Import", exact=True)).to_be_visible()
+
+
+def _seed_roundtrip_book() -> dict[str, object]:
+    """The round trip's source book, seeded through the writing API the way
+    a writer's own would stand: real prose, a titled and an untitled scene,
+    and a list — what the exported file must carry back through the door."""
+    novel = create_novel(ROUNDTRIP)
+    chapter = create_chapter(str(novel["id"]), ROUNDTRIP_CHAPTER)
+    write_scene(
+        str(chapter["id"]),
+        "Die erste Szene beginnt am Hafen.\n\n- Punkt eins\n- Punkt zwei",
+        title="Erste Szene",
+    )
+    write_scene(str(chapter["id"]), "Zweite Prosa, keine Überschrift.")
+    return novel
+
+
+def _export_the_roundtrip_book(page: Page, row_name: str, suffix: str, tmp_path: Path) -> Path:
+    """The quick menu's format row: the download saved to disk, named after
+    the title's slug — the artifact the import door reads back."""
+    _goto_shelf(page)
+    menu = _open_card_menu(page, ROUNDTRIP)
+    menu.get_by_role("button", name=t("writing.shelf.menu.export")).click()
+    with page.expect_download() as download_info:
+        menu.get_by_role("button", name=row_name).click()
+    download = download_info.value
+    assert download.suggested_filename == f"rundreise.{suffix}"
+    artifact = tmp_path / f"rundreise.{suffix}"
+    download.save_as(artifact)
+    return artifact
+
+
+def test_export_then_import_round_trips_a_docx_through_the_shelf(
+    page: Page, installed: Stack, tmp_path: Path
+) -> None:
+    """The user-visible round trip (contract 2.5): export DOCX from the
+    shelf's quick menu, drop the download back through the import door, and
+    the book stands on the shelf again under its own title — the report
+    names no losses (the writer emits nothing outside the subset) — and the
+    chapter prose reads in the editor, titled scene and list with it."""
+    _seed_roundtrip_book()
+    create_novel(WINTERHAUS)  # the hero; Rundreise stands in the grid with its menu
+
+    artifact = _export_the_roundtrip_book(
+        page, t("writing.shelf.menu.export.docx"), "docx", tmp_path
+    )
+
+    expect(page.get_by_role("article")).to_have_count(1)
+    page.get_by_test_id("shelf-import-door-input").set_input_files(str(artifact))
+    report = page.get_by_test_id("shelf-import-door-report")
+    expect(report).to_be_visible()
+    expect(report).to_contain_text("Neues Buch angelegt: 1 Kapitel")
+    # The clean mirror names no losses — asserted, not just promised.
+    expect(report).not_to_contain_text("nicht übernommen")
+    # The imported book stands beside its source: the round trip is two
+    # books, not an overwrite.
+    expect(page.get_by_role("heading", name=ROUNDTRIP, exact=True)).to_have_count(2)
+
+    report.get_by_test_id("shelf-import-door-open").click()
+    expect(page).to_have_url(re.compile(r".*/novels/[^/]+$"))
+    rows = page.get_by_test_id(re.compile(r"^tree-scene-"))
+    expect(rows).to_have_count(2)
+    rows.filter(has_text="Erste Szene").click()
+    expect(page.get_by_role("heading", name="Erste Szene", exact=True)).to_be_visible()
+    expect(page.get_by_text("Die erste Szene beginnt am Hafen.")).to_be_visible()
+    expect(page.get_by_text("Punkt eins")).to_be_visible()
+
+
+def test_export_then_import_round_trips_an_epub_through_the_shelf(
+    page: Page, installed: Stack, tmp_path: Path
+) -> None:
+    """The user-visible round trip on the ePub leg: the menu's ePub download
+    comes back through the import door as a new book under its dc:title, and
+    the chapter prose reads in the editor — the same circle the DOCX leg
+    proves, on the format whose package carries the metadata."""
+    _seed_roundtrip_book()
+    create_novel(WINTERHAUS)  # the hero; Rundreise stands in the grid with its menu
+
+    artifact = _export_the_roundtrip_book(
+        page, t("writing.shelf.menu.export.epub"), "epub", tmp_path
+    )
+
+    expect(page.get_by_role("article")).to_have_count(1)
+    page.get_by_test_id("shelf-import-door-input").set_input_files(str(artifact))
+    report = page.get_by_test_id("shelf-import-door-report")
+    expect(report).to_be_visible()
+    expect(report).to_contain_text("Neues Buch angelegt: 1 Kapitel")
+    # The clean mirror names no losses — asserted, not just promised.
+    expect(report).not_to_contain_text("nicht übernommen")
+    expect(page.get_by_role("heading", name=ROUNDTRIP, exact=True)).to_have_count(2)
+
+    report.get_by_test_id("shelf-import-door-open").click()
+    expect(page).to_have_url(re.compile(r".*/novels/[^/]+$"))
+    rows = page.get_by_test_id(re.compile(r"^tree-scene-"))
+    expect(rows).to_have_count(2)
+    rows.filter(has_text="Erste Szene").click()
+    expect(page.get_by_role("heading", name="Erste Szene", exact=True)).to_be_visible()
+    expect(page.get_by_text("Die erste Szene beginnt am Hafen.")).to_be_visible()
+    expect(page.get_by_text("Punkt eins")).to_be_visible()
+
+
+def test_export_then_import_round_trips_a_zip_through_the_shelf(
+    page: Page, installed: Stack, tmp_path: Path
+) -> None:
+    """The round trip on the Narrare archive leg (D6's own door assertion):
+    the menu's ZIP download comes back through the import door as a new
+    book — the archive is the door's own format, metadata and knowledge
+    entries included — and the chapter prose reads in the editor."""
+    _seed_roundtrip_book()
+    create_novel(WINTERHAUS)  # the hero; Rundreise stands in the grid with its menu
+
+    artifact = _export_the_roundtrip_book(page, t("writing.shelf.menu.export.zip"), "zip", tmp_path)
+
+    expect(page.get_by_role("article")).to_have_count(1)
+    page.get_by_test_id("shelf-import-door-input").set_input_files(str(artifact))
+    report = page.get_by_test_id("shelf-import-door-report")
+    expect(report).to_be_visible()
+    expect(report).to_contain_text("Neues Buch angelegt: 1 Kapitel")
+    expect(report).not_to_contain_text("nicht übernommen")
+    expect(page.get_by_role("heading", name=ROUNDTRIP, exact=True)).to_have_count(2)
+
+    report.get_by_test_id("shelf-import-door-open").click()
+    expect(page).to_have_url(re.compile(r".*/novels/[^/]+$"))
+    rows = page.get_by_test_id(re.compile(r"^tree-scene-"))
+    expect(rows).to_have_count(2)
+    rows.filter(has_text="Erste Szene").click()
+    expect(page.get_by_role("heading", name="Erste Szene", exact=True)).to_be_visible()
+    expect(page.get_by_text("Die erste Szene beginnt am Hafen.")).to_be_visible()
+    expect(page.get_by_text("Punkt eins")).to_be_visible()
 
 
 def test_archive_confirm_leaves_and_wiederherstellen_returns(page: Page, installed: Stack) -> None:

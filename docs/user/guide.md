@@ -49,8 +49,12 @@ The welcome screen offers three ways in:
 - **Explore a curated world** opens the same wizard with one of three demo
   novels preselected. A demo arrives with its chapters and cast already in
   place.
-- **Bring an existing manuscript** is disabled in this build and says so. There
-  is no manuscript import surface yet.
+- **Bring an existing manuscript** is disabled on the welcome screen and says
+  so. The manuscript import this build ships lives on the bookshelf's import
+  door: it takes a Narrare archive, a Word manuscript (DOCX) or an ePub,
+  creates a new book from it, and names whatever it could not take over — see
+  [Import and export](import-export.md). PDF export and Scrivener import
+  follow in a later release.
 
 The wizard's steps:
 
