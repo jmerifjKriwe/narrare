@@ -19692,7 +19692,7 @@
     },
     "/api/writing/novels/import": {
       "post": {
-        "description": "Import one archive as a new novel, or merged into an owned one.\n\nThe upload's format is detected by content, never by its name: a Narrare\narchive or a DOCX. The archive arrives as an upload or as a server-side\npath — exactly one of the two. Respond with HTTP 404 for an absent or\nunowned target novel, HTTP 413 for an oversized archive, HTTP 422 naming\nthe field for a source contract break or an unreachable path, HTTP 422\nwith the offending file named for an unreadable or malformed archive or a\nrefused foreign container, or HTTP 409 for a new-novel import before\nsetup (`setup required`).",
+        "description": "Import one archive as a new novel, or merged into an owned one.\n\nThe upload's format is detected by content, never by its name: a Narrare\narchive, a DOCX or an EPUB. The archive arrives as an upload or as a\nserver-side path — exactly one of the two. Respond with HTTP 404 for an absent or\nunowned target novel, HTTP 413 for an oversized archive, HTTP 422 naming\nthe field for a source contract break or an unreachable path, HTTP 422\nwith the offending file named for an unreadable or malformed archive or a\nrefused foreign container, or HTTP 409 for a new-novel import before\nsetup (`setup required`).",
         "operationId": "import_novel_api_writing_novels_import_post",
         "requestBody": {
           "content": {

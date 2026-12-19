@@ -36,10 +36,12 @@ from app.kernel.interchange import (
 from app.kernel.interchange import engine as interchange_engine
 from app.kernel.interchange.container import (
     ARCHIVE_FORMAT,
+    EPUB_FORMAT,
     ContainerRefusedError,
     sniff_format,
 )
 from app.kernel.interchange.docx import read_docx
+from app.kernel.interchange.epub import read_epub
 
 if TYPE_CHECKING:
     from app.kernel.interchange.report import LossWarning
@@ -166,8 +168,9 @@ class InterchangeMixin(WritingServiceBase):
         new novel when `novel_id` is None, merged into the owned novel otherwise.
 
         The upload's format is detected by content, never by name: a Narrare
-        archive reads through the archive transport, a DOCX through the
-        foreign reader (`filename` is the D9 title chain's second source).
+        archive reads through the archive transport, a DOCX or an EPUB through
+        its foreign reader (`filename` is the D9 title chain's
+        second source).
         Exactly one source is required, named by field when the request breaks
         that; an oversized upload refuses before it is parsed; a malformed one
         refuses with the offending file named. A new-novel import writes rows
@@ -228,10 +231,13 @@ class InterchangeMixin(WritingServiceBase):
                     raise ArchiveInvalidError(error.path, error.reason) from None
             else:
                 # The foreign reading is CPU-bound parse work; off the event
-                # loop like its mirror, the DOCX export.
+                # loop like its mirror, the foreign exports. The reader follows
+                # the sniff: a DOCX package or an EPUB book, the refusals and
+                # the loss channel the same door.
+                reader = read_epub if kind == EPUB_FORMAT else read_docx
                 try:
                     hub, converter_warnings = await asyncio.to_thread(
-                        read_docx, archive, source_name=filename or ""
+                        reader, archive, source_name=filename or ""
                     )
                 except ContainerRefusedError as error:
                     raise _foreign_refusal(error) from None

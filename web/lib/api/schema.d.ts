@@ -2179,8 +2179,8 @@ export interface paths {
          * @description Import one archive as a new novel, or merged into an owned one.
          *
          *     The upload's format is detected by content, never by its name: a Narrare
-         *     archive or a DOCX. The archive arrives as an upload or as a server-side
-         *     path — exactly one of the two. Respond with HTTP 404 for an absent or
+         *     archive, a DOCX or an EPUB. The archive arrives as an upload or as a
+         *     server-side path — exactly one of the two. Respond with HTTP 404 for an absent or
          *     unowned target novel, HTTP 413 for an oversized archive, HTTP 422 naming
          *     the field for a source contract break or an unreachable path, HTTP 422
          *     with the offending file named for an unreadable or malformed archive or a

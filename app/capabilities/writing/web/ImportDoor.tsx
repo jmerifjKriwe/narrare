@@ -46,12 +46,14 @@ const LOSS_KEYS = {
   footnote: "writing.shelf.import.loss.footnote",
   comment: "writing.shelf.import.loss.comment",
   "tracked-change": "writing.shelf.import.loss.trackedChange",
+  script: "writing.shelf.import.loss.script",
+  media: "writing.shelf.import.loss.media",
   "unknown-element": "writing.shelf.import.loss.unknownElement",
 } as const;
 
 type LossKey = (typeof LOSS_KEYS)[keyof typeof LOSS_KEYS] | "writing.shelf.import.loss.unknown";
 
-/** The loss line's catalog key: the typed vocabulary for the six stable
+/** The loss line's catalog key: the typed vocabulary for the eight stable
  *  codes, the localized unknown fallback for anything else the wire may
  *  carry — never a raw code, never a key the catalog does not know. */
 function lossKey(code: string): LossKey {
@@ -181,8 +183,8 @@ export function ImportDoor({
 /**
  * Panel A's narrow idle card — the draft's dropzone (lines 193-209) on
  * the shell's tokens: the dashed drop area, the heading, the browse link
- * that opens the picker, the format chips (this task: DOCX and the
- * Narrare archive; ePub joins with Task 4) and the auto-detect hint.
+ * that opens the picker, the format chips (DOCX, ePub, the Narrare
+ * archive) and the auto-detect hint.
  */
 export function ImportDoorCard({
   testId,
@@ -225,6 +227,12 @@ export function ImportDoorCard({
             className="rounded-[var(--radius-sm)] border border-border bg-surface-container px-2 py-0.5 text-meta text-muted"
           >
             {t("writing.shelf.import.card.chips.docx")}
+          </span>
+          <span
+            data-testid={`${testId}-chip-epub`}
+            className="rounded-[var(--radius-sm)] border border-border bg-surface-container px-2 py-0.5 text-meta text-muted"
+          >
+            {t("writing.shelf.import.card.chips.epub")}
           </span>
           <span
             data-testid={`${testId}-chip-zip`}

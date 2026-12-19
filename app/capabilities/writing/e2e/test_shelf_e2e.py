@@ -40,7 +40,10 @@ the dark face clears the same axe WCAG A/AA floor the setup suite rides
 (``assert_accessible``). The import door is real (contract 2.5, D6/D2/D9):
 a DOCX with a table lands as a new novel, the report names the dropped
 table, the chapter prose reads in the editor, and a Word file saved
-without properties imports under its file name's stem.
+without properties imports under its file name's stem; an EPUB with
+images, a script, a table and media lands the same way with every loss
+class named, and an EPUB without a package title imports under its file
+name's stem.
 """
 
 import io
@@ -48,11 +51,11 @@ import json
 import re
 import time
 import zipfile
-from typing import TYPE_CHECKING, Any, TypedDict, cast
+from pathlib import Path
+from typing import TYPE_CHECKING, TypedDict
 
 import pytest
 from docx import Document
-from ebooklib import epub
 from playwright.sync_api import Page, Route, expect
 
 from app.capabilities.writing.e2e.helpers import (
@@ -73,12 +76,11 @@ from app.capabilities.writing.e2e.helpers import (
 )
 from app.kernel.testing.a11y import assert_accessible
 from app.kernel.testing.db_rows import rows as _shared_rows
+from app.kernel.testing.epub import read_book
 from app.kernel.testing.stack import WEB_URL
 from app.kernel.testing.texts import t
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from playwright.sync_api import Locator
 
     from app.kernel.testing.stack import Stack
@@ -86,10 +88,6 @@ if TYPE_CHECKING:
 pytestmark = [pytest.mark.e2e, pytest.mark.timeout(240)]
 
 BASE = WEB_URL
-
-_READ_EPUB = cast("Any", epub.read_epub)  # pyright: ignore[reportUnknownMemberType]
-"""ebooklib's reader names its first parameter nowhere (reader.py:485); one
-cast alias at this import site, the epub writer test's convention."""
 
 # The shelf's German face (de-DE context, pinned in app/capabilities/conftest.py).
 SHELF_TITLE = t("writing.shelf.title")
@@ -116,6 +114,10 @@ CREATE = t("writing.shelf.dialog.create")
 INHERITANCE_NOTE = t("writing.shelf.dialog.inheritance")
 EMPTY_TITLE = t("writing.shelf.empty.title")
 WELCOME_HEADING = t("setup.welcome.heroTitle")
+
+# The committed interchange fixtures (generate_epub_fixtures.py beside
+# them): the import legs' inputs, a generator independent of the reader.
+_FIXTURES = Path(__file__).resolve().parents[3] / "kernel" / "tests" / "fixtures" / "interchange"
 
 # The seeded population's own facts — the figures the shelf must render.
 KLANG = "Der Klang des Eises"
@@ -684,7 +686,7 @@ def test_export_lands_the_epub_and_stamps_the_menu(
     # metadata and spine are the novel's, the chapter text is on the page.
     artifact = tmp_path / "der-klang-des-eises.epub"
     download.save_as(artifact)
-    book = _READ_EPUB(io.BytesIO(artifact.read_bytes()))
+    book = read_book(artifact.read_bytes())
     assert book.get_metadata("DC", "title")[0][0] == KLANG
     spine = [idref for idref, _linear in book.spine]
     assert len(spine) == 1
@@ -752,6 +754,55 @@ def test_import_names_a_title_less_docx_by_its_file_name(
     document.save(buffer)
     manuscript = tmp_path / "Mein Import.docx"
     manuscript.write_bytes(buffer.getvalue())
+
+    _goto_shelf(page)
+    page.get_by_test_id("shelf-import-door-input").set_input_files(str(manuscript))
+
+    expect(page.get_by_test_id("shelf-import-door-report")).to_be_visible()
+    expect(page.get_by_role("heading", name="Mein Import", exact=True)).to_be_visible()
+
+
+def test_import_lands_the_epub_and_reports_the_losses(
+    page: Page, installed: Stack, tmp_path: Path
+) -> None:
+    """D6/D2: an EPUB with an image, a script, a table and embedded media
+    imports at the shelf door as a new novel — the report names every loss
+    class with its count, the book stands on the shelf, and the chapter
+    prose reads in the editor. The EPUB is the committed hand-built fixture
+    (generate_epub_fixtures.py beside it), a generator independent of the
+    reader."""
+    manuscript = tmp_path / "verlustreich.epub"
+    manuscript.write_bytes((_FIXTURES / "losses.epub").read_bytes())
+
+    _goto_shelf(page)
+    page.get_by_test_id("shelf-import-door-input").set_input_files(str(manuscript))
+
+    # Panel C: the report names the losses — the shipped plural's forms for
+    # each class — and the new book.
+    report = page.get_by_test_id("shelf-import-door-report")
+    expect(report).to_be_visible()
+    expect(report).to_contain_text("1 Tabelle wurde nicht übernommen (Inhalt fehlt im Text).")
+    expect(report).to_contain_text("2 Bilder wurden nicht übernommen.")
+    expect(report).to_contain_text("1 Skript wurde nicht übernommen.")
+    expect(report).to_contain_text("1 eingebettetes Medium wurde nicht übernommen.")
+    expect(report).to_contain_text("3 nicht unterstützte Elemente wurden nicht übernommen.")
+    expect(report).to_contain_text("Neues Buch angelegt: 1 Kapitel")
+
+    # The book stands on the shelf — the settle refetch put it there — and
+    # the report's own door opens it: the chapter prose reads in the editor.
+    expect(page.get_by_role("heading", name="Verlustreich", exact=True)).to_be_visible()
+    report.get_by_test_id("shelf-import-door-open").click()
+    expect(page).to_have_url(re.compile(r".*/novels/[^/]+$"))
+    expect(page.get_by_text("Die Prosa steht.")).to_be_visible()
+
+
+def test_import_names_a_title_less_epub_by_its_file_name(
+    page: Page, installed: Stack, tmp_path: Path
+) -> None:
+    """D9: an EPUB saved without a package title imports under its file
+    name's stem — the normal case, never refused, never invented."""
+    manuscript = tmp_path / "Mein Import.epub"
+    manuscript.write_bytes((_FIXTURES / "metadata-poor.epub").read_bytes())
 
     _goto_shelf(page)
     page.get_by_test_id("shelf-import-door-input").set_input_files(str(manuscript))

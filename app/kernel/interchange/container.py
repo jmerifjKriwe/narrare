@@ -41,6 +41,7 @@ from app.kernel.interchange.tree import MAX_UNCOMPRESSED_BYTES
 __all__ = [
     "ARCHIVE_FORMAT",
     "DOCX_FORMAT",
+    "EPUB_FORMAT",
     "MAX_CONTAINER_ENTRIES",
     "MAX_UNCOMPRESSED_BYTES",
     "ContainerRefusedError",
@@ -56,6 +57,10 @@ ARCHIVE_FORMAT = "archive"
 
 DOCX_FORMAT = "docx"
 """A Word package: the OPC content types and the main document part."""
+
+EPUB_FORMAT = "epub"
+"""An EPUB book: the OCF's container document, or a root mimetype entry
+carrying the EPUB media type."""
 
 _DOCX_MARKERS = ("[Content_Types].xml", "word/document.xml")
 """The entry names a DOCX carries; both must be present, never one alone."""
@@ -201,13 +206,21 @@ def scan_zip(data: bytes) -> list[zipfile.ZipInfo]:
     return infos
 
 
-def read_xml_parts(data: bytes, infos: list[zipfile.ZipInfo]) -> dict[str, bytes]:
-    """Every XML part's bytes, gated: an internal entity DTD refuses by name.
+def read_xml_parts(
+    data: bytes,
+    infos: list[zipfile.ZipInfo],
+    suffixes: tuple[str, ...] = (".xml", ".rels"),
+) -> dict[str, bytes]:
+    """Every markup part's bytes, gated: an internal entity DTD refuses by name.
 
     The gate runs before the converter's library opens the container, so even
     the parts only that library reads have been checked for the one XML shape
     that could hide an expansion. Reads are bounded by what is left of the
     uncompressed cap — the same budget discipline the archive transport uses.
+    `suffixes` names the markup extensions the caller's format lifts: the
+    OPC's default here, the ePub reader's wider list (package, content
+    documents, toc) at its own call — media and stylesheets stay unread,
+    the spine never walks them.
     """
     parts: dict[str, bytes] = {}
     remaining = MAX_UNCOMPRESSED_BYTES
@@ -215,7 +228,7 @@ def read_xml_parts(data: bytes, infos: list[zipfile.ZipInfo]) -> dict[str, bytes
         with zipfile.ZipFile(io.BytesIO(data)) as bundle:
             for info in infos:
                 name = info.filename
-                if not (name.endswith(".xml") or name.endswith(".rels")):
+                if not name.lower().endswith(suffixes):
                     continue
                 try:
                     with bundle.open(info) as handle:
@@ -278,17 +291,52 @@ def _is_bare_merge(names: set[str]) -> bool:
     return True
 
 
+_EPUB_MIME = b"application/epub+zip"
+"""The mimetype entry's content that names an EPUB - the media type the OCF
+requires, read from the entry itself, never assumed from a name."""
+
+
+def _is_epub(data: bytes, names: set[str]) -> bool:
+    """The EPUB signature by content: the OCF's container document (no other
+    format carried here names META-INF/container.xml), or a root mimetype
+    entry whose content is the EPUB media type. The mimetype read is bounded
+    - the entry is a fixed short string, so a lying header decompresses 64
+    bytes, never its claim, and a header claiming past the cap refuses by
+    name before anything reads. A mimetype read that fails - a damaged or
+    locked entry - stays silent, and only the OCF signal may still speak."""
+    if "META-INF/container.xml" in names:
+        return True
+    if "mimetype" not in names:
+        return False
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as bundle:
+            info = bundle.getinfo("mimetype")
+            if info.file_size > MAX_UNCOMPRESSED_BYTES:
+                raise ContainerRefusedError(
+                    ErrorCode.CONTAINER_OVERSIZED,
+                    "mimetype",
+                    f"the entry declares more than {MAX_UNCOMPRESSED_BYTES} bytes",
+                )
+            with bundle.open(info) as handle:
+                return handle.read(64).strip() == _EPUB_MIME
+    except zipfile.BadZipFile, RuntimeError, NotImplementedError, zlib.error, EOFError:
+        return False
+
+
 def sniff_format(data: bytes) -> str:
     """The upload's format by content, never by its name or extension.
 
     A ZIP with the archive format's metadata.json at the root is a Narrare
     archive, and so is a ZIP holding only the metadata-optional merge
     surface (chapters/*.md, kb/*.md); a ZIP carrying the OPC content types
-    and the Word main document is a DOCX; anything else — not a ZIP at all,
-    or a ZIP with neither signature — refuses as an unknown format: bytes
-    the read cannot classify are named, never guessed. Encryption only ever
-    covers an entry's bytes, never the central directory, so the signature
-    read is safe on encrypted containers too.
+    and the Word main document is a DOCX; a ZIP with the OCF's container
+    document, or with a root mimetype entry carrying the EPUB media type,
+    is an EPUB; anything else — not a ZIP at all, or a ZIP with none of the
+    signatures — refuses as an unknown format: bytes the read cannot
+    classify are named, never guessed. Entry NAMES are content, never the
+    upload's own name; encryption only ever covers an entry's bytes, never
+    the central directory, so the signature read is safe on encrypted
+    containers too.
     """
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as bundle:
@@ -301,9 +349,12 @@ def sniff_format(data: bytes) -> str:
         return ARCHIVE_FORMAT
     if all(marker in names for marker in _DOCX_MARKERS):
         return DOCX_FORMAT
+    if _is_epub(data, names):
+        return EPUB_FORMAT
     raise ContainerRefusedError(
         ErrorCode.FORMAT_UNKNOWN,
         ARCHIVE,
-        "neither a Narrare archive (metadata.json or a bare chapters//kb merge) "
-        "nor a DOCX ([Content_Types].xml + word/document.xml)",
+        "neither a Narrare archive (metadata.json or a bare chapters//kb merge), "
+        "a DOCX ([Content_Types].xml + word/document.xml), nor an EPUB "
+        "(META-INF/container.xml or a root mimetype carrying application/epub+zip)",
     )

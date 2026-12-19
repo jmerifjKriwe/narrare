@@ -12,12 +12,10 @@ import struct
 import zipfile
 from datetime import datetime
 from pathlib import Path
-from typing import Any, cast
 from uuid import UUID, uuid4
 
 import pytest
 from docx import Document
-from ebooklib import epub
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import delete, text
 from starlette.datastructures import UploadFile
@@ -36,13 +34,11 @@ from app.kernel.interchange import (
     serialize_archive,
     zip_bytes,
 )
+from app.kernel.testing.epub import read_book
 
 pytestmark = pytest.mark.timeout(60)
 
 OTHER_USER = UUID("00000000-0000-0000-0000-000000000002")
-_READ_EPUB = cast("Any", epub.read_epub)  # pyright: ignore[reportUnknownMemberType]
-"""ebooklib's reader names its first parameter nowhere (reader.py:485); one
-cast alias at this import site, the epub writer test's convention."""
 
 
 def _client() -> AsyncClient:
@@ -167,7 +163,7 @@ async def test_export_epub_answers_epub_bytes_with_chapter_headings() -> None:
         assert response.status_code == 200
         assert response.headers["content-type"] == "application/epub+zip"
         assert response.headers["content-disposition"] == 'attachment; filename="der-nebel.epub"'
-        book = _READ_EPUB(io.BytesIO(response.content))
+        book = read_book(response.content)
         assert book.get_metadata("DC", "title") == [("Der Nebel", {})]
         spine = [idref for idref, _linear in book.spine]
         assert len(spine) == 1
@@ -905,6 +901,88 @@ async def test_import_docx_without_any_title_source_is_refused() -> None:
         assert detail["file"] == "<archive>"
 
 
+async def test_import_epub_as_new_novel() -> None:
+    """An EPUB upload becomes a new novel: the package's dc:title names it,
+    the spine is the chapter order and its nav entries the chapter titles."""
+    async with _client() as client:
+        response = await client.post(
+            "/api/writing/novels/import",
+            files={
+                "archive": (
+                    "manuskript.epub",
+                    (_FIXTURES / "reordered-nav.epub").read_bytes(),
+                )
+            },
+        )
+        assert response.status_code == 201, response.text
+        report = response.json()
+        assert report["chapters_new"] == 3
+        assert report["warnings"] == []
+        novel = await client.get(f"/api/writing/novels/{report['novel_id']}")
+        assert novel.json()["title"] == "Spine- und Nav-Reihenfolge"
+        chapters = await client.get(f"/api/writing/novels/{report['novel_id']}/chapters")
+        assert [chapter["title"] for chapter in chapters.json()] == [
+            "Erster Akt",
+            "Zweiter Akt",
+            "Dritter Akt",
+        ]
+
+
+async def test_import_epub_title_comes_from_the_file_name_stem() -> None:
+    """D9: an EPUB without dc:title imports under the upload name's stem."""
+    async with _client() as client:
+        response = await client.post(
+            "/api/writing/novels/import",
+            files={
+                "archive": (
+                    "Mein Import.epub",
+                    (_FIXTURES / "metadata-poor.epub").read_bytes(),
+                )
+            },
+        )
+        assert response.status_code == 201, response.text
+        novel = await client.get(f"/api/writing/novels/{response.json()['novel_id']}")
+        assert novel.json()["title"] == "Mein Import"
+
+
+async def test_import_epub_without_any_title_source_is_refused() -> None:
+    """D9's last resort on the ePub side: no package title and no usable
+    file name is the same named refusal the DOCX reader raises."""
+    async with _client() as client:
+        response = await client.post(
+            "/api/writing/novels/import",
+            files={"archive": (".epub", (_FIXTURES / "metadata-poor.epub").read_bytes())},
+        )
+        assert response.status_code == 422
+        detail = response.json()["detail"]
+        assert detail["code"] == "untitled-manuscript"
+        assert detail["file"] == "<archive>"
+
+
+async def test_import_epub_reports_the_named_losses() -> None:
+    """D2: the ePub losses ride the one report, per class with count and
+    part - the committed lossy fixture's inventory, in the report's stable
+    class order."""
+    async with _client() as client:
+        response = await client.post(
+            "/api/writing/novels/import",
+            files={
+                "archive": (
+                    "verlustreich.epub",
+                    (_FIXTURES / "losses.epub").read_bytes(),
+                )
+            },
+        )
+        assert response.status_code == 201, response.text
+        assert response.json()["warnings"] == [
+            {"code": "table", "count": 1, "source": "EPUB/kapitel.xhtml"},
+            {"code": "image", "count": 2, "source": "EPUB/kapitel.xhtml"},
+            {"code": "script", "count": 1, "source": "EPUB/kapitel.xhtml"},
+            {"code": "media", "count": 1, "source": "EPUB/kapitel.xhtml"},
+            {"code": "unknown-element", "count": 3, "source": "EPUB/kapitel.xhtml"},
+        ]
+
+
 async def test_import_unknown_format_is_refused_by_name() -> None:
     """Not a ZIP at all, and a ZIP with neither format's signature: both are
     the named unknown format, not a library's crash."""
@@ -981,14 +1059,9 @@ async def test_import_archive_at_the_door_as_a_new_novel() -> None:
         assert novel.json()["title"] == "Am Regal"
 
 
-_LOSSY_FIXTURE = (
-    Path(__file__).resolve().parents[3]
-    / "kernel"
-    / "tests"
-    / "fixtures"
-    / "interchange"
-    / "lossy.docx"
-)
+_FIXTURES = Path(__file__).resolve().parents[3] / "kernel" / "tests" / "fixtures" / "interchange"
+
+_LOSSY_FIXTURE = _FIXTURES / "lossy.docx"
 
 
 def _damaged_docx_bytes() -> bytes:

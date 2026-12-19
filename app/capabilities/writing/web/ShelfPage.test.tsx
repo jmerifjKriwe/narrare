@@ -543,13 +543,12 @@ describe("the shelf — every door honest about what is not built yet", () => {
 
     // 2.5 made the import door real: enabled, and its trigger OPENS Panel
     // A's narrow idle card — the draft's dropzone face, chips naming only
-    // what the door accepts in this task (DOCX, Narrare archive), the
-    // auto-detect hint, the browse link. The one file input accepts the
-    // same pair.
+    // what the door accepts (DOCX, ePub, Narrare archive), the auto-detect
+    // hint, the browse link. The one file input accepts the same trio.
     const imported = screen.getByTestId("shelf-import-door");
     expect(imported.hasAttribute("disabled")).toBe(false);
     const input = document.querySelector('input[data-testid="shelf-import-door-input"]') as HTMLInputElement;
-    expect(input.getAttribute("accept")).toBe(".docx,.zip");
+    expect(input.getAttribute("accept")).toBe(".docx,.zip,.epub");
     expect(screen.queryByTestId("shelf-import-door-card")).toBeNull();
     // The trigger is the card's disclosure: aria-expanded speaks the state,
     // aria-controls names the card it opens (MenuEntry.expanded, Task 1).
@@ -567,6 +566,9 @@ describe("the shelf — every door honest about what is not built yet", () => {
     expect(card.textContent).toContain(catalogText(de, "writing.shelf.import.card.browse"));
     expect(screen.getByTestId("shelf-import-door-chip-docx").textContent).toBe(
       catalogText(de, "writing.shelf.import.card.chips.docx"),
+    );
+    expect(screen.getByTestId("shelf-import-door-chip-epub").textContent).toBe(
+      catalogText(de, "writing.shelf.import.card.chips.epub"),
     );
     expect(screen.getByTestId("shelf-import-door-chip-zip").textContent).toBe(
       catalogText(de, "writing.shelf.import.card.chips.zip"),

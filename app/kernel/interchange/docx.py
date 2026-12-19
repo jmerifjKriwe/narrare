@@ -44,7 +44,7 @@ from docx.table import Table as DocxTable
 from docx.text.paragraph import Paragraph as DocxParagraph
 from lxml import etree  # pyright: ignore[reportMissingTypeStubs, reportUnknownVariableType]  # no lxml stubs; the one except-clause class is aliased below, the container's convention
 
-from app.kernel.content import canonicalize, normalize_document, serialize_document
+from app.kernel.content import canonicalize
 from app.kernel.content.ast import (
     Block,
     Break,
@@ -57,9 +57,6 @@ from app.kernel.content.ast import (
     Text,
     ThematicBreak,
 )
-from app.kernel.content.ast import (
-    Document as ContentDocument,
-)
 from app.kernel.content.profiles import SCENE_PROFILE_ID
 from app.kernel.errors import ErrorCode
 from app.kernel.interchange.archive import ChapterFile, NovelArchive
@@ -69,8 +66,17 @@ from app.kernel.interchange.container import (
     read_xml_parts,
     scan_zip,
 )
-from app.kernel.interchange.prose import join_scene_sequence, split_scene_sections
-from app.kernel.interchange.report import ARCHIVE, LossWarning
+from app.kernel.interchange.prose import (
+    blocks_body,
+    has_breaks,
+    has_words,
+    heading_text,
+    join_scene_sequence,
+    resolve_title,
+    scene_headings,
+    split_scene_sections,
+)
+from app.kernel.interchange.report import LossLedger, LossWarning
 from app.kernel.language_tag import is_language_tag
 
 _XML_SYNTAX_ERROR = cast("Any", etree.XMLSyntaxError)  # pyright: ignore[reportUnknownMemberType]
@@ -278,10 +284,11 @@ def write_docx(archive: NovelArchive) -> bytes:
     for chapter in archive.chapters:
         document.add_heading(chapter.title, level=1)
         scenes = split_scene_sections(chapter.body)
-        multi = len(scenes) > 1
-        for scene_title, scene_body in scenes:
-            if multi or scene_title:
-                document.add_heading(scene_title, level=2)
+        for (_, scene_body), (heading, explicit) in zip(
+            scenes, scene_headings(scenes), strict=True
+        ):
+            if explicit:
+                document.add_heading(heading, level=2)
             _add_scene_prose(document, scene_body)
     buffer = BytesIO()
     document.save(buffer)
@@ -430,33 +437,6 @@ _SCENE_STYLE = "Heading 2"
 _QUOTE_STYLES = frozenset({"Quote", "Intense Quote"})
 
 
-class _LossLedger:
-    """Per (class, source) counts, emitted in the report's stable class order."""
-
-    _ORDER = ("table", "image", "footnote", "comment", "tracked-change", "unknown-element")
-
-    def __init__(self) -> None:
-        self._counts: dict[tuple[str, str], int] = {}
-
-    def add(self, code: str, source: str, amount: int = 1) -> None:
-        self._counts[(code, source)] = self._counts.get((code, source), 0) + amount
-
-    def warnings(self) -> list[LossWarning]:
-        rows: list[LossWarning] = []
-        for code in self._ORDER:
-            for (class_code, source), count in sorted(self._counts.items()):
-                if class_code == code:
-                    rows.append(LossWarning(code, count, source))
-        return rows
-
-
-def _filename_stem(source_name: str) -> str:
-    """The upload's file name stem, trimmed — the D9 chain's second source."""
-    base = source_name.replace("\\", "/").rsplit("/", 1)[-1]
-    stem = base.rpartition(".")[0] if "." in base else base
-    return stem.strip()
-
-
 _TEMPLATE_AUTHOR = "python-docx"
 """The default template's author stamp: the same residue the writer clears on
 export (nothing is inherited), so an import does not store a tool's name as a
@@ -469,22 +449,6 @@ def _clean_author(value: str | None) -> str | None:
     if not author or author == _TEMPLATE_AUTHOR:
         return None
     return author
-
-
-def _resolve_title(core_title: str, source_name: str) -> str:
-    """The D9 chain: source metadata title, then the upload's file name stem,
-    then a named refusal — never an invented title."""
-    title = core_title.strip()
-    if title:
-        return title
-    stem = _filename_stem(source_name)
-    if stem:
-        return stem
-    raise ContainerRefusedError(
-        ErrorCode.UNTITLED_MANUSCRIPT,
-        ARCHIVE,
-        "the document has no title and the upload has no usable file name",
-    )
 
 
 def _open_document(data: bytes) -> DocxDocument:
@@ -523,7 +487,7 @@ def _flag(properties: Any, tag: str, inherited: bool) -> bool:
 
 
 def _run_nodes(
-    run: Any, bold: bool, italic: bool, losses: _LossLedger, source: str = _DOCUMENT_PART
+    run: Any, bold: bool, italic: bool, losses: LossLedger, source: str = _DOCUMENT_PART
 ) -> list[Inline]:
     """One run's content as inline nodes; emphasis wraps what has words."""
     inner: list[Inline] = []
@@ -577,7 +541,7 @@ def _inline_nodes(
     element: Any,
     bold: bool,
     italic: bool,
-    losses: _LossLedger,
+    losses: LossLedger,
     source: str = _DOCUMENT_PART,
     depth: int = 0,
     math: bool = False,
@@ -642,30 +606,9 @@ def _inline_nodes(
     return nodes
 
 
-def _flatten_marks(nodes: list[Inline]) -> list[Inline]:
-    """The leaves under any Emphasis/Strong nesting: a paragraph whose every
-    word rides inside a mark is as word-bearing as a plain one, and only the
-    flattened leaves tell."""
-    flat: list[Inline] = []
-    for node in nodes:
-        if isinstance(node, (Emphasis, Strong)):
-            flat.extend(_flatten_marks(node.children))
-        else:
-            flat.append(node)
-    return flat
-
-
-def _has_words(nodes: list[Inline]) -> bool:
-    return any(isinstance(node, Text) and node.value.strip() for node in _flatten_marks(nodes))
-
-
-def _has_breaks(nodes: list[Inline]) -> bool:
-    return any(isinstance(node, Break) for node in _flatten_marks(nodes))
-
-
 def _is_thematic_break(paragraph: Any, nodes: list[Inline]) -> bool:
     """The writer's own shape: an empty paragraph with a paragraph border."""
-    if _has_words(nodes) or _has_breaks(nodes):
+    if has_words(nodes) or has_breaks(nodes):
         return False
     properties = paragraph._p.find(_W_PPR)  # pyright: ignore[reportPrivateUsage]
     if properties is None:
@@ -804,19 +747,6 @@ def _list_key(paragraph: Any, style: str) -> str:
     return f"num:{num_id}" if num_id is not None else f"style:{style}"
 
 
-def _heading_text(nodes: list[Inline]) -> str:
-    """A heading's words as a plain title: formatting flattens, breaks to spaces."""
-    parts: list[str] = []
-    for node in nodes:
-        if isinstance(node, Text):
-            parts.append(node.value)
-        elif isinstance(node, (Emphasis, Strong)):
-            parts.append(_heading_text(node.children))
-        elif isinstance(node, Break):
-            parts.append(" ")
-    return " ".join("".join(parts).split())
-
-
 class _ListNest:
     """One run of list paragraphs, nested by their numbering depth.
 
@@ -911,21 +841,14 @@ class _ChapterBuild:
         for section in self.sections:
             section.close_list()
         sections = [
-            (section.title, _section_body(section))
+            (section.title, blocks_body(section.blocks))
             for section in self.sections
             if section.blocks or section.title or section.explicit
         ]
         return join_scene_sequence(sections)
 
 
-def _section_body(section: _Section) -> str:
-    """The section's blocks through the scene profile, as canonical Markdown."""
-    raw = ContentDocument(children=section.blocks)
-    normalized = normalize_document(raw, SCENE_PROFILE_ID)
-    return serialize_document(normalized.document, SCENE_PROFILE_ID)
-
-
-def _paragraph_block(paragraph: Any, losses: _LossLedger) -> Block | None:
+def _paragraph_block(paragraph: Any, losses: LossLedger) -> Block | None:
     """One body paragraph as a block, or None when it carries nothing.
 
     The writer's thematic break — an empty paragraph with a paragraph
@@ -935,13 +858,13 @@ def _paragraph_block(paragraph: Any, losses: _LossLedger) -> Block | None:
     nodes = _inline_nodes(paragraph._p, False, False, losses)  # pyright: ignore[reportPrivateUsage]
     if _is_thematic_break(paragraph, nodes):
         return ThematicBreak()
-    if not _has_words(nodes) and not _has_breaks(nodes):
+    if not has_words(nodes) and not has_breaks(nodes):
         return None
     return Paragraph(children=nodes)
 
 
 def _count_notes(
-    parts: dict[str, bytes], names: tuple[str, ...], code: str, losses: _LossLedger
+    parts: dict[str, bytes], names: tuple[str, ...], code: str, losses: LossLedger
 ) -> None:
     """Footnote/endnote/comment instances, counted from their raw package parts.
 
@@ -970,7 +893,7 @@ carries content still counts, so nothing the package holds vanishes
 uncounted."""
 
 
-def _count_furniture(parts: dict[str, bytes], losses: _LossLedger) -> None:
+def _count_furniture(parts: dict[str, bytes], losses: LossLedger) -> None:
     """Content-bearing header/footer parts, inventoried.
 
     Words in the page furniture are the aggregate loss (the part as the
@@ -987,13 +910,13 @@ def _count_furniture(parts: dict[str, bytes], losses: _LossLedger) -> None:
         words = 0
         for paragraph in root.iter(_W_P):
             nodes = _inline_nodes(paragraph, False, False, losses, name)
-            if _has_words(nodes):
+            if has_words(nodes):
                 words += 1
         if words:
             losses.add("unknown-element", name, words)
 
 
-def _iter_blocks(document: Any, scope: Any, losses: _LossLedger, depth: int = 0) -> Iterator[Any]:
+def _iter_blocks(document: Any, scope: Any, losses: LossLedger, depth: int = 0) -> Iterator[Any]:
     """The body's block items in document order: the paragraphs and tables
     python-docx's own surface yields, plus the wrappers that hold whole
     BLOCKS — that surface skips them, and a skipped wrapper would make every
@@ -1025,7 +948,7 @@ def _iter_blocks(document: Any, scope: Any, losses: _LossLedger, depth: int = 0)
 
 def _walk_body(
     document: Any,
-    losses: _LossLedger,
+    losses: LossLedger,
     fallback_title: str,
     formats: dict[int, dict[int, str]],
 ) -> list[ChapterFile]:
@@ -1054,7 +977,7 @@ def _walk_body(
         paragraph = item
         style = _style_name(paragraph)
         if style == _CHAPTER_STYLE:
-            title = _heading_text(
+            title = heading_text(
                 _inline_nodes(paragraph._p, False, False, losses)  # pyright: ignore[reportPrivateUsage]
             )
             if current is not None and current.is_preamble:
@@ -1072,7 +995,7 @@ def _walk_body(
         chapter = target()
         if style == _SCENE_STYLE:
             chapter.open_section(
-                _heading_text(
+                heading_text(
                     _inline_nodes(paragraph._p, False, False, losses)  # pyright: ignore[reportPrivateUsage]
                 )
             )
@@ -1081,7 +1004,7 @@ def _walk_body(
         if style.startswith("Heading ") and style.removeprefix("Heading ").isdigit():
             # Heading 3 and deeper: the words stay, the rank does not.
             nodes = _inline_nodes(paragraph._p, False, False, losses)  # pyright: ignore[reportPrivateUsage]
-            if _has_words(nodes) or _has_breaks(nodes):
+            if has_words(nodes) or has_breaks(nodes):
                 section.add_block(Paragraph(children=nodes))
             continue
         block = _paragraph_block(paragraph, losses)
@@ -1132,11 +1055,11 @@ def read_docx(data: bytes, *, source_name: str = "") -> tuple[NovelArchive, list
     infos = scan_zip(data)
     parts = read_xml_parts(data, infos)
     document = _open_document(data)
-    losses = _LossLedger()
+    losses = LossLedger()
     _count_notes(parts, _FOOTNOTE_PARTS, "footnote", losses)
     _count_notes(parts, _COMMENT_PARTS, "comment", losses)
     _count_furniture(parts, losses)
-    title = _resolve_title(document.core_properties.title or "", source_name)
+    title = resolve_title(document.core_properties.title or "", source_name)
     author = _clean_author(document.core_properties.author)
     language = (document.core_properties.language or "").strip()
     formats = _numbering_formats(document)

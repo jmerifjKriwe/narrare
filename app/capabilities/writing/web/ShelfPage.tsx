@@ -318,7 +318,7 @@ export function ShelfPage() {
         <input
           ref={importDoor.inputRef}
           type="file"
-          accept=".docx,.zip"
+          accept=".docx,.zip,.epub"
           className="hidden"
           data-testid="shelf-import-door-input"
           onChange={importDoor.onPicked}

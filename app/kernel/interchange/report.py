@@ -71,6 +71,43 @@ class LossWarning:
     source: str
 
 
+class LossLedger:
+    """Per (class, source) loss counts, emitted in the report's stable class order.
+
+    The one ledger behind the foreign converters (docx.py, epub.py): a
+    converter counts its dropped instances per element class and source part
+    through `add`, and `warnings` emits one `LossWarning` per counted
+    (class, source) pair -- classes in the stable order below, sources
+    sorted within a class, so a report's lines never depend on the walk's
+    order.
+    """
+
+    _ORDER = (
+        "table",
+        "image",
+        "footnote",
+        "comment",
+        "tracked-change",
+        "script",
+        "media",
+        "unknown-element",
+    )
+
+    def __init__(self) -> None:
+        self._counts: dict[tuple[str, str], int] = {}
+
+    def add(self, code: str, source: str, amount: int = 1) -> None:
+        self._counts[(code, source)] = self._counts.get((code, source), 0) + amount
+
+    def warnings(self) -> list[LossWarning]:
+        rows: list[LossWarning] = []
+        for code in self._ORDER:
+            for (class_code, source), count in sorted(self._counts.items()):
+                if class_code == code:
+                    rows.append(LossWarning(code, count, source))
+        return rows
+
+
 @dataclass
 class ImportReport:
     """What one import did, per class — the receipt, nothing silent.
