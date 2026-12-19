@@ -1172,9 +1172,16 @@ class SceneMixin(WritingServiceBase):
         # holding a row the other needs — a delete's row lock against
         # planning's KEY SHARE is PostgreSQL's 40P01.
         await self.chapters.lock(chapter.id)
-        old_body = await self.scenes.committed_body(scene_id)
-        if old_body is None:
+        # Reload the scene under the held locks: the get before the lock may
+        # predate a concurrent commit (identity map), and assigning the
+        # restored body to that stale instance emits no UPDATE — the row
+        # would keep the concurrent prose behind a successful response while
+        # the successor is deleted. The stamp check and the save both start
+        # from the committed row (update_scene's rule).
+        scene = await self.scenes.get_fresh(scene_id)
+        if scene is None:
             raise NotFoundError("scene not found")
+        old_body = scene.body
         # The URL's subject answers first: a stale old stamp reports the old
         # scene, so the writer sees the prose they actually raced. Only then
         # does the successor check and its stamp matter.
