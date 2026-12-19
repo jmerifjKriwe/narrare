@@ -176,6 +176,14 @@ test-e2e scope="affected" workers="":
 test-e2e-file *args:
     exec uv run python -m scripts.e2e_run --passthrough "$@"
 
+# Bounded local browser feedback over exactly named proof nodes: one wall
+# clock from invocation through selection, stack start, run and cleanup.
+# Attach and the full/passthrough entries keep their own behavior.
+[positional-arguments]
+[group("E2E/fuzz")]
+test-e2e-local *nodes:
+    uv run python -m scripts.e2e_run --local "$@"
+
 # Seeds are fuzz/corpus; new units and a finding land in the gitignored
 # fuzz/workdir/ and fuzz/crash-*.
 # Bounded Atheris run over the interchange parser: just fuzz 60 (seconds).
