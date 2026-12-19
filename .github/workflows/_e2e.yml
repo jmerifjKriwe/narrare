@@ -36,11 +36,10 @@ permissions: {}
 
 jobs:
   e2e:
-    # A static name, deliberately: the caller's matrix already appends the
-    # capability to the check name (`e2e-suites (writing) / e2e`), so a second
-    # `${{ inputs.capability }}` here would repeat it
-    # (`e2e-suites (writing) / e2e (writing)`). The caller owns the matrix;
-    # this reusable definition names the work, not the input.
+    # A static name, deliberately: the caller's include matrix makes GitHub
+    # append every entry value to the check name (`e2e-suites (writing, 1, 4)
+    # / e2e`), so repeating an input here would duplicate it. The caller owns
+    # the matrix; this reusable definition names the work, not the input.
     name: e2e
     runs-on: ubuntu-latest
     permissions:
@@ -75,7 +74,7 @@ jobs:
       # bumped past the version that understands `$/`, or when
       # `sha_pinning_required` rejects the `./` reference.
       - uses: ./.github/actions/setup # zizmor: ignore[self-repository]
-      # The matrix runs once per capability, on runners that share nothing —
+      # The matrix runs once per entry, on runners that share nothing —
       # without this cache every entry downloads chromium afresh. The
       # Playwright version lives in uv.lock, so the exact key still turns on
       # a Playwright bump: the new run saves under the new key and never

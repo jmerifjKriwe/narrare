@@ -236,10 +236,10 @@ jobs:
   # path by string surgery on the JSON list. `fail-fast: false`: a red
   # writing shard must not hide whether knowledge is red too. One definition
   # for every workflow: `_e2e.yml` — same job name, so `ci-required` still
-  # names `e2e-suites`; the check each runner reports is `e2e-suites
-  # (<capability>) / e2e`, the matrix value appended by GitHub to the caller
-  # and the called job's static name. A skipped matrix keeps the bare
-  # `e2e-suites` check, never an unexpanded template.
+  # names `e2e-suites`; the check each runner reports is the caller's job
+  # name plus every matrix entry value GitHub appends and the called job's
+  # static name, e.g. `e2e-suites (settings, 1, 1) / e2e`. A skipped matrix
+  # keeps the bare `e2e-suites` check, never an unexpanded template.
   #
   # `./`, not `$/`: same trade as `_lint.yml`'s comment — the pinned
   # actionlint image (1.17.1) does not know the self-repository syntax

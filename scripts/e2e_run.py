@@ -349,6 +349,8 @@ def run_full(
         print(EMPTY_SCOPE_MESSAGE, flush=True)
         return 0
     paths = shard_paths(paths, shard)
+    if shard != "1/1":
+        print(f"shard {shard}: {len(paths)} spec file(s)", flush=True)
     decision = (
         worker_resolver(workers) if worker_resolver is not None else resolve_workers("e2e", workers)
     )

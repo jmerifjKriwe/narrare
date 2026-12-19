@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import subprocess  # nosec B404 - fixed argv invocations of the repo's own script
+import sys
 from pathlib import Path
 
 import pytest
@@ -13,6 +15,12 @@ def test_parse_shard_spec_accepts_and_rejects() -> None:
     for value in ("", "0/2", "3/2", "1/0", "x/2"):
         with pytest.raises(ValueError):
             e2e_matrix.parse_shard_spec(value)
+
+
+def test_parse_shard_spec_rejects_exotic_digits_with_its_own_message() -> None:
+    """``isdigit()`` alone admits superscripts that `int()` later rejects cryptically."""
+    with pytest.raises(ValueError, match="invalid shard spec"):
+        e2e_matrix.parse_shard_spec("²/2")
 
 
 def test_discover_spec_files_is_flat_sorted_and_excludes_helpers(
@@ -56,6 +64,19 @@ def helper():
     assert e2e_matrix.count_test_functions(path) == 3
 
 
+def test_count_test_functions_wraps_parse_and_read_errors(tmp_path: Path) -> None:
+    """A malformed spec file is a shard failure (exit 2), not a traceback (exit 1)."""
+    broken = tmp_path / "test_broken_e2e.py"
+    broken.write_text("def test_(\n", encoding="utf-8")
+    binary = tmp_path / "test_binary_e2e.py"
+    binary.write_bytes(b"\xff\xfe\x00def test_one(): pass\n")
+
+    with pytest.raises(ValueError, match="cannot parse"):
+        e2e_matrix.count_test_functions(broken)
+    with pytest.raises(ValueError, match="cannot read"):
+        e2e_matrix.count_test_functions(binary)
+
+
 def test_partition_spec_files_is_complete_disjoint_deterministic_and_balanced() -> None:
     files = [Path(f"suite/test_{index:02d}_e2e.py") for index in range(14)]
     weights = dict(zip(files, [22, 20, 18, 16, 14, 11, 9, 8, 7, 4, 3, 2, 1, 1], strict=True))
@@ -74,6 +95,32 @@ def test_partition_spec_files_is_complete_disjoint_deterministic_and_balanced() 
             e2e_matrix.partition_spec_files(list(reversed(files)), weights, shard, 4)
             == shards[shard - 1]
         )
+
+
+def test_partition_spreads_zero_weight_files_so_no_shard_stays_empty() -> None:
+    """A zero-weight file must not pile into one bin and leave later shards empty.
+
+    `shard_paths` only guards file count >= shard total; with the plain
+    load-only tie-break four files (10, 10, 0, 0) over four shards left shard
+    4 empty and pytest would have fallen back to `testpaths`.
+    """
+    files = [
+        Path("suite/test_a_e2e.py"),
+        Path("suite/test_b_e2e.py"),
+        Path("suite/test_c_e2e.py"),
+        Path("suite/test_d_e2e.py"),
+    ]
+    weights = {files[0]: 10, files[1]: 10, files[2]: 0, files[3]: 0}
+
+    shards = [e2e_matrix.partition_spec_files(files, weights, shard, 4) for shard in range(1, 5)]
+
+    assert all(shards), shards
+    flattened = [path for shard in shards for path in shard]
+    assert sorted(flattened) == sorted(files)
+    assert [
+        e2e_matrix.partition_spec_files(list(reversed(files)), weights, shard, 4)
+        for shard in range(1, 5)
+    ] == shards
 
 
 def test_partition_ties_prefer_lower_shard_and_keep_zero_weight_files() -> None:
@@ -139,8 +186,33 @@ def test_main_cli_contract(capsys: pytest.CaptureFixture[str]) -> None:
     assert e2e_matrix.main(['["chat"]']) == 0
     captured = capsys.readouterr()
     assert captured.out == '[{"capability":"chat","shard":1,"shard_total":1}]\n'
+    # The CI notice carries this stderr line; a silent success would emit a
+    # contentless ::notice:: in the changes job.
+    assert captured.err == "e2e_matrix: 1 matrix entry\n"
+
+    assert e2e_matrix.main(['["writing"]']) == 0
+    captured = capsys.readouterr()
+    assert captured.out.count("shard_total") == 4 and captured.out.endswith("\n")
+    assert captured.err == "e2e_matrix: 4 matrix entries\n"
 
     assert e2e_matrix.main([]) == 2
     assert e2e_matrix.main(["not json"]) == 2
     assert e2e_matrix.main(["{}"]) == 2
     assert e2e_matrix.main(['["chat"]', "extra"]) == 2
+
+
+def test_the_cli_runs_standalone_by_path() -> None:
+    """CI invokes the expander by path before any uv sync.
+
+    Run by path, `sys.path[0]` is `scripts/`, not the repo root — the
+    `scripts.affected` import must still resolve (B1 from the branch review).
+    """
+    proc = subprocess.run(  # nosec  # fixed argv, own repo script
+        [sys.executable, "scripts/e2e_matrix.py", '["chat"]'],
+        cwd=e2e_matrix.ROOT,
+        capture_output=True,
+        text=True,
+    )
+
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert proc.stdout == '[{"capability":"chat","shard":1,"shard_total":1}]\n'

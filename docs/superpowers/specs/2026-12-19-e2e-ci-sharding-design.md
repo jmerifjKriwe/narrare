@@ -1,7 +1,7 @@
 # Generic E2E CI sharding — design
 
 Date: 2026-12-19
-Status: proposed (awaiting owner approval)
+Status: approved (2026-12-19)
 
 ## Intent
 

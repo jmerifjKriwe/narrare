@@ -333,6 +333,7 @@ def test_run_full_shard_selects_spec_files_with_same_pytest_flags(
     assert second.commands[0][3] == str(suite / "test_b_e2e.py")
     assert str(suite) not in second.commands[0]
     assert "-n" in second.commands[0] and second.commands[0][-1] == "2"
+    assert "shard 2/2: 1 spec file(s)\n" in capsys.readouterr().out
 
 
 def test_run_full_single_shard_keeps_resolved_directory_paths(
@@ -380,16 +381,22 @@ def test_run_full_invalid_shard_raises_before_guard(
         )
 
 
+@pytest.mark.parametrize("shard", ["1/1", "1/2"])
 def test_run_full_empty_scope_exits_zero_without_pytest_and_without_renaming(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], shard: str
 ) -> None:
-    """Empty scope returns before the guard, so the deferred rename never runs."""
+    """Empty scope returns before the guard, so the deferred rename never runs.
+
+    The shard slice must come after this early return: an empty scope with a
+    shard spec still exits 0 instead of failing spec discovery.
+    """
     results = tmp_path / "test-results"
     _seed_results(results)
     runner = FakeRunner()
     code = e2e_run.run_full(
         "affected",
         "",
+        shard,
         results_dir=results,
         runner=runner,
         path_resolver=lambda scope: [],
