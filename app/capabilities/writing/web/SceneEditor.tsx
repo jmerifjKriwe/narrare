@@ -368,6 +368,19 @@ const PROSE_EXTENSIONS = [
 ];
 
 
+/** One write for the live editor's editability: the view's contenteditable and
+ *  the textbox's accessible read-only state flip together, so no focus or
+ *  assistive query can see the two disagree. ARIA's default for a textbox is
+ *  not read-only: the attribute is written only for the lock and removed for
+ *  the editable face, never "false". Both the effect and the split close's
+ *  early lift go through here — one source of truth. */
+function applyEditability(instance: Editor, editable: boolean): void {
+  if (editable) instance.view.dom.removeAttribute("aria-readonly");
+  else instance.view.dom.setAttribute("aria-readonly", "true");
+  if (instance.isEditable !== editable) instance.setEditable(editable, false);
+}
+
+
 export function SceneEditor({
   body,
   onChange,
@@ -671,7 +684,9 @@ export function SceneEditor({
    *  panel's open state is also the prose's lock, and React lifts it a
    *  commit later; focusing while the editor is still non-editable can
    *  leave the caret on `<body>`. So when the prop allows editing, lift the
-   *  lock on the live instance first, then focus. */
+   *  lock on the live instance first, then focus — through applyEditability,
+   *  so the accessible read-only state drops with contenteditable instead
+   *  of trailing the focus by a render. */
   function closeSplit(returnFocus: boolean) {
     splitOpenRef.current = false;
     splitPanel.current?.(false);
@@ -681,7 +696,7 @@ export function SceneEditor({
     if (!returnFocus) return;
     const instance = editorRef.current;
     if (instance === null) return;
-    if (editable) instance.setEditable(true, false);
+    if (editable) applyEditability(instance, true);
     instance.commands.focus();
   }
 
@@ -983,11 +998,16 @@ export function SceneEditor({
   // falls and lifts without a remount (a remount would re-initialize the
   // body — the very loss the window exists to prevent). An open split panel
   // is the second lock: its preview was cut at open, so editing behind it
-  // would make the promised slices a lie.
+  // would make the promised slices a lie. The accessible read-only state
+  // rides the same lock: applyEditability writes contenteditable and
+  // aria-readonly together — here and on the split close's early lift — so
+  // the two cannot drift. ARIA's default for a textbox is not read-only:
+  // only the lock writes the attribute, and the lift removes it rather than
+  // writing "false".
   const canEdit = editable && splitDraft === null;
   useEffect(() => {
     if (editor === null) return;
-    if (editor.isEditable !== canEdit) editor.setEditable(canEdit, false);
+    applyEditability(editor, canEdit);
   }, [editor, canEdit]);
 
   // The seat is viewport geometry: scrolling or resizing with a standing

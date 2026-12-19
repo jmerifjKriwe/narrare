@@ -345,11 +345,15 @@ describe("the editable seam — the swap window's lock", () => {
     const box = await screen.findByRole("textbox");
     await waitFor(() => expect(box.textContent).toBe("Ein Satz."));
     expect(box.getAttribute("contenteditable")).toBe("true");
+    // ARIA's default for a textbox is not read-only: the attribute is
+    // absent while the prose edits, and only the lock writes it.
+    expect(box.getAttribute("aria-readonly")).toBe(null);
     // The writer's seat is live when the window opens — the lock falls on
     // the focused editor, exactly as the page's transition does.
     box.focus();
     rerender(<SceneEditor body="Ein Satz." onChange={onChange} label="Prosa" editable={false} />);
     await waitFor(() => expect(box.getAttribute("contenteditable")).toBe("false"));
+    expect(box.getAttribute("aria-readonly")).toBe("true");
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     await user.keyboard(" Mehr.");
     expect(box.textContent).toBe("Ein Satz.");
@@ -357,6 +361,7 @@ describe("the editable seam — the swap window's lock", () => {
     // The lift: the SAME instance edits again — no remount, no body reset.
     rerender(<SceneEditor body="Ein Satz." onChange={onChange} label="Prosa" editable />);
     await waitFor(() => expect(box.getAttribute("contenteditable")).toBe("true"));
+    expect(box.getAttribute("aria-readonly")).toBe(null);
     await user.keyboard(" Mehr.");
     expect(box.textContent).toContain("Mehr.");
     expect(onChange).toHaveBeenCalled();
@@ -2209,6 +2214,7 @@ describe("the confirmed split — the draft at the caret, the panel, the shortcu
   it("a splitRequest token opens the labelled panel, focuses the title and cancels clean", async () => {
     const onChange = vi.fn();
     const onSplit = vi.fn(async () => null);
+    let instance: Editor | null = null;
     render(
       <SceneEditor
         body="Erster Absatz.\n\nZweiter Absatz."
@@ -2216,6 +2222,9 @@ describe("the confirmed split — the draft at the caret, the panel, the shortcu
         label="Prosa"
         onSplit={onSplit}
         splitRequest={{ token: 1, sceneId: "s1" }}
+        onReady={(editor) => {
+          instance = editor;
+        }}
       />,
     );
     const panel = await screen.findByRole("dialog", {
@@ -2231,8 +2240,26 @@ describe("the confirmed split — the draft at the caret, the panel, the shortcu
     expect(document.activeElement).toBe(
       within(panel).getByLabelText(catalogText(de, "writing.workspace.split.titleLabel")),
     );
+    // The open panel is the second lock on the same editability seam: the
+    // prose behind the preview cannot be edited, so assistive tech must
+    // hear the read-only state there too.
+    const editor = await editorOf(() => instance);
+    const proseBox = screen.getByRole("textbox", { name: "Prosa" });
+    expect(proseBox.getAttribute("aria-readonly")).toBe("true");
+    // The close lifts the lock on the live instance before the re-render's
+    // effect can run: when the unlock reaches setEditable, the accessible
+    // read-only state must already agree, or a focus landing in that window
+    // is misannounced as read-only.
+    const readonlyAtUnlock: (string | null)[] = [];
+    const setEditable = editor.setEditable.bind(editor);
+    vi.spyOn(editor, "setEditable").mockImplementation((...args) => {
+      readonlyAtUnlock.push(proseBox.getAttribute("aria-readonly"));
+      setEditable(...args);
+    });
     fireEvent.click(within(panel).getByRole("button", { name: catalogText(de, "writing.workspace.split.cancel") }));
     expect(screen.queryByTestId("scene-split-panel")).toBeNull();
+    expect(readonlyAtUnlock).toEqual([null]);
+    expect(proseBox.getAttribute("aria-readonly")).toBe(null);
     expect(onSplit).not.toHaveBeenCalled();
     expect(onChange).not.toHaveBeenCalled();
   });
@@ -2256,6 +2283,9 @@ describe("the confirmed split — the draft at the caret, the panel, the shortcu
       originalBody: "Erster Absatz.\n\nTitel der Szene.\n\nDritter Absatz.",
     });
     await waitFor(() => expect(screen.queryByTestId("scene-split-panel")).toBeNull());
+    // The confirmed close lifts the lock through the same seam: the editable
+    // prose carries no aria-readonly once the panel is gone.
+    expect(screen.getByRole("textbox", { name: "Prosa" }).getAttribute("aria-readonly")).toBe(null);
   });
 
   it("a replaced title keeps the paragraph under the typed title — no text is lost", async () => {
