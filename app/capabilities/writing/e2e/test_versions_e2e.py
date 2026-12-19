@@ -240,6 +240,51 @@ def test_scene_restore_stays_locked_after_switching_away_and_back(
     await_stored_body_containing(scene_id, f"{ALPHA} Saved after restore.")
 
 
+def test_refused_restore_notice_survives_switching_scenes(installed: Stack, page: Page) -> None:
+    novel = create_novel("Das Versions-Buch")
+    novel_id = str(novel["id"])
+    chapter = create_chapter(novel_id, "Erstes Kapitel")
+    chapter_id = str(chapter["id"])
+    scene_a = write_scene(chapter_id, ALPHA, title="Szene Alpha")
+    write_scene(chapter_id, "Beta scene text.", title="Szene Beta")
+    scene_id = str(scene_a["id"])
+
+    _open(page, novel_id)
+    tree = page.get_by_test_id("explorer-tree")
+    alpha_row = tree.get_by_role("button", name=re.compile("Szene Alpha"))
+    beta_row = tree.get_by_role("button", name=re.compile("Szene Beta"))
+    alpha_row.click()
+    _open_history(page)
+    page.get_by_test_id("version-snapshot").click()
+    expect(page.get_by_test_id("version-row")).to_have_count(1)
+    # A snapshot equal to the live body reads live; a landed draft makes
+    # the row stale, so its restore door stands.
+    _type_at_end(page, " Newer draft.")
+    await_stored_body_containing(scene_id, "Newer draft.")
+    expect(page.get_by_text(t("writing.workspace.foot.saved"))).to_be_visible()
+
+    restore_url = f"**/api/writing/scenes/{scene_id}/versions/*/restore"
+
+    def refuse_restore(route: Route) -> None:
+        route.fulfill(status=404, json={"detail": "Scene or version not found"})
+
+    notice = page.get_by_test_id("version-history").get_by_role("alert")
+    page.route(restore_url, refuse_restore)
+    try:
+        page.get_by_test_id("version-row").get_by_test_id("version-restore-door").click()
+        page.get_by_test_id("version-restore-confirm-button").click()
+        expect(notice).to_have_text(t("writing.versions.restoreFailed"))
+
+        # The panel unmounts on a scene switch; the failure must not die
+        # with it: coming back and reopening shows the same notice again.
+        beta_row.click()
+        alpha_row.click()
+        _open_history(page)
+        expect(notice).to_have_text(t("writing.versions.restoreFailed"))
+    finally:
+        page.unroute(restore_url, refuse_restore)
+
+
 def test_diff_from_history_highlights_and_restores_from_diff_view(
     installed: Stack, page: Page
 ) -> None:
