@@ -235,22 +235,17 @@ class SceneMixin(WritingServiceBase):
         chapter = await self.get_chapter(scene.chapter_id, message="scene not found")
         novel_id = chapter.novel_id
         await lock_novel(self.session, user_id=self.user_id, novel_id=novel_id)
-        # The OLD body is re-read under the lock: the get above may have
-        # loaded it before a concurrent save committed (a double-fired
-        # autosave), and a diff counted from that stale snapshot would
-        # land on the day's row twice. The second writer waits, then reads
-        # the first writer's committed scene (positions.py).
-        old_body = await self.scenes.committed_body(scene_id)
-        if old_body is None:
-            # A delete committed while this save waited for the lock: the
-            # row is gone, and the answer is the one every absent scene gets.
+        # Reload the instance under the lock: if another writer committed B
+        # after we read A, assigning A to the stale instance emits no UPDATE.
+        # The version check, activity diff and write must all start from B.
+        fresh = await self.scenes.get_fresh(scene_id)
+        if fresh is None:
             raise NotFoundError("scene not found")
+        scene = fresh
+        old_body = scene.body
         expected = changes.expected_version
         body_written = changes.body is not None and "body" in changes.model_fields_set
         if expected is not None and body_written and expected != body_version(old_body):
-            # The stored row is the truth the conflict face shows; refresh
-            # the pre-lock instance, which may predate the other writer.
-            await self.session.refresh(scene)
             (words,) = await self.scenes.count_words(scene.body)
             raise SceneConflictError(self._scene_with_words(scene, words))
         updates = self._scene_updates(changes)
@@ -1177,9 +1172,16 @@ class SceneMixin(WritingServiceBase):
         # holding a row the other needs — a delete's row lock against
         # planning's KEY SHARE is PostgreSQL's 40P01.
         await self.chapters.lock(chapter.id)
-        old_body = await self.scenes.committed_body(scene_id)
-        if old_body is None:
+        # Reload the scene under the held locks: the get before the lock may
+        # predate a concurrent commit (identity map), and assigning the
+        # restored body to that stale instance emits no UPDATE — the row
+        # would keep the concurrent prose behind a successful response while
+        # the successor is deleted. The stamp check and the save both start
+        # from the committed row (update_scene's rule).
+        scene = await self.scenes.get_fresh(scene_id)
+        if scene is None:
             raise NotFoundError("scene not found")
+        old_body = scene.body
         # The URL's subject answers first: a stale old stamp reports the old
         # scene, so the writer sees the prose they actually raced. Only then
         # does the successor check and its stamp matter.
