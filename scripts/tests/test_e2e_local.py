@@ -2083,7 +2083,51 @@ def test_caller_stderr_reaches_eof_while_the_supervisor_cleans_up(
         (Path.cwd() / node.partition("::")[0]).unlink(missing_ok=True)
 
 
-def test_zombie_only_runner_group_is_unknown_not_foreign() -> None:
+def _killpg_alive(pgid: int) -> bool:
+    try:
+        os.killpg(pgid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def _spawn_zombie_holder(
+    tmp_path: Path, env: Mapping[str, str]
+) -> tuple[subprocess.Popen[bytes], Path, Path]:
+    """A zombie held by a parent the caller cannot reap.
+
+    The helper spawns its own session-leader child (own setsid group, the
+    caller's environment inherited), never reaps it, and waits for the
+    release file: the zombie stays genuinely unreaped until the test
+    releases the helper, so the caller's waitpid cannot consume the group.
+    """
+    cpid_file = tmp_path / "holder-cpid"
+    release_file = tmp_path / "holder-release"
+    helper_code = (
+        "import os, subprocess, sys, time\n"
+        "from pathlib import Path\n"
+        "cpid_file, release_file = sys.argv[1], sys.argv[2]\n"
+        "child = subprocess.Popen(\n"
+        "    [sys.executable, '-c', 'import os'],\n"
+        "    start_new_session=True,\n"
+        ")\n"
+        "Path(cpid_file).write_text(str(child.pid), encoding='utf-8')\n"
+        "while not Path(release_file).exists():\n"
+        "    time.sleep(0.02)\n"
+        "child.wait()\n"
+    )
+    helper = subprocess.Popen(  # noqa: S603 - fixed argv test helper
+        [sys.executable, "-c", helper_code, str(cpid_file), str(release_file)],
+        env=dict(env),
+        stdout=DEVNULL,
+        stderr=DEVNULL,
+    )
+    return helper, cpid_file, release_file
+
+
+def test_zombie_only_runner_group_is_unknown_not_foreign(tmp_path: Path) -> None:
     """A zombie-only runner group is unknown identity, never scan-foreign.
 
     The runner child is ours by construction, so its identity is read
@@ -2093,55 +2137,57 @@ def test_zombie_only_runner_group_is_unknown_not_foreign() -> None:
     while the group was still listed. Unknown keeps the record and the guard
     until the member is reaped; the plain scan keeps classifying foreign
     groups for discovery.
+
+    The zombie is held by a separate helper parent, so the caller's waitpid
+    cannot consume it: the group genuinely stays listed and unreadable for
+    the whole check, and the assertion cannot pass vacuously after the group
+    is gone.
     """
-    zombie = subprocess.Popen(
-        [sys.executable, "-c", "import time; time.sleep(30)"],
-        start_new_session=True,
-        stdout=DEVNULL,
-        stderr=DEVNULL,
-    )
-    zombie.kill()
-    assert _wait_zombie(zombie.pid), "the member never turned zombie"
+    helper, cpid_file, release_file = _spawn_zombie_holder(tmp_path, os.environ)
+    deadline = time.monotonic() + 10.0
+    while not cpid_file.exists() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert cpid_file.exists(), "the helper never spawned the zombie"
+    cpid = int(cpid_file.read_text(encoding="utf-8"))
+    assert _wait_zombie(cpid), "the member never turned zombie"
+    # anti-vacuity anchor: the caller cannot reap this zombie at all
+    with pytest.raises(ChildProcessError):
+        os.waitpid(-cpid, os.WNOHANG)
+    assert _killpg_alive(cpid)  # the group is listed before the check
     killed: list[tuple[int, signal.Signals]] = []
 
     def signal_group(pgid: int, sig: signal.Signals) -> None:
         killed.append((pgid, sig))
 
-    def killpg_alive(pgid: int) -> bool:
-        try:
-            os.killpg(pgid, 0)
-        except ProcessLookupError:
-            return False
-        except PermissionError:
-            return True
-        return True
-
     clock = FakeClock()
     try:
         verified = e2e_local.cleanup_owned(
             "run-zombie-child",
-            child_pgid=zombie.pid,
+            child_pgid=cpid,
             grace=0.1,
             monotonic=clock.monotonic,
             sleep=clock.sleep,
             signal_group=signal_group,
-            group_alive=killpg_alive,
+            group_alive=_killpg_alive,
             records=[],
             forget=lambda _run_id, _pid: None,
             # the real scan: a zombie-only group is omitted from it
             scan_run_groups=scan_run_groups,
         )
+        assert _killpg_alive(cpid)  # still listed: the check saw a real group
         assert killed == []  # unknown identity signals nothing
         assert verified is False  # unverified: the record and the guard stay
-        zombie.wait(timeout=10)  # reaped: the group is positively gone
+        release_file.write_text("go", encoding="utf-8")  # the helper reaps
+        helper.wait(timeout=10)  # the group empties
+        assert not _killpg_alive(cpid)  # positively gone now
         verified_after = e2e_local.cleanup_owned(
             "run-zombie-child",
-            child_pgid=zombie.pid,
+            child_pgid=cpid,
             grace=0.1,
             monotonic=clock.monotonic,
             sleep=clock.sleep,
             signal_group=signal_group,
-            group_alive=killpg_alive,
+            group_alive=_killpg_alive,
             records=[],
             forget=lambda _run_id, _pid: None,
             scan_run_groups=scan_run_groups,
@@ -2149,44 +2195,58 @@ def test_zombie_only_runner_group_is_unknown_not_foreign() -> None:
         assert verified_after is True  # reaped: the guard frees
         assert killed == []
     finally:
+        if not release_file.exists():
+            with contextlib.suppress(OSError):
+                release_file.write_text("go", encoding="utf-8")
         with contextlib.suppress(Exception):
-            zombie.wait(timeout=5)
+            helper.wait(timeout=5)
 
 
 def test_zombie_runner_group_answers_4_and_frees_after_reap(
-    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A zombie-only runner group answers 4 with pending cleanup until reaped.
 
     The run itself is green, but its process group holds only an unreaped
-    zombie: identity is unknown, so the reply is exit 4 with the
-    cleanup-pending note and nothing is signalled; once the member is
-    reaped, the guarded continuation resolves and the command returns.
+    zombie held by a separate helper parent: the caller's waitpid cannot
+    consume it, so the group genuinely stays listed and unreadable while
+    the answer is produced - exit 4 with the cleanup-pending note, nothing
+    signalled, the guard held mid-continuation. The test releases the
+    helper from the scan seam's continuation round: the group empties, the
+    guarded continuation resolves, and a subsequent run acquires the lock.
     """
-    node = _write_probe("assert True", name="zombierunner")
-    zombie = subprocess.Popen(
-        [sys.executable, "-c", "import time; time.sleep(60)"],
-        start_new_session=True,
-        stdout=DEVNULL,
-        stderr=DEVNULL,
-    )
-    zombie.kill()
-    assert _wait_zombie(zombie.pid), "the member never turned zombie"
+    node = _write_probe("assert True", name="zombiehold")
+    helper, cpid_file, release_file = _spawn_zombie_holder(tmp_path, os.environ)
+    deadline = time.monotonic() + 10.0
+    while not cpid_file.exists() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert cpid_file.exists(), "the helper never spawned the zombie"
+    cpid = int(cpid_file.read_text(encoding="utf-8"))
+    assert _wait_zombie(cpid), "the member never turned zombie"
+    with pytest.raises(ChildProcessError):
+        os.waitpid(-cpid, os.WNOHANG)  # anti-vacuity: the caller cannot reap it
+    assert _killpg_alive(cpid)  # listed before the run
     killed: list[tuple[int, signal.Signals]] = []
 
     def signal_group(pgid: int, sig: signal.Signals) -> None:
         killed.append((pgid, sig))
 
-    def killpg_alive(pgid: int) -> bool:
-        try:
-            os.killpg(pgid, 0)
-        except ProcessLookupError:
-            return False
-        except PermissionError:
-            return True
-        return True
+    scan_calls = {"n": 0}
+    release_observation: dict[str, bool | None] = {"lock_held": None, "group_listed": None}
 
-    run_child = FakeChild(pid=zombie.pid, exit_code=0)
+    def scan(run_id: str) -> list[int] | None:
+        scan_calls["n"] += 1
+        if scan_calls["n"] >= 3 and not release_file.exists():
+            # the first continuation round: record the guard and the group
+            # and release the helper here, so the resolution provably comes
+            # after the release; the observations are asserted after the run
+            # (asserts inside the cleanup are suppressed with it)
+            release_observation["lock_held"] = lock_is_held(environ=os.environ)
+            release_observation["group_listed"] = _killpg_alive(cpid)
+            release_file.write_text("go", encoding="utf-8")
+        return scan_run_groups(run_id)
+
+    run_child = FakeChild(pid=cpid, exit_code=0)
     clock = FakeClock()
 
     def spawn(cmd: Sequence[str], env: Mapping[str, str], lock_fd: int | None) -> FakeChild:
@@ -2205,7 +2265,6 @@ def test_zombie_runner_group_answers_4_and_frees_after_reap(
         )
         return run_child
 
-    threading.Thread(target=lambda: (time.sleep(1.5), zombie.wait()), daemon=True).start()
     try:
         rc = e2e_local.run_local(
             [node],
@@ -2215,14 +2274,25 @@ def test_zombie_runner_group_answers_4_and_frees_after_reap(
             sleep=clock.sleep,
             spawn=spawn,
             signal_group=signal_group,
-            group_alive=killpg_alive,
-            scan_run_groups=scan_run_groups,
+            group_alive=_killpg_alive,
+            scan_run_groups=scan,
         )
         captured = capsys.readouterr()
         assert rc == 4  # unknown identity: pending, never green
         assert "cleanup is still running" in captured.err
         assert killed == []  # nothing is signalled on unknown identity
+        assert scan_calls["n"] >= 3  # the continuation ran past the release
+        assert release_file.exists()  # the release fired inside the continuation
+        assert release_observation["lock_held"] is True  # guard held mid-continuation
+        assert release_observation["group_listed"] is True  # the group was still listed
+        assert not _killpg_alive(cpid)  # the helper reaped: the group emptied
     finally:
         (Path.cwd() / node.partition("::")[0]).unlink(missing_ok=True)
+        if not release_file.exists():
+            with contextlib.suppress(OSError):
+                release_file.write_text("go", encoding="utf-8")
         with contextlib.suppress(Exception):
-            zombie.wait(timeout=5)
+            helper.wait(timeout=5)
+    # the guard is free: a subsequent run acquires it
+    with run_lock(environ=os.environ):
+        pass
