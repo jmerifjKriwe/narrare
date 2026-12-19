@@ -16,6 +16,17 @@ on:
           directory. One entry per runner — never `all`.
         type: string
         required: true
+      shard:
+        description: >-
+          1-based shard index from the caller's e2e_matrix entry.
+        type: number
+        required: true
+      shard_total:
+        description: >-
+          Total shards for this capability from the caller's e2e_matrix
+          entry.
+        type: number
+        required: true
 
 # Deny by default: the job below grants the one scope it uses.
 permissions: {}
@@ -120,10 +131,12 @@ jobs:
           # name reaches the shell as an env value, never as an expanded
           # expression in the command line.
           CAPABILITY: ${{ inputs.capability }}
+          SHARD: ${{ inputs.shard }}
+          SHARD_TOTAL: ${{ inputs.shard_total }}
           # The recipes' tracing/screenshot flags are opt-in; CI keeps the
           # diagnostics on every run.
           NARRE_E2E_TRACE: "1"
-        run: just test-e2e "$CAPABILITY" 2
+        run: just test-e2e "$CAPABILITY" 2 "$SHARD/$SHARD_TOTAL"
       # The recipes keep a trace and a screenshot of every failure in
       # test-results/ — one folder per run, cleared before pytest starts, so
       # two workers' failures both survive. `warn`, because a failure before
@@ -132,7 +145,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: e2e-artifacts-${{ inputs.capability }}
+          name: e2e-artifacts-${{ inputs.capability }}-shard-${{ inputs.shard }}-of-${{ inputs.shard_total }}
           path: test-results/
           if-no-files-found: warn
           retention-days: 7

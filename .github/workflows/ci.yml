@@ -74,6 +74,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       capabilities: ${{ steps.resolve.outputs.capabilities }}
+      e2e_matrix: ${{ steps.resolve.outputs.e2e_matrix }}
       release_pr: ${{ steps.release.outputs.release_pr }}
       docs_only: ${{ steps.resolve.outputs.docs_only }}
     steps:
@@ -189,6 +190,21 @@ jobs:
           fi
           echo "docs_only=$docs_only"
           echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
+          # The matrix expander maps the resolved capability list to one
+          # entry per shard. Like affected.py it is stdlib only and runs
+          # before any uv sync; the same failure handling keeps a broken
+          # expansion from silently shrinking the matrix to nothing.
+          matrix_file=$(mktemp)
+          status=0
+          e2e_matrix=$(python3 scripts/e2e_matrix.py "$capabilities" 2>"$matrix_file") || status=$?
+          echo "::notice::$(cat "$matrix_file")"
+          rm -f "$matrix_file"
+          if [ "$status" -ne 0 ]; then
+            echo "e2e_matrix.py failed with status $status"
+            exit "$status"
+          fi
+          echo "e2e_matrix=$e2e_matrix"
+          echo "e2e_matrix=$e2e_matrix" >> "$GITHUB_OUTPUT"
 
   # The Python suite — one definition for every workflow: `_test.yml`.
   # Same job name, so `ci-required` still names `tests`; the check it
@@ -212,14 +228,15 @@ jobs:
     with:
       coverage: true
 
-  # The suites the changes job named, one runner per capability, side by
-  # side — writing is the slowest and becomes the wall clock. `fail-fast:
-  # false`: a red writing suite must not hide whether knowledge is red too.
-  # The matrix passes ONE capability name per entry, so the resolver maps it
-  # to that capability's own e2e directory — no name is ever expanded into a
-  # path by string surgery on the JSON list. One definition for every
-  # workflow: `_e2e.yml` — same job name, so `ci-required` still names
-  # `e2e-suites`; the check each runner reports is `e2e-suites
+  # The suites the changes job named, one runner per matrix entry, side by
+  # side — writing is the slowest and becomes the wall clock, so
+  # `e2e_matrix.py` splits it across parallel shards. Each entry names one
+  # capability and one shard of its whole spec files; the resolver maps the
+  # capability to its own e2e directory — no name is ever expanded into a
+  # path by string surgery on the JSON list. `fail-fast: false`: a red
+  # writing shard must not hide whether knowledge is red too. One definition
+  # for every workflow: `_e2e.yml` — same job name, so `ci-required` still
+  # names `e2e-suites`; the check each runner reports is `e2e-suites
   # (<capability>) / e2e`, the matrix value appended by GitHub to the caller
   # and the called job's static name. A skipped matrix keeps the bare
   # `e2e-suites` check, never an unexpanded template.
@@ -236,15 +253,19 @@ jobs:
       && needs.changes.outputs.docs_only != 'true'
       && needs.changes.outputs.capabilities != '[]'
       && needs.changes.outputs.capabilities != ''
+      && needs.changes.outputs.e2e_matrix != '[]'
+      && needs.changes.outputs.e2e_matrix != ''
     strategy:
       fail-fast: false
       matrix:
-        capability: ${{ fromJSON(needs.changes.outputs.capabilities) }}
+        include: ${{ fromJSON(needs.changes.outputs.e2e_matrix) }}
     uses: ./.github/workflows/_e2e.yml # zizmor: ignore[self-repository]
     permissions:
       contents: read
     with:
       capability: ${{ matrix.capability }}
+      shard: ${{ matrix.shard }}
+      shard_total: ${{ matrix.shard_total }}
 
   # Repository scorecards live elsewhere (scorecard.yml); this job answers
   # the only question the diff can answer before merge: what does this pull
