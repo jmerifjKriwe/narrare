@@ -264,6 +264,22 @@ export function WorkspacePage() {
   // re-captures the restored stamp. A selection that already names the
   // restored scene does not change the id, so the id alone cannot carry it.
   const [sceneEpoch, setSceneEpoch] = useState(0);
+  // The ref guards entry synchronously; the state projects the same locks
+  // into the desk even when the originating paper and history unmount.
+  const sceneRestores = useRef(new Set<string>());
+  const [restoringScenes, setRestoringScenes] = useState<ReadonlySet<string>>(() => new Set());
+  const runSceneRestore = useCallback(async (sceneId: string, restore: () => Promise<void>) => {
+    const locks = sceneRestores.current;
+    if (locks.has(sceneId)) return;
+    locks.add(sceneId);
+    setRestoringScenes(new Set(locks));
+    try {
+      await restore();
+    } finally {
+      locks.delete(sceneId);
+      setRestoringScenes(new Set(locks));
+    }
+  }, []);
   // Stage 2 (spec 8.2.1/8.7): the live desk editor instance as state —
   // the sink hook subscribes per instance, so a per-scene remount must
   // re-run it; the split panel's lock the editor reports up. A dying
@@ -360,6 +376,9 @@ export function WorkspacePage() {
     setSplitUndoError(false);
     setPendingSplitSceneId(null);
     setSceneEpoch(0);
+    // sceneRestores / restoringScenes are deliberately NOT cleared here: an
+    // in-flight restore's own finally releases its lock, and clearing the ref
+    // would orphan that lock for the book it still belongs to.
     clearEditorFocus();
   }, [novelId]);
 
@@ -393,6 +412,7 @@ export function WorkspacePage() {
   } else {
     activeEntry = lastEdited;
   }
+  const restoreBusy = activeEntry !== null && restoringScenes.has(activeEntry.scene.id);
   if (activeEntry !== null) activeChapter = activeEntry.chapter;
   else if (activeChapter === null) {
     const fallbackId = activeChapterFallback([...chapterList]);
@@ -550,7 +570,9 @@ export function WorkspacePage() {
   // flush lifts the flag — editing stays on.
   const requestZenEntry = useCallback(() => {
     const target = activeEntryRef.current;
-    if (target === null || zenTransitionRef.current) return;
+    if (target === null || zenTransitionRef.current || sceneRestores.current.has(target.scene.id)) {
+      return;
+    }
     setSplitRequest(null);
     setZenTransition(true);
     void autosaveRef.current.flush().then(async (outcome) => {
@@ -559,7 +581,9 @@ export function WorkspacePage() {
         return;
       }
       await queryClient.invalidateQueries({ queryKey: ["scenes", target.chapter.id] });
-      setZen(true);
+      // The writer can select a different scene while the transition waits.
+      const current = activeEntryRef.current;
+      if (current !== null && !sceneRestores.current.has(current.scene.id)) setZen(true);
       setZenTransition(false);
     });
   }, []);
@@ -989,7 +1013,14 @@ export function WorkspacePage() {
     if (restored.id === (activeEntryRef.current?.scene.id ?? null)) {
       autosave.discard();
     }
-    await queryClient.cancelQueries({ queryKey: ["scenes", restored.chapter_id] });
+    // A failed cancel must not abort the landing: the restore already
+    // succeeded on the server, so the cache write and epoch bump below
+    // still run and the panel reports the landing, never a failed restore.
+    try {
+      await queryClient.cancelQueries({ queryKey: ["scenes", restored.chapter_id] });
+    } catch {
+      // Only a stale read is at stake; the invalidation below reconciles.
+    }
     queryClient.setQueryData<Scene[]>(["scenes", restored.chapter_id], (rows) =>
       rows === undefined ? rows : rows.map((row) => (row.id === restored.id ? restored : row)),
     );
@@ -1368,6 +1399,7 @@ export function WorkspacePage() {
               continuation={continuation}
               overlayOpen={overlayOpen}
               zenBusy={zenTransition}
+              restoreBusy={restoreBusy}
               inert={mobilePanel !== null}
               onSplit={handleSplit}
               {...(activeSplitRequest !== undefined ? { splitRequest: activeSplitRequest } : {})}
@@ -1381,7 +1413,8 @@ export function WorkspacePage() {
               versions={{
                 flush: autosave.flush,
                 documentVersion: autosave.documentVersion,
-                onRestored: (scene) => void handleVersionRestored(scene),
+                onRestored: handleVersionRestored,
+                runSceneRestore,
               }}
               comments={{ flush: autosave.flush }}
             />

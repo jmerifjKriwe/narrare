@@ -218,8 +218,13 @@ describe("the passage picker", () => {
     );
 
     settleAttach(reply.post("/api/writing/scenes/{scene_id}/passages", 201, PASSAGE));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "opener" }));
+    // A close that rides a settled mutation is not a sync commit: React
+    // removes the dialog in one task and runs the passive cleanup that
+    // returns focus in the next.
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "opener" }));
+    });
   });
 });
 
@@ -290,8 +295,13 @@ describe("the detach confirm", () => {
     expect(onClose).not.toHaveBeenCalled();
 
     settleDetach(reply.delete("/api/writing/scenes/{scene_id}/passages/{passage_id}", 204, undefined));
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "opener" }));
+    // A close that rides a settled mutation is not a sync commit: React
+    // removes the dialog in one task and runs the passive cleanup that
+    // returns focus in the next.
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "opener" }));
+    });
   });
 
   it("Escape pristine cancels and returns focus to the opener", async () => {

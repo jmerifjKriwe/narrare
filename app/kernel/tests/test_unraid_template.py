@@ -186,6 +186,14 @@ def test_the_secret_key_description_names_the_published_image() -> None:
     assert image in description
 
 
+def test_release_compose_publishes_only_the_app_on_loopback_by_default() -> None:
+    """An unset or empty bind address must never expose owner access to the LAN."""
+    compose: Any = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
+    services = compose["services"]
+    assert services["app"]["ports"] == ["${NARRE_BIND_IP:-127.0.0.1}:${NARRE_PORT:-8000}:8000"]
+    assert not services["postgres"].get("ports")
+
+
 def test_the_compose_default_image_is_the_published_one() -> None:
     compose: Any = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
     image = compose["services"]["app"]["image"]

@@ -66,8 +66,8 @@ function renderHistory(
     calls?: string[];
     flushOutcome?: "clean" | "saved" | "failed" | "stale";
     flushImpl?: () => Promise<"clean" | "saved" | "failed" | "stale">;
-    onRestored?: (scene: Scene) => void;
-    onRestoreBusyChange?: (busy: boolean) => void;
+    onRestored?: (scene: Scene) => void | Promise<void>;
+    runRestore?: (restore: () => Promise<void>) => Promise<void>;
   } = {},
 ) {
   const queryClient = new QueryClient({
@@ -88,9 +88,8 @@ function renderHistory(
         flush={flush}
         documentVersion={documentVersion}
         {...(props.onRestored !== undefined ? { onRestored: props.onRestored } : {})}
-        {...(props.onRestoreBusyChange !== undefined
-          ? { onRestoreBusyChange: props.onRestoreBusyChange }
-          : {})}
+        restoreBusy={false}
+        runRestore={props.runRestore ?? ((restore) => restore())}
       />
     </QueryClientProvider>,
   );
@@ -281,8 +280,8 @@ describe("the version history face", () => {
   });
 });
 
-describe("the restore busy lock (PR #1435 F2)", () => {
-  it("test_restore_busy_spans_flush_to_landing", async () => {
+describe("the workspace restore interval", () => {
+  it("runs the flush and waits for async landing inside the interval", async () => {
     answerVersions([versionRow()]);
     const restored = sceneRow({ body: "Alpha scene text.", body_version: "v-restored" });
     post.mockImplementation((async (path: string) => {
@@ -291,22 +290,25 @@ describe("the restore busy lock (PR #1435 F2)", () => {
       }
       return { data: versionRow({ id: "v-snap" }), response: { ok: true, status: 201 } };
     }) as never);
-    let resolveFlush!: (outcome: "saved") => void;
-    const busyCalls: boolean[] = [];
+    const landing = Promise.withResolvers<void>();
+    const calls: string[] = [];
     renderHistory({
-      flushImpl: () =>
-        new Promise<"saved">((resolve) => {
-          resolveFlush = resolve;
-        }),
-      onRestoreBusyChange: (busy) => busyCalls.push(busy),
+      calls,
+      runRestore: async (restore) => {
+        calls.push("acquire");
+        await restore();
+        calls.push("release");
+      },
+      onRestored: async () => {
+        calls.push("land");
+        await landing.promise;
+      },
     });
 
     fireEvent.click(await screen.findByTestId("version-restore-door"));
     fireEvent.click(await screen.findByTestId("version-restore-confirm-button"));
-    // The lock stands before the flush resolves...
-    await waitFor(() => expect(busyCalls).toEqual([true]));
-    resolveFlush("saved");
-    // ...and releases only after the restore lands.
-    await waitFor(() => expect(busyCalls).toEqual([true, false]));
+    await waitFor(() => expect(calls).toEqual(["acquire", "flush", "land"]));
+    landing.resolve();
+    await waitFor(() => expect(calls).toEqual(["acquire", "flush", "land", "release"]));
   });
 });

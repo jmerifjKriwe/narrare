@@ -158,6 +158,7 @@ function renderColumn(
     onEditTarget?: () => void;
     continuation?: Continuation;
     zenBusy?: boolean;
+    restoreBusy?: boolean;
   } = {},
 ) {
   const onRetry = props.onRetry ?? vi.fn();
@@ -181,6 +182,7 @@ function renderColumn(
       onEditTarget={onEditTarget}
       continuation={props.continuation ?? continuationOf()}
       zenBusy={props.zenBusy ?? false}
+      restoreBusy={props.restoreBusy ?? false}
     />,
   );
   return { ...utils, onRetry, onOverwrite, onBodyChange, onCreateScene, onEnterZen, onEditTarget };
@@ -476,6 +478,24 @@ describe("the ribbon", () => {
     // with the unmount (the refetched body predates them).
     const box = await screen.findByRole("textbox", { name: catalogText(de, "writing.workspace.editor.proseLabel") });
     await waitFor(() => expect(box.getAttribute("contenteditable")).toBe("false"));
+  });
+
+  it("mounts the desk editor read-only when its scene is restoring", async () => {
+    renderColumn({ restoreBusy: true });
+    const box = await screen.findByRole("textbox", {
+      name: catalogText(de, "writing.workspace.editor.proseLabel"),
+    });
+    await waitFor(() => expect(box.getAttribute("contenteditable")).toBe("false"));
+  });
+
+  it("holds the Fokus door while its scene is restoring", async () => {
+    const { onEnterZen } = renderColumn({ restoreBusy: true });
+    const ribbon = screen.getByTestId("workspace-ribbon");
+    // The door keeps its idle label but cannot open zen over a restore.
+    const door = within(ribbon).getByRole("button", { name: catalogText(de, "writing.workspace.ribbon.focus") });
+    expect(door.hasAttribute("disabled")).toBe(true);
+    fireEvent.click(door);
+    expect(onEnterZen).not.toHaveBeenCalled();
   });
 });
 

@@ -15,7 +15,6 @@ from app.capabilities.knowledge.errors import (
     RelationExistsError,
     RelationScopeError,
 )
-from app.capabilities.knowledge.repository import novel_series_id
 from app.capabilities.knowledge.schemas import RelationPatch  # noqa: TC001
 from app.capabilities.knowledge.validation import (
     validate_relation_type,
@@ -129,7 +128,8 @@ class RelationMixin(KnowledgeServiceBase):
             novel = locked_novels[volume.novel_id]
             series_id = novel.series_id if novel is not None else None
         else:
-            series_id = await novel_series_id(self.session, self.user_id, volume.novel_id)
+            novel = await self.canon.owned_novel(volume.novel_id)
+            series_id = novel.series_id if novel is not None else None
         return series_id is not None and series_id == canon.series_id
 
     async def _place_relation(

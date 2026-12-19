@@ -4,7 +4,9 @@ The init script is a string until a browser runs it, so this suite
 executes it with Node and asserts every side of the wrap: an hour+minute
 formatter answers with the pinned label whatever the formatted instant
 is, an hour-only and a date-only formatter still answer with the real
-values. A label carrying a double quote must survive too — that is
+values, and the accessor keeps the shape Playwright's clock reads: its
+getter hands out a function that still answers without the formatter as
+receiver. A label carrying a double quote must survive too — that is
 what the ``json.dumps`` escaping is for.
 """
 
@@ -20,6 +22,8 @@ import pytest
 from scripts.capture_clock import clock_init_script
 
 PROBE = """
+const engineDescriptor = Object.getOwnPropertyDescriptor(Intl.DateTimeFormat.prototype, "format");
+const engineHasGetter = typeof engineDescriptor.get === "function";
 {script}
 const pinned = new Intl.DateTimeFormat("en-US", {{
   hour: "2-digit",
@@ -48,6 +52,39 @@ const day = new Intl.DateTimeFormat("en-US", {{
 const real = day.format(new Date(2026, 11, 14));
 if (real !== "December 14, 2026") {{
   throw new Error(`date-only answered ${{JSON.stringify(real)}}`);
+}}
+// Playwright's clock reads the native prototype's `format` getter when it
+// builds its fake Intl, calls it for a formatter of its own, and invokes the
+// function it gets back WITHOUT the formatter as receiver (#1472). A value
+// where it expects a getter, or a wrapper that reads `this`, throws there.
+// The shape check only holds the engine to what it was before the wrap: the
+// script keeps a data property a data property, so an engine without the
+// getter skips the clock half instead of failing on its own shape.
+const descriptor = Object.getOwnPropertyDescriptor(Intl.DateTimeFormat.prototype, "format");
+if (engineHasGetter && typeof descriptor.get !== "function") {{
+  throw new Error("format is no longer an accessor");
+}}
+if (engineHasGetter) {{
+  const clockFormat = (formatter) => descriptor.get.call(formatter);
+  const cases = [
+    [
+      {{ hour: "2-digit", minute: "2-digit", hour12: true }},
+      new Date(2026, 11, 14, 9, 30),
+      {expected},
+    ],
+    [{{ hour: "numeric", hour12: true }}, new Date(2026, 11, 14, 9, 30), "9 AM"],
+    [
+      {{ year: "numeric", month: "long", day: "numeric" }},
+      new Date(2026, 11, 14),
+      "December 14, 2026",
+    ],
+  ];
+  for (const [options, instant, wanted] of cases) {{
+    const answer = clockFormat(new Intl.DateTimeFormat("en-US", options))(instant);
+    if (answer !== wanted) {{
+      throw new Error(`the clock wrapper answered ${{JSON.stringify(answer)}}`);
+    }}
+  }}
 }}
 """
 

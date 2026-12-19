@@ -57,10 +57,11 @@ NARRE_SECRET_KEY=<the key you generated above>
 # An embedding model can also be named here — see Embeddings below.
 # NARRE_EMBEDDING_PROVIDER=openai-compatible
 # NARRE_EMBEDDING_MODEL=...
-# A non-loopback hostname or LAN IP, or a reverse proxy, must also be named as a
-# browser origin (scheme://host[:port]; IPv6 in brackets):
-# NARRE_ALLOWED_ORIGINS=http://192.168.1.50:8000
 ```
+
+With `NARRE_BIND_IP` unset or empty, only the host's `127.0.0.1` gets the
+published port. For access from another device, read
+[Trusted LAN access](#trusted-lan-access) before starting.
 
 ```bash
 docker compose -f docker-compose.release.yml up -d
@@ -83,9 +84,30 @@ record the digest of the image built from their tag and gated before
 publication — with `docker pull ghcr.io/jmerifjkriwe/narrare@sha256:…`, and
 set `NARRE_IMAGE` to that digest. v0.6.0 and v0.6.1 record no digest.
 
-Open <http://localhost:8000> (or the port you set as `NARRE_PORT`). Two volumes
+With the defaults, open <http://localhost:8000>. Two volumes
 are created: `pgdata` holds the database, `backups` holds the dump taken before
 every schema upgrade. Both belong to you — a copy of them is a complete backup.
+
+### Trusted LAN access
+
+Narrare has no login. Anyone who can reach the port has owner access.
+First restrict the published port to trusted clients using firewall rules
+that apply to Docker traffic. Never forward this port to the internet.
+
+In `.env`, use the Docker host's actual LAN address and the exact origin
+you open in the browser. For example, with host port `8123`:
+
+```dotenv
+NARRE_BIND_IP=192.168.1.50
+NARRE_PORT=8123
+NARRE_ALLOWED_ORIGINS=http://192.168.1.50:8123,http://localhost:8123,http://127.0.0.1:8123
+```
+
+Run `docker compose -f docker-compose.release.yml up -d` and open
+`http://192.168.1.50:8123` even on the host. Verify that untrusted devices
+cannot connect. This bind replaces the loopback binding. Listing local
+origins permits browser requests from those addresses if you also serve
+them; it does not open another port or restrict network access.
 
 ## Your own database
 
@@ -115,7 +137,7 @@ server that cannot provide them, it refuses at startup and names the missing
 extension; it does not run half-configured.
 
 ```bash
-docker run -d --name narrare --restart unless-stopped -p 8000:8000 \
+docker run -d --name narrare --restart unless-stopped -p 127.0.0.1:8000:8000 \
   --add-host=host.docker.internal:host-gateway \
   -e NARRE_DB_HOST=192.168.1.10 \
   -e NARRE_DB_NAME=narrare \
@@ -126,9 +148,10 @@ docker run -d --name narrare --restart unless-stopped -p 8000:8000 \
   ghcr.io/jmerifjkriwe/narrare:latest
 ```
 
-If you reach it through a non-loopback hostname or LAN IP (for example
-`http://192.168.1.50:8000`), or a reverse proxy, add
-`-e NARRE_ALLOWED_ORIGINS=http://192.168.1.50:8000`: requests are refused
+For [trusted LAN access](#trusted-lan-access), apply the firewall restrictions
+above, replace the publish flag with `-p 192.168.1.50:8000:8000` and add
+`-e NARRE_ALLOWED_ORIGINS=http://192.168.1.50:8000` using your host's address.
+Requests are refused
 unless their Host hostname belongs to the configured origins (reads
 included), and state-changing browser requests additionally need an
 allowed `Origin`; the loopback origins
@@ -286,6 +309,15 @@ or at the host's address. That Postgres must have pgvector — the common
 
 ## Upgrading
 
+**Before upgrading a LAN installation**, set the [LAN address and browser
+origins](#trusted-lan-access) using your existing port. For a single container,
+keep the explicit LAN publish flag and origin when recreating it. If access
+was lost after upgrading, apply those settings and recreate the app.
+
+Pulling a new image alone leaves older Compose files and their all-interface
+bindings in place. Download the updated `docker-compose.release.yml` and
+reapply any [proxy changes](reverse-proxy.md) before running the commands below.
+
 The application migrates its own schema at startup, and before it applies any
 revision it writes a `pg_dump` into `/backups`. Nothing else is required:
 
@@ -296,12 +328,12 @@ docker compose -f docker-compose.release.yml up -d
 
 A single container is **recreated, not restarted**: `docker restart` keeps the
 old image and its environment, so it does not upgrade. Pull, remove and run it
-again with the flags it already had:
+again with your settings. This example publishes only on loopback:
 
 ```bash
 docker pull ghcr.io/jmerifjkriwe/narrare:latest
 docker rm -f narrare
-docker run -d --name narrare --restart unless-stopped -p 8000:8000 \
+docker run -d --name narrare --restart unless-stopped -p 127.0.0.1:8000:8000 \
   --add-host=host.docker.internal:host-gateway \
   -e NARRE_DB_HOST=… \
   -e NARRE_DB_NAME=narrare \

@@ -31,6 +31,7 @@ from app.kernel.contracts.voice_profile import (
     apply_voice_changes,
     validate_subject_fields,
 )
+from app.kernel.db.sqlstate import foreign_key_constraint
 from app.kernel.updates.constants import UPDATE_CHECK_INTERVAL_DEFAULT
 
 if TYPE_CHECKING:
@@ -200,16 +201,15 @@ class SettingsService:
             try:
                 async with self.session.begin_nested():
                     await self.session.flush()
-            except IntegrityError:
-                # A concurrent first PATCH created the scope's row between
-                # the read above and this insert (the author partial
-                # uniques): roll the failed flush back, and the winner —
-                # committed, hence visible to the re-read — takes the
-                # update below instead of a 500. The character seam's
-                # recovery, on the author scope.
+            except IntegrityError as error:
+                # Roll back the failed flush before looking for the winner
+                # of a concurrent first PATCH. The novel may also have
+                # been deleted since the ownership check.
                 await self.session.rollback()
                 row = await self.voice_profiles.by_author_scope(novel_id)
                 if row is None:
+                    if foreign_key_constraint(error) == "fk_voice_profiles_novel_id_novels":
+                        raise AuthorVoiceProfileNotFoundError("novel not found") from None
                     raise
             else:
                 row = candidate

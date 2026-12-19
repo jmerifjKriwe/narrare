@@ -12,9 +12,16 @@ the one fixed label, while date-only and relative formatting keep their
 real values. The wrap reads the property descriptor first: on current
 engines ``format`` is an accessor whose getter throws off-prototype, so
 the original is captured per formatter through that getter and the
-property is redefined with ``Object.defineProperty``. The module imports
-nothing but the standard library, so both callers can use it without an
-import cycle.
+property is redefined with ``Object.defineProperty``. The redefinition
+keeps the engine's shape — an accessor stays an accessor with a getter,
+a data property stays one: Playwright's clock reads the getter of the
+native prototype to wrap ``Intl.DateTimeFormat`` for its own formatters,
+and a value where it expects a getter breaks its install (the interview
+capture's masked ``TypeError``, #1472). The function a getter hands out
+is called without the formatter as receiver, so it closes over the
+formatter instead of reading ``this``. The module imports nothing but
+the standard library, so both callers can use it without an import
+cycle.
 """
 
 from __future__ import annotations
@@ -34,18 +41,31 @@ def clock_init_script(label: str) -> str:
         "const proto = Intl.DateTimeFormat.prototype;"
         "const desc = Object.getOwnPropertyDescriptor(proto, 'format');"
         "if (desc === undefined) return;"
-        "const getOriginal = desc.get"
-        "? (formatter) => desc.get.call(formatter)"
-        ": (formatter) => desc.value;"
         f"const label = {pinned};"
-        "const wrapped = function (...parts) {"
-        "const options = proto.resolvedOptions.call(this);"
+        "const answer = (formatter, original, parts) => {"
+        "const options = proto.resolvedOptions.call(formatter);"
         "if (options.hour !== undefined && options.minute !== undefined) {"
         "return label;"
         "}"
-        "return getOriginal(this).apply(this, parts);"
+        "return original.apply(formatter, parts);"
         "};"
+        "if (desc.get) {"
         "Object.defineProperty(proto, 'format', {"
-        "value: wrapped, writable: true, enumerable: true, configurable: true});"
+        "get() {"
+        "const formatter = this;"
+        "const original = desc.get.call(formatter);"
+        "return (...parts) => answer(formatter, original, parts);"
+        "},"
+        "enumerable: desc.enumerable,"
+        "configurable: desc.configurable,"
+        "});"
+        "} else {"
+        "Object.defineProperty(proto, 'format', {"
+        "value: function (...parts) { return answer(this, desc.value, parts); },"
+        "writable: true,"
+        "enumerable: desc.enumerable,"
+        "configurable: desc.configurable,"
+        "});"
+        "}"
         "})();"
     )

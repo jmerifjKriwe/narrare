@@ -206,18 +206,21 @@ describe("series-tier writes invalidate the whole entities family (fix round 1, 
     expect(afterCanonDelete[0]!.state.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(["series", SERIES])?.isInvalidated).toBe(true);
 
-    // A plain volume-row delete touches only its own novel's list.
+    // A plain volume-row delete touches only its own novel's list: the
+    // warm series family stands beside it, untouched by the delete.
     queryClient.clear();
+    queryClient.setQueryData(["series", SERIES], { id: SERIES });
     warmVol2([row({ id: "e9", name: "Gamma" })]);
     const vol2Again = renderHook(() => useEntitiesQuery(VOL2), { wrapper });
     await waitFor(() => expect(vol2Again.result.current.isSuccess).toBe(true));
     vol2Again.unmount();
+    expect(queryClient.getQueryState(["series", SERIES])?.isInvalidated).toBe(false);
     const removeVolume = renderHook(() => useDeleteEntity(VOL2), { wrapper });
     await removeVolume.result.current.mutateAsync("e9");
     const afterVolumeDelete = queryClient.getQueryCache().findAll({ queryKey: ["knowledge", "entities", VOL2] });
     expect(afterVolumeDelete).toHaveLength(1);
     expect(afterVolumeDelete[0]!.state.isInvalidated).toBe(true);
-    expect(queryClient.getQueryState(["series", SERIES])).toBeUndefined();
+    expect(queryClient.getQueryState(["series", SERIES])?.isInvalidated).toBe(false);
   });
 
   it("an overlay create stales the novel relations key (HeyDeer H6)", async () => {
