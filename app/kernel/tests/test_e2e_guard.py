@@ -834,3 +834,167 @@ def test_lock_is_held_unavailable_guard_counts_held(tmp_path: Path) -> None:
     guard_file = tmp_path / "guard-file"
     guard_file.write_text("not a dir", encoding="utf-8")
     assert lock_is_held(environ={"NARRE_E2E_GUARD_DIR": str(guard_file)}) is True
+
+
+# --- record ownership --------------------------------------------------------
+
+
+def test_record_owns_group_requires_env_and_api_markers(env: dict[str, str]) -> None:
+    api = _record(run_id="run-1", kind="api", marker="uvicorn", port=8100, pid=10, pgid=10)
+    env_hit = "\x00" + e2e_guard.RUN_ID_ENV + "=run-1\x00"
+
+    def owns(members: list[tuple[str, str]]) -> bool:
+        return e2e_guard.record_owns_group(api, read_group_members=lambda _pgid: members)
+
+    assert owns([("uvicorn app.api.main:app --port 8100", env_hit)]) is True
+    assert owns([("uvicorn app.api.main:app --port 8100", "\x00OTHER=1\x00")]) is False
+    # an api record additionally needs its marker and port on the cmdline
+    assert owns([("uvicorn app.api.main:app --port 9999", env_hit)]) is False
+    assert owns([]) is False
+    web = _record(run_id="run-1", kind="web", marker="vite", port=3100, pid=11, pgid=11)
+    assert (
+        e2e_guard.record_owns_group(web, read_group_members=lambda _pgid: [("vite", env_hit)])
+        is True
+    )
+
+
+# --- run-group scan ----------------------------------------------------------
+
+
+def test_scan_run_groups_finds_only_the_named_run(tmp_path: Path) -> None:
+    """A real /proc scan: only groups whose member carries the run id match."""
+    clean_env = {k: v for k, v in os.environ.items() if k != e2e_guard.RUN_ID_ENV}
+    ours = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(30)"],
+        env={**clean_env, e2e_guard.RUN_ID_ENV: "scan-run-1"},
+        start_new_session=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    other = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(30)"],
+        env=clean_env,
+        start_new_session=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        found = e2e_guard.scan_run_groups("scan-run-1", exclude=(os.getpgid(0),))
+        assert found is not None
+        assert ours.pid in found
+        assert other.pid not in found
+        assert e2e_guard.scan_run_groups("scan-run-absent", exclude=(os.getpgid(0),)) == []
+    finally:
+        for proc in (ours, other):
+            proc.kill()
+            proc.wait(timeout=10)
+
+
+def test_scan_run_groups_excludes_named_groups(tmp_path: Path) -> None:
+    clean_env = {k: v for k, v in os.environ.items() if k != e2e_guard.RUN_ID_ENV}
+    ours = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(30)"],
+        env={**clean_env, e2e_guard.RUN_ID_ENV: "scan-run-2"},
+        start_new_session=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        assert e2e_guard.scan_run_groups("scan-run-2", exclude=(ours.pid,)) == []
+    finally:
+        ours.kill()
+        ours.wait(timeout=10)
+
+
+def test_record_ownership_zombie_member_is_unknown() -> None:
+    """A member whose environ is unreadable (a zombie) is unknown, not foreign.
+
+    The old boolean read an empty environ as confirmed-foreign, which let a
+    record be forgotten while a group member could not be identified at all.
+    """
+    proc = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(30)"],
+        start_new_session=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    proc.kill()  # dead, deliberately not reaped: a zombie until we wait()
+    try:
+        # the SIGKILL must have taken effect before the ownership read: wait
+        # for the zombie state (or the reaped path) to be observable, never
+        # an unconditional sleep
+        deadline = time.monotonic() + 10.0
+        while time.monotonic() < deadline:
+            try:
+                state = (
+                    Path(f"/proc/{proc.pid}/stat")
+                    .read_text(encoding="utf-8")
+                    .rsplit(")", 1)[1]
+                    .split()[0]
+                )
+            except OSError, IndexError:
+                break  # already reaped: the member is gone, which also reads unknown
+            if state == "Z":
+                break
+            time.sleep(0.05)
+        record = _record(
+            run_id="run-zombie",
+            kind="web",
+            marker="vite",
+            port=3100,
+            pid=proc.pid,
+            pgid=proc.pid,
+        )
+        assert e2e_guard.record_ownership(record) is None  # unknown: fail closed
+        assert e2e_guard.record_owns_group(record) is False  # the bool stays bool
+    finally:
+        proc.wait(timeout=10)
+
+
+def test_group_matches_run_id_tri_state(tmp_path: Path) -> None:
+    """True / False / None per member readability: None never reads foreign."""
+    clean_env = {k: v for k, v in os.environ.items() if k != e2e_guard.RUN_ID_ENV}
+    ours = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(30)"],
+        env={**clean_env, e2e_guard.RUN_ID_ENV: "tri-run"},
+        start_new_session=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    foreign = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(30)"],
+        env=clean_env,
+        start_new_session=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    zombie = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(30)"],
+        env={**clean_env, e2e_guard.RUN_ID_ENV: "tri-run"},
+        start_new_session=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    zombie.kill()  # SIGKILL, deliberately not reaped: zombie-only group
+    deadline = time.monotonic() + 10.0
+    while time.monotonic() < deadline:
+        try:
+            state = (
+                Path(f"/proc/{zombie.pid}/stat").read_text(encoding="utf-8").rsplit(")", 1)[1]
+            ).split()[0]
+        except OSError, IndexError:
+            break  # reaped early: the None case still holds via no readable member
+        if state == "Z":
+            break
+        time.sleep(0.05)
+    try:
+        assert e2e_guard.group_matches_run_id(ours.pid, "tri-run") is True
+        assert e2e_guard.group_matches_run_id(foreign.pid, "tri-run") is False
+        assert e2e_guard.group_matches_run_id(zombie.pid, "tri-run") is None
+        assert e2e_guard.group_matches_run_id(ours.pid, "other-run") is False
+    finally:
+        for proc in (ours, foreign, zombie):
+            with contextlib.suppress(Exception):
+                proc.kill()
+            with contextlib.suppress(Exception):
+                proc.wait(timeout=10)
