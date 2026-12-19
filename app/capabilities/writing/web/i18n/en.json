@@ -397,6 +397,7 @@
   "writing.shelf.menu.error.restore": "The book could not be restored — nothing lost.",
   "writing.shelf.menu.export": "Export",
   "writing.shelf.menu.export.docx": "Word (DOCX)",
+  "writing.shelf.menu.export.epub": "ePub book (EPUB)",
   "writing.shelf.menu.export.zip": "Narrare archive (ZIP)",
   "writing.shelf.menu.lastExport": "Last export:",
   "writing.shelf.menu.restore": "Restore",

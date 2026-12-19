@@ -3146,7 +3146,7 @@
         "type": "object"
       },
       "ExportRequest": {
-        "description": "One export: into a directory on disk, or as a download in one format.\n\nPath mode stays archive-only; the download modes are ZIP and the foreign\nmanuscript formats. A download mode whose writer has not landed yet is\nrefused by name at the service, never answered with a server error.",
+        "description": "One export: into a directory on disk, or as a download in one format.\n\nPath mode stays archive-only; the download modes are ZIP and the foreign\nmanuscript formats. A download mode without a writer is refused by name\nat the service, never answered with a server error.",
         "properties": {
           "mode": {
             "enum": [
@@ -20206,7 +20206,7 @@
     },
     "/api/writing/novels/{novel_id}/export": {
       "post": {
-        "description": "Export an owned novel as a ZIP or DOCX download or into a directory on disk.\n\nA download answer carries Content-Disposition: attachment named after the\ntitle's slug with the format's extension; the path answer is the receipt:\nwhere it went and how much. Respond with HTTP 404 for an absent or\nunowned novel, HTTP 409 when the target exists and is non-empty, or\nHTTP 422 naming the field for a missing, unwritable or file target path\nor a download mode that is not available yet.",
+        "description": "Export an owned novel as a ZIP, DOCX or ePub download or into a directory on disk.\n\nA download answer carries Content-Disposition: attachment named after the\ntitle's slug with the format's extension; the path answer is the receipt:\nwhere it went and how much. Respond with HTTP 404 for an absent or\nunowned novel, HTTP 409 when the target exists and is non-empty, or\nHTTP 422 naming the field for a missing, unwritable or file target path\nor a download mode without a writer, or — with the kernel's coded\nrefusal — a novel the format cannot render (an ePub with no chapters).",
         "operationId": "export_novel_api_writing_novels__novel_id__export_post",
         "parameters": [
           {
@@ -20233,6 +20233,12 @@
         "responses": {
           "200": {
             "content": {
+              "application/epub+zip": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ExportDone"
@@ -20251,7 +20257,7 @@
                 }
               }
             },
-            "description": "Path receipt (JSON), or ZIP/DOCX bytes with their download name"
+            "description": "Path receipt (JSON), or ZIP/DOCX/ePub bytes with their download name"
           },
           "404": {
             "content": {
@@ -20284,7 +20290,7 @@
                 }
               }
             },
-            "description": "A missing, unwritable or file target path, or a download mode that is not available yet — named in `detail[].loc`"
+            "description": "A missing, unwritable or file target path, or a download mode without a writer — named in `detail[].loc`; or a novel the format cannot render (an ePub novel with no chapters), named by `detail.code`"
           }
         },
         "summary": "Export Novel",

@@ -29,7 +29,8 @@
  * re-runs the action; an archive retry reopens its confirm first, clears the
  * notice and dispatches nothing until that confirm acts (#1015). Export
  * expands the format list under its row (the export-formats draft, Panel
- * A: ZIP, then DOCX; ePub/PDF join with their writers); choosing a format
+ * A: ZIP, DOCX, ePub — the EXPORT_FORMATS table; PDF joins with its
+ * writer); choosing a format
  * runs it with the Export row itself busy/disabled and the list closed
  * (Panel B), the menu stays open so the meta refetches, and the file lands
  * through the browser's download seam.
@@ -59,7 +60,14 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { Novel } from "@shell/lib/api/client";
 import { formatDate } from "@shell/lib/format";
 import { useTranslation } from "@shell/lib/i18n";
-import { useArchiveNovel, useDuplicateNovel, useExportNovel } from "./writingQuery";
+import {
+  EXPORT_FORMATS,
+  exportAction,
+  useArchiveNovel,
+  useDuplicateNovel,
+  useExportNovel,
+  type ExportAction,
+} from "./writingQuery";
 import { Icon, type IconName } from "@shell/ui/icons";
 import { FOCUS } from "@shell/ui/card";
 import { Menu, type MenuEntry } from "@shell/ui/menu";
@@ -67,10 +75,16 @@ import { Menu, type MenuEntry } from "@shell/ui/menu";
 /** The meta line's date face — the draft's „14. Feb. 2026" grammar. */
 const DATE_OPTS = { day: "numeric", month: "short", year: "numeric" } as const;
 
-/** The actions; archive and restore share the one PATCH. Export splits by
- *  format (ZIP/DOCX today; ePub/PDF join when their writers land) - the
- *  expander row itself only opens the format list (draft Panel A). */
-type Action = "duplicate" | "export-zip" | "export-docx" | "archive" | "restore";
+/** A quick-menu action. The export formats are the one table in
+ *  writingQuery (EXPORT_FORMATS) — each contributes its `export-<format>`
+ *  action here; the expander row itself only opens the format list (draft
+ *  Panel A). Archive and restore share the one PATCH. */
+type Action = "duplicate" | ExportAction | "archive" | "restore";
+
+/** The table's actions are the quick menu's export family; the guard keeps
+ *  the format rows one branch in the dispatch and the walk's classes. */
+const isExportAction = (action: Action): action is ExportAction =>
+  EXPORT_FORMATS.some((row) => exportAction(row.mode) === action);
 
 /**
  * Hand a blob to the browser as a download: a temporary anchor with the
@@ -194,10 +208,14 @@ export function ShelfQuickMenu({
         },
         onError: fail,
       });
-    } else if (action === "export-zip" || action === "export-docx") {
+    } else if (isExportAction(action)) {
+      // The table defines every ExportAction, so the row is always found;
+      // the guard is the checker's, never a runtime path.
+      const row = EXPORT_FORMATS.find((candidate) => exportAction(candidate.mode) === action);
+      if (row === undefined) return;
       setFormatsOpen(false);
       exportNovel.mutate(
-        { novelId: novel.id, format: action === "export-docx" ? "docx" : "zip" },
+        { novelId: novel.id, format: row.mode },
         {
           onSuccess: (data) => {
             downloadBlob(data.blob, data.filename);
@@ -221,13 +239,17 @@ export function ShelfQuickMenu({
     }
   }
 
-  const errorKey = {
-    duplicate: "writing.shelf.menu.error.duplicate",
-    "export-zip": "writing.shelf.menu.error.export",
-    "export-docx": "writing.shelf.menu.error.export",
-    archive: "writing.shelf.menu.error.archive",
-    restore: "writing.shelf.menu.error.restore",
-  } as const;
+  /** Where a refusal's loss-free line reads: every export format (the
+   *  EXPORT_FORMATS table) shares the one export line, the rest map their
+   *  own. */
+  const errorKeyOf = (action: Action) =>
+    isExportAction(action)
+      ? "writing.shelf.menu.error.export"
+      : ({
+          duplicate: "writing.shelf.menu.error.duplicate",
+          archive: "writing.shelf.menu.error.archive",
+          restore: "writing.shelf.menu.error.restore",
+        } as const)[action];
 
   /** The clamped horizontal anchor for every popover surface (menu,
    *  confirm, error notice) — they share the trigger's wrapper. */
@@ -235,7 +257,7 @@ export function ShelfQuickMenu({
 
   const staged = stagedKey !== null;
   const busyAny = busy !== null;
-  const exportBusy = busy === "export-zip" || busy === "export-docx";
+  const exportBusy = busy !== null && isExportAction(busy);
 
   /** One action row's label face — the draft's label geometry: the tone's
    *  icon span, then the label (the busy swap is the entry's busyLabel:
@@ -297,24 +319,14 @@ export function ShelfQuickMenu({
       onSelect: () => setFormatsOpen((open) => !open),
     },
     ...(formatsOpen && !exportBusy
-      ? [
-          {
-            key: "export-zip",
-            label: rowLabel("archive", "text-muted", t("writing.shelf.menu.export.zip")),
-            meta: <Icon name="export" size={14} />,
-            disabled: busyAny,
-            keepOpenOnSelect: true,
-            onSelect: () => run("export-zip"),
-          },
-          {
-            key: "export-docx",
-            label: rowLabel("document", "text-muted", t("writing.shelf.menu.export.docx")),
-            meta: <Icon name="export" size={14} />,
-            disabled: busyAny,
-            keepOpenOnSelect: true,
-            onSelect: () => run("export-docx"),
-          },
-        ]
+      ? EXPORT_FORMATS.map((row) => ({
+          key: exportAction(row.mode),
+          label: rowLabel(row.icon, "text-muted", t(row.labelKey)),
+          meta: <Icon name="export" size={14} />,
+          disabled: busyAny,
+          keepOpenOnSelect: true,
+          onSelect: () => run(exportAction(row.mode)),
+        }))
       : []),
     archived
       ? {
@@ -410,9 +422,17 @@ export function ShelfQuickMenu({
           // Draft Panel A: the format rows sit indented in the container
           // tone under the opened Export row (the flat Menu rows carry the
           // strip's face; no wrapper div exists between them).
-          if (key === "export-zip" || key === "export-docx") {
+          const index = EXPORT_FORMATS.findIndex((row) => exportAction(row.mode) === key);
+          if (index !== -1) {
+            // The strip's rules ride the table's position: the first row
+            // carries the top rule, the last the bottom, any count works.
+            const edgeClass = [
+              index === 0 ? "border-t border-rule" : "",
+              index === EXPORT_FORMATS.length - 1 ? "border-b border-rule" : "",
+            ]
+              .filter(Boolean)
+              .join(" ");
             const stateClass = disabled ? "opacity-40" : "";
-            const edgeClass = key === "export-zip" ? "border-t border-rule" : "border-b border-rule";
             return `ml-3 flex w-[calc(100%-0.75rem)] items-center gap-2.5 rounded-[var(--radius-sm)] ${edgeClass} bg-surface-container-low px-2.5 py-1.5 text-left text-meta text-foreground transition-colors hover:bg-surface-container ${stateClass} ${disabled ? "cursor-not-allowed" : ""} ${FOCUS}`;
           }
           const toneClass =
@@ -471,7 +491,7 @@ export function ShelfQuickMenu({
               <Icon name="warning" size={14} />
             </span>
             <div className="flex-1">
-              <p className="text-meta leading-tight text-foreground">{t(errorKey[error])}</p>
+              <p className="text-meta leading-tight text-foreground">{t(errorKeyOf(error))}</p>
               <button
                 type="button"
                 onClick={() => {

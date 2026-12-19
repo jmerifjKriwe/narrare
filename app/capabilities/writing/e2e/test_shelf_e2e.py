@@ -15,7 +15,8 @@ and the database assertions are the honest check: the screen and the row
 must agree. Search answers titles, genres and figures; the lead answers the
 same filter as the grid, so a non-matching hero hides and the count spans
 both (#1013); the facets compose OR within a group and AND across; duplicate
-copies the book; export lands a ZIP and stamps the menu; archive leaves and
+copies the book; export lands the ZIP and the ePub and stamps the menu;
+archive leaves and
 returns through the confirm, whose retry reopens it without dispatching
 (#1015); the hero's own menu archives the hero
 and the next active book leads (#863); the new-book dialog creates the hero
@@ -47,10 +48,11 @@ import json
 import re
 import time
 import zipfile
-from typing import TYPE_CHECKING, TypedDict
+from typing import TYPE_CHECKING, Any, TypedDict, cast
 
 import pytest
 from docx import Document
+from ebooklib import epub
 from playwright.sync_api import Page, Route, expect
 
 from app.capabilities.writing.e2e.helpers import (
@@ -84,6 +86,10 @@ if TYPE_CHECKING:
 pytestmark = [pytest.mark.e2e, pytest.mark.timeout(240)]
 
 BASE = WEB_URL
+
+_READ_EPUB = cast("Any", epub.read_epub)  # pyright: ignore[reportUnknownMemberType]
+"""ebooklib's reader names its first parameter nowhere (reader.py:485); one
+cast alias at this import site, the epub writer test's convention."""
 
 # The shelf's German face (de-DE context, pinned in app/capabilities/conftest.py).
 SHELF_TITLE = t("writing.shelf.title")
@@ -642,6 +648,52 @@ def test_export_lands_the_docx_and_stamps_the_menu(
             headings.append((name, paragraph.text))
     assert headings == [("Heading 1", "Der erste Schnee"), ("Heading 2", "Erste Szene")]
     assert any("Silbe0" in paragraph.text for paragraph in document.paragraphs)
+
+    # The menu stays open and the export trace is on the row, set by the
+    # export alone.
+    expect(menu).to_be_visible()
+    row = get_novel(str(novel["id"]))
+    assert row["last_exported_at"] is not None
+    assert_accessible(page)
+
+
+def test_export_lands_the_epub_and_stamps_the_menu(
+    page: Page, installed: Stack, tmp_path: Path
+) -> None:
+    """ePub downloads the real EPUB 3 book - dc:title the novel, the spine
+    the chapter order, Heading 1 the chapter and Heading 2 the titled
+    scene - named after the title's slug, and the receipt stamps the row
+    like the ZIP delivery does. The re-parse is ebooklib, a reader
+    independent of the writer."""
+    novel = create_novel(KLANG, genre=KLANG_GENRE, blurb=KLANG_BLURB, target_words=80000)
+    chapter = create_chapter(str(novel["id"]), "Der erste Schnee")
+    write_scene(str(chapter["id"]), word_body(12), title="Erste Szene")
+    create_novel(WINTERHAUS)  # the hero; Klang stands in the grid with its menu
+
+    _goto_shelf(page)
+    menu = _open_card_menu(page, KLANG)
+
+    # Export expands the format list first (draft Panel A); ePub is its row.
+    menu.get_by_role("button", name=t("writing.shelf.menu.export")).click()
+    with page.expect_download() as download_info:
+        menu.get_by_role("button", name=t("writing.shelf.menu.export.epub")).click()
+    download = download_info.value
+    assert download.suggested_filename == "der-klang-des-eises.epub"
+
+    # The artifact is the real book: reopened with ebooklib in-test, its
+    # metadata and spine are the novel's, the chapter text is on the page.
+    artifact = tmp_path / "der-klang-des-eises.epub"
+    download.save_as(artifact)
+    book = _READ_EPUB(io.BytesIO(artifact.read_bytes()))
+    assert book.get_metadata("DC", "title")[0][0] == KLANG
+    spine = [idref for idref, _linear in book.spine]
+    assert len(spine) == 1
+    chapter_doc = book.get_item_with_id(spine[0])
+    assert chapter_doc is not None
+    content = chapter_doc.get_content().decode()
+    assert "<h1>Der erste Schnee</h1>" in content
+    assert "<h2>Erste Szene</h2>" in content
+    assert "Silbe0" in content
 
     # The menu stays open and the export trace is on the row, set by the
     # export alone.

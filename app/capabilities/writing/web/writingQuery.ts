@@ -190,8 +190,44 @@ export function useDuplicateNovel(): UseMutationResult<Novel, Error, string> {
  *  name the Content-Disposition proposed — or a neutral fallback. */
 export type ExportDownload = { blob: Blob; filename: string };
 
-/** A download format the shelf offers; ZIP stays the default. */
-export type ExportFormat = "zip" | "docx";
+/**
+ * The export formats the shelf offers, one row each — the menu's one table
+ * of format knowledge (draft Panel A): the API mode, the row's catalog
+ * label, its icon face and the download name if the server names none.
+ * ZIP stays the default (the first row); ePub joined with its writer, PDF
+ * follows with Task 5's. The quick-menu action key derives from the mode
+ * (exportAction), so the mode is the only name the table carries.
+ */
+export const EXPORT_FORMATS = [
+  {
+    mode: "zip",
+    labelKey: "writing.shelf.menu.export.zip",
+    icon: "archive",
+    fallback: "export.zip",
+  },
+  {
+    mode: "docx",
+    labelKey: "writing.shelf.menu.export.docx",
+    icon: "document",
+    fallback: "export.docx",
+  },
+  {
+    mode: "epub",
+    labelKey: "writing.shelf.menu.export.epub",
+    icon: "menuBook",
+    fallback: "export.epub",
+  },
+] as const;
+
+/** A download format the shelf offers. */
+export type ExportFormat = (typeof EXPORT_FORMATS)[number]["mode"];
+
+/** A quick-menu export action: `export-<format>`, one per table row. */
+export type ExportAction = `export-${ExportFormat}`;
+
+/** The action key of one format — derived, never a second column to keep
+ *  in step with the mode. */
+export const exportAction = (mode: ExportFormat): ExportAction => `export-${mode}`;
 
 /** The name inside `attachment; filename="…"`, when the header carries one. */
 function filenameFromDisposition(header: string | null): string | null {
@@ -231,7 +267,9 @@ export function useExportNovel(): UseMutationResult<
         blob: data as unknown as Blob,
         filename:
           filenameFromDisposition(response.headers.get("content-disposition")) ??
-          (format === "docx" ? "export.docx" : "export.zip"),
+          // The table carries the mode, so the row is always found; the
+          // default names ZIP, the format the shelf offers first.
+          (EXPORT_FORMATS.find((row) => row.mode === format)?.fallback ?? EXPORT_FORMATS[0].fallback),
       };
     },
     onSuccess: () => {

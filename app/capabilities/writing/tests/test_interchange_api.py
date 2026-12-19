@@ -12,10 +12,12 @@ import struct
 import zipfile
 from datetime import datetime
 from pathlib import Path
+from typing import Any, cast
 from uuid import UUID, uuid4
 
 import pytest
 from docx import Document
+from ebooklib import epub
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import delete, text
 from starlette.datastructures import UploadFile
@@ -38,6 +40,9 @@ from app.kernel.interchange import (
 pytestmark = pytest.mark.timeout(60)
 
 OTHER_USER = UUID("00000000-0000-0000-0000-000000000002")
+_READ_EPUB = cast("Any", epub.read_epub)  # pyright: ignore[reportUnknownMemberType]
+"""ebooklib's reader names its first parameter nowhere (reader.py:485); one
+cast alias at this import site, the epub writer test's convention."""
 
 
 def _client() -> AsyncClient:
@@ -149,6 +154,82 @@ async def test_export_docx_answers_word_bytes_with_chapter_heading() -> None:
         assert headings == [("Heading 1", "Erstes Kapitel")]
 
 
+async def test_export_epub_answers_epub_bytes_with_chapter_headings() -> None:
+    """mode=epub answers the EPUB media type named <slug>.epub; the bytes
+    reopen as a book whose spine is the chapter (D10 mirror)."""
+    async with _client() as client:
+        novel_id = await _create_novel(client, "Der Nebel", chapter="Erstes Kapitel")
+
+        response = await client.post(
+            f"/api/writing/novels/{novel_id}/export", json={"mode": "epub"}
+        )
+
+        assert response.status_code == 200
+        assert response.headers["content-type"] == "application/epub+zip"
+        assert response.headers["content-disposition"] == 'attachment; filename="der-nebel.epub"'
+        book = _READ_EPUB(io.BytesIO(response.content))
+        assert book.get_metadata("DC", "title") == [("Der Nebel", {})]
+        spine = [idref for idref, _linear in book.spine]
+        assert len(spine) == 1
+        chapter = book.get_item_with_id(spine[0])
+        assert chapter is not None
+        assert "<h1>Erstes Kapitel</h1>" in chapter.get_content().decode()
+
+
+async def test_a_failing_epub_writer_stamps_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A rendering error leaves the trace NULL: the stamp follows the bytes,
+    never precedes them (the docx writer's own pin)."""
+
+    def failing_writer(archive: object) -> bytes:
+        raise RuntimeError("render failed")
+
+    monkeypatch.setattr("app.capabilities.writing.interchange.write_epub", failing_writer)
+    async with _client() as client:
+        novel_id = await _create_novel(client, "Der Nebel", chapter="Erstes Kapitel")
+
+        with pytest.raises(RuntimeError, match="render failed"):
+            # The ASGI transport carries the unhandled error to the test
+            # instead of a 500 body — the row's truth is what the test pins.
+            await client.post(f"/api/writing/novels/{novel_id}/export", json={"mode": "epub"})
+
+        after = await client.get(f"/api/writing/novels/{novel_id}")
+        assert after.json()["last_exported_at"] is None
+
+
+async def test_a_chapter_less_epub_export_is_refused_by_name_and_stamps_nothing() -> None:
+    """A novel with no chapters has no valid EPUB book (the spine needs at
+    least one document): the kernel refuses by name and the capability
+    answers its coded 422 — no stub book, no export trace."""
+    async with _client() as client:
+        novel_id = await _create_novel(client, "Der Nebel")
+
+        refused = await client.post(f"/api/writing/novels/{novel_id}/export", json={"mode": "epub"})
+
+        assert refused.status_code == 422, refused.text
+        detail = refused.json()["detail"]
+        assert detail["code"] == "archive_invalid"
+        assert detail["file"] == "<epub>"
+
+        after = await client.get(f"/api/writing/novels/{novel_id}")
+        assert after.json()["last_exported_at"] is None
+
+
+async def test_epub_export_records_the_timestamp() -> None:
+    """An ePub export leaves the same trace as the ZIP delivery."""
+    async with _client() as client:
+        novel_id = await _create_novel(client, "Der Nebel", chapter="Erstes Kapitel")
+        before = await client.get(f"/api/writing/novels/{novel_id}")
+        assert before.json()["last_exported_at"] is None
+
+        exported = await client.post(
+            f"/api/writing/novels/{novel_id}/export", json={"mode": "epub"}
+        )
+        assert exported.status_code == 200
+
+        after = await client.get(f"/api/writing/novels/{novel_id}")
+        assert after.json()["last_exported_at"] is not None
+
+
 async def test_docx_export_records_the_timestamp() -> None:
     """A DOCX export leaves the same trace as the ZIP delivery."""
     async with _client() as client:
@@ -186,19 +267,17 @@ async def test_a_failing_docx_writer_stamps_nothing(monkeypatch: pytest.MonkeyPa
 
 
 async def test_unwired_export_modes_refuse_by_named_mode_and_stamp_nothing() -> None:
-    """ePub/PDF writers land in later tasks; until then the widened mode is a
-    named 422 on mode - never a 500, and no export trace is written."""
+    """A download mode without a writer is a named 422 on mode - never a 500,
+    and no export trace is written. PDF's writer lands in Task 5; the pin
+    stays on it, whatever the menu carries."""
     async with _client() as client:
         novel_id = await _create_novel(client, "Der Nebel")
 
-        for mode in ("epub", "pdf"):
-            refused = await client.post(
-                f"/api/writing/novels/{novel_id}/export", json={"mode": mode}
-            )
-            assert refused.status_code == 422, (mode, refused.text)
-            detail = refused.json()["detail"]
-            assert ["body", "mode"] in [entry["loc"] for entry in detail]
-            assert mode in detail[0]["msg"]
+        refused = await client.post(f"/api/writing/novels/{novel_id}/export", json={"mode": "pdf"})
+        assert refused.status_code == 422, refused.text
+        detail = refused.json()["detail"]
+        assert ["body", "mode"] in [entry["loc"] for entry in detail]
+        assert "pdf" in detail[0]["msg"]
 
         after = await client.get(f"/api/writing/novels/{novel_id}")
         assert after.json()["last_exported_at"] is None

@@ -30,6 +30,7 @@ from app.kernel.interchange import (
     serialize_archive,
     write_directory,
     write_docx,
+    write_epub,
     zip_bytes,
 )
 from app.kernel.interchange import engine as interchange_engine
@@ -64,9 +65,9 @@ class InterchangeMixin(WritingServiceBase):
         """Export one owned novel as a download (ZIP/foreign) or to a directory.
 
         The download modes share the engine build_novel_archive reading; the
-        ZIP serializes it, DOCX renders it. A mode whose writer has not landed
-        yet refuses by named field here, before any read, so an unwired
-        format is a 422, never a 500.
+        ZIP serializes it, the foreign writers (DOCX, ePub) render it. A
+        download mode without a writer refuses by named field here, before
+        any read, so it is a 422, never a 500.
 
         `zip` returns the title's slug and the deterministic ZIP bytes; `path`
         writes the archive to the target — refusing an existing non-empty
@@ -80,18 +81,25 @@ class InterchangeMixin(WritingServiceBase):
         succeeded — each download commits the stamp before its bytes are
         returned — so a refused or failed export sets nothing.
         """
-        if mode in ("epub", "pdf"):
-            raise FieldRefusedError(("mode",), f'export mode "{mode}" is not available yet')
+        if mode == "pdf":
+            raise FieldRefusedError(("mode",), f'export mode "{mode}" has no writer')
         try:
             slug, archive = await interchange_engine.build_novel_archive(
                 self.session, self.user_id, novel_id
             )
         except interchange_engine.NovelNotFoundError:
             raise NotFoundError("novel not found") from None
-        if mode == "docx":
+        if mode in ("docx", "epub"):
             # The render is seconds-scale sync work on a big book; off the
             # event loop, so unrelated requests keep moving while it runs.
-            payload = await asyncio.to_thread(write_docx, archive)
+            writer = write_docx if mode == "docx" else write_epub
+            try:
+                payload = await asyncio.to_thread(writer, archive)
+            except ArchiveError as error:
+                # The kernel's own refusal - an ePub novel with no chapters
+                # has no valid book - as the capability's coded 422, like
+                # the import's.
+                raise ArchiveInvalidError(error.path, error.reason) from None
             await self.novels.touch_exported(novel_id)
             await self.session.commit()
             return slug, payload

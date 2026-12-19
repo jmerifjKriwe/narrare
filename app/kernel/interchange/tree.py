@@ -21,8 +21,11 @@ from uuid import uuid4
 
 from app.kernel.interchange.format import METADATA_NAME, ArchiveError
 
-_ZIP_EPOCH = (1980, 1, 1, 0, 0, 0)
-"""The oldest timestamp a ZIP entry may carry; fixed so bytes never drift."""
+ZIP_EPOCH = (1980, 1, 1, 0, 0, 0)
+"""The oldest timestamp a ZIP entry may carry; fixed so bytes never drift.
+
+The kernel's one stamp: zip_bytes and the foreign writers (the ePub
+re-pack) share it, so no container carries a wall clock or a zone."""
 
 MAX_UNCOMPRESSED_BYTES = 100_000_000
 """What one archive may expand to, all files together.
@@ -164,7 +167,7 @@ def zip_bytes(files: dict[str, bytes]) -> bytes:
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
         for name in sorted(files):
-            info = zipfile.ZipInfo(name, date_time=_ZIP_EPOCH)
+            info = zipfile.ZipInfo(name, date_time=ZIP_EPOCH)
             info.compress_type = zipfile.ZIP_DEFLATED
             info.create_system = 3
             info.external_attr = 0o644 << 16

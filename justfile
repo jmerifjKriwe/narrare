@@ -272,18 +272,23 @@ generate:
     uv run python -m scripts.export_openapi
     pnpm --dir web generate
 
-# Interchange image proof (contract 2.5 Task 1 hard gate): the production
-# image imports python-docx/lxml and saves/reopens a tiny DOCX. Wrap the
-# build in heavy-slot like every build: heavy-slot run "interchange-docx-proof" -- just interchange-docx-proof
+# Interchange image proof (contract 2.5 hard gate): the production image
+# imports python-docx/lxml and saves/reopens a tiny DOCX, then ebooklib and
+# saves/reopens a tiny EPUB, then the app's own write_epub under an American
+# zone - the writers' libraries and the kernel writer itself, proven inside
+# the image the app ships in. Wrap the build in heavy-slot like every build:
+# heavy-slot run "interchange-docx-epub-proof" -- just interchange-docx-epub-proof
 [group("Gates")]
-interchange-docx-proof:
+interchange-docx-epub-proof:
     #!/usr/bin/env bash
     set -euo pipefail
     docker build -t narrare:interchange-proof .
     # Shebang recipe: just runs the whole body as one script (a linewise
     # recipe would run each heredoc line as its own shell command).
     docker run -i --rm --entrypoint .venv/bin/python narrare:interchange-proof - <<'PY'
+    import datetime
     import io
+    import zipfile
 
     import docx
     import lxml
@@ -302,6 +307,67 @@ interchange-docx-proof:
     assert d2.paragraphs[0].style.name == 'Heading 1'
     assert any(run.bold for para in d2.paragraphs for run in para.runs)
     print('DOCX_PROOF_OK', docx.__version__, lxml.__version__)
+
+    from ebooklib import epub
+
+    book = epub.EpubBook()
+    book.set_identifier('urn:uuid:00000000-0000-0000-0000-000000000000')
+    book.set_title('Proof')
+    book.set_language('de')
+    chapter = epub.EpubHtml(title='Chapter', file_name='chapter00.xhtml', lang='de')
+    chapter.id = 'chapter00'  # the writer's explicit id; ebooklib's default is chapter_0
+    chapter.set_content('<h1>Chapter</h1><p>bold text</p>')
+    book.add_item(chapter)
+    book.toc = (chapter,)
+    book.add_item(epub.EpubNav())
+    book.add_item(epub.EpubNcx())
+    book.spine = [chapter]
+    e = io.BytesIO()
+    epub.write_epub(e, book, {'mtime': datetime.datetime(1980, 1, 1, tzinfo=datetime.timezone.utc)})
+    e.seek(0)
+    book2 = epub.read_epub(e)
+    assert book2.get_metadata('DC', 'title') == [('Proof', {})]
+    spine = [idref for idref, _linear in book2.spine]
+    assert spine == ['chapter00'], spine
+    doc = book2.get_item_with_id(spine[0])
+    assert doc is not None and b'<h1>Chapter</h1>' in doc.get_content()
+    print('EPUB_PROOF_OK', '.'.join(str(part) for part in epub.VERSION))
+
+    import os
+    import time
+
+    # The kernel writer itself, west of UTC: the local shape of the write
+    # moment must never fall below 1980, and the container must still carry
+    # the complete book at the kernel's ZIP epoch.
+    os.environ['TZ'] = 'America/New_York'
+    time.tzset()
+
+    from app.kernel.interchange.archive import ChapterFile, NovelArchive
+    from app.kernel.interchange.epub import write_epub
+
+    archive = NovelArchive(
+        title='Proof',
+        author='A. Autor',
+        language='de',
+        chapters=[ChapterFile(title='Kapitel eins', position=0, body='## Anfang\n\nDie erste Szene.\n')],
+    )
+    data = write_epub(archive)
+    book3 = epub.read_epub(io.BytesIO(data))
+    assert book3.get_metadata('DC', 'title') == [('Proof', {})]
+    assert book3.get_metadata('DC', 'creator') == [('A. Autor', {'id': 'creator'})]
+    spine = [idref for idref, _linear in book3.spine]
+    assert spine == ['chapter00'], spine
+    chapter = book3.get_item_with_id(spine[0])
+    assert chapter is not None
+    content = chapter.get_content()
+    assert b'<h1>Kapitel eins</h1>' in content and b'<h2>Anfang</h2>' in content
+    assert b'Die erste Szene.' in content
+    with zipfile.ZipFile(io.BytesIO(data)) as bundle:
+        assert bundle.infolist()[0].filename == 'mimetype'
+        assert bundle.infolist()[0].compress_type == zipfile.ZIP_STORED
+        for info in bundle.infolist():
+            assert info.date_time == (1980, 1, 1, 0, 0, 0), (info.filename, info.date_time)
+    print('APP_EPUB_PROOF_OK TZ=America/New_York entries=', len(bundle.namelist()))
     PY
 
 # Compares only the generated paths, so unrelated dirt in the working tree does

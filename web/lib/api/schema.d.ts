@@ -2323,14 +2323,15 @@ export interface paths {
         put?: never;
         /**
          * Export Novel
-         * @description Export an owned novel as a ZIP or DOCX download or into a directory on disk.
+         * @description Export an owned novel as a ZIP, DOCX or ePub download or into a directory on disk.
          *
          *     A download answer carries Content-Disposition: attachment named after the
          *     title's slug with the format's extension; the path answer is the receipt:
          *     where it went and how much. Respond with HTTP 404 for an absent or
          *     unowned novel, HTTP 409 when the target exists and is non-empty, or
          *     HTTP 422 naming the field for a missing, unwritable or file target path
-         *     or a download mode that is not available yet.
+         *     or a download mode without a writer, or — with the kernel's coded
+         *     refusal — a novel the format cannot render (an ePub with no chapters).
          */
         post: operations["export_novel_api_writing_novels__novel_id__export_post"];
         delete?: never;
@@ -4357,8 +4358,8 @@ export interface components {
          * @description One export: into a directory on disk, or as a download in one format.
          *
          *     Path mode stays archive-only; the download modes are ZIP and the foreign
-         *     manuscript formats. A download mode whose writer has not landed yet is
-         *     refused by name at the service, never answered with a server error.
+         *     manuscript formats. A download mode without a writer is refused by name
+         *     at the service, never answered with a server error.
          */
         ExportRequest: {
             /**
@@ -14029,12 +14030,13 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Path receipt (JSON), or ZIP/DOCX bytes with their download name */
+            /** @description Path receipt (JSON), or ZIP/DOCX/ePub bytes with their download name */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
+                    "application/epub+zip": string;
                     "application/json": components["schemas"]["ExportDone"];
                     "application/vnd.openxmlformats-officedocument.wordprocessingml.document": string;
                     "application/zip": string;
@@ -14066,7 +14068,7 @@ export interface operations {
                     "application/json": unknown;
                 };
             };
-            /** @description A missing, unwritable or file target path, or a download mode that is not available yet — named in `detail[].loc` */
+            /** @description A missing, unwritable or file target path, or a download mode without a writer — named in `detail[].loc`; or a novel the format cannot render (an ePub novel with no chapters), named by `detail.code` */
             422: {
                 headers: {
                     [name: string]: unknown;

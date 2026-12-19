@@ -1629,7 +1629,7 @@ function openMenu(title: string): HTMLElement {
  *  A): the Export row expands, it does not export. */
 function chooseExportFormat(
   dialog: HTMLElement,
-  formatKey: "writing.shelf.menu.export.zip" | "writing.shelf.menu.export.docx",
+  formatKey: "writing.shelf.menu.export.zip" | "writing.shelf.menu.export.docx" | "writing.shelf.menu.export.epub",
 ): void {
   fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, "writing.shelf.menu.export") }));
   fireEvent.click(within(dialog).getByRole("button", { name: catalogText(de, formatKey) }));
@@ -1980,11 +1980,13 @@ describe("the shelf — export lands the artifact and refreshes the meta line", 
     expect(expander.getAttribute("aria-expanded")).toBe("false");
     expect(within(dialog).queryByRole("button", { name: catalogText(de, "writing.shelf.menu.export.zip") })).toBeNull();
     expect(within(dialog).queryByRole("button", { name: catalogText(de, "writing.shelf.menu.export.docx") })).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: catalogText(de, "writing.shelf.menu.export.epub") })).toBeNull();
     fireEvent.click(expander);
     expect(expander.getAttribute("aria-expanded")).toBe("true");
-    // Draft Panel A: ZIP first, then DOCX (ePub/PDF join with their writers).
+    // Draft Panel A: ZIP, then DOCX, then ePub — the EXPORT_FORMATS table.
     expect(within(dialog).getByRole("button", { name: catalogText(de, "writing.shelf.menu.export.zip") })).toBeTruthy();
     expect(within(dialog).getByRole("button", { name: catalogText(de, "writing.shelf.menu.export.docx") })).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: catalogText(de, "writing.shelf.menu.export.epub") })).toBeTruthy();
     expect(api.POST).not.toHaveBeenCalledWith(
       "/api/writing/novels/{novel_id}/export",
       expect.anything(),
@@ -1994,6 +1996,32 @@ describe("the shelf — export lands the artifact and refreshes the meta line", 
     expect(
       within(dialog).queryByRole("button", { name: catalogText(de, "writing.shelf.menu.export.docx") }),
     ).toBeNull();
+  });
+
+  it("export downloads the ePub the server names and keeps the menu open", async () => {
+    const blob = new Blob(["epub-bytes"], { type: "application/epub+zip" });
+    exportAnswer = async () => {
+      const answer = reply.post("/api/writing/novels/{novel_id}/export", 200, blob);
+      answer.response.headers.set("Content-Disposition", 'attachment; filename="winterhaus.epub"');
+      return answer;
+    };
+    let downloadedName = "";
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      downloadedName = this.download;
+    });
+    renderShelf();
+    await screen.findByRole("heading", { level: 2, name: "Dead Signal" });
+
+    const dialog = openMenu("Winterhaus");
+    chooseExportFormat(dialog, "writing.shelf.menu.export.epub");
+    await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalledWith(blob));
+    expect(downloadedName).toBe("winterhaus.epub");
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(api.POST).toHaveBeenCalledWith("/api/writing/novels/{novel_id}/export", {
+      params: { path: { novel_id: SECOND.id } },
+      body: { mode: "epub" },
+      parseAs: "blob",
+    });
   });
 
   it("export downloads the DOCX the server names and keeps the menu open", async () => {

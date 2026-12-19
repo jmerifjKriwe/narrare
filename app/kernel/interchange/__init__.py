@@ -7,9 +7,11 @@ HTTP surface), so it lives in the kernel. Tasks 3-5 import from here:
     parse_archive, serialize_archive, slugify   (this package, via format.py)
     ArchiveTree, open_directory, open_zip, write_directory, zip_bytes  (tree.py)
     write_docx   (docx.py)
+    write_epub   (epub.py)
 """
 
 from app.kernel.interchange.docx import write_docx
+from app.kernel.interchange.epub import write_epub
 from app.kernel.interchange.format import (
     METADATA_NAME,
     ArchiveError,
@@ -44,5 +46,6 @@ __all__ = [
     "slugify",
     "write_directory",
     "write_docx",
+    "write_epub",
     "zip_bytes",
 ]
