@@ -111,6 +111,7 @@ REPLY_FILE = "reply.json"
 RUN_REPORT_FILE = "report.jsonl"
 COLLECT_REPORT_FILE = "collect.jsonl"
 RUNNER_STDOUT_FILE = "runner-stdout.log"
+SUPERVISOR_STDERR_FILE = "supervisor-stderr.log"
 COLLECT_STDERR_KEEP = 400
 RESULTS_SUBDIR = "results"
 
@@ -662,20 +663,52 @@ def cleanup_owned(
                 unresolved = True
     if child_pgid > 0 and child_pgid not in handled and group_alive(child_pgid):
         handled.add(child_pgid)
+
+        def _reap_child() -> None:
+            """Reap our direct descendant so its death becomes observable.
+
+            A killed child lingers as a zombie until its parent waits on it;
+            the zombie keeps the group listed (killpg succeeds) and its
+            members unreadable, which would hold the guard forever on an
+            already-dead child.
+            """
+            with contextlib.suppress(ChildProcessError):
+                os.waitpid(-child_pgid, os.WNOHANG)
+
         # the child is ours by construction (this body spawned it), so a
         # listed group with an unreadable environ (a lingering zombie after
         # the deadline kill) is unresolved and keeps the guard until it is
         # reaped; a readable scan naming another run means the pgid was
         # recycled and is left alone
-        if scan_run_groups is not None:
-            carries = _scan_contains(child_pgid)
-        else:
-            carries = _guard_group_matches_run_id(child_pgid, run_id)
+        def _child_identity() -> bool | None:
+            """Ours / foreign / unknown for the runner child (tri-state).
+
+            The child is ours by construction, so a scan that positively
+            names its group settles ownership. Scan membership alone cannot
+            settle the negative: a zombie-only group - an unreaped member
+            exposes no readable environ - is omitted by the scan and would
+            read as confirmed foreign while the group is still listed. The
+            per-member read makes that case unknown (record and guard stay
+            until the member is reaped); a readable member without the run
+            id is what confirms the pgid was recycled.
+            """
+            _reap_child()
+            membership = _scan_contains(child_pgid)
+            match = _guard_group_matches_run_id(child_pgid, run_id)
+            if membership is True or match is True:
+                return True
+            if membership is False and match is False:
+                return False
+            return None
+
+        carries = _child_identity()
 
         def _child_owns() -> bool | None:
-            if scan_run_groups is not None:
-                return _scan_contains(child_pgid)
-            return _guard_group_matches_run_id(child_pgid, run_id)
+            return _child_identity()
+
+        def _child_alive(pgid: int) -> bool:
+            _reap_child()
+            return group_alive(pgid)
 
         if carries is None:
             unresolved = True  # identity unreadable: fail closed, signal nothing
@@ -687,7 +720,7 @@ def cleanup_owned(
             monotonic=monotonic,
             sleep=sleep,
             signal_group=signal_group,
-            group_alive=group_alive,
+            group_alive=_child_alive,
         ):
             unresolved = True
     return not unresolved
@@ -834,6 +867,12 @@ def _finish_cleanup(
     answer by the time this runs.
     """
     while True:
+        # reap the halted runner first: a killed child lingers as a zombie
+        # until its parent reaps it, and a zombie-only group keeps both the
+        # poll-based death check and the per-member identity read unresolved
+        # forever - the guard would never free
+        with contextlib.suppress(ChildProcessError):
+            os.waitpid(-child_pgid, os.WNOHANG)
         # total on purpose: a fault in a round parks the guard (fail closed)
         # instead of escaping and dropping it with owned groups alive
         with contextlib.suppress(Exception):
@@ -1310,14 +1349,30 @@ def _supervisor_argv(spec: SupervisionSpec) -> list[str]:
 
 
 def _spawn_supervisor(spec: SupervisionSpec) -> subprocess.Popen[bytes]:
-    env = {**spec.env, "PYTHONPATH": str(ROOT) + os.pathsep + spec.env.get("PYTHONPATH", "")}
-    return subprocess.Popen(  # noqa: S603 - fixed argv supervisor entry
-        _supervisor_argv(spec),
-        cwd=ROOT,
-        env=env,
-        start_new_session=True,
-        stdout=subprocess.DEVNULL,
+    # the supervisor detaches into its own session, but it must not hold the
+    # caller's stderr pipe: fds survive start_new_session, so a caller that
+    # captures stderr (subprocess.run(capture_output=True)) would wait for EOF
+    # past its own answer while the guarded continuation cleans up. The
+    # supervisor's stderr lands in the per-run workspace next to the runner's
+    # stdout - retained on non-clean exits by the size-based discard, swept on
+    # a clean one.
+    stderr_fd = os.open(
+        spec.workspace / SUPERVISOR_STDERR_FILE,
+        os.O_WRONLY | os.O_CREAT | os.O_APPEND,
+        0o600,
     )
+    env = {**spec.env, "PYTHONPATH": str(ROOT) + os.pathsep + spec.env.get("PYTHONPATH", "")}
+    try:
+        return subprocess.Popen(  # noqa: S603 - fixed argv supervisor entry
+            _supervisor_argv(spec),
+            cwd=ROOT,
+            env=env,
+            start_new_session=True,
+            stdout=subprocess.DEVNULL,
+            stderr=stderr_fd,
+        )
+    finally:
+        os.close(stderr_fd)
 
 
 def _evidence_result(spec: SupervisionSpec) -> LocalResult:

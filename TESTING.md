@@ -94,9 +94,13 @@ the budget expired or cleanup could not be verified. On unverified cleanup
 the command answers 4 with the evidence collected so far while a
 supervisor process keeps the machine guard and finishes the kills, so a
 follow-up run exits 3 until the owned groups are gone. Failing or
-incomplete runs keep their per-run failure artifacts (traces, screenshots,
-per-node report) and print the retained path; a clean success leaves
-nothing behind. It never replaces the lane's proof.
+incomplete runs keep their per-run failure artifacts - the per-node report,
+the runner output and, for a failed collection, its stderr - and print the
+retained path; a clean success leaves nothing behind. On a failed run,
+traces, screenshots and error-context.md are retained as well when
+Playwright tracing is armed with `NARRE_E2E_TRACE=1`; the local entry
+forwards the flag through `trace_flags` into its runner command. It never
+replaces the lane's proof.
 See [AGENTS.md](AGENTS.md#frontend--ui) for the lane rules. Workflow and
 composite action changes still owe the `settings` smoke suite.
 

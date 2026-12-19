@@ -43,8 +43,9 @@ single-file form, and ``uv run python -m scripts.e2e_run --local NODE...``
 for the bounded named-proof run supervised by ``scripts.e2e_local``. The
 guarded runs differ in lock inheritance: full and passthrough pass the lock
 fd to their pytest child, while the local entry's supervisor process owns
-the lock for the whole supervised lifetime and passes it to nobody. Stdlib
-only.
+the lock for the whole supervised lifetime; the fd itself travels to both
+of its pytest children (pass_fds), so the exclusion survives a supervisor
+crash - ownership stays with the supervisor either way. Stdlib only.
 """
 
 from __future__ import annotations

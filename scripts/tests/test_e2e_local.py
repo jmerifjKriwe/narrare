@@ -36,6 +36,7 @@ from app.kernel.testing.e2e_guard import (
     ProcessRecord,
     lock_is_held,
     run_lock,
+    scan_run_groups,
 )
 from scripts import e2e_local
 
@@ -1989,28 +1990,203 @@ def test_unknown_scan_at_the_escalation_recheck_halts_the_kill() -> None:
     assert verified is False  # unknown identity keeps the record and the guard
 
 
-def test_escalation_unknown_scan_answers_4_with_pending_cleanup(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    """An unknown scan at the escalation re-check answers 4 with pending cleanup.
+def test_runner_stdout_is_kept_in_the_workspace_on_failure() -> None:
+    """The runner's stdout lands in the workspace and survives a failed run."""
+    node = _write_probe('print("hello-stdout-marker")\n    assert False', name="stdoutlog")
+    guard_root = Path(os.environ["NARRE_E2E_GUARD_DIR"])
+    try:
+        assert e2e_local.run_local([node], in_process=True) == 1
+        workspaces = list(guard_root.glob("local-*"))
+        assert workspaces, "the failed run kept no workspace"
+        kept = workspaces[0]
+        log = kept / "runner-stdout.log"
+        assert log.exists(), "the runner stdout was discarded"
+        assert "hello-stdout-marker" in log.read_text(encoding="utf-8")
+    finally:
+        (Path.cwd() / node.partition("::")[0]).unlink(missing_ok=True)
 
-    The runner finished green, but its process group survived and the fresh
-    scan at the TERM->KILL escalation could not read the members: cleanup is
-    unverified, so the reply is exit 4 with the cleanup-pending note - never a
-    green answer while a live group's identity is unknown.
+
+def _wait_zombie(pid: int, timeout_s: float = 10.0) -> bool:
+    """Wait until pid shows as a zombie (or is gone); True when zombie."""
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        try:
+            state = (
+                Path(f"/proc/{pid}/stat").read_text(encoding="utf-8").rsplit(")", 1)[1].split()[0]
+            )
+        except OSError, IndexError:
+            return False  # reaped already
+        if state == "Z":
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def test_caller_stderr_reaches_eof_while_the_supervisor_cleans_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A caller capturing stderr must not wait for the detached supervisor.
+
+    start_new_session preserves inherited fds: the supervisor kept the
+    caller's stderr pipe open (and its runner child inherited it), so a
+    programmatic caller's wait for EOF blocked past its own answer while
+    the guarded continuation cleaned up. The supervisor's stderr lands in
+    the per-run workspace instead - retained on non-clean exits, swept on
+    a clean one.
     """
-    node = _write_probe("assert True", name="escalationscan")
+    monkeypatch.setenv("NARRE_E2E_SHUTDOWN_TIMEOUT", "8")
+    _install_uv_shim(tmp_path, monkeypatch)
+    pgid_file = tmp_path / "runner-pgid"
+    monkeypatch.setenv("RUNNER_PGID_FILE", str(pgid_file))
+    probes = Path.cwd() / ".superpowers" / "sdd" / "probes"
+    probes.mkdir(parents=True, exist_ok=True)
+    path = probes / "test_local_probe_stderrhold.py"
+    path.write_text(
+        "import os, signal, time\n"
+        "from pathlib import Path\n"
+        "import pytest\n\n"
+        "pytestmark = [pytest.mark.e2e]\n\n\n"
+        "def test_probe() -> None:\n"
+        "    signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        "    Path(os.environ['RUNNER_PGID_FILE']).write_text(str(os.getpgid(0)), "
+        "encoding='utf-8')\n"
+        "    time.sleep(60)\n",
+        encoding="utf-8",
+    )
+    node = f".superpowers/sdd/probes/{path.name}::test_probe"
+    caller_code = (
+        "import sys\n"
+        "from scripts.e2e_local import run_local\n"
+        "sys.exit(run_local([sys.argv[1]], budget_s=6.0))\n"
+    )
+    caller = subprocess.Popen(  # noqa: S603 - fixed argv test helper
+        [sys.executable, "-c", caller_code, node],
+        cwd=Path.cwd(),
+        env={**os.environ, "PYTHONPATH": str(Path.cwd())},
+        stdout=DEVNULL,
+        stderr=subprocess.PIPE,
+    )
+    try:
+        _, err = caller.communicate(timeout=12.0)  # pre-fix: TimeoutExpired
+        assert caller.returncode == 4  # the caller answered at the budget
+        runner_pgid = int(pgid_file.read_text(encoding="utf-8"))
+        assert _group_alive(runner_pgid), "EOF arrived only after cleanup finished"
+        assert lock_is_held(environ=os.environ), "EOF arrived after the guard freed"
+        assert "cleanup is still running" in (err or b"").decode("utf-8", "replace")
+    finally:
+        if pgid_file.exists():
+            with contextlib.suppress(OSError):
+                os.killpg(int(pgid_file.read_text(encoding="utf-8")), signal.SIGKILL)
+        with contextlib.suppress(Exception):
+            caller.wait(timeout=5)
+        _wait_guard_free()
+        (Path.cwd() / node.partition("::")[0]).unlink(missing_ok=True)
+
+
+def test_zombie_only_runner_group_is_unknown_not_foreign() -> None:
+    """A zombie-only runner group is unknown identity, never scan-foreign.
+
+    The runner child is ours by construction, so its identity is read
+    per-member (tri-state). Scan membership cannot do that: a group whose
+    only member is an unreaped zombie carries no readable environ, the scan
+    omits it, and membership-by-scan read it as confirmed foreign - resolved
+    while the group was still listed. Unknown keeps the record and the guard
+    until the member is reaped; the plain scan keeps classifying foreign
+    groups for discovery.
+    """
+    zombie = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(30)"],
+        start_new_session=True,
+        stdout=DEVNULL,
+        stderr=DEVNULL,
+    )
+    zombie.kill()
+    assert _wait_zombie(zombie.pid), "the member never turned zombie"
     killed: list[tuple[int, signal.Signals]] = []
 
     def signal_group(pgid: int, sig: signal.Signals) -> None:
         killed.append((pgid, sig))
 
-    scans: list[list[int] | None] = [[4711], [4711], None]
+    def killpg_alive(pgid: int) -> bool:
+        try:
+            os.killpg(pgid, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+        return True
 
-    def scan(_run_id: str) -> list[int] | None:
-        return scans.pop(0) if scans else []
+    clock = FakeClock()
+    try:
+        verified = e2e_local.cleanup_owned(
+            "run-zombie-child",
+            child_pgid=zombie.pid,
+            grace=0.1,
+            monotonic=clock.monotonic,
+            sleep=clock.sleep,
+            signal_group=signal_group,
+            group_alive=killpg_alive,
+            records=[],
+            forget=lambda _run_id, _pid: None,
+            # the real scan: a zombie-only group is omitted from it
+            scan_run_groups=scan_run_groups,
+        )
+        assert killed == []  # unknown identity signals nothing
+        assert verified is False  # unverified: the record and the guard stay
+        zombie.wait(timeout=10)  # reaped: the group is positively gone
+        verified_after = e2e_local.cleanup_owned(
+            "run-zombie-child",
+            child_pgid=zombie.pid,
+            grace=0.1,
+            monotonic=clock.monotonic,
+            sleep=clock.sleep,
+            signal_group=signal_group,
+            group_alive=killpg_alive,
+            records=[],
+            forget=lambda _run_id, _pid: None,
+            scan_run_groups=scan_run_groups,
+        )
+        assert verified_after is True  # reaped: the guard frees
+        assert killed == []
+    finally:
+        with contextlib.suppress(Exception):
+            zombie.wait(timeout=5)
 
-    run_child = FakeChild(pid=4711, exit_code=0)
+
+def test_zombie_runner_group_answers_4_and_frees_after_reap(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A zombie-only runner group answers 4 with pending cleanup until reaped.
+
+    The run itself is green, but its process group holds only an unreaped
+    zombie: identity is unknown, so the reply is exit 4 with the
+    cleanup-pending note and nothing is signalled; once the member is
+    reaped, the guarded continuation resolves and the command returns.
+    """
+    node = _write_probe("assert True", name="zombierunner")
+    zombie = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+        start_new_session=True,
+        stdout=DEVNULL,
+        stderr=DEVNULL,
+    )
+    zombie.kill()
+    assert _wait_zombie(zombie.pid), "the member never turned zombie"
+    killed: list[tuple[int, signal.Signals]] = []
+
+    def signal_group(pgid: int, sig: signal.Signals) -> None:
+        killed.append((pgid, sig))
+
+    def killpg_alive(pgid: int) -> bool:
+        try:
+            os.killpg(pgid, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+        return True
+
+    run_child = FakeChild(pid=zombie.pid, exit_code=0)
     clock = FakeClock()
 
     def spawn(cmd: Sequence[str], env: Mapping[str, str], lock_fd: int | None) -> FakeChild:
@@ -2029,6 +2205,7 @@ def test_escalation_unknown_scan_answers_4_with_pending_cleanup(
         )
         return run_child
 
+    threading.Thread(target=lambda: (time.sleep(1.5), zombie.wait()), daemon=True).start()
     try:
         rc = e2e_local.run_local(
             [node],
@@ -2038,28 +2215,14 @@ def test_escalation_unknown_scan_answers_4_with_pending_cleanup(
             sleep=clock.sleep,
             spawn=spawn,
             signal_group=signal_group,
-            group_alive=lambda _pgid: True,
-            scan_run_groups=scan,
+            group_alive=killpg_alive,
+            scan_run_groups=scan_run_groups,
         )
         captured = capsys.readouterr()
-        assert rc == 4  # unverified cleanup: pending, never green
+        assert rc == 4  # unknown identity: pending, never green
         assert "cleanup is still running" in captured.err
-        assert killed == [(4711, signal.SIGTERM)]  # escalation halted, no KILL
+        assert killed == []  # nothing is signalled on unknown identity
     finally:
         (Path.cwd() / node.partition("::")[0]).unlink(missing_ok=True)
-
-
-def test_runner_stdout_is_kept_in_the_workspace_on_failure() -> None:
-    """The runner's stdout lands in the workspace and survives a failed run."""
-    node = _write_probe('print("hello-stdout-marker")\n    assert False', name="stdoutlog")
-    guard_root = Path(os.environ["NARRE_E2E_GUARD_DIR"])
-    try:
-        assert e2e_local.run_local([node], in_process=True) == 1
-        workspaces = list(guard_root.glob("local-*"))
-        assert workspaces, "the failed run kept no workspace"
-        kept = workspaces[0]
-        log = kept / "runner-stdout.log"
-        assert log.exists(), "the runner stdout was discarded"
-        assert "hello-stdout-marker" in log.read_text(encoding="utf-8")
-    finally:
-        (Path.cwd() / node.partition("::")[0]).unlink(missing_ok=True)
+        with contextlib.suppress(Exception):
+            zombie.wait(timeout=5)
