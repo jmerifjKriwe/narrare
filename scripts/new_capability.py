@@ -27,10 +27,9 @@ from asyncio import run
 import pytest
 from sqlalchemy import text
 
-from app.kernel.db.testsupport import ensure_database, test_database, url_for
+from app.kernel.db.testsupport import test_database, url_for
 
 DATABASE = test_database()
-ensure_database(DATABASE)
 os.environ["NARRE_DATABASE_URL"] = url_for(DATABASE)
 
 
