@@ -167,13 +167,13 @@ class RelationMixin(KnowledgeServiceBase):
         """
         # Batch doors pass their pre-locked map (fix round 3, L1): the
         # whole touch set is already held, so this line pays no novel-
-        # lock statements beyond acquiring a novel the batch peek
-        # missed (ascending, before this line's end locks). Standalone
-        # writes acquire the set here, as before.
+        # lock statements; a novel the batch peek missed raises for the
+        # door to restart instead of being locked late (#1489).
+        # Standalone writes acquire the set here, as before.
         if locked_novels is None:
             locked_novels = await self._lock_touch_novels([entity.id, to_entity_id])
         else:
-            locked_novels = await self._ensure_touch_locked(
+            locked_novels = await self._require_touch_locked(
                 [entity.id, to_entity_id], locked_novels
             )
         ends = await self._lock_ends([entity.id, to_entity_id])
