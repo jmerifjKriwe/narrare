@@ -174,14 +174,14 @@ source = ["app", "scripts"]
 branch = true
 
 [tool.coverage.report]
-omit = ["**/tests/**", "**/test_*.py", "**/conftest.py"]
+omit = ["**/tests/**", "**/test_*.py", "**/conftest.py", "**/e2e/**"]
 show_missing = true
 exclude_lines = [
   "pragma: no cover",
   "if TYPE_CHECKING:",
   "raise NotImplementedError",
   "@abstractmethod",
-  "\\.\\.\\.",  # Protocol: ... (Ellipsis) stubs
+  "^\\s*\\.\\.\\.\\s*(#.*)?$",  # Stub-Rumpf: Zeile besteht nur aus ...
 ]
 
 [tool.mutmut]
