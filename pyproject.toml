@@ -160,6 +160,9 @@ filterwarnings = [
     "error",
 ]
 timeout = 30
+# thread: erzwingt den Abbruch auch bei blockiertem nativem Code (Playwright). signal
+# ist unter xdist 3.8 nutzbar (gemessen 2026-12-19: kein Testverlust in beiden Modi),
+# kann einen haengenden C-Call aber nicht unterbrechen.
 timeout_method = "thread"
 markers = [
   "e2e: end-to-end tests (full stack: browser, API, Postgres)",
