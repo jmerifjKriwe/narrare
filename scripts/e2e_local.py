@@ -579,10 +579,12 @@ def cleanup_owned(
     forgotten without a signal. A record whose members are readable but
     none proves the recorded identity is forgotten the same way, without a
     signal: naming the run does not identify the group. A record that was
-    signalled is forgotten only once its group is positively gone — after
-    the escalation's death is confirmed, not when the SIGKILL was merely
-    sent. Verification is poll-based: a group counts as gone only once the
-    OS no longer lists it.
+    signalled is forgotten once its group is positively gone — after the
+    escalation's death is confirmed, not when the SIGKILL was merely sent
+    — or when the escalation re-check leaves ownership unproved after a
+    readable scan: resolved without another signal, though the group may
+    still live. Verification is poll-based: a group counts as gone only
+    once the OS no longer lists it.
     """
     unresolved = False
     handled: set[int] = set()
