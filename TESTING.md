@@ -15,9 +15,11 @@ unit and integration tests exist to make failures cheap to find and fix.
   regressions in logic cheaply and to document intent. They do not replace E2E.
   For a maintainer-only tool they are the proof, because the E2E gate does not
   apply.
-- **No coverage percentage target.** Coverage is a diagnostic, not a goal.
-  New logic with state or parsing ships with a test in the same commit; review
-  checks that critical logic is not left untested.
+- **No coverage percentage target, but a floor.** Coverage is a diagnostic,
+  not a goal; the 90 % floor in the `test-cov` recipe is a ratchet against
+  regression, not a number to chase. New logic with state or parsing ships with
+  a test in the same commit; review checks that critical logic is not left
+  untested.
 - **No mocks of the database.** Backend tests run against a real Postgres.
   In-memory fakes drift from production behavior and are not permitted.
 

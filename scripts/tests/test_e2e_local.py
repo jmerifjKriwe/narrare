@@ -831,10 +831,24 @@ def test_build_local_command_routes_output_into_the_workspace(tmp_path: Path) ->
     assert f"--output={workspace / 'results'}" in cmd
 
 
-def test_local_run_never_touches_the_real_results_dir(tmp_path: Path) -> None:
+def test_local_run_never_touches_the_real_results_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The run owns its checkout: probe, results and child CWD are local.
+
+    A shared checkout lets a concurrent run move the sentinel aside; the
+    property under test is unchanged - a local run leaves the default
+    results directory it finds untouched.
+    """
+    repo_root = Path.cwd()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(e2e_local, "ROOT", tmp_path)  # this checkout is the repository
+    (tmp_path / "pyproject.toml").write_text("", encoding="utf-8")  # the -c target
+    monkeypatch.setenv("PYTHONPATH", str(repo_root))
+    _install_uv_shim(tmp_path, monkeypatch)
+
     results = Path("test-results")
-    existed = results.exists()
-    results.mkdir(exist_ok=True)
+    results.mkdir()
     keep = results / f"keep-local-check-{os.getpid()}-{time.time_ns()}.txt"
     fd = os.open(keep, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)  # exclusive
     os.close(fd)
@@ -847,9 +861,6 @@ def test_local_run_never_touches_the_real_results_dir(tmp_path: Path) -> None:
         assert prev_after == prev_before
     finally:
         keep.unlink(missing_ok=True)  # only this file is removed
-        if not existed:
-            with contextlib.suppress(OSError):
-                results.rmdir()
 
 
 def test_owned_cleanup_does_not_signal_unrelated_group() -> None:

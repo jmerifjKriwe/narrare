@@ -498,9 +498,10 @@ def test_the_docs_gate_recipe_stays_database_free_and_covers_the_inventory() -> 
     """`lint-types` has no Postgres; loading a DB conftest reddens every docs PR.
 
     `--confcutdir=app/kernel/tests` still loaded the kernel conftest, whose
-    module-level `test_database()` opens and sweeps Postgres. `--noconftest`
-    is what keeps those file-only tests fixture-free, and the feature
-    inventory reads docs/ and ROADMAP.md, so it belongs in the gate.
+    module-level `test_database()` opened and swept Postgres (since then naming
+    touches no server, but the session fixture still creates a database).
+    `--noconftest` is what keeps those file-only tests fixture-free, and the
+    feature inventory reads docs/ and ROADMAP.md, so it belongs in the gate.
     """
     recipe = _justfile_recipe("test-docs")
     assert "--noconftest" in recipe

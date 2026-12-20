@@ -45,8 +45,11 @@ Each failure below applies the standing rules — Owner:
   (rule 2).
 - A schema change whose model and revision are not in one commit, or whose commit
   does not state why the schema changed.
-- A task that closes with unfinished work from its own scope, not filed before
-  merge as `bug` or `enhancement` — Owner: [AGENTS.md#issues](AGENTS.md#issues).
+- A task that closes with unfinished work from its own scope, not fixed in the
+  change and not filed before merge as `bug` or as an `enhancement` the owner
+  agreed to in chat — Owner: [AGENTS.md#issues](AGENTS.md#issues).
+- A feature-related finding deferred into an issue instead of fixed, or an
+  `enhancement` issue without the owner's agreement quoted in its body.
 - A commit of a release-note type (`feat`, `fix`, `perf`, `docs`) without an honest
   `User-visible:` line, or observable work hidden under a hidden type.
 - `--no-verify`, a force push, or an agent commit without the
@@ -94,8 +97,8 @@ Each failure below applies the standing rules — Owner:
   and final reviews. Read the diff once, whole, at tree hash A.
 - One consolidated fix round answers every `Important` and `Nit` finding from
   that review. Nothing is deferred: a finding needed for the agreed behavior,
-  correctness, tests or gates belongs in that round. The fix round produces tree
-  hash B.
+  correctness, tests or gates belongs in that round, and an issue never
+  substitutes for the fix. The fix round produces tree hash B.
 - The scoped re-review reads only the diff A→B plus the findings it answers —
   one re-review, at most. Do not re-read tree B as a whole or repeat a finding
   already posted.

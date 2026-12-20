@@ -177,8 +177,10 @@ load-bearing ones for issue work:
 Scope discipline: finish all work in the issue's own scope, including related
 work needed for its behavior, correctness, tests or gates. If you discover a
 larger defect with a clearly different subject, open a `bug` issue instead of
-expanding the change; a deliberately later improvement gets an `enhancement`
-issue carrying its trigger. There is no `follow-up` label. Discard a pure NIT
+expanding the change. An `enhancement` is never opened on your own: only after
+the owner agreed to it in chat, and its body quotes that agreement and carries
+its trigger. Without that agreement the improvement is fixed in the change or
+discarded as a NIT. There is no `follow-up` label. Discard a pure NIT
 with no effect on behavior, quality or gates without an issue or further triage.
 
 ## Phase 5 — Close-out
