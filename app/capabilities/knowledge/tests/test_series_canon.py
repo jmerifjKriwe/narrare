@@ -25,7 +25,7 @@ from app.capabilities.knowledge.errors import (
     EntityConflictError,
     RelationScopeError,
 )
-from app.capabilities.knowledge.repository import EntityRepository
+from app.capabilities.knowledge.repository import EntityRepository, touch_novel
 from app.capabilities.knowledge.schemas import (
     EntityCreate,
     EntityOverrideCreate,
@@ -1937,3 +1937,92 @@ async def test_an_accept_restarts_when_a_member_joins_below_its_held_lock(
         assert entity.novel_id == vol1_id
         assert recorded == sorted(recorded), "a novel was locked below one already held"
         assert joined_id in recorded
+
+
+async def test_touch_novel_never_waits_for_another_writers_lock() -> None:
+    """#1489: the touch skips a novel another transaction holds.
+
+    Waiting there could close a lock cycle with a concurrent canon move.
+    The holder is already writing the row, so the bump is skipped instead
+    of queued - and a free row is still bumped.
+    """
+    async with Session() as holder, Session() as toucher:
+        novel = Novel(user_id=LOCAL_USER_ID, title="Der Kanon")
+        holder.add(novel)
+        await holder.commit()
+        novel_id = novel.id
+        before = await holder.scalar(select(Novel.updated_at).where(Novel.id == novel_id))
+        assert (
+            await EffectiveCanonRepository(holder, LOCAL_USER_ID).locked_novel(novel_id) is not None
+        )
+        await toucher.execute(text("SET LOCAL lock_timeout = '250ms'"))
+        await touch_novel(toucher, LOCAL_USER_ID, novel_id)
+        # A pending bump would be flushed as an UPDATE and wait here.
+        await toucher.flush()
+        await toucher.rollback()
+        await holder.rollback()
+
+        await toucher.execute(text("SET LOCAL lock_timeout = '250ms'"))
+        await touch_novel(toucher, LOCAL_USER_ID, novel_id)
+        await toucher.commit()
+
+    async with Session() as reader:
+        after = await reader.scalar(select(Novel.updated_at).where(Novel.id == novel_id))
+    assert after is not None and before is not None and after > before
+
+
+async def test_promote_restarts_instead_of_locking_a_moved_novel_below_held(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#1489: a promote whose volume moved under the peek restarts.
+
+    The late re-lock of the moved novel is an inversion when it sorts below
+    the held members; the door rolls back and re-peeks instead.
+    """
+    async with _client() as client, Session() as writer:
+        ids = await _series_with_volumes(client)
+        members = sorted([UUID(ids["vol1_id"]), UUID(ids["vol2_id"])])
+        entity = await _create_entity(client, ids["vol1_id"], "Mira")
+        entity_id = UUID(str(entity["id"]))
+        other = await client.post("/api/writing/series", json={"title": "Anders"})
+        assert other.status_code == 201, other.text
+        other_series_id = UUID(other.json()["id"])
+        other_novel_id = UUID(int=members[0].int - 1)
+        async with Session() as seeder:
+            seeder.add(
+                Novel(
+                    id=other_novel_id,
+                    user_id=LOCAL_USER_ID,
+                    title="Anders Band",
+                    series_id=other_series_id,
+                    series_volume=1,
+                )
+            )
+            await seeder.commit()
+        service = KnowledgeService(writer, LOCAL_USER_ID, FakeEmbeddingProvider())
+        original_lock = service._lock_novels  # pyright: ignore[reportPrivateUsage]
+        original_rollback = writer.rollback
+        recorded: list[UUID] = []
+        moved = False
+
+        async def rollback_and_clear() -> None:
+            recorded.clear()
+            await original_rollback()
+
+        async def move_after_peek(novel_ids: list[UUID]) -> dict[UUID, Novel | None]:
+            nonlocal moved
+            if not moved:
+                moved = True
+                async with Session() as mover:
+                    row = await mover.get(Entity, entity_id)
+                    assert row is not None
+                    row.novel_id = other_novel_id
+                    await mover.commit()
+            recorded.extend(sorted(set(novel_ids)))
+            return await original_lock(novel_ids)
+
+        monkeypatch.setattr(writer, "rollback", rollback_and_clear)
+        monkeypatch.setattr(service, "_lock_novels", move_after_peek)
+        promoted = await service.promote_entity(entity_id)
+        assert promoted.series_id == other_series_id
+        assert recorded == sorted(recorded), "a novel was locked below one already held"

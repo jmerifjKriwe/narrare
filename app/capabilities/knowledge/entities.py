@@ -10,7 +10,11 @@ from uuid import UUID
 
 from sqlalchemy.exc import IntegrityError
 
-from app.capabilities.knowledge.base import KnowledgeServiceBase, restarts_on_moved_touch
+from app.capabilities.knowledge.base import (
+    KnowledgeServiceBase,
+    TouchScopeMovedError,
+    restarts_on_moved_touch,
+)
 from app.capabilities.knowledge.errors import (
     AlreadyReviewedError,
     CanonConflictError,
@@ -851,6 +855,7 @@ class EntityMixin(KnowledgeServiceBase):
         await self.session.commit()
         return entity
 
+    @restarts_on_moved_touch
     async def promote_entity(self, entity_id: UUID) -> Entity:
         """Move a volume entity into its novel's series canon, one move.
 
@@ -882,11 +887,13 @@ class EntityMixin(KnowledgeServiceBase):
             raise EntityConflictError("a volume overlay cannot be promoted to series canon")
         if entity.novel_id is None:
             raise EntityConflictError("the entity's novel is not part of a series")
-        novel = scope_novels.get(entity.novel_id)
-        if novel is None and entity.novel_id not in scope_novels:
-            # The peek's set missed this novel (its membership moved
-            # under the peek): lock it now and recheck under that lock.
-            novel = (await self._lock_novels([entity.novel_id])).get(entity.novel_id)
+        if entity.novel_id not in scope_novels:
+            # The peek's set missed this novel (the row moved under the
+            # peek). Locking it now could invert the ascending order
+            # against held rows (#1489); restart, and the next scope
+            # peek sees the row's current owner.
+            raise TouchScopeMovedError(f"novel not held: {entity.novel_id}")
+        novel = scope_novels[entity.novel_id]
         if novel is None or novel.series_id is None:
             raise EntityConflictError("the entity's novel is not part of a series")
         references = await self.canon.canon_reference_counts({entity.id})
