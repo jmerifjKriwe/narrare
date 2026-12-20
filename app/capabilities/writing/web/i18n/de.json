@@ -157,7 +157,7 @@
   "writing.series.canon.loadError": "Der gemeinsame Reihen-Kanon konnte nicht geladen werden.",
   "writing.series.delete": "Reihe löschen",
   "writing.series.delete.blocked": "Blockiert durch {count, plural, one {# Verweis} other {# Verweise}}. Entferne sie zuerst oder lösche den Kanon ausdrücklich.",
-  "writing.series.delete.blockedTarget": "Blockiert durch {count, plural, one {die Band-Fassung} other {die Band-Fassungen}} von «{title}». Entferne sie zuerst, wähle einen anderen Band oder lösche den Kanon ausdrücklich.",
+  "writing.series.delete.blockedTarget": "Blockiert durch {count, plural, one {die Band-Fassung} other {die Band-Fassungen}} von «{title}». Entferne sie zuerst oder lösche den Kanon ausdrücklich.",
   "writing.series.delete.body": "«{title}» wird gelöscht. Ihre Bücher bleiben als eigenständige Romane im Regal.",
   "writing.series.delete.canonHeading": "Diese Reihe besitzt gemeinsamen Kanon ({count}). Wähle, was damit geschieht:",
   "writing.series.delete.deleteOption": "Reihen-Kanon löschen",

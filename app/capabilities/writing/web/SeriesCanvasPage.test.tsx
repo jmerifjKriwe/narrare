@@ -562,7 +562,7 @@ describe("the series canvas", () => {
     // HeyDeer N1: the de catalog renders the target line's singular
     // ICU branch at count 1.
     expect(blocked.textContent).toBe(
-      "Blockiert durch die Band-Fassung von «Band Eins». Entferne sie zuerst, wähle einen anderen Band oder lösche den Kanon ausdrücklich.",
+      "Blockiert durch die Band-Fassung von «Band Eins». Entferne sie zuerst oder lösche den Kanon ausdrücklich.",
     );
     expect(blocked.textContent).not.toContain("anderen Bänden");
     expect(blocked.textContent).not.toContain("demote target volume");
@@ -582,7 +582,7 @@ describe("the series canvas", () => {
     );
     const blocked = await screen.findByTestId("series-delete-blocked");
     expect(blocked.textContent).toBe(
-      "Blockiert durch die Band-Fassungen von «Band Eins». Entferne sie zuerst, wähle einen anderen Band oder lösche den Kanon ausdrücklich.",
+      "Blockiert durch die Band-Fassungen von «Band Eins». Entferne sie zuerst oder lösche den Kanon ausdrücklich.",
     );
     expect(screen.getByRole("alertdialog")).toBeTruthy();
   });

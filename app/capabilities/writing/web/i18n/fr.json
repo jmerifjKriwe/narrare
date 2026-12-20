@@ -157,7 +157,7 @@
   "writing.series.canon.loadError": "Le canon partagé de la série n'a pas pu être chargé.",
   "writing.series.delete": "Supprimer la série",
   "writing.series.delete.blocked": "Bloqué : {count, plural, one {# référence subsiste encore. Retire-la d'abord, ou supprime explicitement le canon.} other {# références subsistent encore. Retire-les d'abord, ou supprime explicitement le canon.}}",
-  "writing.series.delete.blockedTarget": "Bloqué par {count, plural, one {la version du volume} other {les versions du volume}} « {title} ». {count, plural, one {Retire-la} other {Retire-les}} d'abord, choisis un autre volume ou supprime explicitement le canon.",
+  "writing.series.delete.blockedTarget": "Bloqué par {count, plural, one {la version du volume} other {les versions du volume}} « {title} ». {count, plural, one {Retire-la} other {Retire-les}} d'abord ou supprime explicitement le canon.",
   "writing.series.delete.body": "« {title} » sera supprimée. Ses livres resteront sur l'étagère comme romans indépendants.",
   "writing.series.delete.canonHeading": "Cette série possède un canon partagé ({count}). Choisis ce qu'il en advient :",
   "writing.series.delete.deleteOption": "Supprimer le canon de la série",
