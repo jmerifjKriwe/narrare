@@ -13,7 +13,10 @@
  * The primary action saves a version separately first, so it remains
  * available even if the restore fails. A refused restore (409: another
  * writer saved first) surfaces the stored scene here; save conflicts
- * meanwhile ride the foot's own indicator in EditorColumn.
+ * meanwhile ride the foot's own indicator in EditorColumn. The failure
+ * itself -- notice and stored scene -- is not this face's state (#1478):
+ * the page keeps one entry per scene, so a scene switch or a closed
+ * door unmounts the panel without losing the failure it showed.
  */
 import type { Scene } from "@shell/lib/api/client";
 import { formatDate } from "@shell/lib/format";
@@ -30,6 +33,19 @@ import {
   type SceneVersion,
 } from "./structure";
 
+/** A restore that failed, kept with its scene across unmounts (#1478).
+ *  Two independent slots -- the notice and the 409's conflict -- so the
+ *  page's writes mirror the face's old setters one for one: a notice
+ *  write never touches the conflict and vice versa. The status is
+ *  stored, never the translated string, so a locale switch re-renders
+ *  the persisted notice in the current language. */
+export type RestoreFailure = {
+  /** The plain failure notice's status (null: none standing). */
+  notice: "restore_failed" | "flush_failed" | "snapshot_failed" | null;
+  /** The 409's stored scene, when the refusal was the scene conflict. */
+  conflict: Scene | null;
+};
+
 /** The closed kind vocabulary's display names (design 6.1). */
 const KIND_KEYS: Readonly<Record<string, MessageKey>> = {
   manual: "writing.versions.kind.manual",
@@ -38,6 +54,13 @@ const KIND_KEYS: Readonly<Record<string, MessageKey>> = {
   split: "writing.versions.kind.split",
   "import-replace": "writing.versions.kind.import-replace",
 };
+
+/** The plain failure notices' keys, by the persisted discriminant (#1478). */
+const FAILURE_KEYS = {
+  restore_failed: "writing.versions.restoreFailed",
+  flush_failed: "writing.versions.flushFailed",
+  snapshot_failed: "writing.versions.snapshotFailed",
+} as const satisfies Record<Exclude<RestoreFailure["notice"], null>, MessageKey>;
 
 const DOOR_BUTTON =
   "flex items-center gap-1 rounded-[var(--radius-control)] border border-border/70 bg-surface-container-low/40 px-2.5 py-1 text-meta text-muted transition-colors hover:text-foreground";
@@ -56,6 +79,9 @@ export function VersionHistory({
   onRestored,
   restoreBusy,
   runRestore,
+  failure,
+  onFailure,
+  beginWrite,
 }: {
   /** The active scene whose history this panel reads. */
   sceneId: string;
@@ -74,6 +100,19 @@ export function VersionHistory({
   /** The workspace holds the scene read-only through flush and landing. */
   restoreBusy: boolean;
   runRestore: (restore: () => Promise<void>) => Promise<void>;
+  /** The scene's persisted restore failure (#1478): the page owns the
+   *  store, this face only projects it -- a scene switch or a closed
+   *  door unmounts the panel, the failure stays with the scene. */
+  failure: RestoreFailure;
+  /** The page's patch-style setter (#1478): each write patches its slot
+   *  only, mirroring the old setters one for one -- a notice write never
+   *  touches the conflict and vice versa. It carries the flight's write
+   *  stamp: a flight that lost its scene's newest-action race writes
+   *  nothing. */
+  onFailure: (patch: Partial<RestoreFailure>, stamp: number) => void;
+  /** Begins this scene's next write flight and returns its stamp (#1478):
+   *  taken once per user action, before the flight's first write. */
+  beginWrite: () => number;
 }) {
   const t = useTranslation();
   const versions = useSceneVersionsQuery(sceneId);
@@ -87,35 +126,40 @@ export function VersionHistory({
     row: SceneVersion;
     dirty: boolean;
   } | null>(null);
-  const [storedScene, setStoredScene] = useState<Scene | null>(null);
   // The version whose derived diff stands open below the list (Task 3):
   // it compares against the saved live text, labelled as such. The row
   // itself is kept so a restore asked from inside the diff pane hands
   // back to this face's confirmation with the same row and dirty cap.
   const [diffRow, setDiffRow] = useState<SceneVersion | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  // The notice and the 409's stored scene derive from the page's
+  // persisted entry (#1478), never from local state: the face unmounts
+  // on a scene switch, the entry does not. The slots read independently,
+  // so a notice beside a standing conflict keeps both standing.
+  const notice = failure.notice !== null ? t(FAILURE_KEYS[failure.notice]) : null;
+  const storedScene = failure.conflict;
   const busy = restoreBusy || snapshot.isPending || restore.isPending;
 
   /** The split's flush gate: only a clean or landed flush may carry the
    *  next write -- a failed save took nothing over, and the face says so
    *  instead of snapshotting the previous text. */
-  async function flushGate(): Promise<boolean> {
+  async function flushGate(stamp: number): Promise<boolean> {
     const outcome = await flush();
     if (outcome !== "clean" && outcome !== "saved") {
-      setNotice(t("writing.versions.flushFailed"));
+      onFailure({ notice: "flush_failed" }, stamp);
       return false;
     }
     return true;
   }
 
   async function handleSnapshot() {
-    setNotice(null);
-    if (!(await flushGate())) return;
+    const stamp = beginWrite();
+    onFailure({ notice: null }, stamp);
+    if (!(await flushGate(stamp))) return;
     try {
       await snapshot.mutateAsync({ label: label.trim() || null });
       setLabel("");
     } catch {
-      setNotice(t("writing.versions.snapshotFailed"));
+      onFailure({ notice: "snapshot_failed" }, stamp);
     }
   }
 
@@ -123,9 +167,13 @@ export function VersionHistory({
     const row = pendingRestore?.row;
     if (row === undefined || busy) return;
     await runRestore(async () => {
-      setNotice(null);
+      // The stamp is taken after the lock: a competing restore for this
+      // scene returns from the lock without running, so it never
+      // supersedes ours -- the newest flight per scene wins.
+      const stamp = beginWrite();
+      onFailure({ notice: null }, stamp);
       try {
-        if (!(await flushGate())) return;
+        if (!(await flushGate(stamp))) return;
         // Read this scene's flushed stamp before the snapshot can yield to
         // navigation and the shared autosave starts tracking another scene.
         const expectedVersion = documentVersion();
@@ -135,16 +183,19 @@ export function VersionHistory({
         const restored = await restore.mutateAsync({ versionId: row.id, expectedVersion });
         await onRestored?.(restored);
         setPendingRestore(null);
-        setStoredScene(null);
+        // Faithful to the old setter: only the conflict slot clears
+        // (the notice is already null since the restore's start); with
+        // both slots null the page drops the entry.
+        onFailure({ conflict: null }, stamp);
       } catch (error) {
         const stored = (error as { storedScene?: Scene | null }).storedScene;
         if (stored) {
           // The 409's stored scene: another writer's text is the truth
           // the refused restore raced -- show it, never a silent retry.
-          setStoredScene(stored);
+          onFailure({ conflict: stored }, stamp);
           setPendingRestore(null);
         } else {
-          setNotice(t("writing.versions.restoreFailed"));
+          onFailure({ notice: "restore_failed" }, stamp);
         }
       }
     });
@@ -321,8 +372,10 @@ export function VersionHistory({
                     aria-label={t("writing.versions.restore")}
                     disabled={busy}
                     onClick={() => {
-                      setStoredScene(null);
-                      setNotice(null);
+                      // A new user action: a fresh stamp clears both
+                      // slots, dropping a pending older flight's future
+                      // writes -- the newest action wins.
+                      onFailure({ notice: null, conflict: null }, beginWrite());
                       setPendingRestore({ row, dirty });
                     }}
                     className={`${DOOR_BUTTON} ${FOCUS} disabled:cursor-not-allowed disabled:opacity-60`}
@@ -343,8 +396,7 @@ export function VersionHistory({
           against="live"
           {...(!busy ? {
             onRestoreRequest: () => {
-              setStoredScene(null);
-              setNotice(null);
+              onFailure({ notice: null, conflict: null }, beginWrite());
               setPendingRestore({ row: diffRow, dirty });
             },
           } : {})}

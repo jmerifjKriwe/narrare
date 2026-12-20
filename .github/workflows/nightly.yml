@@ -49,6 +49,7 @@ jobs:
     outputs:
       proceed: ${{ steps.guard.outputs.proceed }}
       capabilities: ${{ steps.capabilities.outputs.capabilities }}
+      e2e_matrix: ${{ steps.capabilities.outputs.e2e_matrix }}
     steps:
       - id: guard
         env:
@@ -86,6 +87,11 @@ jobs:
           capabilities=$(python3 scripts/affected.py --all --json)
           echo "::notice::the nightly owes: $capabilities"
           echo "capabilities=$capabilities" >> "$GITHUB_OUTPUT"
+          # Expand the resolved suite list into per-shard matrix entries.
+          # A failing expander aborts the step with its own status.
+          e2e_matrix=$(python3 scripts/e2e_matrix.py "$capabilities")
+          echo "e2e_matrix=$e2e_matrix"
+          echo "e2e_matrix=$e2e_matrix" >> "$GITHUB_OUTPUT"
 
   # The lockfile audit: every dependency `uv.lock`, the root
   # `pnpm-lock.yaml` and the standalone renderer's `video/pnpm-lock.yaml`
@@ -205,13 +211,15 @@ jobs:
           python: "false"
       - run: just build
 
-  # The suites the gate resolved, one runner per capability, side by side —
-  # writing is the slowest and becomes the wall clock. `fail-fast: false`:
-  # a red writing suite must not hide whether knowledge is red too. A
-  # nightly owes every suite, and the gate's --all resolution decides what
-  # those are — no name is ever expanded into a path by string surgery on
-  # the JSON list. One definition for every workflow: `_e2e.yml` — same job
-  # name, so `nightly-result` still names `e2e-suites`.
+  # The suites the gate resolved, one runner per matrix entry, side by side
+  # — writing is the slowest and becomes the wall clock, so `e2e_matrix.py`
+  # splits it across parallel shards. Each entry names one capability and
+  # one shard of its whole spec files. `fail-fast: false`: a red writing
+  # shard must not hide whether knowledge is red too. A nightly owes every
+  # suite, and the gate's --all resolution decides what those are — no name
+  # is ever expanded into a path by string surgery on the JSON list. One
+  # definition for every workflow: `_e2e.yml` — same job name, so
+  # `nightly-result` still names `e2e-suites`.
   #
   # `./`, not `$/`: same trade as `_lint.yml`'s comment — the pinned
   # actionlint image (1.17.1) does not know the self-repository syntax
@@ -220,16 +228,21 @@ jobs:
   # rejects the `./` reference.
   e2e-suites:
     needs: gate
-    if: needs.gate.outputs.proceed == 'true'
+    if: >-
+      needs.gate.outputs.proceed == 'true'
+      && needs.gate.outputs.e2e_matrix != '[]'
+      && needs.gate.outputs.e2e_matrix != ''
     strategy:
       fail-fast: false
       matrix:
-        capability: ${{ fromJSON(needs.gate.outputs.capabilities) }}
+        include: ${{ fromJSON(needs.gate.outputs.e2e_matrix) }}
     uses: ./.github/workflows/_e2e.yml # zizmor: ignore[self-repository]
     permissions:
       contents: read
     with:
       capability: ${{ matrix.capability }}
+      shard: ${{ matrix.shard }}
+      shard_total: ${{ matrix.shard_total }}
 
   # A red nightly must not be discoverable only by scrolling through
   # Actions: one open issue labeled `ci/nightly` carries the failed run and

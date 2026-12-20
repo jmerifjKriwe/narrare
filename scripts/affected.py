@@ -487,7 +487,7 @@ def _base_failure_reason(base: str | None) -> str:
     return f"base {base} is unreadable"
 
 
-def _suite_dir(name: str) -> str:
+def suite_dir(name: str) -> str:
     if name == SHELL:
         return SHELL_DIR
     return f"{CAPABILITIES.as_posix()}/{name}/e2e/"
@@ -579,7 +579,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     elif scope == "all":
         resolution = Resolution(sorted(suites), "scope all: every suite")
     elif scope in suites:
-        resolution = Resolution([scope], f"scope {scope}: {_suite_dir(scope)}")
+        resolution = Resolution([scope], f"scope {scope}: {suite_dir(scope)}")
     elif SMOKE in suites:
         resolution = Resolution(
             [SMOKE], f"scope {scope}: known capability without an e2e suite: smoke suite only"
@@ -594,7 +594,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if json_mode:
         print(json.dumps(names))
     else:
-        print(" ".join(_suite_dir(name) for name in names))
+        print(" ".join(suite_dir(name) for name in names))
     print(resolution.reason, file=sys.stderr)
     if resolution.capabilities is None and not names:
         print(

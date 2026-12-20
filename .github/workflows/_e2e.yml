@@ -16,6 +16,17 @@ on:
           directory. One entry per runner — never `all`.
         type: string
         required: true
+      shard:
+        description: >-
+          1-based shard index from the caller's e2e_matrix entry.
+        type: number
+        required: true
+      shard_total:
+        description: >-
+          Total shards for this capability from the caller's e2e_matrix
+          entry.
+        type: number
+        required: true
 
 # Deny by default: the job below grants the one scope it uses.
 permissions: {}
@@ -25,11 +36,10 @@ permissions: {}
 
 jobs:
   e2e:
-    # A static name, deliberately: the caller's matrix already appends the
-    # capability to the check name (`e2e-suites (writing) / e2e`), so a second
-    # `${{ inputs.capability }}` here would repeat it
-    # (`e2e-suites (writing) / e2e (writing)`). The caller owns the matrix;
-    # this reusable definition names the work, not the input.
+    # A static name, deliberately: the caller's include matrix makes GitHub
+    # append every entry value to the check name (`e2e-suites (writing, 1, 4)
+    # / e2e`), so repeating an input here would duplicate it. The caller owns
+    # the matrix; this reusable definition names the work, not the input.
     name: e2e
     runs-on: ubuntu-latest
     permissions:
@@ -64,7 +74,7 @@ jobs:
       # bumped past the version that understands `$/`, or when
       # `sha_pinning_required` rejects the `./` reference.
       - uses: ./.github/actions/setup # zizmor: ignore[self-repository]
-      # The matrix runs once per capability, on runners that share nothing —
+      # The matrix runs once per entry, on runners that share nothing —
       # without this cache every entry downloads chromium afresh. The
       # Playwright version lives in uv.lock, so the exact key still turns on
       # a Playwright bump: the new run saves under the new key and never
@@ -120,10 +130,12 @@ jobs:
           # name reaches the shell as an env value, never as an expanded
           # expression in the command line.
           CAPABILITY: ${{ inputs.capability }}
+          SHARD: ${{ inputs.shard }}
+          SHARD_TOTAL: ${{ inputs.shard_total }}
           # The recipes' tracing/screenshot flags are opt-in; CI keeps the
           # diagnostics on every run.
           NARRE_E2E_TRACE: "1"
-        run: just test-e2e "$CAPABILITY" 2
+        run: just test-e2e "$CAPABILITY" 2 "$SHARD/$SHARD_TOTAL"
       # The recipes keep a trace and a screenshot of every failure in
       # test-results/ — one folder per run, cleared before pytest starts, so
       # two workers' failures both survive. `warn`, because a failure before
@@ -132,7 +144,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: e2e-artifacts-${{ inputs.capability }}
+          name: e2e-artifacts-${{ inputs.capability }}-shard-${{ inputs.shard }}-of-${{ inputs.shard_total }}
           path: test-results/
           if-no-files-found: warn
           retention-days: 7
