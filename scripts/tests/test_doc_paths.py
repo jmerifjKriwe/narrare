@@ -574,3 +574,34 @@ def test_restore_stops_on_failure_and_switches_atomically() -> None:
     ):
         if term not in prose:
             pytest.fail(f"missing restore precaution: {term}")
+
+
+def test_external_restore_handles_app_host_loss() -> None:
+    prose = " ".join(_read(INSTALL_DOC).partition("### Your own PostgreSQL server")[2].split())
+    _ordered(prose, "docker stop narrare", "abort", "replacement app host", "omit")
+    _ordered(
+        prose, "verified promotion", "docker start narrare", "docker run", "--env-file", "@sha256:"
+    )
+    if "other writers" not in prose or re.search(r"docker stop narrare\S*\s*\|\|", prose):
+        pytest.fail("require writer isolation and propagate stop failures")
+
+
+def test_external_restore_uses_distinct_maintenance_db_and_missing_original() -> None:
+    prose = " ".join(_read(INSTALL_DOC).partition("### Your own PostgreSQL server")[2].split())
+    _ordered(
+        prose,
+        "maintenance database",
+        "CONNECT",
+        "PGPASSFILE",
+        "createdb --maintenance-db=maintenance",
+        "psql",
+        "-d maintenance",
+    )
+    _ordered(
+        prose,
+        "replacement database server",
+        "absent",
+        "createdb --maintenance-db=maintenance -U narrare -T template0 books",
+    )
+    if re.search(r"\bcreatedb\b[^.]*\|\|", prose):
+        pytest.fail("never ignore a creation failure")

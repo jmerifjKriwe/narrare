@@ -542,16 +542,36 @@ For a single container, use the same scripts with these substitutions:
   that connection. Use a protected `PGPASSFILE` (mode 600) covering the
   source, maintenance and scratch databases. Keep passwords out of URLs
   and arguments. Confirm the server identity and database before proceeding.
-- Run the PostgreSQL tools directly on that client. Remove the Compose
-  prefix from `pg_dump`, replace both shell functions with `db() { "$@"; }`,
-  omit `dc up` and replace `dc stop app` with `docker stop narrare`.
-  Substitute your role for every `-U narrare` and your database for
+- Run the tools on that client. Remove the Compose prefix from `pg_dump`,
+  replace both shell functions with `db() { "$@"; }` and omit `dc up`.
+  Stop all other writers and prevent reconnects, including from the old
+  host. For an existing app replace `dc stop app` with `docker stop narrare`;
+  abort on failure. On a replacement app host with no container, omit
+  that step only after confirming the old app cannot reconnect.
+- Choose a maintenance database on the same server, distinct from both
+  databases being renamed. If the app uses `postgres`, have the DBA provide
+  another database, say `maintenance`. Ensure `CONNECT` and `PGPASSFILE`
+  coverage for it. Add the option as in `createdb --maintenance-db=maintenance`
+  for scratch creation and change the final `psql` from `-d postgres` to
+  `-d maintenance`. A session cannot rename its current database.
+- Substitute your role for every `-U narrare` and your app database for
   `-d narrare` and both literal `narrare` names in the rename statement.
-  Use simple lowercase SQL identifiers here. The operator needs read access,
-  database ownership, permission to create databases and the required
-  extensions, and access to the `postgres` maintenance database. Ask your
-  DBA if these are separate roles. After promotion use `docker start narrare`
-  with its original configuration and image.
+  Use simple lowercase identifiers that are not reserved words. The role
+  needs read access, database ownership, `CREATEDB` and permission to
+  create the required extensions.
+- On a replacement database server, check `pg_database` from maintenance.
+  Only if the original name is confirmed absent, create an empty database
+  for the first rename. Insert this before scratch creation, for example
+  `createdb --maintenance-db=maintenance -U narrare -T template0 books`
+  for an app using `books`. Substitute your names here too. Stop on any
+  error. Leave an existing database untouched until the switch.
+- Only after verified promotion, use `docker start narrare` for the
+  existing container if its connection still matches. For a lost container
+  or changed endpoint, rename any stopped container still using the name,
+  then use the [single-container](#your-own-database) `docker run` command
+  with the restored protected `--env-file` (check the URL
+  override), original mounts and network settings, and the pinned
+  `repository@sha256:…` image in place of `latest`.
 - Match the tools to the archive and server. In particular, `pg_restore`
   18 can emit `SET transaction_timeout` which PostgreSQL 16 refuses.
   For a 16 server take daily dumps and restore with 16 clients. Test any
