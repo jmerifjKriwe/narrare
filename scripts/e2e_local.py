@@ -524,8 +524,9 @@ def _terminate_group(
     The caller has just confirmed ownership before the TERM; the escalation
     re-checks it fresh, so a pid reassigned during the grace window is never
     signalled. True means the group is positively gone — or the re-check
-    proved it foreign. False means death could not be confirmed (or identity
-    became unreadable): the caller must keep any record and any guard.
+    left ownership unproved after a readable scan. False means death could
+    not be confirmed (or identity became unreadable): the caller must keep
+    any record and any guard.
     """
     if not group_alive(pgid):
         return True
@@ -575,10 +576,13 @@ def cleanup_owned(
     with an unavailable scan is unknown — never signalled, never forgotten,
     and the run stays unverified so the guard is not released. A readable
     scan that names no member of this run confirms a group foreign: it is
-    forgotten without a signal. A record is forgotten only once its group
-    is positively gone — after the escalation's death is confirmed, not
-    when the SIGKILL was merely sent. Verification is poll-based: a group
-    counts as gone only once the OS no longer lists it.
+    forgotten without a signal. A record whose members are readable but
+    none proves the recorded identity is forgotten the same way, without a
+    signal: naming the run does not identify the group. A record that was
+    signalled is forgotten only once its group is positively gone — after
+    the escalation's death is confirmed, not when the SIGKILL was merely
+    sent. Verification is poll-based: a group counts as gone only once the
+    OS no longer lists it.
     """
     unresolved = False
     handled: set[int] = set()
@@ -621,7 +625,7 @@ def cleanup_owned(
             unresolved = True  # alive but ownership unreadable: retain, signal nothing
             continue
         if ownership is False:
-            forget(record.run_id, record.pid)  # readable scan, confirmed foreign
+            forget(record.run_id, record.pid)  # readable scan, ownership unproved: never signal
             continue
         if not _terminate_group(
             pgid,
