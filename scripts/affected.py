@@ -141,6 +141,9 @@ DOCS: tuple[str, ...] = (
     "docs/",
     ".github/*.md",
     ".github/ISSUE_TEMPLATE/*.md",
+    # The .agents tree holds prose (skills, checks) beside real scripts, so
+    # only its markdown is documentation.
+    ".agents/*.md",
 )
 DOCS_TOP_LEVEL: frozenset[str] = frozenset(
     {
