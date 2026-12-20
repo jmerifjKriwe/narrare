@@ -153,7 +153,6 @@ SHOTS: tuple[Shot, ...] = (
         "The same workspace in the reader's stored dark theme",
         "Writing",
         "dark",
-        readme=True,
     ),
     Shot(
         "22-zen",
@@ -227,7 +226,6 @@ SHOTS: tuple[Shot, ...] = (
         "Language, appearance and the author profile",
         "Settings",
         "light",
-        readme=True,
     ),
     Shot(
         "48-settings-hub-dark",
