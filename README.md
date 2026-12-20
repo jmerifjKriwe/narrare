@@ -5,238 +5,144 @@
 # Narrare
 
 [![CI](https://github.com/jmerifjKriwe/narrare/actions/workflows/ci.yml/badge.svg)](https://github.com/jmerifjKriwe/narrare/actions/workflows/ci.yml)
-[![Nightly](https://github.com/jmerifjKriwe/narrare/actions/workflows/nightly.yml/badge.svg)](https://github.com/jmerifjKriwe/narrare/actions/workflows/nightly.yml)
-[![CodeQL](https://github.com/jmerifjKriwe/narrare/actions/workflows/codeql.yml/badge.svg)](https://github.com/jmerifjKriwe/narrare/actions/workflows/codeql.yml)
-[![Scorecard](https://github.com/jmerifjKriwe/narrare/actions/workflows/scorecard.yml/badge.svg)](https://github.com/jmerifjKriwe/narrare/actions/workflows/scorecard.yml)
-[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/16377/badge)](https://www.bestpractices.dev/projects/16377)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Python 3.14+](https://img.shields.io/badge/Python-3.14%2B-blue.svg)](https://www.python.org/downloads/)
-[![Code style: Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
-[![Coverage](https://sonarcloud.io/api/project_badges/measure?project=jmerifjKriwe_narrare&metric=coverage)](https://sonarcloud.io/summary/new_code?id=jmerifjKriwe_narrare)
 [![GHCR Pulls](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fghcr-badge.elias.eu.org%2Fapi%2Fjmerifjkriwe%2Fnarrare&query=downloadCount&label=GHCR%20Pulls&logo=docker&color=2496ed)](https://github.com/jmerifjKriwe/narrare/pkgs/container/narrare)
 
 > Local-first, AI-assisted creative writing. Bring your own model — cloud or local.
 
-Narrare is a writing environment for novels that runs on your machine or a server you
-operate. A shelf of books, a scene-centric editor, your own notes as a knowledge base,
-planning that keeps the plot honest, and a model you choose to continue a scene or
-build an entity through a guided interview.
+**Pre-1.0** · Available as a container image only. No desktop app or installer. [Roadmap](ROADMAP.md) · [Quick start](#quick-start)
 
-**Contents:** [What it looks like](#what-it-looks-like) · [Writing & Zen](#writing--zen) · [Knowledge](#knowledge) · [Planning](#planning) · [Settings & prompts](#settings--prompts) · [AI assistant](#ai-assistant) · [Why local](#why-local) · [Getting started](#getting-started) · [Status](#status) · [Documentation](#documentation) · [Development](#development) · [Contributing](#contributing) · [License](#license)
-
-## What it looks like
-
-Eight frames from the running application, in the order the work happens: write and
-focus, build the knowledge base, plan the structure, configure the model, and build an
-entity through a guided interview.
+Narrare is a writing environment for novels that runs on your machine or a server you operate.
+Draft a scene, check a character's history and trace the consequences of a plot twist
+without leaving your book.
 
 <img src="assets/screenshots/20-workspace-rebuilt.png" alt="The scene-centric workspace with the explorer, editor and docks together" width="800">
 
-<img src="assets/screenshots/21-workspace-rebuilt-dark.png" alt="The same workspace in the reader's stored dark theme" width="400">
-
-<img src="assets/screenshots/22-zen.png" alt="The prose alone, with the explorer and docks out of the way" width="800">
-
-<img src="assets/screenshots/25-dossiers.png" alt="The novel's knowledge organized as dossiers with a character's dossier open" width="400">
-
-<img src="assets/screenshots/27-causality.png" alt="The planned chain of cause and effect behind the story" width="400">
-
-<img src="assets/screenshots/28-settings-hub.png" alt="Language, appearance and the author profile" width="400">
-
-<img src="assets/screenshots/30-prompts.png" alt="The prompt catalog beside the selected prompt's editor and template" width="800">
-
-<img src="assets/screenshots/33-entity-interview.png" alt="An answered interview and the proposal it built" width="800">
-
-These are captures of the running application, not mock-ups. Some frames use
-deterministic stand-ins at the model boundary (the development
-fake, which now serves only under `NARRE_ALLOW_FAKE=1`): the dossiers frame shows extraction
-output from the fake extraction provider, the knowledge-dock frame shows a finding from
-the fake consistency provider and the extracted cast, the AI-rules frame shows the fake
-provider card, both interview frames show stand-in replies, both graph frames show the
-extracted cast, and the continuation frame uses the chat stand-in. The full collection,
-including the dark variants and the remaining settings and entity frames, is in
-[docs/screenshots/README.md](docs/screenshots/README.md).
+<img src="assets/screenshots/21-workspace-rebuilt-dark.png" alt="The same workspace in the reader's stored dark theme" width="800">
 
 ## Writing & Zen
 
-Narrare treats a novel as scenes, not as a file. The explorer holds chapters and scenes
-in order; the editor autosaves after every pause, so the draft is never waiting on a
-save button. `F9` clears the desk: the prose and the caret, with the chrome and docks
-gone.
+Pick a demo novel from the shelf or start your own. Arrange chapters and scenes in
+the explorer, set a daily word goal and track your progress. The editor saves as you
+pause. Press `F9` to hide the panels and focus on the prose.
 
-**Continue the scene.** *Continue writing* streams a ghost below the prose. It arrives grey
-and stays provisional: `Tab` accepts it, `Esc` throws it away, and a stream that dies
-never leaves half a sentence in the manuscript. A short instruction can steer the next
-attempt — more tension, more dialogue, more detail. [Watch Keep the good line](assets/video/writing-continuation.mp4)
-(English UI, recorded with a deterministic model stand-in).
+<img src="assets/screenshots/22-zen.png" alt="The prose alone, with the explorer and docks out of the way" width="800">
 
-**Keep the shelf.** Novels sit on a shelf as covers with their progress and last edit,
-with a demo book to explore or a blank one to start. Covers are drawn from title and
-genre. A daily word goal tracks the work.
-
-**Book Settings** carries the book's genre, target length and per-book AI rules, plus a
-series link and a volume number. Shared canon across a series is designed, not built.
+**Continue writing** suggests the next lines in grey. Give it a direction like
+“more tension”, then press `Tab` to keep the suggestion or `Esc` to dismiss it.
+[Watch: Keep the good line](assets/video/writing-continuation.mp4)
 
 ## Knowledge
 
-The world of the book is a knowledge base: **dossiers** for people and places, typed
-**entities and relations**, and a **lore graph** to walk the canon. Entries can be
-created by hand, edited, merged when they are duplicates, and related to one another.
+Keep dossiers on people and places, map relationships in the lore graph and search
+your reference material. Review facts extracted from a chapter before adding them
+to a dossier, or check the whole novel for contradictions.
 
-**Extraction** reads a chapter and proposes facts as a review queue: accept or discard
-each one, and the dossier fills in. The **consistency check** runs over the whole novel
-and names contradictions as findings.
+<img src="assets/screenshots/25-dossiers.png" alt="The novel's knowledge organized as dossiers with a character's dossier open" width="800">
 
-**Sources** holds plain-text reference material — a story bible, a timeline, the
-research you keep re-reading. Uploaded documents are chunked and searchable, and their
-vectors live in your own Postgres. [Watch From conversation to canon](assets/video/entity-interview.mp4)
-(English UI, recorded with a deterministic model stand-in).
+[Watch: From conversation to canon](assets/video/entity-interview.mp4)
 
 ## Planning
 
-Planning sits beside the prose rather than in a separate tool:
+Arrange chapters on a storyboard, link events on the timeline to their chapters and
+follow the chain of cause and effect. For each scene, sketch the goal, conflict,
+resolution and beats before you write.
 
-- **Causality** — each scene's conflict and resolution as a chain.
-- **Chronology** — events on a timeline, linked back to their chapters.
-- **Storyboard** — chapters as cards in the stages of one of five structures, with
-  remapping and a scene-level drill-in.
-- **Scene planning** — goal, conflict, resolution and beats per scene, set before the
-  draft is written.
+<img src="assets/screenshots/27-causality.png" alt="The planned chain of cause and effect behind the story" width="800">
 
-[Watch Keep the plot honest](assets/video/keep-the-plot-honest.mp4) (English UI, recorded
-without a provider call).
+[Watch: Keep the plot honest](assets/video/keep-the-plot-honest.mp4)
 
 ## Settings & prompts
 
-**Settings** is where the model and the interface are configured. One page holds
-language and appearance — light, dark or system; English, Deutsch or français, with `du`
-or `Sie` — and the author profile. The **AI rules** page holds several OpenAI-compatible
-**provider profiles**, with keys in the OS keychain or encrypted, and points each task
-at its own model and output profile.
+Choose a language and theme, assign models to individual tasks and set AI rules
+for each book. Compare a prompt with the original, preview it with its variables
+filled in and test it with your model before saving.
 
-**Prompts** are editable. Every prompt shows a diff against the shipped version, its
-variables and a preview of what it will render, and a draft can be tested against the
-live wire before it is saved.
+<img src="assets/screenshots/28-settings-hub.png" alt="Language, appearance and the author profile" width="800">
+
+<img src="assets/screenshots/30-prompts.png" alt="The prompt catalog beside the selected prompt's editor and template" width="800">
 
 ## AI assistant
 
-The assistant surface that exists today is the **entity interview**: a guided
-conversation that asks about an entity, such as a character, place or object, and
-proposes an entity from the answers. Nothing is written to the knowledge base until you
-review the proposal and save it. [Watch From conversation to canon](assets/video/entity-interview.mp4)
-(English UI, recorded with a deterministic model stand-in).
+The **entity interview** asks about a character, place or object and drafts an entry
+for your knowledge base that you can review before saving.
+
+<img src="assets/screenshots/33-entity-interview.png" alt="An answered interview and the proposal it built" width="800">
+
+[Browse all screenshots, including dark mode](docs/screenshots/README.md)
+
+<details>
+<summary>How the screenshots and videos were made</summary>
+
+The videos use the English interface. The writing and interview demos use
+deterministic model stand-ins. The planning demo makes no provider calls.
+
+Some frames use deterministic stand-ins at the model boundary (the development fake,
+which now serves only under `NARRE_ALLOW_FAKE=1`): the dossiers frame shows extraction
+output from the fake extraction provider, the knowledge-dock frame shows a finding from
+the fake consistency provider and the extracted cast, the AI-rules frame shows the fake
+provider card, both interview frames show stand-in replies, both graph frames show the
+extracted cast, and the continuation frame uses the chat stand-in.
+
+</details>
 
 ## Why local
 
-The manuscripts, the chapters, the notes and the embeddings live in your own Postgres
-with `pgvector`, on your machine or the server you operate. There is no account, no
-hosted service and no telemetry: one local user, one database, one machine. The model
-is yours to pick — any OpenAI-compatible endpoint, from OpenAI, OpenRouter, DeepSeek or
-Groq to Ollama, llama.cpp or vLLM on localhost, where the key is nothing at all.
+Your manuscripts, notes and embeddings live in your own PostgreSQL database with
+`pgvector`. Narrare has no accounts, hosted service or telemetry. You can write
+without AI, or run language and embedding models on your machine or home network.
 
-The model is the only feature that sends story content out of the application; point it
-at a local endpoint and the prose never leaves your machine or the server you operate.
-[Watch From first open to ready](assets/video/first-start.mp4):
-the real setup wizard, from the first screen to the shelf, with no account and no key.
+If you choose a cloud provider for a task, it receives the prompts and relevant
+text for that task. A cloud embedding service also receives the text it indexes.
+[Watch: From first open to ready](assets/video/first-start.mp4)
 
-## Getting started
+## Quick start
 
-Narrare runs as a container image next to a PostgreSQL with pgvector.
-[Installing Narrare](docs/user/install.md) covers installation, upgrade and
-restore. The [user guide](docs/user/guide.md) walks through first-run setup and
-the writing surfaces; the [glossary](docs/user/glossary.md) and
-[troubleshooting](docs/user/troubleshooting.md) pages explain its vocabulary and
-its failure messages.
+Install Docker with Compose. Save [docker-compose.release.yml](docker-compose.release.yml)
+in an empty directory and open Bash there. Compose includes PostgreSQL with pgvector.
+Run this once for a **new installation**:
 
-For working on the code itself — requirements, setup commands and daily
-gates — Owner:
-[docs/dev/QUICKSTART.md#requirements](docs/dev/QUICKSTART.md#requirements) and
-[docs/dev/QUICKSTART.md#run-it](docs/dev/QUICKSTART.md#run-it) and
-[docs/dev/QUICKSTART.md#daily-gates](docs/dev/QUICKSTART.md#daily-gates). AI is
-optional: the setup wizard can continue without it, and a model is added
-later under **Settings → AI rules** (see the user guide and installing page above).
+```bash
+(
+  set -eC
+  umask 077
+  key=$(docker run --rm --entrypoint /app/.venv/bin/python \
+    ghcr.io/jmerifjkriwe/narrare:latest \
+    -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())")
+  printf 'NARRE_SECRET_KEY=%s\n' "${key:?}" > .env
+  docker compose -f docker-compose.release.yml up -d
+)
+```
 
-## Status
-
-Pre-1.0 and moving. The writing workspace, the knowledge base, the planning surfaces,
-settings and prompts, and the entity interview are live. Exporting a book lives on the
-bookshelf; importing an archive between instances is an operator operation over the API —
-see [Import and export](docs/user/import-export.md). The only packaged form is the
-container image — no installer, no desktop app.
-
-Every live capability carries an end-to-end test that drives a real browser against the
-real API and a real Postgres; the model is the only external service the tests
-need, and the fakes that stand in for it serve only under a development switch.
-
-What is missing, in which order: [ROADMAP.md](ROADMAP.md).
+Open <http://localhost:8000>. You can skip AI setup and add models later under
+**Settings → AI rules**. Keep a separate copy of `NARRE_SECRET_KEY` in a password
+manager. Without it, you cannot decrypt saved provider keys.
 
 ## Documentation
 
-- [CONTRIBUTING.md](CONTRIBUTING.md) — getting started, branch model, commit convention, PR process
-- [SECURITY.md](SECURITY.md) — the supported version and how to report a vulnerability
-- [AGENTS.md](AGENTS.md) — the rules of the codebase and the agent layer
-- [ROADMAP.md](ROADMAP.md) — where the product stands and what comes next
-- [v2 architecture spec](docs/superpowers/specs/2026-10-21-narrare-v2-architecture-design.md)
-  — the authority for structure and boundaries
-- [User guide](docs/user/guide.md) — first-run setup, writing, continuation, Zen, and providers
-- [Installing Narrare](docs/user/install.md) — container, database, upgrade, and restore
-- [Reverse proxy and TLS](docs/user/reverse-proxy.md) — putting a TLS-terminating,
-  authenticating reverse proxy in front of Narrare, and the origin it needs
-- [Import and export](docs/user/import-export.md) — exporting a book from the
-  shelf, and moving a project archive between instances over the API.
-- [Glossary](docs/user/glossary.md) — the vocabulary the interface and the guide use
-- [Troubleshooting](docs/user/troubleshooting.md) — startup, origins, keys, and provider errors
-- [docs/user/INDEX.md](docs/user/INDEX.md) — the app's surfaces, generated from the
-  capability facts
-- [CHANGELOG.md](CHANGELOG.md) — release history, generated by Release Please
-- [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) — third-party licenses
-- [TESTING.md](TESTING.md) — test strategy and gates
-
-## Development
-
-New to the code? The [contributor quickstart](docs/dev/QUICKSTART.md) goes from a
-fresh clone to a running stack and points at the pages that own the rules.
-
-The images in this README come from the app itself, captured by
-`scripts/screenshots.py`. Recapture them after changing a surface they show:
-
-```bash
-uv run playwright install chromium   # once, after dev-setup
-just screenshots
-```
-
-The `Screenshots` GitHub Action uses the same recipe. It runs on manual dispatch, on a
-weekly schedule, and on `main` pushes that touch a UI surface; whenever the frames or
-the index change, it opens a pull request with whichever changed. It is advisory: the
-run is never a required check and never blocks a merge. The manifest in
-`scripts/screenshot_manifest.py` drives both the captures and the collection index,
-so the gallery and [docs/screenshots/README.md](docs/screenshots/README.md) stay in
-step.
-
-Run the [checks that exercise your change](TESTING.md#local-feedback) locally.
-The broad checks run in PR CI; `just verify` is available for a full local run.
-The stack is Python 3.14,
-FastAPI, SQLAlchemy (async), Postgres + pgvector on the backend, and React, Vite,
-TanStack Router, TipTap and Tailwind on the frontend.
+- [User guide](docs/user/guide.md) — setup, writing and model providers
+- [Installation](docs/user/install.md) — databases, Unraid, upgrades and restores
+- [Reverse proxy and TLS](docs/user/reverse-proxy.md) — securing remote access
+- [Import and export](docs/user/import-export.md) — shelf exports and API imports
+- [Glossary](docs/user/glossary.md) — terms used in the app
+- [Troubleshooting](docs/user/troubleshooting.md) — startup and connection errors
+- [App index](docs/user/INDEX.md) — screens and requirements, including Notes
 
 ## Contributing
 
-Contributions are welcome — bug reports, features, documentation and more. See
-[CONTRIBUTING.md](CONTRIBUTING.md) for the branch model, commit convention and PR
-process. This project follows the
-[Contributor Covenant 2.1](https://www.contributor-covenant.org/version/2/1/code_of_conduct/).
+See the [contributor quickstart](docs/dev/QUICKSTART.md) and [contribution guide](CONTRIBUTING.md).
+Run [targeted checks](TESTING.md#local-feedback) locally. PR CI runs the broader checks.
 
 ## Security
 
-Narrare is local-first: one user, one database, on your own machine or a server you
-operate, with no accounts, no hosted service and no telemetry. See
-[SECURITY.md](SECURITY.md) for the supported version and how to report a
-vulnerability. Please do not open a public issue for anything exploitable.
+Report vulnerabilities privately as described in the [security policy](SECURITY.md).
+Narrare has no login. Keep its port private.
 
 ## License
 
-Narrare is released under the [MIT License](LICENSE). © 2026 Narrare Contributors.
+[MIT License](LICENSE) · © 2026 Narrare Contributors
 
 ## Acknowledgements
 
-Narrare builds on a number of open-source projects; see
-[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for the full list.
+See [third-party notices](THIRD-PARTY-NOTICES.md) for the open-source projects Narrare uses.

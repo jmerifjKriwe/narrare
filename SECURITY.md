@@ -1,5 +1,9 @@
 # Security Policy
 
+[![CodeQL](https://github.com/jmerifjKriwe/narrare/actions/workflows/codeql.yml/badge.svg)](https://github.com/jmerifjKriwe/narrare/actions/workflows/codeql.yml)
+[![Scorecard](https://github.com/jmerifjKriwe/narrare/actions/workflows/scorecard.yml/badge.svg)](https://github.com/jmerifjKriwe/narrare/actions/workflows/scorecard.yml)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/16377/badge)](https://www.bestpractices.dev/projects/16377)
+
 Narrare is a local-first application: one user, one database, on your own machine or a
 server you operate. It has no accounts, no hosted service and no telemetry.
 
