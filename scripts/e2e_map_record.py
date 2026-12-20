@@ -6,13 +6,15 @@ spawns when NARRE_E2E_RECORD_DIR names a work directory.
 
 - The API subprocess runs a wrapper ASGI app (recorded_app in
   scripts/e2e_map_record_wrapper.py, a module only that subprocess imports)
-  whose import starts coverage.py over app/ and whose request hook switches
-  the dynamic context to the node named at the request's start, so the
-  request's whole life - delayed work included - is charged to its origin
-  node. The context is reset to __background__ when the request returns, so
-  overlapping or post-request work never lands on the node that merely ran
-  last. Lifespan teardown saves the data file; startup imports land in the
-  __startup__ context and never count towards a node.
+  that gives every request its own fresh coverage.py handle over app/,
+  started when the request begins and stopped and saved when it ends, with
+  the dynamic context charged to the node named at the request's start - so
+  the request's whole life, delayed work included, is attributed to its
+  origin node, and overlapping requests each keep their own context. Work
+  outside any request (or a request without a node marker, which lands in
+  __uncorrelated__) is measured by no handle at all and never counts
+  towards a node. The lifespan teardown keeps one process-wide handle saved
+  to its own file; startup imports never count towards a node.
 - Every browser page runs under a Chromium precise-coverage session; the
   per-node script report is appended to a JSONL file.
 

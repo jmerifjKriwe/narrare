@@ -78,6 +78,7 @@ from app.kernel.testing.e2e_guard import (
 )
 from app.kernel.testing.e2e_guard import scan_run_groups as _guard_scan_run_groups
 from scripts import e2e_run as entry
+from scripts.affected import default_base as _default_base_ref
 from scripts.e2e_map import (
     DEFAULT_MAP_PATH,
     WRONG_SOURCE_REASON,
@@ -414,7 +415,7 @@ class _Planner:
     # the allowlist may carry None-suite entries so probe-shaped nodes stay
     # schedulable in the fakes; production resolvers answer real suites only
     owed_suites: Callable[[], Collection[str | None] | None]
-    collect: Callable[[Sequence[str]], set[str]]
+    collect: Callable[[Sequence[str], float], set[str]]
 
 
 def _suite_of(node_or_path: str) -> str | None:
@@ -458,13 +459,18 @@ def _collect_candidates(
     test_deadline: float,
     hard: float,
     grace: float,
-) -> Callable[[Sequence[str]], set[str]]:
-    """Supervised exact collection over the candidate files, nothing more."""
+) -> Callable[[Sequence[str], float], set[str]]:
+    """Supervised exact collection over the candidate files, nothing more.
 
-    def collect(files: Sequence[str]) -> set[str]:
+    The deadline arrives from the planner: the remaining wall clock minus
+    the named proofs' reserve, so optional collection can never eat the
+    time the proofs are owed.
+    """
+
+    def collect(files: Sequence[str], deadline: float) -> set[str]:
         if not files:
             return set()
-        if bounds.monotonic() >= test_deadline:
+        if bounds.monotonic() >= deadline:
             # a budget reason, not a misleading no-match: the planner
             # surfaces it and the run stays named-only
             raise LocalCollectionError("candidate collection ran out of budget")
@@ -474,7 +480,7 @@ def _collect_candidates(
             run_id,
             lock_fd,
             bounds,
-            test_deadline,
+            deadline,
             hard,
             grace,
             sink_name=CANDIDATE_REPORT_FILE,
@@ -516,8 +522,13 @@ def _real_planner(
 
     def _merge_base() -> str:
         try:
+            # the same remote default-branch discovery the resolver uses, so
+            # a plain origin/main clone finds its base like narrare/main does
+            base_ref = _default_base_ref()
+            if not base_ref:
+                return ""
             proc = subprocess.run(  # noqa: S603  # nosec  # fixed argv, no shell
-                [GIT, "merge-base", "HEAD", "narrare/main"],
+                [GIT, "merge-base", "HEAD", base_ref],
                 cwd=ROOT,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
@@ -548,14 +559,16 @@ def _plan_optional(
     env: Mapping[str, str],
     test_deadline: float,
     planner: _Planner,
-) -> tuple[list[str], str | None]:
+) -> tuple[list[str], str | None, float]:
     """Choose optional candidates within the budget the proofs leave over.
 
     The imported, verified map is the only source of candidates. Every
     failure is a reason string and an empty list: the named proofs run
     alone, never an unfiltered or half-validated candidate set. The named
-    proofs' measured time is held back first - a candidate may shrink, but
-    it can never eat the budget the proofs are owed.
+    proofs' measured time is held back FIRST - candidate collection is
+    bounded by the deadline minus that reserve, so slow optional work can
+    never eat the time the proofs are owed - and the reserve is returned
+    so the supervisor can recheck it right before the launch.
     """
     basis = planner.merge_base()
     map_path = Path(str(env.get(MAP_PATH_ENV) or DEFAULT_MAP_PATH))
@@ -572,7 +585,7 @@ def _plan_optional(
         loaded = load_map(map_path, expected_commit="", expected_nodes=(), now=moment)
         exact_lines = False
     if loaded.map is None or loaded.reason:
-        return [], loaded.reason or "unusable map"
+        return [], loaded.reason or "unusable map", 0.0
     graph = loaded.map
     # the map speaks root-relative node ids; the caller may spell a proof
     # absolutely. Required-set membership and the duration reserve must see
@@ -582,6 +595,8 @@ def _plan_optional(
         next((variant for variant in _node_variants(node) if variant in graph.nodes), node)
         for node in named
     ]
+    named_reserve = sum(graph.durations.get(node, UNKNOWN_DURATION_S) for node in recorded_named)
+    allowance_deadline = test_deadline - named_reserve
     changes: Sequence[FileChange] = planner.changes(basis) if basis else []
     ranked = rank_nodes(
         changes,
@@ -592,23 +607,25 @@ def _plan_optional(
     )
     owed = planner.owed_suites()
     if owed is None:
-        return [], "resolver unavailable; running the named proofs only"
+        return [], "resolver unavailable; running the named proofs only", named_reserve
     ranked = [node for node in ranked if _suite_of(node) in owed]
     files = sorted({node.partition("::")[0] for node in ranked})
     try:
-        collected = planner.collect(files)
+        collected = planner.collect(files, allowance_deadline)
     except LocalCollectionError as exc:
-        return [], f"candidate collection failed: {exc}"
+        return [], f"candidate collection failed: {exc}", named_reserve
     if not _candidate_ids_valid(collected, files):
-        return [], "candidate collection produced non-node output; running the named proofs only"
+        return (
+            [],
+            ("candidate collection produced non-node output; running the named proofs only"),
+            named_reserve,
+        )
     eligible = [node for node in ranked if set(_node_variants(node)) & collected]
     if not eligible:
-        return [], "the map suggests no eligible candidate for this branch"
-    budget_left = (test_deadline - bounds.monotonic()) - sum(
-        graph.durations.get(node, UNKNOWN_DURATION_S) for node in recorded_named
-    )
+        return [], "the map suggests no eligible candidate for this branch", named_reserve
+    budget_left = allowance_deadline - bounds.monotonic()
     if budget_left <= 0:
-        return [], "no budget left after the named proofs"
+        return [], "no budget left after the named proofs", named_reserve
     chosen: list[str] = []
     seen = {_suite_of(node) for node in named}
     for node in eligible:
@@ -623,8 +640,8 @@ def _plan_optional(
         if suite:
             seen.add(suite)
     if not chosen:
-        return [], "no candidate fits the budget left by the named proofs"
-    return chosen, None
+        return [], "no candidate fits the budget left by the named proofs", named_reserve
+    return chosen, None, named_reserve
 
 
 def _named_child_ids(named: Sequence[str], collected: set[str]) -> list[str]:
@@ -1542,12 +1559,20 @@ def _supervised_in_guard(
                         spec, child_env, run_id, lock_fd, bounds, test_deadline, hard, grace
                     )
                 )
-                optional, map_reason = _plan_optional(exact, bounds, spec.env, test_deadline, seams)
+                optional, map_reason, _ = _plan_optional(
+                    exact, bounds, spec.env, test_deadline, seams
+                )
             except Exception as exc:
                 optional, map_reason = [], f"planner failed: {type(exc).__name__}: {exc}"
             _write_plan(spec.workspace, optional, map_reason)
             if map_reason:
                 print(f"e2e-local: map candidates unavailable ({map_reason})", file=sys.stderr)
+            if bounds.monotonic() >= test_deadline:
+                # the deadline was hit between planning and the launch: no
+                # candidate or proof runs on spent time
+                return _prelaunch_reply(
+                    Reply(_pending_result(spec.nodes), True, "budget expired before the run")
+                )
         run_env = {**child_env, REPORT_ENV: str(spec.workspace / RUN_REPORT_FILE)}
         run_env.pop("PYTEST_ADDOPTS", None)  # only the named nodes may run
         if optional:

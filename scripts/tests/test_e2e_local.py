@@ -2364,7 +2364,7 @@ def _fake_planner(
     changes: Sequence[FileChange] | None = None,
     owed: Collection[str | None] | None = frozenset({None, "notes"}),
     collect: set[str] | None = None,
-    collect_fn: Callable[[Sequence[str]], set[str]] | None = None,
+    collect_fn: Callable[[Sequence[str], float], set[str]] | None = None,
     owed_fn: Callable[[], set[str | None] | None] | None = None,
     now: datetime = MAP_NOW,
 ) -> e2e_local._Planner:  # pyright: ignore[reportPrivateUsage]
@@ -2382,9 +2382,10 @@ def _fake_planner(
             return owed_fn()
         return owed
 
-    def _collect(files: Sequence[str]) -> set[str]:
+    def _collect(files: Sequence[str], deadline: float) -> set[str]:
+        _ = deadline
         if collect_fn is not None:
-            return collect_fn(files)
+            return collect_fn(files, deadline)
         if collect is None:
             raise AssertionError("collect must not be called in this scenario")
         return set(collect)
@@ -2422,7 +2423,7 @@ def test_planner_falls_back_to_named_only_when_the_map_is_unusable(
     planner = _fake_planner(collect=set())
     garbage = tmp_path / "map.json"
     garbage.write_text("{not json", encoding="utf-8")
-    optional, reason = e2e_local._plan_optional(  # pyright: ignore[reportPrivateUsage]
+    optional, reason, _reserve = e2e_local._plan_optional(  # pyright: ignore[reportPrivateUsage]
         [NODE], bounds, {e2e_local.MAP_PATH_ENV: str(garbage)}, 2000.0, planner
     )
     assert optional == [] and reason
@@ -2436,7 +2437,7 @@ def test_resolver_failure_yields_named_only_never_an_unfiltered_set(
     map_path = _write_trusted_map(
         tmp_path / "map.json", nodes=[CANDIDATE_NODE], durations={CANDIDATE_NODE: 5.0}
     )
-    optional, reason = e2e_local._plan_optional(  # pyright: ignore[reportPrivateUsage]
+    optional, reason, _reserve = e2e_local._plan_optional(  # pyright: ignore[reportPrivateUsage]
         [NODE], bounds, {e2e_local.MAP_PATH_ENV: str(map_path)}, 2000.0, planner
     )
     assert optional == []
@@ -2449,11 +2450,11 @@ def test_collection_failure_yields_named_only(tmp_path: Path) -> None:
         tmp_path / "map.json", nodes=[CANDIDATE_NODE], durations={CANDIDATE_NODE: 5.0}
     )
 
-    def _boom(_files: Sequence[str]) -> set[str]:
+    def _boom(_files: Sequence[str], _deadline: float) -> set[str]:
         raise e2e_local.LocalCollectionError("the candidate collection failed")
 
     planner = _fake_planner(owed={"notes", None}, collect_fn=_boom)
-    optional, reason = e2e_local._plan_optional(  # pyright: ignore[reportPrivateUsage]
+    optional, reason, _reserve = e2e_local._plan_optional(  # pyright: ignore[reportPrivateUsage]
         [NODE], bounds, {e2e_local.MAP_PATH_ENV: str(map_path)}, 2000.0, planner
     )
     assert optional == []
@@ -2468,7 +2469,7 @@ def test_candidate_ids_that_are_not_node_spellings_are_rejected(tmp_path: Path) 
     )
     for foreign in ("total garbage with :: inside", NODE):
         planner = _fake_planner(collect={foreign})
-        optional, reason = e2e_local._plan_optional(  # pyright: ignore[reportPrivateUsage]
+        optional, reason, _reserve = e2e_local._plan_optional(  # pyright: ignore[reportPrivateUsage]
             [NODE], bounds, {e2e_local.MAP_PATH_ENV: str(map_path)}, 2000.0, planner
         )
         assert optional == [], foreign
@@ -2483,7 +2484,7 @@ def test_planning_retains_the_named_proofs_time(tmp_path: Path) -> None:
         durations={NODE: 1000.0, CANDIDATE_NODE: 5.0},
     )
     planner = _fake_planner(collect={CANDIDATE_NODE})
-    optional, reason = e2e_local._plan_optional(  # pyright: ignore[reportPrivateUsage]
+    optional, reason, _reserve = e2e_local._plan_optional(  # pyright: ignore[reportPrivateUsage]
         [NODE], bounds, {e2e_local.MAP_PATH_ENV: str(map_path)}, 2000.0, planner
     )
     # the named proof's measured 1000 s are held back even though 300 s of
@@ -2500,7 +2501,7 @@ def test_planning_schedules_what_fits_and_keeps_the_order(tmp_path: Path) -> Non
         durations={NODE: 30.0, CANDIDATE_NODE: 20.0},
     )
     planner = _fake_planner(collect={CANDIDATE_NODE})
-    optional, reason = e2e_local._plan_optional(  # pyright: ignore[reportPrivateUsage]
+    optional, reason, _reserve = e2e_local._plan_optional(  # pyright: ignore[reportPrivateUsage]
         [NODE], bounds, {e2e_local.MAP_PATH_ENV: str(map_path)}, 2000.0, planner
     )
     # 100 s left after the 30 s proof; the candidate costs 20 + 10 new-suite
@@ -2514,7 +2515,7 @@ def test_planner_reports_why_no_candidate_ran(tmp_path: Path) -> None:
         tmp_path / "map.json", nodes=[CANDIDATE_NODE], durations={CANDIDATE_NODE: 5.0}
     )
     planner = _fake_planner(collect=set())  # nothing collected: nothing eligible
-    optional, reason = e2e_local._plan_optional(  # pyright: ignore[reportPrivateUsage]
+    optional, reason, _reserve = e2e_local._plan_optional(  # pyright: ignore[reportPrivateUsage]
         [NODE], bounds, {e2e_local.MAP_PATH_ENV: str(map_path)}, 2000.0, planner
     )
     assert optional == []
@@ -2531,7 +2532,7 @@ def test_planner_never_returns_a_named_proof_as_candidate(tmp_path: Path) -> Non
     # the candidate collection sees exactly what it collected: the named
     # proof is a required node, never part of the eligible candidate set
     planner = _fake_planner(collect={CANDIDATE_NODE})
-    optional, _reason = e2e_local._plan_optional(  # pyright: ignore[reportPrivateUsage]
+    optional, _reason, _reserve = e2e_local._plan_optional(  # pyright: ignore[reportPrivateUsage]
         [NODE], bounds, {e2e_local.MAP_PATH_ENV: str(map_path)}, 2000.0, planner
     )
     assert NODE not in optional
@@ -2606,7 +2607,9 @@ def _integration_planner(candidate: str) -> e2e_local._Planner:  # pyright: igno
             FileChange(path=SERVICE_FILE, old_lines=frozenset({SERVICE_DELETE_LINE}))
         ],
         owed_suites=lambda: {"notes", None},
-        collect=lambda files: {candidate} if candidate.partition("::")[0] in files else set(),
+        collect=lambda files, _deadline: (
+            {candidate} if candidate.partition("::")[0] in files else set()
+        ),
     )
 
 
@@ -2708,7 +2711,7 @@ def test_candidate_omission_is_reported_but_not_red(
             FileChange(path=SERVICE_FILE, old_lines=frozenset({SERVICE_DELETE_LINE}))
         ],
         owed_suites=lambda: {"notes", None},
-        collect=lambda _files: set(),
+        collect=lambda _files, _deadline: set(),
     )
     try:
         code = e2e_local.run_local(
@@ -2782,11 +2785,11 @@ def test_an_absolute_named_spelling_never_reenters_the_candidates(tmp_path: Path
     # collection returns only ids of the files it collected: if the
     # canonicalization broke, ranked would include the named proof, its
     # file would be collected, and the proof would re-enter the candidates
-    def _collect(files: Sequence[str]) -> set[str]:
+    def _collect(files: Sequence[str], _deadline: float) -> set[str]:
         return {node for node in (NODE, CANDIDATE_NODE) if node.partition("::")[0] in files}
 
     planner = _fake_planner(collect_fn=_collect)
-    optional, _reason = e2e_local._plan_optional(  # pyright: ignore[reportPrivateUsage]
+    optional, _reason, _reserve = e2e_local._plan_optional(  # pyright: ignore[reportPrivateUsage]
         [absolute], bounds, {e2e_local.MAP_PATH_ENV: str(map_path)}, 2000.0, planner
     )
     assert NODE not in optional and absolute not in optional
@@ -2804,7 +2807,7 @@ def test_an_absolute_named_spelling_still_reserves_the_measured_duration(
         durations={NODE: 1000.0, CANDIDATE_NODE: 5.0},
     )
     planner = _fake_planner(collect={CANDIDATE_NODE})
-    optional, reason = e2e_local._plan_optional(  # pyright: ignore[reportPrivateUsage]
+    optional, reason, _reserve = e2e_local._plan_optional(  # pyright: ignore[reportPrivateUsage]
         [absolute], bounds, {e2e_local.MAP_PATH_ENV: str(map_path)}, 2000.0, planner
     )
     assert optional == []
@@ -2835,7 +2838,7 @@ def test_candidate_collection_past_the_deadline_names_the_budget(tmp_path: Path)
     )
     clock.advance(1000.0)  # the budget is spent before collection may start
     with pytest.raises(e2e_local.LocalCollectionError, match="budget"):
-        planner_seam(["app/capabilities/notes/e2e/test_notes_e2e.py"])
+        planner_seam(["app/capabilities/notes/e2e/test_notes_e2e.py"], 1000.0)
 
 
 def test_resolver_failures_stay_named_only_but_defects_surface(
@@ -2912,7 +2915,7 @@ def test_candidate_collect_skips_an_empty_file_set() -> None:
         hard=1300.0,
         grace=15.0,
     )
-    assert collect([]) == set()  # nothing to collect: not an error
+    assert collect([], 1000.0) == set()  # nothing to collect: not an error
 
 
 def test_the_map_step_aside_reason_names_the_deadline(
@@ -3062,3 +3065,185 @@ def test_print_result_names_optional_pending_nodes(
     e2e_local._print_result(result, [NODE])  # pyright: ignore[reportPrivateUsage]
     out = capsys.readouterr().out
     assert f"OPTIONAL PENDING {CANDIDATE_NODE}" in out
+
+
+# --- HeyDeer round 2: base-ref discovery, reserve, staging --------------------
+
+
+def test_merge_base_falls_back_to_origin_main(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A plain clone without narrare/main still finds its base via origin/main."""
+    argv_seen: list[list[str]] = []
+
+    def fake_git(
+        cmd: Sequence[str], *_args: object, **_kwargs: object
+    ) -> subprocess.CompletedProcess[str]:
+        argv_seen.append(list(cmd))
+        args = list(cmd)
+
+        def answered(code: int, out: str = "") -> subprocess.CompletedProcess[str]:
+            return subprocess.CompletedProcess(cmd, code, stdout=out, stderr="")
+
+        if args[1:2] == ["remote"]:
+            return answered(0, "origin\n")
+        if "symbolic-ref" in args:
+            return answered(1)  # no remote HEAD ref configured
+        if "rev-parse" in args:
+            ref = str(args[-1])
+            return answered(0, "ref\n") if ref.endswith("origin/main") else answered(1)
+        if args[1:3] == ["merge-base", "HEAD"]:
+            return answered(0, "abc123\n")
+        return answered(1)
+
+    real_run = subprocess.run
+
+    def dispatching_run(
+        cmd: Sequence[str], *_args: object, **_kwargs: object
+    ) -> subprocess.CompletedProcess[str]:
+        if list(cmd)[:1] == [e2e_local.GIT]:
+            return fake_git(cmd)
+        return real_run(cmd, *_args, **_kwargs)  # pyright: ignore[reportCallIssue,reportArgumentType,reportUnknownVariableType]
+
+    monkeypatch.setattr(e2e_local.subprocess, "run", dispatching_run)
+    planner = e2e_local._real_planner(  # pyright: ignore[reportPrivateUsage]
+        spec=None,  # type: ignore[arg-type]
+        child_env={},
+        run_id="run-x",
+        lock_fd=None,
+        bounds=e2e_local._bounds(  # pyright: ignore[reportPrivateUsage]
+            monotonic=time.monotonic,
+            sleep=time.sleep,
+            spawn=None,
+            signal_group=None,
+            group_alive=None,
+            read_members=None,
+            forget=None,
+            scan=None,
+        ),
+        test_deadline=0.0,
+        hard=0.0,
+        grace=0.0,
+    )
+    assert planner.merge_base() == "abc123"
+    joined = [" ".join(cmd) for cmd in argv_seen]
+    assert any("origin/main" in line for line in joined if "merge-base" in line)
+    assert not any("merge-base" in line and "narrare/main" in line for line in joined)
+
+
+def test_slow_candidate_collection_cannot_eat_the_named_reserve(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Collection is bounded by the allowance: the proofs still run whole."""
+    node = _write_probe("assert True", name="reservenode")
+    candidate = _write_probe("assert True", name="reservecand")
+    argv = ["git", "merge-base", "HEAD", "narrare/main"]
+    basis = subprocess.run(  # noqa: S603  # nosec  # fixed argv test helper
+        argv,
+        cwd=Path.cwd(),
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    ).stdout.strip()
+    map_path = _write_trusted_map(
+        tmp_path / "map.json",
+        nodes=[candidate],
+        durations={candidate: 4.0},
+    )
+    envelope = json.loads(map_path.read_text(encoding="utf-8"))
+    envelope["source_commit"] = basis
+    envelope["verified"]["head_sha"] = basis
+    map_path.write_text(json.dumps(envelope), encoding="utf-8")
+    _map_env(monkeypatch, map_path)
+
+    def _fake_changes(_basis: str) -> list[FileChange]:
+        return [FileChange(path=SERVICE_FILE, old_lines=frozenset({168}))]
+
+    def _owed_all() -> set[str | None]:
+        return {"notes", None}
+
+    monkeypatch.setattr(e2e_local, "e2e_map_changed_files", _fake_changes)
+    monkeypatch.setattr(e2e_local, "_owed_suites", _owed_all)
+    clock = FakeClock()
+    launches: list[float] = []
+
+    def factory(cmd: Sequence[str], env: Mapping[str, str], lock_fd: int | None) -> FakeChild:
+        if "--collect-only" in cmd:
+            sink = Path(env[e2e_local.REPORT_ENV])
+            if sink.name == e2e_local.CANDIDATE_REPORT_FILE:
+                # a collection that hangs far past the allowance: the poll
+                # loop walks the clock up to the allowance and halts it
+                return FakeChild(pid=4660, exit_code=None)
+            _write_collect_sink(env, [node])
+            return FakeChild(pid=4660, exit_code=0)
+        launches.append(clock.now)
+        sink = Path(env[e2e_local.REPORT_ENV])
+        sink.parent.mkdir(parents=True, exist_ok=True)
+        with sink.open("a", encoding="utf-8") as handle:
+            for event in _passed_reports([node]):
+                handle.write(json.dumps(dict(event)) + "\n")
+        return FakeChild(pid=4711, exit_code=0)
+
+    try:
+        code = e2e_local.run_local(
+            [node],
+            budget_s=300.0,
+            in_process=True,
+            spawn=factory,
+            monotonic=clock.monotonic,
+            sleep=clock.sleep,
+        )
+        assert code == 0  # the named proof ran to completion
+        assert launches, "the runner was never launched"
+        # the launch happened with the named proofs' reserve intact: well
+        # before the wall-clock deadline (1300), not at/after it
+        assert launches[0] < 1300.0
+        err = capsys.readouterr().err
+        assert "ran out of budget" in err
+    finally:
+        (Path.cwd() / node.partition("::")[0]).unlink(missing_ok=True)
+        (Path.cwd() / candidate.partition("::")[0]).unlink(missing_ok=True)
+
+
+def test_a_deadline_hit_between_planning_and_launch_answers_4(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    node = _write_probe("assert True", name="plannedead")
+    map_path = _write_trusted_map(
+        tmp_path / "map.json", nodes=[CANDIDATE_NODE], durations={CANDIDATE_NODE: 4.0}
+    )
+    _map_env(monkeypatch, map_path)
+    clock = FakeClock()
+    launches: list[float] = []
+
+    def factory(cmd: Sequence[str], env: Mapping[str, str], lock_fd: int | None) -> FakeChild:
+        if "--collect-only" in cmd:
+            sink = Path(env[e2e_local.REPORT_ENV])
+            if sink.name == e2e_local.CANDIDATE_REPORT_FILE:
+                _write_collect_sink(env, [CANDIDATE_NODE])
+            else:
+                _write_collect_sink(env, [node])
+            return FakeChild(pid=4660, exit_code=0)
+        launches.append(clock.now)
+        return FakeChild(pid=4711, exit_code=0)
+
+    def spending_collect(files: Sequence[str], _deadline: float) -> set[str]:
+        clock.advance(500.0)  # planning itself spends the wall clock
+        return {CANDIDATE_NODE} if CANDIDATE_NODE.partition("::")[0] in files else set()
+
+    planner = _fake_planner(collect_fn=spending_collect, owed={"notes", None})
+    try:
+        code = e2e_local.run_local(
+            [node],
+            budget_s=300.0,
+            in_process=True,
+            spawn=factory,
+            planner=planner,
+            monotonic=clock.monotonic,
+            sleep=clock.sleep,
+        )
+        assert code == 4  # truthful: the deadline is gone, nothing launched
+        assert not launches
+        err = capsys.readouterr().err
+        assert "budget expired before the run" in err
+    finally:
+        (Path.cwd() / node.partition("::")[0]).unlink(missing_ok=True)

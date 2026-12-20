@@ -22,7 +22,7 @@ import sys
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol, cast
+from typing import TYPE_CHECKING, ClassVar, Protocol, cast
 
 import pytest
 
@@ -31,7 +31,6 @@ from scripts.e2e_map import FileChange
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Generator, Mapping, Sequence
-    from types import ModuleType
 
 NOW = datetime(2026, 12, 17, 12, 0, 0, tzinfo=UTC)
 COMMIT = "018de1d53b6bb1b1c3631c5f2a9103be0e46e514"
@@ -979,11 +978,14 @@ class _FakeCoverage:
     """Records the wrapper's coverage calls; never traces the test process."""
 
     instance: _FakeCoverage | None = None
+    instances: ClassVar[list[_FakeCoverage]] = []
 
     def __init__(self, **kwargs: object) -> None:
         self.kwargs = kwargs
         self.events: list[tuple[str, object]] = []
+        self.contexts: list[str] = []
         _FakeCoverage.instance = self
+        _FakeCoverage.instances.append(self)
 
     def start(self) -> None:
         self.events.append(("start", None))
@@ -996,6 +998,7 @@ class _FakeCoverage:
 
     def switch_context(self, context: str) -> None:
         self.events.append(("context", context))
+        self.contexts.append(context)
 
 
 class _WrapperModule(Protocol):
@@ -1016,6 +1019,7 @@ def _load_wrapper(
     import importlib
     import types
 
+    _FakeCoverage.instances = []  # this test's handles only
     monkeypatch.setenv("NARRE_E2E_RECORD_DIR", str(tmp_path))
     fake_coverage = types.ModuleType("coverage")
     fake_coverage.Coverage = _FakeCoverage  # type: ignore[attr-defined]
@@ -1037,7 +1041,6 @@ def _load_wrapper(
     if "scripts.e2e_map_record_wrapper" in sys.modules:
         del sys.modules["scripts.e2e_map_record_wrapper"]
     module = cast("_WrapperModule", importlib.import_module("scripts.e2e_map_record_wrapper"))
-    module = cast("_WrapperModule", importlib.reload(cast("ModuleType", module)))
     monkeypatch.delitem(sys.modules, "scripts.e2e_map_record_wrapper", raising=False)
     assert _FakeCoverage.instance is not None
     return module, _FakeCoverage.instance, calls
@@ -1047,22 +1050,36 @@ def _contexts(coverage: _FakeCoverage) -> list[object]:
     return [value for event, value in coverage.events if event == "context"]
 
 
-def test_wrapper_starts_coverage_at_import_scoped_to_app(
+def test_wrapper_starts_nothing_at_import_and_scopes_handles_to_app(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    module, coverage, _calls = _load_wrapper(tmp_path, monkeypatch)
+    """Import builds no handle; each request's handle is app-scoped."""
+    module, _coverage, _calls = _load_wrapper(tmp_path, monkeypatch)
     assert callable(module.recorded_app)
-    assert coverage.kwargs["source"] == ["app"]
-    assert coverage.kwargs["config_file"] is False
-    assert str(tmp_path) in str(coverage.kwargs["data_file"])
-    assert coverage.events[0] == ("start", None)
-    assert _contexts(coverage) == ["__startup__"]
+    # the import builds exactly one handle: the lifespan one, under __startup__
+    assert len(_FakeCoverage.instances) == 1
+    assert _contexts(_FakeCoverage.instances[0]) == ["__startup__"]
+
+    (tmp_path / "current").write_text(NODE_A, encoding="utf-8")
+
+    async def send(_message: object) -> None:
+        return None
+
+    import asyncio
+
+    asyncio.run(module.recorded_app({"type": "http"}, object(), send))
+    handle = _FakeCoverage.instances[-1]
+    assert handle.kwargs["source"] == ["app"]
+    assert handle.kwargs["config_file"] is False
+    assert str(tmp_path) in str(handle.kwargs["data_file"])
+    assert handle.events[0] == ("start", None)
+    assert _contexts(handle) == [NODE_A]
 
 
-def test_wrapper_charges_a_request_to_its_origin_node_and_resets(
+def test_wrapper_charges_a_request_to_its_origin_node(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    module, coverage, calls = _load_wrapper(tmp_path, monkeypatch)
+    module, _coverage, calls = _load_wrapper(tmp_path, monkeypatch)
     (tmp_path / "current").write_text(NODE_A, encoding="utf-8")
 
     async def send(_message: object) -> None:
@@ -1072,13 +1089,15 @@ def test_wrapper_charges_a_request_to_its_origin_node_and_resets(
 
     asyncio.run(module.recorded_app({"type": "http"}, object(), send))
     assert calls == ["http"]
-    assert _contexts(coverage) == ["__startup__", NODE_A, "__background__"]
+    handle = _FakeCoverage.instances[-1]
+    assert _contexts(handle) == [NODE_A]
+    assert handle.events[-2:] == [("stop", None), ("save", None)]
 
 
 def test_wrapper_charges_an_empty_or_missing_marker_to_uncorrelated(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    module, coverage, _calls = _load_wrapper(tmp_path, monkeypatch)
+    module, _coverage, _calls = _load_wrapper(tmp_path, monkeypatch)
     (tmp_path / "current").write_text("", encoding="utf-8")
 
     async def send(_message: object) -> None:
@@ -1089,20 +1108,15 @@ def test_wrapper_charges_an_empty_or_missing_marker_to_uncorrelated(
     asyncio.run(module.recorded_app({"type": "http"}, object(), send))
     (tmp_path / "current").unlink()
     asyncio.run(module.recorded_app({"type": "http"}, object(), send))
-    contexts = _contexts(coverage)
-    assert contexts == [
-        "__startup__",
-        "__uncorrelated__",
-        "__background__",
-        "__uncorrelated__",
-        "__background__",
-    ]
+    request_handles = _FakeCoverage.instances[1:]  # [0] is the lifespan handle
+    contexts = [_contexts(instance) for instance in request_handles]
+    assert contexts == [["__uncorrelated__"], ["__uncorrelated__"]]
 
 
 def test_wrapper_resets_the_context_even_when_the_app_blows_up(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    module, coverage, _calls = _load_wrapper(tmp_path, monkeypatch)
+    module, _coverage, _calls = _load_wrapper(tmp_path, monkeypatch)
     (tmp_path / "current").write_text(NODE_A, encoding="utf-8")
 
     async def send(_message: object) -> None:
@@ -1112,7 +1126,11 @@ def test_wrapper_resets_the_context_even_when_the_app_blows_up(
 
     with pytest.raises(RuntimeError, match="downstream blew up"):
         asyncio.run(module.recorded_app({"type": "http", "raise": True}, object(), send))
-    assert _contexts(coverage) == ["__startup__", NODE_A, "__background__"]
+    handle = _FakeCoverage.instances[-1]
+    assert _contexts(handle) == [NODE_A]
+    # the handle is stopped and saved even when the downstream blows up:
+    # the node keeps exactly its own lines
+    assert handle.events[-2:] == [("stop", None), ("save", None)]
 
 
 def test_wrapper_stops_and_saves_coverage_on_lifespan_teardown(
@@ -1131,7 +1149,7 @@ def test_wrapper_stops_and_saves_coverage_on_lifespan_teardown(
     asyncio.run(module.recorded_app({"type": "lifespan"}, receive, send))
     assert calls == ["lifespan"]
     assert coverage.events[-2:] == [("stop", None), ("save", None)]
-    # the request-path context switch never happened for the lifespan scope
+    # the lifespan keeps its own process-wide handle under __startup__
     assert _contexts(coverage) == ["__startup__"]
 
 
@@ -1627,3 +1645,183 @@ def test_wrapper_is_inert_without_a_record_dir(monkeypatch: pytest.MonkeyPatch) 
     module = importlib.import_module("scripts.e2e_map_record_wrapper")
     monkeypatch.delitem(sys.modules, "scripts.e2e_map_record_wrapper", raising=False)
     assert module.recorded_app is None
+
+
+# --- HeyDeer round 2: entry point, staging collision, wrapper overlap ---------
+
+
+def _run_module(argv: list[str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(  # noqa: S603  # nosec  # fixed argv test helper
+        [sys.executable, "-m", "scripts.e2e_map", *argv],
+        cwd=Path.cwd(),
+        capture_output=True,
+        text=True,
+        timeout=120,
+        env={**os.environ, "PYTHONPATH": str(Path.cwd())},
+    )
+
+
+def test_module_entry_refuses_a_bad_invocation_and_propagates_the_status() -> None:
+    """The documented python -m invocation reaches main() and its exit code."""
+    proc = _run_module(["import", "--run-id", "0", "--artifact=-evil"])
+    assert proc.returncode == 2, proc.stdout + proc.stderr
+    assert "artifact" in proc.stderr
+
+
+def test_module_entry_help_exits_zero() -> None:
+    proc = _run_module(["--help"])
+    assert proc.returncode == 0
+    assert "import" in proc.stdout
+
+
+def test_staging_never_is_the_destination_for_a_dot_staging_path(tmp_path: Path) -> None:
+    """A .staging cache survives an import rejected AFTER the staged write.
+
+    with_suffix('.staging') on a path already ending in .staging IS the
+    destination: the old staged-write-then-validate flow overwrote the
+    installed cache and deleted it when validation refused.
+    """
+    destination = tmp_path / "cache.staging"
+    _write(destination, _envelope())
+    before = destination.read_bytes()
+    stale = _raw_artifact()
+    stale["built_at"] = (NOW - timedelta(days=9)).isoformat()
+    artifact = _write(tmp_path / "downloaded.json", stale)
+    refusal = e2e_map.verify_and_import(artifact, _metadata(), destination=destination, now=NOW)
+    assert refusal and "stale" in refusal
+    assert destination.read_bytes() == before
+
+
+def test_accepted_import_installs_into_a_dot_staging_path(tmp_path: Path) -> None:
+    destination = tmp_path / "cache.staging"
+    artifact = _write(tmp_path / "downloaded.json", _raw_artifact())
+    refusal = e2e_map.verify_and_import(artifact, _metadata(), destination=destination, now=NOW)
+    assert refusal is None
+    loaded = _load(destination)
+    assert loaded.map is not None
+
+
+def test_sequential_same_stem_imports_never_collide(tmp_path: Path) -> None:
+    first = tmp_path / "cache.json"
+    second = tmp_path / "cache.staging"
+    artifact = _write(tmp_path / "downloaded.json", _raw_artifact())
+    assert e2e_map.verify_and_import(artifact, _metadata(), destination=first, now=NOW) is None
+    first_after = first.read_bytes()
+    assert e2e_map.verify_and_import(artifact, _metadata(), destination=second, now=NOW) is None
+    assert first.read_bytes() == first_after  # the first install is untouched
+    assert second.exists() and second != first
+
+
+def test_wrapper_overlapping_requests_keep_their_own_attribution(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two interleaved requests each carry their own coverage handle.
+
+    One shared handle charged the request that finished LAST: a request
+    still awaiting database work had its later lines reset to
+    __background__ or charged to another node. Task-aware attribution
+    gives every request its own handle, so a node's evidence contains only
+    its own lines.
+    """
+    import asyncio
+    import types
+
+    _FakeCoverage.instances = []  # this test's handles only
+    monkeypatch.setenv("NARRE_E2E_RECORD_DIR", str(tmp_path))
+    fake_coverage = types.ModuleType("coverage")
+    fake_coverage.Coverage = _FakeCoverage  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "coverage", fake_coverage)
+
+    events: dict[str, list[str]] = {"A": [], "B": []}
+    gate = asyncio.Event()
+
+    async def real_app(scope: Mapping[str, object], _receive: object, _send: object) -> object:
+        node = cast("str", scope["node"])
+        if node == "A":
+            events["A"].append("start")
+            await gate.wait()  # A stalls while B runs to completion
+            events["A"].append("end")
+        else:
+            events["B"].append("start")
+            gate.set()
+            events["B"].append("end")
+        return None
+
+    fake_app = types.ModuleType("app.api.main")
+    fake_app.app = real_app  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "app.api.main", fake_app)
+
+    if "scripts.e2e_map_record_wrapper" in sys.modules:
+        del sys.modules["scripts.e2e_map_record_wrapper"]
+    import importlib
+
+    module = importlib.import_module("scripts.e2e_map_record_wrapper")
+    monkeypatch.delitem(sys.modules, "scripts.e2e_map_record_wrapper", raising=False)
+
+    (tmp_path / "current").write_text("node-A", encoding="utf-8")
+
+    async def drive() -> None:
+        send_a: list[object] = []
+        send_b: list[object] = []
+
+        async def send_a_fn(_message: object) -> None:
+            return None
+
+        async def send_b_fn(_message: object) -> None:
+            return None
+
+        async def swap_to_b() -> None:
+            # the test process writes the marker the way the plugin would
+            # when node B's protocol starts
+            (tmp_path / "current").write_text("node-B", encoding="utf-8")
+
+        await asyncio.gather(
+            module.recorded_app({"type": "http", "node": "A"}, object(), send_a_fn),
+            swap_to_b(),
+            module.recorded_app({"type": "http", "node": "B"}, object(), send_b_fn),
+        )
+        _ = send_a, send_b
+
+    asyncio.run(drive())
+
+    # the lifespan handle plus one handle per request, each charged only
+    # to its own node
+    assert len(_FakeCoverage.instances) == 3
+    contexts = [instance.contexts for instance in _FakeCoverage.instances]
+    assert contexts[0] == ["__startup__"]  # the lifespan handle
+    assert ["node-A"] in contexts[1:]
+    assert ["node-B"] in contexts[1:]
+    for instance in _FakeCoverage.instances[1:]:
+        assert instance.events[-2:] == [("stop", None), ("save", None)]
+
+
+def test_builder_keeps_overlapping_nodes_lines_disjoint(tmp_path: Path) -> None:
+    """Each node's artifact lines are exactly the lines its own requests ran.
+
+    Two node-labelled coverage files with disjoint line sets on the same
+    tracked source produce per-node evidence that never bleeds across.
+    """
+    record_dir = tmp_path / "rec"
+    record_dir.mkdir()
+    _seed_record(record_dir, nodes=[NODE_A, NODE_B], browser=[NODE_A, NODE_B])
+    from coverage import CoverageData
+
+    source = (Path.cwd() / "app" / "capabilities" / "notes" / "service.py").resolve()
+    for index, (node, lines) in enumerate(((NODE_A, {165}), (NODE_B, {168}))):
+        data = CoverageData(basename=str(record_dir / f".coverage.{index}"), suffix="")
+        data.set_context(node)
+        data.add_lines({str(source): lines})
+        data.write()
+    artifact, reason = e2e_map_record.build_map(
+        record_dir,
+        suites=["notes"],
+        source_commit=COMMIT,
+        identity=LOCAL_IDENTITY,
+        now=NOW,
+        root=Path.cwd(),
+    )
+    assert reason is None and artifact is not None
+    line_hits = cast("dict[str, dict[str, list[int]]]", artifact["line_hits"])
+    per_node = line_hits["app/capabilities/notes/service.py"]
+    assert per_node[NODE_A] == [165]
+    assert per_node[NODE_B] == [168]

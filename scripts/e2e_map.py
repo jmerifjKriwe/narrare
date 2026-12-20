@@ -29,6 +29,7 @@ import re
 import shutil
 import subprocess  # nosec B404 - fixed argv git/gh invocations, no shell
 import sys
+import tempfile
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -556,13 +557,21 @@ def verify_and_import(
     }
     stamped = {**content, "verified": verified}
     destination.parent.mkdir(parents=True, exist_ok=True)
-    staged = destination.with_suffix(".staging")
+    # a unique staging file in the destination's directory: distinct from
+    # the destination even for a .staging-suffixed --path (a rejected
+    # import must never touch the installed copy) and collision-free
+    # between concurrent or same-stem imports
+    descriptor, staging_name = tempfile.mkstemp(
+        dir=destination.parent, prefix=f"{destination.name}.", suffix=".staging"
+    )
+    os.close(descriptor)
+    staged = Path(staging_name)
     staged.write_text(json.dumps(stamped), encoding="utf-8")
     result = load_map(staged, expected_commit="", expected_nodes=(), now=now)
     if result.map is None:
         staged.unlink(missing_ok=True)
         return result.reason or "artifact failed validation"
-    staged.replace(destination)
+    os.replace(staged, destination)
     return None
 
 
@@ -735,3 +744,7 @@ def main(
             return 2
         print(f"e2e-map: imported verified map to {args.path}")
         return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
