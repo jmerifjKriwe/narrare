@@ -44,6 +44,41 @@ function HunkText({ text, muted }: { text: string; muted: boolean }) {
   );
 }
 
+/** A short, single-line excerpt of a hunk for its per-hunk button's
+ *  accessible name: the quoted base text when it has any, else the
+ *  replacement, cut at 40 characters. */
+function hunkExcerpt(hunk: ProposalHunkRead): string {
+  const source = hunk.quote.trim() !== "" ? hunk.quote : hunk.replacement;
+  const collapsed = source.replace(/\s+/g, " ").trim();
+  // Cut by code point, never by UTF-16 unit: a split astral character would
+  // leave a lone surrogate in the accessible name.
+  const points = Array.from(collapsed);
+  return points.length > 40 ? `${points.slice(0, 40).join("").trimEnd()}…` : collapsed;
+}
+
+/** A per-hunk action's accessible name: the hunk's number and its excerpt,
+ *  or the generic word for a hunk with no text to quote. */
+function hunkActionLabel(
+  translate: ReturnType<typeof useTranslation>,
+  action: "accept" | "discard",
+  hunk: ProposalHunkRead,
+): string {
+  const excerpt = hunkExcerpt(hunk);
+  if (excerpt === "") {
+    return translate(
+      action === "accept"
+        ? "writing.workspace.proposals.accept"
+        : "writing.workspace.proposals.discard",
+    );
+  }
+  return translate(
+    action === "accept"
+      ? "writing.workspace.proposals.acceptHunk"
+      : "writing.workspace.proposals.discardHunk",
+    { number: hunk.ordinal + 1, excerpt },
+  );
+}
+
 const ACCEPT_BUTTON =
   "rounded-[var(--radius-control)] bg-primary px-2.5 py-1 text-meta font-semibold text-primary-foreground shadow-card transition-[opacity] hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60";
 const DISCARD_BUTTON =
@@ -320,6 +355,7 @@ export function ProposalsPanel({
                       <button
                         type="button"
                         data-testid="proposal-hunk-discard"
+                        aria-label={hunkActionLabel(t, "discard", hunk)}
                         disabled={busyId !== null}
                         onClick={() => void handleDiscardHunk(proposal, hunk)}
                         className={`${DISCARD_BUTTON} ${FOCUS}`}
@@ -330,6 +366,7 @@ export function ProposalsPanel({
                         <button
                           type="button"
                           data-testid="proposal-hunk-accept"
+                          aria-label={hunkActionLabel(t, "accept", hunk)}
                           disabled={busyId !== null}
                           onClick={() => void handleAccept(proposal, hunk)}
                           className={`${ACCEPT_BUTTON} ${FOCUS}`}

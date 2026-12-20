@@ -18,6 +18,7 @@ vi.mock("@shell/lib/api/client", () => ({
 }));
 
 import type { ProposalHunkRead, ProposalRead, Scene } from "@shell/lib/api/client";
+import { t } from "@shell/lib/i18n";
 import { applyLocale } from "@shell/lib/locale";
 import { queryClient } from "@shell/lib/query";
 import { apiMock, reply } from "@shell/lib/test/api";
@@ -26,6 +27,16 @@ import { catalogText, de } from "@shell/lib/test/catalogs";
 import { ProposalsPanel } from "./ProposalsPanel";
 
 const api = apiMock();
+
+/** The visible word every per-hunk action's accessible name starts with
+ *  (WCAG 2.5.3 label in name), as a prefix matcher. */
+function actionPrefix(action: "accept" | "discard"): RegExp {
+  const word =
+    action === "accept"
+      ? catalogText(de, "writing.workspace.proposals.accept")
+      : catalogText(de, "writing.workspace.proposals.discard");
+  return new RegExp(`^${word}`);
+}
 
 const LIST_PATH = "/api/writing/novels/{novel_id}/scenes/{scene_id}/proposals";
 const ACCEPT_PATH =
@@ -173,20 +184,83 @@ describe("the proposals panel faces", () => {
     expect(cards[0]!.textContent).toContain("ein Schutzrelais");
     expect(cards[0]!.textContent).toContain("ein Hauptrelais");
     expect(
-      within(cards[0]!).getByRole("button", { name: catalogText(de, "writing.workspace.proposals.accept") }),
+      within(cards[0]!).getByRole("button", {
+        name: t("writing.workspace.proposals.acceptHunk", {
+          number: 1,
+          excerpt: "ein Schutzrelais",
+        }),
+      }),
     ).toBeTruthy();
     expect(
-      within(cards[0]!).getByRole("button", { name: catalogText(de, "writing.workspace.proposals.discard") }),
+      within(cards[0]!).getByRole("button", {
+        name: t("writing.workspace.proposals.discardHunk", {
+          number: 1,
+          excerpt: "ein Schutzrelais",
+        }),
+      }),
     ).toBeTruthy();
     // The decided hunk wears its badge and offers no second decision.
     expect(
       within(cards[1]!).getByText(catalogText(de, "writing.workspace.proposals.hunkAccepted")),
     ).toBeTruthy();
     expect(
-      within(cards[1]!).queryByRole("button", { name: catalogText(de, "writing.workspace.proposals.accept") }),
+      within(cards[1]!).queryByRole("button", { name: actionPrefix("accept") }),
     ).toBeNull();
     // Exactly-once is per hunk: one accept door on the whole panel, never all.
     expect(screen.getAllByTestId("proposal-hunk-accept")).toHaveLength(1);
+  });
+
+  it("names each per-hunk action after its own hunk, not all alike", async () => {
+    // Past the 40-code-point cut, with an astral character exactly at the
+    // boundary: a UTF-16 slice would split the emoji into a lone surrogate.
+    const longQuote = `${"a".repeat(39)}😀𝔛`;
+    const longExcerpt = `${"a".repeat(39)}😀…`;
+    const spacedQuote = "ein  Schutzrelais\n\nmit\tTabs";
+    const cases = [
+      { hunk: hunkRow({ id: "h1", ordinal: 0 }), excerpt: "ein Schutzrelais" },
+      {
+        hunk: hunkRow({ id: "h2", ordinal: 1, quote: "der zweite Absatz" }),
+        excerpt: "der zweite Absatz",
+      },
+      { hunk: hunkRow({ id: "h3", ordinal: 2, quote: longQuote }), excerpt: longExcerpt },
+      {
+        hunk: hunkRow({ id: "h4", ordinal: 3, quote: spacedQuote }),
+        excerpt: "ein Schutzrelais mit Tabs",
+      },
+      {
+        hunk: hunkRow({ id: "h5", ordinal: 4, quote: "", replacement: "ein neuer Satz" }),
+        excerpt: "ein neuer Satz",
+      },
+    ];
+    listsByStatus.pending = [proposalRow({ hunks: cases.map((entry) => entry.hunk) })];
+    renderPanel();
+    await screen.findAllByTestId("proposal-hunk-card");
+    for (const [action, word] of [
+      ["accept", catalogText(de, "writing.workspace.proposals.accept")],
+      ["discard", catalogText(de, "writing.workspace.proposals.discard")],
+    ] as const) {
+      const buttons = screen.getAllByTestId(`proposal-hunk-${action}`);
+      expect(buttons).toHaveLength(cases.length);
+      const names = buttons.map((button) => button.getAttribute("aria-label") ?? "");
+      // Pairwise distinct: the old identical names fail here.
+      expect(new Set(names).size).toBe(names.length);
+      names.forEach((name, index) => {
+        expect(name).toContain(cases[index]!.excerpt);
+        expect(name).toContain(String(index + 1));
+        // Label in name: the visible word still opens the accessible name.
+        expect(name.startsWith(word)).toBe(true);
+      });
+    }
+    const acceptNames = screen
+      .getAllByTestId("proposal-hunk-accept")
+      .map((button) => button.getAttribute("aria-label") ?? "");
+    // The cut keeps exactly the first 40 code points and never the 41st.
+    expect(acceptNames[2]).toContain(longExcerpt);
+    expect(acceptNames[2]).not.toContain("𝔛");
+    // Whitespace runs read as single spaces, never the raw newline.
+    expect(acceptNames[3]).toContain("ein Schutzrelais mit Tabs");
+    expect(acceptNames[3]).not.toContain("\n");
+    expect(acceptNames[3]).not.toContain("  ");
   });
 
   it("the stale face names the moved scene and offers only discard/regenerate", async () => {
